@@ -22,16 +22,87 @@ import {
 import { MAX_TEAM_STAGES, type StageIssue, stageTitle } from './stage-validate';
 
 const ROW =
-  'relative flex min-h-[56px] w-full min-w-0 items-center gap-[12px] px-[14px] py-[9px] text-left text-[13px] transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline-inset disabled:opacity-60 max-sm:text-[15px]';
+  'relative flex min-h-[54px] w-full min-w-0 items-center gap-[12px] px-[14px] py-[7px] text-left text-[13px] font-normal transition-colors duration-fast ease-standard focus-outline-inset disabled:opacity-60 max-sm:min-h-[60px] max-sm:text-[15px] is-hover:bg-accent is-hover:[&_[data-slot=stage-node]>.bg-accent]:bg-card';
+
+/** Where a row's owners stand: a column of its own while there is room for names. */
+const OWNERS =
+  'flex max-w-[55%] min-w-0 items-center gap-[8px] text-muted-foreground @min-[900px]/team:w-[160px] @min-[900px]/team:shrink-0';
+const OWNER_WORDS = 'min-w-0 truncate max-sm:hidden @max-[900px]/team:hidden';
+
+/** "Ada", "Linus, Margaret", "Tomas +2". */
+function ownerWords(names: readonly string[]): string {
+  return names.length > 2
+    ? `${names[0]} +${names.length - 1}`
+    : names.join(', ');
+}
+
+/**
+ * The line through the numbers: whole on a middle row, from the middle of the
+ * first and to the middle of the last; a fork's row reaches across to its own.
+ */
+function Rail({
+  first,
+  last,
+  branch,
+}: {
+  first: boolean;
+  last: boolean;
+  branch: boolean;
+}): React.JSX.Element {
+  return (
+    <span aria-hidden="true" data-slot="stage-rail" className="contents">
+      {first && last ? null : (
+        <span
+          className={cn(
+            'pointer-events-none absolute left-[25px] w-px bg-field-border',
+            first ? 'top-1/2' : 'top-0',
+            last ? 'bottom-1/2' : 'bottom-0',
+          )}
+        />
+      )}
+      {branch ? (
+        <span className="pointer-events-none absolute top-1/2 left-[25px] h-px w-[11px] bg-field-border" />
+      ) : null}
+    </span>
+  );
+}
+
+/** The column a row's number stands in: wider where the stages fork, a fork's number set in. */
+function NodeColumn({
+  forked,
+  branch = false,
+  children,
+}: {
+  forked: boolean;
+  branch?: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot="stage-node"
+      className={cn(
+        'relative z-[1] flex shrink-0',
+        forked ? 'w-[44px]' : 'w-[22px]',
+        branch && 'justify-end',
+      )}>
+      {children}
+    </span>
+  );
+}
 
 /** Who takes the first message; a press picks another. Until one is picked the row says so as an error. */
 function StartsWithRow({
   members,
   memberId,
+  forked,
+  alone,
   onPick,
 }: {
   members: readonly JourneyMember[];
   memberId: string | null;
+  forked: boolean;
+  /** No stage follows, so no line leaves the row. */
+  alone: boolean;
   onPick: (memberId: string) => void;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -57,7 +128,10 @@ function StartsWithRow({
         aria-describedby={handler === null ? unsetId : undefined}
         className={ROW}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
-        <StartsWithIcon />
+        <Rail first last={alone} branch={false} />
+        <NodeColumn forked={forked}>
+          <StartsWithIcon />
+        </NodeColumn>
         {/* The "?" stands over the end of these words, so it is no part of the row's press. */}
         <span className="shrink-0 pr-[24px]">{STARTS_WITH}</span>
         {handler === null ? (
@@ -67,16 +141,16 @@ function StartsWithRow({
             Choose who takes the first message
           </span>
         ) : (
-          <span className="ml-auto flex min-w-0 items-center gap-[8px]">
-            <span className="min-w-0 truncate text-muted-foreground">
-              {personOf(handler.name, undefined, false).name}
-            </span>
+          <span className={cn(OWNERS, 'ml-auto')}>
             <MemberAvatar
               name={handler.name}
               avatar={handler.avatar}
               colorKey={handler.id}
               size={24}
             />
+            <span className="min-w-0 truncate">
+              {personOf(handler.name, undefined, false).name}
+            </span>
           </span>
         )}
         <ChevronDown
@@ -84,7 +158,11 @@ function StartsWithRow({
           className="size-[14px] shrink-0 text-hint"
         />
       </button>
-      <span className="pointer-events-none absolute inset-y-0 left-[48px] flex items-center gap-[6px] text-[13px] max-sm:text-[15px]">
+      <span
+        className={cn(
+          'pointer-events-none absolute inset-y-0 flex items-center gap-[6px] text-[13px] max-sm:text-[15px]',
+          forked ? 'left-[70px]' : 'left-[48px]',
+        )}>
         <span aria-hidden="true" className="invisible">
           {STARTS_WITH}
         </span>
@@ -171,7 +249,7 @@ export function StageList({
   const placed = new Map(
     columns.flat().map((entry) => [entry.stage.id, entry]),
   );
-  const titleOf = new Map(stages.map((stage) => [stage.id, stageTitle(stage)]));
+  const forked = columns.some((column) => column.length > 1);
   const full = stages.length >= MAX_TEAM_STAGES;
   const lineOf = (stage: TeamStage): { text: string; tone?: string } => {
     const problem = problems?.get(stage.id);
@@ -186,25 +264,33 @@ export function StageList({
         tone: 'text-attention',
       };
     }
-    const next = (stage.next ?? []).flatMap((id) => titleOf.get(id) ?? []);
-    return next.length > 1
-      ? { text: `Then ${next.join(' or ')}` }
-      : { text: `Goal: ${stage.goal.trim()}` };
+    const next = (stage.next ?? []).flatMap((id) => {
+      const entry = placed.get(id);
+      return entry === undefined ? [] : shortNumber(entry);
+    });
+    return {
+      text: next.length > 1 ? `Then ${next.join(' or ')}` : stage.goal.trim(),
+    };
   };
   return (
     <SettingsList
       ref={list}
       aria-label="Stages"
       data-slot="stage-list"
-      className="max-w-[880px] overflow-hidden shadow-panel-sm">
+      className="divide-y-0 overflow-hidden shadow-panel-sm">
       <StartsWithRow
         members={members}
         memberId={triggerMemberId}
+        forked={forked}
+        alone={stages.length === 0 && onAddStage === undefined}
         onPick={onPickTrigger}
       />
-      {stages.map((stage) => {
+      {stages.map((stage, index) => {
         const place = placed.get(stage.id);
         const owners = responsibleOf(stage, members);
+        const names = owners.map(
+          (owner) => personOf(owner.name, undefined, false).name,
+        );
         const line = lineOf(stage);
         const problem = problems?.get(stage.id);
         const wrong =
@@ -237,16 +323,23 @@ export function StageList({
               aria-label={`${place === undefined ? 'Stage' : stagePlaceLabel(place, columns)}: ${stageTitle(stage)}${problem === undefined ? '' : ', not saved'}`}
               className={cn(ROW, selected && 'bg-accent is-hover:bg-accent')}
               onClick={() => onOpenStage(stage.id)}>
-              <StageNumber
-                className={
-                  wrong
-                    ? 'bg-destructive-soft text-destructive'
-                    : selected
-                      ? 'bg-card text-muted-foreground'
-                      : 'bg-accent text-muted-foreground'
-                }>
-                {place === undefined ? '' : shortNumber(place)}
-              </StageNumber>
+              <Rail
+                first={false}
+                last={index === stages.length - 1 && onAddStage === undefined}
+                branch={(place?.branches ?? 1) > 1}
+              />
+              <NodeColumn forked={forked} branch={(place?.branches ?? 1) > 1}>
+                <StageNumber
+                  className={
+                    wrong
+                      ? 'bg-destructive-soft text-destructive'
+                      : selected
+                        ? 'bg-card text-muted-foreground'
+                        : 'bg-accent text-muted-foreground'
+                  }>
+                  {place === undefined ? '' : shortNumber(place)}
+                </StageNumber>
+              </NodeColumn>
               <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
                 <span className="truncate font-medium wrap-anywhere max-sm:line-clamp-3 max-sm:whitespace-normal">
                   {stageTitle(stage)}
@@ -256,28 +349,43 @@ export function StageList({
                   className={cn(
                     'line-clamp-1 leading-[18px] wrap-anywhere text-muted-foreground max-sm:line-clamp-2 max-sm:text-[13px]',
                     line.tone,
+                    line.tone === undefined &&
+                      owners.length > 0 &&
+                      'max-sm:hidden',
                   )}>
                   {line.text}
                 </span>
+                {line.tone === undefined && owners.length > 0 ? (
+                  <span
+                    aria-hidden="true"
+                    className="truncate text-[13px] leading-[18px] text-muted-foreground sm:hidden">
+                    {ownerWords(names)}
+                  </span>
+                ) : null}
               </span>
-              {owners.length === 0 ? (
-                <span className="shrink-0 text-hint max-sm:text-[13px]">
-                  {based && stage.responsible !== undefined
-                    ? 'No one here gets it'
-                    : 'Nobody'}
-                </span>
-              ) : (
-                <AvatarStack
-                  size={24}
-                  max={3}
-                  ringClassName={selected ? 'ring-accent' : 'ring-card'}
-                  people={owners.map((owner) => ({
-                    key: owner.id,
-                    name: owner.name,
-                    avatar: owner.avatar,
-                  }))}
-                />
-              )}
+              <span className={OWNERS}>
+                {owners.length === 0 ? (
+                  <span className="text-hint max-sm:text-[13px]">
+                    {based && stage.responsible !== undefined
+                      ? 'No one here gets it'
+                      : 'Nobody'}
+                  </span>
+                ) : (
+                  <>
+                    <AvatarStack
+                      size={24}
+                      max={3}
+                      ringClassName={selected ? 'ring-accent' : 'ring-card'}
+                      people={owners.map((owner) => ({
+                        key: owner.id,
+                        name: owner.name,
+                        avatar: owner.avatar,
+                      }))}
+                    />
+                    <span className={OWNER_WORDS}>{ownerWords(names)}</span>
+                  </>
+                )}
+              </span>
               <ChevronRight
                 aria-hidden="true"
                 className="size-[14px] shrink-0 text-hint"
@@ -294,9 +402,12 @@ export function StageList({
             disabled={full}
             className={cn(ROW, 'text-muted-foreground')}
             onClick={onAddStage}>
-            <StageNumber className="border border-dashed border-border bg-card text-muted-foreground">
-              <Plus aria-hidden="true" className="size-[12px]" />
-            </StageNumber>
+            <Rail first={false} last branch={false} />
+            <NodeColumn forked={forked}>
+              <StageNumber className="border border-field-border bg-card text-muted-foreground">
+                <Plus aria-hidden="true" className="size-[12px]" />
+              </StageNumber>
+            </NodeColumn>
             {full
               ? `A team may have at most ${MAX_TEAM_STAGES} stages`
               : 'Add stage'}

@@ -894,13 +894,7 @@ const memberRowOf = (name: string): HTMLElement | null =>
 /** Opens one of the team's settings rows. */
 async function openSection(
   section:
-    | 'instructions'
-    | 'stages'
-    | 'knowledge'
-    | 'memory'
-    | 'stats'
-    | 'first-read'
-    | 'based',
+    'instructions' | 'knowledge' | 'memory' | 'stats' | 'first-read' | 'based',
 ): Promise<void> {
   const row = container.querySelector<HTMLButtonElement>(
     `[data-section-row="${section}"]`,
@@ -950,7 +944,6 @@ async function pickMemberAction(name: string, label: string): Promise<void> {
 
 /** Presses the first stage row, which opens the stages editor on that stage. */
 async function openFirstStage(): Promise<void> {
-  await openSection('stages');
   const row = container.querySelector<HTMLButtonElement>(
     '[data-slot="stage-card"]',
   );
@@ -967,11 +960,6 @@ const memberNames = (): (string | undefined)[] =>
   memberRowPresses().map((button) =>
     button.getAttribute('aria-label')?.replace(/^Open /, ''),
   );
-
-/** From a section back to the open team. */
-async function backToTeam(): Promise<void> {
-  await press('Dev Team');
-}
 
 /** The builder's header crumb: back to the team library. */
 async function backToTeams(): Promise<void> {
@@ -2350,7 +2338,6 @@ describe('Teams — who handles the first message', () => {
 
   it('hands the trigger to the member picked', async () => {
     await openBuilder();
-    await openSection('stages');
 
     await press('Starts with Lead');
     await pickOption('QA');
@@ -2385,7 +2372,6 @@ describe('Teams — stages and the lead', () => {
       ),
     );
     await openBuilder();
-    await openSection('stages');
 
     expect(container.querySelector('[data-slot="lead-mode"]')).toBeNull();
     expect(container.querySelector('[aria-label="Who leads"]')).toBeNull();
@@ -2927,6 +2913,24 @@ describe('Teams — a member’s MCP switches', () => {
 });
 
 describe('Teams — a team’s stages', () => {
+  it('keeps one panel while another stage is picked, so it slides in only when it opens', async () => {
+    opens(STAGES);
+    await openBuilder();
+    const cards = (): HTMLButtonElement[] => [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="stage-card"]',
+      ),
+    ];
+    await act(async () => cards()[0]!.click());
+    const panel = document.querySelector('[data-slot="side-sheet"]');
+
+    await act(async () => cards()[1]!.click());
+
+    expect(panel).not.toBeNull();
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBe(panel);
+    expect(stageField('Title').value).toBe(STAGES[1]!.title);
+  });
+
   const STAGES = [
     { id: 'plan', title: 'Plan', goal: 'Plan agreed', next: ['build'] },
     { id: 'build', title: 'Build', goal: 'Built' },
@@ -3005,10 +3009,9 @@ describe('Teams — a team’s stages', () => {
     });
 
     await press('Close');
-    await backToTeam();
     expect(
-      container.querySelector('[data-section-row="stages"]')?.textContent,
-    ).toContain('1 to fix');
+      container.querySelector('[data-slot="stage-card"][data-error]'),
+    ).not.toBeNull();
     await edit();
     await wait(900);
     expect(memberNames()).toContain('Member 2');
@@ -3026,7 +3029,6 @@ describe('Teams — a team’s stages', () => {
   it('adds a stage after the last one and opens it on its title', async () => {
     opens(STAGES);
     await openBuilder();
-    await openSection('stages');
 
     await press('Add stage');
 
@@ -5239,7 +5241,6 @@ describe('Teams — the team page', () => {
     expect(
       container.querySelector('[data-slot="team-no-lead"]'),
     ).not.toBeNull();
-    await openSection('stages');
 
     const entry = (): HTMLButtonElement =>
       container.querySelector<HTMLButtonElement>('[data-slot="entry-card"]')!;
@@ -5249,13 +5250,11 @@ describe('Teams — the team page', () => {
     expect(document.getElementById(describedBy)?.textContent).toBe(
       'Choose who takes the first message',
     );
-    await backToTeam();
     await selectMember('QA');
     await typeExtra('Reviews.');
     await wait(900);
     expect(saveTeamChanges).not.toHaveBeenCalled();
 
-    await openSection('stages');
     await act(async () => {
       entry().click();
     });

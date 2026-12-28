@@ -48,6 +48,8 @@ const mocks = vi.hoisted(() => {
     runConfigs: [],
     fastActions: [],
     configProfiles: [],
+    remoteWorkEnabled: false,
+    machines: [],
     lastChatTarget: null,
     lastApprovalMode: null,
     lastModels: {},
@@ -299,6 +301,22 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   // cookie, so a stolen phone cannot publish its owner's agents.
   'startRemoteTunnel',
   'stopRemoteTunnel',
+  'addMachine',
+  'removeMachine',
+  'openMachine',
+];
+
+/** Refused to a paired phone, answered to a session handed out over SSH. */
+const OWNER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
+  'createConfigProfileDir',
+  'readFileLines',
+  'switchBranch',
+  'pullBranch',
+  'carryChangesToBranch',
+  'getAppStorage',
+  'removeStorageWorktree',
+  'clearBrowserCache',
+  'restartDaemon',
 ];
 
 describe('the registry registerIpc builds', () => {
@@ -341,6 +359,14 @@ describe('the registry registerIpc builds', () => {
     // Bounds the registry to exactly that set — a handler recorded under a
     // misspelled or stray channel string would still pass the loop above.
     expect(names).toHaveLength(invokeChannelKeys.length);
+  });
+
+  it('answers the owner of a server exactly the denied channels that need no window', () => {
+    const answered = invokeChannelKeys.filter((key) => {
+      const policy = registry.get(IPC[key])?.policy;
+      return policy?.remote === 'deny' && policy.ownerMay === true;
+    });
+    expect(answered.sort()).toEqual([...OWNER_CHANNEL_KEYS].sort());
   });
 
   it('denies exactly the channels that act on the desktop or need a WebContents, everything else allowed', () => {

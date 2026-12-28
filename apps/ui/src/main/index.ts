@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 
 import {
@@ -63,6 +64,14 @@ import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
 import { flushWindowsThen } from './line-measurement-flush';
+import {
+  freePortFor,
+  machineIdentity,
+  MachineWindows,
+  ownWindows,
+} from './machines/machine-windows';
+import { MachinesService } from './machines/machines.service';
+import { userSsh } from './machines/ssh';
 import {
   applyFakeMicrophone,
   askMicrophoneAccess,
@@ -205,7 +214,12 @@ applyNetworkLockdownSwitches(app.commandLine);
 const fakeMicrophone = readFakeMicrophone(process.env, app.isPackaged);
 applyFakeMicrophone(app.commandLine, fakeMicrophone);
 installWebContentsLockdown(app);
-refuseClientCertificates(app, () => session.defaultSession);
+refuseClientCertificates(
+  app,
+  (contents) =>
+    contents.session === session.defaultSession ||
+    machineWindows.isMachine(contents),
+);
 
 /** Absolute path to the app icon (the lightbulb-robot mascot). */
 const ICON_PATH = join(app.getAppPath(), 'resources', 'icon.png');
@@ -257,7 +271,47 @@ const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
   (settings) => keepAwake.setEnabled(settings.preventSleepWhileWorking),
   () => dockBadge.refresh(),
 ];
+const machineWindows = new MachineWindows({
+  guard: guardRendererWindow,
+  background: () => themeWindowBackground(resolvedTheme(readSettings().theme)),
+  icon: () => (existsSync(ICON_PATH) ? ICON_PATH : undefined),
+  onProxyFailed: (error) => {
+    void reportMainLog(
+      supervisor.getHandle(),
+      'error',
+      `could not start the proxy of a machine's window: ${String(error)}`,
+      { source: 'machines' },
+    );
+  },
+});
+
+const machines = new MachinesService({
+  enabled: () => readSettings().remoteWorkEnabled,
+  machines: () => readSettings().machines,
+  save: (list) => {
+    updateSettings({ machines: list });
+  },
+  ssh: userSsh,
+  freePort: freePortFor,
+  identity: machineIdentity,
+  session: machineWindows,
+  windows: machineWindows,
+  deviceLabel: `Geniro on ${hostname().replace(/\.local$/, '')}`,
+  appVersion: app.getVersion(),
+  changed: () => {
+    for (const win of ownWindows()) {
+      win.webContents.send(IPC.onMachinesChanged);
+    }
+  },
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'machines',
+    });
+  },
+});
+
 onSettingsWritten((settings) => {
+  machines.sync();
   settingsWritten(settings, {
     windows: () => BrowserWindow.getAllWindows(),
     handle: () => supervisor.getHandle(),
@@ -1253,6 +1307,7 @@ function main(): void {
           shell.openExternal(MICROPHONE_SETTINGS_URL),
       },
       () => pullRequestMerger,
+      () => machines,
     );
     const access = new RemoteAccess({
       ipcRegistry,
@@ -1266,6 +1321,8 @@ function main(): void {
     // Never awaited: a listener that cannot bind is a degraded feature, not a
     // reason to delay the window — see `RemoteAccess.sync`'s own doc block.
     void access.sync();
+    machines.sync();
+    powerMonitor.on('resume', () => machines.checkNow());
     updates.restoreLastAttempt();
     // Armed here, but the first check is deliberately delayed inside the
     // service — launch is busy enough, and an update banner is worth nothing
@@ -1388,7 +1445,7 @@ function main(): void {
       // rather than a second one created beside it.
       if (mainWindow && !mainWindow.isDestroyed()) {
         showWindow(mainWindow);
-      } else if (BrowserWindow.getAllWindows().length === 0) {
+      } else if (ownWindows().length === 0) {
         createWindow();
       }
       // The daemon may be gone even though the app is not: on macOS, closing
@@ -1449,6 +1506,7 @@ function main(): void {
         // including the relaunch an installed update triggers, which quits
         // through exactly this path.
         () => updates.stop(),
+        () => machineWindows.shutdown().finally(() => machines.stop()),
         // Quitting is not an armed state — the daemon goes back to its ordinary
         // idle window rather than being held open by a process that is ending.
         () => autopilot.stop(),
@@ -1469,7 +1527,7 @@ function main(): void {
         // line measurements it is still holding.
         () =>
           flushWindowsThen(
-            BrowserWindow.getAllWindows(),
+            ownWindows(),
             () => supervisor.getHandle(),
             () => supervisor.stop(quitCause),
           ),

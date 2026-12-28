@@ -152,7 +152,10 @@ describe('network lockdown', () => {
   it('hands no client certificate to a page of the window’s session, and leaves the in-app browser’s', () => {
     const app = new EventEmitter();
     const own = {} as Session;
-    refuseClientCertificates(app as never, () => own);
+    refuseClientCertificates(
+      app as never,
+      (contents) => contents.session === own,
+    );
     const ask = (contents: { session: Session } | null) => {
       const event = { preventDefault: vi.fn() };
       const callback = vi.fn();

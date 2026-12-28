@@ -205,6 +205,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     status: () => ({
       identity: identity(),
       port: config.port,
+      arch: process.arch,
       proxyHosts: config.proxyHosts,
       problem,
     }),

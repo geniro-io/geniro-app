@@ -14,18 +14,20 @@ export const MACHINE_ROUTE_IDENTITY = '/__geniro/identity';
 /** The meta tag a server puts into its page: the name to show instead of "your Mac". */
 export const HOST_NAME_META = 'geniro-host-name';
 
-/** The port a server's gateway listens on, on its loopback address only. */
 /** Present in the page when the session that asked for it was handed out over SSH. */
 export const OWNER_META = 'geniro-owner';
+/** The port a server's gateway listens on, on its loopback address only. */
 export const MACHINE_DEFAULT_PORT = 47617;
 
 export const MAX_MACHINES = 20;
+export const MACHINE_NAME_MAX = 60;
+export const MACHINE_ADDRESS_MAX = 255;
 
 /** A machine the user added, as settings.json keeps it. Never a key or a password. */
 export interface Machine {
   id: string;
   name: string;
-  /** What the user's own `ssh` is given: `user@host`, `user@host:port` or a Host of their ssh config. */
+  /** What the user's own `ssh` is given: `user@host`, `ssh://user@host:port` or a Host of their ssh config. */
   address: string;
   /** The permanent id of the Geniro found there when it was added. */
   geniroId: string;
@@ -48,6 +50,19 @@ export interface MachinePairing extends MachineIdentity {
   sessionToken: string;
 }
 
+/** What `geniro status --json` prints. */
+export interface MachineServiceStatus {
+  /** Null while its service still starts. */
+  identity: MachineIdentity | null;
+  /** Its gateway's port, on its own loopback address. */
+  port: number;
+  /** Which archive updates it: `arm64` or `x64`. */
+  arch: string;
+  proxyHosts: readonly string[];
+  /** Why the service cannot work yet, or null. */
+  problem: string | null;
+}
+
 export type MachineStatus =
   | 'unchecked'
   | 'connecting'
@@ -66,6 +81,11 @@ export interface MachineView extends Machine {
   fix: string | null;
 }
 
+export interface AddMachineInput {
+  name: string;
+  address: string;
+}
+
 export type AddMachineResult =
   | { ok: true; machine: MachineView }
   | { ok: false; problem: string; fix: string | null };
@@ -82,9 +102,10 @@ export interface SshTarget {
 
 /** The address as `ssh` arguments, or null for one that is not an address. */
 export function parseSshAddress(address: string): SshTarget | null {
-  const [user, rest, ...more] = address.trim().includes('@')
-    ? address.trim().split('@')
-    : [null, address.trim()];
+  const bare = address.trim().replace(/^ssh:\/\//, '');
+  const [user, rest, ...more] = bare.includes('@')
+    ? bare.split('@')
+    : [null, bare];
   if (
     rest === undefined ||
     more.length > 0 ||

@@ -512,6 +512,27 @@ const api: GeniroApi = {
     return () =>
       ipcRenderer.removeListener(IPC.onNotificationActivated, handler);
   },
+  listMachines: () =>
+    ipcRenderer.invoke(IPC.listMachines) as ReturnType<
+      GeniroApi['listMachines']
+    >,
+  onMachinesChanged: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.onMachinesChanged, handler);
+    return () => ipcRenderer.removeListener(IPC.onMachinesChanged, handler);
+  },
+  addMachine: (input) =>
+    ipcRenderer.invoke(IPC.addMachine, input) as ReturnType<
+      GeniroApi['addMachine']
+    >,
+  removeMachine: (id) =>
+    ipcRenderer.invoke(IPC.removeMachine, id) as ReturnType<
+      GeniroApi['removeMachine']
+    >,
+  openMachine: (id) =>
+    ipcRenderer.invoke(IPC.openMachine, id) as ReturnType<
+      GeniroApi['openMachine']
+    >,
   getRemoteAccess: () =>
     ipcRenderer.invoke(IPC.getRemoteAccess) as ReturnType<
       GeniroApi['getRemoteAccess']

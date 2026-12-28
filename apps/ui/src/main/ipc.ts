@@ -72,6 +72,7 @@ import {
   type RemotePolicy,
 } from './ipc-registry';
 import {
+  addMachineSchema,
   artifactSaveSchema,
   branchNameSchema,
   browserAddressSchema,
@@ -99,6 +100,7 @@ import {
   gitDirSchema,
   knowledgeExportSaveSchema,
   lineFlushRequestIdSchema,
+  machineIdSchema,
   memoryExportSaveSchema,
   notificationSchema,
   onboardingInputSchema,
@@ -133,6 +135,8 @@ import {
   LINE_FLUSH_RESTART_TIMEOUT_MS,
   lineMeasurementFlush,
 } from './line-measurement-flush';
+import { ownWindows } from './machines/machine-windows';
+import type { MachinesService } from './machines/machines.service';
 import { applyTheme } from './native-appearance';
 import { dockBadge } from './notifications/dock-badge';
 import { appNotificationLog } from './notifications/notification-log';
@@ -341,6 +345,7 @@ export function registerIpc(
   nudgeAutopilot?: () => void,
   voiceInput?: VoiceInputDeps,
   merger?: () => PullRequestMerger,
+  machines?: () => MachinesService,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
@@ -427,7 +432,7 @@ export function registerIpc(
     // The restart stops the daemon the windows are posting to, so it waits for what they hold first, as a
     // quit does.
     const handle = await flushWindowsThen(
-      BrowserWindow.getAllWindows(),
+      ownWindows(),
       () => supervisor.getHandle(),
       () => supervisor.restart(),
       LINE_FLUSH_RESTART_TIMEOUT_MS,
@@ -1475,6 +1480,32 @@ export function registerIpc(
     remoteAccessRemotePolicy,
     (_event, deviceId: unknown) =>
       getRemoteAccess().revokeDevice(remoteDeviceIdSchema.parse(deviceId)),
+  );
+
+  handle(IPC.listMachines, ALLOW_REMOTELY, () => machines?.().list() ?? []);
+  const getMachines = (): MachinesService => {
+    if (!machines) {
+      throw new Error('Machines are added in Geniro on a Mac.');
+    }
+    return machines();
+  };
+  handle(
+    IPC.addMachine,
+    denyRemotely(
+      'reaches another machine with the SSH keys of the computer running geniro',
+    ),
+    (_event, input: unknown) =>
+      getMachines().add(addMachineSchema.parse(input)),
+  );
+  handle(
+    IPC.removeMachine,
+    denyRemotely('forgets a machine on the computer running geniro'),
+    (_event, id: unknown) => getMachines().remove(machineIdSchema.parse(id)),
+  );
+  handle(
+    IPC.openMachine,
+    denyRemotely('opens a window on the computer running geniro'),
+    (_event, id: unknown) => getMachines().open(machineIdSchema.parse(id)),
   );
 
   // DENIED REMOTELY, unlike the three above, and the difference is the point.

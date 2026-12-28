@@ -17,6 +17,7 @@ const control: ServerControl = {
   status: () => ({
     identity: { geniroId: 'g-1', protocol: 1, version: '1.0.0' },
     port: 47617,
+    arch: 'arm64',
     proxyHosts: [],
     problem: null,
   }),

@@ -1,8 +1,9 @@
 import { parseArgs } from 'node:util';
 
 import { DaemonMigrationFailedError } from '../main/daemon-supervisor';
+import type { MachineServiceStatus } from '../shared/machines';
 import { loadServerEnv, readServerConfig, serverEnvFile } from './config';
-import { askControl, controlSocketPath, type ServerStatus } from './control';
+import { askControl, controlSocketPath } from './control';
 import { serverDataDir, serverVersion } from './electron';
 import { MIGRATION_EXIT_CODE, serve } from './serve';
 
@@ -45,7 +46,7 @@ async function main(argv: readonly string[]): Promise<void> {
         socket,
         'GET',
         '/status',
-      )) as ServerStatus;
+      )) as MachineServiceStatus;
       process.stdout.write(
         values.json ? `${JSON.stringify(status)}\n` : statusText(status),
       );
@@ -75,7 +76,7 @@ async function main(argv: readonly string[]): Promise<void> {
   }
 }
 
-function statusText(status: ServerStatus): string {
+function statusText(status: MachineServiceStatus): string {
   const lines = [
     status.problem === null ? 'Geniro is running.' : status.problem,
     `Version: ${status.identity?.version ?? serverVersion()}`,

@@ -17,6 +17,12 @@ import {
 } from './commit-identity';
 import type { CommitPerson } from './commit-trailers';
 import type { VoiceInputLanguage, VoiceInputMode } from './dictation';
+import type {
+  AddMachineInput,
+  AddMachineResult,
+  Machine,
+  MachineView,
+} from './machines';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
 import type { Chord, MenuCommand } from './shortcuts';
@@ -774,6 +780,10 @@ export interface Settings {
    * mean a name and a colour the app was free to evict.
    */
   configProfiles: ConfigProfile[];
+  /** `Remote work (experimental)`: nothing of it shows or runs while this is off. */
+  remoteWorkEnabled: boolean;
+  /** The user's own machines, each running Geniro without a window. Changed through `addMachine` and `removeMachine`. */
+  machines: Machine[];
   /** The chat composer's last target — a CLI kind or `team:<slug>`. */
   lastChatTarget: string | null;
   /**
@@ -1304,6 +1314,8 @@ export const DEFAULT_SETTINGS: Settings = {
   runConfigs: [],
   fastActions: [],
   configProfiles: [],
+  remoteWorkEnabled: false,
+  machines: [],
   lastChatTarget: null,
   lastApprovalMode: null,
   lastModels: {},
@@ -3350,6 +3362,15 @@ export interface GeniroApi {
    * to agree on.
    */
   getRemoteAccess(): Promise<RemoteAccessState>;
+  /** The user's own machines and whether each answers; none while remote work is off. */
+  listMachines(): Promise<MachineView[]>;
+  onMachinesChanged(listener: () => void): () => void;
+  /** Ask the address over SSH which Geniro is there, and keep it. */
+  addMachine(input: AddMachineInput): Promise<AddMachineResult>;
+  /** Take it off the list; the machine and its chats stay as they are. */
+  removeMachine(id: string): Promise<void>;
+  /** Open its window; rejects with the sentence that says why it cannot. */
+  openMachine(id: string): Promise<void>;
   /**
    * Force a new pairing code, invalidating the current one. Answers the whole
    * state, like every remote-access channel, so the caller redraws from one
@@ -3630,6 +3651,11 @@ export const IPC = {
   setDockBadge: 'geniro:setDockBadge',
   onNotificationActivated: 'geniro:onNotificationActivated',
   getRemoteAccess: 'geniro:getRemoteAccess',
+  listMachines: 'geniro:listMachines',
+  onMachinesChanged: 'geniro:onMachinesChanged',
+  addMachine: 'geniro:addMachine',
+  removeMachine: 'geniro:removeMachine',
+  openMachine: 'geniro:openMachine',
   regenerateRemotePairingCode: 'geniro:regenerateRemotePairingCode',
   revokeRemoteDevice: 'geniro:revokeRemoteDevice',
   startRemoteTunnel: 'geniro:startRemoteTunnel',

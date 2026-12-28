@@ -2,23 +2,15 @@ import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import { dirname, join } from 'node:path';
 
-import type { MachineIdentity, MachinePairing } from '../shared/machines';
+import type { MachinePairing, MachineServiceStatus } from '../shared/machines';
 
 /** What the running service answers its own `geniro` command. */
 export interface ServerControl {
-  status: () => ServerStatus;
+  status: () => MachineServiceStatus;
   /** A six-digit code for a phone or a browser, typed on its pairing screen. */
   code: () => { code: string; expiresAt: string | null };
   /** A session for the app that asked over SSH. */
   pair: (label: string) => MachinePairing;
-}
-
-export interface ServerStatus {
-  identity: MachineIdentity | null;
-  port: number;
-  proxyHosts: readonly string[];
-  /** Why the service cannot work yet, or null. */
-  problem: string | null;
 }
 
 /** The service is not running, or another user runs it. */

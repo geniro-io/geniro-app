@@ -742,6 +742,15 @@ export function installRemoteBridge(): void {
         GeniroApi['setDockBadge']
       >,
     onNotificationActivated: () => noSubscription(),
+    listMachines: () =>
+      invoke(IPC.listMachines) as ReturnType<GeniroApi['listMachines']>,
+    onMachinesChanged: () => noSubscription(),
+    addMachine: (input) =>
+      invoke(IPC.addMachine, [input]) as ReturnType<GeniroApi['addMachine']>,
+    removeMachine: (id) =>
+      invoke(IPC.removeMachine, [id]) as ReturnType<GeniroApi['removeMachine']>,
+    openMachine: (id) =>
+      invoke(IPC.openMachine, [id]) as ReturnType<GeniroApi['openMachine']>,
     getRemoteAccess: () =>
       invoke(IPC.getRemoteAccess) as ReturnType<GeniroApi['getRemoteAccess']>,
     regenerateRemotePairingCode: () =>

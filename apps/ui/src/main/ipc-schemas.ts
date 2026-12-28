@@ -54,6 +54,12 @@ import {
   VOICE_INPUT_LANGUAGES,
   VOICE_INPUT_MODES,
 } from '../shared/dictation';
+import {
+  MACHINE_ADDRESS_MAX,
+  MACHINE_NAME_MAX,
+  MAX_MACHINES,
+  parseSshAddress,
+} from '../shared/machines';
 import { parsePullRequestUrl } from '../shared/pull-request-ref';
 import { SEARCH_MODEL_FAILURE_REASONS } from '../shared/search-model';
 import {
@@ -244,6 +250,24 @@ const configProfileSchema = z.strictObject({
   agent: cliKind,
   dir: absolutePath,
   color: z.enum(PROFILE_COLORS),
+});
+
+const machineSchema = z.strictObject({
+  id: z.uuid(),
+  name: z.string().min(1).max(MACHINE_NAME_MAX),
+  address: z
+    .string()
+    .max(MACHINE_ADDRESS_MAX)
+    .refine((address) => parseSshAddress(address) !== null),
+  geniroId: z.string().min(1).max(64),
+});
+
+export const machineIdSchema = machineSchema.shape.id;
+
+/** The address is judged by the service, which has a sentence for a wrong one. */
+export const addMachineSchema = z.strictObject({
+  name: z.string().trim().min(1).max(MACHINE_NAME_MAX),
+  address: z.string().trim().min(1).max(MACHINE_ADDRESS_MAX),
 });
 
 const shareArgvSchema = z
@@ -589,6 +613,8 @@ export const settingsPatchSchema = z.strictObject({
     .array(configProfileSchema)
     .max(MAX_CONFIG_PROFILES)
     .optional(),
+  remoteWorkEnabled: z.boolean().optional(),
+  machines: z.array(machineSchema).max(MAX_MACHINES).optional(),
   lastChatTarget: chatTarget.nullable().optional(),
   // The daemon's ChatApprovalMode, kept OPAQUE here: its vocabulary belongs to
   // the daemon, and the main process holds no daemon shapes. Bounded so a

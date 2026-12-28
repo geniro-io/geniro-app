@@ -693,6 +693,27 @@ export function createPreloadStub(
     },
     onNotificationActivated: () => noSubscription('onNotificationActivated'),
 
+    listMachines: () => {
+      note('listMachines');
+      return Promise.resolve([]);
+    },
+    onMachinesChanged: () => noSubscription('onMachinesChanged'),
+    addMachine: () => {
+      note('addMachine');
+      return Promise.resolve({
+        ok: false as const,
+        problem: 'Nothing answers at this address.',
+        fix: null,
+      });
+    },
+    removeMachine: () => {
+      note('removeMachine');
+      return Promise.resolve();
+    },
+    openMachine: () => {
+      note('openMachine');
+      return Promise.resolve();
+    },
     getRemoteAccess: (): Promise<RemoteAccessState> => {
       note('getRemoteAccess');
       return Promise.resolve(REMOTE_ACCESS_OFF);

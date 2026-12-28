@@ -591,7 +591,7 @@ export function InboxHost({
         inAppNotice.show({
           id: `thread-retry:${runId}`,
           icon: <CircleAlert className="size-[14px]" />,
-          title: 'Could not run the thread again',
+          title: 'Could not run the chat again',
           detail: reason,
         }),
       ),
@@ -665,7 +665,7 @@ export function InboxHost({
             inAppNotice.show({
               id: `unarchive:${runId}`,
               icon: <CircleAlert className="size-[14px]" />,
-              title: 'Could not unarchive the thread',
+              title: 'Could not unarchive the chat',
               detail: reason,
             });
             return;

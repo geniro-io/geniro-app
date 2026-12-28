@@ -63,6 +63,7 @@ import { effortWords } from './effort-words';
 import {
   LOADING_MODELS_TEXT,
   modelDescription,
+  modelDisplayName,
   modelHint,
   modelLabel,
   modelTitle,
@@ -472,7 +473,7 @@ export function modelSettingsRows(
     return {
       value: ACCOUNT_ROW,
       icon: <IdCard />,
-      label: 'Profile',
+      label: 'Account',
       // The LEAF, like the chip it replaced: a full path is a paragraph in a
       // row that has to state four other settings beside it, and the whole
       // of it is one row down. A NAMED directory says its name instead — the
@@ -492,7 +493,7 @@ export function modelSettingsRows(
         ...(configProfiles.length > 0
           ? [
               {
-                label: 'Profiles',
+                label: 'Accounts',
                 items: configProfiles.map((profile) => ({
                   value: encode(PROFILE, profile.dir),
                   // NAME over PATH, the same row `DirectorySelect` draws.
@@ -537,12 +538,12 @@ export function modelSettingsRows(
           items: [
             {
               value: encode(PROFILE, PROFILE_DEFAULT),
-              label: 'Default profile',
+              label: 'Default account',
               checked: configDir === null,
             },
             {
               value: encode(PROFILE, PROFILE_BROWSE),
-              label: 'Choose config directory…',
+              label: 'Choose settings folder…',
               icon: <FolderOpen />,
               action: true,
               ...macDialogRow(),
@@ -569,13 +570,12 @@ export function modelSettingsRows(
     return {
       value: 'axis:approval:',
       icon: <ShieldCheck />,
-      label: 'Approval',
+      label: 'Permissions',
       // The placeholder the chip used, for the same reason: a run created
       // before the selector existed runs on whatever the CLI defaults to, and
       // naming one of the modes would state a posture nobody chose.
       hint:
-        options.find((option) => option.value === approval)?.label ??
-        'cli default',
+        options.find((option) => option.value === approval)?.label ?? 'default',
       submenu: [
         {
           items: options.map((option) => ({
@@ -595,12 +595,12 @@ export function modelSettingsRows(
     label: 'Model',
     hint:
       model === null
-        ? inheritedLabel(
-            models,
-            inherited?.model,
-            namedModelOnly ? 'not picked' : 'default',
-          )
-        : (modelName ?? optionLabel(models, model)),
+        ? inherited?.model
+          ? modelDisplayName(models, inherited.model)
+          : namedModelOnly
+            ? 'not picked'
+            : 'default'
+        : (modelName ?? modelDisplayName(models, model)),
     submenuSearchPlaceholder: 'Search models…',
     submenu: [
       {
@@ -618,7 +618,11 @@ export function modelSettingsRows(
               label: modelLabel(entry),
               hint: modelHint(entry),
               title: modelTitle(entry),
-              subLabel: modelDescription(entry),
+              subLabel:
+                modelDescription(entry) ??
+                (models.includes(entry) || entry.label === entry.id
+                  ? undefined
+                  : entry.id),
               checked: entry.id === model && !customModel,
             })),
           ...(namedModelOnly
@@ -692,11 +696,11 @@ export function modelSettingsRows(
     modelRow,
     axis(
       <Gauge />,
-      'Effort',
+      'Thinking',
       EFFORT,
       efforts,
       effort,
-      inherited?.label ?? 'default effort',
+      inherited?.label ?? 'default thinking',
       inherited?.effort
         ? effortWords(optionLabel(efforts, inherited.effort))
         : 'default',
@@ -1097,9 +1101,9 @@ export function ModelSettingsSelect(
   const pick = (next: string): void => modelSettingsPick(props, next);
   const modelText =
     model !== null
-      ? (modelName ?? optionLabel(models, model))
+      ? (modelName ?? modelDisplayName(models, model))
       : inherited?.model
-        ? optionLabel(models, inherited.model)
+        ? modelDisplayName(models, inherited.model)
         : namedModelOnly
           ? 'Pick a model…'
           : look === 'chip'
@@ -1110,7 +1114,7 @@ export function ModelSettingsSelect(
       ? {
           name:
             configDir === null
-              ? 'default profile'
+              ? 'default account'
               : configDirName(configDir, configProfiles),
           color: configProfiles.find((entry) => entry.dir === configDir)?.color,
         }
@@ -1168,7 +1172,7 @@ export function ModelSettingsSelect(
     look === 'row' && part === 'account' ? 'Account' : 'Model and its settings';
   const title = `${
     nextTurnOnly ? `${name} — apply to your next message` : name
-  }${look === 'row' || namedProfile === null ? '' : ` · Profile: ${namedProfile.name}`}`;
+  }${look === 'row' || namedProfile === null ? '' : ` · Account: ${namedProfile.name}`}`;
 
   if (phone) {
     return (

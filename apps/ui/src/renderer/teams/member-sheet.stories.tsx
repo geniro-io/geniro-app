@@ -30,7 +30,7 @@ const rows = (open: (view: MemberView) => void): React.JSX.Element => (
       value="2"
       onClick={() => open({ name: 'backups' })}
     />
-    <ValueRow label="Approvals" value="Auto-approve" opens="menu" />
+    <ValueRow label="Permissions" value="Don't ask" opens="menu" />
     <ValueRow
       label="Tools"
       value="3 servers"

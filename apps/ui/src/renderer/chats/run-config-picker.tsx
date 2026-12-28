@@ -911,9 +911,8 @@ export function RunConfigEditor({
                 onChange={(model) => set({ model })}
               />
             </SettingsPanelRow>
-            <SettingsPanelRow label="Approvals">
+            <SettingsPanelRow label="Permissions">
               <ApprovalModeSelect
-                sentenceCase
                 capability={approvalCapabilityFor(agent.agent.agent)}
                 value={
                   isChatApprovalMode(draft.approval) ? draft.approval : null
@@ -931,9 +930,8 @@ export function RunConfigEditor({
         )}
         {!cli ? null : (
           <>
-            <SettingsPanelRow label="Approvals">
+            <SettingsPanelRow label="Permissions">
               <ApprovalModeSelect
-                sentenceCase
                 capability={approvalCapabilityFor(kind)}
                 // Guarded against the CURRENT kind's own modes, unlike a
                 // stored value elsewhere in this app: switching the Agent

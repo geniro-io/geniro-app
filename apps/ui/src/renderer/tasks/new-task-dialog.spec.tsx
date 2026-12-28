@@ -283,7 +283,7 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
     openChip('Model and its settings');
-    press(settingRow('Profile'));
+    press(settingRow('Account'));
     press(valueRow('Claude work'));
     act(() => {
       (
@@ -387,7 +387,7 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
     openChip('Model and its settings');
-    press(settingRow('Profile'));
+    press(settingRow('Account'));
     press(valueRow('Claude work'));
 
     typeTitle('Works as the work profile');

@@ -34,8 +34,7 @@ function bar(
     };
     onOpenSearch?: () => void;
     waiting?: ReactNode;
-    background?: ReactNode;
-    usage?: ReactNode;
+    activity?: ReactNode;
   } = {},
 ): HTMLDivElement {
   ({ root, container } = openRoot());
@@ -54,8 +53,7 @@ function bar(
         onRelaunchUpdate={options.update?.onRelaunch}
         onOpenSearch={options.onOpenSearch}
         waiting={options.waiting}
-        background={options.background}
-        usage={options.usage}
+        activity={options.activity}
       />,
     );
   });

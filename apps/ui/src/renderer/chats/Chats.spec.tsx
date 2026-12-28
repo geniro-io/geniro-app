@@ -1372,7 +1372,7 @@ async function pickSetting(
 
 /** The panel's Profile row, absent on a CLI with no config-directory mechanism. */
 async function hasProfileRow(container: HTMLElement): Promise<boolean> {
-  const options = await openAxis(container, 'Profile');
+  const options = await openAxis(container, 'Account');
   if (options !== undefined) {
     await clickEl(modelTrigger(container));
   }
@@ -13124,7 +13124,7 @@ describe('Chats composer memory & suggestions', () => {
         new MouseEvent('click', { bubbles: true }),
       );
     });
-    const row = axisRow(container, 'Approval');
+    const row = axisRow(container, 'Permissions');
     if (!row) {
       throw new Error('no "Approval" row in the model panel');
     }
@@ -13142,19 +13142,21 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    expect(await approvalStands(container)).toContain('accept edits');
+    expect(await approvalStands(container)).toContain(
+      'Edit files without asking',
+    );
   });
 
   it('persists an approval-mode change as the next default', async () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Approval', 'auto-approve');
+    await pickSetting(container, 'Permissions', "Don't ask");
 
     expect(window.geniro.updateSettings).toHaveBeenCalledWith({
       lastApprovalMode: 'auto',
     });
-    expect(await approvalStands(container)).toContain('auto-approve');
+    expect(await approvalStands(container)).toContain("Don't ask");
   });
 
   it('keeps the pick another device saved between this screen’s read of the settings and its write', async () => {
@@ -13239,7 +13241,7 @@ describe('Chats composer memory & suggestions', () => {
     it('starts the chat on the default profile when that is the pick', async () => {
       const { container, land } = await mountUnread();
 
-      await pickSetting(container, 'Profile', 'Default profile');
+      await pickSetting(container, 'Account', 'Default account');
       await land({ configDirs: { claude: '/profiles/work' } });
       await sendTask(container);
 
@@ -13293,7 +13295,7 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    expect(await approvalStands(container)).toContain('ask');
+    expect(await approvalStands(container)).toContain('Ask first');
   });
 
   /** Type a task into the composer and send it, creating the run. */
@@ -13807,7 +13809,7 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Approval', 'auto-approve');
+    await pickSetting(container, 'Permissions', "Don't ask");
     await pickSetting(container, 'Auto-compact', 'at 80%');
     await pickSetting(container, 'Context window', '1M');
 
@@ -13856,7 +13858,7 @@ describe('Chats composer memory & suggestions', () => {
       root.render(<Chats client={client} handle={handle} active />);
     });
 
-    await pickSetting(container, 'Profile', 'work');
+    await pickSetting(container, 'Account', 'work');
 
     expect(window.geniro.applySettingsChange).toHaveBeenCalledWith({
       patch: { configDirs: { claude: '/profiles/work' } },
@@ -13967,7 +13969,7 @@ describe('Chats composer memory & suggestions', () => {
     // The row LEADS with the leaf now, over the path on a second line — the
     // config picker draws every directory name-over-path. What it reports is
     // still the whole path, asserted below.
-    await pickSetting(container, 'Profile', 'work');
+    await pickSetting(container, 'Account', 'work');
     await sendTask(container);
 
     expect(api.createChat).toHaveBeenCalledWith({
@@ -14012,10 +14014,10 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Profile', 'work');
+    await pickSetting(container, 'Account', 'work');
     await sendTask(container);
     expect(window.geniro.pickProjectFolder).toHaveBeenCalled();
-    await pickSetting(container, 'Profile', 'other');
+    await pickSetting(container, 'Account', 'other');
     await act(async () => {
       pickFolder('/picked');
     });
@@ -14204,17 +14206,17 @@ describe('Chats composer memory & suggestions', () => {
       expect.objectContaining({ model: 'grok-4.6' }),
     );
     // …and `max` is not on offer, which is the whole report.
-    expect(await settingRows(container, 'Effort')).toEqual([
+    expect(await settingRows(container, 'Thinking')).toEqual([
       'High',
       'Xhigh',
-      'default effort',
+      'default thinking',
     ]);
 
     await pickSetting(container, 'Model', 'Claude Opus 5');
 
     // A different model is a different question: the cached Grok answer must
     // not be served for it, or the map is only ever one model deep.
-    expect(await settingRows(container, 'Effort')).toContain('Max');
+    expect(await settingRows(container, 'Thinking')).toContain('Max');
   });
 
   it('lists what the DAEMON reports for whichever CLI is selected', async () => {
@@ -14301,20 +14303,20 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    expect(await settingRows(container, 'Effort')).toEqual([
+    expect(await settingRows(container, 'Thinking')).toEqual([
       'Low',
       'High',
       'Ultracode',
-      'default effort',
+      'default thinking',
     ]);
-    await pickSetting(container, 'Effort', 'Ultracode');
+    await pickSetting(container, 'Thinking', 'Ultracode');
     expect(window.geniro.applySettingsChange).toHaveBeenCalledWith({
       patch: { lastEfforts: { claude: 'ultracode' } },
       expected: expect.anything(),
     });
 
     await pickMenuRow(container, targetTrigger(container), 'cursor-agent');
-    expect(await settingRows(container, 'Effort')).toBeUndefined();
+    expect(await settingRows(container, 'Thinking')).toBeUndefined();
   });
 
   it('sends no effort at all when the composer is on the CLI default', async () => {
@@ -14326,7 +14328,7 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Effort', 'default effort');
+    await pickSetting(container, 'Thinking', 'default thinking');
     await sendTask(container);
 
     expect(api.createChat).toHaveBeenCalled();
@@ -16063,7 +16065,7 @@ describe('Chats — where a new chat starts, and with what', () => {
     const container = await mount(aClient());
     await pickSetting(container, 'Model', 'opus');
     await settle();
-    await pickSetting(container, 'Effort', 'Max');
+    await pickSetting(container, 'Thinking', 'Max');
     await pickSetting(container, 'Model', 'grok');
     await settle();
     expect(modelTrigger(container).textContent).not.toContain('Max');
@@ -25770,7 +25772,7 @@ describe('Chats — signing a server in', () => {
         new MouseEvent('click', { bubbles: true }),
       );
     });
-    const row = axisRow(container, 'Profile');
+    const row = axisRow(container, 'Account');
     expect(row?.textContent).toContain('personal');
     expect(row?.textContent).not.toContain('team');
     // It names no folder file either: a pin that decides nothing must not be
@@ -25812,7 +25814,7 @@ describe('Chats — signing a server in', () => {
     Object.assign(client, { onUsageRecorded: () => () => undefined });
     const container = await mount(client);
     await clickRun(container, 'First chat');
-    await pickSetting(container, 'Profile', 'Choose config directory…');
+    await pickSetting(container, 'Account', 'Choose settings folder…');
     expect(window.geniro.pickProjectFolder).toHaveBeenCalled();
 
     await clickRun(container, 'Second chat');
@@ -26550,7 +26552,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
 
     // And the posture is reachable — and settable — from the panel that
     // replaced it, against the RUN rather than the composer's next-chat default.
-    await pickSetting(container, 'Approval', 'auto-approve');
+    await pickSetting(container, 'Permissions', "Don't ask");
     expect(api.updateChatSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         runId: 'r1',

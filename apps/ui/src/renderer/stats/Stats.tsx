@@ -261,7 +261,7 @@ function PeriodChip({
           type="button"
           aria-label="Period"
           aria-haspopup="dialog"
-          className="h-[30px] rounded-[15px] px-[12px] text-[13.5px]"
+          className="h-[30px] rounded-[15px] px-[12px] text-[13.5px] max-sm:text-[13.5px]"
           onClick={() => setOpen(true)}>
           {label}
           <ChipChevron />

@@ -536,9 +536,7 @@ describe('InboxHost — what the cards’ presses reach', () => {
       )!,
     );
 
-    expect(document.body.textContent).toContain(
-      'Could not run the thread again',
-    );
+    expect(document.body.textContent).toContain('Could not run the chat again');
     expect(document.body.textContent).toContain('the chat is busy');
     expect(gallery()).toBeNull();
   });

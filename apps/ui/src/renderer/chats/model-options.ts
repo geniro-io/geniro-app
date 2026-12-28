@@ -10,14 +10,23 @@ export function modelLabel(model: AgentModel): string {
     : `${model.label} · ${formatTokens(model.contextTokens)}`;
 }
 
-/** A model id or alias as the model menu names it; an id the CLI does not list reads as itself. */
-export function modelDisplayName(models: AgentModel[], model: string): string {
-  const named =
+/** The list's row for a model id or for the resolved id behind an alias, or null when the CLI lists neither. */
+export function listedModel(
+  models: readonly AgentModel[],
+  model: string,
+): AgentModel | null {
+  return (
     models.find((entry) => entry.id === model) ??
     models.find(
       (entry) => entry.id !== 'default' && entry.resolvedModel === model,
-    );
-  return named?.label ?? model;
+    ) ??
+    null
+  );
+}
+
+/** A model id or alias as the model menu names it; an id the CLI does not list reads as itself. */
+export function modelDisplayName(models: AgentModel[], model: string): string {
+  return listedModel(models, model)?.label ?? model;
 }
 
 /** What stands where a model's name goes until the CLI's list has been fetched. */
@@ -59,12 +68,20 @@ export function modelDescription(model: AgentModel): string | undefined {
   );
 }
 
+/** The list with the stored model in it: an exact version stands under the alias that runs it, by its name. */
 export function withSelectedModel(
   models: AgentModel[],
   selected: string | null,
 ): AgentModel[] {
   if (selected === null || models.some((entry) => entry.id === selected)) {
     return models;
+  }
+  const alias = listedModel(models, selected);
+  if (alias !== null) {
+    const version = { ...alias, id: selected, resolvedModel: selected };
+    return models.flatMap((entry) =>
+      entry === alias ? [entry, version] : [entry],
+    );
   }
   const local = selected.startsWith('ollama/');
   return [

@@ -41,7 +41,7 @@ export type FailureCause =
   | { kind: 'unreachable'; said: string }
   | { kind: 'other'; said: string };
 
-const SERVICE = "Geniro's background service";
+const SERVICE = 'Geniro';
 
 /** Why a call failed, read once for every strip that reports one. */
 export function failureCause(err: unknown): FailureCause {

@@ -4,7 +4,7 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 
 ## What's inside
 
-- [**💬 Chats**](chats.md): Pick the agent, model, effort, context window, Fast mode (where the CLI offers it for that model), Claude Code's experimental Code mode (one script that calls many tools; set per chat, team member, project, task or run configuration, and kept for the life of each conversation) and approval mode (Grok Build also offers Auto review: its own reviewer approves routine tool calls and asks you about risky ones). (More on its page.)
+- [**💬 Chats**](chats.md): Pick the agent, model, thinking level, context window, Fast mode (where the CLI offers it for that model), Claude Code's experimental Code mode (one script that calls many tools; set per chat, team member, project, task or run configuration, and kept for the life of each conversation) and permissions (Grok Build also offers **Checks itself**: its own reviewer approves routine tool calls and asks you about risky ones). (More on its page.)
 - [**🎙 Dictation**](dictation.md): Talk instead of typing: the words appear in the field you write in, turned into text on your Mac, and nothing is sent until you send it, unless you ask for that.
 - [**🧑‍🚀 Agents**](saved-agents.md): Keep the agents you work with in one list, each with its role, instructions, model and account; use the same one in chats, teams, cards and schedules, call it from any chat, and share it as a file.
 - [**🧩 Teams**](teams.md): Give each member a face, a role and its own instructions. A lead takes your message; any member can call, message, question and cancel any other. The lead is marked as the lead in the member list and in the chat's Details.

@@ -365,7 +365,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(settingRow('Model'));
     press(valueRow('Opus 5.5'));
     await settle();
-    press(settingRow('Effort'));
+    press(settingRow('Thinking'));
     press(valueRow('High'));
     press(saveButton());
     await settle();
@@ -384,11 +384,13 @@ describe('the schedule dialog: the agent that runs it', () => {
     await settle();
 
     expect(
-      document.body.querySelector('[data-menu-trigger][aria-label="Approval"]'),
+      document.body.querySelector(
+        '[data-menu-trigger][aria-label="Permissions"]',
+      ),
     ).not.toBeNull();
     expect(document.body.querySelectorAll('[role="radio"]')).toHaveLength(0);
 
-    pick('Approval', 'ask');
+    pick('Permissions', 'Ask first');
     press(saveButton());
     await settle();
 
@@ -407,7 +409,7 @@ describe('the schedule dialog: the agent that runs it', () => {
     press(settingRow('Model'));
     press(valueRow('Opus 5.5'));
     await settle();
-    press(settingRow('Effort'));
+    press(settingRow('Thinking'));
     press(valueRow('High'));
 
     pick('Who runs this schedule', 'cursor-agent');
@@ -570,7 +572,7 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
     fillNameAndPrompt('Morning check', 'Check the build');
     pick('Who runs this schedule', 'claude');
     await settle();
-    pick('Approval', 'accept edits');
+    pick('Permissions', 'Edit files without asking');
 
     pick('Who runs this schedule', 'cursor-agent');
     await settle();
@@ -588,7 +590,7 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
     fillNameAndPrompt('Morning check', 'Check the build');
     pick('Who runs this schedule', 'claude');
     await settle();
-    pick('Approval', 'ask');
+    pick('Permissions', 'Ask first');
 
     pick('Who runs this schedule', 'cursor-agent');
     await settle();

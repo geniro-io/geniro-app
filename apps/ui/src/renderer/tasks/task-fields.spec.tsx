@@ -245,7 +245,7 @@ describe('TaskRunConfigRows', () => {
       { ...noProject, target: 'team:review-team' },
     ],
   ])(
-    'says every member of the team a card %s runs in auto-approve',
+    'says every member of the team a card %s runs without asking',
     (_, value, project) => {
       renderRunConfig({
         value,
@@ -257,7 +257,9 @@ describe('TaskRunConfigRows', () => {
         },
       });
 
-      expect(el().textContent).toContain('auto-approve for every member');
+      expect(el().textContent).toContain(
+        "PermissionsDon't ask, for every member",
+      );
     },
   );
 
@@ -426,8 +428,8 @@ describe('TaskRunConfigRows', () => {
     await flush();
 
     openModelChip();
-    press(settingRow('Profile'));
-    press(valueRow('Default profile'));
+    press(settingRow('Account'));
+    press(valueRow('Default account'));
 
     expect(onChange).toHaveBeenCalledWith({ configDir: null });
   });
@@ -466,7 +468,7 @@ describe('TaskRunConfigRows', () => {
     await flush();
 
     openModelChip();
-    press(settingRow('Profile'));
+    press(settingRow('Account'));
     const rows = pageOptionTexts();
     expect(rows.some((text) => text.includes('Claude work'))).toBe(true);
     expect(rows.some((text) => text.includes('Codex work'))).toBe(false);
@@ -493,7 +495,7 @@ describe('TaskRunConfigRows', () => {
 
     openModelChip();
 
-    expect(findSettingRow('Profile')).toBeNull();
+    expect(findSettingRow('Account')).toBeNull();
   });
 });
 
@@ -705,8 +707,8 @@ describe('the Folder row', () => {
     await flush();
 
     openModelChip();
-    press(settingRow('Profile'));
-    press(valueRow('Choose config directory…'));
+    press(settingRow('Account'));
+    press(valueRow('Choose settings folder…'));
     await flush();
 
     expect(pickProjectFolder).toHaveBeenCalledWith('/Users/me/.claude-lab');

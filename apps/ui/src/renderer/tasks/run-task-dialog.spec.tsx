@@ -174,7 +174,7 @@ describe('RunTaskDialog when the folder check fails', () => {
       false,
     );
 
-    expect(text).toContain("Geniro's background service isn't answering");
+    expect(text).toContain("Geniro isn't responding");
     expect(text).not.toContain('Failed to fetch');
   });
 

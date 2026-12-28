@@ -140,7 +140,7 @@ export function MemberRunsOn({
             capability={approvalCapability}
             withheld={PLAN_WITHHELD}
             value={member.approval}
-            rowLabel="Approvals"
+            rowLabel="Permissions"
             own={own.has('approvals')}
             onChange={(approval) =>
               onPatch({ approval: approval as TeamApproval })

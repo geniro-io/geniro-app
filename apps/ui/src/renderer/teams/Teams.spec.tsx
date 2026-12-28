@@ -2578,7 +2578,7 @@ describe('Teams — what a member’s panel says about its approvals and backups
     followUps: [],
   });
 
-  it('says so under Approvals when the member’s CLI does not offer its mode', async () => {
+  it('says so under Permissions when the member’s CLI does not offer its mode', async () => {
     getCapabilities.mockImplementation(capabilities(['ask']));
     await openBuilder();
     await selectMember('Lead');
@@ -2675,7 +2675,7 @@ describe('Teams — a member’s profile', () => {
     await openBuilder();
     await selectMember('Lead');
     await openAccountRow();
-    await pickOption('Choose config directory');
+    await pickOption('Choose settings folder');
     await selectMember('QA');
     await act(async () => {
       pickFolder('/profiles/picked');

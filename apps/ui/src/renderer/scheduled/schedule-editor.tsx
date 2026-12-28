@@ -653,7 +653,7 @@ function ScheduleApproval({
   const kind = runsAsCli(target);
   const capability = kind === null ? undefined : approvalCapabilityOf(kind);
   return (
-    <Field label="Approval">
+    <Field label="Permissions">
       {team || saved ? (
         <p className="m-0 text-[13px] text-muted-foreground">
           {team ? TEAM_APPROVAL_NOTE : AGENT_APPROVAL_NOTE}
@@ -663,7 +663,7 @@ function ScheduleApproval({
           {NO_AGENT_APPROVAL_NOTE}
         </p>
       ) : loading ? (
-        <LoadingChip noun="approval modes" />
+        <LoadingChip noun="permissions" />
       ) : capability === undefined ? (
         <p className="m-0 text-[13px] text-muted-foreground">
           {UNREAD_APPROVAL_NOTE}
@@ -672,7 +672,6 @@ function ScheduleApproval({
         <ApprovalModeSelect
           capability={capability}
           value={target.approval ?? ChatApprovalMode.Auto}
-          ariaLabel="Approval"
           className="self-start"
           onChange={(next) =>
             draft.set((current) => ({

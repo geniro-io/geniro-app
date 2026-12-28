@@ -368,8 +368,8 @@ describe('applicationMenuTemplate', () => {
   };
 
   it.each([
-    ['File', 'New Thread', 'new-thread'],
-    ['File', 'Close Thread', 'close-thread'],
+    ['File', 'New Chat', 'new-thread'],
+    ['File', 'Close Chat', 'close-thread'],
     ['View', 'Toggle Sidebar', 'toggle-sidebar'],
     ['help', 'Keyboard Shortcuts', 'shortcuts'],
     ['Geniro', 'Settings…', 'settings'],

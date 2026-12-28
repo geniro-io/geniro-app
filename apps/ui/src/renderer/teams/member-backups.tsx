@@ -337,8 +337,8 @@ export function MemberBackup({
               capability={approvals}
               withheld={PLAN_WITHHELD}
               value={approval}
-              rowLabel="Approvals"
-              ariaLabel={`Tool-approval mode for backup ${index + 1}`}
+              rowLabel="Permissions"
+              ariaLabel={`Permissions for backup ${index + 1}`}
               onChange={(next) =>
                 onChange({ ...backup, approval: next as TeamApproval })
               }

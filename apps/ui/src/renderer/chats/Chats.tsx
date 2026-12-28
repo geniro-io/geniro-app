@@ -1545,7 +1545,7 @@ export function Chats({
    * belongs to the whole app (notifications, the archive sweep, global search).
    */
   hosted?: HostedThread | null;
-  firstLaunchAgent?: CliKind | null;
+  firstLaunchAgent?: CliKind | `agent:${string}` | null;
   onFirstLaunchHandled?: () => void;
   /** The most one transcript page holds whatever `Settings.historyPageSize` says. */
   transcriptPageCap?: number;

@@ -534,9 +534,9 @@ describe('WhoChip', () => {
     });
     const pane = el.textContent ?? '';
     expect(pane).toContain('Model');
-    expect(pane).toContain('Effort');
-    expect(pane).toContain('Approval');
-    expect(pane).toContain('Profile');
+    expect(pane).toContain('Thinking');
+    expect(pane).toContain('Permissions');
+    expect(pane).toContain('Account');
   });
 
   it('lists every other setting with its value on the first level, under Advanced, with no More settings level', () => {
@@ -638,10 +638,10 @@ describe('WhoChip', () => {
     expect(row(el, 'cursor-agent')).not.toBeNull();
   });
 
-  it('searches the CLIs alone where there is no agent or team to pick', () => {
+  it('searches the agent apps alone where there is no agent or team to pick', () => {
     const el = render({ teams: [] });
     expect(
-      el.querySelector('input[placeholder="Search CLIs…"]'),
+      el.querySelector('input[placeholder="Search agent apps…"]'),
     ).not.toBeNull();
   });
 
@@ -716,7 +716,7 @@ describe('WhoChip', () => {
         'axis:approval:',
         'axis:autocompact:',
       ]);
-      expect(row(document.body, 'who').textContent).toContain('CLI');
+      expect(row(document.body, 'who').textContent).toContain('Agent app');
       expect(row(document.body, 'who').textContent).toContain(
         agentDisplayName(PUBLISHED_IDENTITIES, 'claude'),
       );

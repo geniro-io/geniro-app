@@ -133,7 +133,7 @@ export function ManagerStart({
             capability={capability}
             value={approval}
             withheld={PLAN_WITHHELD}
-            ariaLabel="Tool-approval mode of the manager"
+            ariaLabel="Permissions of the manager"
             onChange={(mode) => onPick({ ...choice, approval: mode })}
           />
         ) : null}

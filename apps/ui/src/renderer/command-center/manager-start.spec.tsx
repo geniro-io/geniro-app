@@ -180,7 +180,7 @@ describe('ManagerStart', () => {
     const onPick = vi.fn();
     await renderStart({ ...CHOICE, agent: 'claude' }, onPick, vi.fn(), vi.fn());
 
-    await click(picker('Tool-approval mode of the manager')!);
+    await click(picker('Permissions of the manager')!);
     expect(optionNamed(labelOf('plan'))).toBeUndefined();
     await click(optionNamed(labelOf('auto'))!);
 

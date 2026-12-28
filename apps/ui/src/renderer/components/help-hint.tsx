@@ -2,6 +2,7 @@ import { HelpCircle } from 'lucide-react';
 
 import { HINT_PANEL_CLASS, HoverPopover } from './hover-popover';
 import {
+  PHONE_TOUCH_REACH_CLASS,
   PHONE_TOUCH_REACH_TIGHT_CLASS,
   TOUCH_REACH_OVER_WORDS_CLASS,
   TOUCH_REACH_PAST_CLASS,
@@ -12,6 +13,7 @@ const REACH = {
   tight: PHONE_TOUCH_REACH_TIGHT_CLASS,
   words: TOUCH_REACH_OVER_WORDS_CLASS,
   past: TOUCH_REACH_PAST_CLASS,
+  square: PHONE_TOUCH_REACH_CLASS,
 };
 
 /**
@@ -33,7 +35,7 @@ export function HelpHint({
   subject: string;
   align?: 'start' | 'end';
   slot?: string;
-  /** `words`: the words before it are no press; `past`: nothing is pressed within 26px after it. */
+  /** `words`: the words before it are no press; `past`: nothing is pressed within 26px after it; `square`: nothing is pressed within 15px of it. */
   reach?: keyof typeof REACH;
   children: React.ReactNode;
 }): React.JSX.Element {

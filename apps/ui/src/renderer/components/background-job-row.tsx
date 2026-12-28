@@ -44,10 +44,10 @@ function StatusGlyph({
 }
 
 /**
- * One background job, the same in the title bar's panel and in the full
- * history: what it is, for which thread, where it stands or what it ended
- * with, and its cost, time and when. The row opens its thread; a result that
- * waits for review offers the way to it.
+ * One background job, the same while it runs and in the finished list: what it
+ * is, for which chat, where it stands or what it ended with, and its cost,
+ * time and when. The row opens its chat; a result that waits for review
+ * offers the way to it.
  */
 export function BackgroundJobRow({
   job,
@@ -76,7 +76,7 @@ export function BackgroundJobRow({
         <button
           type="button"
           disabled={!canOpen}
-          title={canOpen ? 'Open this thread' : undefined}
+          title={canOpen ? 'Open this chat' : undefined}
           onClick={() => {
             if (job.runId !== null) {
               onOpenThread?.(job.runId);

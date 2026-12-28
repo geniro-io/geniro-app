@@ -12,7 +12,7 @@ import type { TeamLoad } from './team-preview-pane';
 import { useModelDisplayName } from './use-model-display-name';
 
 export const CLI_PREVIEW_NOTE =
-  'The CLI as it is: no name, role or instructions. It can still call your agents.';
+  'The agent app as it is: no name, role or instructions. It can still call your agents.';
 
 const INSET = 'px-[9px]';
 
@@ -140,7 +140,7 @@ export function AgentPreviewFacts({
     <div className="flex flex-col">
       {[
         ['Model', model ?? 'default model'],
-        ['Approvals', approval],
+        ['Permissions', approval],
       ].map(([name, value]) => (
         <Row key={name} gap={2} className={cn(INSET, 'min-h-menu-item')}>
           <RowText className="type-meta text-muted-foreground">{name}</RowText>

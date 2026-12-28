@@ -882,9 +882,7 @@ describe('Dialog — a lost daemon', () => {
       const strip = document.querySelector<HTMLElement>(
         '[role="dialog"] [data-slot="alert-strip"]',
       );
-      expect(strip?.textContent).toContain(
-        'Not connected to the local engine.',
-      );
+      expect(strip?.textContent).toContain("Geniro isn't responding.");
       const retry = [...strip!.querySelectorAll('button')].find(
         (button) => button.textContent === 'Retry',
       );

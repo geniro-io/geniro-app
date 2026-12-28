@@ -1,21 +1,22 @@
 import { PROFILE_COLORS } from '../../shared/contracts';
+import { formatBytes } from '../format-bytes';
 import { PALETTE_DOT_CLASS } from './ui/palette';
 import { cn } from './ui/utils';
-
-const KIB = 1024;
 
 /** A process using at least this much of one core is drawn as busy. */
 export const BUSY_CPU_PERCENT = 50;
 
-/** Resident memory in the unit a reader expects from Activity Monitor. */
+/** Resident memory, in the one format every size is written in. */
 export function formatMemory(bytes: number): string {
-  if (bytes < KIB * KIB) {
-    return `${Math.max(0, Math.round(bytes / KIB))} KB`;
-  }
-  if (bytes < KIB * KIB * KIB) {
-    return `${(bytes / (KIB * KIB)).toFixed(1)} MB`;
-  }
-  return `${(bytes / (KIB * KIB * KIB)).toFixed(2)} GB`;
+  return formatBytes(Math.max(0, bytes)) ?? '0 B';
+}
+
+/** Resident memory in GB whatever its size, so a figure keeps its unit from one reading to the next. */
+export function formatGigabytes(bytes: number): string {
+  const gigabytes = Math.max(0, bytes) / 1024 ** 3;
+  return gigabytes > 0 && gigabytes < 0.05
+    ? '<0.1 GB'
+    : `${gigabytes.toFixed(1)} GB`;
 }
 
 /** Percent of one core, as `ps` and Activity Monitor both state it. */
@@ -34,11 +35,13 @@ export function ProcessFigureCells({
   cpuPercent,
   rssBytes,
   strong = false,
+  memoryText = formatMemory,
 }: {
   cpuPercent: number;
   rssBytes: number;
   /** A total rather than one process — drawn at full weight. */
   strong?: boolean;
+  memoryText?: (bytes: number) => string;
 }): React.JSX.Element {
   return (
     <>
@@ -60,7 +63,7 @@ export function ProcessFigureCells({
           'w-16 shrink-0 text-right tabular-nums text-foreground',
           strong && 'font-medium',
         )}>
-        {formatMemory(rssBytes)}
+        {memoryText(rssBytes)}
       </span>
     </>
   );

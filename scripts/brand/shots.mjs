@@ -577,8 +577,9 @@ export const SHOTS = [
     view: { width: 1440, height: 1100 },
     steps: [
       { go: '#/chats' },
-      { click: '[data-slot="app-usage-trigger"]' },
-      { waitText: 'Split by thread' },
+      { click: '[data-slot="activity-trigger"]' },
+      { click: '[data-row="mac"]' },
+      { waitText: 'Split by chat' },
     ],
     clip: { selector: '[data-slot="popover-panel"]', pad: 0 },
   },

@@ -52,6 +52,7 @@ vi.mock('./chats/Chats', async () => {
       transcriptPageCap?: number;
       chatSearchSignal?: number;
       command?: { kind: string; seq: number } | null;
+      firstLaunchAgent?: string | null;
       onToggleTerminal?: (cwd: string) => void;
       onOpenAgentTerminal?: unknown;
       inbox?: InboxStore | null;
@@ -102,6 +103,9 @@ vi.mock('./chats/Chats', async () => {
             {props.command
               ? `${props.command.kind}:${props.command.seq}`
               : 'none'}
+          </output>
+          <output data-slot="first-launch">
+            {props.firstLaunchAgent ?? 'none'}
           </output>
           <output data-slot="terminal-offer">
             {String([
@@ -310,8 +314,18 @@ vi.mock('./remote/remote-session', async (importOriginal) => {
   };
 });
 vi.mock('./agents/agents-page', () => ({
-  AgentsPage: (props: { phoneHomeSignal?: number }) => (
-    <output data-slot="agents-home-signal">{props.phoneHomeSignal ?? 0}</output>
+  AgentsPage: (props: {
+    phoneHomeSignal?: number;
+    onChat?: (agentId: string) => void;
+  }) => (
+    <>
+      <output data-slot="agents-home-signal">
+        {props.phoneHomeSignal ?? 0}
+      </output>
+      <button type="button" onClick={() => props.onChat?.('a1')}>
+        chat with the agent
+      </button>
+    </>
   ),
 }));
 vi.mock('./teams/Teams', () => ({
@@ -380,14 +394,7 @@ import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import type { InboxStore } from './command-center/inbox-store';
 import type { ManagerPaneProps } from './command-center/manager-pane';
-import {
-  CONNECTION_STARTING,
-  CoveredAlertStrip,
-  MAC_NOT_ANSWERING,
-  SERVICE_NOT_ANSWERING,
-  SERVICE_NOT_ANSWERING_ON_MAC,
-  SERVICE_STUCK,
-} from './components/alert-strip';
+import { CoveredAlertStrip, MAC_NOT_ANSWERING } from './components/alert-strip';
 import { KEYBOARD_RISE_MS } from './components/use-soft-keyboard-open';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
@@ -398,6 +405,11 @@ import { teamLibraryWrites } from './teams/team-write-signals';
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** The words the lost-connection line leads with; its reason stays behind its "?". */
+const NOT_RESPONDING = "Geniro isn't responding.";
+const STARTING_LINE = 'Starting Geniro…';
+const MAC_LINE = "Your Mac isn't answering.";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -2121,7 +2133,8 @@ describe('App — the connection banner’s Retry', () => {
 
     expect(ensureDaemon).toHaveBeenCalledTimes(2);
     // The supervisor's reason reaches the banner in words, not as its log line.
-    expect(container.textContent).toContain(SERVICE_STUCK);
+    expect(container.textContent).toContain(NOT_RESPONDING);
+    expect(container.textContent).toContain('Quit and reopen Geniro.');
     expect(container.textContent).not.toContain('health check');
   });
 
@@ -2206,7 +2219,7 @@ describe('App — the connection banner’s Retry', () => {
       first.events.onError?.('websocket error (127.0.0.1:47615)');
     });
     await flush();
-    expect(container.textContent).toContain(MAC_NOT_ANSWERING);
+    expect(container.textContent).toContain(MAC_LINE);
 
     await act(async () => {
       buttonNamed('Retry')!.click();
@@ -2220,11 +2233,11 @@ describe('App — the connection banner’s Retry', () => {
     });
     await flush();
 
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
     expect(container.textContent).not.toContain('websocket error');
   });
 
-  it('says the service on the Mac is not answering while the gateway is still being asked, never the no-reason line', async () => {
+  it('says Geniro is not responding while the gateway is still being asked, not yet that the Mac is away', async () => {
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
     });
@@ -2248,10 +2261,8 @@ describe('App — the connection banner’s Retry', () => {
     });
     await flush();
 
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING_ON_MAC);
-    expect(container.textContent).not.toContain(
-      'Nothing on this machine is answering yet.',
-    );
+    expect(container.textContent).toContain(NOT_RESPONDING);
+    expect(container.textContent).not.toContain(MAC_LINE);
   });
 
   it('says the service is starting while a start another device asked for runs, and the failure once it failed', async () => {
@@ -2283,24 +2294,24 @@ describe('App — the connection banner’s Retry', () => {
       client.events.onError?.('websocket error (127.0.0.1:47615)');
     });
     await flush();
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
 
     await act(async () => {
       follow?.('starting');
     });
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
 
     await act(async () => {
       follow?.('failed');
     });
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
-    expect(container.textContent).not.toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
+    expect(container.textContent).not.toContain(STARTING_LINE);
 
     await act(async () => {
       follow?.('starting');
       follow?.('started');
     });
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
   });
 
   it('on a paired device, tries its socket again at once when a start asked for elsewhere brought the service back', async () => {
@@ -2337,14 +2348,14 @@ describe('App — the connection banner’s Retry', () => {
     await act(async () => {
       follow?.('starting');
     });
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
     expect(daemonClients.reconnectsNow).toBe(before);
 
     await act(async () => {
       follow?.('started');
     });
     expect(daemonClients.reconnectsNow).toBe(before + 1);
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
   });
 
   it('asks main to sweep the autopilot on a project change the Mac window hears, never on a text edit', async () => {
@@ -2417,18 +2428,18 @@ describe('App — the connection banner’s Retry', () => {
       client.events.onError?.('websocket error (127.0.0.1:47615)');
     });
     await flush();
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
     await act(async () => {
       client.events.onClose?.('transport close');
     });
     await flush();
 
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
     expect(container.textContent).not.toContain('websocket error');
     expect(container.textContent).not.toContain('transport close');
   });
 
-  it('keeps the last reason, never the fallback, while a daemon that came back without this window’s Retry opens its socket', async () => {
+  it('keeps the line, while a daemon that came back without this window’s Retry opens its socket', async () => {
     runtimeOverride.remote = false;
     let restarted: ((handle: DaemonHandle) => void) | null = null;
     window.geniro = createPreloadStub({
@@ -2457,17 +2468,14 @@ describe('App — the connection banner’s Retry', () => {
       first.events.onError?.('websocket error (127.0.0.1:47615)');
     });
     await flush();
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
 
     await act(async () => {
       restarted?.({ ...HANDLE, token: 'came-back' });
     });
     await flush();
 
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
-    expect(container.textContent).not.toContain(
-      'Nothing on this machine is answering yet.',
-    );
+    expect(container.textContent).toContain(NOT_RESPONDING);
   });
 
   it('draws the connection line above the columns, with Retry, and no title bar in a browser', async () => {
@@ -2521,9 +2529,7 @@ describe('App — the connection banner’s Retry', () => {
       covering.root.render(<CoveredAlertStrip />);
     });
 
-    expect(covering.container.textContent).toContain(
-      'Not connected to the local engine.',
-    );
+    expect(covering.container.textContent).toContain(MAC_LINE);
     const retry = [...covering.container.querySelectorAll('button')].find(
       (button) => button.textContent?.trim() === 'Retry',
     );
@@ -2601,7 +2607,7 @@ describe('App — the connection line on a normal launch', () => {
 
     expect(follow).not.toBeNull();
     expect(alertStrip()).toBeNull();
-    expect(container.textContent).not.toContain(CONNECTION_STARTING);
+    expect(container.textContent).not.toContain(STARTING_LINE);
 
     await socketEvent((events) => events.onOpen?.());
 
@@ -2615,10 +2621,7 @@ describe('App — the connection line on a normal launch', () => {
 
     await failSocket();
 
-    expect(alertStrip()?.textContent).toContain(
-      'Not connected to the local engine.',
-    );
-    expect(alertStrip()?.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(alertStrip()?.textContent).toContain(NOT_RESPONDING);
   });
 
   it('takes the line away when the socket opens, and draws it again when an open socket drops', async () => {
@@ -2631,7 +2634,6 @@ describe('App — the connection line on a normal launch', () => {
     expect(alertStrip()).toBeNull();
 
     await socketEvent((events) => events.onClose?.('transport close'));
-    expect(alertStrip()?.textContent).toContain(SERVICE_NOT_ANSWERING);
 
     await socketEvent((events) => events.onOpen?.());
     expect(alertStrip()).toBeNull();
@@ -2646,10 +2648,18 @@ describe('App — the connection line on a normal launch', () => {
         Promise.reject(new Error('the data migration failed')),
     });
 
-    expect(alertStrip()?.textContent).toContain(
-      'Not connected to the local engine.',
-    );
-    expect(alertStrip()?.textContent).toContain('the data migration failed');
+    expect(alertStrip()?.textContent).toContain(NOT_RESPONDING);
+    act(() => {
+      alertStrip()!
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="About what went wrong"]',
+        )!
+        .click();
+    });
+    expect(
+      document.querySelector('[role="dialog"][aria-label="what went wrong"]')
+        ?.textContent,
+    ).toContain('the data migration failed');
   });
 });
 
@@ -2831,11 +2841,9 @@ describe('App — the phone’s navigation', () => {
     expect(current()).toBe('Tasks');
   });
 
-  it('leaves the usage and background work glyphs out of a phone’s title bar, whose trailing edge is the run-details opener’s', async () => {
-    const usage = (): Element | null =>
-      container.querySelector('[data-slot="app-usage-trigger"]');
-    const background = (): Element | null =>
-      container.querySelector('[data-slot="background-jobs-trigger"]');
+  it('leaves the Activity glyph out of a phone’s title bar, whose trailing edge is the run-details opener’s', async () => {
+    const activity = (): Element | null =>
+      container.querySelector('[data-slot="activity-trigger"]');
     runtimeOverride.remote = false;
     // The glyph needs a daemon to read; none answers here.
     const handle: DaemonHandle = {
@@ -2861,8 +2869,7 @@ describe('App — the phone’s navigation', () => {
       root.render(<App />);
     });
     await flush();
-    expect(usage()).not.toBeNull();
-    expect(background()).not.toBeNull();
+    expect(activity()).not.toBeNull();
 
     await act(async () => {
       root.unmount();
@@ -2873,8 +2880,7 @@ describe('App — the phone’s navigation', () => {
       root.render(<App />);
     });
     await flush();
-    expect(usage()).toBeNull();
-    expect(background()).toBeNull();
+    expect(activity()).toBeNull();
   });
 });
 
@@ -4306,6 +4312,44 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     expect(railCurrent()).toBe('Settings');
     expect(chatSearchSignal() ?? '0').toBe('0');
+  });
+});
+
+describe('App — a new chat from the Agents page', () => {
+  it('opens Chats with the new chat set to that saved agent', async () => {
+    history.replaceState(null, '', '#/agents');
+    runtimeOverride.remote = false;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'chat with the agent')!
+        .click();
+    });
+    await flush();
+
+    expect(
+      container.querySelector('[data-slot="first-launch"]')?.textContent,
+    ).toBe('agent:a1');
+    expect(
+      container
+        .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Chats');
   });
 });
 

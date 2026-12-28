@@ -15,7 +15,10 @@ import { Switch } from '../components/ui/switch';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
-import { PHONE_HEAD_TITLE_CHARS } from './knowledge-doc-head';
+import {
+  DOCUMENT_COLUMN_CLASS,
+  PHONE_HEAD_TITLE_CHARS,
+} from './knowledge-doc-head';
 import { KnowledgeFact, KnowledgeFactList } from './knowledge-facts';
 import { hidesSource } from './knowledge-hidden';
 import { KnowledgeHistory } from './knowledge-history';
@@ -116,7 +119,11 @@ export function KnowledgeDocumentLoading({
       data-slot="knowledge-loading"
       role="status"
       aria-label="Loading the document">
-      <div className="flex h-[60px] items-center gap-[6px] px-[24px] max-sm:h-[54px] max-sm:border-b max-sm:border-border max-sm:pl-[6px]">
+      <div
+        className={cn(
+          DOCUMENT_COLUMN_CLASS,
+          'flex h-[60px] items-center gap-[6px] max-sm:h-[54px] max-sm:border-b max-sm:border-border max-sm:pl-[6px]',
+        )}>
         {phone ? (
           <Button
             type="button"
@@ -133,7 +140,11 @@ export function KnowledgeDocumentLoading({
         ) : null}
         <Skeleton className="h-[14px] w-[220px]" />
       </div>
-      <div className="flex max-w-[808px] flex-col gap-[14px] px-[24px] pt-[16px] max-sm:px-[16px]">
+      <div
+        className={cn(
+          DOCUMENT_COLUMN_CLASS,
+          'flex flex-col gap-[14px] pt-[16px]',
+        )}>
         <Skeleton className="w-[70%]" />
         <Skeleton className="w-[50%]" />
         <Skeleton className="w-[62%]" />

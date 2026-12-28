@@ -90,7 +90,7 @@ export function KnowledgeLastRead({
     <section
       data-slot="knowledge-last-read"
       aria-labelledby="knowledge-last-read"
-      className="flex max-w-[768px] flex-col gap-[6px] px-[18px] pt-[22px]">
+      className="mx-auto flex w-full max-w-[768px] flex-col gap-[6px] px-[18px] pt-[22px]">
       <h2
         id="knowledge-last-read"
         className="m-0 px-[10px] text-[12.5px] leading-[20px] font-medium text-muted-foreground">

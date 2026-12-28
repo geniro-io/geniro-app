@@ -448,7 +448,7 @@ export function attentionReadFailure({
       ? 'The items waiting for your review could not be read.'
       : null) ??
     (noticesFailed
-      ? 'Finished threads and decisions waiting for you could not be read.'
+      ? 'Finished chats and decisions waiting for you could not be read.'
       : null)
   );
 }

@@ -121,7 +121,7 @@ describe('ChatHeader', () => {
       'Rename',
       'Browser',
       'Terminal',
-      'Fix pull requests',
+      'Fix failed checks and conflicts',
       'Analyze chat…',
       'Save lessons now',
       'Export to a file',
@@ -217,10 +217,10 @@ describe('ChatHeader', () => {
     expect(onUnarchive).toHaveBeenCalledTimes(1);
   });
 
-  it('checks Fix pull requests in the ⋯ menu while they are on, switches them from there, and has no such row without a switch', () => {
+  it('checks Fix failed checks and conflicts in the ⋯ menu while they are on, switches them from there, and has no such row without a switch', () => {
     const toggle = vi.fn();
     const fixRow = (rows: HTMLElement[]): HTMLElement | undefined =>
-      rows.find((row) => labelOf(row) === 'Fix pull requests');
+      rows.find((row) => labelOf(row) === 'Fix failed checks and conflicts');
 
     const row = fixRow(
       menuRows(

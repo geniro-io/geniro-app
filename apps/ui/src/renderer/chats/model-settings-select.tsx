@@ -630,7 +630,7 @@ export function modelSettingsRows(
             : [
                 {
                   value: encode(MODEL, DEFAULT),
-                  label: inherited?.label ?? 'default model',
+                  label: inherited?.label ?? 'Default model',
                   subLabel:
                     inherited === undefined
                       ? 'No model sent — the agent’s own setting decides'
@@ -1106,9 +1106,7 @@ export function ModelSettingsSelect(
         ? modelDisplayName(models, inherited.model)
         : namedModelOnly
           ? 'Pick a model…'
-          : look === 'chip'
-            ? 'default model'
-            : 'Default model';
+          : 'Default model';
   const namedProfile =
     showProfile && offersProfile(props)
       ? {

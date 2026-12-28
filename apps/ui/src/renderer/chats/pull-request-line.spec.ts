@@ -212,7 +212,7 @@ describe('pullRequestLineOf', () => {
       FAILED,
       called('folder'),
       'CI failed',
-      'this thread’s folder is gone',
+      'this chat’s folder is gone',
       null,
     ],
     [
@@ -236,7 +236,7 @@ describe('pullRequestLineOf', () => {
       FAILED,
       waiting('question'),
       'CI failed',
-      'waits for your answer in this thread',
+      'waits for your answer in this chat',
       null,
     ],
     [
@@ -252,7 +252,7 @@ describe('pullRequestLineOf', () => {
       FAILED,
       waiting('held'),
       'CI failed',
-      'waits for you to continue this thread',
+      'waits for you to continue this chat',
       null,
     ],
     [
@@ -260,7 +260,7 @@ describe('pullRequestLineOf', () => {
       FAILED,
       waiting('stopped'),
       'CI failed',
-      'you stopped this thread',
+      'you stopped this chat',
       'send',
     ],
     [
@@ -268,7 +268,7 @@ describe('pullRequestLineOf', () => {
       FAILED,
       waiting('failed'),
       'CI failed',
-      'this thread ended with an error',
+      'this chat ended with an error',
       'send',
     ],
     [

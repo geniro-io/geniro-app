@@ -67,7 +67,7 @@ const KIND_LABEL: Record<RowKind, string> = {
 const ORIGIN_LABEL: Record<ToolUsageSubjectDtoByOriginInner['origin'], string> =
   {
     direct: 'Direct',
-    subagent: 'Sub-agent',
+    subagent: 'Helper',
     script: 'Geniro script',
     cliScript: 'Agent app code mode',
   };
@@ -140,7 +140,7 @@ function countingNotes(data: ToolUsageListDto): readonly string[] {
   const lines: string[] = [];
   if (data.liveSince !== null) {
     lines.push(
-      `Capabilities, sub-agent calls and offers from ${formatDate(data.liveSince)}.`,
+      `Capabilities, helper calls and offers from ${formatDate(data.liveSince)}.`,
     );
   }
   if (
@@ -184,7 +184,7 @@ function scriptCallsOf(row: ToolUsageRow): number {
 }
 
 function callsText(row: ToolUsageRow): string {
-  const split = [`${formatCount(row.subagentCalls)} sub-agent`];
+  const split = [`${formatCount(row.subagentCalls)} helper`];
   if (scriptCallsOf(row) > 0) {
     split.push(`${formatCount(scriptCallsOf(row))} script`);
   }
@@ -437,7 +437,7 @@ function UsageTable({
       cell: (row) => formatCount(row.calls),
     },
     {
-      header: 'Sub-agent',
+      header: 'Helper',
       sortKey: 'subagent',
       align: 'end',
       hideBelow: '32rem',

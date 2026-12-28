@@ -83,7 +83,7 @@ describe('thread message rows in the transcript', () => {
         item={systemRow({
           severity: 'info',
           message:
-            'Message to "Otter" waits, because the user stopped that thread.',
+            'Message to "Otter" waits, because the user stopped that chat.',
           threadMessageSent: {
             toRunId: 'r-otter',
             title: 'Otter',
@@ -100,7 +100,7 @@ describe('thread message rows in the transcript', () => {
     expect(sent?.dataset.kind).toBe('sent');
     expect(
       sent?.querySelector('[data-slot="thread-event-outcome"]')?.textContent,
-    ).toBe('Waits, because the user stopped that thread');
+    ).toBe('Waits, because the user stopped that chat');
   });
 
   it('draws a finished thread as its card, not as the bare done line', () => {

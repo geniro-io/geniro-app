@@ -144,21 +144,21 @@ export function removalBlocks(plan: RemovalPlan): RemovalBlockView[] {
     const [firstKept] = keptGroups;
     const name =
       plan.threads.length > 0
-        ? plural(plan.threads.length, 'sample thread', 'sample threads')
+        ? plural(plan.threads.length, 'sample chat', 'sample chats')
         : plan.groups.length === 1 && plan.groups[0]
           ? `Group “${plan.groups[0].name}”`
           : plural(plan.groups.length, 'group', 'groups');
     const line =
       plan.threads.length === 0
         ? firstGoing === undefined
-          ? 'It holds your own threads'
+          ? 'It holds your own chats'
           : 'Made by you during the practice'
         : firstGoing !== undefined
           ? goingGroups.length === 1
             ? `and the group “${firstGoing.name}”`
             : `and ${goingGroups.length} groups`
           : firstKept !== undefined
-            ? `The group “${firstKept.name}” stays: it holds your threads`
+            ? `The group “${firstKept.name}” stays: it holds your chats`
             : plan.threads.map((thread) => thread.title).join(', ');
     blocks.push({
       id: 'threads',
@@ -191,7 +191,7 @@ export function removalBlocks(plan: RemovalPlan): RemovalBlockView[] {
       icon: Folder,
       name: 'Sample folder',
       line: folder.keptForRealThreads
-        ? 'One of your threads works in it'
+        ? 'One of your chats works in it'
         : folder.keptForRealProject
           ? 'One of your projects uses it'
           : pathTail(folder.path),
@@ -228,7 +228,7 @@ export function blockState(
 const BLOCK_NOUN: Readonly<Record<RemovalBlockId, string>> = {
   project: 'The sample project was',
   team: 'The sample team was',
-  threads: 'Some sample threads were',
+  threads: 'Some sample chats were',
   folder: 'The sample folder was',
 };
 
@@ -416,7 +416,7 @@ function leadLine(
   restarting: boolean,
 ): string {
   if (phase === 'done') {
-    return 'All done. Your own threads, projects and teams are untouched.';
+    return 'All done. Your own chats, projects and teams are untouched.';
   }
   if (removalSteps(plan).length === 0) {
     return blocks.length === 0
@@ -426,7 +426,7 @@ function leadLine(
   if (restarting) {
     return plan.project === null ? RESTART_LEAD : RESTART_LEAD_WITH_PROJECT;
   }
-  return 'Only what the practice made goes. Your own threads, projects and teams stay.';
+  return 'Only what the practice made goes. Your own chats, projects and teams stay.';
 }
 
 const NOT_CONNECTED = "Geniro isn't responding.";

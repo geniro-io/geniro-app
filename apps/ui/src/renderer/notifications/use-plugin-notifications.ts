@@ -18,8 +18,8 @@ export function postPluginNotice(
       title: name,
       body:
         items === 0
-          ? 'It needs you: see the manager’s chat'
-          : `${plural(items, 'item', 'items')} in the manager’s chat`,
+          ? 'It needs you: see the Manager’s chat'
+          : `${plural(items, 'item', 'items')} in the Manager’s chat`,
       ...(watched ? { watched: true } : {}),
     })
     .catch((err: unknown) => {

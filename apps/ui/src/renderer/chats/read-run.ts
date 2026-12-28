@@ -32,7 +32,7 @@ export async function readThread(
 ): Promise<RunDto> {
   const run = await readRunById(apis.chats, apis.teams, runId);
   if (run === undefined) {
-    throw new Error('This thread no longer exists.');
+    throw new Error('This chat no longer exists.');
   }
   return run;
 }

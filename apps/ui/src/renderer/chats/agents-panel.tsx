@@ -475,15 +475,15 @@ const ANALYSIS_BUTTON: Record<
   },
   idle: {
     label: 'Open the analysis',
-    title: "Open this thread's analysis",
+    title: "Open this chat's analysis",
   },
   working: {
     label: 'Open the analysis (working)',
-    title: "Open this thread's analysis — it is working",
+    title: "Open this chat's analysis — it is working",
   },
   waiting: {
     label: 'Open the analysis (waiting on you)',
-    title: "Open this thread's analysis — it is waiting on you",
+    title: "Open this chat's analysis — it is waiting on you",
   },
 };
 
@@ -631,7 +631,7 @@ export function ThreadNotesButton({
   onOpen: () => void;
   className?: string;
 }): React.JSX.Element {
-  const label = hasNotes ? 'Open thread notes' : 'Add thread notes';
+  const label = hasNotes ? 'Open chat notes' : 'Add chat notes';
   return (
     <Button
       type="button"
@@ -671,9 +671,9 @@ export function TimelineButton({
       type="button"
       variant="ghost"
       size="icon"
-      aria-label="Thread timeline"
+      aria-label="History"
       aria-haspopup="dialog"
-      title="Thread timeline — what happened on this thread"
+      title="History — what happened in this chat"
       onClick={onOpen}
       className={cn('shrink-0 text-muted-foreground', className)}>
       <GitCommitVertical className="size-4" />
@@ -1841,7 +1841,7 @@ function agentIdentityLine(
       : agentShortName(identities, agent.agent);
   return [
     cli === agent.name ? null : cli,
-    modelName ?? 'default model',
+    modelName ?? 'Default model',
     members.length > 1 && agent.ownPool !== undefined
       ? `slot ${agent.ownPool.member} of ${members.length}`
       : null,
@@ -1861,7 +1861,7 @@ function memberDetail(
           [
             index + 1,
             agentShortName(identities, member.agent),
-            member.model ?? 'default model',
+            member.model ?? 'Default model',
             member.configDir?.split('/').filter(Boolean).at(-1) ?? null,
           ]
             .filter((part) => part !== null)

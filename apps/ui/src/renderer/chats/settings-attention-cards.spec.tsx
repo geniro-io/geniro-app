@@ -518,7 +518,7 @@ describe('SettingsNoticeCard in the gallery', () => {
       card.querySelector('[data-slot="settings-attention-sign-in"]'),
     ).toBeNull();
     expect(card.textContent).toContain('cannot start a turn until you sign in');
-    expect(card.textContent).toContain('Threads that use Claude');
+    expect(card.textContent).toContain('Chats that use Claude');
     expect(card.textContent).toContain('Claude is signed out');
     const footer = card.querySelector<HTMLElement>(
       '[data-slot="transcript-card-footer"]',

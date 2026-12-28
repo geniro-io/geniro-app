@@ -179,7 +179,7 @@ function subjectKindLabel(tool: RecommendationToolView): string {
     ? 'Geniro tool'
     : tool.source === ''
       ? 'CLI tool'
-      : `MCP tool (${tool.source})`;
+      : `Connection tool (${tool.source})`;
 }
 
 function ToolData({
@@ -1300,7 +1300,7 @@ export function RecommendationsCard({
       items: items.filter((item) => item.target === target),
     }))
     .filter((group) => group.items.length > 0);
-  const unit: ProjectionUnit = team ? 'run' : 'thread';
+  const unit: ProjectionUnit = team ? 'run' : 'chat';
   const projectionPopulation =
     teamStats?.population === null || teamStats?.population === undefined
       ? null
@@ -1389,10 +1389,10 @@ export function RecommendationsCard({
             : hotspots.length > 0
               ? team
                 ? 'Team analysis'
-                : 'Analysis of this thread'
+                : 'Analysis of this chat'
               : actions !== undefined || team
                 ? 'Recommendations'
-                : 'Analysis of this thread'
+                : 'Analysis of this chat'
         }
         meta={
           keptAsReport

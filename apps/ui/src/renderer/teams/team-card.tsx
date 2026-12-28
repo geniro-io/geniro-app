@@ -286,8 +286,8 @@ function SetupMark({
       data-blocking={blocking || undefined}
       title={
         checkedAt === null
-          ? 'MCP not checked yet'
-          : `MCP last checked ${formatUpdated(checkedAt)}`
+          ? 'Connections not checked yet'
+          : `Connections last checked ${formatUpdated(checkedAt)}`
       }
       className="-my-[3px] ml-auto inline-flex shrink-0">
       <WarnPill

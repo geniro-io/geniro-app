@@ -4444,7 +4444,7 @@ describe('useChatRun — jumping to a hit outside the loaded window', () => {
     await act(async () => {
       await harness.state().loadAround(2000);
     });
-    expect(said()).toContain('load that part of the thread');
+    expect(said()).toContain('load that part of the chat');
 
     await act(async () => {
       await harness.state().returnToTail();

@@ -1057,7 +1057,7 @@ async function openThreadNotes(
 ): Promise<HTMLTextAreaElement> {
   await pickHeaderAction(container, 'Notes');
   return document.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Thread notes"]',
+    'textarea[aria-label="Chat notes"]',
   )!;
 }
 
@@ -7029,7 +7029,7 @@ describe('Chats — what geniro does about a thread’s pull requests', () => {
         .click();
     });
     const panel = container.querySelector('[data-slot="thread-inspector"]')!;
-    expect(panel.textContent).toContain('Fix CI and conflicts in this chat');
+    expect(panel.textContent).toContain('Fix failed checks and conflicts in this chat');
     expect(
       panel.querySelector('[data-slot="pull-request-line"]')?.textContent,
     ).toContain('CI still fails after 3 tries');
@@ -7330,7 +7330,7 @@ describe('Chats — the changes chip', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(chipOf(container)?.title).toContain('in this thread’s work');
+    expect(chipOf(container)?.title).toContain('in this chat’s work');
     expect(chipOf(container)?.title).toContain('acme/platform#87: 3 files');
     expect(getPullRequestChanges).not.toHaveBeenCalled();
 
@@ -7386,7 +7386,7 @@ describe('Chats — the changes chip', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(chipOf(container)?.title).toContain('in this thread’s pull request');
+    expect(chipOf(container)?.title).toContain('in this chat’s pull request');
 
     await act(async () => {
       chipOf(container)?.click();
@@ -13230,12 +13230,12 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Permissions', "Don't ask");
+    await pickSetting(container, 'Permissions', 'Don’t ask');
 
     expect(window.geniro.updateSettings).toHaveBeenCalledWith({
       lastApprovalMode: 'auto',
     });
-    expect(await approvalStands(container)).toContain("Don't ask");
+    expect(await approvalStands(container)).toContain('Don’t ask');
   });
 
   it('keeps the pick another device saved between this screen’s read of the settings and its write', async () => {
@@ -13888,7 +13888,7 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Permissions', "Don't ask");
+    await pickSetting(container, 'Permissions', 'Don’t ask');
     await pickSetting(container, 'Auto-compact', 'at 80%');
     await pickSetting(container, 'Context window', '1M');
 
@@ -14324,14 +14324,14 @@ describe('Chats composer memory & suggestions', () => {
     expect(await settingRows(container, 'Model')).toEqual([
       'Fable',
       'opus',
-      'default model',
+      'Default model',
     ]);
 
     await pickMenuRow(container, targetTrigger(container), 'cursor-agent');
 
     expect(await settingRows(container, 'Model')).toEqual([
       'gpt-5.2-high',
-      'default model',
+      'Default model',
     ]);
     expect(agentsApi.listAgentModels).toHaveBeenCalledWith({
       agent: 'cursor-agent',
@@ -14361,7 +14361,7 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Model', 'default model');
+    await pickSetting(container, 'Model', 'Default model');
     await sendTask(container);
 
     expect(api.createChat).toHaveBeenCalled();
@@ -19800,7 +19800,7 @@ describe('Chats run composer chips', () => {
     await clickRun(container, 'My chat');
     expect(modelTrigger(container).textContent).toContain('opus');
 
-    await pickSetting(container, 'Model', 'default model');
+    await pickSetting(container, 'Model', 'Default model');
 
     expect(api.updateChatSettings).toHaveBeenCalledWith({
       runId: 'r1',
@@ -20024,7 +20024,7 @@ describe('Chats run composer chips', () => {
       await pickSetting(
         container,
         setting,
-        setting === 'Model' ? 'default model' : 'at 80%',
+        setting === 'Model' ? 'Default model' : 'at 80%',
       );
       await refuseOpen();
       expect(stripsOf(container)).toContain(said);
@@ -20342,7 +20342,7 @@ describe('Chats run composer chips', () => {
         ?.getAttribute('aria-expanded');
     expect(expanded()).toBe('false');
     const link = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open Engineer\'s thread"]',
+      '[aria-label="Open Engineer\'s chat"]',
     );
     // jsdom ships no `CSS` namespace; the reveal builds its selector with it.
     vi.stubGlobal('CSS', { escape: (value: string) => value });
@@ -20478,7 +20478,7 @@ describe('Chats run composer chips', () => {
 
     expect(container.querySelector('[data-role="call-block"]')).toBeNull();
     const link = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open Engineer\'s thread"]',
+      '[aria-label="Open Engineer\'s chat"]',
     );
     vi.stubGlobal('CSS', { escape: (value: string) => value });
     try {
@@ -21663,7 +21663,7 @@ describe('Chats sidebar list', () => {
       );
       expect(
         document.querySelector<HTMLTextAreaElement>(
-          'textarea[aria-label="Thread notes"]',
+          'textarea[aria-label="Chat notes"]',
         )?.value,
       ).toBe('kept in the second');
     } finally {
@@ -26683,7 +26683,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
 
     // And the posture is reachable — and settable — from the panel that
     // replaced it, against the RUN rather than the composer's next-chat default.
-    await pickSetting(container, 'Permissions', "Don't ask");
+    await pickSetting(container, 'Permissions', 'Don’t ask');
     expect(api.updateChatSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         runId: 'r1',
@@ -33612,7 +33612,7 @@ describe('Chats — system chats', () => {
     expect(kindOf(container, 'Dev Team change')).toBe('Team builder');
     expect(kindOf(container, 'Project change')).toBe('Project chat');
     expect(kindOf(container, 'Analysis: Planning notes')).toBe(
-      'Thread analysis',
+      'Chat analysis',
     );
     expect(kindOf(container, 'Second chat')).toBeNull();
   });
@@ -33633,7 +33633,7 @@ describe('Chats — system chats', () => {
     expect(ordinary.some((item) => item.startsWith('Save lessons'))).toBe(true);
   });
 
-  it('offers Fix pull requests in the header menu of an ordinary chat and not of a system chat', async () => {
+  it('offers Fix failed checks and conflicts in the header menu of an ordinary chat and not of a system chat', async () => {
     api.listChats.mockResolvedValue([LOOSE, BUILDER]);
     const { client } = makeClient();
     const container = await mount(client);
@@ -33647,10 +33647,10 @@ describe('Chats — system chats', () => {
       return labels;
     };
 
-    expect(await menuLabels('Second chat')).toContain('Fix pull requests');
+    expect(await menuLabels('Second chat')).toContain('Fix failed checks and conflicts');
     const system = await menuLabels('Dev Team change');
     expect(system.length).toBeGreaterThan(0);
-    expect(system).not.toContain('Fix pull requests');
+    expect(system).not.toContain('Fix failed checks and conflicts');
   });
 
   it('does not file a system chat into a group when it is dropped on one, where a chat row files', async () => {
@@ -33770,13 +33770,13 @@ describe('Chats — system chats', () => {
     const container = await mount(client);
     await clickRun(container, 'Analysis: Planning notes');
 
-    expect(headerKind(container)).toBe('System · Thread analysis');
+    expect(headerKind(container)).toBe('System · Chat analysis');
     expect(headerTitle(container)).toBe('Analysis: Planning notes');
     const chip = container.querySelector<HTMLButtonElement>(
       '[data-slot="system-source-chip"]',
     )!;
     expect(chip.getAttribute('aria-label')).toContain('Analyzing:');
-    expect(chip.textContent).toBe('Open the thread');
+    expect(chip.textContent).toBe('Open the chat');
     await act(async () => {
       chip.click();
     });
@@ -33813,7 +33813,7 @@ describe('Chats — system chats', () => {
     expect(api.analyzeThread).toHaveBeenCalledWith(
       expect.objectContaining({ runId: 'r1' }),
     );
-    expect(headerKind(container)).toBe('System · Thread analysis');
+    expect(headerKind(container)).toBe('System · Chat analysis');
     expect(headerTitle(container)).toBe('Analysis: Planning notes');
   });
 
@@ -33831,7 +33831,7 @@ describe('Chats — system chats', () => {
     });
 
     expect(container.textContent).toContain(
-      "Couldn't open the thread analysis: it no longer exists.",
+      "Couldn't open the chat analysis: it no longer exists.",
     );
     expect(document.querySelector('[data-slot="analyze-thread"]')).toBeNull();
   });

@@ -78,9 +78,9 @@ const ARGV_TEXT_FIELDS: readonly (readonly [
   ['role', 'Role', 'role'],
   ['instructions', 'Instructions', 'instructions'],
   ['model', 'Model', 'settings'],
-  ['effort', 'Effort', 'settings'],
+  ['effort', 'Thinking', 'settings'],
   ['contextWindow', 'Context window', 'settings'],
-  ['configDir', 'Config directory', 'settings'],
+  ['configDir', 'Account', 'settings'],
   ['commitEmail', 'Email on commits', 'commitEmail'],
 ];
 
@@ -90,9 +90,9 @@ const POOL_MEMBER_TEXT_FIELDS: readonly (readonly [
   string,
 ])[] = [
   ['model', 'Model'],
-  ['effort', 'Effort'],
+  ['effort', 'Thinking'],
   ['contextWindow', 'Context window'],
-  ['configDir', 'Config directory'],
+  ['configDir', 'Account'],
 ];
 
 const NUL = '\u0000';
@@ -135,7 +135,7 @@ function mcpNameListIssues(
   if (names.length > MAX_MEMBER_MCP_DISABLED) {
     issues.push({
       field,
-      message: `${owner} ${verb} ${names.length} MCP servers — at most ${MAX_MEMBER_MCP_DISABLED} are allowed.`,
+      message: `${owner} ${verb} ${names.length} connections — at most ${MAX_MEMBER_MCP_DISABLED} are allowed.`,
     });
   }
   for (const name of names) {
@@ -143,7 +143,7 @@ function mcpNameListIssues(
     if (problem !== null) {
       issues.push({
         field,
-        message: `${owner}: the ${kind} MCP server name “${name}” ${problem}.`,
+        message: `${owner}: the ${kind} connection name “${name}” ${problem}.`,
       });
     }
   }
@@ -170,13 +170,13 @@ function mcpRegistryDisabledIssues(
   if (ids.length > MAX_MEMBER_MCP_REGISTRY_DISABLED) {
     issues.push({
       field,
-      message: `${owner} switches off ${ids.length} Geniro servers — at most ${MAX_MEMBER_MCP_REGISTRY_DISABLED} are allowed.`,
+      message: `${owner} switches off ${ids.length} Geniro connections — at most ${MAX_MEMBER_MCP_REGISTRY_DISABLED} are allowed.`,
     });
   }
   if (ids.some((id) => id.length > MAX_MCP_REGISTRY_SERVER_ID_LENGTH)) {
     issues.push({
       field,
-      message: `${owner}: a Geniro server id may have at most ${MAX_MCP_REGISTRY_SERVER_ID_LENGTH} characters.`,
+      message: `${owner}: a Geniro connection id may have at most ${MAX_MCP_REGISTRY_SERVER_ID_LENGTH} characters.`,
     });
   }
   return issues;

@@ -511,7 +511,7 @@ describe('a thread question relayed into the manager chat', () => {
   it('says it is no longer open when it closed with no answer, with no buttons', () => {
     renderCard(RELAYED_QUESTION, { expired: true });
     expect(container.textContent).toContain(
-      'No longer open — answered in the thread, or its turn ended.',
+      'No longer open — answered in the chat, or its turn ended.',
     );
     expect(container.textContent).not.toContain('Redis');
     expect(container.querySelectorAll('button')).toHaveLength(0);
@@ -567,7 +567,7 @@ describe('a thread question relayed into the manager chat', () => {
       outcome: 'not-delivered',
     });
     expect(container.textContent).toContain(
-      'Not delivered — the thread no longer waited on this.',
+      'Not delivered — the chat no longer waited on this.',
     );
   });
 
@@ -789,7 +789,7 @@ describe('a relayed question once settled', () => {
     });
     expect(card().dataset.folded).toBe('true');
     expect(container.textContent).toContain(
-      'Not delivered — the thread no longer waited on this.',
+      'Not delivered — the chat no longer waited on this.',
     );
   });
 

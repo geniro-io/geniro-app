@@ -216,7 +216,7 @@ export function rootFiguresOf(root: ChangesRoot): RootFigures {
 export function rootTitleOf(root: ChangesRoot): string {
   return root.kind === 'folder'
     ? root.reading.primary
-      ? 'This thread’s folder'
+      ? 'This chat’s folder'
       : folderName(root.reading.folder)
     : pullRequestHeading(root.result.ref);
 }

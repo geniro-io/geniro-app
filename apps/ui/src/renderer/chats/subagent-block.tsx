@@ -142,7 +142,7 @@ const CARD_NOUN = {
   gallery: 'a gallery',
   surface: 'a card',
   'browser-screenshot': 'a screenshot',
-  'thread-start': 'a new thread',
+  'thread-start': 'a new chat',
   'thread-answer': 'an answer',
   script: 'a script',
   artifact: 'a page',

@@ -659,7 +659,7 @@ export function RunProcesses({
       <div className="flex flex-col gap-1">
         <p className="text-xs max-sm:text-[13px] text-muted-foreground">
           {data.unavailableReason ??
-            'no agent process is running for this thread'}
+            'no agent process is running for this chat'}
         </p>
         {error === null ? null : (
           <p className="text-[12px] max-sm:text-[13px] text-muted-foreground">

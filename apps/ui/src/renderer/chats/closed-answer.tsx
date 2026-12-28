@@ -225,7 +225,7 @@ export function ClosedAnswer({
       ) : null}
       {delivery.state === 'sent' ? (
         <p role="status" className="m-0 text-xs text-muted-foreground">
-          Sent — the thread picks it up from here.
+          Sent — the chat picks it up from here.
         </p>
       ) : null}
       {answers.length === 0 && refusal === null ? null : (

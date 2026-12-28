@@ -95,7 +95,7 @@ export const TOOL_OPERATION_META: Record<
   mcp: {
     icon: Plug,
     tone: 'text-muted-foreground',
-    label: 'MCP tool',
+    label: 'Connection tool',
     accent: NEUTRAL_ACCENT,
   },
   edit: {

@@ -36,7 +36,7 @@ import {
   type InboxCardKind,
 } from './inbox-actions';
 
-const UNTITLED = 'Untitled thread';
+const UNTITLED = 'Untitled chat';
 
 function identityOf(
   known: ThreadIdentity | null,

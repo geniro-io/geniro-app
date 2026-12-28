@@ -320,17 +320,17 @@ describe('ArchiveThreadDialog', () => {
   it('offers the lessons box only when the thread has learning signals', () => {
     renderDialog({ lessons: LESSONS });
     expect(checkbox()!.disabled).toBe(false);
-    expect(document.body.textContent).toContain('Extract lessons first');
+    expect(document.body.textContent).toContain('Save lessons first');
   });
 
   it('says there is nothing to extract in one line, with no dead box, when the thread has no signals or the read failed', () => {
     renderDialog({ lessons: { ...LESSONS, signals: 0 }, extractLessons: true });
     expect(checkbox()).toBeNull();
-    expect(lessonsLine()).toBe('No lessons to extract from this thread');
+    expect(lessonsLine()).toBe('No lessons to extract from this chat');
 
     renderDialog({ lessons: null });
     expect(checkbox()).toBeNull();
-    expect(lessonsLine()).toBe('No lessons to extract from this thread');
+    expect(lessonsLine()).toBe('No lessons to extract from this chat');
   });
 
   it('reports the lessons choice when its box is toggled', () => {
@@ -453,7 +453,7 @@ describe('useArchiveThread', () => {
 
     expect(checkbox()).toBeNull();
     expect(document.body.textContent).toContain(
-      'Checking this thread for lessons…',
+      'Checking this chat for lessons…',
     );
 
     await act(async () => {
@@ -462,7 +462,7 @@ describe('useArchiveThread', () => {
 
     expect(checkbox()).toBeNull();
     expect(document.body.textContent).toContain(
-      'No lessons to extract from this thread',
+      'No lessons to extract from this chat',
     );
   });
 

@@ -321,7 +321,7 @@ function ActionPublisher({
           type="button"
           variant="link"
           className="p-0 text-xs max-sm:min-h-11"
-          aria-label={`Open ${agent}'s thread`}
+          aria-label={`Open ${agent}'s chat`}
           onClick={() => openCall(callId)}>
           {agent}
         </Button>

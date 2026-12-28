@@ -223,7 +223,7 @@ describe('WhoChip', () => {
     container?.remove();
 
     const line = render({ defaultOpen: false, oneLine: true });
-    expect(hiddenBy(line, 'hidden')).toContain('default model');
+    expect(hiddenBy(line, 'hidden')).toContain('Default model');
     expect(hiddenBy(line, 'max-sm:hidden')).toContain('Claude');
     expect(chip(line).querySelector('svg')).not.toBeNull();
   });

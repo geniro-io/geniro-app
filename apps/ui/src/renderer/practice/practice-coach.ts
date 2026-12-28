@@ -97,7 +97,7 @@ function rowTarget(runId: string, title: string): CoachTarget | null {
     return {
       element: button,
       reveal: row,
-      text: `Open the menu of “${title}”: press ⋯, or right-click the thread.`,
+      text: `Open the menu of “${title}”: press ⋯, or right-click the chat.`,
     };
   }
   return row === null
@@ -260,7 +260,7 @@ export function coachFallbackText(
       ? 'Open Projects.'
       : `Open “${context.projectName}” in Projects.`;
   }
-  return `Open Chats and find “${context.title ?? 'the sample thread'}” in the list.`;
+  return `Open Chats and find “${context.title ?? 'the sample chat'}” in the list.`;
 }
 
 /**
@@ -321,7 +321,7 @@ export function coachTarget(
   return (
     option(
       ['New group…'],
-      'Choose New group… to make a group with this thread in it.',
+      'Choose New group… to make a group with this chat in it.',
     ) ??
     option(['Move to group'], 'Choose Move to group.') ??
     rowTarget(runId, title)

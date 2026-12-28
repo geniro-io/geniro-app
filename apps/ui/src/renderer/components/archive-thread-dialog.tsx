@@ -259,8 +259,8 @@ function lessonsLine(
     return lessonTypicalLabel(offered.typical, lessonModel);
   }
   return lessons.state === 'checking'
-    ? 'Checking this thread for lessons…'
-    : 'No lessons to extract from this thread';
+    ? 'Checking this chat for lessons…'
+    : 'No lessons to extract from this chat';
 }
 
 export type LinkedTaskPullRequests =
@@ -468,7 +468,7 @@ export function ArchiveThreadDialog({
             <Checkbox
               checked={extractLessons}
               onCheckedChange={onExtractLessonsChange}
-              label="Extract lessons first"
+              label="Save lessons first"
               description={lessonsLine(lessons, offered, lessonModel)}
             />
           )}

@@ -4673,7 +4673,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         ) {
           setError(
             stripFailureOf(err, {
-              action: 'load that part of the thread',
+              action: 'load that part of the chat',
               source: JUMP_SOURCE,
             }),
           );

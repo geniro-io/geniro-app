@@ -111,7 +111,7 @@ describe('inboxWaitsOf', () => {
       waits.map(({ kind, chatRunId, title }) => [kind, chatRunId, title]),
     ).toEqual([
       ['question', 't1', 'Billing export'],
-      ['question', null, 'Untitled thread'],
+      ['question', null, 'Untitled chat'],
       ['item', null, 'My to-dos'],
     ]);
   });

@@ -220,7 +220,7 @@ export function useHeaderActions(
     [
       {
         value: 'fix-pull-requests',
-        label: 'Fix pull requests',
+        label: 'Fix failed checks and conflicts',
         icon: Wrench,
         run: fixPullRequests?.toggle,
         checked: fixPullRequests?.on,

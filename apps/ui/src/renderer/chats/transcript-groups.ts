@@ -5909,7 +5909,7 @@ function foldToolGroup(pairs: readonly ToolPair[]): {
   // ACCOUNTED for so a group that MIXES delegations with real work still reads
   // as its breakdown rather than falling through to the "Used N tools" line.
   if (mcpCalls > 0) {
-    parts.push(`called ${plural(mcpCalls, 'MCP tool')}`);
+    parts.push(`called ${plural(mcpCalls, 'connection tool')}`);
   }
   return { parts, accounted };
 }

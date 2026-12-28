@@ -4,9 +4,9 @@
 
   The title bar is slimmer and carries the search, what needs you and the background-work and usage readouts; it no longer repeats the open chat's name.
 
-- **More on the phone:** five labelled tabs — Chats, Command, Tasks, Teams and More, which lists Projects, Knowledge, Stats and Settings
+- **Phone tabs:** inside a chat they step aside so the message box has the bottom edge
 
-  Inside a chat the tabs step aside so the message box has the bottom edge. Pressing the tab you are on takes you back to its first page.
+  Pressing the tab you are on takes you back to its first page.
 
 - **Open Storage from the low-disk warning:** the warning now has a button that opens Settings → Storage on the Mac
 

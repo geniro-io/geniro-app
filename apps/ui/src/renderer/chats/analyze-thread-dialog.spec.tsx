@@ -320,7 +320,7 @@ describe('AnalyzeThreadDialog', () => {
     await render(source(), analyzeThread);
 
     openRunAs();
-    expect(panelRow('axis:approval:').textContent).toContain("Don't ask");
+    expect(panelRow('axis:approval:').textContent).toContain('Don’t ask');
     act(() => {
       panelRow('axis:approval:').click();
     });
@@ -330,7 +330,7 @@ describe('AnalyzeThreadDialog', () => {
     expect(options.map((option) => option.textContent)).toEqual([
       'Ask first',
       'Edit files without asking',
-      "Don't ask",
+      'Don’t ask',
     ]);
     await act(async () => {
       options[0]!.click();

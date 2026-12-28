@@ -97,7 +97,7 @@ function ToolList({
   }
   return (
     <div data-slot="tool-usage" className="flex min-w-0 flex-col">
-      <ul aria-label="Tools and MCP servers" className="flex min-w-0 flex-col">
+      <ul aria-label="Tools and connections" className="flex min-w-0 flex-col">
         {shown.map((row) => (
           <li
             key={`${row.mcpServer ?? ''}:${row.tool}`}

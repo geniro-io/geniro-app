@@ -45,7 +45,7 @@ export function askingThreadsOf(
       : [
           {
             runId: card.run.id,
-            title: card.run.title ?? 'Untitled thread',
+            title: card.run.title ?? 'Untitled chat',
             awaiting: card.run.awaiting,
             lastActivityAt: card.run.lastActivityAt ?? card.run.createdAt,
           },

@@ -292,8 +292,8 @@ export function ThreadNotes({
   return (
     <div className="flex flex-col gap-2">
       <ExpandableTextarea
-        title="Thread notes"
-        ariaLabel="Thread notes"
+        title="Chat notes"
+        ariaLabel="Chat notes"
         placeholder="Notes for yourself — the agent never sees them"
         value={held?.mine ?? stored}
         maxLength={MAX_THREAD_NOTES_LENGTH}

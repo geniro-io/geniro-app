@@ -42,7 +42,7 @@ export function systemChatActions(
         {
           label: 'New analysis',
           title:
-            'Set up a new analysis of this thread — starting it replaces this one',
+            'Set up a new analysis of this chat — starting it replaces this one',
           icon: RotateCcw,
           run: handlers.onNewAnalysis,
         },

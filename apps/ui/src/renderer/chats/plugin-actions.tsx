@@ -21,7 +21,7 @@ import { type PluginRuns, usePluginView } from './use-plugin-runs';
 /** The places a plugin's summary stands in, each with the words of its switch. */
 const PLUGIN_PLACE_LABELS: Record<PluginPlaceName, string> = {
   strip: 'Show above the message box',
-  project: 'Show in the manager’s chat',
+  project: 'Show in the Manager’s chat',
 };
 
 /** The switches of a plugin's places. One for every folder stands by no project, so it has no switch for that. */

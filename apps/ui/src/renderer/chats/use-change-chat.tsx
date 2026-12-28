@@ -215,7 +215,7 @@ export function useChangeChat({
           createdAt: chat.createdAt,
           archived: chat.archivedAt !== null,
           working: chat.status === 'running',
-          detail: `${chat.agentKind === null ? 'Agent' : agentShortName(agents, chat.agentKind)} · ${chat.model ?? 'default model'}`,
+          detail: `${chat.agentKind === null ? 'Agent' : agentShortName(agents, chat.agentKind)} · ${chat.model ?? 'Default model'}`,
         }));
   return {
     open,

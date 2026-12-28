@@ -120,7 +120,7 @@ export function threadQuestionRelayOfRow(
 /** What became of an answer pressed on the card, as its verdict row's `outcome` says. */
 function deliveryNote(outcome: unknown): string | null {
   return outcome === 'not-delivered'
-    ? 'Not delivered — the thread no longer waited on this.'
+    ? 'Not delivered — the chat no longer waited on this.'
     : null;
 }
 
@@ -577,7 +577,7 @@ export function ThreadQuestionCard({
           {state === 'closed'
             ? closed(
                 <p className="text-xs text-muted-foreground">
-                  No longer open — answered in the thread, or its turn ended.
+                  No longer open — answered in the chat, or its turn ended.
                 </p>,
               )
             : children}

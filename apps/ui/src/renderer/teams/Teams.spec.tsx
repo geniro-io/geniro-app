@@ -2914,7 +2914,7 @@ describe('Teams — a member’s MCP switches', () => {
       ...container.querySelectorAll<HTMLButtonElement>(
         '[data-slot="member-sheet"] button',
       ),
-    ].find((button) => button.textContent?.trim() === 'Open connections');
+    ].find((button) => button.textContent?.trim() === 'Open Connections');
     expect(sheetFix).toBeDefined();
     act(() => {
       sheetFix!.click();
@@ -3509,7 +3509,7 @@ describe('Teams — a member’s always-on instruction size', () => {
       'Repository files: not measured — REPO-REASON.',
     );
     expect(pooled?.textContent).toContain(
-      'MCP servers: not measured — MCP-REASON.',
+      'Connections: not measured — MCP-REASON.',
     );
     expect(pooled?.textContent).toContain(
       'Added by the CLI, repository files included',

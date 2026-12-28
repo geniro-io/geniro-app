@@ -569,7 +569,7 @@ describe('ModelSettingsSelect', () => {
     rerender({ model: null });
     openAxis(el, 'Model');
     act(() => {
-      submenuRow(el, 'default model')!.click();
+      submenuRow(el, 'Default model')!.click();
     });
     expect(picked).toEqual([]);
 
@@ -731,7 +731,7 @@ describe('ModelSettingsSelect — a chip that names its profile', () => {
 
     expect(profile.textContent).toBe('Claude Work');
     expect(profile.parentElement?.className).toContain('flex-col');
-    expect(profile.previousElementSibling?.textContent).toBe('default model');
+    expect(profile.previousElementSibling?.textContent).toBe('Default model');
     expect(profile.previousElementSibling?.className).not.toContain(
       'max-w-[55%]',
     );
@@ -763,7 +763,7 @@ describe('ModelSettingsSelect — a chip that names its profile', () => {
       const chip = defaultProfileChip(null);
 
       expect(chip.querySelector('[data-slot="chip-profile"]')).toBeNull();
-      expect(chip.textContent).toBe('default model');
+      expect(chip.textContent).toBe('Default model');
       expect(chip.className).not.toContain('h-auto');
       expect(chip.getAttribute('title')).toContain('Account: default account');
     });

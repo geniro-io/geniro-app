@@ -29,7 +29,7 @@ export interface SampleItemDeps {
 }
 
 export const FOLDER_UNCHECKED =
-  'The sample folder was kept: Geniro could not check that no other thread works in it.';
+  'The sample folder was kept: Geniro could not check that no other chat works in it.';
 
 export const FOLDER_NOT_REMOVED =
   'The sample folder could not be removed. Close apps that use it and try again.';
@@ -389,7 +389,7 @@ export async function planRemoval(
   return {
     threads: samples.map((run) => ({
       id: run.id,
-      title: run.title ?? 'Sample thread',
+      title: run.title ?? 'Sample chat',
     })),
     groups: groups
       .filter((group) => sample.groupIds.includes(group.id))

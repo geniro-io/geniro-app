@@ -51,7 +51,7 @@ export function GoalsSection({
       <PanelActionRow
         onClick={onOpen}
         title={goalsSummary(goals.goals)}
-        tooltip="Open the thread's progress"
+        tooltip="Open the chat's progress"
         icon={
           <Target
             aria-hidden="true"

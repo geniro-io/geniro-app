@@ -186,7 +186,7 @@ describe('useMemberFixes', () => {
         poolMember: 2,
       }),
     );
-    expect(fix?.label).toBe('Open connections');
+    expect(fix?.label).toBe('Open Connections');
     act(() => fix!.run());
     await act(async () => {
       await new Promise((resolve) => {
@@ -330,11 +330,11 @@ describe('useMemberFixes', () => {
       fixOf(
         problem({ kind: 'mcp_duplicate', agent: 'claude', server: 'sentry' }),
       )?.label,
-    ).toBe('Open connections');
+    ).toBe('Open Connections');
     const geniro = fixOf(
       problem({ kind: 'mcp_geniro_problem', server: 'linear' }),
     )!;
-    expect(geniro.label).toBe('Open connections');
+    expect(geniro.label).toBe('Open Connections');
     act(() => geniro.run());
     expect(openMcpServers).toHaveBeenCalledTimes(1);
   });

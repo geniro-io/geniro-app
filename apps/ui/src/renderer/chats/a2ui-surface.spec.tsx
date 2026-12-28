@@ -663,7 +663,7 @@ describe('SurfaceCard', () => {
     await renderCard(hostOf(surface, api, { turnOpen: true }));
 
     expect(container.textContent).toContain(
-      'Save · Not sent: the page reloaded before the thread took it. Hidden values are not kept. Enter them and press again.',
+      'Save · Not sent: the page reloaded before the chat took it. Hidden values are not kept. Enter them and press again.',
     );
     expect(pressed(api)).toHaveLength(1);
     expect(everythingStored()).not.toContain('hunter2');

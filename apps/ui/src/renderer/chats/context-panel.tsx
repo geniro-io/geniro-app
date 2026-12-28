@@ -508,12 +508,12 @@ function ContextDetail({
       ) : null}
       {context.servers.length > 0 ? (
         <Section
-          title="MCP servers"
+          title="Connections"
           storageKey="geniro.context-panel.servers"
           summary={summarize(
             context.servers.length,
-            'server',
-            'servers',
+            'connection',
+            'connections',
             sumMeasured(context.servers.map((server) => server.tokens)),
           )}
           rows={context.servers.map((server) => ({
@@ -922,7 +922,7 @@ function Totals({
       data-slot="thread-totals"
       className="flex flex-col gap-1.5 border-t border-border pt-1.5">
       <div className="flex items-baseline gap-1.5">
-        <span className="font-medium text-foreground">This thread</span>
+        <span className="font-medium text-foreground">This chat</span>
         {costUsd === null ? null : (
           <span
             data-slot="thread-cost"

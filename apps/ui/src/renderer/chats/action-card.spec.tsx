@@ -486,7 +486,7 @@ describe('ActionCard', () => {
       container.querySelector('[data-slot="action-publisher"]')?.textContent,
     ).toBe('from Engineer');
     const link = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open Engineer\'s thread"]',
+      '[aria-label="Open Engineer\'s chat"]',
     );
     act(() => link!.click());
     expect(openCall).toHaveBeenCalledWith('call-1');
@@ -497,7 +497,7 @@ describe('ActionCard', () => {
     expect(
       named.querySelector('[data-slot="action-publisher"]')?.textContent,
     ).toBe('from Engineer');
-    expect(named.querySelector('[aria-label="Open Engineer\'s thread"]')).toBe(
+    expect(named.querySelector('[aria-label="Open Engineer\'s chat"]')).toBe(
       null,
     );
 

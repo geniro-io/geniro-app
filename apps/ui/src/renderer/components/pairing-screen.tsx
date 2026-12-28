@@ -1,6 +1,7 @@
 import * as React from 'react';
 
 import { PAIRING_CODE_LENGTH } from '../../shared/remote';
+import { serverName } from '../remote/host-name';
 import { submitPairingCode } from '../remote/remote-session';
 import { LiveInput } from './live-text-fields';
 import {
@@ -139,8 +140,17 @@ export function PairingView({
         <div className="flex flex-col gap-[8px]">
           <h1 className="type-phone-title">Pair this device</h1>
           <p className="text-[14px] leading-normal text-muted-foreground">
-            Enter the {PAIRING_CODE_LENGTH}-digit code shown in Geniro&rsquo;s
-            Settings on your Mac.
+            {serverName() === null ? (
+              <>
+                Enter the {PAIRING_CODE_LENGTH}-digit code shown in
+                Geniro&rsquo;s Settings on your Mac.
+              </>
+            ) : (
+              <>
+                Run <code>geniro pair</code> on {serverName()} and enter the{' '}
+                {PAIRING_CODE_LENGTH}-digit code it prints.
+              </>
+            )}
           </p>
         </div>
         <form className="flex flex-col gap-[8px]" onSubmit={onSubmit}>

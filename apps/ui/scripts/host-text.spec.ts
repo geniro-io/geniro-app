@@ -48,11 +48,11 @@ describe('throughHostText', () => {
 
   it('keeps the words and the spaces of text in the page', () => {
     const page = run(
-      'export default <p>Change it <b>now</b> on your Mac, then\n   come &amp; look {1} here</p>;',
+      'export default <p>Change it <b>now</b> on your Mac, then\n   come &amp; see Geniro&rsquo;s {1} here</p>;',
     ) as { children: unknown[] };
     expect(
       page.children.map((child) => (typeof child === 'object' ? '<b>' : child)),
-    ).toEqual(['Change it ', '<b>', ' on box, then come & look ', 1, ' here']);
+    ).toEqual(['Change it ', '<b>', ' on box, then come & see Geniro’s ', 1, ' here']);
   });
 
   it('leaves types, keys and modules without such copy alone', () => {

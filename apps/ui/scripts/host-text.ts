@@ -78,27 +78,22 @@ export function throughHostText(code: string, path: string): string | null {
   return `import { hostText } from '/remote/host-name.ts';${next}`;
 }
 
-/** JSX drops a line break and its indent, and joins what is left with one space. */
+/** The string the compiler itself makes of the text: its line breaks folded, its entities read. */
 function wrappedJsxText(raw: string): string {
-  const lines = raw.split(/\r?\n/);
-  const text = lines
-    .map((line, at) => {
-      const from = at === 0 ? line : line.trimStart();
-      return at === lines.length - 1 ? from : from.trimEnd();
-    })
-    .filter((line) => line !== '')
-    .join(' ');
-  return `{hostText(${JSON.stringify(unescapeEntities(text))})}`;
-}
-
-function unescapeEntities(text: string): string {
-  return text
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&nbsp;', '\u00a0')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&amp;', '&');
+  const { outputText } = ts.transpileModule(`<a>${raw}</a>`, {
+    fileName: 'text.tsx',
+    compilerOptions: {
+      jsx: ts.JsxEmit.React,
+      target: ts.ScriptTarget.ESNext,
+    },
+  });
+  const string = /React\.createElement\("a", null, (.*)\);\s*$/s.exec(
+    outputText,
+  );
+  if (string?.[1] === undefined) {
+    throw new Error(`Could not read this copy: ${raw}`);
+  }
+  return `{hostText(${string[1]})}`;
 }
 
 /** A key, a module's path or a tag: text the program reads, not the user. */

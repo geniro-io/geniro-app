@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- **Needs you:** the card gives the agent's name its room first, instead of cutting it to a letter beside a long wording and a big count
 - **Chat list:** how long ago a chat last moved keeps counting while the list stays open, and a working chat shows it too
 - **Chat list:** moving a pinned chat while the list shows only some dates no longer changes the place of the pins it hides
 - **Saved setups:** when a setup's branch could not be switched, the reason stays on screen beside the offer to use its prompt

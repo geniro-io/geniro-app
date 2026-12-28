@@ -11,7 +11,7 @@ import { TASK_TYPE_META } from './task-types';
 export const ALL_VIEW = 'all';
 export const ACTIVE_VIEW = 'active';
 export const BACKLOG_VIEW = 'backlog';
-/** The project's big tasks, which are never among the tasks of a view. */
+/** The project's big tasks on a page of their own. */
 export const EPICS_VIEW = 'big-tasks';
 
 export const VIEW_LABELS: Readonly<Record<string, string>> = {
@@ -107,13 +107,17 @@ export function tasksOfView(
   }
 }
 
-export interface StatusGroup {
-  status: string;
+export type Grouping = 'status' | 'type' | 'label' | 'priority' | 'none';
+
+/** Tasks under one heading: `id` is the status, type, label or priority they share. */
+export interface TaskGroup {
+  by: Grouping;
+  id: string;
   tasks: TaskDto[];
 }
 
 /** The list's groups in the order they stand, empty ones left out. */
-export function groupsOf(tasks: readonly TaskDto[]): StatusGroup[] {
+export function groupsOf(tasks: readonly TaskDto[]): TaskGroup[] {
   const unknown = [
     ...new Set(
       tasks
@@ -123,7 +127,7 @@ export function groupsOf(tasks: readonly TaskDto[]): StatusGroup[] {
   ];
   return [...GROUP_ORDER, ...unknown].flatMap((status) => {
     const held = tasks.filter((task) => task.status === status);
-    return held.length === 0 ? [] : [{ status, tasks: held }];
+    return held.length === 0 ? [] : [{ by: 'status', id: status, tasks: held }];
   });
 }
 
@@ -131,11 +135,11 @@ export function groupsOf(tasks: readonly TaskDto[]): StatusGroup[] {
 export function columnsOf(
   viewId: string,
   tasks: readonly TaskDto[],
-): StatusGroup[] {
+): TaskGroup[] {
   const fixed = COLUMN_ORDER[viewId] ?? COLUMN_ORDER[ALL_VIEW]!;
   const held = groupsOf(tasks);
   const columns = [...fixed];
-  for (const { status } of held) {
+  for (const { id: status } of held) {
     if (columns.includes(status)) {
       continue;
     }
@@ -150,11 +154,12 @@ export function columnsOf(
     .filter(
       (status) =>
         !WHEN_HELD.includes(status) ||
-        held.some((group) => group.status === status),
+        held.some((group) => group.id === status),
     )
     .map((status) => ({
-      status,
-      tasks: held.find((group) => group.status === status)?.tasks ?? [],
+      by: 'status',
+      id: status,
+      tasks: held.find((group) => group.id === status)?.tasks ?? [],
     }));
 }
 

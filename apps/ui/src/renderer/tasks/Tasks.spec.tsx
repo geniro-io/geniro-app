@@ -30,6 +30,7 @@ import {
   type ProjectDto,
   type ReorderTasksDto,
   type TaskDto,
+  TaskPriority,
   TaskStatus,
   TaskType,
   type TaskViewDto,
@@ -368,14 +369,27 @@ const navRow = (el: HTMLElement, words: string): HTMLElement =>
     (node.textContent ?? '').includes(words),
   )!;
 
-const openShow = (el: HTMLElement): Promise<void> =>
-  press(el.querySelector<HTMLElement>('[data-slot="show-button"]')!);
+const openFilter = (el: HTMLElement): Promise<void> =>
+  press(el.querySelector<HTMLElement>('[data-slot="filter-button"]')!);
+
+const openDisplay = (el: HTMLElement): Promise<void> =>
+  press(el.querySelector<HTMLElement>('[data-slot="display-button"]')!);
+
+const listed = (el: HTMLElement): (string | undefined)[] =>
+  [...el.querySelectorAll<HTMLElement>('[data-task-id]')].map(
+    (node) => node.dataset['taskId'],
+  );
+
+const groupNames = (el: HTMLElement): (string | null)[] =>
+  [...el.querySelectorAll('[data-slot="task-list"] section')].map((node) =>
+    node.getAttribute('aria-label'),
+  );
 
 const shown = (el: HTMLElement): string | null | undefined =>
-  el.querySelector('[data-slot="show-button"]')?.getAttribute('aria-label');
+  el.querySelector('[data-slot="filter-button"]')?.getAttribute('aria-label');
 
 const filterByType = async (el: HTMLElement, type: string): Promise<void> => {
-  await openShow(el);
+  await openFilter(el);
   await pickRow('Type');
   await pickRow(type);
 };
@@ -648,6 +662,27 @@ describe('a project’s board', () => {
   });
 });
 
+const event = (name: string, over: Record<string, unknown> = {}): Event =>
+  Object.assign(new Event(name, { bubbles: true, cancelable: true }), {
+    dataTransfer: { setData: vi.fn(), dropEffect: '', effectAllowed: '' },
+    ...over,
+  });
+const drag = async (
+  from: HTMLElement,
+  onto: HTMLElement,
+  clientY = 0,
+): Promise<void> => {
+  await act(async () => {
+    from.dispatchEvent(event('dragstart'));
+  });
+  await act(async () => {
+    onto.dispatchEvent(event('dragover', { clientY }));
+  });
+  await act(async () => {
+    onto.dispatchEvent(event('drop'));
+  });
+};
+
 describe('moving a card', () => {
   it('says a refused move on its card, and nowhere once the same move goes through', async () => {
     const el = await board();
@@ -664,31 +699,10 @@ describe('moving a card', () => {
     expect(el.textContent).not.toContain('daemon away');
   });
 
-  const event = (name: string, over: Record<string, unknown> = {}): Event =>
-    Object.assign(new Event(name, { bubbles: true, cancelable: true }), {
-      dataTransfer: { setData: vi.fn(), dropEffect: '', effectAllowed: '' },
-      ...over,
-    });
-  const drag = async (
-    from: HTMLElement,
-    onto: HTMLElement,
-    clientY = 0,
-  ): Promise<void> => {
-    await act(async () => {
-      from.dispatchEvent(event('dragstart'));
-    });
-    await act(async () => {
-      onto.dispatchEvent(event('dragover', { clientY }));
-    });
-    await act(async () => {
-      onto.dispatchEvent(event('drop'));
-    });
-  };
-
   it('changes its status on a drop into another column, telling the daemon which one it left', async () => {
     const el = await board();
-    await openShow(el);
-    await pressButton('Columns');
+    await openDisplay(el);
+    await pressButton('Board');
 
     await drag(cardNode(el), groupNamed(el, 'In progress'));
 
@@ -937,6 +951,146 @@ describe('a card another screen asks the board to open', () => {
   });
 });
 
+describe('a big task in the list', () => {
+  beforeEach(() => {
+    mocks.reconcileTasks.mockResolvedValue([
+      card({ id: 'chore' }),
+      epicCard(EpicPhase.Working, {}, { done: 2, total: 6 }),
+    ]);
+  });
+
+  it('stands in the group of its status with how far it is, and opens on its own page', async () => {
+    const el = await board();
+
+    expect(groupNamed(el, 'In progress').contains(cardNode(el, 'e1'))).toBe(
+      true,
+    );
+    expect(cardNode(el, 'e1').textContent).toContain('2/6');
+    expect(cardNode(el, 'e1').getAttribute('aria-label')).toContain(
+      'Big task — Guest payments — 2 of 6 done',
+    );
+    await press(cardNode(el, 'e1'));
+
+    expect(mocks.readEpic).toHaveBeenCalledWith({ epicId: 'e1' });
+  });
+
+  it('is found by its type, and stands on the board too', async () => {
+    const el = await board();
+    await filterByType(el, 'Big task');
+    expect(listed(el)).toEqual(['e1']);
+
+    await openFilter(el);
+    await openDisplay(el);
+    await pressButton('Board');
+
+    expect(groupNamed(el, 'In progress').contains(cardNode(el, 'e1'))).toBe(
+      true,
+    );
+  });
+
+  it('is neither dragged nor moved with the keyboard: its status follows its plan', async () => {
+    const el = await board();
+
+    expect(cardNode(el, 'e1').draggable).toBe(false);
+    await key(cardNode(el, 'e1'), 'ArrowRight');
+
+    expect(mocks.moveTaskStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('how the tasks are displayed', () => {
+  const tasks = [
+    card({ id: 'low', priority: TaskPriority.Low, labels: ['ui', 'api'] }),
+    card({ id: 'urgent', priority: TaskPriority.Urgent }),
+    card({ id: 'high', priority: TaskPriority.High, labels: ['api'] }),
+  ];
+
+  const choose = async (
+    el: HTMLElement,
+    what: 'Grouping' | 'Ordering',
+    value: string,
+  ): Promise<void> => {
+    await openDisplay(el);
+    await pickRow(what);
+    await pickRow(value);
+    await openDisplay(el);
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    mocks.reconcileTasks.mockResolvedValue(tasks);
+  });
+
+  it('orders and groups them on screen alone, and remembers it for the project', async () => {
+    const el = await board();
+    await choose(el, 'Ordering', 'Priority');
+    expect(listed(el)).toEqual(['urgent', 'high', 'low']);
+
+    await choose(el, 'Grouping', 'Label');
+    expect(groupNames(el)).toEqual([
+      'api, 2 tasks',
+      'ui, 1 task',
+      'No label, 1 task',
+    ]);
+
+    expect(listed(await board())).toEqual(['high', 'low', 'low', 'urgent']);
+    expect(mocks.reorderTasks).not.toHaveBeenCalled();
+    expect(mocks.moveTaskStatus).not.toHaveBeenCalled();
+    expect(mocks.updateTask).not.toHaveBeenCalled();
+  });
+
+  it('gives a dragged task no place where the order is not the manual one, only a status', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      ...tasks,
+      card({ id: 'started', status: TaskStatus.InProgress }),
+    ]);
+    const el = await board();
+    await choose(el, 'Ordering', 'Priority');
+
+    await drag(cardNode(el, 'low'), groupNamed(el, 'To do'), 0);
+    await key(cardNode(el, 'low'), 'ArrowUp');
+    expect(mocks.reorderTasks).not.toHaveBeenCalled();
+
+    await drag(cardNode(el, 'low'), groupNamed(el, 'In progress'), 0);
+    expect(mocks.reorderTasks).toHaveBeenCalledWith({
+      reorderTasksDto: { status: 'in_progress', ids: ['started', 'low'] },
+    });
+  });
+
+  it('drags nothing between groups that are not statuses', async () => {
+    const el = await board();
+    await choose(el, 'Grouping', 'Priority');
+
+    expect(cardNode(el, 'low').draggable).toBe(false);
+  });
+
+  it('puts a property away and brings it back', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ labels: ['ui'] })]);
+    const el = await board();
+    expect(cardNode(el).textContent).toContain('ui');
+
+    await openDisplay(el);
+    await pressButton('Labels');
+    expect(cardNode(el).textContent).not.toContain('ui');
+    await pressButton('Reset');
+
+    expect(cardNode(el).textContent).toContain('ui');
+  });
+
+  it('starts a task in the group of its type', async () => {
+    mocks.reconcileTasks.mockResolvedValue([card({ type: TaskType.Bug })]);
+    const el = await board();
+    await choose(el, 'Grouping', 'Type');
+    await pressButton('New task in Bug', el);
+    await type(input('new-task-title'), 'Crash on start');
+    await pressButton('Create task');
+
+    expect(mocks.createTask).toHaveBeenCalledWith({
+      createTaskDto: expect.objectContaining({ type: 'bug' }),
+    });
+  });
+});
+
 describe('saved views', () => {
   it('saves the filter on screen as a view, and deletes the view without touching a task', async () => {
     mocks.reconcileTasks.mockResolvedValue([
@@ -976,8 +1130,8 @@ describe('saved views', () => {
     });
     expect(cardNode(el, 'chore')).toBeNull();
 
-    expect(shown(el)).toBe('Show: My bugs');
-    await openShow(el);
+    expect(shown(el)).toBe('Filter: My bugs');
+    await openFilter(el);
     await pressButton('Rename or delete My bugs');
     await pickRow('Delete');
 
@@ -1020,10 +1174,10 @@ describe('a filter saved before the one button', () => {
     ]);
     const el = await board();
 
-    await openShow(el);
+    await openFilter(el);
     await pickRow('Web bugs');
 
-    expect(shown(el)).toBe('Show: Web bugs');
+    expect(shown(el)).toBe('Filter: Web bugs');
     expect(
       [...el.querySelectorAll<HTMLElement>('[data-task-id]')].map(
         (node) => node.dataset['taskId'],
@@ -1544,7 +1698,7 @@ describe('on a phone', () => {
     expect(cardNode(el, 'chore')).not.toBeNull();
     expect(cardNode(el, 'later')).toBeNull();
 
-    await openShow(el);
+    await openFilter(el);
     await pickRow('All tasks');
     expect(cardNode(el, 'later')).not.toBeNull();
 

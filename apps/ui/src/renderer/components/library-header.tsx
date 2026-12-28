@@ -20,7 +20,7 @@ const SEARCH_FIELD_MIN_WIDTH = 720;
 
 /** The column of a library page: it starts under the header's first tab. */
 export const LIBRARY_PAGE_COLUMN =
-  'w-full max-w-[1480px] px-[20px] max-sm:px-[16px]';
+  'mx-auto w-full max-w-[1480px] px-[20px] max-sm:px-[16px]';
 
 /** What a library page searches, and the text it does it by. */
 export interface LibrarySearch {

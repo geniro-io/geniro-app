@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { skipOffscreenRows } from './offscreen-rows';
+import { placedBoxOf, skipOffscreenRows } from './offscreen-rows';
 
 const VIEW_PX = 500;
 
@@ -23,7 +23,8 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: Element) {
       const { top = '0', height = '0' } = (this as HTMLElement).dataset;
-      const y = Number(top) - (this.parentElement?.scrollTop ?? 0);
+      const scroller = this.parentElement?.closest('[data-scroller]');
+      const y = Number(top) - (scroller?.scrollTop ?? 0);
       return {
         top: y,
         bottom: y + Number(height),
@@ -64,8 +65,22 @@ function rowAt(
   return row;
 }
 
+function blockAt(
+  top: number,
+  height: number,
+  ...rows: HTMLElement[]
+): HTMLElement {
+  const block = document.createElement('div');
+  block.setAttribute('data-transcript-block', '');
+  block.dataset.top = String(top);
+  block.dataset.height = String(height);
+  block.append(...rows);
+  return block;
+}
+
 function threadOf(...rows: HTMLElement[]): HTMLElement {
   const scroller = document.createElement('div');
+  scroller.dataset.scroller = '';
   scroller.dataset.height = String(VIEW_PX);
   Object.defineProperty(scroller, 'clientHeight', { value: VIEW_PX });
   scroller.append(...rows);
@@ -224,6 +239,93 @@ describe('skipOffscreenRows', () => {
     vi.runAllTimers();
 
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a far block as one, letting go of its rows, and skips row by row in a block that reaches the view', () => {
+    const far = rowAt(9000, 100, 'far');
+    const block = blockAt(9000, 200, far, rowAt(9100, 100, 'far too'));
+    const shown = rowAt(100, 60, 'shown');
+    const below = rowAt(5000, 80, 'below');
+    const reaching = blockAt(0, 6000, shown, below);
+    stop = skipOffscreenRows(threadOf(reaching, block));
+    vi.runAllTimers();
+
+    expect(skipped(block)).toBe(true);
+    expect(block.style.height).toBe('200px');
+    expect(skipped(far)).toBe(false);
+    expect(placedBoxOf(far)).toBe(block);
+    expect(skipped(reaching)).toBe(false);
+    expect(skipped(shown)).toBe(false);
+    expect(skipped(below)).toBe(true);
+  });
+
+  it('draws the block a jump lands in, keeping its rows that are still far skipped at their heights', () => {
+    const landed = rowAt(9000, 100, 'landed');
+    const beyond = rowAt(15000, 70, 'beyond');
+    const block = blockAt(8000, 8000, landed, beyond);
+    const scroller = threadOf(rowAt(100, 60, 'top'), block);
+    scroller.scrollTop = 8900;
+    stop = skipOffscreenRows(scroller);
+    vi.runAllTimers();
+    expect(skipped(beyond)).toBe(true);
+
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new Event('scroll'));
+    vi.runAllTimers();
+    expect(skipped(block)).toBe(true);
+    expect(skipped(beyond)).toBe(false);
+
+    scroller.scrollTop = 8900;
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(skipped(block)).toBe(false);
+    expect(skipped(landed)).toBe(false);
+    expect(skipped(beyond)).toBe(true);
+    expect(beyond.style.height).toBe('70px');
+  });
+
+  it('measures a skipped block again when a row inside it changes', async () => {
+    const text = document.createElement('p');
+    const inner = blockAt(9000, 200, rowAt(9000, 200, text));
+    const block = blockAt(9000, 200, rowAt(9000, 200, inner));
+    stop = skipOffscreenRows(threadOf(block));
+    vi.runAllTimers();
+    expect(block.style.height).toBe('200px');
+
+    text.textContent = 'collapsed';
+    block.dataset.height = '40';
+    await Promise.resolve();
+    expect(skipped(block)).toBe(false);
+    vi.runAllTimers();
+
+    expect(block.style.height).toBe('40px');
+  });
+
+  it('never skips a block that holds an embedded page', () => {
+    const page = rowAt(9000, 400, document.createElement('iframe'));
+    const beside = rowAt(9400, 100, 'beside');
+    const block = blockAt(9000, 500, page, beside);
+    stop = skipOffscreenRows(threadOf(block));
+    vi.runAllTimers();
+
+    expect(skipped(block)).toBe(false);
+    expect(skipped(page)).toBe(false);
+    expect(skipped(beside)).toBe(true);
+  });
+
+  it('gives every row of a skipped block back when it stops', () => {
+    const row = rowAt(9000, 200, 'far');
+    const block = blockAt(9000, 200, row);
+    const scroller = threadOf(block);
+    scroller.scrollTop = 4000;
+    const end = skipOffscreenRows(scroller);
+    vi.runAllTimers();
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new Event('scroll'));
+    vi.runAllTimers();
+    end();
+
+    expect(block.getAttribute('style') ?? '').toBe('');
+    expect(row.getAttribute('style') ?? '').toBe('');
   });
 
   it('gives every row back when it stops', () => {

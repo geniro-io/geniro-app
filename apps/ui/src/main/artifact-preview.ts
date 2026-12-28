@@ -8,6 +8,7 @@ import type {
 } from 'electron';
 
 import {
+  ARTIFACT_PREVIEW_MAX_HEIGHT,
   artifactPreviewHash,
   PLUGIN_SAMPLE_EVENT,
   PLUGIN_SAMPLE_GLOBAL,
@@ -32,8 +33,6 @@ import { pinTopFrame } from './navigation-policy';
 
 /** The width a preview draws the page at, CSS pixels: the transcript column's. */
 export const ARTIFACT_PREVIEW_WIDTH = 760;
-/** The tallest stretch of a page a preview pictures. */
-export const ARTIFACT_PREVIEW_MAX_HEIGHT = 2400;
 /** The width each picture is scaled to before it goes back to the agent. */
 export const ARTIFACT_PREVIEW_PICTURE_WIDTH = 600;
 /**

@@ -6,7 +6,8 @@ import { HandoffTargetSchema } from '../handoff.types';
 /**
  * The root schema deliberately carries NO `.meta({ id })`: nestjs-zod would
  * then register the component under that id while the response still points at
- * the DTO class name, and `setupSwagger` fails the boot on the dangling `$ref`.
+ * the DTO class name, and `setupSwagger` fails the document request on the
+ * dangling `$ref`.
  */
 export class HandoffTargetDto extends createZodDto(HandoffTargetSchema) {}
 

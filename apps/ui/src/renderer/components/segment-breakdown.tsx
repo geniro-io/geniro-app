@@ -78,24 +78,33 @@ export function SegmentLegend({
   return (
     <ul className="flex flex-col gap-0.5">
       {segments.map((segment) => (
-        <li key={segment.key} className="flex items-center gap-1.5">
-          <span
-            className={cn('size-2 shrink-0 rounded-full', segment.colorClass)}
-          />
-          <span className="truncate text-foreground">{segment.label}</span>
+        <li key={segment.key} className="flex items-start gap-1.5">
+          <LegendDot className={segment.colorClass} />
+          <span className="min-w-0 wrap-anywhere text-foreground">
+            {segment.label}
+          </span>
           <Figures figures={segment.figures} />
         </li>
       ))}
       {remainder ? (
-        <li className="flex items-center gap-1.5">
-          <span className="size-2 shrink-0 rounded-full bg-muted" />
-          <span className="truncate text-muted-foreground">
+        <li className="flex items-start gap-1.5">
+          <LegendDot className="bg-muted" />
+          <span className="min-w-0 wrap-anywhere text-muted-foreground">
             {remainder.label}
           </span>
           <Figures figures={remainder.figures} />
         </li>
       ) : null}
     </ul>
+  );
+}
+
+/** The dot of a legend row, on the centre line of the label's first line. */
+function LegendDot({ className }: { className: string }): React.JSX.Element {
+  return (
+    <span className="flex h-lh shrink-0 items-center">
+      <span className={cn('size-2 rounded-full', className)} />
+    </span>
   );
 }
 

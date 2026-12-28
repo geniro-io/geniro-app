@@ -218,6 +218,28 @@ const Knowledge = pageChunk(() =>
 );
 const Mcp = pageChunk(() => import('./mcp/Mcp').then((m) => m.Mcp));
 
+/** The item an address names, null for one that names a page alone. */
+function itemOf(route: Route): string | null {
+  switch (route.view) {
+    case 'chats':
+      return route.runId;
+    case 'agents':
+      return route.agentId;
+    case 'teams':
+      return route.slug;
+    case 'projects':
+      return route.projectId;
+    case 'scheduled':
+      return route.scheduleId;
+    case 'knowledge':
+      return route.documentId;
+    case 'settings':
+      return route.section;
+    default:
+      return null;
+  }
+}
+
 /** What a back arrow calls the item it returns to. */
 const ITEM_WORDS: Partial<Record<AppView, string>> = {
   chats: 'the chat',
@@ -1768,6 +1790,11 @@ export function App(): React.JSX.Element {
         return;
       }
       inbox.opening.set(null);
+      const linkedId = itemOf(route);
+      // A followed link makes an entry with no state; a Back lands on one the phone's pages marked.
+      if (linkedId !== null && !history.state) {
+        noteJump(viewOf(route.view), linkedId);
+      }
       setView(viewOf(route.view));
       if (route.view === 'command-center') {
         setManagerOpen(true);
@@ -1808,7 +1835,6 @@ export function App(): React.JSX.Element {
           setSettingsSection(route.section);
           setSettingsSectionOpen(true);
         } else if (!history.state) {
-          // A followed link makes an entry with no state; a Back lands on one the phone's pages marked.
           setSettingsSectionOpen(false);
         }
       }

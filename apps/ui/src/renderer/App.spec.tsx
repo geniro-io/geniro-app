@@ -2742,6 +2742,37 @@ describe('App — the Projects address', () => {
     expect(backToGallery()).toBeNull();
     expect(location.hash).toBe('#/projects');
   });
+
+  it('goes back from a project a link opened to the page the link was pressed on', async () => {
+    history.replaceState(null, '', '#/mcp');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+
+    await act(async () => {
+      location.hash = '#/projects/p1';
+    });
+    const back = (): HTMLButtonElement | null =>
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Back to Connections"]',
+      );
+    await waitUntil(() => back() !== null);
+    await act(async () => back()!.click());
+    await waitUntil(() => location.hash === '#/mcp');
+
+    expect(location.hash).toBe('#/mcp');
+  });
 });
 
 describe('App — what needs the user', () => {

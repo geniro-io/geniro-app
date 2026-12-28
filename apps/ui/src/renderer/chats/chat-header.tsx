@@ -363,7 +363,10 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
   return (
     <header
       data-slot="chat-header"
-      className="@container flex h-[46px] shrink-0 items-center gap-[10px] border-b border-border pr-[12px] pl-[20px]">
+      className={cn(
+        '@container flex h-[46px] shrink-0 items-center gap-[10px] border-b border-border pr-[12px]',
+        onShowList === undefined ? 'pl-[20px]' : 'pl-[8px]',
+      )}>
       {onShowList === undefined ? null : (
         <HeaderIconButton
           icon={PanelLeft}

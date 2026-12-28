@@ -16840,7 +16840,7 @@ export function Chats({
                                 column="chats"
                                 hidden
                                 onChange={showList}
-                                className="absolute top-[9px] left-[20px] z-10"
+                                className="absolute top-[9px] left-[8px] z-10"
                               />
                             ) : null}
                             <NewChatSetup

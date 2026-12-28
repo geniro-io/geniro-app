@@ -190,13 +190,16 @@ export function Stats({
       ) : (
         <PageHeader
           title={title}
-          titleLead={headerLead}
+          edgeLead={headerLead}
           parents={
             page === null
               ? undefined
               : [{ label: SECTION_LABEL.usage, onPress: closePage }]
           }
-          column={WIDE_PAGE_COLUMN}
+          column={cn(
+            WIDE_PAGE_COLUMN,
+            headerLead ? '@max-[1160px]/page-header:pl-[44px]' : undefined,
+          )}
           saveState={
             page !== null || dates === null || !data ? null : (
               <span

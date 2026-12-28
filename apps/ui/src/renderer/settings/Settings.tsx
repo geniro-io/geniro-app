@@ -1670,13 +1670,17 @@ export function Settings({
               <div className="max-sm:hidden">
                 <PageHeader
                   title={pageTitle}
-                  titleLead={listToggle}
+                  edgeLead={listToggle}
                   parents={
                     lessonsShown
                       ? [{ label: SECTION_LABEL.memory, onPress: closeLessons }]
                       : undefined
                   }
-                  column={SETTINGS_COLUMN}
+                  column={cn(
+                    SETTINGS_COLUMN,
+                    listToggle !== null &&
+                      '@max-[768px]/page-header:pl-[44px]',
+                  )}
                   saveState={headerSaveState}
                 />
               </div>

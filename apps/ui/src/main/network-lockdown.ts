@@ -44,7 +44,7 @@ import {
  * proxy too, so it would reach every admitted host; what stops it is that its
  * CONNECT carries no `User-Agent`, which the proxy refuses, while those of a
  * page's requests and WebSockets carry one. MEASURED in a throwaway app under
- * Electron 44.5.1: `fetch`, a picture and a WebSocket sent the header, TURN over
+ * Electron 45.8.2: `fetch`, a picture and a WebSocket sent the header, TURN over
  * TCP and over TLS, to a name and to an address, did not; a hostile page under a
  * policy with no site made no connection (through the proxy, direct TCP, UDP),
  * and an approved page's requests worked. That is how Chromium behaves, not a

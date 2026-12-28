@@ -24,8 +24,8 @@ import type { DaemonApis } from '../daemon-api';
 import { AgentsApiContext } from './agents-api-context';
 import {
   ComposerPanel,
-  type PanelItem,
   PANEL_HEADING_CLASS,
+  type PanelItem,
   type PanelPane,
   type PanelSection,
 } from './composer-panel';

@@ -397,7 +397,7 @@ import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import type { InboxStore } from './command-center/inbox-store';
 import type { ManagerPaneProps } from './command-center/manager-pane';
-import { CoveredAlertStrip, MAC_NOT_ANSWERING } from './components/alert-strip';
+import { CoveredAlertStrip } from './components/alert-strip';
 import { KEYBOARD_RISE_MS } from './components/use-soft-keyboard-open';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';

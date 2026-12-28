@@ -1780,7 +1780,7 @@ describe('Teams — edits made while the chat agent works', () => {
 
   it.each([
     ['the crumb', backToTeams],
-    ['the ‹ before it', () => press('Back to Agents')],
+    ['the ‹ before it', () => press('Back to Teams')],
   ])(
     'does not leave by %s over held-back edits — it asks, and leaves only on Discard',
     async (_way, leave) => {

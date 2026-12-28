@@ -4292,6 +4292,7 @@ function TeamSaveState({
               ? 'saving'
               : 'saved')
         }
+        fades
         {...actions}
       />
     </span>

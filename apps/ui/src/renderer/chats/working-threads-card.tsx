@@ -8,7 +8,6 @@ import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plural } from '../plural';
-import { AgentsTile, type AgentsTileFace } from './agents-tile';
 import { plainPreview } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
 import { scriptCallName } from './script-payload';

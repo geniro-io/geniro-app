@@ -1,5 +1,5 @@
 import { cssZoomOf } from '../components/ui/css-zoom';
-import { TRANSCRIPT_ROW } from './transcript-row';
+import { TRANSCRIPT_BLOCK, TRANSCRIPT_ROW } from './transcript-row';
 
 /** How far past the view, in views, rows stay drawn; a scroll of one view draws the next ones, so none is met undrawn. */
 const DRAWN_VIEWS = 3;
@@ -8,20 +8,39 @@ const PASS_AFTER_MS = 500;
 const WIDTH_SETTLE_MS = 150;
 /** What goes on by itself off screen: an embedded page, a playing file. */
 const LIVE_CONTENT = 'iframe, video, audio';
+const PART = `${TRANSCRIPT_ROW}, ${TRANSCRIPT_BLOCK}`;
 
-function rowsIn(node: Node): HTMLElement[] {
+function partsIn(node: Node): HTMLElement[] {
   if (!(node instanceof HTMLElement)) {
     return [];
   }
-  const inside = Array.from(node.querySelectorAll<HTMLElement>(TRANSCRIPT_ROW));
-  return node.matches(TRANSCRIPT_ROW) ? [node, ...inside] : inside;
+  const inside = Array.from(node.querySelectorAll<HTMLElement>(PART));
+  return node.matches(PART) ? [node, ...inside] : inside;
 }
 
-function rowOf(target: EventTarget | null): HTMLElement | null {
+function partOf(target: EventTarget | null): HTMLElement | null {
   const element = target instanceof Text ? target.parentElement : target;
-  return element instanceof Element
-    ? element.closest<HTMLElement>(TRANSCRIPT_ROW)
-    : null;
+  return element instanceof Element ? element.closest<HTMLElement>(PART) : null;
+}
+
+function partsAround(part: HTMLElement | null): HTMLElement[] {
+  return part === null
+    ? []
+    : [...partsAround(partOf(part.parentElement)), part];
+}
+
+export function placedBoxOf(element: HTMLElement): HTMLElement {
+  let box = element;
+  for (
+    let block = element.parentElement?.closest<HTMLElement>(TRANSCRIPT_BLOCK);
+    block;
+    block = block.parentElement?.closest<HTMLElement>(TRANSCRIPT_BLOCK)
+  ) {
+    if (block.style.contentVisibility === 'auto') {
+      box = block;
+    }
+  }
+  return box;
 }
 
 /**
@@ -39,64 +58,119 @@ export function skipOffscreenRows(
   if (typeof ResizeObserver === 'undefined') {
     return () => undefined;
   }
-  const drawn = new Set(rowsIn(scroller));
+  const drawn = new Set(partsIn(scroller));
   const skipped = new Set<HTMLElement>();
+  const letGo = new Map<
+    HTMLElement,
+    { drawn: HTMLElement[]; skipped: HTMLElement[] }
+  >();
   let drawnAt = scroller.scrollTop;
   let zoom = cssZoomOf(scroller);
   let place: ReturnType<typeof holdPlace> = null;
   let pass: ReturnType<typeof setTimeout> | undefined;
 
-  const measure = (rows: Iterable<HTMLElement>) => {
+  const measure = (parts: Iterable<HTMLElement>) => {
     const view = scroller.getBoundingClientRect();
     const reach = view.height * DRAWN_VIEWS;
     // Hidden behind another page, nothing has a place to measure.
     return view.height === 0
       ? []
-      : Array.from(rows, (row) => {
-          const { top, bottom, height } = row.getBoundingClientRect();
+      : Array.from(parts, (part) => {
+          const { top, bottom, height } = part.getBoundingClientRect();
           return {
-            row,
+            part,
             height,
             far: bottom < view.top - reach || top > view.bottom + reach,
           };
         });
   };
 
-  const draw = (row: HTMLElement): void => {
-    row.style.removeProperty('content-visibility');
-    row.style.removeProperty('height');
-    row.style.removeProperty('flex-shrink');
-    skipped.delete(row);
-    drawn.add(row);
+  const letGoOfRowsIn = (block: HTMLElement): void => {
+    const inside = partsIn(block).slice(1);
+    const held = {
+      drawn: inside.filter((part) => drawn.delete(part)),
+      skipped: inside.filter((part) => skipped.delete(part)),
+    };
+    held.skipped.forEach((part) =>
+      part.style.removeProperty('content-visibility'),
+    );
+    letGo.set(block, held);
+  };
+  const takeRowsBack = (block: HTMLElement): void => {
+    const held = letGo.get(block);
+    letGo.delete(block);
+    held?.drawn
+      .filter((part) => block.contains(part))
+      .forEach((part) => drawn.add(part));
+    held?.skipped
+      .filter((part) => block.contains(part))
+      .forEach((part) => {
+        part.style.contentVisibility = 'auto';
+        skipped.add(part);
+      });
+  };
+  const draw = (part: HTMLElement): void => {
+    part.style.removeProperty('content-visibility');
+    part.style.removeProperty('height');
+    part.style.removeProperty('flex-shrink');
+    skipped.delete(part);
+    drawn.add(part);
+    takeRowsBack(part);
   };
   const drawNear = (): void => {
     drawnAt = scroller.scrollTop;
-    measure(skipped)
-      .filter(({ far }) => !far)
-      .forEach(({ row }) => draw(row));
+    for (;;) {
+      const near = measure(skipped).filter(({ far }) => !far);
+      if (near.length === 0) {
+        return;
+      }
+      near.forEach(({ part }) => draw(part));
+    }
   };
   const skipFar = (): void => {
-    const leaving = measure(drawn)
-      .filter(
-        ({ row, height, far }) =>
-          far &&
-          height > 0 &&
-          // A skipped row that holds rows would take their heights with it.
-          row.querySelector(`${TRANSCRIPT_ROW}, ${LIVE_CONTENT}`) === null,
-      )
-      .map(({ row, height }) => {
+    const far = measure(drawn).filter(
+      ({ part, height, far }) =>
+        far &&
+        height > 0 &&
+        // A skipped row that holds rows would take their heights with it.
+        part.querySelector(
+          part.matches(TRANSCRIPT_BLOCK)
+            ? LIVE_CONTENT
+            : `${TRANSCRIPT_ROW}, ${LIVE_CONTENT}`,
+        ) === null,
+    );
+    const blocks = new Set(
+      far
+        .map(({ part }) => part)
+        .filter((part) => part.matches(TRANSCRIPT_BLOCK)),
+    );
+    const leaving = far
+      .filter(({ part }) => {
+        const around =
+          part.parentElement?.closest<HTMLElement>(TRANSCRIPT_BLOCK);
+        return !around || !blocks.has(around);
+      })
+      .map(({ part, height }) => {
         // The box is exact, but scaled while the canvas is pinched; the
         // computed height never is, and is rounded: over a thread that drifts.
-        const exact = height / cssZoomOf(row);
-        const own = Number.parseFloat(getComputedStyle(row).height);
-        return { row, height: Math.abs(exact - own) < 0.1 ? exact : own };
+        const exact = height / cssZoomOf(part);
+        const own = Number.parseFloat(getComputedStyle(part).height);
+        return { part, height: Math.abs(exact - own) < 0.1 ? exact : own };
       });
-    for (const { row, height } of leaving) {
-      row.style.height = `${height}px`;
-      row.style.flexShrink = '0';
-      row.style.contentVisibility = 'auto';
-      drawn.delete(row);
-      skipped.add(row);
+    for (const { part, height } of leaving) {
+      part.style.height = `${height}px`;
+      part.style.flexShrink = '0';
+      part.style.contentVisibility = 'auto';
+      drawn.delete(part);
+      skipped.add(part);
+      if (blocks.has(part)) {
+        letGoOfRowsIn(part);
+      }
+    }
+  };
+  const drawAll = (): void => {
+    while (skipped.size > 0) {
+      Array.from(skipped).forEach(draw);
     }
   };
   const passSoon = (): void => {
@@ -107,27 +181,30 @@ export function skipOffscreenRows(
     }, PASS_AFTER_MS);
   };
 
-  const drawChanged = (row: HTMLElement | null): void => {
-    if (row !== null && skipped.has(row)) {
-      draw(row);
+  const drawChanged = (part: HTMLElement | null): void => {
+    for (const each of partsAround(part)) {
+      if (skipped.has(each)) {
+        draw(each);
+      }
     }
     passSoon();
   };
   const content = new MutationObserver((records) => {
     for (const { target, attributeName, addedNodes, removedNodes } of records) {
-      for (const row of Array.from(removedNodes).flatMap(rowsIn)) {
-        skipped.delete(row);
-        drawn.delete(row);
+      for (const part of Array.from(removedNodes).flatMap(partsIn)) {
+        skipped.delete(part);
+        drawn.delete(part);
+        letGo.delete(part);
       }
-      Array.from(addedNodes).flatMap(rowsIn).forEach(draw);
-      const row = rowOf(target);
-      if (attributeName !== 'style' || target !== row) {
-        drawChanged(row);
+      Array.from(addedNodes).flatMap(partsIn).forEach(draw);
+      const part = partOf(target);
+      if (attributeName !== 'style' || target !== part) {
+        drawChanged(part);
       }
     }
   });
   // A picture brings its height with no change to the page's elements.
-  const onLoad = ({ target }: Event): void => drawChanged(rowOf(target));
+  const onLoad = ({ target }: Event): void => drawChanged(partOf(target));
   // Before the frame is painted, so a far jump never shows a blank view.
   const onScroll = (): void => {
     // A canvas zoom wraps some text anew at the same width, and nothing tells of it.
@@ -144,7 +221,7 @@ export function skipOffscreenRows(
   const measureAgain = (): void => {
     zoom = cssZoomOf(scroller);
     place ??= holdPlace();
-    skipped.forEach(draw);
+    drawAll();
     place?.release();
     place = null;
     passSoon();
@@ -183,6 +260,6 @@ export function skipOffscreenRows(
     scroller.removeEventListener('scroll', onScroll);
     scroller.removeEventListener('load', onLoad, true);
     document.fonts?.removeEventListener('loadingdone', measureAgain);
-    skipped.forEach(draw);
+    drawAll();
   };
 }

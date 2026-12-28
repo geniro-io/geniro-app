@@ -680,6 +680,7 @@ import {
 } from './thread-ui-memory';
 import { TimelineChip } from './timeline-tab';
 import { recordOf, resultTextOf } from './tool-result-text';
+import { drawInBlocks } from './transcript-blocks';
 import { CallActivityUnit, TranscriptEntryView } from './transcript-entry';
 import {
   type CallBlockEntry,
@@ -17309,7 +17310,8 @@ export function Chats({
                                     }}
                                   />
                                 ) : null}
-                                {groupCallActivity(transcriptEntries).map(
+                                {drawInBlocks(
+                                  groupCallActivity(transcriptEntries),
                                   (unit) => {
                                     if (unit.type === 'call-activity') {
                                       const callSeq = entryStartSeq(

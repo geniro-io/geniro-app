@@ -1,3 +1,4 @@
+import { useLeaveWindows } from '../use-leave-windows';
 import { navAnnouncement, NavCount } from './nav-count';
 import {
   type AppView,
@@ -8,7 +9,6 @@ import {
   sectionWaits,
 } from './nav-rail';
 import { cn } from './ui/utils';
-import { useLeaveWindows } from './use-leave-windows';
 import {
   afterPhoneBackSettles,
   forgetSheetSteps,

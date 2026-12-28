@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { ConfirmDialog } from './confirm-dialog';
+import { ConfirmDialog } from './components/confirm-dialog';
 import {
   closeOverlays,
   overlaysHoldInput,
   watchOverlays,
-} from './overlay-closers';
-import { DialogTakesBackContext } from './ui/dialog';
-import { focusOnNothing } from './ui/return-focus';
+} from './components/overlay-closers';
+import { DialogTakesBackContext } from './components/ui/dialog';
+import { focusOnNothing } from './components/ui/return-focus';
 
 /**
  * Leaving the open windows and pages for another place of the app: each closes

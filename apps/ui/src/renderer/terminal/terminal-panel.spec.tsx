@@ -56,10 +56,16 @@ async function mount(
       seed(tabs);
       // Seeded once, like a user's first presses.
     }, []);
+    const [column, setColumn] = useState<HTMLElement | null>(null);
     const [below, setBelow] = useState<HTMLElement | null>(null);
     return (
-      <main>
-        <TerminalPanel terminals={tabs} onNewTab={onNewTab} below={below} />
+      <main ref={setColumn}>
+        <TerminalPanel
+          terminals={tabs}
+          onNewTab={onNewTab}
+          column={column}
+          below={below}
+        />
         <div id="debug-place" ref={setBelow} />
       </main>
     );

@@ -77,7 +77,6 @@ import {
   useGlobalChord,
 } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
-import { useLeaveWindows } from './components/use-leave-windows';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import {
   keepsHeldAddress,
@@ -141,6 +140,7 @@ import {
   useAgentIdentities,
   useCapabilities,
 } from './use-capabilities';
+import { useLeaveWindows } from './use-leave-windows';
 
 // Code-split the conditionally-rendered views: Teams and Settings each bring
 // their own tree — eager imports would put both in the startup chunk of the

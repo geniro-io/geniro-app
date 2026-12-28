@@ -1480,8 +1480,7 @@ describe('typed text the daemon refuses', () => {
       'Alpha two',
     );
 
-    await pressButton('More actions', el);
-    await pickRow('Next task');
+    await pressButton('Next task', el);
 
     expect(buttonNamed('Edit title', el).textContent).toBe('Bravo');
     expect(

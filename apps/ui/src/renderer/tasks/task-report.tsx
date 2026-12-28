@@ -101,9 +101,7 @@ export function TaskPullRequests({
   const showRepo =
     new Set(results.map((row) => pullRequestRepositoryKey(row.ref))).size > 1;
   return (
-    <section
-      aria-label="Pull requests"
-      className="rounded-card bg-card p-[6px] ring-1 ring-border/60">
+    <section aria-label="Pull requests" className="-mx-[6px]">
       <div className="flex flex-col">
         {fixing === undefined ? null : (
           <PullRequestListFixHeader results={results} fixing={fixing} />

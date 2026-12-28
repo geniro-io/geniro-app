@@ -514,7 +514,7 @@ describe('status', () => {
       }
       const el = detailWith({ banner: <p data-failure>Not saved</p> });
       const failure = el.ownerDocument.querySelector('[data-failure]')!;
-      const labels = [...el.ownerDocument.querySelectorAll('span')].find(
+      const labels = [...el.ownerDocument.querySelectorAll('h3')].find(
         (node) => node.textContent === 'Labels',
       )!;
       expect(
@@ -688,6 +688,29 @@ describe('TaskDetail — what the page asks the user to do', () => {
     pickFromMore('Run again');
 
     expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the chat of a task in review behind its main button, which marks it done', () => {
+    const onOpenThread = vi.fn();
+    const onMove = vi.fn();
+    const el = show(
+      { status: 'in_review', runId: 'run-1' },
+      { onOpenThread, onMove, onRun: vi.fn() },
+    );
+    expect(buttonNamed(el, 'Mark as done')).toBeDefined();
+    expect(buttonNamed(el, 'Open chat')).toBeUndefined();
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="More run actions"]',
+      )!.click();
+    });
+    act(() => {
+      menuRow('Open chat')!.click();
+    });
+
+    expect(onOpenThread).toHaveBeenCalledWith('run-1');
+    expect(onMove).not.toHaveBeenCalled();
   });
 
   it('cancels a task from the menu', () => {
@@ -1189,12 +1212,6 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
   });
 });
 
-/** The property row a name stands at the left of. */
-const rowNamed = (name: string): HTMLElement | null =>
-  [...document.body.querySelectorAll('span')].find(
-    (node) => node.textContent === name && node.nextElementSibling !== null,
-  )?.parentElement ?? null;
-
 describe('TaskDetail — a card attached to a thread', () => {
   const FOLDER = '/Users/me/code/very/long/thread-folder';
   const threadRun = (over: Partial<RunDto> = {}): RunDto =>
@@ -1215,15 +1232,17 @@ describe('TaskDetail — a card attached to a thread', () => {
       listChats: async () => [threadRun()],
       over: { runAttached: true },
     });
-    const worker = rowNamed('Agent');
+    const stated = (slot: string): HTMLElement | null =>
+      document.body.querySelector(`[data-slot="${slot}"]`);
+    const worker = stated('task-attached-agent');
 
-    expect(
-      worker?.querySelector('[title="Same as in its chat"]'),
-    ).not.toBeNull();
+    expect(worker?.title).toBe('Same as in its chat');
     expect(worker?.textContent).toContain('claude');
     expect(worker?.querySelector('button')).toBeNull();
-    expect(rowNamed('Works in')?.textContent).toContain(shortenPath(FOLDER));
-    expect(rowNamed('Works in')?.querySelector('button')).toBeNull();
+    expect(stated('task-attached-folder')?.textContent).toContain(
+      shortenPath(FOLDER),
+    );
+    expect(stated('task-attached-folder')?.querySelector('button')).toBeNull();
     expect(document.body.textContent).toContain(`${WORKING} in its chat.`);
     expect(agentTrigger(document.body)).toBeNull();
   });

@@ -2,7 +2,6 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarDays,
-  ChevronLeft,
   ChevronRight,
   CircleCheck,
   CircleSlash,
@@ -84,6 +83,7 @@ import {
 } from '../dictation/field-dictation';
 import { formatDuration } from '../stats/stats-format';
 import { AttachedAgentLine, AttachedFolderLine } from './attached-thread-rows';
+import { BoardCrumbs } from './board-crumbs';
 import { BoardMenu } from './board-menu';
 import type { RowState } from './board-state';
 import { sourceOffsetAtPoint } from './description-caret';
@@ -190,6 +190,8 @@ export type { TaskPlace };
 export function TaskDetail({
   task,
   onClose,
+  onUp,
+  backLabel,
   onSave,
   onLetGo,
   onMove,
@@ -235,7 +237,12 @@ export function TaskDetail({
   runClient = null,
 }: {
   task: TaskDto;
+  /** Back: to where the task was opened from. */
   onClose: () => void;
+  /** One level up, to the list; the same as `onClose` when absent. */
+  onUp?: () => void;
+  /** Where `onClose` goes, when that is not the list. */
+  backLabel?: string;
   /** Move the card to another column, from the panel rather than by dragging. */
   onMove?: (to: string) => void;
   /** Start an agent on this card — opens the run dialog, which asks first. */
@@ -1493,30 +1500,26 @@ export function TaskDetail({
         label={`Task: ${task.title}`}
         header={
           <>
-            <button
-              type="button"
-              onClick={onClose}
-              className="-ml-[4px] flex h-[28px] max-w-[30%] min-w-0 shrink-0 cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
-              <ChevronLeft className="size-[14px] shrink-0" aria-hidden />
-              <span className="min-w-0 truncate">
-                {place?.label ?? 'Tasks'}
+            <BoardCrumbs
+              back={{
+                label: backLabel ?? place?.label ?? 'Tasks',
+                onPress: onClose,
+              }}
+              parents={[
+                { label: place?.label ?? 'Tasks', onPress: onUp ?? onClose },
+              ]}>
+              {identifier === null ? null : (
+                <span className="shrink-0 font-mono text-[12px] text-hint">
+                  {identifier}
+                </span>
+              )}
+              <span
+                data-slot="task-crumb-title"
+                title={task.title}
+                className="min-w-0 truncate text-[13px]">
+                {task.title}
               </span>
-            </button>
-            <ChevronRight
-              className="size-[12px] shrink-0 text-hint"
-              aria-hidden
-            />
-            {identifier === null ? null : (
-              <span className="shrink-0 font-mono text-[12px] text-hint">
-                {identifier}
-              </span>
-            )}
-            <span
-              data-slot="task-crumb-title"
-              title={task.title}
-              className="min-w-0 truncate text-[13px]">
-              {task.title}
-            </span>
+            </BoardCrumbs>
             {menu}
             <span className="ml-auto flex shrink-0 items-center gap-[4px] pl-[8px]">
               {identifier === null ? null : (

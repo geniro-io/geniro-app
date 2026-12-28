@@ -1,7 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 import {
   Fragment,
-  lazy,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -95,6 +94,7 @@ import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { formatBytes } from '../format-bytes';
+import { pageChunk, preloadPages } from '../page-chunk';
 import type { PracticeController } from '../practice/use-practice';
 import { useProjects } from '../projects/use-projects';
 import { randomId } from '../random-id';
@@ -298,9 +298,8 @@ const LESSONS_PAGE_SETTINGS: readonly CatalogEntry[] = [
   MEMORY_SETTINGS.lessonsHistory,
 ];
 
-const Stats = lazy(() =>
-  import('../stats/Stats').then((m) => ({ default: m.Stats })),
-);
+const Stats = pageChunk(() => import('../stats/Stats').then((m) => m.Stats));
+const PAGES_AHEAD = [Stats];
 
 /** The sections this screen draws from its own read of settings.json. */
 const OWN_SECTIONS: readonly SettingsSection[] = [
@@ -499,6 +498,7 @@ export function Settings({
 }): React.JSX.Element {
   const remote = isRemoteRuntime();
   const narrowViewport = useNarrowViewport();
+  useEffect(() => preloadPages(PAGES_AHEAD), []);
   const [listHidden, setListHidden] = useSideColumnHidden('settings');
   const listToggle =
     narrowViewport || !listHidden ? null : (

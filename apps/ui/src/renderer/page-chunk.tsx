@@ -41,26 +41,29 @@ export function pageChunk<Props extends object>(
 export function preloadPages(
   pages: readonly Pick<PageChunk<never>, 'preload'>[],
 ): () => void {
+  let cancel = (): void => undefined;
   let stopped = false;
-  void (async () => {
-    for (const page of pages) {
-      await idle();
-      if (stopped) {
-        return;
-      }
-      await readAhead(page.preload);
+  const readFrom = (index: number): void => {
+    const page = pages[index];
+    if (page === undefined || stopped) {
+      return;
     }
-  })();
+    cancel = onceIdle(() => {
+      void readAhead(page.preload).then(() => readFrom(index + 1));
+    });
+  };
+  readFrom(0);
   return () => {
     stopped = true;
+    cancel();
   };
 }
 
-const idle = (): Promise<void> =>
-  new Promise((resolve) => {
-    if (typeof requestIdleCallback === 'function') {
-      requestIdleCallback(() => resolve(), { timeout: 1000 });
-    } else {
-      setTimeout(resolve, 50);
-    }
-  });
+function onceIdle(run: () => void): () => void {
+  if (typeof requestIdleCallback === 'function') {
+    const asked = requestIdleCallback(run, { timeout: 1000 });
+    return () => cancelIdleCallback(asked);
+  }
+  const timer = setTimeout(run, 50);
+  return () => clearTimeout(timer);
+}

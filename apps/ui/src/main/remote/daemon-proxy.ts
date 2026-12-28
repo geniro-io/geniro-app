@@ -34,7 +34,9 @@ import {
  * command: a refresh asked after a press waits out the run the press outdated,
  * then runs its own (twins: `PLUGIN_TIMEOUT_SECONDS_MAX` and `PLUGIN_BUTTON_TIMEOUT_MINUTES_MAX` in the
  * daemon's `plugins.types.ts`) and under the renderer's own
- * `PLUGIN_RUN_TIMEOUT_MS` and `PLUGIN_PRESS_TIMEOUT_MS`.
+ * `PLUGIN_RUN_TIMEOUT_MS` and `PLUGIN_PRESS_TIMEOUT_MS`. Check now and a
+ * button of a plugin's message are such a press; a look at the tools of its
+ * steps starts a CLI per account, so it has the command's window.
  *
  * `systemAnalysisMs` is for starting a system analysis, which reads the whole
  * period's history before it answers; under the renderer's own
@@ -59,8 +61,9 @@ export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
 
 const LONG_POSTS: readonly [RegExp, keyof DaemonResponseTimeouts][] = [
   [/^\/v1\/mcp-registry\/servers\/[^/]+\/[^/]+\/check$/, 'mcpCheckMs'],
-  [/^\/v1\/plugins\/[^/]+\/run$/, 'pluginRunMs'],
-  [/^\/v1\/plugins\/[^/]+\/buttons\/[^/]+\/press$/, 'pluginPressMs'],
+  [/^\/v1\/plugins\/[^/]+\/(?:run|tools)$/, 'pluginRunMs'],
+  [/^\/v1\/plugins\/[^/]+\/(?:buttons\/[^/]+\/press|check)$/, 'pluginPressMs'],
+  [/^\/v1\/plugin-messages\/[^/]+\/items\/[^/]+\/press$/, 'pluginPressMs'],
   [/^\/v1\/system-analyses$/, 'systemAnalysisMs'],
 ];
 

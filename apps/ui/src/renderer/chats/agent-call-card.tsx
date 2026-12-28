@@ -6,10 +6,12 @@ import { MemberAvatar } from '../components/member-avatar';
 import {
   DOCKED_HEAD_CLASS,
   GALLERY_ACTION_CLASS,
+  TITLE_BESIDE_CONTROLS_CLASS,
   TranscriptCard,
   TranscriptCardBody,
   useCardCaption,
   useCardLayout,
+  WRAPPED_HEAD_CLASS,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
@@ -240,9 +242,14 @@ function CallHeading({
         className={cn(
           'flex min-w-0 items-center gap-[10px] px-[12px] pt-[12px] pb-[8px]',
           DOCKED_HEAD_CLASS,
+          WRAPPED_HEAD_CLASS,
         )}>
         <Face view={view} size={28} />
-        <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            'min-w-0 flex-1 max-sm:before:h-[20px]',
+            TITLE_BESIDE_CONTROLS_CLASS,
+          )}>
           <div className="text-[14px] leading-[20px] font-semibold break-words">
             {title}
           </div>

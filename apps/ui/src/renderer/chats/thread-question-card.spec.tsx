@@ -1,10 +1,19 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { foldToggleOf, pressFold, settledLineOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
@@ -330,6 +339,69 @@ describe('a thread question relayed into the manager chat', () => {
     });
     expect(reader).toHaveBeenCalledExactlyOnceWith('thread-1', 'req-1');
     expect(container.textContent).toContain('Two caches could be meant');
+  });
+
+  it('docked, only the line naming the thread leaves room for the dock’s controls, not the request under it', () => {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={RELAYED_PERMISSION}
+            requestId="relay-1"
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </CardLayoutProvider>,
+      ),
+    );
+    const noRoom = String.raw`.\[--dock-controls\:12px\]`;
+    expect(
+      container.querySelector('[data-slot="transcript-card"]')!.closest(noRoom),
+    ).not.toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="thread-question-head"]')!
+        .closest(noRoom),
+    ).toBeNull();
+  });
+
+  it('docked on a phone, the line naming the thread folds its whole name beside the dock’s controls, one press to the thread', () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const open = vi.fn();
+    const threadTitle = 'Clear the billing cache before the nightly import';
+    act(() =>
+      root.render(
+        <ThreadOpenContext.Provider value={open}>
+          <CardLayoutProvider value="docked">
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={{ ...RELAYED_PERMISSION, threadTitle }}
+              requestId="relay-1"
+              verdict={null}
+              onRespond={vi.fn()}
+            />
+          </CardLayoutProvider>
+        </ThreadOpenContext.Provider>,
+      ),
+    );
+    const head = container.querySelector<HTMLElement>(
+      '[data-slot="thread-question-head"]',
+    )!;
+    const presses = head.querySelectorAll('button');
+    expect(presses).toHaveLength(1);
+    const name = presses[0]!;
+    expect(name.textContent).toContain(threadTitle);
+    expect(name.className).not.toContain('truncate');
+    expect(name.className).toContain('var(--dock-controls');
+    expect(
+      name.querySelector('[role="img"][aria-label="needs you"]'),
+    ).not.toBeNull();
+    act(() => name.click());
+    expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
   });
 
   it('docked, a relayed plan stands once, under the thread line and above the messages and the question', async () => {

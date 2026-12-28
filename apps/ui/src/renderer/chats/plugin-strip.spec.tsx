@@ -65,7 +65,7 @@ beforeEach(() => {
   localStorage.clear();
   ({ root, container } = openRoot());
   runPlugin = vi.fn<PluginRunsApi['runPlugin']>(async () => OK);
-  api = { runPlugin, pressPluginButton: vi.fn() };
+  api = { runPlugin, pressPluginButton: vi.fn(), checkPluginNow: vi.fn() };
   onOpen = vi.fn<(key: string) => void>();
 });
 

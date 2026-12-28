@@ -18,8 +18,11 @@ import { cameViaRemote } from '../../../auth/remote-marker';
 import {
   PluginAdmitsDto,
   PluginAdmitsQueryDto,
+  PluginAgentDto,
   PluginApproveRequestDto,
   PluginBlockListDto,
+  PluginCheckRequestDto,
+  PluginDeleteQueryDto,
   PluginDetailDto,
   PluginFileContentDto,
   PluginFileQueryDto,
@@ -34,12 +37,16 @@ import {
   PluginProjectBlocksDto,
   PluginProjectQueryDto,
   PluginProposalFileQueryDto,
+  PluginProposalToolsRequestDto,
   PluginRemovedDto,
   PluginRunRequestDto,
   PluginRunResultDto,
+  PluginSchedulesWaitingDto,
   PluginSummaryDto,
+  PluginToolsRequestDto,
 } from '../dto/plugins.dto';
 import type {
+  PluginAgent,
   PluginBlockList,
   PluginDetail,
   PluginFileContent,
@@ -52,6 +59,7 @@ import type {
   PluginSummary,
 } from '../plugins.types';
 import { PluginPreviewsService } from '../services/plugin-previews.service';
+import { PluginScheduleService } from '../services/plugin-schedule.service';
 import { PluginsService } from '../services/plugins.service';
 
 type RequestHeaders = Record<string, string | string[] | undefined>;
@@ -70,6 +78,7 @@ export class PluginsController {
   constructor(
     private readonly plugins: PluginsService,
     private readonly previews: PluginPreviewsService,
+    private readonly schedules: PluginScheduleService,
   ) {}
 
   @Get()
@@ -106,6 +115,23 @@ export class PluginsController {
     @Query() { host, port }: PluginAdmitsQueryDto,
   ): Promise<{ admitted: boolean }> {
     return { admitted: await this.plugins.admits(host, port) };
+  }
+
+  @Get('schedules/waiting')
+  @ApiOperation({ operationId: 'pluginSchedulesWaiting' })
+  @ZodResponse({ status: 200, type: PluginSchedulesWaitingDto })
+  async schedulesWaiting(): Promise<{ waiting: boolean }> {
+    return { waiting: await this.schedules.waits() };
+  }
+
+  @Put('proposals/:proposalId/tools')
+  @ApiOperation({ operationId: 'checkPluginProposalTools' })
+  @ZodResponse({ status: 200, type: PluginAgentDto })
+  proposalTools(
+    @Param('proposalId') proposalId: string,
+    @Body() { checkedTools }: PluginProposalToolsRequestDto,
+  ): Promise<PluginAgent> {
+    return this.plugins.checkProposalTools(proposalId, checkedTools);
   }
 
   @Post('proposals/:proposalId/preview')
@@ -191,6 +217,28 @@ export class PluginsController {
     return this.plugins.press(slug, buttonId, place, { dataAt, item, inputs });
   }
 
+  @Post(':slug/check')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'checkPluginNow' })
+  @ZodResponse({ status: 200, type: PluginPressDto })
+  check(
+    @Param('slug') slug: string,
+    @Body() place: PluginCheckRequestDto,
+  ): Promise<PluginPress> {
+    return this.plugins.check(slug, place);
+  }
+
+  @Post(':slug/tools')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'lookAtPluginTools' })
+  @ZodResponse({ status: 200, type: PluginAgentDto })
+  tools(
+    @Param('slug') slug: string,
+    @Body() { hash }: PluginToolsRequestDto,
+  ): Promise<PluginAgent> {
+    return this.plugins.lookAtTools(slug, hash);
+  }
+
   @Post(':slug/approve')
   @HttpCode(200)
   @ApiOperation({ operationId: 'approvePlugin' })
@@ -199,7 +247,7 @@ export class PluginsController {
     @Param('slug') slug: string,
     @Body() body: PluginApproveRequestDto,
   ): Promise<PluginSummary> {
-    return this.plugins.approve(slug, body.hash);
+    return this.plugins.approve(slug, body.hash, body.checkedTools);
   }
 
   @Put(':slug/file')
@@ -225,7 +273,10 @@ export class PluginsController {
   @Delete(':slug')
   @ApiOperation({ operationId: 'deletePlugin' })
   @ZodResponse({ status: 200, type: PluginRemovedDto })
-  async remove(@Param('slug') slug: string): Promise<{ removed: boolean }> {
-    return { removed: await this.plugins.delete(slug) };
+  async remove(
+    @Param('slug') slug: string,
+    @Query() { dataId }: PluginDeleteQueryDto,
+  ): Promise<{ removed: boolean }> {
+    return { removed: await this.plugins.delete(slug, dataId) };
   }
 }

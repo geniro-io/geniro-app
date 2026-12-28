@@ -39,6 +39,13 @@ export interface RosterThread {
   done: boolean;
 }
 
+/** What the manager's chat holds of the user's plugins (`v1/plugins`, which imports this module). */
+export interface PluginMessagesSource {
+  /** The plugin messages still open here, for each turn's prompt; null for none. */
+  reference: (managerRunId: string) => Promise<string | null>;
+  opened: (managerRunId: string) => Promise<void>;
+}
+
 /**
  * The command center's manager: one ordinary chat for the whole app, hidden
  * from the sidebar (`Run.commandCenter`), and the roster of threads it
@@ -53,6 +60,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
   private opening: Promise<RunWire> | null = null;
   private subscription: Subscription | null = null;
   private userInstructions = '';
+  private pluginMessages: PluginMessagesSource | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -67,7 +75,13 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     this.chats.useCommandCenter({
       brief: (managerRunId) => this.briefFor(managerRunId),
-      statusSuffix: (managerRunId) => this.statusSuffixFor(managerRunId),
+      statusSuffix: async (managerRunId) => {
+        const parts = [
+          await this.statusSuffixFor(managerRunId),
+          await this.pluginReference(managerRunId),
+        ].filter((part) => part !== null);
+        return parts.length === 0 ? null : parts.join('\n\n');
+      },
     });
     this.subscription = this.agents.allDeleted().subscribe((runId) => {
       void this.roster.deleteOf(runId).catch((error: unknown) => {
@@ -82,6 +96,21 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     this.subscription?.unsubscribe();
   }
 
+  usePluginMessages(source: PluginMessagesSource): void {
+    this.pluginMessages = source;
+  }
+
+  private async pluginReference(managerRunId: string): Promise<string | null> {
+    try {
+      return (await this.pluginMessages?.reference(managerRunId)) ?? null;
+    } catch (error) {
+      this.logger.warn(
+        `the manager was not told of its plugin messages: ${messageOf(error)}`,
+      );
+      return null;
+    }
+  }
+
   /**
    * The manager chat: the one that exists, or a new one. The composer
    * settings apply only to a chat being created.
@@ -90,9 +119,14 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     if (this.opening !== null) {
       return this.opening;
     }
-    const started = this.openOnce(input).finally(() => {
-      this.opening = null;
-    });
+    const started = this.openOnce(input)
+      .then(async (run) => {
+        await this.pluginMessages?.opened(run.id);
+        return run;
+      })
+      .finally(() => {
+        this.opening = null;
+      });
     this.opening = started;
     return started;
   }

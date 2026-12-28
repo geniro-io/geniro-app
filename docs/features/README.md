@@ -32,7 +32,7 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 
 - [Scheduled tasks](scheduled-tasks.md): A project's prompt that runs by itself.
 - [Browser](browser.md): A browser beside every chat, for your preview stands and any other page.
-- [Plugins](plugins.md): Ask an agent for a block that shows something from your Mac, such as "last prod deploys", as a plain list or with a page of its own.
+- [Plugins](plugins.md): Ask an agent for a block that shows something from your Mac, such as "last prod deploys", as a plain list or with a page of its own; or for one that checks something on the days you pick and writes to you what to do.
 - [Goals and outcomes](goals-and-outcomes.md): Every chat and team run can say what it set out to do and whether it did it.
 - [Commits marked by team members](commit-attribution.md): Every commit a team member makes can name that member, beside you as the author.
 - [Messages between threads](messages-between-threads.md): An agent in one thread can tell another thread something while it works: a finding, a decision, a warning.

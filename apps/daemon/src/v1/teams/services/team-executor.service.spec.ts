@@ -32081,7 +32081,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       prompt: 'the left one',
       row: {
         severity: 'info',
-        message: 'Told the agent your answer',
+        message: 'Starting the agent to give it your answer',
         woke: true,
       },
       note: 'the left one',
@@ -32097,6 +32097,10 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       'go',
       'the left one',
     ]);
+    expect(claude.starts[1]!.sendUserMessage).not.toHaveBeenCalled();
+
+    claude.starts[1]!.input.onPromptTaken!();
+    await drain();
     expect(claude.starts[1]!.sendUserMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         images: [expect.objectContaining({ mediaType: 'image/png' })],

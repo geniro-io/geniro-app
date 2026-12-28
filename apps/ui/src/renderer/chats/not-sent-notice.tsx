@@ -23,14 +23,14 @@ export function NotSentNotice({
   return (
     <div
       data-slot="not-sent-notice"
-      className="mt-px flex items-center gap-[7px] text-[12px] text-muted-foreground">
+      className="mt-px flex max-w-full items-center gap-[7px] text-[12px] text-muted-foreground">
       {again === null ? (
         <TriangleAlert
           aria-hidden
           className="size-3.5 shrink-0 text-destructive"
         />
       ) : null}
-      <span>{noticeText(reason, again)}</span>
+      <span className="min-w-0 wrap-anywhere">{noticeText(reason, again)}</span>
       {onResend !== null && again === null ? (
         <Button
           type="button"

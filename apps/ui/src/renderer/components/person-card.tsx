@@ -1,6 +1,7 @@
 import { ChevronRight, Plus } from 'lucide-react';
 import type React from 'react';
 
+import { CARD_HOVER_CLASS, CARD_PRESS_CLASS } from './card-hover';
 import { NavListItem } from './nav-list-item';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
@@ -69,9 +70,14 @@ export function PersonCard({
         ...(selected ? { 'data-selected': 'true' } : {}),
         ...data,
       }}
+      activateClassName={cn(
+        CARD_PRESS_CLASS,
+        'max-sm:focus-visible:outline-offset-[-2px]',
+      )}
       className={cn(
-        'min-h-[112px] min-w-0 rounded-card bg-card p-[14px] shadow-panel-sm transition-colors duration-fast ease-standard is-hover:bg-accent/50 max-sm:min-h-[64px] max-sm:justify-center max-sm:rounded-none max-sm:px-[14px] max-sm:py-[10px] max-sm:shadow-none',
-        selected && 'bg-accent is-hover:bg-accent',
+        'min-h-[112px] min-w-0 rounded-card bg-card p-[14px] shadow-panel-sm max-sm:min-h-[64px] max-sm:justify-center max-sm:rounded-none max-sm:px-[14px] max-sm:py-[10px] max-sm:shadow-none',
+        CARD_HOVER_CLASS,
+        selected && 'bg-accent ring-1 ring-inset ring-field-border',
       )}
       contentClassName="flex h-full flex-row gap-[12px] max-sm:h-auto max-sm:items-center">
       <span className="flex shrink-0">{avatar(narrow ? 40 : 44)}</span>
@@ -150,7 +156,7 @@ export function AddPersonCard({
               'aria-expanded': menuOpen,
             })}
         data-slot="add-person"
-        className="flex min-h-[112px] w-full cursor-pointer items-center justify-center gap-[6px] rounded-card border border-dashed border-field-border text-[13px] font-medium text-muted-foreground transition-colors duration-fast ease-standard is-hover:bg-accent/50 is-hover:text-foreground focus-outline max-sm:min-h-[52px] max-sm:justify-start max-sm:rounded-none max-sm:border-0 max-sm:px-[14px] max-sm:text-[15px] max-sm:focus-visible:outline-offset-[-2px]"
+        className="flex min-h-[112px] w-full cursor-pointer items-center justify-center gap-[6px] rounded-card border border-dashed border-field-border text-[13px] font-medium text-muted-foreground transition-colors duration-fast ease-standard is-hover:bg-accent is-hover:text-foreground focus-outline max-sm:min-h-[52px] max-sm:justify-start max-sm:rounded-none max-sm:border-0 max-sm:px-[14px] max-sm:text-[15px] max-sm:focus-visible:outline-offset-[-2px]"
         onClick={onAdd}>
         <Plus aria-hidden="true" className="size-[14px] shrink-0" />
         {label}

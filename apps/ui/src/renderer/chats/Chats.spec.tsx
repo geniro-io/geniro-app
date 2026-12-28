@@ -128,7 +128,7 @@ import {
   pressUnsentReply,
   unsentReplyOf,
 } from './unsent-replies';
-import { HISTORY_PAGE } from './use-chat-run';
+import { HISTORY_PAGE, QUIET_CATCH_UP_MS } from './use-chat-run';
 import { useManagerNotices } from './use-manager-notices';
 import {
   LOST_ANSWER_RESENDS,
@@ -7646,12 +7646,30 @@ describe('Chats — newest messages of a thread still being read', () => {
     });
   });
 
+  it('says nothing of the read that follows an opening until it runs late', async () => {
+    const reads = holdNewerReads();
+    const container = await mount(makeClient().client);
+    vi.useFakeTimers();
+    try {
+      await clickRun(container, 'My chat');
+      expect(transcriptText(container)).toContain('hi');
+      expect(indicator(container)).toBeNull();
+
+      await act(async () => vi.advanceTimersByTime(QUIET_CATCH_UP_MS));
+      expect(indicator(container)?.textContent).toContain('Loading newest…');
+    } finally {
+      vi.useRealTimers();
+    }
+    await reads.answer([]);
+    expect(indicator(container)).toBeNull();
+  });
+
   it('says the thread may be behind while the connection is down, and loads what was missed when it returns', async () => {
     const reads = holdNewerReads();
     const { client, fireDisconnect, fireReconnect } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
-    await flushChats();
+    await reads.answer([]);
     expect(indicator(container)).toBeNull();
 
     await act(async () => {
@@ -7750,26 +7768,31 @@ describe('Chats — newest messages of a thread still being read', () => {
 });
 
 describe('Chats reconnect seam', () => {
-  it('waits for room membership before fetching the history snapshot', async () => {
+  it('fetches the newest page in the press, and what came since once the room is joined', async () => {
     let resolveJoin!: () => void;
     const joined = new Promise<void>((resolve) => {
       resolveJoin = resolve;
     });
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client, joinRun } = makeClient();
     joinRun.mockReturnValueOnce(joined);
     const container = await mount(client);
 
     await clickRun(container, 'My chat');
-    expect(api.listRunItems).not.toHaveBeenCalled();
+    expect(api.listRunItems.mock.calls).toEqual([
+      [{ runId: 'r1', limit: HISTORY_PAGE, conversation: 'root' }],
+    ]);
 
     await act(async () => {
       resolveJoin();
       await joined;
     });
-    expect(api.listRunItems).toHaveBeenCalledWith({
+    expect(api.listRunItems).toHaveBeenCalledTimes(2);
+    expect(api.listRunItems).toHaveBeenLastCalledWith({
       runId: 'r1',
+      afterSeq: 0,
       limit: HISTORY_PAGE,
-      conversation: 'root',
+      overflow: 'newest',
     });
   });
 
@@ -17078,7 +17101,7 @@ describe('Chats queued messages', () => {
     const container = await mount(makeClient().client);
     await clickRun(container, 'My chat');
 
-    expect(api.listRunItems).toHaveBeenLastCalledWith({
+    expect(api.listRunItems).toHaveBeenNthCalledWith(1, {
       runId: 'r1',
       limit: SMALL_PAGE,
       conversation: 'root',
@@ -17115,11 +17138,9 @@ describe('Chats queued messages', () => {
       scroller.dispatchEvent(new Event('scroll'));
       await Promise.resolve();
     });
-    expect(api.listRunItems).toHaveBeenLastCalledWith({
-      runId: 'r1',
-      limit: SMALL_PAGE,
-      conversation: 'root',
-    });
+    expect(api.listRunItems).not.toHaveBeenCalledWith(
+      expect.objectContaining({ beforeSeq: expect.anything() }),
+    );
 
     // A switch of threads clamps the shared scroller with no reader input.
     for (const clamped of [100, 9_000]) {
@@ -17129,11 +17150,9 @@ describe('Chats queued messages', () => {
         await Promise.resolve();
       });
     }
-    expect(api.listRunItems).toHaveBeenLastCalledWith({
-      runId: 'r1',
-      limit: SMALL_PAGE,
-      conversation: 'root',
-    });
+    expect(api.listRunItems).not.toHaveBeenCalledWith(
+      expect.objectContaining({ beforeSeq: expect.anything() }),
+    );
 
     scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -8_900 }));
     scroller.scrollTop = 100;
@@ -24789,9 +24808,10 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
   });
 
   it('draws a copy of the text that was another device’s message once the send it was mistaken for has ended', async () => {
+    let written = false;
     api.listRunItems.mockImplementation(
       async ({ afterSeq }: { afterSeq?: number }) =>
-        afterSeq === 1
+        afterSeq === 1 && written
           ? [
               {
                 ...msg(2, 'user', 'go on'),
@@ -24806,6 +24826,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     const send = hold<ChatItem>(api.sendChatMessage);
     await write(container, 'go on');
     await press(container, 'Send');
+    written = true;
     await act(async () => emitItem(msg(2, 'user', 'go on')));
     expect(shownIn(container, 'go on')).toEqual(['box']);
 
@@ -24925,9 +24946,10 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
   });
 
   it('keeps a copy the reconnect reads back in the box until the send lets go', async () => {
+    let written = false;
     api.listRunItems.mockImplementation(
       async ({ afterSeq }: { afterSeq?: number }) =>
-        afterSeq === 1
+        afterSeq === 1 && written
           ? [msg(2, 'user', 'on a bad line')]
           : [msg(0, 'user', 'hi'), terminal(1)],
     );
@@ -24938,6 +24960,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await write(container, 'on a bad line');
     await press(container, 'Send');
 
+    written = true;
     await act(async () => {
       fireDisconnect();
       fireReconnect();
@@ -24962,7 +24985,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     let stamped: string | null = null;
     api.listRunItems.mockImplementation(
       async ({ afterSeq }: { afterSeq?: number }) =>
-        afterSeq === 1
+        afterSeq === 1 && stamped !== null
           ? [
               {
                 ...row,

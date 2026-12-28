@@ -362,6 +362,7 @@ export function ResetWakeChip({
   cancelling?: boolean;
   now?: number;
 }): React.JSX.Element | null {
+  const phone = useNarrowViewport();
   if (wakes.length === 0) {
     return null;
   }
@@ -375,6 +376,7 @@ export function ResetWakeChip({
       label={`Geniro continues ${subjects.join(', ')} at ${at}, right after the usage limit resets`}
       title={`Continues at ${at}, right after the usage limit resets`}
       panelLabel="Continue after the usage limit"
+      sheetTitle="Continue after the usage limit"
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -390,7 +392,11 @@ export function ResetWakeChip({
         </>
       }>
       {(close) => (
-        <div className="flex flex-col gap-2 p-3 text-xs">
+        <div
+          className={cn(
+            'flex flex-col gap-2 p-3 text-xs',
+            phone && 'px-[16px] text-[13px]',
+          )}>
           {wakes.map((wake) => {
             const stopped = resetWakeSubjects(wake);
             return (
@@ -523,16 +529,16 @@ function changesSentence(
 ): string {
   const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
   if (figures === null) {
-    return `The changes of this thread’s ${requests} are not counted`;
+    return `The changes of this chat’s ${requests} are not counted`;
   }
   const count = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
   if (reading.pullRequests > 0) {
     const where =
       reading.folders > 0
-        ? 'in this thread’s work'
+        ? 'in this chat’s work'
         : reading.pullRequests === 1
-          ? `in this thread’s ${requests}`
-          : `in this thread’s ${reading.pullRequests} ${requests}`;
+          ? `in this chat’s ${requests}`
+          : `in this chat’s ${reading.pullRequests} ${requests}`;
     return `${floor ? 'At least ' : ''}${count} changed ${where}`;
   }
   return floor
@@ -714,7 +720,7 @@ export function ThreadPullRequestChips({
                           data-slot="pull-request-group-status"
                           data-status={group.status.status}
                           className="inline-flex shrink-0 items-center gap-1 self-center normal-case"
-                          title={`Thread: ${threadStatusPhrase(group.status)}`}>
+                          title={`Chat: ${threadStatusPhrase(group.status)}`}>
                           <RunStatusIcon status={group.status.status} />
                           {threadStatusPhrase(group.status)}
                         </span>
@@ -892,6 +898,7 @@ export function RunningShellChips({
   // The rows cover the whole run — the daemon's own list fills in a command the
   // loaded window started before — so the count is the rows'.
   const steady = useSteadyShells(shells);
+  const phone = useNarrowViewport();
   const count = steady.length;
   if (count === 0) {
     return null;
@@ -904,6 +911,7 @@ export function RunningShellChips({
       label={`${count} shell${count === 1 ? '' : 's'} running`}
       title={`Terminals · ${count} running`}
       panelLabel="Shells"
+      sheetTitle={`Terminals · ${count} running`}
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -914,18 +922,37 @@ export function RunningShellChips({
           {count}
         </StatusFigure>
       }>
-      <ShelfPanelHeader
-        title="Terminals"
-        summary={`${count} running`}
-        aside={detached === 0 ? undefined : `${detached} in the background`}
-      />
-      <ShellRows
-        shells={steady}
-        agentNameOf={agentNameOf}
-        leftRunningOf={leftRunningOf}
-        onOpen={onOpen}
-        onKill={onKill}
-      />
+      {(close) => (
+        <div className={cn(phone && 'px-[12px]')}>
+          {phone ? (
+            detached === 0 ? null : (
+              <p className="m-0 px-[4px] pb-[6px] text-[13px] text-muted-foreground">
+                {detached} in the background
+              </p>
+            )
+          ) : (
+            <ShelfPanelHeader
+              title="Terminals"
+              summary={`${count} running`}
+              aside={
+                detached === 0 ? undefined : `${detached} in the background`
+              }
+            />
+          )}
+          <ShellRows
+            shells={steady}
+            agentNameOf={agentNameOf}
+            leftRunningOf={leftRunningOf}
+            onOpen={(shell) => {
+              if (phone) {
+                close();
+              }
+              onOpen(shell);
+            }}
+            onKill={onKill}
+          />
+        </div>
+      )}
     </HoverPopover>
   );
 }
@@ -963,6 +990,7 @@ export function RunningMonitorChips({
       onOpen?.();
     }
   }, []);
+  const phone = useNarrowViewport();
   const shownGroups = groups?.filter((group) => group.monitors.length > 0);
   const count =
     shownGroups === undefined
@@ -979,6 +1007,7 @@ export function RunningMonitorChips({
       label={`${count} monitor${count === 1 ? '' : 's'} running`}
       title={`Watching · ${count} running`}
       panelLabel="Watching"
+      sheetTitle={`Watching · ${count} running`}
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -994,16 +1023,20 @@ export function RunningMonitorChips({
           <span className="text-muted-foreground tabular-nums">{count}</span>
         </>
       }>
-      <ShelfPanelHeader title="Watching" summary={`${count} running`} />
-      {shownGroups === undefined ? (
-        <MonitorRows
-          monitors={monitors}
-          agentNameOf={agentNameOf}
-          onStop={onStop}
-        />
-      ) : (
-        <MonitorGroupRows groups={shownGroups} />
-      )}
+      <div className={cn(phone && 'px-[12px]')}>
+        {phone ? null : (
+          <ShelfPanelHeader title="Watching" summary={`${count} running`} />
+        )}
+        {shownGroups === undefined ? (
+          <MonitorRows
+            monitors={monitors}
+            agentNameOf={agentNameOf}
+            onStop={onStop}
+          />
+        ) : (
+          <MonitorGroupRows groups={shownGroups} />
+        )}
+      </div>
     </HoverPopover>
   );
 }
@@ -1062,6 +1095,7 @@ export function RunningSubagentChips({
   groups?: readonly AgentSubagentGroup[];
   onOpen?: (subagentId: string) => void;
 }): React.JSX.Element | null {
+  const phone = useNarrowViewport();
   // The threads cover the whole run — the daemon's own list fills in a delegate
   // launched before the loaded window — so the count is theirs.
   const count = running;
@@ -1075,6 +1109,7 @@ export function RunningSubagentChips({
       label={`${count} ${count === 1 ? 'helper' : 'helpers'} working`}
       title={`Helpers · ${count} working`}
       panelLabel="Helpers"
+      sheetTitle={`Helpers · ${count} working`}
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -1092,20 +1127,37 @@ export function RunningSubagentChips({
           {count}
         </StatusFigure>
       }>
-      <ShelfPanelHeader
-        title="Helpers"
-        summary={`${count} working`}
-        aside={
-          threads.length > count
-            ? `${threads.length - count} finished`
-            : undefined
-        }
-      />
-      {groups === undefined ? (
-        <SubagentRows threads={threads} onOpen={onOpen} />
-      ) : (
-        <SubagentGroupRows groups={groups} onOpen={onOpen} />
-      )}
+      {(close) => {
+        const openRow =
+          onOpen === undefined
+            ? undefined
+            : (subagentId: string): void => {
+                if (phone) {
+                  close();
+                }
+                onOpen(subagentId);
+              };
+        return (
+          <div className={cn(phone && 'px-[12px]')}>
+            {phone ? null : (
+              <ShelfPanelHeader
+                title="Helpers"
+                summary={`${count} working`}
+                aside={
+                  threads.length > count
+                    ? `${threads.length - count} finished`
+                    : undefined
+                }
+              />
+            )}
+            {groups === undefined ? (
+              <SubagentRows threads={threads} onOpen={openRow} />
+            ) : (
+              <SubagentGroupRows groups={groups} onOpen={openRow} />
+            )}
+          </div>
+        );
+      }}
     </HoverPopover>
   );
 }
@@ -1228,6 +1280,7 @@ export function TeamNotesChip({
   /** Open the notes popup, on one note or on none. */
   onOpen: (seq: number | null) => void;
 }): React.JSX.Element | null {
+  const phone = useNarrowViewport();
   if (notes.length === 0) {
     return null;
   }
@@ -1241,6 +1294,7 @@ export function TeamNotesChip({
       label={count.words}
       title={`Team notes · ${count.words}`}
       panelLabel="Team notes"
+      sheetTitle={`Team notes · ${count.words}`}
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -1248,15 +1302,18 @@ export function TeamNotesChip({
       panelClassName="w-[22rem]"
       trigger={<StatusFigure icon={NotebookPen}>{count.figure}</StatusFigure>}>
       {(close) => (
-        <div className="flex flex-col gap-1 text-xs">
-          <ShelfPanelHeader
-            title="Team notes"
-            summary={
-              current.length > TEAM_NOTES_PREVIEW
-                ? `${count.figure} · newest ${TEAM_NOTES_PREVIEW}`
-                : count.figure
-            }
-          />
+        <div
+          className={cn('flex flex-col gap-1 text-xs', phone && 'px-[12px]')}>
+          {phone ? null : (
+            <ShelfPanelHeader
+              title="Team notes"
+              summary={
+                current.length > TEAM_NOTES_PREVIEW
+                  ? `${count.figure} · newest ${TEAM_NOTES_PREVIEW}`
+                  : count.figure
+              }
+            />
+          )}
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
             {current.slice(0, TEAM_NOTES_PREVIEW).map((note) => {
               const author = teamNoteAuthor(note, agentName);

@@ -367,6 +367,7 @@ export function ThreadActionButton({
   form,
   busy,
   expanded,
+  reachDown = false,
 }: {
   slot: string;
   label: string;
@@ -382,6 +383,8 @@ export function ThreadActionButton({
   busy?: boolean;
   /** For a press that opens and closes something beside it, whether that is open now. */
   expanded?: boolean;
+  /** On a phone its 44px press grows downward only, for one that stands right under a sticky head. */
+  reachDown?: boolean;
 }): React.JSX.Element {
   const layout = useCardLayout();
   if (form !== undefined) {
@@ -427,7 +430,11 @@ export function ThreadActionButton({
               'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:w-control @max-[480px]/foot:px-0 [&_svg]:size-3.5',
               layout === 'gallery'
                 ? GALLERY_ACTION_CLASS
-                : PHONE_TOUCH_REACH_TALL_CLASS,
+                : cn(
+                    PHONE_TOUCH_REACH_TALL_CLASS,
+                    'max-sm:z-[1]',
+                    reachDown && 'max-sm:after:top-0 max-sm:after:translate-y-0',
+                  ),
             )
       }
       onClick={(event) => onClick(event.currentTarget)}>

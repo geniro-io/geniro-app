@@ -62,7 +62,7 @@ import { NEVER_ASKS } from './task-target';
 export const PROPERTY_CHIP_CLASS =
   'rounded-[14px] text-foreground shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[34px] max-sm:rounded-[17px] max-sm:px-[14px] max-sm:text-[14.5px]';
 
-/** The chips a phone always shows share its width: closer padding and no arrow, so the agent's name fits beside them. */
+/** The chips a phone always shows: closer padding and no arrow; the agent takes a line of its own where its name does not fit beside the rest. */
 const PHONE_BASE_CHIP_CLASS = 'max-sm:px-[10px] [&>svg:last-child]:hidden';
 
 export type TaskDraft = TaskFieldsValue &
@@ -360,7 +360,7 @@ export function TaskPropertyChips({
       )}
       <div
         data-slot="task-property-chips-base"
-        className="flex min-w-0 items-center gap-[6px] px-[12px]">
+        className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[10px] px-[12px]">
         <AddPanel fields={fields} iconOnly />
         {typePicker}
         {statusPicker}

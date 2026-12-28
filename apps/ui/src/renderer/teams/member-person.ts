@@ -15,6 +15,15 @@ export function firstPhrase(role: string | undefined): string {
     .trim();
 }
 
+/** The role where it says more than the job title shown for it, else null. */
+export function roleBeyond(
+  role: string | undefined,
+  job: string,
+): string | null {
+  const text = (role ?? '').trim();
+  return text === '' || text.replace(/\.$/, '') === job ? null : text;
+}
+
 /** Split at the first separator, so a job title may hold one of its own. */
 export function splitName(label: string): NameParts {
   const cut = label.indexOf(NAME_SEPARATOR);

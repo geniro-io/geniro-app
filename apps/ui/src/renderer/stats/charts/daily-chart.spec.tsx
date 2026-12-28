@@ -166,6 +166,24 @@ describe('DailyChartCard', () => {
     ).toContain('—');
   });
 
+  it('shows a day’s figures to a tap, which focuses its column, since a phone has no hover', () => {
+    const el = render(
+      <DailyChartCard
+        days={days([{ cost: 2 }, { cost: 3 }])}
+        metric="cost"
+        onMetric={() => undefined}
+        linesMeasured={false}
+      />,
+    );
+
+    const column = el.querySelector<HTMLElement>('[data-slot="daily-column"]')!;
+    act(() => column.focus());
+    expect(document.activeElement).toBe(column);
+    expect(
+      column.querySelector('[data-slot="daily-tip"]')!.classList,
+    ).toContain('group-focus/col:block');
+  });
+
   it('offers Per day and Total on Spent, and names the unit of a chart that has neither', () => {
     const spent = draw([{ cost: 1 }]);
     expect(

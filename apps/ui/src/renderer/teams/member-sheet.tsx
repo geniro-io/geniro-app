@@ -85,6 +85,8 @@ export interface MemberSheetBase {
 
 /** The agent as one team runs it: only what that team sets on it is edited here. */
 export interface MemberSheetInTeam {
+  /** The whole role, where it says more than the job title under the name. */
+  role?: string | null;
   /** Whose settings these are and how far a change goes. */
   note: React.ReactNode;
   /** What the team below adds to its instructions, read-only here. */
@@ -563,6 +565,13 @@ export function MemberSheet({
           )}
         </div>
       )}
+      {inTeam?.role ? (
+        <p
+          data-slot="member-role"
+          className="m-0 text-[13px] leading-[20px] break-words max-sm:text-[15px] max-sm:leading-[21px]">
+          {inTeam.role}
+        </p>
+      ) : null}
       {inTeam === null ? null : (
         <div className="flex flex-col gap-[4px] text-[12px] leading-[18px] text-muted-foreground max-sm:text-[13px]">
           <p className="m-0">{inTeam.note}</p>

@@ -205,7 +205,7 @@ describe('FolderChangesChip', () => {
 
     expect(chip.textContent).toBe('Changes+269−105');
     expect(chip.getAttribute('title')).toBe(
-      '15 files changed in this thread’s 2 pull requests, +269 / −105 lines — open the list\nacme/web#2: 12 files, +259 −103\nacme/web#1: 3 files, +10 −2',
+      '15 files changed in this chat’s 2 pull requests, +269 / −105 lines — open the list\nacme/web#2: 12 files, +259 −103\nacme/web#1: 3 files, +10 −2',
     );
   });
   const chipOf = (el: HTMLElement): HTMLElement =>
@@ -531,7 +531,7 @@ describe('ThreadPullRequestChips — automatic fixes', () => {
     const list = document.querySelector<HTMLElement>(
       '[data-slot="thread-pull-request-list"]',
     )!;
-    expect(list.textContent).toContain('Fix CI and conflicts in this chat');
+    expect(list.textContent).toContain('Fix failed checks and conflicts in this chat');
     expect(
       list.querySelector('[data-slot="pull-request-line"]')!.textContent,
     ).toContain('CI still fails after 3 tries');
@@ -864,6 +864,67 @@ describe('TaskListChip on a phone', () => {
       ),
     ).toEqual(['Manager0/1step 1', 'Engineer0/1step 2']);
     expect(sheet.querySelector('[data-slot="task-scroll-rows"]')).toBeNull();
+  });
+});
+
+describe('shelf chips on a phone', () => {
+  const sheetAfterPress = async (
+    chip: React.ReactElement,
+    slot: string,
+  ): Promise<HTMLElement> => {
+    stubPhoneViewport();
+    await press(mount(chip), slot);
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+    return document.querySelector<HTMLElement>('[data-slot="bottom-sheet"]')!;
+  };
+
+  it.each([
+    [
+      'running-shells',
+      <RunningShellChips key="s" shells={[shell()]} onOpen={() => {}} />,
+      'Terminals · 1 running',
+    ],
+    [
+      'running-subagents',
+      <RunningSubagentChips key="a" running={1} threads={[thread()]} />,
+      'Helpers · 1 working',
+    ],
+    [
+      'running-monitors',
+      <RunningMonitorChips key="m" monitors={[monitor()]} />,
+      'Watching · 1 running',
+    ],
+  ] as const)(
+    'opens %s as a sheet from the bottom under one title',
+    async (slot, chip, title) => {
+      const sheet = await sheetAfterPress(chip, slot);
+
+      expect(
+        sheet.querySelector('[data-slot="bottom-sheet-title"]')!.textContent,
+      ).toBe(title);
+      expect(
+        sheet.querySelector('[data-slot="shelf-panel-header"]'),
+      ).toBeNull();
+    },
+  );
+
+  it('puts the sheet away when a row takes the reader elsewhere', async () => {
+    const opened: ShellRun[] = [];
+    const sheet = await sheetAfterPress(
+      <RunningShellChips shells={[shell()]} onOpen={(s) => opened.push(s)} />,
+      'running-shells',
+    );
+
+    await act(async () => {
+      sheet
+        .querySelector<HTMLButtonElement>('[data-slot="shell-output"]')!
+        .click();
+    });
+
+    expect(opened).toHaveLength(1);
+    expect(
+      document.querySelector('[data-slot="running-shells"][data-open]'),
+    ).toBeNull();
   });
 });
 

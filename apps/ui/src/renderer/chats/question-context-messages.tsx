@@ -119,13 +119,13 @@ function ContextMessages({
       )}>
       {state.kind === 'loading' ? (
         <p role="status" className="text-xs text-muted-foreground">
-          Reading the thread…
+          Reading the chat…
         </p>
       ) : state.kind === 'failed' ? (
-        <LoadFailed layout="inline" what="the thread’s messages" />
+        <LoadFailed layout="inline" what="the chat’s messages" />
       ) : last === undefined ? (
         <p className="text-xs text-muted-foreground">
-          The thread said nothing before this question.
+          The chat said nothing before this question.
         </p>
       ) : expanded ? (
         <div
@@ -237,7 +237,10 @@ export function QuestionContextMessages({
     <div
       ref={setRegion}
       data-slot={CONTEXT_REGION_SLOT}
-      className="group/region -m-[3px] flex min-h-0 min-w-0 flex-col items-start gap-1.5 overflow-y-auto p-[3px] data-[away]:hidden">
+      className={cn(
+        'group/region -m-[3px] flex min-h-0 min-w-0 flex-col items-start gap-1.5 overflow-y-auto p-[3px] data-[away]:hidden',
+        'max-sm:-mb-[16px] max-sm:pb-[16px]',
+      )}>
       {/* In a card short of room its page cards and toggle share one row; a framed page shrinks and scrolls instead. */}
       <div
         className={cn(
@@ -273,9 +276,10 @@ export function QuestionContextMessages({
               title={
                 open
                   ? 'Show only the last message'
-                  : 'Show the last few messages of the thread before it asked'
+                  : 'Show the last few messages of the chat before it asked'
               }
               icon={<FoldChevron open={open} />}
+              reachDown
               onClick={toggle}>
               {open ? 'Hide messages' : 'Show messages'}
             </ThreadActionButton>

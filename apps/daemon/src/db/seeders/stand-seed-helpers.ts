@@ -17,6 +17,7 @@ import {
 import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
 import type { QuestionAttachment } from '../../v1/agents/utils/question-attachments';
 import { writeThreadOutcome } from '../../v1/agents/utils/run-goals';
+import { serializeMemberQuestions } from '../../v1/agents/utils/team-member-questions';
 import { writeUserFlag } from '../../v1/agents/utils/user-flag';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../../v1/projects/projects.types';
@@ -294,19 +295,18 @@ export function questionCardItem(
   };
 }
 
-/** The run's pointer to its open question card: a boot reads it back to make the card answerable. */
+/** The run's pointer to its open question card: a boot reads it back to make the card answerable. `memberId` is the team member that asked, null in a chat. */
 export function waitingQuestionExtra(
   requestId: string,
   questions: HostQuestion[],
-): { pendingQuestion: string } {
-  return {
-    pendingQuestion: serializePendingQuestion({
-      kind: 'question',
-      requestId,
-      title: null,
-      questions,
-    }),
-  };
+  memberId: string | null = null,
+): Partial<Pick<Run, 'pendingQuestion' | 'pendingMemberQuestions'>> {
+  const card = { kind: 'question' as const, requestId, title: null, questions };
+  return memberId === null
+    ? { pendingQuestion: serializePendingQuestion(card) }
+    : {
+        pendingMemberQuestions: serializeMemberQuestions([{ memberId, card }]),
+      };
 }
 
 /**

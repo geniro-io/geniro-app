@@ -718,7 +718,12 @@ describe('StandScenariosSeeder', () => {
           { orderBy: { taskIdentifier: 'asc' } },
         );
       expect(runs).toHaveLength(14);
-      expect(runs.every((run) => run.pendingQuestion !== null)).toBe(true);
+      for (const run of runs) {
+        expect([
+          run.pendingQuestion !== null,
+          run.pendingMemberQuestions !== null,
+        ]).toEqual([run.teamId === null, run.teamId !== null]);
+      }
       expect(new Set(runs.map((run) => run.projectId)).size).toBe(1);
       expect(runs.map((run) => run.taskIdentifier)).toEqual(
         Array.from({ length: 14 }, (_, index) => `GEN-${479 + index}`),

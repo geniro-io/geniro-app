@@ -197,6 +197,35 @@ describe('AcpSession handshake', () => {
     });
   });
 
+  it('says the prompt was sent once the session took it, never while the session is opening', () => {
+    const onPromptSent = vi.fn();
+    const input = {
+      ...BASE_INPUT,
+      resumeSessionId: 'sess-1',
+      onPromptSent,
+    };
+    const h = harness({ input });
+    h.feed(initializeReply(1, { loadSession: true }));
+    expect(h.sentMethod('session/load')).toBeDefined();
+    expect(onPromptSent).not.toHaveBeenCalled();
+
+    h.feed({ id: h.sentMethod('session/load')!.id, result: {} });
+    expect(h.sentMethod('session/prompt')).toBeDefined();
+    expect(onPromptSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('never says the prompt was sent when the agent refuses the session', () => {
+    const onPromptSent = vi.fn();
+    const h = harness({ input: { ...BASE_INPUT, onPromptSent } });
+    h.feed(initializeReply(1));
+    h.feed({
+      id: h.sentMethod('session/new')!.id,
+      error: { code: -32015, message: 'refused' },
+    });
+    expect(h.sentMethod('session/prompt')).toBeUndefined();
+    expect(onPromptSent).not.toHaveBeenCalled();
+  });
+
   it('creates a session and prompts it, emitting the session id', () => {
     const h = harness();
     expect(h.feed(initializeReply(1))).toEqual([]);

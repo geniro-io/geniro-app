@@ -127,6 +127,24 @@ describe('the speed tier a turn asks for', () => {
   });
 });
 
+it('says the prompt was sent with its turn, never while the thread is opening', () => {
+  const onPromptSent = vi.fn();
+  const { session, request } = openConversation({
+    prompt: 'Hello',
+    cwd: '/repo',
+    onPromptSent,
+  });
+  expect(request('thread/start')).toBeDefined();
+  expect(onPromptSent).not.toHaveBeenCalled();
+
+  session.onMessage({
+    id: request('thread/start')!.id,
+    result: { thread: { id: THREAD } },
+  });
+  expect(request('turn/start')).toBeDefined();
+  expect(onPromptSent).toHaveBeenCalledTimes(1);
+});
+
 describe('a window codex restates rather than measures', () => {
   const count = (turnId: string) => ({
     method: 'thread/tokenUsage/updated',

@@ -71,6 +71,7 @@ import { Task } from '../../v1/tasks/entity/task.entity';
 import { TaskView } from '../../v1/tasks/entity/task-view.entity';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { type Team, TeamSchema } from '../../v1/teams/teams.types';
+import { triggerMemberId } from '../../v1/teams/utils/team-roster';
 import {
   readTeamSnapshot,
   teamSnapshotOf,
@@ -3579,7 +3580,11 @@ function writeCrowdedThreads(
       cwd: project.folder,
       ...(index % 2 === 0 ? { team: CROWDED_TEAM_RUN } : {}),
       items: waitingQuestionItems(requestId),
-      extra: waitingQuestionExtra(requestId, WAITING_QUESTIONS),
+      extra: waitingQuestionExtra(
+        requestId,
+        WAITING_QUESTIONS,
+        index % 2 === 0 ? triggerMemberId(CROWDED_TEAM) : null,
+      ),
     });
     writeBoardCard(
       em,

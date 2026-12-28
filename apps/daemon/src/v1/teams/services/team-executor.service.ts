@@ -573,6 +573,28 @@ type NodeOutcome = 'completed' | 'failed' | 'cancelled' | 'skipped';
 
 const STOPPED_BEFORE_LAUNCH = 'Team stopped before the agent could launch.';
 
+/** How a turn opened for a message fared, told once: did its CLI get the message. */
+interface TurnOpening {
+  /** The CLI was handed the message. */
+  onStarted: () => void;
+  /** The turn is over and its CLI never was; why, unless it was stopped. */
+  onNotStarted: (reason?: string) => void;
+}
+
+function toldOnce(opening: TurnOpening): TurnOpening {
+  let told = false;
+  const once = (tell: () => void): void => {
+    if (!told) {
+      told = true;
+      tell();
+    }
+  };
+  return {
+    onStarted: () => once(opening.onStarted),
+    onNotStarted: (reason) => once(() => opening.onNotStarted(reason)),
+  };
+}
+
 /** What the end of the lead's turn tells whoever is not looking at the run. */
 type LeadEnding = Pick<
   RunStatusAnnounce,
@@ -956,6 +978,8 @@ interface RestartPass {
   afterRegister?: (seedImages: readonly TurnImage[]) => void;
   /** {@link AgentTurnInput.trustedFolder}, for the lead's turn. */
   trustedFolder?: string;
+  /** {@link TurnOpening} of the lead's turn. */
+  opening?: TurnOpening;
   /** A message given to the lead again, its pictures kept off the pass's own row. */
   again?: Pick<UntakenMessage, 'id' | 'images'> | null;
 }
@@ -1656,6 +1680,7 @@ export class TeamExecutorService
       onDropped: (requeue: boolean) => void,
       opener: HostWakeOpener,
       onStarted: () => void,
+      onNotStarted?: (reason?: string) => void,
     ) => MonitorWake
   >();
 
@@ -3264,7 +3289,8 @@ export class TeamExecutorService
    * meanwhile (the caller holds the output again for that conversation's next
    * turn end), false when the run was stopped (the caller records what it
    * carried). `onStarted` is told once the turn holds the conversation: a
-   * message sent from then on waits for that turn and joins it.
+   * message sent from then on waits for that turn and joins it. With
+   * `onNotStarted` the two are told as {@link TurnOpening} says.
    */
   wakeConversation(
     runId: string,
@@ -3274,6 +3300,7 @@ export class TeamExecutorService
     onDropped: (requeue: boolean) => void = () => undefined,
     opener: HostWakeOpener = 'monitor',
     onStarted: () => void = () => undefined,
+    onNotStarted?: (reason?: string) => void,
   ): MonitorWake {
     return (
       this.monitorWakers.get(runId)?.(
@@ -3283,6 +3310,7 @@ export class TeamExecutorService
         onDropped,
         opener,
         onStarted,
+        onNotStarted,
       ) ?? 'refused'
     );
   }
@@ -3317,28 +3345,50 @@ export class TeamExecutorService
     row: Record<string, unknown>,
   ): Promise<boolean> {
     try {
-      const em = this.em.fork();
-      const found = await this.runDao.getById(runId, em);
-      if (
-        found === null ||
-        found.teamId === null ||
-        found.archivedAt !== null
-      ) {
-        return false;
-      }
-      const run = assertTeamRun(found, runId);
-      const team = await this.runTeams.teamOf(run, em);
-      if (triggerMemberId(team) !== memberId) {
-        return false;
-      }
-      await this.walkAgain(em, run, text, [], row);
-      return true;
+      return await this.continueThroughLead(runId, memberId, text, row);
     } catch (err) {
       this.logger.warn(
         `team run ${runId}: could not continue it through ${memberId}: ${err instanceof Error ? err.message : String(err)}`,
       );
       return false;
     }
+  }
+
+  /**
+   * {@link continueAsHost}, throwing what refused the pass; false when
+   * `memberId` leads no run that can go on. `opening` is told how a pass that
+   * started fared.
+   */
+  async continueThroughLead(
+    runId: string,
+    memberId: string,
+    text: string,
+    row: Record<string, unknown>,
+    opening?: TurnOpening,
+  ): Promise<boolean> {
+    const em = this.em.fork();
+    const found = await this.runDao.getById(runId, em);
+    if (found === null || found.teamId === null || found.archivedAt !== null) {
+      return false;
+    }
+    const run = assertTeamRun(found, runId);
+    const team = await this.runTeams.teamOf(run, em);
+    if (triggerMemberId(team) !== memberId) {
+      return false;
+    }
+    if (opening === undefined) {
+      await this.walkAgain(em, run, text, [], row);
+      return true;
+    }
+    const told = toldOnce(opening);
+    await this.walkAgain(em, run, text, [], row, {
+      leadTurn: true,
+      opening: told,
+    });
+    void (this.drivesStarting.get(runId)?.ready ?? Promise.resolve())
+      .then(() => this.registry.settled(runId))
+      .then(() => told.onNotStarted());
+    return true;
   }
 
   /** Into the lead's running turn, when a message from another thread can go there. */
@@ -8958,6 +9008,8 @@ export class TeamExecutorService
         trustedFolder?: string;
         /** Runs once the CLI showed it took the prompt. */
         onPromptTaken?: () => void;
+        /** {@link AgentTurnInput.onPromptSent}. */
+        onPromptSent?: () => void;
       } = {},
     ): Promise<{
       handle: AgentTurnHandle;
@@ -9792,6 +9844,7 @@ export class TeamExecutorService
       };
       const input: AgentTurnInput = {
         onPromptTaken: notePromptRead,
+        ...(extras.compaction ? {} : { onPromptSent: extras.onPromptSent }),
         // A slash command reads anything after it as its arguments.
         ...(!plainTurn && !extras.compaction && callContext?.sharedFolder
           ? { promptAside: callContext.sharedFolder }
@@ -12152,6 +12205,7 @@ export class TeamExecutorService
         messageId?: string;
         trustedFolder?: string;
         onPromptTaken?: () => void;
+        onPromptSent?: () => void;
         /** The results `prompt` hands over, as `WakeResults` names them. */
         carried?: ReadonlySet<string>;
       },
@@ -12517,11 +12571,22 @@ export class TeamExecutorService
       };
     };
 
+    /** Why a turn never reached its CLI, or undefined for a Stop. */
+    const startFailure = (err: unknown): string | undefined =>
+      cancelRequested
+        ? undefined
+        : err instanceof Error
+          ? err.message
+          : String(err);
+    const endingFailure = (turn: NodeTurnResult): string | undefined =>
+      turn.outcome === 'cancelled' ? undefined : (turn.error ?? undefined);
+
     const launchNode = async (node: TeamMember): Promise<void> => {
       startingPassMembers.add(node.id);
       markRootWorking(node.id, true);
 
       const prompt = seedPrompt;
+      const opening = node.id === run.lead ? run.restart?.opening : undefined;
       retainNodeTurn(node.id);
       retainConversation(node.id);
       // A synchronous throw out of beginAgentTurn (e.g. prepareTurn's
@@ -12539,6 +12604,8 @@ export class TeamExecutorService
           ...(node.id === run.lead
             ? { images: run.seedImages, messageId: run.seedMessageId }
             : {}),
+          onPromptTaken: opening?.onStarted,
+          onPromptSent: opening?.onStarted,
           ...(run.restart?.trustedFolder !== undefined
             ? { trustedFolder: run.restart.trustedFolder }
             : {}),
@@ -12546,6 +12613,7 @@ export class TeamExecutorService
       } catch (err) {
         startingPassMembers.delete(node.id);
         markRootWorking(node.id, false);
+        opening?.onNotStarted(startFailure(err));
         // Gated like the three sibling settle paths (:1193, and the two cancel
         // routes): a member can hold live CALLEE turns alongside its own
         // turn — which is why `liveTurnsByNode` exists at all — so sweeping
@@ -12606,6 +12674,7 @@ export class TeamExecutorService
           const recordSwept = releaseNodeTurn(node.id)
             ? sweepApprovals(node.id)
             : retireCards();
+          opening?.onNotStarted(endingFailure(settledTurn));
           // Ahead of the drain, which keeps a question open for a caller this
           // promise will start again.
           promiseResetAfterLimit(node, settledTurn);
@@ -13700,6 +13769,7 @@ export class TeamExecutorService
       images: TurnImage[],
       monitorProgress = false,
       results?: WakeResults,
+      opening?: TurnOpening,
     ): Promise<void> => {
       if (!monitorProgress) {
         wokenOnlyByMonitors = false;
@@ -13721,7 +13791,10 @@ export class TeamExecutorService
             nodeSessionIds.get(node.id) ?? resumeSessions.get(node.id) ?? null,
           ...(results !== undefined
             ? { onPromptTaken: results.taken, carried: results.carried }
-            : {}),
+            : {
+                onPromptTaken: opening?.onStarted,
+                onPromptSent: opening?.onStarted,
+              }),
         }));
       } catch (err) {
         endStart(node.id);
@@ -13729,6 +13802,7 @@ export class TeamExecutorService
         const lastTurn = releaseNodeTurn(node.id);
         const recordSwept = lastTurn ? sweepApprovals(node.id) : null;
         results?.returned();
+        opening?.onNotStarted(startFailure(err));
         endConversationTurn(node.id);
         const outcome = cancelRequested ? 'cancelled' : 'failed';
         if (outcome === 'failed') {
@@ -13778,6 +13852,7 @@ export class TeamExecutorService
             ? sweepApprovals(node.id)
             : retireCards();
           results?.returned();
+          opening?.onNotStarted(endingFailure(settledTurn));
           promiseResetAfterLimit(node, settledTurn);
           endConversationTurn(node.id);
           await recordSwept();
@@ -14436,7 +14511,7 @@ export class TeamExecutorService
     this.wakesOpening.set(runId, () => wakesOpening > 0);
     this.monitorWakers.set(
       runId,
-      (caller, prompt, row, onDropped, opener, onStarted) => {
+      (caller, prompt, row, onDropped, opener, onStarted, onNotStarted) => {
         if (cancelRequested) {
           return 'refused';
         }
@@ -14473,7 +14548,18 @@ export class TeamExecutorService
           onBusy: (rewake) => redeliverWhenEnded(caller, rewake),
           start: async () => {
             reserveStart(memberId);
-            onStarted();
+            if (onNotStarted === undefined) {
+              onStarted();
+            } else {
+              try {
+                cwd = await this.turnFolderOf(runId, cwd);
+              } catch (err) {
+                endStart(memberId);
+                onNotStarted(startFailure(err));
+                await finishRunIfSettled();
+                return;
+              }
+            }
             try {
               await persistItem(memberId, 'system', null, row);
             } catch (err) {
@@ -14485,6 +14571,8 @@ export class TeamExecutorService
               this.callBroker.withOpenQuestions(runId, caller, prompt),
               [],
               monitorProgress,
+              undefined,
+              onNotStarted && toldOnce({ onStarted, onNotStarted }),
             );
           },
         });

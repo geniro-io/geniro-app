@@ -164,6 +164,25 @@ describe('HostWakeGraphDelivery', () => {
     expect(h.oweKeyNote).toHaveBeenCalledTimes(1);
   });
 
+  it('owes the note, or says why it was dropped, when the turn it was accepted for could not start', () => {
+    const h = harness();
+    h.answer('woken');
+    const onStarted = vi.fn();
+    const onDropped = vi.fn();
+    h.bus.publish({ ...wake(), onStarted });
+    h.bus.publish({ ...wake(), key: 'card:q1', note: null, onDropped });
+    h.endTurn();
+    onStarted.mockClear();
+
+    h.wakeConversation.mock.calls[0]![7]!('the folder is gone');
+    expect(h.oweKeyNote).toHaveBeenCalledTimes(1);
+    expect(onStarted).toHaveBeenCalledTimes(1);
+
+    h.wakeConversation.mock.calls[1]![7]!('the folder is gone');
+    expect(onDropped).toHaveBeenCalledWith('the folder is gone');
+    expect(h.oweKeyNote).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves the wake owed when its note could not be kept — the daemon is shutting down', () => {
     const h = harness();
     h.oweKeyNote.mockReturnValue(false);

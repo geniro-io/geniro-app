@@ -89,7 +89,9 @@ const settingsPanelRow = cva(
        * `inline` is the ordinary setting — a name on the left, the thing that
        * changes it on the right, on a phone as on a desktop: a description
        * wraps beside the control. `choice` is a segmented control: beside its
-       * label on a desktop, under it on a phone. `block` is for content that IS
+       * label on a desktop, under it on a phone. `fit` is a control as wide as
+       * its value: on a phone it stands on its label's line while both fit
+       * whole, and on a line of its own under the words when they do not. `block` is for content that IS
        * the width — a textarea, a run of swatches — where the label sits above
        * it and nothing is right-aligned.
        */
@@ -97,6 +99,7 @@ const settingsPanelRow = cva(
         inline: 'items-center gap-[16px]',
         choice:
           'items-center gap-[16px] max-sm:flex-col max-sm:items-stretch max-sm:gap-[8px]',
+        fit: 'items-center gap-[16px] max-sm:flex-wrap max-sm:content-center max-sm:items-start max-sm:gap-x-[4px] max-sm:gap-y-[8px]',
         block: 'flex-col justify-center gap-[8px]',
       },
     },
@@ -106,7 +109,12 @@ const settingsPanelRow = cva(
 
 const settingsPanelHeading = cva('flex min-w-min flex-col gap-[2px]', {
   variants: {
-    layout: { inline: 'flex-1', choice: 'flex-1 max-sm:flex-none', block: '' },
+    layout: {
+      inline: 'flex-1',
+      choice: 'flex-1 max-sm:flex-none',
+      fit: 'flex-1 max-sm:flex-auto max-sm:[&>*:not(:first-child)]:w-0 max-sm:[&>*:not(:first-child)]:min-w-full',
+      block: '',
+    },
   },
   defaultVariants: { layout: 'inline' },
 });
@@ -121,6 +129,7 @@ const settingsPanelControl = cva(
       layout: {
         inline: 'min-w-0 justify-end',
         choice: 'shrink-0 justify-end max-sm:justify-start',
+        fit: 'justify-end',
         block: 'w-full flex-col items-stretch',
       },
     },

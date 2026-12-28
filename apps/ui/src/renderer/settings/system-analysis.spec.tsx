@@ -737,17 +737,17 @@ describe('SystemAnalysisPage', () => {
     );
   });
 
-  it('keeps the agent and model pickers beside the row’s words at phone width, one above the other', async () => {
+  it('keeps the agent and model pickers on one line at phone width, moving under the row’s words together', async () => {
     await renderPage({ api: asApi(fakeApi()) });
 
     const agent = container.querySelector(
       '[aria-label="Agent that reads the chats"]',
     )!;
     const row = agent.closest('[data-slot="settings-panel-row"]')!;
-    const stacked = agent.closest('.max-sm\\:flex-col');
+    const pickers = agent.closest('.max-sm\\:flex-nowrap');
 
-    expect(row.classList.contains('max-sm:flex-col')).toBe(false);
-    expect(stacked !== null && row.contains(stacked)).toBe(true);
+    expect(row.classList.contains('max-sm:flex-wrap')).toBe(true);
+    expect(pickers !== null && row.contains(pickers)).toBe(true);
   });
 
   it('lists the past analyses in the order the daemon gives them, and Show all loads the next page', async () => {

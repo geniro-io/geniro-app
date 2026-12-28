@@ -16,7 +16,7 @@ import {
   BlockRequest,
   BlockResult,
   type BlockStatus,
-  REVEALABLE_CARD_CLASS,
+  REVEALABLE_ROW_CLASS,
   useWorkFold,
   WorkChip,
   WorkRow,
@@ -1168,7 +1168,7 @@ const CallRow = memo(function CallRow({
       oneLine
       data-role="call-block"
       data-call-block={block.id}
-      className={REVEALABLE_CARD_CLASS}
+      className={REVEALABLE_ROW_CLASS}
       leading={
         <MemberAvatar
           size={24}
@@ -1209,7 +1209,7 @@ const CallRow = memo(function CallRow({
           {notes.length === 0 ? null : (
             <div
               data-slot="call-row-notes"
-              className="flex min-w-0 flex-col gap-[2px] pr-[12px] pb-[8px] pl-[48px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+              className="flex min-w-0 flex-col gap-[2px] pr-[12px] pb-[8px] pl-[70px] text-[12px] text-muted-foreground max-sm:text-[13px]">
               {notes}
             </div>
           )}

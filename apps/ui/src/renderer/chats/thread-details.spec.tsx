@@ -35,11 +35,8 @@ afterEach(() => {
 });
 
 const PLACE: ThreadDetailsProps['place'] = {
-  agentKind: 'claude',
   cwd: '/work/trees/42',
   worktreeOf: '/work/atlas-web',
-  configDir: null,
-  configDirPin: null,
   project: null,
   workplace: 'worktree',
 };
@@ -146,7 +143,6 @@ describe('ThreadDetails', () => {
       'details-history',
       'details-notes',
       'details-time-and-cost',
-      'details-place',
     ]);
     expect(row(el, 'details-goals')!.textContent).toBe('GoalsNone');
     expect(row(el, 'details-time-and-cost')!.textContent).toBe(
@@ -303,6 +299,12 @@ describe('the place of a chat', () => {
     await settle();
 
     expect(row(el, 'details-place')!.textContent).toBe('atlas-webfix/login');
+  });
+
+  it('has no row in a chat with neither a folder nor a project', () => {
+    const el = render({ place: { ...PLACE, cwd: null, worktreeOf: null } });
+
+    expect(row(el, 'details-place')).toBeNull();
   });
 
   it('is told fact by fact on its page', async () => {

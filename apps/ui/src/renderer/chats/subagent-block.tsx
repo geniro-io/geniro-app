@@ -3,7 +3,6 @@ import { memo, useContext, useEffect } from 'react';
 
 import { LoadFailed } from '../components/load-state';
 import { Button } from '../components/ui/button';
-import { FoldChevron } from '../components/ui/fold-chevron';
 import { Spinner } from '../components/ui/spinner';
 import { plural } from '../plural';
 import { formatExactUsd, formatTokens } from './agent-activity';
@@ -685,12 +684,7 @@ export const SubagentWorkRow = memo(function SubagentWorkRow({
     <WorkRow
       data-role="subagent-block"
       data-subagent={block.id}
-      leading={
-        <>
-          <FoldChevron open={fold.open} className="size-[12px] text-hint" />
-          <Bot aria-hidden="true" className="size-[14px]" />
-        </>
-      }
+      leading={<Bot aria-hidden="true" className="size-[14px]" />}
       title={<span title={title}>{title}</span>}
       detail={fold.open ? undefined : summary}
       figures={

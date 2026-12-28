@@ -13,6 +13,7 @@ import {
   agentWaitKeys,
   anyCallOut,
   isWorkingAgentLive,
+  leadWorkingAgent,
   type WorkingAgentRow,
   workingAgentRows,
   workingAgentsSummary,
@@ -534,6 +535,34 @@ describe('workingAgentsSummary', () => {
         rowIn('call-5', 'E', 'running'),
       ]),
     ).toBe('2 working · 1 queued · 1 done · 1 failed');
+  });
+});
+
+describe('leadWorkingAgent', () => {
+  it('leads with whoever works, and counts the other live agents', () => {
+    const rows = [
+      rowIn('call-1', 'A', 'completed'),
+      rowIn('call-2', 'B', 'failed'),
+      rowIn('call-3', 'C', 'held'),
+      rowIn('call-4', 'D', 'running'),
+    ];
+
+    expect(leadWorkingAgent(rows, () => true)).toEqual({
+      lead: rows[3],
+      others: 1,
+    });
+  });
+
+  it('leads with an unseen failure once nobody is live, and with the first agent otherwise', () => {
+    const rows = [
+      rowIn('call-1', 'A', 'completed'),
+      rowIn('call-2', 'B', 'failed'),
+    ];
+
+    expect(
+      leadWorkingAgent(rows, (row) => row.callee === 'B')?.lead.callee,
+    ).toBe('B');
+    expect(leadWorkingAgent(rows, () => false)?.lead.callee).toBe('A');
   });
 });
 

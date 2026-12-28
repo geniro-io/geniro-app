@@ -51,7 +51,7 @@ function SettledRun({
       type="button"
       data-slot="working-agents-settled-run"
       data-conversation={row.conversationId}
-      title={`Open ${row.callee}’s conversation`}
+      aria-label={`Open ${row.callee}’s conversation`}
       onClick={onOpen}
       className={cn(
         'flex w-full min-w-0 flex-col gap-2 rounded-lg p-2.5 text-left font-normal',
@@ -194,7 +194,7 @@ export function CalledAgents({
                 <button
                   type="button"
                   data-slot="working-agents-open-run"
-                  title={`Open ${run.callee}’s conversation`}
+                  aria-label={`Open ${run.callee}’s conversation`}
                   onClick={() => onOpen(run)}
                   className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <MemberAvatar

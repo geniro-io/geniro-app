@@ -19744,7 +19744,15 @@ describe('Chats run composer chips', () => {
     await clickEl(place);
     const facts = container.querySelector('[data-slot="details-place-facts"]')!;
     expect(facts.textContent).toContain('/proj');
-    expect(facts.textContent).toContain('claude');
+    await clickEl(
+      container.querySelector(
+        'aside[aria-label="Details"] button[aria-label="Back"]',
+      )!,
+    );
+    await clickEl(detailsRow(container, 'details-agents')!);
+    expect(
+      container.querySelector('[data-slot="agent-app"]')!.textContent,
+    ).toContain('claude');
     expect(composerButton(container, 'Send')).not.toBeNull();
   });
 

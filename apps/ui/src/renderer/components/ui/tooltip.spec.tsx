@@ -105,6 +105,67 @@ describe('TooltipLayer', () => {
     expect(tooltip()).toBeNull();
   });
 
+  it('opens no tip for what a press slides under a still pointer, until the pointer moves away', () => {
+    const el = mount(
+      <>
+        <button title="Hide the chat list">x</button>
+        <h2 title="Refunds on the order page">Refunds</h2>
+      </>,
+    );
+    const button = el.querySelector('button')!;
+    const heading = el.querySelector('h2')!;
+    pointer('pointerover', button, { x: 276, y: 61 });
+    wait(TOOLTIP_OPEN_DELAY_MS);
+    pointer('pointerdown', button, { x: 276, y: 61 });
+
+    pointer('pointerout', button, { relatedTarget: heading, x: 276, y: 61 });
+    pointer('pointerover', heading, { x: 276, y: 61 });
+    pointer('pointermove', heading, { x: 278, y: 61 });
+    wait(TOOLTIP_OPEN_DELAY_MS * 2);
+    expect(tooltip()).toBeNull();
+
+    pointer('pointermove', heading, { x: 300, y: 61 });
+    wait(TOOLTIP_OPEN_DELAY_MS * 2);
+    expect(tooltip()?.textContent).toBe('Refunds on the order page');
+  });
+
+  it('draws no tip that repeats the words on screen, unless they are cut or only a screen reader has them', () => {
+    const el = mount(
+      <>
+        <button title="Permissions">
+          <span>Permissions</span> <span>Ask</span>
+        </button>
+        <button title="Close">
+          <span className="sr-only">Close</span>×
+        </button>
+        <span
+          title="A long folder name"
+          style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          A long folder name
+        </span>
+      </>,
+    );
+    const [row, icon] = el.querySelectorAll('button');
+    const cut = el.querySelector<HTMLElement>('span[title]')!;
+    const rest = (target: Element): string | null => {
+      pointer('pointerover', target);
+      wait(TOOLTIP_OPEN_DELAY_MS);
+      const text = tooltip()?.textContent ?? null;
+      pointer('pointerout', target);
+      return text;
+    };
+
+    expect(rest(row!)).toBeNull();
+    expect(rest(icon!)).toBe('Close');
+    expect(rest(cut)).toBeNull();
+
+    Object.defineProperties(cut, {
+      scrollWidth: { value: 200 },
+      clientWidth: { value: 80 },
+    });
+    expect(rest(cut)).toBe('A long folder name');
+  });
+
   it('never opens for a touch, and leaves its title alone', () => {
     const el = mount(<button title="Archive">x</button>);
     const button = el.querySelector('button')!;

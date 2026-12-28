@@ -377,6 +377,56 @@ describe('AgentsPage — the lead mark', () => {
     expect(leadTagOf(second!)).toBeNull();
   });
 
+  it('says on every row what the agent runs on and how full its context is, a silent one included', () => {
+    const el = render(
+      <AgentList
+        terminalReasons={TERMINALS}
+        agents={[
+          {
+            ...agents[0]!,
+            model: 'model-x',
+            contextTokens: 50_000,
+            contextWindowTokens: 200_000,
+          },
+          agents[2]!,
+          {
+            ...agents[2]!,
+            id: 'called',
+            name: 'Called',
+            threads: [
+              {
+                ...mainThread,
+                contextTokens: 20_000,
+                contextWindowTokens: 200_000,
+              },
+            ],
+          },
+        ]}
+        onOpenThread={vi.fn()}
+      />,
+    );
+    const items = [
+      ...el.querySelectorAll<HTMLElement>('[data-slot="agent-rows"] > li'),
+    ];
+    const words = (item: HTMLElement): string | undefined =>
+      item.querySelector('[data-slot="agent-row-model"]')?.textContent ??
+      undefined;
+
+    expect(words(items[0]!)).toContain('model-x');
+    expect(words(items[1]!)).toContain('default model');
+    expect(
+      items.map((item) =>
+        [...item.querySelectorAll('[aria-label]')]
+          .map((node) => node.getAttribute('aria-label')!)
+          .find((label) => label.toLowerCase().includes('context')),
+      ),
+    ).toEqual([
+      'Context 25% full — 50k of 200k',
+      'Reviewer has not reported its context yet',
+      'Context 10% full — 20k of 200k',
+    ]);
+  });
+
   it('keeps a card waiting on the user above the lead', () => {
     const el = render(
       <AgentList

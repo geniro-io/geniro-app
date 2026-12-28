@@ -37,11 +37,8 @@ export function threadInspectorProps(
       },
       onOpenTimeAndCost: noop,
       place: {
-        agentKind: 'claude',
         cwd: null,
         worktreeOf: null,
-        configDir: null,
-        configDirPin: null,
         project: null,
         workplace: null,
       },

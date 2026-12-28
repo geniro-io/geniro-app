@@ -40,13 +40,14 @@ A line marked (user decision) is not reopened without asking the user.
 
 - The open chat's header holds its title, one state, the goals proven, Details and ⋯, nothing else. On a phone it is two lines, and ⋯ opens Details, with the chat's actions and what its row in the list offers (pin, colour, group) at the foot.
 - An action on the chat is a row of ⋯ and of the foot of a phone's Details, both from `header-actions.tsx`, never a button beside the title. A system chat keeps one text button there, its source or its first own action. The foot leaves out what the list above it already opens, and says in a line that the browser and the terminal are on the Mac.
-- What a chat has besides its three shelf chips is a row of Details, never a chip over the message box and never a figure in the header again.
+- What a chat has besides its shelf chips is a row of Details, never a chip over the message box and never a figure in the header again.
 - The rows that change a chat's place are built in `chat-place-menu.tsx` for the list and for ⋯ alike.
 
 ## Details, the thread inspector (user decisions, 2026-12-27)
 
 - One list (`thread-details.tsx`), never tabs again; a row opens its page in the same column with Back (`thread-inspector.tsx`), and the page is remembered per thread. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it.
 - Agents, Goals, History, Notes, and Time and cost are always in the list. Any other row is there only while it has something to show and joins in its own fixed place, never reordering the rest. A remembered page with nothing left to show falls back to the list without being forgotten.
+- The agent app, the account and what pins it are on the agent's own page, each agent its own; the last row of the list is the project or the folder alone, and a chat with neither has no such row (user decision 2026-12-28).
 - No Context row: the composer's ring opens the whole readout. The switch that fixes a thread's pull requests is also in ⋯, since its row is not there before the first pull request.
 - An agent's page, its card in the transcript and its lane in Time and cost take one avatar colour, from the member's id; a chat's only agent has its name and its CLI's glyph in all three.
 - It is always a column beside the thread, never a sheet over it: the chat list folds first, then a newer side pane replaces the older, then the thread gives up width. On a phone it is a full-screen page.
@@ -72,7 +73,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## Looks redundant, is not
 
-- The task list in both the transcript and the inspector (the user wants both). The shelf's Steps, Changes and pull requests restate Details on purpose; nothing else does.
+- The task list in both the transcript and the inspector (the user wants both). The shelf's Steps, Changes, pull requests and Agents restate Details on purpose; nothing else does.
 - The chat-list row is two lines (owner decision); do not add a third. Every row keeps its state glyph, and only the open row has a bar at its left edge (user decision 2026-12-27). Classes shared by a chat, the Manager and the section headers: `chats/chat-row-look.ts`. Marks stand at the right end of the second line; who runs the chat is not on the row. A search hit is drawn from the same row parts (`chats/thread-row-parts.tsx`), never the folder path.
 - The ⋯ of a row and of a group stays on a phone beside the long press (`components/use-long-press.ts`), which is only a second way to it.
 - One button beside the list's title holds everything that narrows it (`chats/chat-list-menu.tsx`): what is shown, dates, project, the Needs you card's switch, New group. Never a row of filters under the header (user decision 2026-12-27). Move up and Move down stand only where the user's own order holds: pinned chats and groups. A pin the list does not show keeps its place when the shown ones are reordered.

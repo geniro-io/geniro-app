@@ -893,6 +893,7 @@ import {
   workingAgentRows,
   workingRowKeys,
 } from './working-agents';
+import { WorkingAgentsChip } from './working-agents-chip';
 import { WorkingThreadsChip } from './working-threads-card';
 
 /**
@@ -15653,7 +15654,21 @@ export function Chats({
     />
   );
   const composerShelf = !drawShelf ? null : (
-    <ComposerShelf>
+    <ComposerShelf
+      pinned={
+        activeRun?.teamId ? (
+          <WorkingAgentsChip
+            rows={startedAgents}
+            leadId={runLead}
+            runWorking={isWorkingFilterStatus(activeRunStatus)}
+            runId={activeRun.id}
+            api={chatApi}
+            client={client}
+            work={startedAgentsWork}
+            onOpenConversation={(row) => setCallPopup({ row, target: null })}
+          />
+        ) : undefined
+      }>
       {hosted?.workingThreads === undefined ? null : (
         <WorkingThreadsChip
           threads={hosted.workingThreads}
@@ -18190,14 +18205,11 @@ export function Chats({
                             },
                             onOpenTimeAndCost: () => openRunPopup('waterfall'),
                             place: {
-                              agentKind: activeRun.agentKind,
                               cwd:
                                 hosted?.hideHeaderFolder === true
                                   ? null
                                   : activeRun.cwd,
                               worktreeOf: taskWorktreeOf,
-                              configDir: activeRun.configDir ?? null,
-                              configDirPin: activeRun.configDirPin ?? null,
                               project: activeRun.project
                                 ? {
                                     name: activeRun.project.name,
@@ -18238,6 +18250,7 @@ export function Chats({
                             leadId: runLead,
                             departedMembers: activeRun.departedMembers,
                             nodes: nodeMeta,
+                            configDirPin: activeRun.configDirPin ?? null,
                             tasksByAgent,
                             shellsByAgent,
                             workByAgent,

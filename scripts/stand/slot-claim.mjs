@@ -78,9 +78,23 @@ const slotName = (slot) => `slot-${slot}`;
 export const claimSlot = (slot, owner, options) =>
   claim(slotName(slot), owner, options);
 
+const treeName = (worktree) => `tree-${worktreeKey(worktree)}`;
+
 /** Held while a boot of `worktree` or the stand it started runs: one of each at a time. */
 export const claimWorktree = (worktree, owner, options) =>
-  claim(`tree-${worktreeKey(worktree)}`, owner, options);
+  claim(treeName(worktree), owner, options);
+
+export function worktreeHolder(
+  worktree,
+  { path = CLAIMS_DB, readTable = readProcessTable } = {},
+) {
+  return withClaims(path, (db) => {
+    const holder = db
+      .prepare('SELECT pid, started, worktree FROM claims WHERE name = ?')
+      .get(treeName(worktree));
+    return holder && sameProcess(readTable(), holder) ? { ...holder } : null;
+  });
+}
 
 /** Gives every claim of `from` to `to`, so they stay taken while that one runs. */
 export function handOverClaims(from, to, { path = CLAIMS_DB } = {}) {

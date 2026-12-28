@@ -26,6 +26,7 @@ import {
   withReasoningRuns,
 } from './reasoning-runs';
 import { formatClockTime } from './relative-time';
+import { TranscriptBlocks } from './row-blocks';
 import { SubagentActivityBlock } from './subagent-block';
 import { NestedThreadContext } from './subagent-context';
 import {
@@ -364,7 +365,7 @@ export const TurnBlock = memo(function TurnBlock({
             'border-l-2 border-border pl-3',
         )}>
         {subagentLabel}
-        {renderUnits(block.entries)}
+        <TranscriptBlocks rows={renderUnits(block.entries)} />
       </div>
     );
   }
@@ -451,7 +452,11 @@ export const TurnBlock = memo(function TurnBlock({
             </button>
           </div>
         )}
-        {renderUnits(shut ? block.entries.filter(isCardRow) : block.entries)}
+        <TranscriptBlocks
+          rows={renderUnits(
+            shut ? block.entries.filter(isCardRow) : block.entries,
+          )}
+        />
       </div>
     </div>
   );

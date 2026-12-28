@@ -468,11 +468,11 @@ describe('TeamMemoryPanel — the team’s lessons setting', () => {
     expect(onChange).toHaveBeenCalledWith('on');
   });
 
-  it('hands undefined to the team’s save when Inherit is picked, so the team inherits again', async () => {
+  it('hands undefined to the team’s save when Same as project is picked, so the team inherits again', async () => {
     const onChange = vi.fn();
     renderWith({ value: 'off', appMode: 'auto', onChange });
 
-    await pickLessons('Inherit');
+    await pickLessons('Same as project');
 
     expect(onChange).toHaveBeenCalledWith(undefined);
   });

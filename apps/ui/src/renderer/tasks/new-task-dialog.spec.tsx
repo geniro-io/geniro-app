@@ -662,9 +662,9 @@ describe('a new task with everything set', () => {
     pickClaude();
     await settle();
     for (const [setting, value] of [
-      ['Profile', 'Claude work'],
+      ['Account', 'Claude work'],
       ['Model', 'Opus'],
-      ['Effort', 'High effort'],
+      ['Thinking', 'High effort'],
       ['Context window', '1M'],
       ['Fast mode', 'On'],
     ] as const) {
@@ -722,7 +722,7 @@ describe('a new task with everything set', () => {
     await pickRow('Choose another folder');
     openChip('Add');
     openFromAdd('Permissions');
-    await pickRow('auto-approve');
+    await pickRow("Don't ask");
     submit();
 
     const month = String(now.getMonth() + 1).padStart(2, '0');

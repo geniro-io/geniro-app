@@ -364,7 +364,7 @@ describe('TeamFigures', () => {
       container.querySelector('table[aria-label="Tools"]')?.textContent,
     ).toContain('codegraph_explore · codegraph2');
     expect(
-      container.querySelector('table[aria-label="MCP servers"]')?.textContent,
+      container.querySelector('table[aria-label="Connections"]')?.textContent,
     ).toContain('codegraph2');
 
     renderFigures('stage-times', MEASURED);

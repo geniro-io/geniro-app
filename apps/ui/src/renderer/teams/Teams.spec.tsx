@@ -3053,7 +3053,7 @@ describe('Teams — a team’s lessons setting', () => {
     expect(lastSaved().lessons).toBe('off');
 
     await press('Learn from finished chats');
-    await pickOption('Inherit');
+    await pickOption('Same as project');
     await wait(900);
     expect('lessons' in lastSaved()).toBe(false);
   });

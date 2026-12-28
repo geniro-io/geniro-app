@@ -1,12 +1,13 @@
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FeatureTour } from './feature-tour';
+import { TOUR_FEATURES } from './tour-content';
 
 /**
- * The Geniro guide: onboarding's tour over the app, opened from Help → Geniro
- * guide, and once by itself for a profile that finished onboarding before the
- * tour existed. Closing it, by Close guide, Escape or the backdrop, is the one
- * way out.
+ * Look around Geniro: the feature tour over the app. It opens from the setup's
+ * last step, from Help, and once by itself for a profile that finished the
+ * setup before the tour existed. Closing it, by Done, Escape or the backdrop,
+ * is the one way out.
  */
 export function GuideDialog({
   open,
@@ -19,22 +20,24 @@ export function GuideDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Geniro guide"
+      title="Look around Geniro"
       viewer
       flush
       className="max-w-[760px]">
       <div data-slot="geniro-guide" className="flex flex-col">
-        <header className="flex flex-col gap-[4px] border-b border-border px-[20px] py-[16px]">
-          <h2 className="m-0 type-screen-title">What you can do</h2>
-          <p className="m-0 text-[13.5px] leading-[1.5] text-muted-foreground">
-            Pick one to see it in action. Everything here runs on sample data.
+        <div className="px-[20px] py-[16px] max-sm:px-[16px]">
+          <p className="m-0 mb-[12px] text-[13px] leading-[1.5] text-muted-foreground">
+            {TOUR_FEATURES.length} features, each played on sample data. Pick
+            one to see it.
           </p>
-        </header>
-        <div className="px-[20px] py-[16px]">
           <FeatureTour />
         </div>
-        <div className="sticky bottom-0 z-[1] flex justify-end gap-[8px] border-t border-border bg-background px-[20px] py-[12px]">
-          <Button onClick={onClose}>Close guide</Button>
+        <div className="sticky bottom-0 z-[1] flex justify-end border-t border-border bg-background px-[20px] py-[12px] max-sm:px-[16px]">
+          <Button
+            className="max-sm:h-touch max-sm:w-full max-sm:rounded-[11px] max-sm:text-[15px]"
+            onClick={onClose}>
+            Done
+          </Button>
         </div>
       </div>
     </Dialog>

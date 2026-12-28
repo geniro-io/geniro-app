@@ -23,7 +23,7 @@ const MORE: readonly { icon: LucideIcon; title: string; line: string }[] = [
   {
     icon: ChartColumn,
     title: 'Usage',
-    line: 'Spend, tokens, CPU and RAM per thread.',
+    line: 'Spend, tokens, CPU and RAM per chat.',
   },
   {
     icon: Smartphone,

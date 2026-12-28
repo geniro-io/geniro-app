@@ -302,14 +302,7 @@ export const MIN_KEPT_SESSION_LIMIT = 2;
 export const MAX_KEPT_SESSION_LIMIT = 64;
 
 /** The onboarding steps, in the order they are walked. */
-export const ONBOARDING_STEP_IDS = [
-  'intro',
-  'tour',
-  'agents',
-  'profiles',
-  'settings',
-  'start',
-] as const;
+export const ONBOARDING_STEP_IDS = ['agents', 'settings', 'start'] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
 
 export const ONBOARDING_ROUTES = [
@@ -714,7 +707,7 @@ export interface Settings {
   /** Resumable setup choices; contains no credentials. */
   onboardingProgress: OnboardingProgress | null;
   /**
-   * The Geniro guide has been seen: set when onboarding finishes and when the
+   * The feature tour (Look around Geniro) has been seen: set when onboarding finishes and when the
    * guide closes. A profile that finished onboarding before the guide existed
    * reads false, which is what opens the guide once after that update.
    */
@@ -2794,7 +2787,7 @@ export interface GeniroApi {
    * daemon cannot reach.
    */
   onClearAgentCaches(listener: () => void): () => void;
-  /** Subscribe to the menu bar's Help → Geniro guide, pushed to the main window. */
+  /** Subscribe to the menu bar's Help → Look around Geniro, pushed to the main window. */
   onOpenGuide(listener: () => void): () => void;
   /** Subscribe to the menu bar's Help → Practice with sample items, pushed to the main window. */
   onOpenPractice(listener: () => void): () => void;

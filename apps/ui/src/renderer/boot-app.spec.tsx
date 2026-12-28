@@ -69,9 +69,6 @@ describe('renderLoadedApp', () => {
     });
 
     expect(reload).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('Something went wrong.');
-    expect(container.textContent).toContain(
-      'the app chunk threw while loading',
-    );
+    expect(container.textContent).toContain('This page broke');
   });
 });

@@ -21,6 +21,7 @@ import {
 } from '../../shared/contracts';
 import { memoryImportRow } from '../__fixtures__/memories';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { runtime } from '../__tests__/remote-runtime';
 import type {
   MemoryImportPreviewDto,
   MemoryImportResultDto,
@@ -28,8 +29,14 @@ import type {
 import type { DaemonApis } from '../daemon-api';
 import { MEMORY_SETTINGS } from '../settings/catalog/memory';
 import { SEARCH_SETTINGS } from '../settings/catalog/search';
-import { MoveInSettings } from './move-in-settings';
 import type { SettingsWriteQueue } from './step-row';
+import { WorkSettings } from './work-settings';
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -103,7 +110,7 @@ async function mount(apis: DaemonApis | null = null): Promise<void> {
   root = mounted;
   await act(async () => {
     mounted.render(
-      <MoveInSettings apis={apis} enqueue={enqueue} onError={onError} />,
+      <WorkSettings apis={apis} enqueue={enqueue} onError={onError} />,
     );
   });
 }
@@ -128,7 +135,7 @@ function switchById(id: string): HTMLButtonElement {
 
 function controlsOf(id: string): HTMLButtonElement[] {
   return [...rowOf(id).querySelectorAll<HTMLButtonElement>('button')].filter(
-    (button) => button.textContent !== 'Why?',
+    (button) => button.getAttribute('role') === 'switch',
   );
 }
 
@@ -189,6 +196,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  runtime.remote = false;
   if (root) {
     await act(async () => root?.unmount());
     root = null;
@@ -196,7 +204,7 @@ afterEach(async () => {
   container.remove();
 });
 
-describe('MoveInSettings', () => {
+describe('WorkSettings', () => {
   it('Import… is off with no daemon to read the notes from', async () => {
     await mount(null);
 
@@ -283,6 +291,20 @@ describe('MoveInSettings', () => {
     expect(
       switchById('onboarding-memory-native-off').getAttribute('aria-checked'),
     ).toBe('true');
+  });
+
+  it('shows a paired phone what only the Mac may change, with no control to press', async () => {
+    runtime.remote = true;
+    await mount(memoryApis().apis);
+
+    for (const id of [
+      MEMORY_SETTINGS.import.id,
+      SEARCH_SETTINGS.searchByMeaning.id,
+    ]) {
+      expect(rowOf(id).textContent).toContain('On your Mac');
+      expect(rowOf(id).querySelector('[role="switch"]')).toBeNull();
+      expect(buttonIn(rowOf(id), 'Import…')).toBeUndefined();
+    }
   });
 
   it('switches search by meaning through setSearchByMeaning, never the settings patch', async () => {

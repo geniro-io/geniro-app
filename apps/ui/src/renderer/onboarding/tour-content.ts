@@ -58,7 +58,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     title: 'Chats',
     oneLiner: 'Give one agent a task and watch it work.',
     description:
-      'Pick the agent, model and folder. Watch its thinking, its task list and the diff it writes; review the changes and comment on any line. With a model chosen for suggested replies, your likely next message waits in grey in the field.',
+      'Pick the agent app, the model and the folder. Watch it think and tick off its task list, then read the diff and comment on any line. With a model chosen for suggested replies, your likely next message waits in grey in the field.',
     example:
       '“Add a dark mode toggle” — the agent finds the page, edits it, runs the tests and shows the diff.',
     where: [{ view: 'chats' }],
@@ -67,10 +67,10 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
   {
     id: 'agents',
     icon: Bot,
-    title: 'Your agents',
-    oneLiner: '{agents}, through their own CLIs.',
+    title: 'Agent apps and accounts',
+    oneLiner: '{agents}, each on your own account.',
     description:
-      'Install and sign in from the app. Keep several accounts as profiles, and give one agent a pool of setups that takes over when one hits its limit.',
+      'Install an agent app and sign in without a terminal. Keep a work and a personal account side by side, and let an agent move to the next one when the first reaches its limit.',
     example:
       'Your work account runs out at 3 pm — the personal one picks up the same task.',
     where: [{ view: 'settings', within: 'Agent apps' }],
@@ -82,7 +82,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     title: 'Teams',
     oneLiner: 'Several agents, each with a role.',
     description:
-      'A lead takes your message and calls the others as the work needs them. Teams are YAML files you can edit, export and share.',
+      'A lead takes your message and calls the others as the work needs them. Describe the job and get a team for it, or start from an example. A team is a file of its own, so you can export and share it.',
     example:
       'Planner plans, Builder builds, Reviewer checks — one message from you.',
     where: [{ view: 'agents', within: 'Teams' }],
@@ -104,11 +104,11 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     id: 'command',
     icon: RadioTower,
     title: 'Manager and Needs you',
-    oneLiner: 'One manager for all your threads.',
+    oneLiner: 'One manager for all your chats.',
     description:
-      'Talk to the manager at the top of your chats in plain words; it starts, steers and archives threads. Needs you above it stacks what waits on you, one card at a time.',
+      'Talk to the manager at the top of your chats in plain words; it starts, steers and archives chats. Needs you above it stacks what waits on you, one card at a time.',
     example:
-      '“Ask billing and docs to rebase on main” — one sentence, two threads.',
+      '“Ask billing and docs to rebase on main” — one sentence, two chats.',
     where: [{ view: 'chats' }],
     animated: true,
   },
@@ -117,9 +117,9 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     icon: navItem('tasks').icon,
     title: 'Task board',
     oneLiner: 'A queue of tasks your agents work through.',
-    description: `${PROJECT_MEANING} A card runs a chat or a team, by default on a branch and in a worktree of its own. Autopilot takes the next card; a merged pull request closes it.`,
+    description: `${PROJECT_MEANING} A card runs a chat or a team, by default on a branch and in a worktree of its own. Autopilot takes the next card; a merged pull request closes it. Scheduled, beside the board, starts work at the time you set.`,
     example: 'Twelve bug cards, Autopilot on, and you go make coffee.',
-    where: [{ view: 'tasks' }],
+    where: [{ view: 'tasks' }, { view: 'tasks', within: 'Scheduled' }],
     animated: true,
   },
   {
@@ -130,7 +130,10 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     description:
       'Shared memory keeps notes every agent can find later; Knowledge holds the guides and checklists agents read before they work.',
     example: 'Tuesday’s “use pnpm” is still known on Friday.',
-    where: [{ view: 'knowledge' }, { view: 'settings', within: 'Memory' }],
+    where: [
+      { view: 'agents', within: 'Knowledge' },
+      { view: 'settings', within: 'Memory' },
+    ],
     animated: true,
   },
   {
@@ -139,23 +142,27 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     title: 'Lessons and analysis',
     oneLiner: 'Geniro gets better with use.',
     description:
-      'Archiving a thread files lessons from what went wrong. An analysis reads a team’s runs and proposes fixes you apply with one press.',
+      'Archiving a chat keeps the lessons from what went wrong. An analysis reads a team’s runs and proposes fixes you apply with one press.',
     example:
       '“Reviewer re-reads unchanged files” → apply the fix → cheaper runs.',
-    where: [{ text: 'Thread menu' }, { text: 'Team page' }],
+    where: [
+      { text: 'The menu of a chat' },
+      { view: 'agents', within: 'Teams' },
+    ],
     animated: true,
   },
   {
     id: 'more',
     icon: Plus,
     title: 'And more',
-    oneLiner: 'Browser, pages, usage and your phone.',
+    oneLiner: 'Browser, pages, connections, usage and your phone.',
     description:
-      'Open web pages beside a chat; agents publish live pages and rich cards; Usage shows spend, tokens and CPU per thread; pair your phone to follow chats from the couch.',
+      'Open web pages beside a chat; agents publish live pages and rich cards; Connections lets agents work in your other tools; Usage shows spend and tokens; pair your phone to follow chats from the couch.',
     example:
       'A report your agent made opens next to the chat, and you check it from your phone.',
     where: [
       { view: 'chats' },
+      { view: 'agents', within: 'Connections' },
       { view: 'settings', within: 'Usage' },
       { view: 'settings', within: 'Phone access' },
     ],

@@ -1,12 +1,9 @@
-import { PlugZap, RefreshCw } from 'lucide-react';
+import { TriangleAlert, WifiOff } from 'lucide-react';
 
 import type { DaemonMigration } from '../../shared/contracts';
-import { CopyButton } from './copy-button';
-import { ErrorDetails } from './error-details';
+import { FailureScreen } from './failure-screen';
 import { Logo } from './logo';
-import { Button } from './ui/button';
 import { ProgressBar } from './ui/progress-bar';
-import { Row } from './ui/row';
 import { cn } from './ui/utils';
 import { useSecondNow } from './use-second-tick';
 
@@ -49,20 +46,52 @@ export function StartupScreen({
   const failed = reason !== null;
   const now = useSecondNow(!failed);
   const elapsedMs = Math.max(0, now - since);
-  const title = migrating ? 'Updating your data…' : 'Starting Geniro';
+  const title = migrating ? 'Updating your data' : 'Opening your chats';
   const detail = migrating
     ? migrating.of > 1
       ? `Step ${migrating.step} of ${migrating.of}`
       : 'Bringing your data up to this version'
-    : 'Opening your chats and teams';
+    : 'Starting Geniro';
   // A migration of known length fills its line by step; anything else moves.
   const fraction =
     migrating && migrating.of > 1 ? migrating.step / migrating.of : null;
 
+  if (reason !== null) {
+    return (
+      <div
+        data-slot="startup-screen"
+        data-state="failed"
+        role="status"
+        aria-live="polite"
+        className={cn('h-full min-h-0', className)}>
+        {unreachable ? (
+          <FailureScreen
+            icon={WifiOff}
+            tone="quiet"
+            title="Your Mac isn’t answering"
+            text="Is it on, awake and on the same Wi-Fi? Geniro keeps trying by itself."
+            details={reason}
+            action="Retry"
+            onAction={onRetry}
+          />
+        ) : (
+          <FailureScreen
+            icon={TriangleAlert}
+            title="Geniro couldn’t start"
+            text="Your chats are safe. Press Retry to start it again."
+            details={reason}
+            action="Retry"
+            onAction={onRetry}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       data-slot="startup-screen"
-      data-state={failed ? 'failed' : 'starting'}
+      data-state="starting"
       // `status`, not `alert`: the starting phase is a standing condition, and
       // a failure that interrupts on every Retry would re-announce itself.
       role="status"
@@ -73,63 +102,29 @@ export function StartupScreen({
       )}>
       <div className="flex w-full max-w-[360px] flex-col items-center">
         <Logo size="hero" className="h-[46px] max-w-full opacity-90" />
-        {reason === null ? (
-          <>
-            <ProgressBar
-              fraction={fraction}
-              label={title}
-              className="mt-[28px] h-[3px] w-[192px] rounded-full"
-            />
-            <p className="mt-[18px] text-sm font-medium text-foreground">
-              {title}
-            </p>
-            <p className="mt-[4px] min-h-[1lh] text-[12px] text-muted-foreground tabular-nums">
-              {elapsedMs >= SHOW_ELAPSED_AFTER_MS
-                ? `${detail} · ${Math.floor(elapsedMs / 1000)}s`
-                : detail}
-            </p>
-            <p
-              className={cn(
-                'mt-[24px] min-h-[2lh] max-w-[300px] text-[12px] leading-relaxed text-muted-foreground transition-opacity duration-base',
-                elapsedMs >= EXPLAIN_AFTER_MS ? 'opacity-100' : 'opacity-0',
-              )}
-              aria-hidden={elapsedMs < EXPLAIN_AFTER_MS}>
-              {migrating
-                ? 'This runs once, on the first launch of a new version. Keep Geniro open until it finishes.'
-                : 'Still working. A large history takes longer to open, most of all on the first launch after a restart.'}
-            </p>
-          </>
-        ) : (
-          <>
-            <Row gap={2} className="mt-[32px] font-medium text-foreground">
-              <PlugZap
-                aria-hidden="true"
-                className="size-[14px] shrink-0 text-destructive"
-              />
-              <span className="text-sm">
-                {unreachable
-                  ? 'No answer from your Mac'
-                  : 'The local engine didn’t start'}
-              </span>
-            </Row>
-            <p className="mt-[8px] text-sm leading-relaxed text-muted-foreground">
-              {unreachable
-                ? 'Everything here comes from it. Geniro tries again when this device is back online.'
-                : 'Everything in Geniro runs through it, so nothing can load until it does.'}
-            </p>
-            {/* The reason carries a pid, a path or a port, so it wraps. */}
-            <ErrorDetails text={reason} className="mt-[14px] w-full" />
-            <Row gap={2} className="mt-[14px]">
-              {onRetry ? (
-                <Button type="button" className="gap-[6px]" onClick={onRetry}>
-                  <RefreshCw aria-hidden="true" className="size-[12px]" />
-                  Retry
-                </Button>
-              ) : null}
-              <CopyButton text={reason} label="Copy details" showLabel />
-            </Row>
-          </>
-        )}
+        <ProgressBar
+          fraction={fraction}
+          label={title}
+          className="mt-[28px] h-[3px] w-[192px] rounded-full"
+        />
+        <p className="mt-[18px] text-[14px] font-semibold text-foreground max-sm:text-[17px]">
+          {title}
+        </p>
+        <p className="mt-[4px] min-h-[1lh] text-[12px] text-muted-foreground tabular-nums max-sm:text-[13px]">
+          {elapsedMs >= SHOW_ELAPSED_AFTER_MS
+            ? `${detail} · ${Math.floor(elapsedMs / 1000)}s`
+            : detail}
+        </p>
+        <p
+          className={cn(
+            'mt-[24px] min-h-[2lh] max-w-[300px] text-[12px] leading-relaxed text-muted-foreground transition-opacity duration-base max-sm:text-[13px]',
+            elapsedMs >= EXPLAIN_AFTER_MS ? 'opacity-100' : 'opacity-0',
+          )}
+          aria-hidden={elapsedMs < EXPLAIN_AFTER_MS}>
+          {migrating
+            ? 'This runs once, on the first launch of a new version. Keep Geniro open until it finishes.'
+            : 'Taking longer than usual. A long history opens slowly right after a restart.'}
+        </p>
       </div>
     </div>
   );

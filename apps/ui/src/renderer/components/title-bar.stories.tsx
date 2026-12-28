@@ -20,7 +20,8 @@ const DOWNLOADING: FooterUpdate = {
 const READY: FooterUpdate = {
   kind: 'restart',
   label: 'Restart to update',
-  title: 'Geniro 1.48.5 is ready — restart to use it.',
+  title: 'Geniro 1.49.0 is ready.',
+  version: '1.49.0',
 };
 const FAILED: FooterUpdate = {
   kind: 'error',

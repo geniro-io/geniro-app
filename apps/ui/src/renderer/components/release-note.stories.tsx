@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import type { ChangelogSection } from '../../shared/changelog';
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
-import { ReleaseChanges, ReleaseNote } from './release-note';
+import { ReleaseNote } from './release-note';
 
 const PICTURE =
   'data:image/svg+xml;utf8,' +
@@ -22,35 +21,10 @@ Settings → General → Updates now offers **Stable** and **Beta**. Beta gets e
 ## Improved
 - What's new opens with this note and folds the full list of changes by kind`;
 
-const SECTIONS: ChangelogSection[] = [
-  {
-    kind: 'new',
-    entries: [
-      {
-        text: '**Updates:** pick the Stable or Beta channel',
-        description: 'Beta gets every change as soon as it is merged.',
-      },
-    ],
-  },
-  {
-    kind: 'improved',
-    entries: [
-      { text: 'What’s new shows the release note on top' },
-      { text: 'Settings → What’s new folds earlier releases' },
-    ],
-  },
-  {
-    kind: 'fixed',
-    entries: [{ text: 'An update never picks a beta on Stable' }],
-  },
-  { kind: 'internal', entries: [{ text: 'Release workflow split by branch' }] },
-];
-
 function Note({ images }: { images: string[] }): React.JSX.Element {
   return (
     <div className="flex w-[560px] max-w-full flex-col gap-[16px]">
       <ReleaseNote markdown={NOTE} images={images} />
-      <ReleaseChanges version="1.449.0" sections={SECTIONS} />
     </div>
   );
 }
@@ -64,7 +38,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A stable release's note above its changes, each kind folded to its count; both themes. */
+/** A stable release's note; both themes. */
 export const Default: Story = {
   render: () => (
     <ThemePair surface="page">
@@ -88,11 +62,6 @@ export const Phone: Story = {
     <ThemePair surface="page">
       <PhoneWidth>
         <ReleaseNote markdown={NOTE} images={[PICTURE]} />
-        <ReleaseChanges
-          version="1.449.0"
-          sections={SECTIONS}
-          className="mt-[16px]"
-        />
       </PhoneWidth>
     </ThemePair>
   ),

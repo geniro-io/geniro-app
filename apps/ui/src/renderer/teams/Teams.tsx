@@ -109,6 +109,7 @@ import { currentRunSettings } from '../run-settings';
 import { useUnsavedEdits } from '../unsaved-edits';
 import { useSharedCapabilities } from '../use-capabilities';
 import { ChangedElsewhereNotice } from './changed-elsewhere-notice';
+import { FirstTeamDialog, type FirstTeamWay } from './first-team-dialog';
 import { HeldProblems } from './held-problems';
 import { InstructionsCard } from './instructions-card';
 import { inHeldOrder, isUnreadable, type LibraryEntry } from './library-order';
@@ -661,6 +662,7 @@ export function Teams({
   );
   const narrow = useNarrowViewport();
   const launchClaimed = useRef<TeamLaunch | null>(null);
+  const [firstTeam, setFirstTeam] = useState<TeamLaunch | null>(null);
   const openClaimed = useRef<string | null>(null);
   /** A requested team waiting on the "Leave without saving?" answer. */
   const openAfterLeave = useRef<string | null>(null);
@@ -1629,48 +1631,66 @@ export function Teams({
       return;
     }
     launchClaimed.current = firstLaunch;
-    const launch = firstLaunch;
-    void (async () => {
+    setFirstTeam(firstLaunch);
+  }, [firstLaunch, active, api]);
+
+  const closeFirstTeam = useLatestCallback((): void => {
+    setFirstTeam(null);
+    onFirstLaunchHandled?.();
+  }, [onFirstLaunchHandled]);
+
+  const startFirstTeam = useLatestCallback(
+    async (way: FirstTeamWay, brief: string): Promise<void> => {
+      if (firstTeam === null || !api) {
+        return;
+      }
+      const { agent } = firstTeam;
+      if (way === 'import') {
+        closeFirstTeam();
+        await importTeam();
+        return;
+      }
+      let slug: string;
       try {
-        if (launch.teamMethod === 'import') {
-          await importTeam();
-        } else {
-          const brief = launch.brief.trim();
-          const created =
-            launch.teamMethod === 'example'
-              ? starterTeam(launch.agent)
-              : teamFromMeta(
-                  {
-                    name: 'My first team',
-                    ...(brief ? { description: brief } : {}),
-                  },
-                  launch.agent,
-                );
-          const saved = await api.createTeam({
-            createTeamDto: { team: created },
-          });
-          await refreshList();
-          await openTeam(saved.slug);
-          if (launch.teamMethod === 'ai') {
-            await startBuilderChat(saved.slug, launch.agent, brief);
-          }
+        const saved = await api.createTeam({
+          createTeamDto: {
+            team:
+              way === 'example'
+                ? starterTeam(agent)
+                : teamFromMeta(
+                    {
+                      name: 'My first team',
+                      ...(brief ? { description: brief } : {}),
+                    },
+                    agent,
+                  ),
+          },
+        });
+        slug = saved.slug;
+      } catch (err) {
+        throw new Error(describeDaemonError(err), { cause: err });
+      }
+      closeFirstTeam();
+      try {
+        await refreshList();
+        await openTeam(slug);
+        if (way === 'ai') {
+          await startBuilderChat(slug, agent, brief);
         }
       } catch (err) {
         setError(describeDaemonError(err));
-      } finally {
-        onFirstLaunchHandled?.();
       }
-    })();
-  }, [
-    firstLaunch,
-    active,
-    api,
-    refreshList,
-    openTeam,
-    importTeam,
-    startBuilderChat,
-    onFirstLaunchHandled,
-  ]);
+    },
+    [
+      firstTeam,
+      api,
+      closeFirstTeam,
+      importTeam,
+      refreshList,
+      openTeam,
+      startBuilderChat,
+    ],
+  );
 
   useEffect(() => {
     if (openRequest === null) {
@@ -2276,6 +2296,13 @@ export function Teams({
               setCreateOpen(false);
               setNewAgentOpen(true);
             }}
+          />
+        )}
+        {firstTeam === null ? null : (
+          <FirstTeamDialog
+            brief={firstTeam.brief}
+            onStart={startFirstTeam}
+            onClose={closeFirstTeam}
           />
         )}
         {newAgentDialog((wire) => onOpenAgent?.(wire.id))}

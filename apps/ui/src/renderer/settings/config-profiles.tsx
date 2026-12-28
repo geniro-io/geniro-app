@@ -105,7 +105,6 @@ export function ConfigProfileList({
   logins = {},
   unreadable = [],
   accounts = {},
-  compact = false,
 }: {
   /**
    * The CLI this list's rows belong to — stamped onto every profile this list
@@ -117,8 +116,6 @@ export function ConfigProfileList({
   /** Whether this Mac has the CLI: without it no row offers to sign in or out. */
   installed: boolean;
   /** Already narrowed to {@link agent}'s own — the caller filters the whole list. */
-  /** The short form onboarding draws: the rows alone, its own row carrying Add profile ({@link addConfigProfile}). */
-  compact?: boolean;
   profiles: readonly ConfigProfile[];
   /**
    * An edit of the entry `id` names. An EDIT rather than the finished list:
@@ -356,7 +353,7 @@ export function ConfigProfileList({
 
       {/* Withheld at the cap rather than failing on press: the write would be
           refused by the schema and the user would be told nothing. */}
-      {compact || profiles.length >= MAX_CONFIG_PROFILES ? null : macOnly ? (
+      {profiles.length >= MAX_CONFIG_PROFILES ? null : macOnly ? (
         <p className="m-0 flex min-h-[36px] items-center pl-[30px] text-[13px] text-hint">
           Add accounts on your Mac
         </p>
@@ -416,7 +413,7 @@ function isListed(
  * (`.claude-work` → `claude-work`): a blank name would fail the schema's
  * `min(1)` on the very next write.
  */
-export async function addConfigProfile(
+async function addConfigProfile(
   agent: CliKind,
   profiles: readonly ConfigProfile[],
   onPickDirectory: () => Promise<string | null>,

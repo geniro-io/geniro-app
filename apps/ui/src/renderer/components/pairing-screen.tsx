@@ -2,25 +2,36 @@ import * as React from 'react';
 
 import { PAIRING_CODE_LENGTH } from '../../shared/remote';
 import { submitPairingCode } from '../remote/remote-session';
-import { LiveInput } from './live-text-fields';
 import {
   type LiveValue,
+  useLiveValue,
   useLiveValueFact,
   useOwnLiveValue,
 } from './live-value';
 import { Logo } from './logo';
 import { Button } from './ui/button';
 import { FieldError } from './ui/input';
-import { Label } from './ui/label';
+import { cn } from './ui/utils';
 
 export interface PairingScreenProps {
   /** Fires once the gateway accepts the code — the caller re-renders into the app. */
   onPaired: () => void;
 }
 
-/** Keeps only digits, and never more of them than the code carries. */
-function sanitizeCode(raw: string): string {
-  return raw.replace(/\D/g, '').slice(0, PAIRING_CODE_LENGTH);
+/**
+ * Keeps only digits, and never more of them than the code carries. What is
+ * typed or pasted after a full number starts the next one, so a refused number
+ * needs no deleting.
+ */
+function nextCode(held: string, raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  const rest =
+    held.length === PAIRING_CODE_LENGTH &&
+    digits.length > held.length &&
+    digits.startsWith(held)
+      ? digits.slice(held.length)
+      : digits;
+  return rest.slice(0, PAIRING_CODE_LENGTH);
 }
 
 /** A lockout's `retryAfterMs`, in whole minutes rounded up — the reader is deciding when to come back, not counting seconds. */
@@ -31,8 +42,8 @@ function formatRetryAfter(ms: number): string {
 
 /**
  * The gate a phone's browser sees before anything else in the app — there is
- * no preload bridge to have already let it in, so it has to ask for the code
- * Settings is showing on the Mac.
+ * no preload bridge to have already let it in, so it has to ask for the number
+ * Settings → Phone access is showing on the Mac.
  *
  * The state lives here; what it looks like lives in `PairingView`, so every
  * state of the screen can be shown without a gateway to answer.
@@ -95,7 +106,7 @@ export function PairingScreen({
       error={error}
       locked={lockedForMs !== null}
       onCodeChange={(value) => {
-        code.set(sanitizeCode(value));
+        code.set(nextCode(code.get(), value));
         setError(null);
         setLockedForMs(null);
       }}
@@ -104,11 +115,86 @@ export function PairingScreen({
   );
 }
 
+/** The boxes stand in two groups of three, the way the Mac writes the number. */
+const GROUP = PAIRING_CODE_LENGTH / 2;
+
 /**
- * The pairing card as drawn: the logo, the heading, one code field with its
- * error line reserved beneath it, and a full-width button. Nothing moves when
- * an error appears: the line is there from the first frame, and the button
- * keeps its place.
+ * Six boxes drawn over one real input, which takes every key, paste and the
+ * phone's own autofill. The boxes are a picture: they take no press.
+ */
+function CodeField({
+  code,
+  readOnly,
+  invalid,
+  onCodeChange,
+}: {
+  code: LiveValue<string>;
+  readOnly: boolean;
+  invalid: boolean;
+  onCodeChange: (value: string) => void;
+}): React.JSX.Element {
+  const value = useLiveValue(code);
+  const [focused, setFocused] = React.useState(false);
+  const next = Math.min(value.length, PAIRING_CODE_LENGTH - 1);
+  return (
+    <div className="relative h-[56px]">
+      <input
+        id="pairing-code"
+        value={value}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        autoFocus
+        readOnly={readOnly}
+        aria-invalid={invalid || undefined}
+        aria-describedby="pairing-error"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onSelect={(event) => {
+          const field = event.currentTarget;
+          const end = field.value.length;
+          if (
+            field.selectionStart === field.selectionEnd &&
+            field.selectionEnd !== end
+          ) {
+            field.setSelectionRange(end, end);
+          }
+        }}
+        onChange={(event) => onCodeChange(event.target.value)}
+        className="absolute inset-0 size-full border-0 bg-transparent text-center font-mono text-[16px] text-transparent caret-transparent outline-none selection:bg-transparent [-webkit-text-fill-color:transparent] autofill:shadow-[inset_0_0_0_100px_var(--background)]"
+      />
+      <div
+        aria-hidden="true"
+        data-slot="pairing-boxes"
+        className="pointer-events-none absolute inset-0 flex justify-center gap-[8px]">
+        {Array.from({ length: PAIRING_CODE_LENGTH }, (_, index) => (
+          <span
+            key={index}
+            className={cn(
+              'flex h-[56px] w-[44px] min-w-0 shrink items-center justify-center rounded-xl bg-card font-mono text-[24px] font-semibold tabular-nums shadow-[inset_0_0_0_1px_var(--border)] transition-shadow duration-fast ease-standard',
+              index === GROUP && 'ml-[8px]',
+              invalid && 'shadow-[inset_0_0_0_1.5px_var(--destructive)]',
+              focused &&
+                !invalid &&
+                index === next &&
+                'shadow-[inset_0_0_0_1.5px_var(--muted-foreground)]',
+            )}>
+            {value[index] ??
+              (focused && index === next ? (
+                <span className="h-[26px] w-[1.5px] animate-pulse bg-foreground motion-reduce:animate-none" />
+              ) : null)}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The pairing page as drawn: the logo, what to do on the Mac, the number and
+ * Connect right under it. Nothing moves when a refusal appears: its line is
+ * there from the first frame. The page starts at the top and is drawn closer
+ * together where the keyboard leaves little room, so the number and Connect
+ * both stay in view.
  */
 export function PairingView({
   code,
@@ -120,9 +206,9 @@ export function PairingView({
 }: {
   code: LiveValue<string>;
   submitting: boolean;
-  /** The refusal to show under the field; null while there is none. */
+  /** The refusal to show under the number; null while there is none. */
   error: string | null;
-  /** A lockout is standing: the button waits until it runs out or the code is edited. */
+  /** A lockout is standing: the button waits until it runs out or the number is edited. */
   locked?: boolean;
   onCodeChange: (value: string) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -131,33 +217,49 @@ export function PairingView({
     code,
     (text) => text.length === PAIRING_CODE_LENGTH,
   );
+  const formRef = React.useRef<HTMLFormElement>(null);
+
+  React.useEffect(() => {
+    const viewport = window.visualViewport;
+    if (viewport === null || viewport === undefined) {
+      return;
+    }
+    const showForm = (): void =>
+      formRef.current?.scrollIntoView?.({ block: 'nearest' });
+    viewport.addEventListener('resize', showForm);
+    return () => viewport.removeEventListener('resize', showForm);
+  }, []);
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-background px-[24px] py-[40px]">
-      <div className="flex w-full max-w-[380px] flex-col gap-[16px]">
-        <Logo size="nav" className="h-[30px] self-start" />
-        <div className="flex flex-col gap-[8px]">
-          <h1 className="type-phone-title">Pair this device</h1>
-          <p className="text-[14px] leading-normal text-muted-foreground">
-            Enter the {PAIRING_CODE_LENGTH}-digit code shown in Geniro&rsquo;s
-            Settings on your Mac.
-          </p>
-        </div>
-        <form className="flex flex-col gap-[8px]" onSubmit={onSubmit}>
-          <Label htmlFor="pairing-code">Pairing code</Label>
-          <LiveInput
-            id="pairing-code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            autoFocus
-            placeholder={'•'.repeat(PAIRING_CODE_LENGTH)}
-            text={code}
-            disabled={submitting}
-            aria-invalid={error === null ? undefined : true}
-            onChange={(event) => onCodeChange(event.target.value)}
-            className="h-[56px] rounded-xl pl-[0.42em] text-center font-mono text-[26px] font-semibold tracking-[0.42em] max-sm:h-[56px] max-sm:text-[26px]"
+    <div className="flex min-h-full w-full flex-col items-center bg-background px-[24px] pt-[calc(env(safe-area-inset-top)+48px)] pb-[24px] text-center sm:justify-center sm:pt-[24px] [@media(max-height:480px)]:pt-[calc(env(safe-area-inset-top)+12px)]">
+      <div className="flex w-full max-w-[340px] flex-col">
+        <Logo
+          size="nav"
+          className="h-[40px] self-center [@media(max-height:480px)]:h-[24px]"
+        />
+        <h1 className="type-phone-title m-0 mt-[28px] [@media(max-height:480px)]:mt-[10px]">
+          Connect to your Mac
+        </h1>
+        <p className="m-0 mt-[6px] text-[15px] leading-[1.45] text-muted-foreground">
+          On the Mac open Settings, then Phone access. Type the number you see
+          there.
+        </p>
+        <form
+          ref={formRef}
+          className="mt-[22px] flex flex-col [@media(max-height:480px)]:mt-[14px]"
+          onSubmit={onSubmit}>
+          <label htmlFor="pairing-code" className="sr-only">
+            Number from your Mac
+          </label>
+          <CodeField
+            code={code}
+            readOnly={submitting}
+            invalid={error !== null}
+            onCodeChange={onCodeChange}
           />
-          <FieldError id="pairing-error" className="min-h-[34px]">
+          <FieldError
+            id="pairing-error"
+            className="mt-[8px] min-h-[38px] text-[13px] leading-[19px]">
             {error}
           </FieldError>
           <Button
@@ -165,9 +267,9 @@ export function PairingView({
             size="touch"
             disabled={!complete || submitting || locked}
             busy={submitting}
-            busyLabel="Pairing…"
-            className="mt-[8px]">
-            Pair this device
+            busyLabel="Connecting…"
+            className="mt-[4px]">
+            Connect
           </Button>
         </form>
       </div>

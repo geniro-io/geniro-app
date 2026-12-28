@@ -180,7 +180,7 @@ describe('TitleBar', () => {
     expect(button?.disabled).toBe(true);
   });
 
-  it('offers a restart once the swap is done, and relaunches rather than reinstalling', () => {
+  it('offers a restart once the swap is done, and its card relaunches rather than reinstalling', () => {
     const pressed: string[] = [];
     const el = bar({
       update: {
@@ -194,6 +194,12 @@ describe('TitleBar', () => {
       updateControl(el)?.dispatchEvent(
         new MouseEvent('click', { bubbles: true }),
       );
+    });
+
+    act(() => {
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Restart now')!
+        .click();
     });
 
     // The distinction is the whole point of the phase: the bundle is already on

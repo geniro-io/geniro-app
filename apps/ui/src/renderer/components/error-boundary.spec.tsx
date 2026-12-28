@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 function Bomb(): React.JSX.Element {
-  throw new Error('kaboom from a component');
+  throw new Error('kaboom from a component, sk-ant-0123456789abcdef');
 }
 
 describe('ErrorBoundary', () => {
@@ -101,12 +101,11 @@ describe('ErrorBoundary', () => {
     });
     spy.mockRestore();
     expect(reload).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('Something went wrong.');
+    expect(container.textContent).toContain('This page broke');
     sessionStorage.clear();
   });
 
-  it('catches a child crash and shows the message instead of a blank window', () => {
-    // React logs the error loudly even when a boundary catches it.
+  it('says the page broke instead of a blank window, and Copy details copies the error with no key in it', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     act(() => {
       root.render(
@@ -116,61 +115,36 @@ describe('ErrorBoundary', () => {
       );
     });
     spy.mockRestore();
-    expect(container.textContent).toContain('Something went wrong.');
-    expect(container.textContent).toContain('kaboom from a component');
-    expect(container.querySelector('button')?.textContent).toBe('Reload');
-  });
+    expect(container.textContent).toContain('This page broke');
+    expect(container.textContent).not.toContain('kaboom');
 
-  it('shows the message and the stack in the box, and Copy details copies exactly that text', async () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    act(() => {
-      root.render(
-        <ErrorBoundary>
-          <Bomb />
-        </ErrorBoundary>,
-      );
-    });
-    spy.mockRestore();
-
-    const box =
-      container.querySelector('[data-slot="error-details"]')?.textContent ?? '';
-    expect(box.startsWith('Error: kaboom from a component')).toBe(true);
-    expect(box).toMatch(/\n\s+at /);
     const copy = [...container.querySelectorAll('button')].find(
       (node) => node.textContent === 'Copy details',
     );
     await act(async () => {
       copy?.click();
     });
-    expect(writeClipboardMock).toHaveBeenCalledWith(box);
+    const copied = String(writeClipboardMock.mock.lastCall?.[0]);
+    expect(copied).toMatch(/^Error: kaboom from a component/);
+    expect(copied).toMatch(/\n\s+at /);
+    expect(copied).not.toContain('sk-ant-0123456789abcdef');
   });
 
-  it('keeps a long message inside the box instead of past it', () => {
-    // The `overflow-auto` on that <pre> did nothing for as long as it shipped:
-    // a <pre> does not wrap, so its min-content width is the whole line, and a
-    // flex item's automatic `min-width: auto` refuses to shrink below that.
-    // The box grew past the padding and crossed the surrounding border rather
-    // than ever scrolling — reported against a 384px frame, and reachable in
-    // the app in any narrow window, this being the ROOT boundary.
-    //
-    // Pinned on the CLASSES because jsdom computes no layout: measured in the
-    // real catalog, the fix takes the box from overflowing to 31px inside the
-    // card on both sides, with scrollWidth 361 over clientWidth 296. These two
-    // utilities ARE the fix, not a proxy for it — `min-w-0` lifts the floor and
-    // `w-full` gives the box a width for `max-w-xl` to cap.
+  it('draws the children again once another section is opened', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    act(() => {
-      root.render(
-        <ErrorBoundary>
-          <Bomb />
-        </ErrorBoundary>,
-      );
-    });
-    spy.mockRestore();
+    const show = (section: string): void =>
+      act(() => {
+        root.render(
+          <ErrorBoundary resetKey={section}>
+            {section === 'broken' ? <Bomb /> : <p>Works</p>}
+          </ErrorBoundary>,
+        );
+      });
+    show('broken');
+    expect(container.textContent).toContain('This page broke');
 
-    const box = container.querySelector('pre')?.className;
-    expect(box).toContain('min-w-0');
-    expect(box).toContain('w-full');
-    expect(box).toContain('overflow-auto');
+    show('chats');
+    spy.mockRestore();
+    expect(container.textContent).toBe('Works');
   });
 });

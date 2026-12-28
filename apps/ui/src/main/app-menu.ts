@@ -76,7 +76,7 @@ export function applicationMenuTemplate({
   name: string;
   /** The running build, for the row the title bar gave up. */
   version: string;
-  /** Help → Geniro guide: bring the main window up and open the tour in it. */
+  /** Help → Look around Geniro: bring the main window up and open the tour in it. */
   openGuide: () => void;
   /** Help → Practice with sample items: bring the main window up and open the practice in it. */
   openPractice: () => void;
@@ -197,7 +197,7 @@ export function applicationMenuTemplate({
     {
       role: 'help',
       submenu: [
-        { label: 'Geniro guide', click: () => openGuide() },
+        { label: 'Look around Geniro', click: () => openGuide() },
         {
           label: 'Practice with sample items',
           click: () => openPractice(),

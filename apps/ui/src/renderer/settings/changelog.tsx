@@ -6,6 +6,7 @@ import {
   CHANGELOG_KINDS,
   type ChangelogKind,
   type ChangelogRelease,
+  countChanges,
   mergeSections,
 } from '../../shared/changelog';
 import { compareVersions, isPrerelease } from '../../shared/version';
@@ -30,6 +31,7 @@ import { Select, type SelectGroup } from '../components/ui/select';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { plural } from '../plural';
 import { CHANGELOG_SETTINGS } from './catalog/changelog';
 import { ChangelogSearch, namesReleaseDate } from './changelog-search';
 
@@ -132,18 +134,6 @@ export function changelogParts(
         : null,
     releases: rest,
   };
-}
-
-function countEntries(releases: readonly ChangelogRelease[]): number {
-  return releases.reduce(
-    (sum, release) =>
-      sum +
-      release.sections.reduce(
-        (inner, section) => inner + section.entries.length,
-        0,
-      ),
-    0,
-  );
 }
 
 /**
@@ -317,7 +307,7 @@ function ChangelogResults({
   const shown = filtered.slice(0, limit);
   const boundary = seenBoundary(shown, seenThrough);
   const narrowed = searching || kind !== null;
-  const matches = countEntries(filtered);
+  const matches = countChanges(filtered);
 
   return (
     <>
@@ -383,9 +373,9 @@ function pressWords(
   original: ChangelogRelease,
   linesShown: number,
 ): string | null {
-  const total = countEntries([original]);
+  const total = countChanges([original]);
   if (original.notes !== undefined) {
-    return 'Read the full note';
+    return `Read the full note · ${plural(total, 'change')}`;
   }
   if (total > linesShown) {
     return `Show all ${total.toLocaleString()} changes`;

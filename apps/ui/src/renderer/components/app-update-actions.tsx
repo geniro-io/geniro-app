@@ -31,7 +31,7 @@ export function AppUpdateActions({
         type="button"
         variant="default"
         size="sm"
-        title="Close Geniro and open the new version. Agents working right now are stopped."
+        title="Close Geniro and open the new version. Chats at work stop for the restart and go on by themselves."
         onClick={() => void update.relaunch()}>
         Restart now
       </Button>

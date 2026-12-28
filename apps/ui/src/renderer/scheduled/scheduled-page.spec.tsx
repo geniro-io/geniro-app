@@ -308,9 +308,7 @@ const buttonNamed = (
   ) ?? null;
 
 const filterTrigger = (): HTMLElement =>
-  document.body.querySelector<HTMLElement>(
-    '[data-slot="schedule-project-filter"]',
-  )!;
+  document.body.querySelector<HTMLElement>('[data-slot="filter-button"]')!;
 
 /** Picks a project (or All projects) in the list's filter. */
 async function filterBy(name: string): Promise<void> {
@@ -368,7 +366,7 @@ describe('the Scheduled list', () => {
     expect(rowNamed(el, 'Dependency check')).toBeDefined();
     expect(rowNamed(el, 'Nightly audit')).toBeUndefined();
     expect(
-      byLabel('A schedule in another project needs a look', filterTrigger()),
+      byLabel('A schedule in another project needs a look'),
     ).not.toBeNull();
 
     act(() => root!.unmount());

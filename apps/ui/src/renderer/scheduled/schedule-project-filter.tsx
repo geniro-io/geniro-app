@@ -1,9 +1,6 @@
-import { ChevronDown, ListFilter } from 'lucide-react';
-
 import type { ProfileColor } from '../../shared/contracts';
-import { Button } from '../components/ui/button';
+import { FilterButton } from '../components/filter-button';
 import { PaletteDot } from '../components/ui/palette-dot';
-import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { BoardMenu } from '../tasks/board-menu';
 import { WaitsDot } from '../tasks/board-state';
@@ -31,7 +28,6 @@ export function ScheduleProjectFilter({
   const phone = useNarrowViewport();
   const open = projects.find((project) => project.id === selected) ?? null;
   const word = open?.name ?? 'All projects';
-  const color = open === null ? undefined : colors.get(open.id);
   const hidden =
     selected !== null && [...needsLook].some((id) => id !== selected);
   return (
@@ -68,28 +64,18 @@ export function ScheduleProjectFilter({
       ]}
       onSelect={(value) => onSelect(value === ALL_PROJECTS ? null : value)}
       trigger={(props) => (
-        <Button
-          {...props}
-          variant="ghost"
-          size="bar-label"
-          data-slot="schedule-project-filter"
-          aria-label={`Show schedules of: ${word}`}
-          title={word}
-          className={cn(
-            'max-w-[260px] min-w-0 shrink text-foreground max-sm:h-touch max-sm:max-w-full max-sm:gap-[8px] max-sm:text-[19px] max-sm:font-semibold',
-            (open !== null || props['aria-expanded']) && 'sm:bg-accent',
-          )}>
-          <ListFilter className="size-[14px] max-sm:hidden" aria-hidden />
-          {color === undefined || !phone ? null : (
-            <PaletteDot color={color} size="sm" />
-          )}
-          <span className="min-w-0 truncate">{word}</span>
-          <ChevronDown
-            className="size-[12px] shrink-0 text-hint max-sm:size-[14px]"
-            aria-hidden
+        <span className="flex min-w-0 items-center gap-[6px]">
+          <FilterButton
+            {...props}
+            label="Show schedules of"
+            words={word}
+            narrowed={open !== null}
+            open={props['aria-expanded']}
+            title={word}
+            className="max-w-[260px] shrink max-sm:max-w-full"
           />
           {hidden ? <WaitsDot label={NEEDS_LOOK} /> : null}
-        </Button>
+        </span>
       )}
     />
   );

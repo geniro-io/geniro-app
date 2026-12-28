@@ -92,17 +92,19 @@ export function ScheduleRow({
         </span>
         <span
           id={facts}
-          className="flex max-w-full min-w-0 items-center gap-[6px] text-[12.5px]/[17px] font-normal text-muted-foreground max-sm:flex-wrap max-sm:gap-y-[1px] max-sm:text-[15px]/[20px]">
+          className="flex max-w-full min-w-0 items-center gap-[6px] text-[12.5px]/[17px] font-normal text-muted-foreground max-sm:flex-col max-sm:items-start max-sm:gap-y-[2px] max-sm:text-[15px]/[20px]">
           {project === null ? null : (
             <span
               data-slot="schedule-project"
               className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-[6px] max-sm:max-w-full">
               {project.dot}
               <span className="truncate">{project.name}</span>
-              <span aria-hidden>·</span>
+              <span aria-hidden className="max-sm:hidden">
+                ·
+              </span>
             </span>
           )}
-          <span className="min-w-0 truncate">
+          <span className="max-w-full min-w-0 truncate">
             {repeatInRow(schedule.repeat)} · {who ?? 'no agent yet'}
           </span>
         </span>

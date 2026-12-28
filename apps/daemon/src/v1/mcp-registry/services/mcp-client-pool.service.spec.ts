@@ -262,6 +262,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
           revision: 'rev-1',
           definition: 'file-1',
           key: 'sse-refused',
+          secrets: [],
           remote: { url: live.url, transport: 'sse', headers: {} },
         },
         (client) => client.listTools(),

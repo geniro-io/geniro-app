@@ -48,6 +48,7 @@ function sourcesWith(teams: RunConfigSources['teams']): RunConfigSources {
     writeRunConfigs: async () => {},
     teams,
     agents: [],
+    agentsRead: true,
     cliDetections: null,
     recentFolders: [],
     recentConfigDirs: {},

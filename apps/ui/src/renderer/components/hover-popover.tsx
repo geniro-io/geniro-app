@@ -155,6 +155,8 @@ export function HoverPopover({
   const blurClose = useRef<ReturnType<typeof setTimeout> | null>(null);
   const grace = usePointerGrace();
   const open = pinned || hovered;
+  // Set by a dismissal, so the focus it hands back to the trigger does not reopen what it closed.
+  const dismissed = useRef(false);
   // Every path OUT of the open state cancels the pending hover, including the
   // two that close an already-open panel: a timer left running fires after the
   // close and reopens the panel the user just dismissed.
@@ -188,6 +190,7 @@ export function HoverPopover({
     onOpenChange?.(open);
   }, [open, onOpenChange]);
   const close = useLatestCallback(() => {
+    dismissed.current = true;
     cancelHoverOpen();
     grace.stop();
     setPinned(false);
@@ -247,6 +250,17 @@ export function HoverPopover({
         ) {
           setPinned(true);
         }
+      }}
+      // And so does focus moving into it, or a Tab off the trigger would unmount
+      // the row that just took it.
+      onFocusCapture={(event) => {
+        if (
+          hoverOpens &&
+          open &&
+          event.target.closest(POPOVER_PANEL_SELECTOR) !== null
+        ) {
+          setPinned(true);
+        }
       }}>
       <button
         ref={triggerRef}
@@ -259,6 +273,7 @@ export function HoverPopover({
           triggerClassName,
         )}
         onBlur={(event) => {
+          dismissed.current = false;
           // A click-opened panel is not the focus's to close: pressing a row
           // inside it moves focus off this button, and closing here unmounted
           // the row before its click arrived.
@@ -315,7 +330,9 @@ export function HoverPopover({
             clearTimeout(blurClose.current);
             blurClose.current = null;
           }
-          if (hoverOpens && lastInputWasKey && !otherPinned()) {
+          const returning = dismissed.current;
+          dismissed.current = false;
+          if (hoverOpens && !returning && lastInputWasKey && !otherPinned()) {
             setHovered(true);
           }
         }}>

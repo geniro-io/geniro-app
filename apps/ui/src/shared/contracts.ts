@@ -355,12 +355,14 @@ export interface MemoryTriageConfig {
 }
 
 /**
- * The command center manager's start settings: the model choice, the tool-approval
- * mode and the auto-compact threshold. Approval and auto-compact are the values the
+ * The command center manager's start settings: the model choice or the saved agent
+ * it works as, the tool-approval mode and the auto-compact threshold. Approval and auto-compact are the values the
  * composer keeps (`lastApprovalMode`, `lastAutoCompactPercent`), so both are opaque
  * here and checked where they are used.
  */
 export interface ManagerConfig extends MemoryTriageConfig {
+  /** The saved agent it works as, whose own model settings are used; null = the CLI above on its own. */
+  savedAgentId: string | null;
   /** The tool-approval mode; null = the new-chat default. */
   approval: string | null;
   /** The auto-compact threshold; null = the app's default. */

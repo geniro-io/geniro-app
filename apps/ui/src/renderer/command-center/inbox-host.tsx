@@ -99,8 +99,8 @@ import {
 import type { InboxStore, InboxView } from './inbox-store';
 import {
   inboxStackOf,
+  inboxWaitsOf,
   projectBoardsWaitingOf,
-  projectWaitsOf,
   threadNeedsOf,
 } from './inbox-words';
 import { ManagerPane, type ManagerPaneProps } from './manager-pane';
@@ -454,8 +454,8 @@ export function InboxHost({
         loaded,
         failure,
         stack: inboxStackOf(cards, threadIdentities),
+        waits: inboxWaitsOf(cards, threadIdentities, manager?.id ?? null),
         needs: sameJson([...needs], [...kept.needs]) ? kept.needs : needs,
-        projectWaits: projectWaitsOf(boardCards, needs),
         boardsWaiting: projectBoardsWaitingOf(boardCards, needs),
         manager:
           manager === null
@@ -472,9 +472,7 @@ export function InboxHost({
         ...next,
         counts: sameJson(next.counts, kept.counts) ? kept.counts : next.counts,
         stack: sameJson(next.stack, kept.stack) ? kept.stack : next.stack,
-        projectWaits: sameJson(next.projectWaits, kept.projectWaits)
-          ? kept.projectWaits
-          : next.projectWaits,
+        waits: sameJson(next.waits, kept.waits) ? kept.waits : next.waits,
         boardsWaiting: sameJson(
           [...next.boardsWaiting],
           [...kept.boardsWaiting],
@@ -816,7 +814,6 @@ export function InboxHost({
                   <ManagerPane
                     {...pane}
                     chrome={store.chrome}
-                    view={store.view}
                     inboxOpening={store.opening}
                     apis={apis}
                     handle={handle}

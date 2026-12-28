@@ -3783,21 +3783,30 @@ describe('App — ⇧⌘J to what waits on the user', () => {
     await flush();
   }
 
-  it('opens the approval first, then the unread reply', async () => {
-    await boot();
-    await report([approval, reply]);
+  it('goes round what the count holds, never an unread reply that asks nothing', async () => {
+    const decided: WaitReading = {
+      runId: 'decided',
+      state: 'unseen',
+      since: '2026-10-21T10:03:00.000Z',
+    };
+    await boot([needing('decided')]);
+    await report([approval, reply, decided]);
+    await act(() =>
+      vi.waitFor(() =>
+        expect(
+          container.querySelector('[data-slot="titlebar"]')?.textContent,
+        ).toContain('1 needs you'),
+      ),
+    );
 
     await pressJump();
     expect(chatsMock.opened).toEqual(['approval']);
 
     await pressJump();
-    expect(chatsMock.opened).toEqual(['approval', 'reply']);
+    expect(chatsMock.opened).toEqual(['approval', 'decided']);
 
-    // Opening the reply saw it, so the screen reports it gone; the next press
-    // wraps to the approval rather than standing still.
-    await report([approval]);
     await pressJump();
-    expect(chatsMock.opened).toEqual(['approval', 'reply', 'approval']);
+    expect(chatsMock.opened).toEqual(['approval', 'decided', 'approval']);
   });
 
   async function pressCount(): Promise<void> {
@@ -3944,30 +3953,40 @@ describe('App — ⇧⌘J to what waits on the user', () => {
       state: 'asking',
       since: '2026-10-21T10:01:30.000Z',
     };
+    const third: WaitReading = {
+      runId: 'third',
+      state: 'asking',
+      since: '2026-10-21T10:02:00.000Z',
+    };
     await boot();
-    await report([approval, second, reply]);
+    await report([approval, second, third]);
 
     await pressJump();
     await pressJump();
     expect(chatsMock.opened).toEqual(['approval', 'second']);
 
     // Answered: the thread on show is working now, and leaves the queue.
-    await report([approval, reply, { ...second, state: 'working' }]);
+    await report([approval, third, { ...second, state: 'working' }]);
     await pressJump();
-    expect(chatsMock.opened).toEqual(['approval', 'second', 'reply']);
+    expect(chatsMock.opened).toEqual(['approval', 'second', 'third']);
   });
 
   it('starts again at the longest wait once a thread was opened some other way', async () => {
+    const second: WaitReading = {
+      runId: 'second',
+      state: 'asking',
+      since: '2026-10-21T10:02:00.000Z',
+    };
     const later: WaitReading = {
       runId: 'later',
-      state: 'unseen',
+      state: 'asking',
       since: '2026-10-21T10:03:00.000Z',
     };
     await boot();
-    await report([approval, reply, later]);
+    await report([approval, second, later]);
     await pressJump();
     await pressJump();
-    expect(chatsMock.opened).toEqual(['approval', 'reply']);
+    expect(chatsMock.opened).toEqual(['approval', 'second']);
     await report([approval, later]);
 
     const openByHand = async (runId: string): Promise<void> => {
@@ -3977,10 +3996,10 @@ describe('App — ⇧⌘J to what waits on the user', () => {
       });
     };
     await openByHand('elsewhere');
-    await openByHand('reply');
+    await openByHand('second');
     await pressJump();
 
-    expect(chatsMock.opened).toEqual(['approval', 'reply', 'approval']);
+    expect(chatsMock.opened).toEqual(['approval', 'second', 'approval']);
   });
 
   it('does not re-open the thread on show when it is the only wait', async () => {

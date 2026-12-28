@@ -135,6 +135,7 @@ const SOURCES: RunConfigSources = {
   writeRunConfigs: async () => {},
   teams: [],
   agents: [],
+  agentsRead: true,
   cliDetections: null,
   recentFolders: [],
   recentConfigDirs: {},

@@ -7,7 +7,7 @@ import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { ValueRowFact, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
-import { approvalWords, toolsWords } from '../teams/member-words';
+import { approvalWords, connectionsWords } from '../teams/member-words';
 import { configDirName } from './settings-attention';
 import { savedAgentFace } from './target-list';
 import {
@@ -204,7 +204,10 @@ export function AgentPreviewFacts({
             value={configDirName(configDir, configProfiles)}
           />
         )}
-        <ValueRowFact label="Tools" value={toolsWords(agent.agent)} />
+        <ValueRowFact
+          label="Connections"
+          value={connectionsWords(agent.agent)}
+        />
       </ValueRows>
     </div>
   );

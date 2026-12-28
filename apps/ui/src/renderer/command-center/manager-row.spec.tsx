@@ -83,6 +83,30 @@ describe('ManagerRow', () => {
     expect(el.querySelector('time')?.dateTime).toBe('2026-11-27T10:00:00.000Z');
   });
 
+  it('draws the saved agent the manager works as in place of its own mark, also once that agent is deleted', () => {
+    const own = draw({
+      run: managerRun({ status: 'completed' }),
+      agentLabel: 'Claude',
+      need: null,
+    });
+    expect(own.querySelector('.lucide-radio-tower')).not.toBeNull();
+
+    const tony = draw({
+      run: managerRun({
+        status: 'completed',
+        agentId: 'tony',
+        workerName: 'Tony Stark · Engineer',
+      }),
+      agentLabel: 'Tony Stark · Engineer',
+      need: null,
+    });
+    expect(tony.querySelector('.lucide-radio-tower')).toBeNull();
+    expect(
+      tony.querySelector('[title="Tony Stark · Engineer"]'),
+    ).not.toBeNull();
+    expect(tony.textContent).toContain('Tony Stark · Nothing said yet');
+  });
+
   it('stands there before there is a manager, and a press opens it', () => {
     const onActivate = vi.fn();
     const el = draw(null, onActivate);

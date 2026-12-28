@@ -9,18 +9,21 @@ import { triageRequestSettings } from '../settings/memory-triage-settings';
  * effort, context window and parameters, its approval mode and auto-compact
  * when set, and the user's instructions and reply language read at the moment
  * of the start. An unset approval or auto-compact is left out, so the daemon's
- * own default applies.
+ * own default applies. A saved agent brings its own model settings, so only its
+ * id, its CLI and the manager's approval go with it.
  */
 export async function managerStartRequest(
   choice: ManagerConfig,
 ): Promise<StartCommandCenterChatDto> {
   return {
     ...(await currentRunSettings()),
-    ...triageRequestSettings(choice),
+    ...(choice.savedAgentId === null
+      ? triageRequestSettings(choice)
+      : { agentKind: choice.agent, agentId: choice.savedAgentId }),
     ...(isChatApprovalMode(choice.approval)
       ? { approval: choice.approval }
       : {}),
-    ...(choice.autoCompactPercent === null
+    ...(choice.autoCompactPercent === null || choice.savedAgentId !== null
       ? {}
       : { autoCompactPercent: choice.autoCompactPercent }),
   };

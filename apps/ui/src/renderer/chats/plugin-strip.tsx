@@ -60,8 +60,7 @@ function standingParts(parts: readonly PluginPart[]): PluginPart[] {
 /**
  * The thread's plugins in one line above the composer's shelf, each a button
  * that opens its block; at the manager one button per project, which says how
- * many of its plugins need a look and opens them; on a phone a few of those take
- * a second line rather than cut each other's names. While it is mounted their
+ * many of its plugins need a look and opens them. While it is mounted their
  * commands run with the panel closed too. What does not fit goes in this order:
  * the texts, the bars, and then the line scrolls sideways.
  *
@@ -133,9 +132,6 @@ function Hairline(): React.JSX.Element {
   );
 }
 
-/** How many projects a phone shows whole, on more lines if need be; with more of them the one line scrolls. */
-const PHONE_PROJECTS = 3;
-
 function Line({
   parts,
   offline,
@@ -145,10 +141,7 @@ function Line({
   offline: boolean;
   onOpen: (key: string) => void;
 }): React.JSX.Element {
-  const phone = useNarrowViewport();
   const standings = useStandings(parts);
-  const byProject = parts[0]?.heading !== null;
-  const wraps = phone && byProject && parts.length <= PHONE_PROJECTS;
   const row = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const fit = useShelfFit(row, scroller);
@@ -161,7 +154,6 @@ function Line({
       data-slot="plugin-strip"
       className={cn(
         HEIGHT_CLASS,
-        wraps && 'max-sm:h-auto',
         'flex min-w-0 rounded-lg bg-sidebar px-[4px] shadow-[inset_0_0_0_1px_var(--border)]',
       )}>
       <div className="relative flex min-w-0 flex-1">
@@ -174,8 +166,7 @@ function Line({
           className={cn(SCROLLER_CLASS, SHELF_FADE_CLASS)}>
           <div
             className={cn(
-              'flex items-center',
-              wraps ? 'w-full min-w-0 flex-wrap' : 'shrink-0',
+              'flex shrink-0 items-center',
               offline && 'opacity-50',
             )}>
             {parts.map((part, at) =>
@@ -198,7 +189,6 @@ function Line({
                   heading={part.heading}
                   standings={standings[at] ?? []}
                   offline={offline}
-                  wraps={wraps}
                   onOpen={() => onOpen(pluginPartKey(part))}
                 />
               ),
@@ -268,7 +258,6 @@ function ProjectSegment({
   heading,
   standings,
   offline,
-  wraps,
   onOpen,
 }: {
   part: PluginPart;
@@ -276,8 +265,6 @@ function ProjectSegment({
   /** Its plugins' own, in their order. */
   standings: readonly PluginStanding[];
   offline: boolean;
-  /** It may take a line of its own, and only there is its name cut. */
-  wraps: boolean;
   onOpen: () => void;
 }): React.JSX.Element {
   const failed = standings.includes('failed');
@@ -305,7 +292,7 @@ function ProjectSegment({
       aria-label={`Plugins of ${heading.name}: ${words.join(', ')}`}
       title={[heading.name, ...words].join('\n')}
       onClick={part.problem === 'unread' ? part.refresh : onOpen}
-      className={cn(SEGMENT_CLASS, wraps && 'max-w-full max-sm:h-touch')}>
+      className={SEGMENT_CLASS}>
       {heading.color === null ? (
         <span
           aria-hidden="true"
@@ -314,11 +301,7 @@ function ProjectSegment({
       ) : (
         <PaletteDot color={heading.color} size="sm" />
       )}
-      <span
-        className={cn(
-          'min-w-0 truncate leading-[18px] font-medium',
-          !wraps && 'max-w-[160px]',
-        )}>
+      <span className="max-w-[160px] min-w-0 truncate leading-[18px] font-medium">
         {heading.name}
       </span>
       {problem !== null ? (

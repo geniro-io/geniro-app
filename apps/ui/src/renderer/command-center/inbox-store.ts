@@ -7,7 +7,7 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
-import type { InboxStackView, ThreadNeed } from './inbox-words';
+import type { InboxStackView, InboxWait, ThreadNeed } from './inbox-words';
 import type { AttentionCounts } from './use-attention-cards';
 import type { AskingThread } from './use-open-requests';
 
@@ -35,10 +35,10 @@ export interface InboxView {
   /** Why a source could not be read; the counts are not shown meanwhile. */
   failure: string | null;
   stack: InboxStackView | null;
+  /** Each thing the number counts, most urgent first. */
+  waits: readonly InboxWait[];
   /** What each thread waits for, by run id. */
   needs: ReadonlyMap<string, ThreadNeed>;
-  /** How many threads of each project wait, by project id. */
-  projectWaits: Readonly<Record<string, number>>;
   /** The projects whose board holds something that waits. */
   boardsWaiting: ReadonlySet<string>;
   /** The user's own open items, oldest first; null until they were read. */
@@ -117,8 +117,8 @@ export const EMPTY_INBOX: InboxView = {
   loaded: false,
   failure: null,
   stack: null,
+  waits: [],
   needs: new Map(),
-  projectWaits: {},
   boardsWaiting: new Set(),
   items: null,
   manager: null,

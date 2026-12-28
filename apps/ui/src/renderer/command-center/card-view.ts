@@ -305,7 +305,7 @@ export const MANAGER_TITLE = 'Manager';
 
 /** The manager as transcripts head it. */
 export function managerIdentityOf(
-  manager: Pick<RunDto, 'agentKind'> & ManagerRunReading,
+  manager: Pick<RunDto, 'agentKind' | 'workerName'> & ManagerRunReading,
   identities: readonly AgentIdentityCapability[],
 ): ThreadIdentity {
   const { kind, text } = managerStatusOf(manager);
@@ -321,9 +321,10 @@ export function managerIdentityOf(
       glyph: kind,
     },
     agentLabel:
-      manager.agentKind === null || manager.agentKind === undefined
+      manager.workerName ??
+      (manager.agentKind === null || manager.agentKind === undefined
         ? null
-        : agentShortName(identities, manager.agentKind),
+        : agentShortName(identities, manager.agentKind)),
     isTeam: false,
     boardCard: null,
     project: null,
@@ -384,7 +385,9 @@ export function threadIdentityOf(
 /** Every board thread, and the manager, as transcripts head them. */
 export function threadIdentitiesOf(
   cards: readonly BoardThread[],
-  manager: (Pick<RunDto, 'id' | 'agentKind'> & ManagerRunReading) | null,
+  manager:
+    | (Pick<RunDto, 'id' | 'agentKind' | 'workerName'> & ManagerRunReading)
+    | null,
   pullRequestOf: (card: CommandCenterCard) => PullRequestInfo | null,
   identities: readonly AgentIdentityCapability[],
   teams: ReadonlyMap<string, TeamFace>,

@@ -1089,13 +1089,20 @@ export class Run extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   teamChild: string | null = null;
 
-  /** The name the {@link teamChild} or the saved agent had when this run started; what a deleted one is still called. */
+  /** The name the {@link teamChild} or the saved agent had when this run started (the manager's follows its file); what a deleted one is still called. */
   @Property({ type: 'string', nullable: true })
   workerName: string | null = null;
 
   /** The saved agent this chat works as, or that a card named, when it runs one. */
   @Property({ type: 'string', nullable: true })
   agentId: string | null = null;
+
+  /**
+   * JSON `RunAgentCopy`: what a plain chat with a saved agent keeps of its
+   * file, followed before each turn; null for every other run.
+   */
+  @Property({ type: 'text', nullable: true })
+  agentCopy: string | null = null;
 
   /**
    * JSON `RunJoinedAgent[]`: the saved agents that joined this run while it

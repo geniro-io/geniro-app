@@ -53,6 +53,15 @@ import {
 export { isTargetRefused, type ProjectDefaultChoice, type TargetTeam };
 
 const NO_AGENTS: readonly SavedAgentWire[] = [];
+interface TargetNotes {
+  agent: string;
+  cli: string;
+}
+
+const CHAT_NOTES: TargetNotes = {
+  agent: 'Model and permissions come from the agent.',
+  cli: CLI_PREVIEW_NOTE,
+};
 const LIST_WIDTH = 320;
 
 interface TargetSelectProps {
@@ -93,6 +102,8 @@ export function TargetSelect({
   agentsApi?: DaemonApis['agents'] | null;
   /** Muted words after the name, such as "as the project does". */
   suffix?: string;
+  /** What an agent and a CLI bring to this setting, under their previews. */
+  notes?: TargetNotes;
 } & LibraryOptions): React.JSX.Element {
   const {
     projectId,
@@ -100,6 +111,7 @@ export function TargetSelect({
     loadTeam,
     agentsApi,
     suffix,
+    notes,
     clis,
     teamsFirst,
     nobody,
@@ -123,6 +135,7 @@ export function TargetSelect({
       loadTeam={loadTeam}
       agentsApi={agentsApi}
       suffix={suffix}
+      notes={notes}
       clis={clis}
       teamsFirst={teamsFirst}
       nobody={nobody}
@@ -253,6 +266,7 @@ function LibrarySelect({
   loadTeam,
   agentsApi,
   suffix,
+  notes = CHAT_NOTES,
   fullName = false,
   clis = true,
   teamsFirst,
@@ -273,6 +287,7 @@ function LibrarySelect({
     loadTeam?: (slug: string) => Promise<Team>;
     agentsApi?: DaemonApis['agents'] | null;
     suffix?: string;
+    notes?: TargetNotes;
   }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const contextApi = React.useContext(AgentsApiContext);
@@ -366,9 +381,7 @@ function LibrarySelect({
                 <>
                   <AgentPreviewHead agent={agent} library={agents} />
                   <AgentPreviewFacts agent={agent} agentsApi={api} />
-                  <PreviewNote>
-                    Model and permissions come from the agent.
-                  </PreviewNote>
+                  <PreviewNote>{notes.agent}</PreviewNote>
                 </>
               ),
             },
@@ -381,7 +394,7 @@ function LibrarySelect({
           {
             label: agentDisplayName(identities, cli),
             items: [],
-            content: <PreviewNote>{CLI_PREVIEW_NOTE}</PreviewNote>,
+            content: <PreviewNote>{notes.cli}</PreviewNote>,
           },
         ];
   }
@@ -389,8 +402,9 @@ function LibrarySelect({
   const listPane: PanelPane = {
     width: LIST_WIDTH,
     search: {
-      label: 'Search agents and teams',
-      placeholder: 'Search agents, teams…',
+      label: teams.length === 0 ? 'Search agents' : 'Search agents and teams',
+      placeholder:
+        teams.length === 0 ? 'Search agents…' : 'Search agents, teams…',
       value: query,
       onValueChange: setQuery,
     },

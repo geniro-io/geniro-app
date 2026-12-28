@@ -25,7 +25,7 @@ import {
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
-import { DockMessageContext } from './dock-message';
+import { DockMessageContext, DockMeterContext } from './dock-message';
 import {
   GOAL_CHANGE_CARD,
   GOAL_CHECK_CARD,
@@ -386,6 +386,7 @@ export function PinnedRequests<T extends DockCard>({
   askerOf,
   reveal = null,
   onRevealed,
+  meter = null,
 }: {
   requests: readonly T[];
   renderCard: (request: T) => React.JSX.Element;
@@ -394,6 +395,8 @@ export function PinnedRequests<T extends DockCard>({
   /** A card to bring on screen and focus, asked for from elsewhere in the chat. */
   reveal?: string | null;
   onRevealed?: () => void;
+  /** The chat's context ring, drawn by the card that takes the message box's place. */
+  meter?: React.ReactNode;
 }): React.JSX.Element {
   const waiting = requests.filter(waits);
   const nothingWaits = waiting.length === 0;
@@ -606,33 +609,35 @@ export function PinnedRequests<T extends DockCard>({
             <CardLayoutProvider value="docked">
               <DockMessageContext.Provider
                 value={shownIsRequest ? writeMessage : null}>
-                {requests.map((request) => (
-                  <div
-                    key={request.id}
-                    data-dock-card={request.id}
-                    tabIndex={-1}
-                    hidden={request.id !== shownId}
-                    role="group"
-                    aria-label={
-                      names.find(({ id }) => id === request.id)?.title
-                    }
-                    className="rounded-card focus-outline">
-                    {request.kind === 'sign-ins' ? (
-                      <div
-                        className={cn(
-                          'flex h-[36px] items-center gap-[8px] px-[12px] text-[13px] font-medium text-attention',
-                          DOCKED_HEAD_CLASS,
-                        )}>
-                        <KeyRound
-                          aria-hidden="true"
-                          className="size-[14px] shrink-0"
-                        />
-                        {waitingOnYouLabel([request])}
-                      </div>
-                    ) : null}
-                    {renderCard(request)}
-                  </div>
-                ))}
+                <DockMeterContext.Provider value={meter}>
+                  {requests.map((request) => (
+                    <div
+                      key={request.id}
+                      data-dock-card={request.id}
+                      tabIndex={-1}
+                      hidden={request.id !== shownId}
+                      role="group"
+                      aria-label={
+                        names.find(({ id }) => id === request.id)?.title
+                      }
+                      className="rounded-card focus-outline">
+                      {request.kind === 'sign-ins' ? (
+                        <div
+                          className={cn(
+                            'flex h-[36px] items-center gap-[8px] px-[12px] text-[13px] font-medium text-attention',
+                            DOCKED_HEAD_CLASS,
+                          )}>
+                          <KeyRound
+                            aria-hidden="true"
+                            className="size-[14px] shrink-0"
+                          />
+                          {waitingOnYouLabel([request])}
+                        </div>
+                      ) : null}
+                      {renderCard(request)}
+                    </div>
+                  ))}
+                </DockMeterContext.Provider>
               </DockMessageContext.Provider>
             </CardLayoutProvider>
           </div>

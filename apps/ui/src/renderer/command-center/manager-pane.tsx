@@ -25,7 +25,7 @@ import { useRunConfigSources } from '../projects/use-run-config-sources';
 import { sameJson } from '../same-json';
 import { useSharedCapabilities } from '../use-capabilities';
 import { attentionOf, type BoardThread, MANAGER_TITLE } from './card-view';
-import type { InboxOpening, InboxView, ManagerChrome } from './inbox-store';
+import type { InboxOpening, ManagerChrome } from './inbox-store';
 import { MANAGER_QUEUE_SCOPE, ManagerDock } from './manager-dock';
 import { ManagerStart } from './manager-start';
 import {
@@ -47,7 +47,6 @@ export interface ManagerPaneProps {
   /** The manager is what that page shows. */
   open: boolean;
   chrome: LiveValue<ManagerChrome>;
-  view: LiveValue<InboxView>;
   inboxOpening: LiveValue<InboxOpening | null>;
   board: CommandCenterBoardState;
   boardCards: readonly BoardThread[] | null;
@@ -155,7 +154,6 @@ function ManagerChat({
   active,
   open,
   chrome,
-  view,
   inboxOpening,
   board,
   boardCards,
@@ -262,6 +260,8 @@ function ManagerChat({
       apis={apis}
       choice={choice}
       onPick={pick}
+      agents={sources.agents}
+      agentsRead={sources.agentsRead}
       cliDetections={sources.cliDetections}
       capabilities={capabilities}
       capabilitiesLoading={capabilitiesLoading}
@@ -279,7 +279,6 @@ function ManagerChat({
       hidden={!open}
       active={active}
       chrome={chrome}
-      view={view}
       inboxOpening={inboxOpening}
       threadIdentities={threadIdentities}
       threadReports={threadReports}

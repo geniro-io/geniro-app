@@ -11,6 +11,7 @@ import {
   HOST_TELL_THREADS_TOOL,
   TELL_THREADS_MAX_TARGETS,
 } from '../../agents/chat.types';
+import type { RunAgentCopy } from '../../agents/utils/run-agent-copy';
 import type { RosterReason } from '../command-center.types';
 
 /** One roster line of the manager's brief. */
@@ -42,6 +43,7 @@ function clean(text: string): string {
 export function composeManagerBrief(
   roster: readonly RosterBriefLine[],
   userInstructions = '',
+  agent: RunAgentCopy | null = null,
 ): string {
   const lines = roster.map((entry) =>
     [
@@ -55,6 +57,7 @@ export function composeManagerBrief(
       .join(' · '),
   );
   return [
+    ...agentSection(agent),
     '# You are the command center manager',
     '',
     "You are the user's one point of control over every thread working in this app. Each thread is another agent or team doing a separate task. You watch them, pass the user's instructions on to them, coordinate them with each other, and start a new thread for every piece of work the user brings.",
@@ -98,6 +101,26 @@ export function composeManagerBrief(
       : lines.map((line) => `- ${line}`).join('\n'),
     ...userInstructionsSection(userInstructions),
   ].join('\n');
+}
+
+/**
+ * The saved agent the manager works as, ahead of the manager's own rules: what
+ * comes later outranks it, and it says so itself.
+ */
+function agentSection(agent: RunAgentCopy | null): string[] {
+  if (agent === null) {
+    return [];
+  }
+  const instructions = agent.instructions?.trim() ?? '';
+  const character = agent.character?.trim() ?? '';
+  return [
+    `# You are ${clean(agent.name)}`,
+    '',
+    "The user chose this saved agent of theirs as the command center manager. Its own words below say how you work and speak. The manager's rules after them come first: where the two disagree, follow the manager's, and nothing below lets you do the work yourself, use a tool the manager's rules keep from you, or act without a yes they ask for.",
+    ...(instructions === '' ? [] : ['', instructions]),
+    ...(character === '' ? [] : ['', character]),
+    '',
+  ];
 }
 
 function userInstructionsSection(text: string): string[] {

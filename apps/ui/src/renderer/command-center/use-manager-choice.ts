@@ -13,7 +13,8 @@ import { triageChoiceFor } from '../settings/memory-triage-settings';
  * The manager's start settings: the choice the user made last, read from
  * settings.json. A remembered CLI this machine no longer has falls back to a
  * blank choice on the first one it has, which keeps the auto-compact threshold
- * (one value for every CLI) and drops the approval (a mode of the old CLI).
+ * (one value for every CLI) and drops the approval (a mode of the old CLI) and the
+ * saved agent, which runs on it.
  * Null until the saved choice is read.
  */
 export function useManagerChoice(
@@ -80,13 +81,12 @@ function managerChoiceFor(
   if (base === null) {
     return null;
   }
-  const approval =
-    remembered !== null && remembered.agent === base.agent
-      ? remembered.approval
-      : null;
+  const kept =
+    remembered !== null && remembered.agent === base.agent ? remembered : null;
   return {
     ...base,
-    approval,
+    savedAgentId: kept?.savedAgentId ?? null,
+    approval: kept?.approval ?? null,
     autoCompactPercent: remembered?.autoCompactPercent ?? null,
   };
 }

@@ -1,4 +1,5 @@
 import { RadioTower } from 'lucide-react';
+import { useContext } from 'react';
 
 import { plainPreview } from '../chats/brief-text';
 import {
@@ -10,11 +11,13 @@ import {
   CHAT_ROW_TITLE_CLASS,
 } from '../chats/chat-row-look';
 import { formatRelativeTime } from '../chats/relative-time';
+import { SavedAgentsContext } from '../chats/run-agents-context';
 import {
   RunStatusIcon,
   threadRowPhrase,
   threadWaitsOf,
 } from '../chats/run-status';
+import { chatAgentOf } from '../chats/target-list';
 import { useLiveValueFact } from '../components/live-value';
 import { NavListItem } from '../components/nav-list-item';
 import { Row, RowText } from '../components/ui/row';
@@ -48,6 +51,16 @@ export function ManagerRow({
           awaiting: need === null ? null : run.awaiting,
         });
   const working = status?.kind ?? null;
+  const savedAgents = useContext(SavedAgentsContext);
+  const agent =
+    run === null
+      ? null
+      : chatAgentOf(
+          run,
+          savedAgents,
+          'size-[16px] text-[8px] max-sm:size-[18px]',
+        );
+  const agentLabel = agent?.name ?? row?.agentLabel ?? null;
   const at = run === null ? null : (run.lastActivityAt ?? run.createdAt);
   const phrase =
     run === null || working === null
@@ -75,10 +88,12 @@ export function ManagerRow({
           {working !== null ? (
             <RunStatusIcon status={working} className="size-[12px]" />
           ) : (
-            <RadioTower
-              aria-hidden="true"
-              className="size-[14px] text-muted-foreground"
-            />
+            (agent?.face ?? (
+              <RadioTower
+                aria-hidden="true"
+                className="size-[14px] text-muted-foreground"
+              />
+            ))
           )}
         </span>
         <RowText
@@ -101,9 +116,7 @@ export function ManagerRow({
             <NeedWords word={need.word} text={need.text} />
           ) : (
             <>
-              {(row?.agentLabel ?? null) === null ? null : (
-                <>{row?.agentLabel} · </>
-              )}
+              {agentLabel === null ? null : <>{agentLabel} · </>}
               {words}
             </>
           )}

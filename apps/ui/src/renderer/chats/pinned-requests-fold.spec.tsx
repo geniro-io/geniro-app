@@ -185,6 +185,24 @@ describe('PinnedRequests sharing the column with the message box', () => {
     expect(answer(question.id).value).toBe('half an answer');
   });
 
+  it('shows the chat’s ring beside that link, as the message box and its own ring are hidden', () => {
+    act(() => {
+      root.render(
+        <PinnedRequests
+          requests={[question]}
+          renderCard={() => <DockMessageButton />}
+          askerOf={() => null}
+          meter={<span data-slot="context-meter" />}
+        />,
+      );
+    });
+
+    const link = container.querySelector('[data-slot="dock-write-message"]')!;
+    expect(
+      link.parentElement?.querySelector('[data-slot="context-meter"]'),
+    ).not.toBeNull();
+  });
+
   it('arrives folded while a message is being typed, leaving the focus in it', () => {
     draw([]);
     field().value = 'wait, first';

@@ -90,7 +90,6 @@ import {
   needsYouOf,
   NO_CHROME,
 } from '../command-center/inbox-store';
-import { ManagerProjects } from '../command-center/manager-projects';
 import { ManagerRow } from '../command-center/manager-row';
 import { groupColorOfProject } from '../command-center/project-colors';
 import {
@@ -648,6 +647,7 @@ import {
   systemKindLabelOf,
 } from './system-chat';
 import { systemChatActions } from './system-chat-actions';
+import { chatAgentOf } from './target-list';
 import {
   rememberedTarget,
   savedAgentName,
@@ -15923,6 +15923,10 @@ export function Chats({
         (activeRun.holdingFor > 0
           ? heldActivityOf(activeRun.holdingUnit)
           : null));
+  const chatAgent =
+    activeRun === null || activeRun.teamId
+      ? null
+      : chatAgentOf(activeRun, savedAgents.agents);
   const hostedChrome = useLiveValue(hosted?.chrome ?? NO_CHROME_VALUE);
   const openThreadLabel = (run: ChatRun): string =>
     hosted?.title ?? runLabel(run, teamNames, identities);
@@ -16005,6 +16009,47 @@ export function Chats({
     },
     [callBlockIndex, openCall, runLead],
   );
+
+  const contextRing = (className: string): React.ReactNode => {
+    if (activeRun === null) {
+      return null;
+    }
+    if (activeRun.teamId === null) {
+      return !activeRun.agentKind ? null : (
+        <ContextMeter
+          className={className}
+          runId={activeRun.id}
+          contextTokens={chatContext.tokens}
+          contextWindowTokens={chatContext.window}
+          contextEstimated={chatContext.estimated}
+          awaitingReading={awaitingReading}
+          live={isWorkingRunStatus(activeRunStatus)}
+          runningCost={threadLiveCost}
+          side="top"
+          layout="full"
+          compaction={{ onCompactNow: compactNow, last: lastCompaction }}
+        />
+      );
+    }
+    return wfNodes.triggers.length === 0 ||
+      chatContext.tokens === null ? null : (
+      <ContextMeter
+        className={className}
+        runId={runLead === null ? null : activeRun.id}
+        memberId={runLead}
+        contextTokens={chatContext.tokens}
+        contextWindowTokens={chatContext.window}
+        contextEstimated={chatContext.estimated}
+        live={isWorkingRunStatus(activeRunStatus)}
+        runningCost={
+          runLead === null ? null : liveNodeCost(nodeLiveCosts, runLead)
+        }
+        side="top"
+        layout="full"
+        compaction={{ last: lastCompaction }}
+      />
+    );
+  };
 
   const whoChip = (
     <WhoChip
@@ -17145,28 +17190,6 @@ export function Chats({
                             <BrowserAwareHeader
                               browserEnabled={browserEnabled}
                               label={openThreadLabel(activeRun)}
-                              wherePicker={
-                                activeSystemKind === 'project' &&
-                                inbox !== null ? (
-                                  <ManagerProjects
-                                    key={activeRun.id}
-                                    apis={apis}
-                                    view={inbox.view}
-                                    projects={whereProjects}
-                                    current={activeRun.editsProjectId ?? ''}
-                                    active={active && !managerOpen}
-                                    onOpenAll={() =>
-                                      onManagerOpenChange?.(true)
-                                    }
-                                    onOpenThread={handleActivateRun}
-                                  />
-                                ) : (
-                                  (hosted?.headerWhere?.({
-                                    projects: whereProjects,
-                                    active,
-                                  }) ?? null)
-                                )
-                              }
                               {...chatActionsOf(activeRun)}
                               status={activeRunStatus}
                               awaiting={
@@ -17682,6 +17705,7 @@ export function Chats({
                                     askerOf={dockAskerOf}
                                     reveal={dockReveal}
                                     onRevealed={dockRevealed}
+                                    meter={contextRing('mx-1.5 shrink-0')}
                                   />
                                 </ComposerPicturesContext.Provider>
                               ) : null}
@@ -17889,6 +17913,8 @@ export function Chats({
                                               composerSettingsRequest
                                             }
                                             oneLine={compactComposer}
+                                            who={chatAgent?.name}
+                                            face={chatAgent?.face}
                                             settings={{
                                               configProfiles:
                                                 configProfiles.filter(
@@ -17971,34 +17997,9 @@ export function Chats({
                                           />
                                         </ModelSlot>
                                       )}
-                                      {
-                                        <ContextMeter
-                                          className="mx-1.5 shrink-0 max-sm:ml-[24px]"
-                                          runId={
-                                            activeRun.teamId
-                                              ? null
-                                              : activeRun.id
-                                          }
-                                          contextTokens={chatContext.tokens}
-                                          contextWindowTokens={
-                                            chatContext.window
-                                          }
-                                          contextEstimated={
-                                            chatContext.estimated
-                                          }
-                                          awaitingReading={awaitingReading}
-                                          live={isWorkingRunStatus(
-                                            activeRunStatus,
-                                          )}
-                                          runningCost={threadLiveCost}
-                                          side="top"
-                                          layout="full"
-                                          compaction={{
-                                            onCompactNow: compactNow,
-                                            last: lastCompaction,
-                                          }}
-                                        />
-                                      }
+                                      {contextRing(
+                                        'mx-1.5 shrink-0 max-sm:ml-[24px]',
+                                      )}
                                     </>
                                   ) : activeRun?.teamId &&
                                     wfNodes.triggers.length > 0 ? (
@@ -18026,37 +18027,8 @@ export function Chats({
                                           />
                                         </ModelSlot>
                                       )}
-                                      {chatContext.tokens === null ? null : (
-                                        <ContextMeter
-                                          className="mx-1.5 shrink-0 max-sm:ml-[24px]"
-                                          runId={
-                                            runLead === null
-                                              ? null
-                                              : activeRun.id
-                                          }
-                                          memberId={runLead}
-                                          contextTokens={chatContext.tokens}
-                                          contextWindowTokens={
-                                            chatContext.window
-                                          }
-                                          contextEstimated={
-                                            chatContext.estimated
-                                          }
-                                          live={isWorkingRunStatus(
-                                            activeRunStatus,
-                                          )}
-                                          runningCost={
-                                            runLead === null
-                                              ? null
-                                              : liveNodeCost(
-                                                  nodeLiveCosts,
-                                                  runLead,
-                                                )
-                                          }
-                                          side="top"
-                                          layout="full"
-                                          compaction={{ last: lastCompaction }}
-                                        />
+                                      {contextRing(
+                                        'mx-1.5 shrink-0 max-sm:ml-[24px]',
                                       )}
                                     </>
                                   ) : null}

@@ -50,6 +50,17 @@ interface Waiting {
   reject: (reason: unknown) => void;
 }
 
+interface StateAhead {
+  runId: string;
+  state: ReturnType<ChatsApi['readRunState']>;
+}
+
+const statesAhead = new WeakMap<ChatsApi, (runId: string) => () => void>();
+
+export function readStateAhead(api: ChatsApi, runId: string): () => void {
+  return statesAhead.get(api)?.(runId) ?? (() => undefined);
+}
+
 /**
  * `api` with a thread's opening reads sent together.
  *
@@ -69,6 +80,8 @@ interface Waiting {
  */
 export function batchThreadReads(api: ChatsApi): ChatsApi {
   const waiting = new Map<string, Waiting[]>();
+  const ownState = api.readRunState.bind(api);
+  let ahead: StateAhead | null = null;
 
   const flush = (runId: string): void => {
     const batch = waiting.get(runId) ?? [];
@@ -133,8 +146,28 @@ export function batchThreadReads(api: ChatsApi): ChatsApi {
     }) as ChatsApi[M];
   };
 
+  const batchedState = batched('readRunState');
   for (const method of Object.keys(BATCHED) as BatchedMethod[]) {
     Object.assign(api, { [method]: batched(method) });
   }
+  api.readRunState = (...args) => {
+    const [{ runId }, initOverrides] = args;
+    if (initOverrides !== undefined || ahead?.runId !== runId) {
+      return batchedState(...args);
+    }
+    const { state } = ahead;
+    ahead = null;
+    return state;
+  };
+  statesAhead.set(api, (runId) => {
+    const asked: StateAhead = { runId, state: ownState({ runId }) };
+    asked.state.catch(() => undefined);
+    ahead = asked;
+    return () => {
+      if (ahead === asked) {
+        ahead = null;
+      }
+    };
+  });
   return api;
 }

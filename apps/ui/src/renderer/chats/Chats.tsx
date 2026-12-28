@@ -8680,7 +8680,8 @@ export function Chats({
       setDrawnRunId(activeRunId);
     }
   }, [activeRunId, loadingHistory, threadOpening]);
-  const shownCatchUp = threadOpening || awayFromTail ? null : catchUp;
+  const shownCatchUp =
+    threadOpening || awayFromTail || catchUp?.quiet === true ? null : catchUp;
   const whenDrawn = useWhenDrawn(
     threadOpening ? null : activeRunId,
     activeRunId,

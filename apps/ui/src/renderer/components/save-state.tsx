@@ -12,7 +12,7 @@ export type SaveStateKind =
 export const SAVED_SHOWN_MS = 2000;
 
 const wordVariants = cva(
-  'col-start-1 row-start-1 flex min-w-0 items-center gap-[5px] whitespace-nowrap type-meta transition-[opacity,visibility] duration-fast ease-standard',
+  'col-start-1 row-start-1 flex min-w-0 items-center gap-[5px] whitespace-nowrap type-meta max-sm:text-[13px] transition-[opacity,visibility] duration-fast ease-standard',
   {
     variants: {
       tone: {

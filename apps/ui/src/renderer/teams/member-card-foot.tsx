@@ -18,19 +18,6 @@ export interface MemberCardProblem {
   onFix: () => void;
 }
 
-/** The amber sign before the model: something about it could not be checked. */
-function UnsureMark({ note }: { note: string }): React.JSX.Element {
-  return (
-    <span
-      data-slot="member-unsure"
-      title={note}
-      className="flex shrink-0 items-center text-attention">
-      <TriangleAlert aria-hidden="true" className="size-[14px]" />
-      <span className="sr-only">{note}</span>
-    </span>
-  );
-}
-
 const NO_PROFILES: readonly ConfigProfile[] = [];
 
 /**
@@ -42,7 +29,6 @@ export function MemberCardFoot({
   agentsApi,
   member,
   problem = null,
-  unsure = null,
   below = null,
   configProfiles = NO_PROFILES,
   marks = [],
@@ -51,8 +37,6 @@ export function MemberCardFoot({
   /** The member as it runs here. */
   member: TeamMember;
   problem?: MemberCardProblem | null;
-  /** What could not be checked, such as the sign-in; the model still stands. */
-  unsure?: string | null;
   /** The member as it would run without what is set here. */
   below?: TeamMember | null;
   configProfiles?: readonly ConfigProfile[];
@@ -78,7 +62,6 @@ export function MemberCardFoot({
   const ownClass = 'font-semibold text-foreground';
   return (
     <>
-      {unsure === null ? null : <UnsureMark note={unsure} />}
       <span
         className={cn(
           'min-w-0 truncate',

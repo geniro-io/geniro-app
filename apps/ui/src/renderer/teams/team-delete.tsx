@@ -177,7 +177,7 @@ export function TeamDeleteDialog({
     return teams.length > 0 ? (
       <InUseDialog
         open
-        title={`Other teams are based on ${held.name}`}
+        title={`Other teams follow ${held.name}`}
         lead="Delete them or make them independent first."
         places={teams}
         onOpen={(slug) => {

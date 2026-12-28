@@ -341,13 +341,13 @@ export function TeamKnowledgeSection({
         This team’s agents see these titles in every run and open one when it
         helps.
         {baseName !== null
-          ? ` ${baseName} and every team based on it share them${
+          ? ` ${baseName} and every team that follows it share them${
               projectName === null
                 ? '.'
                 : `; a document only for ${projectName} belongs to the project.`
             }`
           : reachesOthers
-            ? ` The teams based on ${teamName} read them too.`
+            ? ` The teams that follow ${teamName} read them too.`
             : ''}
       </p>
       {documents === null ? (

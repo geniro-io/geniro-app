@@ -91,7 +91,7 @@ describe('TeamAnalysisChooser', () => {
       expect.stringContaining('truncate'),
       expect.stringContaining('truncate'),
     ]);
-    expect(lines[1]!.textContent).toBe('12 recommendations · 30 runs read');
+    expect(lines[1]!.textContent).toBe('12 recommendations · 30 chats read');
     const actions = document.querySelector(
       '[data-slot="team-analysis-continue"]',
     )!.parentElement!;

@@ -1,8 +1,10 @@
 import { Check } from 'lucide-react';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
+import { useLiveValue, useOwnLiveValue } from './live-value';
+import { SearchField } from './search-panel';
 import { BottomSheet } from './ui/bottom-sheet';
-import { Menu, type MenuGroup } from './ui/menu';
+import { matchingGroups, Menu, type MenuGroup } from './ui/menu';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
@@ -36,6 +38,8 @@ export function ActionMenu({
   title,
   groups,
   triggerRef,
+  align = 'end',
+  searchPlaceholder,
   className,
   onSelect,
   onClose,
@@ -45,39 +49,65 @@ export function ActionMenu({
   title: string;
   groups: MenuGroup[];
   triggerRef: React.RefObject<HTMLButtonElement | null>;
+  /** The menu's edge at its trigger; the sheet has none. */
+  align?: 'start' | 'end';
+  /** A search over a long menu. */
+  searchPlaceholder?: string | undefined;
   className?: string;
   onSelect: (value: string) => void;
   onClose: () => void;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
+  const query = useOwnLiveValue('');
+  const sought = useLiveValue(query);
+  useEffect(() => {
+    if (open) {
+      query.set('');
+    }
+  }, [open, query]);
   const menuRef = useRef<HTMLDivElement | null>(null);
   if (!phone) {
     return (
       <Menu
         open={open}
-        align="end"
+        align={align}
         side="bottom"
         anchor="viewport"
         triggerRef={triggerRef}
         className={className}
         groups={groups}
+        searchPlaceholder={searchPlaceholder}
         onSelect={onSelect}
         onClose={onClose}
       />
     );
   }
+  const searching = searchPlaceholder !== undefined;
+  const shown = searching ? matchingGroups(groups, sought) : groups;
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
       title={title}
-      onKeyDown={(event) => moveThroughItems(menuRef.current, event)}>
+      onKeyDown={(event) => moveThroughItems(menuRef.current, event)}
+      className={searching ? 'h-[85dvh]' : undefined}>
+      {searching ? (
+        <div className="sticky top-0 z-[1] bg-card px-[12px] pb-[8px]">
+          <SearchField
+            query={query}
+            label={searchPlaceholder}
+            placeholder={searchPlaceholder}
+            clearable
+            inputClassName="bg-accent"
+          />
+        </div>
+      ) : null}
       <div
         ref={menuRef}
         role="menu"
         aria-label={title}
         className="flex flex-col">
-        {groups.map((group, index) => (
+        {shown.map((group, index) => (
           <div
             key={index}
             role="group"

@@ -456,7 +456,7 @@ function BackupTools({
             loading={mcp.loading}
             hint={
               mcpFolder === null
-                ? nodeMcpHint('member', configDir !== null)
+                ? nodeMcpHint(configDir !== null)
                 : projectMemberMcpHint(configDir !== null)
             }
             onSetEnabled={(server, enabled) =>

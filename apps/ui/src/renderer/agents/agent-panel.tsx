@@ -140,7 +140,7 @@ export function AgentPanel({
 
   const baseAgent = base?.agent ?? null;
   const member = runningAgent(wire.id, doc, baseAgent);
-  const issues = validateMember(member, 'agent');
+  const issues = validateMember(member);
 
   const save = useLatestCallback(async (): Promise<boolean> => {
     const sent = docRef.current;
@@ -430,7 +430,7 @@ export function AgentPanel({
               onChange: (mcpAllowed) => patch({ mcpAllowed }),
             }
       }
-      hint={nodeMcpHint('agent', Boolean(member.configDir))}
+      hint={nodeMcpHint(Boolean(member.configDir))}
       configDir={member.configDir ?? null}
       configDirUnavailableReason={configDirCapability.unavailableReasonFor(
         member.agent,

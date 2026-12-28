@@ -85,6 +85,7 @@ function render(
     root.render(
       <AgentIdentityContext.Provider value={read.identities ?? []}>
         <MemberPerformance
+          teamCostUsd={null}
           row={row}
           answered={read.answered ?? true}
           error={read.error ?? null}
@@ -128,7 +129,7 @@ describe('MemberPerformance', () => {
 
   it('says a member with no turn has none yet, and waits while loading', () => {
     render(null);
-    expect(container.textContent).toBe('It has not taken a turn yet.');
+    expect(container.textContent).toBe('It has not answered in this team yet.');
     expect(container.querySelector('[data-slot="loading-state"]')).toBeNull();
 
     render(null, { answered: false });
@@ -143,7 +144,9 @@ describe('MemberPerformance', () => {
       onRetry,
     });
 
-    expect(container.textContent).not.toContain('It has not taken a turn yet.');
+    expect(container.textContent).not.toContain(
+      'It has not answered in this team yet.',
+    );
     const failed = container.querySelector('[data-slot="load-failed"]')!;
     expect(failed.textContent).toContain('daemon GET failed (500)');
     act(() => {
@@ -158,13 +161,13 @@ describe('MemberPerformance', () => {
 describe('assessmentCaption', () => {
   const now = Date.parse('2026-11-03T12:00:00.000Z');
 
-  it('names the runs an analysis read and the versions they ran, one run for a thread analysis', () => {
+  it('names the runs an analysis read and the versions they ran, one chat for a thread analysis', () => {
     expect(
       assessmentCaption(
         assessment({ filedAt: '2026-11-01T12:00:00.000Z' }),
         now,
       ),
-    ).toBe('2d ago · 6 runs of versions 3–4 (current)');
+    ).toBe('2d ago · 6 chats of versions 3–4 (current)');
     expect(
       assessmentCaption(
         assessment({
@@ -175,7 +178,7 @@ describe('assessmentCaption', () => {
         }),
         now,
       ),
-    ).toBe('1h ago · one run of version 2');
+    ).toBe('1h ago · one chat of version 2');
     expect(
       assessmentCaption(
         assessment({
@@ -185,7 +188,7 @@ describe('assessmentCaption', () => {
         }),
         now,
       ),
-    ).toBe('1h ago · 2 runs');
+    ).toBe('1h ago · 2 chats');
   });
 });
 
@@ -225,7 +228,7 @@ describe('MemberPerformance — commits', () => {
       container
         .querySelector('[data-reading="commits"]')
         ?.getAttribute('title'),
-    ).toContain('Commits it made in the team’s runs');
+    ).toContain('Commits it made in the team’s chats');
     const keys = [
       ...container.querySelectorAll('[data-slot="member-reading"]'),
     ].map((tile) => tile.getAttribute('data-reading'));
@@ -237,11 +240,11 @@ describe('MemberPerformance — reliability, changes and judges', () => {
   it('reads the median of its cost and time per run, the range in the tile’s tooltip', () => {
     render(REVIEWER);
 
-    expect(reading('cost').detail).toBe('$0.30 a run');
+    expect(reading('cost').detail).toBe('$0.30 a chat');
     expect(
       container.querySelector('[data-reading="cost"]')?.getAttribute('title'),
     ).toContain('$0.18–$0.52');
-    expect(reading('worked').detail).toBe('14m a run');
+    expect(reading('worked').detail).toBe('14m a chat');
     expect(
       container.querySelector('[data-reading="worked"]')?.getAttribute('title'),
     ).toContain('10m–25m');

@@ -8,9 +8,8 @@ const meta = {
   args: {
     open: true,
     busy: false,
-    title: 'Change team',
+    title: 'Edit team',
     submitLabel: 'Save',
-    maxActiveTurnsCeiling: 8,
     onClose: () => undefined,
     onSubmit: () => undefined,
   },
@@ -25,7 +24,6 @@ export const Edit: Story = {
     initial: {
       name: 'Review team',
       description: 'Codes then reviews.',
-      maxActiveTurns: 3,
     },
   },
 };

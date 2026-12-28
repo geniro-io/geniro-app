@@ -119,7 +119,7 @@ export function TeamBlockCard({
       sizeTitle={
         size === undefined
           ? undefined
-          : `${size.chars.toLocaleString('en-US')} characters, carried by ${size.reaches} ${size.reaches === 1 ? 'member' : 'members'} on every turn`
+          : `${size.chars.toLocaleString('en-US')} characters, carried by ${size.reaches} ${size.reaches === 1 ? 'agent' : 'agents'} on every reply`
       }
       summary={<AudienceSummary audience={audience} members={members} />}
       tag={tag}
@@ -129,7 +129,7 @@ export function TeamBlockCard({
           ...(size === undefined
             ? []
             : [
-                `carried by ${size.reaches} ${size.reaches === 1 ? 'member' : 'members'}`,
+                `carried by ${size.reaches} ${size.reaches === 1 ? 'agent' : 'agents'}`,
               ]),
           ...(reach === undefined ? [] : [reach]),
         ].join(' · ') || undefined

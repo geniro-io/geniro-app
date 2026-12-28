@@ -21,7 +21,7 @@ function needsAuth(memberId: string, configDir: string | null = null) {
       problems: SERVERS.map((server) => ({
         kind: 'mcp_needs_auth' as const,
         level: 'warning' as const,
-        message: `MCP server "${server}" needs signing in for this member.`,
+        message: `MCP server "${server}" needs signing in for this agent.`,
         agent: 'claude' as const,
         configDir,
         server,
@@ -38,7 +38,7 @@ const label = (agent: string): string =>
 function group(
   findings: { memberId: string; problems: MemberProblem[] }[],
   fixOf = vi.fn((problem: MemberProblem) => ({
-    label: problem.server === null ? 'Open MCP' : 'Sign in',
+    label: problem.server === null ? 'Open connections' : 'Sign in',
     run: () => undefined,
   })),
 ) {
@@ -71,7 +71,7 @@ describe('groupMemberFindings', () => {
       message: '4 MCP servers need signing in.',
       account: 'Claude Code · default profile',
       details: SERVERS,
-      fix: { label: 'Open MCP' },
+      fix: { label: 'Open connections' },
     });
     expect(rows[0]!.members.map((member) => member.id)).toEqual([
       'manager',
@@ -83,12 +83,12 @@ describe('groupMemberFindings', () => {
     );
   });
 
-  it('merges the same finding across members and drops "for this member"', () => {
+  it('merges the same finding across members and drops "for this agent"', () => {
     const signedOut = (memberId: string): MemberProblem[] =>
       memberProblemsOf(memberId, undefined, [
         {
           kind: 'signed_out',
-          message: 'Claude Code is signed out for this member.',
+          message: 'Claude Code is signed out for this agent.',
           agent: 'claude',
           configDir: null,
           poolMember: null,

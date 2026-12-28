@@ -157,6 +157,51 @@ export interface MenuGroup {
 const flatten = (groups: MenuGroup[]): MenuItem[] =>
   groups.flatMap((group) => group.items);
 
+/** The groups as a search for `query` leaves them, the empty ones dropped. */
+export function matchingGroups(
+  groups: MenuGroup[],
+  query: string,
+): MenuGroup[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    // An EMPTY group is dropped here exactly as the search branch below drops
+    // one it has filtered empty, and for a reason the search branch never had
+    // to state: a group renders as a `<div>` whose only content may be its
+    // rows, and the group AFTER it draws the hairline that separates blocks.
+    // So a caller passing a conditionally-empty group got a blank band with a
+    // rule under it — reported against the context-window chip on a cursor
+    // model that offers one fixed size, where the sizes group is empty and
+    // the `model default` row sits alone beneath an empty box. It reads as a
+    // menu that failed to load, which is exactly what it was taken for.
+    //
+    // Callers compose groups from data, so "this block has nothing in it" is
+    // ordinary rather than a caller mistake; the arithmetic above is already
+    // written against `visible` rather than `groups`, so nothing downstream
+    // notices.
+    return groups.filter((group) => group.items.length > 0);
+  }
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          // An action row is a command, not a match candidate; filtering it
+          // out would strand the user with no way to reach what they were
+          // searching for.
+          item.action ||
+          item.label.toLowerCase().includes(needle) ||
+          // The sub-label is on the row in plain sight, so a filter that
+          // could not see it would hide rows whose visible text matches.
+          (item.subLabel?.toLowerCase().includes(needle) ?? false) ||
+          // `title` where set holds the UNABBREVIATED value — a folder row's
+          // label is elided at the front, so without this a search for
+          // anything in the elided head would find nothing.
+          (item.title?.toLowerCase().includes(needle) ?? false),
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
 /** Breathing room kept between a shortened panel and the window edge. */
 const VIEWPORT_MARGIN = 8;
 
@@ -728,46 +773,10 @@ export function Menu({
     }
   }, [open]);
 
-  const visible = React.useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) {
-      // An EMPTY group is dropped here exactly as the search branch below drops
-      // one it has filtered empty, and for a reason the search branch never had
-      // to state: a group renders as a `<div>` whose only content may be its
-      // rows, and the group AFTER it draws the hairline that separates blocks.
-      // So a caller passing a conditionally-empty group got a blank band with a
-      // rule under it — reported against the context-window chip on a cursor
-      // model that offers one fixed size, where the sizes group is empty and
-      // the `model default` row sits alone beneath an empty box. It reads as a
-      // menu that failed to load, which is exactly what it was taken for.
-      //
-      // Callers compose groups from data, so "this block has nothing in it" is
-      // ordinary rather than a caller mistake; the arithmetic above is already
-      // written against `visible` rather than `groups`, so nothing downstream
-      // notices.
-      return groups.filter((group) => group.items.length > 0);
-    }
-    return groups
-      .map((group) => ({
-        ...group,
-        items: group.items.filter(
-          (item) =>
-            // An action row is a command, not a match candidate; filtering it
-            // out would strand the user with no way to reach what they were
-            // searching for.
-            item.action ||
-            item.label.toLowerCase().includes(needle) ||
-            // The sub-label is on the row in plain sight, so a filter that
-            // could not see it would hide rows whose visible text matches.
-            (item.subLabel?.toLowerCase().includes(needle) ?? false) ||
-            // `title` where set holds the UNABBREVIATED value — a folder row's
-            // label is elided at the front, so without this a search for
-            // anything in the elided head would find nothing.
-            (item.title?.toLowerCase().includes(needle) ?? false),
-        ),
-      }))
-      .filter((group) => group.items.length > 0);
-  }, [groups, query]);
+  const visible = React.useMemo(
+    () => matchingGroups(groups, query),
+    [groups, query],
+  );
 
   const selectable = React.useMemo(() => flatten(visible), [visible]);
 

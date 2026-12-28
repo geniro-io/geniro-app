@@ -1,4 +1,4 @@
-import { Users } from 'lucide-react';
+import { Search, Users } from 'lucide-react';
 import { useMemo } from 'react';
 
 import { libraryGroups } from '../agents/library-groups';
@@ -9,32 +9,38 @@ import { ErrorText } from '../components/error-text';
 import { LIBRARY_GRID_CLASS } from '../components/library-card';
 import { LibraryGroup } from '../components/library-group';
 import {
+  IMPORT_LABEL,
+  LIBRARY_PAGE_COLUMN,
   LibraryHeader,
   LibraryImportAction,
   LibraryNewButton,
 } from '../components/library-header';
+import { type LiveValue, useLiveValue } from '../components/live-value';
 import { DataState } from '../components/load-state';
-import {
-  PAGE_BODY_SCROLL,
-  PEOPLE_PAGE_COLUMN,
-} from '../components/page-header';
+import { PAGE_BODY_SCROLL } from '../components/page-header';
+import { PHONE_ROWS_CLASS } from '../components/person-card';
+import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { isUnreadable, type LibraryEntry } from './library-order';
 import { TeamCard, UnreadableTeamCard } from './team-card';
+import type { LibraryHealth } from './use-team-health';
 
 /** What a card needs of a project that runs on its team. */
 type LibraryProject = Pick<ProjectDto, 'id' | 'name' | 'teamSlug'>;
 
 /**
  * The Teams tab of the Agents section: a card per `*.team.yaml`, by where the
- * team lives. `entries` is null until the first read lands, and is drawn in its
- * own order. `projects` are those a card counts as running on its team.
+ * team is available. `entries` is null until the first read lands, and is drawn
+ * in its own order, narrowed by `query`. `projects` are those a card counts as
+ * running on its team.
  */
 export function TeamsLibrary({
   entries,
   error,
   onRetry,
+  query,
   projects,
   onOpen,
   onDelete,
@@ -47,6 +53,8 @@ export function TeamsLibrary({
   entries: readonly LibraryEntry[] | null;
   error: string | null;
   onRetry?: () => void;
+  /** What the search holds. */
+  query: LiveValue<string>;
   projects?: readonly LibraryProject[];
   onOpen: (slug: string) => void;
   onDelete: (entry: LibraryEntry) => void;
@@ -56,11 +64,7 @@ export function TeamsLibrary({
   onNew: () => void;
   onImport: () => void;
   /** The setup problems the daemon found for a team; undefined until it has read it. */
-  warningsOf?: (
-    slug: string,
-  ) =>
-    | { count: number; blocking: boolean; mcpCheckedAt: string | null }
-    | undefined;
+  warningsOf?: (slug: string) => LibraryHealth | undefined;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
   const projectsOf = useMemo(
@@ -68,28 +72,36 @@ export function TeamsLibrary({
     [projects, entries],
   );
   const { names, basedOnIt } = useMemo(() => relations(entries), [entries]);
+  const search = useLiveValue(query).trim();
   const hasTeams = entries === null || entries.length > 0;
   const newButton = <LibraryNewButton label="New team" onPress={onNew} />;
+  const importAction = (
+    <LibraryImportAction menuLabel="More team actions" onImport={onImport} />
+  );
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <LibraryHeader
         view="teams"
         actions={
-          <>
-            {narrow ? null : newButton}
-            <LibraryImportAction
-              menuLabel="Teams actions"
-              onImport={onImport}
-            />
-          </>
+          hasTeams ? (
+            <>
+              {narrow ? null : newButton}
+              {importAction}
+            </>
+          ) : isRemoteRuntime() ? (
+            importAction
+          ) : null
         }
+        {...(entries === null || entries.length === 0
+          ? {}
+          : { search: { query, label: 'Search teams' } })}
       />
       {hasTeams ? <CreatePill label="New team" onPress={onNew} /> : null}
       <div className={PAGE_BODY_SCROLL}>
         <div
           className={cn(
-            PEOPLE_PAGE_COLUMN,
-            'flex flex-col gap-[28px] pt-[24px] pb-[40px] max-sm:pt-[12px]',
+            LIBRARY_PAGE_COLUMN,
+            'flex flex-col gap-[24px] pt-[20px] pb-[40px] max-sm:pt-[12px]',
             CREATE_PILL_ROOM,
           )}>
           {error && entries !== null ? <ErrorText>{error}</ErrorText> : null}
@@ -105,64 +117,92 @@ export function TeamsLibrary({
               <EmptyState
                 icon={<Users aria-hidden="true" />}
                 heading="No teams yet"
-                actions={newButton}>
+                actions={
+                  <>
+                    {newButton}
+                    {isRemoteRuntime() ? null : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="rounded-control"
+                        onClick={onImport}>
+                        {IMPORT_LABEL}
+                      </Button>
+                    )}
+                  </>
+                }>
                 Agents that work together, with a lead and shared instructions.
                 You can work without one.
               </EmptyState>
             }>
-            {(list) =>
-              libraryGroups(
-                list,
-                (entry) =>
-                  isUnreadable(entry) ? null : (entry.projectId ?? null),
-                projects ?? null,
-              ).map((group) => (
-                <LibraryGroup key={group.key} project={group.project}>
-                  <ul data-slot="team-library" className={LIBRARY_GRID_CLASS}>
-                    {group.entries.map((entry) => {
-                      if (isUnreadable(entry)) {
+            {(list) => {
+              const found = list.filter((entry) => matches(entry, search));
+              return found.length === 0 ? (
+                <EmptyState icon={<Search aria-hidden="true" />}>
+                  No team matches “{search}”.
+                </EmptyState>
+              ) : (
+                libraryGroups(
+                  found,
+                  (entry) =>
+                    isUnreadable(entry) ? null : (entry.projectId ?? null),
+                  projects ?? null,
+                ).map((group) => (
+                  <LibraryGroup key={group.key} project={group.project}>
+                    <ul
+                      data-slot="team-library"
+                      className={cn(LIBRARY_GRID_CLASS, PHONE_ROWS_CLASS)}>
+                      {group.entries.map((entry) => {
+                        if (isUnreadable(entry)) {
+                          return (
+                            <UnreadableTeamCard
+                              key={entry.slug}
+                              team={entry}
+                              onOpen={onOpen}
+                              onDelete={onDelete}
+                              deleteAsking={deleteAsking === entry.slug}
+                              onDeleteDropped={onDeleteDropped}
+                            />
+                          );
+                        }
+                        const warnings = warningsOf?.(entry.slug);
                         return (
-                          <UnreadableTeamCard
+                          <TeamCard
                             key={entry.slug}
-                            team={entry}
+                            summary={entry}
+                            basedOnName={
+                              entry.basedOn
+                                ? (names.get(entry.basedOn) ?? entry.basedOn)
+                                : null
+                            }
+                            basedCount={basedOnIt.get(entry.slug) ?? 0}
+                            warningCount={warnings?.count ?? null}
+                            signInsOnly={warnings?.signIns ?? false}
+                            warningsCheckedAt={warnings?.mcpCheckedAt ?? null}
+                            blocking={warnings?.blocking ?? false}
+                            projects={projectsOf.get(entry.slug)}
                             onOpen={onOpen}
                             onDelete={onDelete}
                             deleteAsking={deleteAsking === entry.slug}
                             onDeleteDropped={onDeleteDropped}
                           />
                         );
-                      }
-                      const warnings = warningsOf?.(entry.slug);
-                      return (
-                        <TeamCard
-                          key={entry.slug}
-                          summary={entry}
-                          basedOnName={
-                            entry.basedOn
-                              ? (names.get(entry.basedOn) ?? entry.basedOn)
-                              : null
-                          }
-                          basedCount={basedOnIt.get(entry.slug) ?? 0}
-                          warningCount={warnings?.count ?? null}
-                          warningsCheckedAt={warnings?.mcpCheckedAt ?? null}
-                          blocking={warnings?.blocking ?? false}
-                          projects={projectsOf.get(entry.slug)}
-                          onOpen={onOpen}
-                          onDelete={onDelete}
-                          deleteAsking={deleteAsking === entry.slug}
-                          onDeleteDropped={onDeleteDropped}
-                        />
-                      );
-                    })}
-                  </ul>
-                </LibraryGroup>
-              ))
-            }
+                      })}
+                    </ul>
+                  </LibraryGroup>
+                ))
+              );
+            }}
           </DataState>
         </div>
       </div>
     </div>
   );
+}
+
+function matches(entry: LibraryEntry, search: string): boolean {
+  const about = isUnreadable(entry) ? '' : (entry.description ?? '');
+  return `${entry.name} ${about}`.toLowerCase().includes(search.toLowerCase());
 }
 
 /** Each team's name by slug, and how many teams are based on it. */

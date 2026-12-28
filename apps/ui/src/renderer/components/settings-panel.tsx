@@ -64,7 +64,7 @@ export function SettingsList({
 }: {
   children: React.ReactNode;
   className?: string;
-} & React.HTMLAttributes<HTMLUListElement>): React.JSX.Element {
+} & React.ComponentProps<'ul'>): React.JSX.Element {
   return (
     <ul
       data-slot="settings-list"

@@ -159,6 +159,46 @@ describe('ActionMenu on a phone', () => {
   });
 });
 
+describe('ActionMenu with a search on a phone', () => {
+  it('leaves the rows that match what is typed, and the ones that are no match candidates', () => {
+    stubPhoneViewport();
+    render(
+      <ActionMenu
+        open
+        title="Add agent"
+        searchPlaceholder="Find an agent"
+        groups={[
+          {
+            items: [
+              { value: 'ada', label: 'Ada' },
+              { value: 'grace', label: 'Grace' },
+            ],
+          },
+          { items: [{ value: 'new', label: 'New agent', action: true }] },
+        ]}
+        triggerRef={createRef<HTMLButtonElement>()}
+        onSelect={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    const field = document.querySelector<HTMLInputElement>(
+      '[data-slot="bottom-sheet"] input[aria-label="Find an agent"]',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(field, 'gra');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    expect(rows().map((item) => item.textContent)).toEqual([
+      'Grace',
+      'New agent',
+    ]);
+  });
+});
+
 describe('ActionMenu on a wide screen', () => {
   it('is a menu at its trigger, not a sheet', () => {
     const onSelect = vi.fn<(value: string) => void>();

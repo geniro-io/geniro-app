@@ -90,7 +90,7 @@ function collapseServerRepeats(
     emitted.add(group);
     const who =
       problem.poolMember === null
-        ? 'this member'
+        ? 'this agent'
         : backupName(problem.poolMember);
     return [
       {
@@ -131,7 +131,7 @@ export function memberProblemsOf(
       level: problem.level,
       message:
         problem.poolMember === null
-          ? problem.message
+          ? problem.message.replace('this member', 'this agent')
           : problem.message.replace(
               `fallback ${problem.poolMember}`,
               backupName(problem.poolMember),

@@ -4,7 +4,7 @@ import { Tag } from './ui/tag';
 import { cn } from './ui/utils';
 
 /** What the lead mark tells a reader, on every surface that carries it. */
-export const LEAD_TITLE = 'Takes your messages and calls the other members';
+export const LEAD_TITLE = 'Takes your messages and calls the other agents';
 
 /** A face's hover text when it is the lead. */
 export function leadFaceTitle(name: string): string {

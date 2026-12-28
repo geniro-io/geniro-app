@@ -51,7 +51,7 @@ const meta = {
       refresh: () => {},
     },
     mcpDisabled: ['linear'],
-    hint: nodeMcpHint('member', true),
+    hint: nodeMcpHint(true),
     configDir: '/Users/ada/.claude-work',
     configDirUnavailableReason: null,
   },

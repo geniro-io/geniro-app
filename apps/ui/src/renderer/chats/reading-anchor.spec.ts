@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { stubCssZoom } from '../__tests__/stub-css-zoom';
 import {
+  awaitsOlderRows,
   holdReadingPlace,
   READING_ANCHOR_MAX_MS,
   READING_ANCHOR_SETTLE_MS,
@@ -248,6 +249,27 @@ describe('holdReadingPlace', () => {
     setOffset(2, 1_900);
     clock.step();
     expect(scroller.scrollTop).toBe(1_250);
+  });
+
+  it('awaits the rows of a page until they have moved the reader back, and no longer than the hold when none come', () => {
+    const { scroller, setOffset } = makeScroller([0, 300, 1_000]);
+    scroller.scrollTop = 350;
+    const clock = manualClock();
+    expect(awaitsOlderRows(scroller)).toBe(false);
+
+    const hold = holdReadingPlace(scroller, clock);
+    setOffset(1, 340); // the loading row alone
+    clock.step();
+    hold.release();
+    expect(awaitsOlderRows(scroller)).toBe(true);
+    setOffset(1, 5_300);
+    clock.step();
+    expect(awaitsOlderRows(scroller)).toBe(false);
+
+    holdReadingPlace(scroller, clock).release();
+    expect(awaitsOlderRows(scroller)).toBe(true);
+    clock.step(READING_ANCHOR_SETTLE_MS);
+    expect(awaitsOlderRows(scroller)).toBe(false);
   });
 
   it('a second load JOINS the running hold rather than paying the shift twice', () => {

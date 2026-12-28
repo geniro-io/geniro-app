@@ -487,6 +487,7 @@ import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
 import {
+  awaitsOlderRows,
   holdReadingPlace,
   type ReadingPlace,
   restoreReadingPlace,
@@ -5166,6 +5167,7 @@ export function Chats({
       if (
         readerScrollingUp &&
         loadOlderRef.current !== null &&
+        !awaitsOlderRows(scroller) &&
         shouldLoadOlder(scroller, previousScrollTop)
       ) {
         pageOlderOnceLetGo();
@@ -5318,6 +5320,7 @@ export function Chats({
               return;
             }
             followTail(scroller);
+            setAboveTail(false);
           });
     const repoint = (): void => {
       observer?.disconnect();
@@ -8732,7 +8735,8 @@ export function Chats({
       setDrawnRunId(activeRunId);
     }
   }, [activeRunId, loadingHistory, threadOpening]);
-  const shownCatchUp = threadOpening || awayFromTail ? null : catchUp;
+  const shownCatchUp =
+    threadOpening || awayFromTail || catchUp?.quiet === true ? null : catchUp;
   const whenDrawn = useWhenDrawn(
     threadOpening ? null : activeRunId,
     activeRunId,

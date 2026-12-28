@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 import { SwitchMark } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
@@ -41,6 +41,49 @@ export function DetailsGroup({
         className,
       )}>
       {children}
+    </div>
+  );
+}
+
+/** A value that may be a path: it breaks after a slash before it breaks a word. */
+export function PathWords({ text }: { text: string }): React.JSX.Element {
+  return (
+    <>
+      {text.split(/(?<=\/)/).map((part, index) => (
+        <Fragment key={index}>
+          {part}
+          <wbr />
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** A line that only states a fact, its value whole and selectable, a line each. */
+export function DetailsFact({
+  slot,
+  icon,
+  label,
+  values,
+}: {
+  slot: string;
+  icon: ReactNode;
+  label: string;
+  values: readonly string[];
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot={slot}
+      className={cn(DETAILS_ROW_CLASS, 'cursor-default py-[7px]')}>
+      <span className={DETAILS_ICON_CLASS}>{icon}</span>
+      <span className="shrink-0">{label}</span>
+      <span className="ml-auto flex min-w-0 flex-col text-right text-[12.5px] break-words text-muted-foreground select-text max-sm:text-[15px]">
+        {values.map((value) => (
+          <span key={value}>
+            <PathWords text={value} />
+          </span>
+        ))}
+      </span>
     </div>
   );
 }

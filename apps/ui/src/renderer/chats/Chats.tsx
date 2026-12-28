@@ -18190,14 +18190,11 @@ export function Chats({
                             },
                             onOpenTimeAndCost: () => openRunPopup('waterfall'),
                             place: {
-                              agentKind: activeRun.agentKind,
                               cwd:
                                 hosted?.hideHeaderFolder === true
                                   ? null
                                   : activeRun.cwd,
                               worktreeOf: taskWorktreeOf,
-                              configDir: activeRun.configDir ?? null,
-                              configDirPin: activeRun.configDirPin ?? null,
                               project: activeRun.project
                                 ? {
                                     name: activeRun.project.name,
@@ -18238,6 +18235,7 @@ export function Chats({
                             leadId: runLead,
                             departedMembers: activeRun.departedMembers,
                             nodes: nodeMeta,
+                            configDirPin: activeRun.configDirPin ?? null,
                             tasksByAgent,
                             shellsByAgent,
                             workByAgent,

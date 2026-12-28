@@ -1,10 +1,13 @@
 import {
+  AppWindow,
   Bot as SubagentIcon,
   Cpu,
   Download,
   ExternalLink,
   FileText,
+  FileWarning,
   GitCommitVertical,
+  IdCard,
   Lightbulb,
   Link2,
   MessageSquare,
@@ -35,6 +38,7 @@ import {
 } from '../agent-identity';
 import type {
   AgentMcpListingDto as AgentMcpListing,
+  ConfigDirPin,
   HandoffTargetDto,
   RunPullRequestOutcomes,
   SetPoolMemberResultDto,
@@ -118,6 +122,7 @@ import {
   DETAILS_LIST_CLASS,
   DETAILS_PRESS_CLASS,
   DETAILS_ROW_CLASS,
+  DetailsFact,
   DetailsGroup,
   DetailsRow,
 } from './details-rows';
@@ -146,6 +151,7 @@ import { RunMemberChip } from './run-member-chip';
 import type { MemberSettingsOffer } from './run-member-settings';
 import { pullRequestOutcomeKey } from './run-outcome';
 import { RunProcesses } from './run-processes';
+import { accountConfigDir } from './run-profile';
 import {
   isSettledRunStatus,
   RunStatusIcon,
@@ -2346,6 +2352,8 @@ interface AgentFacts extends AgentMcpHandles {
   activityByAgent?: ReadonlyMap<string, string | null>;
   /** The folder the run works in; each member's terminal opens there. */
   workFolder?: string | null;
+  /** What that folder pins for the chat's own agent, over the account the chat picked. */
+  configDirPin?: ConfigDirPin | null;
   /** Show one helper's timeline and conversation, by its tool call's id. */
   onOpenSubagent?: (subagentId: string) => void;
   /** Each agent's own steps, one list per conversation it keeps, by agent id. */
@@ -2431,6 +2439,69 @@ function DepartureTag({
   );
 }
 
+/** The agent app and account one agent runs on; a pool that has not said which seat it is on states every one. */
+function AgentAccountRows({
+  agent,
+  members,
+  pin,
+}: {
+  agent: AgentDisplay;
+  members: readonly PoolMember[];
+  pin: ConfigDirPin | null;
+}): React.JSX.Element | null {
+  const identities = useContext(AgentIdentityContext);
+  const seat = members[(agent.ownPool?.member ?? 1) - 1] ?? members[0];
+  if (seat === undefined) {
+    return null;
+  }
+  const seats =
+    agent.ownPool === undefined && members.length > 1 ? members : [seat];
+  const accountOf = ({ configDir }: PoolMember): string =>
+    accountConfigDir({ configDir, configDirPin: pin }) ??
+    'The agent app’s default';
+  const one = seats.every(
+    (each) => each.agent === seat.agent && accountOf(each) === accountOf(seat),
+  );
+  const apps = [
+    ...new Set(seats.map((each) => agentShortName(identities, each.agent))),
+  ];
+  return (
+    <>
+      <DetailsFact
+        slot="agent-app"
+        icon={<AppWindow aria-hidden="true" />}
+        label="Agent app"
+        values={[apps.join(', ')]}
+      />
+      <DetailsFact
+        slot="agent-account"
+        icon={<IdCard aria-hidden="true" />}
+        label="Account"
+        values={
+          one
+            ? [accountOf(seat)]
+            : seats.map(
+                (each, index) =>
+                  `${index + 1} · ${agentShortName(identities, each.agent)} · ${accountOf(each)}`,
+              )
+        }
+      />
+      {pin === null ? null : (
+        <DetailsFact
+          slot="agent-account-pin"
+          icon={<FileWarning aria-hidden="true" />}
+          label="Pinned by"
+          values={[
+            agent.configDir === null || agent.configDir === pin.effective
+              ? pin.source
+              : `${pin.source} — over this chat’s ${agent.configDir}`,
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
 /**
  * One agent's page: who it is and what it does now, Message, what it runs on
  * and is connected to, then its steps, commands and conversations.
@@ -2448,6 +2519,7 @@ export function AgentCard({
   onMessageMember,
   activityByAgent,
   workFolder = null,
+  configDirPin = null,
   onOpenSubagent,
   tasksByAgent,
   shellsByAgent,
@@ -2646,6 +2718,11 @@ export function AgentCard({
             />
           )}
         </div>
+        <AgentAccountRows
+          agent={agent}
+          members={members}
+          pin={agent.id === CHAT_AGENT_KEY ? configDirPin : null}
+        />
         {hasConnections(agent, mcp) ? (
           <DetailsRow
             slot="agent-connections"

@@ -105,6 +105,30 @@ describe('TooltipLayer', () => {
     expect(tooltip()).toBeNull();
   });
 
+  it('opens no tip for what a press slides under a still pointer, until the pointer moves away', () => {
+    const el = mount(
+      <>
+        <button title="Hide the chat list">x</button>
+        <h2 title="Refunds">Refunds</h2>
+      </>,
+    );
+    const button = el.querySelector('button')!;
+    const heading = el.querySelector('h2')!;
+    pointer('pointerover', button, { x: 276, y: 61 });
+    wait(TOOLTIP_OPEN_DELAY_MS);
+    pointer('pointerdown', button, { x: 276, y: 61 });
+
+    pointer('pointerout', button, { relatedTarget: heading, x: 276, y: 61 });
+    pointer('pointerover', heading, { x: 276, y: 61 });
+    pointer('pointermove', heading, { x: 278, y: 61 });
+    wait(TOOLTIP_OPEN_DELAY_MS * 2);
+    expect(tooltip()).toBeNull();
+
+    pointer('pointermove', heading, { x: 300, y: 61 });
+    wait(TOOLTIP_OPEN_DELAY_MS * 2);
+    expect(tooltip()?.textContent).toBe('Refunds');
+  });
+
   it('never opens for a touch, and leaves its title alone', () => {
     const el = mount(<button title="Archive">x</button>);
     const button = el.querySelector('button')!;

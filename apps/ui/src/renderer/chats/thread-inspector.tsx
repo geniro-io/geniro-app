@@ -13,6 +13,7 @@ import { Button } from '../components/ui/button';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useTextCut } from '../components/use-text-cut';
 import {
   AgentConnections,
   agentOnPage,
@@ -43,10 +44,10 @@ import { taskProgress } from './task-payload';
 import { teamNoteCount } from './team-note-count';
 import {
   PlaceFacts,
+  placeNameOf,
   ThreadDetails,
   type ThreadDetailsProps,
   type ThreadSteps,
-  usePlaceName,
 } from './thread-details';
 import { usePluginReveal } from './use-plugin-reveal';
 import type { FailedRead } from './use-run-daemon-read';
@@ -135,6 +136,28 @@ export interface ThreadInspectorProps {
 }
 
 const NO_FAILED_READS: readonly FailedRead[] = [];
+
+/** The shown page's name; it has a tip only while it is cut. */
+function PageHeading({
+  text,
+  className,
+}: {
+  text: string;
+  className: string;
+}): React.JSX.Element {
+  const { ref, cut } = useTextCut(text);
+  return (
+    <h2
+      className={cn(
+        'm-0 flex min-w-0 font-semibold text-foreground',
+        className,
+      )}>
+      <span ref={ref} title={cut ? text : undefined} className="truncate">
+        {text}
+      </span>
+    </h2>
+  );
+}
 
 function StepsPage({ steps }: { steps: ThreadSteps }): React.JSX.Element {
   const rows = (tasks: ThreadSteps['tasks']): React.JSX.Element => (
@@ -281,18 +304,19 @@ export function ThreadInspector({
   const hasPlugins = plugins.parts.some(
     ({ blocks, problem }) => blocks.length > 0 || problem !== null,
   );
+  const placeName = placeNameOf(details.place);
   const missing: Partial<Record<InspectorView, boolean>> = {
     steps: details.steps.total === 0,
     pulls: pullRequests.results.length === 0,
     pages: pageCount === 0,
     helpers: helpersValue === null,
     messages: messages.messages.length === 0,
+    place: placeName === null,
     plugins: !hasPlugins,
   };
   const shown: InspectorView = missing[view] === true ? 'list' : view;
   const agent = shown === 'agents' ? agentOnPage(agents.agents, item) : null;
   const plugin = shown === 'plugins' ? pluginOfKey(plugins.parts, item) : null;
-  const placeName = usePlaceName(details.place);
   const heading =
     agent?.name ??
     plugin?.block.name ??
@@ -489,7 +513,6 @@ export function ThreadInspector({
       size="icon"
       className={PHONE_TOUCH_TILE_CLASS}
       aria-label={shown !== 'list' ? 'Back' : 'Back to the chat'}
-      title={shown === 'list' ? undefined : 'Back'}
       onClick={shown === 'list' ? onClose : onBack}>
       <ChevronLeft className="size-4 max-sm:size-[20px]" />
     </Button>
@@ -511,11 +534,7 @@ export function ThreadInspector({
         <div className="flex min-h-[56px] min-w-0 shrink-0 items-center gap-[4px] border-b border-border pr-[16px] pl-[2px]">
           {back}
           <div className="flex min-w-0 flex-1 flex-col">
-            <h2
-              title={heading}
-              className="m-0 truncate text-[17px]/[22px] font-semibold text-foreground">
-              {heading}
-            </h2>
+            <PageHeading text={heading} className="text-[17px]/[22px]" />
             {shown === 'list' ? (
               <span className="truncate text-[13px]/[18px] text-muted-foreground">
                 {title}
@@ -547,11 +566,7 @@ export function ThreadInspector({
           shown === 'list' ? 'pl-[16px]' : 'pl-[8px]',
         )}>
         {shown === 'list' ? null : back}
-        <h2
-          title={heading}
-          className="m-0 min-w-0 flex-1 truncate text-[14px] font-semibold text-foreground">
-          {heading}
-        </h2>
+        <PageHeading text={heading} className="flex-1 text-[14px]" />
         <Button
           type="button"
           variant="ghost"

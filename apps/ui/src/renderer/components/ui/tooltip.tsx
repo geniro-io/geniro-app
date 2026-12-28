@@ -13,6 +13,9 @@ export const TOOLTIP_OPEN_DELAY_MS = 300;
 
 const TOOLTIP_WARM_MS = 500;
 
+/** How far the pointer moves after a press before a tip may open again. */
+const PRESS_STILL_PX = 6;
+
 const GAP_PX = 8;
 const EDGE_MARGIN_PX = 8;
 const ARROW_INSET_PX = 12;
@@ -185,6 +188,9 @@ export function TooltipLayer(): React.JSX.Element | null {
     let openTimer: ReturnType<typeof setTimeout> | null = null;
     let closedAt = Number.NEGATIVE_INFINITY;
     let shown = false;
+    let at: { x: number; y: number } | null = null;
+    // What a press opens or shuts slides under a still pointer, which asked for no tip.
+    let pressedAt: typeof at = null;
 
     const cancelOpen = (): void => {
       if (openTimer !== null) {
@@ -235,6 +241,15 @@ export function TooltipLayer(): React.JSX.Element | null {
     const consider = (event: PointerEvent): void => {
       if (event.pointerType === 'touch' || event.buttons !== 0) {
         return;
+      }
+      at = { x: event.clientX, y: event.clientY };
+      if (pressedAt !== null) {
+        if (
+          Math.hypot(at.x - pressedAt.x, at.y - pressedAt.y) < PRESS_STILL_PX
+        ) {
+          return;
+        }
+        pressedAt = null;
       }
       const own = titledElement(event.target);
       const element =
@@ -292,6 +307,7 @@ export function TooltipLayer(): React.JSX.Element | null {
     };
     const onPress = (): void => {
       pressed = true;
+      pressedAt = at;
       hide();
     };
     const onScroll = (): void => {

@@ -8746,7 +8746,7 @@ export class TeamExecutorService
         const unit = `delegate:${event.id}`;
         if (event.backgroundOpen === true) {
           this.callBroker.noteCalleeToolStarted(runId, callId, unit, {
-            label: 'a background sub-agent',
+            label: 'a background helper',
             delegate: true,
           });
         } else if (

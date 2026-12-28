@@ -31,7 +31,7 @@ export function AnswerBlock({
           variant="kind"
           hue="green"
           icon={<Check aria-hidden="true" />}
-          title="The agent marked this message as the answer. It is what the thread's card shows.">
+          title="The agent marked this message as the answer. It is what the chat's card shows.">
           Answer
         </Tag>
       </div>

@@ -147,7 +147,7 @@ export function ManagerDock({
       queueScope: MANAGER_QUEUE_SCOPE,
       emptyText:
         'Say what you want in plain words: "ask billing and cache to rebase on main", "start a chat to fix the login redirect in Web". The Manager works out which chats you mean, and asks when it cannot tell.',
-      composerLabel: 'Message the manager',
+      composerLabel: 'Message the Manager',
       composerPlaceholder: phone
         ? 'Ask about your chats'
         : 'Ask about your chats, or start a new one',

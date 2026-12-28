@@ -71,6 +71,14 @@ function ManagerChatRow({
   const line = lineOf(chat, report);
   const word = kind === 'decision' ? decisionWordOf(card) : 'Open';
   const at = card.run.lastActivityAt ?? null;
+  const time =
+    at === null ? null : (
+      <time
+        dateTime={at}
+        className="shrink-0 text-[12px] text-muted-foreground tabular-nums max-sm:text-[13px]">
+        {formatRelativeTime(at)}
+      </time>
+    );
   // A chat that only finished has nothing to settle, so its card is not what opens.
   const press =
     kind === 'finished' || board.openCard === undefined
@@ -82,11 +90,14 @@ function ManagerChatRow({
     .filter((action) => action !== null);
   const text = (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span
-        data-slot="manager-chat-title"
-        title={title}
-        className="block w-full truncate text-[14px] leading-5 font-medium text-foreground max-sm:text-[15px]">
-        {title}
+      <span className="flex min-w-0 items-baseline gap-[8px]">
+        <span
+          data-slot="manager-chat-title"
+          title={title}
+          className="min-w-0 flex-1 truncate text-[14px] leading-5 font-medium text-foreground max-sm:text-[15px]">
+          {title}
+        </span>
+        {phone ? time : null}
       </span>
       {line === '' ? null : (
         <span
@@ -98,15 +109,6 @@ function ManagerChatRow({
       )}
     </span>
   );
-  // Outside the two lines of text, so it shares the button's and ⋯'s centre line.
-  const time =
-    at === null ? null : (
-      <time
-        dateTime={at}
-        className="shrink-0 text-[12px] text-muted-foreground tabular-nums max-sm:text-[13px]">
-        {formatRelativeTime(at)}
-      </time>
-    );
   return (
     <li data-slot="manager-chat" data-kind={kind} data-run={runId}>
       <div className="flex min-h-[52px] items-center gap-[12px] py-[6px] pr-[8px] pl-[12px] max-sm:gap-[4px] max-sm:pr-0">
@@ -125,12 +127,11 @@ function ManagerChatRow({
             onClick={press}
             className="flex min-h-touch min-w-0 flex-1 cursor-pointer items-center gap-[8px] rounded-md text-left focus-outline">
             {text}
-            {time}
           </button>
         ) : (
           <>
             {text}
-            {time}
+            {phone ? null : time}
           </>
         )}
         {phone || press === null ? null : (

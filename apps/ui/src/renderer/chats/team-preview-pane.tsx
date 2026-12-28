@@ -115,7 +115,7 @@ function MemberLine({ member }: { member: TeamMember }): React.JSX.Element {
         )}
       </span>
       <RowText className="max-w-[40%] type-meta text-hint">
-        {`${agentShortName(identities, member.agent)} · ${member.model ?? 'default model'}`}
+        {`${agentShortName(identities, member.agent)} · ${member.model ?? 'Default model'}`}
       </RowText>
     </Row>
   );

@@ -42,6 +42,9 @@ vi.mock('./App', () => ({ App: mocks.App }));
 vi.mock('./chats/browser/browser-window-root', () => ({
   browserWindowApp: mocks.browserWindowApp,
 }));
+vi.mock('./command-center/retire-thread-cards', () => ({
+  retireThreadCards: () => undefined,
+}));
 vi.mock('./components/error-boundary', () => ({
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -85,6 +88,7 @@ function stubMatchMedia(dark: boolean): void {
 // the first of several imports of one mocked module that overlap unanswered.
 beforeAll(async () => {
   await import('./command-center/retire-thread-cards');
+  await import('./chats/browser/browser-window-root');
   await import('./App');
 });
 

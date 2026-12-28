@@ -245,7 +245,7 @@ export class CliSessionsService {
     if (history === null) {
       return {
         events: [],
-        notice: `This thread continues a ${agent} session, but its earlier messages are not shown here. ${
+        notice: `This chat continues a ${agent} session, but its earlier messages are not shown here. ${
           reason ??
           'They could not be read this time — the agent still has them, so carry on where you left off.'
         }`,

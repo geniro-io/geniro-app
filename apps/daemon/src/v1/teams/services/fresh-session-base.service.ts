@@ -273,7 +273,7 @@ export class FreshSessionBaseService {
             },
       mcpServersUnavailableReason:
         mcp === null
-          ? 'no turn of this CLI in that folder has reported its MCP servers'
+          ? 'no turn of this agent app in that folder has reported its connections'
           : null,
       contextReading,
       notMeasured: notMeasured(contextReading !== null),

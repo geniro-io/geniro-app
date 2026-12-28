@@ -454,7 +454,7 @@ const REF_ICON: Record<ScriptRef['kind'], LucideIcon> = {
 };
 
 const REF_NOUN: Record<ScriptRef['kind'], string> = {
-  thread: 'Thread',
+  thread: 'Chat',
   task: 'Board card',
   pr: 'Pull request',
 };

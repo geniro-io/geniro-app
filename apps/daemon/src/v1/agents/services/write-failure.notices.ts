@@ -62,7 +62,7 @@ export class WriteFailureNotices implements OnApplicationShutdown {
     const events = held.count === 1 ? '1 event' : `${held.count} events`;
     await this.notices.warn(
       runId,
-      `${events} of this thread could not be saved, so its transcript is missing them and an agent or call it shows as working may already have stopped. Reason: ${held.reason}`,
+      `${events} of this chat could not be saved, so its transcript is missing them and an agent or call it shows as working may already have stopped. Reason: ${held.reason}`,
       'Not saved',
     );
   }

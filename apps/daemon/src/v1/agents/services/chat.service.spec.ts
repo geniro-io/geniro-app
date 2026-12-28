@@ -10557,7 +10557,7 @@ describe('ChatService', () => {
         const repin = vi.spyOn(runDao, 'repin');
 
         await expect(service.archive(run.id, 'task-1')).rejects.toThrow(
-          'The thread is archived, but its card was not closed: disk full',
+          'The chat is archived, but its card was not closed: disk full',
         );
 
         expect((await runDao.getById(run.id))?.archivedAt).not.toBeNull();
@@ -12840,7 +12840,7 @@ describe('ChatService', () => {
       ).rejects.toMatchObject({
         errorCode: 'FOLLOW_UP_CANCELS_SUBAGENTS',
         statusCode: 409,
-        message: expect.stringContaining('3 sub-agents'),
+        message: expect.stringContaining('3 helpers'),
       });
       expect(claude.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
 
@@ -24290,7 +24290,7 @@ describe('ChatService — pointing an open chat at another account', () => {
 
     await expect(
       service.updateSettings(run.id, { configDir: profileB }),
-    ).rejects.toThrow('sub-agents');
+    ).rejects.toThrow('helpers');
     // The process it lives in is untouched, and nothing was copied out from
     // under it.
     expect(claude.sessions[0]?.closed).toBe(false);
@@ -25258,7 +25258,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
     await drain();
 
     expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      '1 background sub-agent is still working — wait for it to finish',
+      '1 background helper is still working — wait for it to finish',
     ]);
   });
 

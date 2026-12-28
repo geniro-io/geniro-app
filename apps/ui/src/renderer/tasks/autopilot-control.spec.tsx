@@ -263,12 +263,9 @@ describe('AutopilotControl', () => {
 
   describe('waiting for a usage limit', () => {
     const until = '2099-11-08T11:01:00.000Z';
-    const shownAt = new Date(until).toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
+    const at = new Date(until);
+    const two = (value: number): string => String(value).padStart(2, '0');
+    const shownAt = `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${two(at.getHours())}:${two(at.getMinutes())}`;
 
     it('explains the wait in the panel and offers to start now', () => {
       const onRearm = vi.fn();

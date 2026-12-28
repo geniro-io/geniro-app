@@ -236,7 +236,7 @@ export function WhoChip({
         : // A saved agent's file may name its model; only then is it not the CLI's.
           settings.inherited?.model
           ? modelDisplayName(settings.models, settings.inherited.model)
-          : 'default model');
+          : 'Default model');
   const effortRefused =
     settings !== undefined &&
     settings.model !== null &&

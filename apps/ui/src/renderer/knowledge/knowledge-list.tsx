@@ -440,10 +440,13 @@ function Empty({
   status,
   query,
   placeName,
+  create,
 }: {
   status: KnowledgeStatusFilter;
   query: string;
   placeName: string | null;
+  /** The button an empty list that can be filled holds. */
+  create: React.ReactNode;
 }): React.JSX.Element {
   if (query.trim().length > 0) {
     return (
@@ -468,19 +471,24 @@ function Empty({
   }
   if (placeName !== null) {
     return (
-      <EmptyState heading={`No documents in ${placeName}`}>
+      <EmptyState heading={`No documents in ${placeName}`} actions={create}>
         File one here, or move one in from its Edit form.
       </EmptyState>
     );
   }
-  return <NoDocuments />;
+  return <NoDocuments create={create} />;
 }
 
-function NoDocuments(): React.JSX.Element {
+function NoDocuments({
+  create,
+}: {
+  create: React.ReactNode;
+}): React.JSX.Element {
   return (
     <EmptyState
       icon={<BookOpen aria-hidden="true" />}
-      heading="No documents yet">
+      heading="No documents yet"
+      actions={create}>
       Guides and checklists your agents open when a task calls for them. Write
       one, or ask an agent in a chat to save one.
     </EmptyState>
@@ -502,6 +510,7 @@ export function KnowledgeList({
   onRevealed,
   agentsOff,
   onOpen,
+  create,
 }: {
   list: KnowledgeListState;
   totals: KnowledgeTotals | null;
@@ -518,6 +527,8 @@ export function KnowledgeList({
   agentsOff: boolean;
   /** A press on a document, with the block it stands in. */
   onOpen: (document: KnowledgeHead, block: KnowledgeBlock) => void;
+  /** The button an empty list that can be filled holds. */
+  create?: React.ReactNode;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
   const searching = query.trim().length > 0;
@@ -632,7 +643,12 @@ export function KnowledgeList({
         ) : null
       ) : documents.length === 0 ? (
         <div className="flex flex-1 flex-col justify-center">
-          <Empty status={status} query={query} placeName={placeName} />
+          <Empty
+            status={status}
+            query={query}
+            placeName={placeName}
+            create={create}
+          />
         </div>
       ) : searching ? (
         <SettingsList className={CARD_CLASS}>

@@ -87,9 +87,9 @@ describe('validateMember mirrors the daemon’s member schema', () => {
     ['instructions', 'Instructions', 'instructions'],
     ['character', 'Character', 'character'],
     ['model', 'Model', 'settings'],
-    ['effort', 'Effort', 'settings'],
+    ['effort', 'Thinking', 'settings'],
     ['contextWindow', 'Context window', 'settings'],
-    ['configDir', 'Config directory', 'settings'],
+    ['configDir', 'Account', 'settings'],
   ])('flags a NUL in `%s` under its field', (key, label, field) => {
     // The escape, never the raw byte — a NUL in a .ts file has no diff.
     expect(validateMember({ ...MEMBER, [key]: 'a\u0000b' })).toEqual([
@@ -106,8 +106,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
     ).toEqual([
       {
         field: 'pool',
-        message:
-          'Backup 1: Config directory contains an invisible NUL character.',
+        message: 'Backup 1: Account contains an invisible NUL character.',
       },
     ]);
   });
@@ -137,7 +136,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
       {
         field: 'settings',
         message: expect.stringContaining(
-          'This agent: the switched-off MCP server name',
+          'This agent: the switched-off connection name',
         ),
       },
       {
@@ -168,7 +167,7 @@ describe('validateMember mcpAllowed', () => {
       {
         field: 'settings',
         message: expect.stringContaining(
-          'This agent: the allowed MCP server name',
+          'This agent: the allowed connection name',
         ),
       },
       {

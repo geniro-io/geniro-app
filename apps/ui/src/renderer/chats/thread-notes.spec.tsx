@@ -559,7 +559,7 @@ describe('ThreadNotes', () => {
     act(() => {
       container!
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Expand Thread notes"]',
+          'button[aria-label="Expand Chat notes"]',
         )!
         .click();
     });

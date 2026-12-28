@@ -97,7 +97,7 @@ export function cardLineOf(card: AttentionCard): string {
 }
 
 function titleOf(title: string | null | undefined): string {
-  return title ?? 'Untitled thread';
+  return title ?? 'Untitled chat';
 }
 
 const NOTICE_LINE: Record<
@@ -240,7 +240,7 @@ export function inboxWaitsOf(
       chatRunId:
         runId === managerRunId || card.kind === 'unsent-reply' ? null : runId,
       title:
-        runId === null ? 'My to-dos' : (identity?.title ?? 'Untitled thread'),
+        runId === null ? 'My to-dos' : (identity?.title ?? 'Untitled chat'),
       line: plainPreview(cardLineOf(card)),
       at: card.at,
     };

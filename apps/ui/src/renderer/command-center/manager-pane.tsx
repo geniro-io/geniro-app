@@ -123,10 +123,10 @@ export function ManagerPane(props: ManagerPaneProps): React.JSX.Element | null {
   }
   const waiting =
     board.cards !== null ? null : board.error === null ? (
-      <LoadingState>Loading the manager…</LoadingState>
+      <LoadingState>Loading the Manager…</LoadingState>
     ) : (
       <LoadFailed
-        what="the manager"
+        what="the Manager"
         message={board.error}
         onRetry={board.retry}
       />
@@ -225,7 +225,7 @@ function ManagerChat({
                   runId: card.run.id,
                   identity:
                     threadIdentities.get(card.run.id) ??
-                    bareThreadIdentity(run.title ?? 'Untitled thread'),
+                    bareThreadIdentity(run.title ?? 'Untitled chat'),
                   status: 'working',
                   lastMessage: card.activity ?? null,
                   lastAt: run.lastActivityAt ?? run.createdAt,

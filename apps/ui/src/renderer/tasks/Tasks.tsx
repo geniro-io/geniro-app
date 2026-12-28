@@ -735,6 +735,7 @@ export function Tasks({
   }, [openTaskId, focusRow]);
   const taskCameFrom = useWayBack('tasks', openTaskId);
   const epicCameFrom = useWayBack('tasks', openEpicId);
+  const listWayBack = useWayBack('tasks', pickedId);
   const backFromTask = (): void => {
     closeTask();
     taskCameFrom?.go();
@@ -1241,6 +1242,9 @@ export function Tasks({
           <SectionHeader
             view={page}
             actionsGiveWay
+            {...(listWayBack === null
+              ? {}
+              : { onBack: listWayBack.go, cameFrom: listWayBack })}
             {...(projects.length === 0 ? {} : { phoneTitle: projectFilter })}
             actions={
               projects.length === 0 ? undefined : (

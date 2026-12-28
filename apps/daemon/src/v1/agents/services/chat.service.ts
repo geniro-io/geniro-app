@@ -2551,7 +2551,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const delegates = this.backgroundWork.subagentsOut(runId);
     if (delegates > 0) {
       causes.push(
-        `${delegates} background sub-agent${delegates === 1 ? ' is' : 's are'} still working — wait for ${delegates === 1 ? 'it' : 'them'} to finish`,
+        `${delegates} background helper${delegates === 1 ? ' is' : 's are'} still working — wait for ${delegates === 1 ? 'it' : 'them'} to finish`,
       );
     }
     const otherCards = this.approvals
@@ -3839,7 +3839,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       throw new ConflictException(
         'RUN_BUSY',
-        'this thread is still working — switching account moves its conversation and restarts its agent, so wait until the turn and its sub-agents have finished',
+        'this chat is still working — switching account moves its conversation and restarts its agent, so wait until the reply and its helpers have finished',
       );
     }
     const node = await this.nodeStateDao.getByRunNode(
@@ -5093,7 +5093,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (unclosed !== null) {
         throw new BadRequestException(
           ARCHIVED_CARD_NOT_CLOSED,
-          `The thread is archived, but its card was not closed: ${
+          `The chat is archived, but its card was not closed: ${
             unclosed instanceof Error ? unclosed.message : String(unclosed)
           }`,
         );

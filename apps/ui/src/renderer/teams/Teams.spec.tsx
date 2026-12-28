@@ -2937,7 +2937,7 @@ describe('Teams — a member’s MCP switches', () => {
       ...container.querySelectorAll<HTMLButtonElement>(
         '[data-slot="member-sheet"] button',
       ),
-    ].find((button) => button.textContent?.trim() === 'Open connections');
+    ].find((button) => button.textContent?.trim() === 'Open Connections');
     expect(sheetFix).toBeDefined();
     act(() => {
       sheetFix!.click();
@@ -3532,7 +3532,7 @@ describe('Teams — a member’s always-on instruction size', () => {
       'Repository files: not measured — REPO-REASON.',
     );
     expect(pooled?.textContent).toContain(
-      'MCP servers: not measured — MCP-REASON.',
+      'Connections: not measured — MCP-REASON.',
     );
     expect(pooled?.textContent).toContain(
       'Added by the CLI, repository files included',
@@ -4446,6 +4446,21 @@ describe('first team from onboarding', () => {
     expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the chat that was made when only its reply was lost, never a second one', async () => {
+    startTeamChat.mockRejectedValueOnce(new Error('connection reset'));
+    await paint(true, launch('Add a QA member'), vi.fn());
+    await pressInDialog('Make the team');
+    listTeamChats.mockImplementation(async () => ({
+      chats: [{ runId: 'run-made' }],
+    }));
+
+    await pressInDialog('Open the chat');
+
+    expect(startTeamChat).toHaveBeenCalledTimes(1);
+    expect(onOpenThread).toHaveBeenCalledWith('run-made', 'Add a QA member');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('cannot be left while the team is being made', async () => {

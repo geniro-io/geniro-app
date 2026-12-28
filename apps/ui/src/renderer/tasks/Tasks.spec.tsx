@@ -1366,6 +1366,33 @@ describe('a card another screen asks the board to open', () => {
     expect(go).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['a Mac', () => undefined],
+    ['a phone', stubPhoneViewport],
+  ])(
+    'keeps a way back on the board a project’s Open tasks opened, on %s',
+    async (_, stub) => {
+      stub();
+      const go = vi.fn();
+      const el = await board({
+        projectRequest: { projectId: 'p1' },
+        cameFrom: {
+          view: 'tasks',
+          id: 'p1',
+          label: 'the project',
+          page: 'Acme',
+          fromView: 'projects',
+          go,
+          forget: vi.fn(),
+        },
+      });
+
+      await pressButton('Back to the project', el);
+
+      expect(go).toHaveBeenCalledOnce();
+    },
+  );
+
   it('opens the page of an epic', async () => {
     mocks.reconcileTasks.mockResolvedValue([card(), epicCard(EpicPhase.Draft)]);
 

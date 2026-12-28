@@ -512,7 +512,7 @@ describe('ChatShellsService.kill', () => {
     expect(answer).toEqual({
       killed: false,
       reason:
-        'geniro could not confirm that the process running this command is this thread’s own, so it stopped nothing — ask the agent to stop it',
+        'geniro could not confirm that the process running this command is this chat’s own, so it stopped nothing — ask the agent to stop it',
     });
     expect(written).toEqual([]);
   });
@@ -667,7 +667,7 @@ describe('ChatShellsService.kill', () => {
 
     expect(await svc.kill('run-1', 'call-1')).toEqual({
       killed: false,
-      reason: 'too many processes belong to this thread; stopped none',
+      reason: 'too many processes belong to this chat; stopped none',
     });
     expect(machine.signals).toEqual([]);
     expect(written).toEqual([]);

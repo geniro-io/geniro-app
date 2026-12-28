@@ -92,7 +92,7 @@ const STATE_META: Record<
     label: 'Declined',
     icon: Ban,
     attention: 'quiet',
-    note: 'No thread was started.',
+    note: 'No chat was started.',
   },
   failed: {
     label: 'Could not start',
@@ -313,7 +313,7 @@ export function ThreadStartCard({
   const found = task.kind === 'found' ? task.task : null;
   const startedRunId = live?.state === 'started' ? live.runId : null;
   const runId = found?.runId ?? startedRunId;
-  const title = found?.title ?? start.title ?? 'New thread';
+  const title = found?.title ?? start.title ?? 'New chat';
   const failure =
     state !== 'failed'
       ? null
@@ -345,7 +345,7 @@ export function ThreadStartCard({
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-[11px] tracking-wide text-muted-foreground uppercase">
-            New thread
+            New chat
           </span>
           <StateChip state={state} />
         </div>

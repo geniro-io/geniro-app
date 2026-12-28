@@ -166,7 +166,7 @@ function calledLine(
       );
     case 'folder':
       return called(
-        { strong: words, text: 'this thread’s folder is gone' },
+        { strong: words, text: 'this chat’s folder is gone' },
         null,
       );
     case 'start_failed':
@@ -191,7 +191,7 @@ const WAITS: Partial<
   question: {
     glyph: 'clock',
     tone: 'attention',
-    text: 'waits for your answer in this thread',
+    text: 'waits for your answer in this chat',
   },
   usage_limit: {
     glyph: 'clock',
@@ -201,7 +201,7 @@ const WAITS: Partial<
   held: {
     glyph: 'clock',
     tone: 'attention',
-    text: 'waits for you to continue this thread',
+    text: 'waits for you to continue this chat',
   },
   agent_watches: {
     glyph: 'failed',
@@ -374,9 +374,9 @@ function standingLineOf(
     }
     const ended =
       own?.waitsFor === 'stopped'
-        ? 'you stopped this thread'
+        ? 'you stopped this chat'
         : own?.waitsFor === 'failed'
-          ? 'this thread ended with an error'
+          ? 'this chat ended with an error'
           : follow.fix.on || follow.phase === 'told'
             ? null
             : 'automatic fixes are off';

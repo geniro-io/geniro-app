@@ -329,7 +329,7 @@ describe('Lessons page', () => {
     ).toContain('Off');
     expect(picker('Model and its settings')).toBeNull();
 
-    await choose('Second check', 'claude · default model');
+    await choose('Second check', 'claude · Default model');
 
     expect(writes).toEqual([
       {

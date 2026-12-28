@@ -85,7 +85,7 @@ function Tip({
       data-slot="daily-tip"
       style={{ bottom }}
       className={cn(
-        'pointer-events-none absolute z-[3] hidden rounded-[7px] border border-border/60 bg-popover px-[9px] py-[6px] text-[12px] leading-[1.5] whitespace-nowrap text-muted-foreground shadow-panel-lg group-hover/col:block max-sm:text-[13px]',
+        'pointer-events-none absolute z-[3] hidden rounded-[7px] border border-border/60 bg-popover px-[9px] py-[6px] text-[12px] leading-[1.5] whitespace-nowrap text-muted-foreground shadow-panel-lg group-hover/col:block group-focus/col:block max-sm:text-[13px]',
         index < 3
           ? 'left-0'
           : index >= count - 3
@@ -119,8 +119,10 @@ function Column({
     <div
       data-slot="daily-column"
       data-day={day.date}
+      // Focusable by a tap, so a phone, which has no hover, shows the day's figures.
+      tabIndex={-1}
       className={cn(
-        'group/col relative flex h-full max-w-[24px] min-w-0 flex-1 flex-col',
+        'group/col relative flex h-full max-w-[24px] min-w-0 flex-1 flex-col outline-none',
         className,
       )}>
       {children}
@@ -160,7 +162,8 @@ function Bar({
       className={cn(
         'bg-[var(--bar)] transition-colors duration-fast ease-standard',
         height > 0 && 'min-h-[2px]',
-        hovered !== undefined && 'group-hover/col:bg-[var(--bar-hovered)]',
+        hovered !== undefined &&
+          'group-hover/col:bg-[var(--bar-hovered)] group-focus/col:bg-[var(--bar-hovered)]',
         className,
       )}
     />
@@ -695,14 +698,14 @@ export function TokensChartCard({
                     <Bar
                       height={output}
                       color={SERIES.tokensOut}
-                      className="rounded-t-[4px] group-hover/col:opacity-80"
+                      className="rounded-t-[4px] group-hover/col:opacity-80 group-focus/col:opacity-80"
                     />
                   )}
                   {day.inputTokens === null ? null : (
                     <Bar
                       height={input}
                       color={SERIES.tokensIn}
-                      className="group-hover/col:opacity-80"
+                      className="group-hover/col:opacity-80 group-focus/col:opacity-80"
                     />
                   )}
                 </Column>

@@ -136,7 +136,7 @@ describe('summarizeCall', () => {
         }),
       ),
     );
-    expect(told.phrase).toBe('Messaged 2 threads');
+    expect(told.phrase).toBe('Messaged 2 chats');
     expect(told.refs.map((ref) => ref.label)).toEqual(['Review PR', 'Ship it']);
   });
 
@@ -331,7 +331,7 @@ describe('summarizeScript', () => {
         }),
       ]),
     );
-    expect(summary.title).toBe('Started thread: Review PR #9764 and 1 more');
+    expect(summary.title).toBe('Started chat: Review PR #9764 and 1 more');
     expect(summary.kind).toBe('create');
   });
 
@@ -379,7 +379,7 @@ describe('summarizeCall — a phrase for each tool the card knows', () => {
       {},
       '{"archived":[{"runId":"r1","title":"Old"}],"unresolved":[]}',
       'change',
-      'Archived 1 thread',
+      'Archived 1 chat',
     ],
     [
       'memory_search',

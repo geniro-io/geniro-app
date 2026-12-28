@@ -541,7 +541,7 @@ describe('RunConfigPicker — editor guards', () => {
 
     openModelChip();
     press(settingRow('Model'));
-    press(valueRow('default model'));
+    press(valueRow('Default model'));
     click(button('Done'));
 
     expect(onSave).toHaveBeenCalledWith(

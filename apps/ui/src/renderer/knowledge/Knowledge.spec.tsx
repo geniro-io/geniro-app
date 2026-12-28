@@ -513,6 +513,22 @@ describe('Knowledge — the list', () => {
     ).toContain('No documents yet');
   });
 
+  it('puts the one New document button under the empty words on a phone', async () => {
+    stubWidth('phone');
+    listHolds(page([]));
+    const el = await mount();
+
+    const creators = [...el.querySelectorAll('button')].filter(
+      (item) => item.textContent?.trim() === 'New document',
+    );
+    expect(creators).toHaveLength(1);
+    expect(
+      el.querySelector('[data-slot="knowledge-list"]')!.contains(creators[0]!),
+    ).toBe(true);
+    await press(el, 'New document');
+    expect(formBody(el)).not.toBeNull();
+  });
+
   it('clears the search with a cross that takes a full press on a phone', async () => {
     const el = await mount();
     const field = el.querySelector<HTMLInputElement>(

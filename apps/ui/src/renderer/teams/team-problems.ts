@@ -72,7 +72,7 @@ function messageOf(group: Group): string {
       ? first.message.replace(/ for this agent\.$/, '.')
       : first.message;
   }
-  return `${servers.length} MCP servers ${SERVER_REPEAT_TEXT[first.kind]}.`;
+  return `${servers.length} connections ${SERVER_REPEAT_TEXT[first.kind]}.`;
 }
 
 /**

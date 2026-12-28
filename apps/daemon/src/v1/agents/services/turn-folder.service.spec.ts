@@ -169,7 +169,7 @@ describe('TurnFolderService (in-memory sqlite)', () => {
         workplace: kind,
       });
       expect(await folderNotices(run.id)).toEqual([
-        `This thread now works in ${words} ${to}.`,
+        `This chat now works in ${words} ${to}.`,
       ]);
     },
   );

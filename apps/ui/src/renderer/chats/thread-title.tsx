@@ -56,7 +56,7 @@ export function ThreadTitle({
     <button
       type="button"
       data-slot="thread-title"
-      title="Open this thread"
+      title="Open this chat"
       className={LINK_CLASS}
       onClick={() => open(runId)}>
       {title}

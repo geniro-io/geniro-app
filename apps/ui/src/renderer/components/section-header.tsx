@@ -1,7 +1,8 @@
 import type React from 'react';
 
+import type { WayBack } from './came-from';
 import { type AppView, navItem, sectionOf } from './nav-rail';
-import { PageHeader } from './page-header';
+import { HeaderBack, PageHeader } from './page-header';
 import { SectionTabs } from './section-tabs';
 import { SectionLead } from './side-column';
 import { useNarrowViewport } from './use-narrow-viewport';
@@ -20,6 +21,8 @@ export function SectionHeader({
   actions,
   actionsGiveWay = false,
   phoneTitle,
+  onBack,
+  cameFrom = null,
 }: {
   view: AppView;
   actions?: React.ReactNode;
@@ -27,12 +30,19 @@ export function SectionHeader({
   actionsGiveWay?: boolean;
   /** What a phone's header holds instead of the section's name. */
   phoneTitle?: React.ReactNode;
+  /** A ‹ back to the screen a link on another page brought the user from. */
+  onBack?: () => void;
+  /** That screen, whose name leads the path and the arrow's label. */
+  cameFrom?: WayBack | null;
 }): React.JSX.Element {
   const phone = useNarrowViewport();
   return (
     <>
       {phone && phoneTitle !== undefined ? (
         <header className="flex h-[52px] shrink-0 items-center px-[8px]">
+          {onBack === undefined || cameFrom === null ? null : (
+            <HeaderBack label={cameFrom.label} onPress={onBack} />
+          )}
           {phoneTitle}
         </header>
       ) : (
@@ -42,6 +52,8 @@ export function SectionHeader({
           column={SECTION_HEADER_COLUMN}
           actions={actions}
           actionsGiveWay={actionsGiveWay}
+          onBack={onBack}
+          cameFrom={cameFrom}
         />
       )}
       {phone ? <SectionTabs view={view} /> : null}

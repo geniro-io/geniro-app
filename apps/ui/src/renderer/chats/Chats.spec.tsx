@@ -1057,7 +1057,7 @@ async function openThreadNotes(
 ): Promise<HTMLTextAreaElement> {
   await pickHeaderAction(container, 'Notes');
   return document.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Thread notes"]',
+    'textarea[aria-label="Chat notes"]',
   )!;
 }
 
@@ -7029,7 +7029,9 @@ describe('Chats — what geniro does about a thread’s pull requests', () => {
         .click();
     });
     const panel = container.querySelector('[data-slot="thread-inspector"]')!;
-    expect(panel.textContent).toContain('Fix CI and conflicts in this chat');
+    expect(panel.textContent).toContain(
+      'Fix failed checks and conflicts in this chat',
+    );
     expect(
       panel.querySelector('[data-slot="pull-request-line"]')?.textContent,
     ).toContain('CI still fails after 3 tries');
@@ -7330,7 +7332,7 @@ describe('Chats — the changes chip', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(chipOf(container)?.title).toContain('in this thread’s work');
+    expect(chipOf(container)?.title).toContain('in this chat’s work');
     expect(chipOf(container)?.title).toContain('acme/platform#87: 3 files');
     expect(getPullRequestChanges).not.toHaveBeenCalled();
 
@@ -7386,7 +7388,7 @@ describe('Chats — the changes chip', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(chipOf(container)?.title).toContain('in this thread’s pull request');
+    expect(chipOf(container)?.title).toContain('in this chat’s pull request');
 
     await act(async () => {
       chipOf(container)?.click();
@@ -13230,12 +13232,12 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Permissions', "Don't ask");
+    await pickSetting(container, 'Permissions', 'Don’t ask');
 
     expect(window.geniro.updateSettings).toHaveBeenCalledWith({
       lastApprovalMode: 'auto',
     });
-    expect(await approvalStands(container)).toContain("Don't ask");
+    expect(await approvalStands(container)).toContain('Don’t ask');
   });
 
   it('keeps the pick another device saved between this screen’s read of the settings and its write', async () => {
@@ -13777,6 +13779,52 @@ describe('Chats composer memory & suggestions', () => {
     ]);
   });
 
+  it('drops a setup’s highlight once another folder is picked', async () => {
+    runtime.remote = false;
+    onTestFinished(() => {
+      runtime.remote = null;
+    });
+    stubSettings({
+      projectFolder: '/proj',
+      recentFolders: ['/proj'],
+      runConfigs: [
+        {
+          id: 'cfg1',
+          name: 'Billing setup',
+          cwd: '/proj',
+          branch: null,
+          target: 'claude',
+          model: null,
+          effort: null,
+          contextWindow: null,
+          modelParameters: {},
+          approval: null,
+          configDir: null,
+          projectId: null,
+        },
+      ],
+    });
+    window.geniro.pickProjectFolder = vi.fn().mockResolvedValue('/picked');
+    const { client } = makeClient();
+    Object.assign(client, { onUsageRecorded: () => () => undefined });
+    const container = await mount(client);
+    const setup = (): HTMLElement =>
+      container.querySelector<HTMLElement>('[data-slot="saved-setup"]')!;
+
+    await clickEl(setup());
+    expect(setup().getAttribute('aria-pressed')).toBe('true');
+
+    await clickEl(wherePill(container));
+    await clickEl(panelRowLabelled(container, 'Folder')!);
+    await clickEl(
+      [...container.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (row) => row.textContent === 'Choose folder…',
+      )!,
+    );
+
+    expect(setup().getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('sends a configuration’s project even before the projects list has answered', async () => {
     projectsApi.listProjects.mockReturnValue(new Promise(() => {}));
     window.geniro.getSettings = vi.fn().mockResolvedValue({
@@ -13888,7 +13936,7 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Permissions', "Don't ask");
+    await pickSetting(container, 'Permissions', 'Don’t ask');
     await pickSetting(container, 'Auto-compact', 'at 80%');
     await pickSetting(container, 'Context window', '1M');
 
@@ -14324,14 +14372,14 @@ describe('Chats composer memory & suggestions', () => {
     expect(await settingRows(container, 'Model')).toEqual([
       'Fable',
       'opus',
-      'default model',
+      'Default model',
     ]);
 
     await pickMenuRow(container, targetTrigger(container), 'cursor-agent');
 
     expect(await settingRows(container, 'Model')).toEqual([
       'gpt-5.2-high',
-      'default model',
+      'Default model',
     ]);
     expect(agentsApi.listAgentModels).toHaveBeenCalledWith({
       agent: 'cursor-agent',
@@ -14361,7 +14409,7 @@ describe('Chats composer memory & suggestions', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
-    await pickSetting(container, 'Model', 'default model');
+    await pickSetting(container, 'Model', 'Default model');
     await sendTask(container);
 
     expect(api.createChat).toHaveBeenCalled();
@@ -19800,7 +19848,7 @@ describe('Chats run composer chips', () => {
     await clickRun(container, 'My chat');
     expect(modelTrigger(container).textContent).toContain('opus');
 
-    await pickSetting(container, 'Model', 'default model');
+    await pickSetting(container, 'Model', 'Default model');
 
     expect(api.updateChatSettings).toHaveBeenCalledWith({
       runId: 'r1',
@@ -20024,7 +20072,7 @@ describe('Chats run composer chips', () => {
       await pickSetting(
         container,
         setting,
-        setting === 'Model' ? 'default model' : 'at 80%',
+        setting === 'Model' ? 'Default model' : 'at 80%',
       );
       await refuseOpen();
       expect(stripsOf(container)).toContain(said);
@@ -20342,7 +20390,7 @@ describe('Chats run composer chips', () => {
         ?.getAttribute('aria-expanded');
     expect(expanded()).toBe('false');
     const link = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open Engineer\'s thread"]',
+      '[aria-label="Open Engineer\'s chat"]',
     );
     // jsdom ships no `CSS` namespace; the reveal builds its selector with it.
     vi.stubGlobal('CSS', { escape: (value: string) => value });
@@ -20478,7 +20526,7 @@ describe('Chats run composer chips', () => {
 
     expect(container.querySelector('[data-role="call-block"]')).toBeNull();
     const link = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open Engineer\'s thread"]',
+      '[aria-label="Open Engineer\'s chat"]',
     );
     vi.stubGlobal('CSS', { escape: (value: string) => value });
     try {
@@ -21663,7 +21711,7 @@ describe('Chats sidebar list', () => {
       );
       expect(
         document.querySelector<HTMLTextAreaElement>(
-          'textarea[aria-label="Thread notes"]',
+          'textarea[aria-label="Chat notes"]',
         )?.value,
       ).toBe('kept in the second');
     } finally {
@@ -26683,7 +26731,7 @@ describe('Chats — the open thread lays its composer out differently', () => {
 
     // And the posture is reachable — and settable — from the panel that
     // replaced it, against the RUN rather than the composer's next-chat default.
-    await pickSetting(container, 'Permissions', "Don't ask");
+    await pickSetting(container, 'Permissions', 'Don’t ask');
     expect(api.updateChatSettings).toHaveBeenCalledWith(
       expect.objectContaining({
         runId: 'r1',
@@ -28179,6 +28227,17 @@ describe('Chats — every card that waits on the user is pinned', () => {
 describe('Chats — a screenshot pasted into a question answer', () => {
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
   const PNG_B64 = Buffer.from(PNG).toString('base64');
+
+  // jsdom decodes no picture, and a phone attaches only one that opens.
+  beforeEach(() => {
+    vi.stubGlobal('createImageBitmap', () =>
+      Promise.resolve({ width: 10, height: 10, close: () => {} }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   const question = (requestId: string): ChatItem => ({
     id: `r1-q-${requestId}`,
@@ -33611,9 +33670,7 @@ describe('Chats — system chats', () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(kindOf(container, 'Dev Team change')).toBe('Team builder');
     expect(kindOf(container, 'Project change')).toBe('Project chat');
-    expect(kindOf(container, 'Analysis: Planning notes')).toBe(
-      'Thread analysis',
-    );
+    expect(kindOf(container, 'Analysis: Planning notes')).toBe('Chat analysis');
     expect(kindOf(container, 'Second chat')).toBeNull();
   });
 
@@ -33633,7 +33690,7 @@ describe('Chats — system chats', () => {
     expect(ordinary.some((item) => item.startsWith('Save lessons'))).toBe(true);
   });
 
-  it('offers Fix pull requests in the header menu of an ordinary chat and not of a system chat', async () => {
+  it('offers Fix failed checks and conflicts in the header menu of an ordinary chat and not of a system chat', async () => {
     api.listChats.mockResolvedValue([LOOSE, BUILDER]);
     const { client } = makeClient();
     const container = await mount(client);
@@ -33647,10 +33704,12 @@ describe('Chats — system chats', () => {
       return labels;
     };
 
-    expect(await menuLabels('Second chat')).toContain('Fix pull requests');
+    expect(await menuLabels('Second chat')).toContain(
+      'Fix failed checks and conflicts',
+    );
     const system = await menuLabels('Dev Team change');
     expect(system.length).toBeGreaterThan(0);
-    expect(system).not.toContain('Fix pull requests');
+    expect(system).not.toContain('Fix failed checks and conflicts');
   });
 
   it('does not file a system chat into a group when it is dropped on one, where a chat row files', async () => {
@@ -33770,13 +33829,13 @@ describe('Chats — system chats', () => {
     const container = await mount(client);
     await clickRun(container, 'Analysis: Planning notes');
 
-    expect(headerKind(container)).toBe('System · Thread analysis');
+    expect(headerKind(container)).toBe('System · Chat analysis');
     expect(headerTitle(container)).toBe('Analysis: Planning notes');
     const chip = container.querySelector<HTMLButtonElement>(
       '[data-slot="system-source-chip"]',
     )!;
     expect(chip.getAttribute('aria-label')).toContain('Analyzing:');
-    expect(chip.textContent).toBe('Open the thread');
+    expect(chip.textContent).toBe('Open the chat');
     await act(async () => {
       chip.click();
     });
@@ -33813,7 +33872,7 @@ describe('Chats — system chats', () => {
     expect(api.analyzeThread).toHaveBeenCalledWith(
       expect.objectContaining({ runId: 'r1' }),
     );
-    expect(headerKind(container)).toBe('System · Thread analysis');
+    expect(headerKind(container)).toBe('System · Chat analysis');
     expect(headerTitle(container)).toBe('Analysis: Planning notes');
   });
 
@@ -33831,7 +33890,7 @@ describe('Chats — system chats', () => {
     });
 
     expect(container.textContent).toContain(
-      "Couldn't open the thread analysis: it no longer exists.",
+      "Couldn't open the chat analysis: it no longer exists.",
     );
     expect(document.querySelector('[data-slot="analyze-thread"]')).toBeNull();
   });
@@ -34531,13 +34590,16 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
     return {
       release: async () => {
         await act(async () => {
-          for (const resolve of waiting.splice(0)) {
-            resolve();
-          }
-          // One macrotask drains every microtask the read chains through.
-          await new Promise((resolve) => {
-            setTimeout(resolve, 0);
-          });
+          // Images are read one at a time, so each release lets the next begin.
+          do {
+            for (const resolve of waiting.splice(0)) {
+              resolve();
+            }
+            // One macrotask drains every microtask the read chains through.
+            await new Promise((resolve) => {
+              setTimeout(resolve, 0);
+            });
+          } while (waiting.length > 0);
         });
       },
     };

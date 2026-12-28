@@ -67,12 +67,12 @@ function signInRowParts(
       return {
         name: row.server,
         detail: [
-          `${agentShortName(identities, row.agent)} MCP`,
+          `${agentShortName(identities, row.agent)} connection`,
           profileName(row.configDir, profiles),
         ].join(' · '),
       };
     case 'registry':
-      return { name: row.server.name, detail: 'Geniro MCP' };
+      return { name: row.server.name, detail: 'Geniro connection' };
   }
 }
 

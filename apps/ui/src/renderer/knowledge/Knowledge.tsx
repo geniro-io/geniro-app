@@ -4,6 +4,7 @@ import {
   Copy,
   Info,
   MessagesSquare,
+  Plus,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ import {
   useSettledLiveValue,
 } from '../components/live-value';
 import { PAGE_BODY_SCROLL } from '../components/page-header';
+import { Button } from '../components/ui/button';
 import { DialogTakesBackContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { focusOnNothing } from '../components/ui/return-focus';
@@ -1218,6 +1220,11 @@ export function Knowledge({
   });
   const queued =
     queue !== null && queue.entries.some((entry) => entry.id === shownId);
+  const emptyCreates =
+    phone &&
+    status === 'active' &&
+    q.trim().length === 0 &&
+    blocks.documents?.length === 0;
   // A document opened from outside the list takes its place once the list holds it.
   useEffect(() => {
     if (shownId === null || queued) {
@@ -1524,7 +1531,7 @@ export function Knowledge({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      {docOpen ? null : (
+      {docOpen || emptyCreates ? null : (
         <CreatePill
           label="New document"
           disabled={apis === null}
@@ -1583,6 +1590,17 @@ export function Knowledge({
               onRevealed={clearReveal}
               agentsOff={agentsOff}
               onOpen={openRow}
+              create={
+                emptyCreates ? (
+                  <Button
+                    type="button"
+                    disabled={apis === null}
+                    onClick={() => openNewForm(place ?? GLOBAL_PLACE)}>
+                    <Plus aria-hidden="true" className="size-[14px] shrink-0" />
+                    New document
+                  </Button>
+                ) : null
+              }
             />
           </div>
         </>

@@ -412,8 +412,8 @@ export function AnalyzeThreadDialog({
           </p>
           {!replaces ? null : team === null ? (
             <p className="text-[12.5px] text-warning" data-slot="replaces-note">
-              Starting replaces this thread's current analysis — its
-              conversation and card are deleted.
+              Starting replaces this chat's current analysis — its conversation
+              and card are deleted.
             </p>
           ) : (
             <p
@@ -537,7 +537,7 @@ export function AnalyzeThreadDialog({
             </Button>
             <span className="text-[12px] text-muted-foreground">
               {team === null
-                ? 'The thread’s folder no longer exists.'
+                ? 'The chat’s folder no longer exists.'
                 : 'The newest run’s folder no longer exists.'}
             </span>
           </div>

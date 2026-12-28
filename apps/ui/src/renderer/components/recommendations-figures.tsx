@@ -1,5 +1,6 @@
 import { cva } from 'class-variance-authority';
 
+import { formatDayTime } from '../chats/relative-time';
 import { plural } from '../plural';
 import { FoldChevron } from './ui/fold-chevron';
 import { PHONE_TOUCH_ROW_CLASS } from './ui/touch-reach';
@@ -619,15 +620,7 @@ function ModelsTable({
 }
 
 function runLabel(run: TeamRunStatsView): string {
-  return (
-    run.title ??
-    new Date(run.createdAt).toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  );
+  return run.title ?? formatDayTime(new Date(run.createdAt));
 }
 
 function RunsList({
@@ -890,7 +883,7 @@ export function workedShare(
     : agent.workedMs / worked;
 }
 
-export type ProjectionUnit = 'run' | 'thread';
+export type ProjectionUnit = 'run' | 'chat';
 
 export interface ProjectionBaseline {
   wallMs: number | null;

@@ -422,7 +422,7 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   },
   start_thread: (input, answer) => ({
     kind: 'create',
-    phrase: named('Started thread', input.title),
+    phrase: named('Started chat', input.title),
     note:
       str(input.project) === null ? null : `in ${clip(String(input.project))}`,
     refs: taskRef(recordOf(answer)),
@@ -502,7 +502,7 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
         : sent.length;
     return {
       kind: 'send',
-      phrase: `Messaged ${counted(sent.length || asked, 'thread')}`,
+      phrase: `Messaged ${counted(sent.length || asked, 'chat')}`,
       refs: threadRefs(sent),
     };
   },
@@ -519,13 +519,13 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   },
   note_thread: (input) => ({
     kind: 'change',
-    phrase: named('Noted thread', input.thread),
+    phrase: named('Noted chat', input.thread),
   }),
   archive_threads: (_input, answer) => {
     const archived = listOf(answer, 'archived');
     return {
       kind: 'change',
-      phrase: `Archived ${counted(archived.length, 'thread')}`,
+      phrase: `Archived ${counted(archived.length, 'chat')}`,
       refs: threadRefs(archived),
     };
   },
@@ -533,7 +533,7 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
     const restored = listOf(answer, 'restored');
     return {
       kind: 'change',
-      phrase: `Restored ${counted(restored.length, 'thread')}`,
+      phrase: `Restored ${counted(restored.length, 'chat')}`,
       refs: threadRefs(restored),
     };
   },
@@ -544,7 +544,7 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   }),
   list_threads: (_input, answer) => ({
     kind: 'read',
-    phrase: 'Listed threads',
+    phrase: 'Listed chats',
     note: counted(listOf(answer, 'threads').length, 'thread'),
   }),
   call_agent: (input) => ({

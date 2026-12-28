@@ -247,7 +247,7 @@ export function useMemberFixes({
         return agent === null || apis === null
           ? undefined
           : {
-              label: 'Open connections',
+              label: 'Open Connections',
               run: () => openMcp(problem, agent, null),
             };
       case 'mcp_needs_auth':
@@ -256,7 +256,7 @@ export function useMemberFixes({
           : {
               label:
                 problem.server === null
-                  ? 'Open connections'
+                  ? 'Open Connections'
                   : `Sign in to ${problem.server}`,
               run: () => openMcp(problem, agent, problem.server),
             };
@@ -264,11 +264,11 @@ export function useMemberFixes({
         return agent === null || apis === null
           ? undefined
           : {
-              label: 'Open connections',
+              label: 'Open Connections',
               run: () => openMcp(problem, agent, problem.server),
             };
       case 'mcp_geniro_problem':
-        return { label: 'Open connections', run: openMcpServers };
+        return { label: 'Open Connections', run: openMcpServers };
       case 'signed_out':
       case 'sign_in_unknown':
         if (problem.loginUnreadable === true) {

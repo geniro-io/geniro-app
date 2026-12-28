@@ -245,8 +245,8 @@ function MeasuredStart({
         </li>
         <li data-slot="fresh-session-mcp">
           {entry.mcpServers === null
-            ? `MCP servers: not measured — ${entry.mcpServersUnavailableReason ?? 'unknown'}.`
-            : `MCP servers as reported ${dayRangeTitle(entry.mcpServers.harvestedAt, entry.mcpServers.harvestedAt)}: ${entry.mcpServers.names.join(', ') || 'none'}.`}
+            ? `Connections: not measured — ${entry.mcpServersUnavailableReason ?? 'unknown'}.`
+            : `Connections as reported ${dayRangeTitle(entry.mcpServers.harvestedAt, entry.mcpServers.harvestedAt)}: ${entry.mcpServers.names.join(', ') || 'none'}.`}
         </li>
         {entry.notMeasured.map(({ part, reason }) => (
           <li key={part} data-slot="fresh-session-not-measured">
@@ -310,7 +310,7 @@ function ContextReadingBlock({
         ) : null}
         {servers.length > 0 ? (
           <ReadingList
-            title="MCP servers in the window"
+            title="Connections in the window"
             slot="fresh-session-servers">
             {servers.map((server) => (
               <ReadingRow

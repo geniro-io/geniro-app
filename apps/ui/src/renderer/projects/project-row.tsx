@@ -227,7 +227,9 @@ function OpenTasks({
         <>
           <span className="min-w-[20px] shrink-0 text-right @max-[960px]/projects:w-full @max-[960px]/projects:pr-[12px]">
             {open}
-            <span className="sr-only"> open tasks</span>
+            <span className="sr-only">
+              {open === 1 ? ' open task' : ' open tasks'}
+            </span>
           </span>
           <SegmentBar
             className="h-[4px] min-w-0 flex-1 gap-[2px] bg-transparent @max-[960px]/projects:hidden [&>span]:min-w-[3px]"

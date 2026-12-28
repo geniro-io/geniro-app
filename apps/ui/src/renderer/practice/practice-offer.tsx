@@ -53,13 +53,13 @@ export function PracticeOffer({
           New: learn Geniro by doing
         </span>
         <RowText className="flex-1 max-sm:hidden">
-          Seven short steps on sample threads and a sample project.{' '}
+          Seven short steps on sample chats and a sample project.{' '}
           {PRACTICE_TIME}
         </RowText>
         <Button
           busy={busy}
           busyLabel="Starting…"
-          title="Make the sample threads and open the practice beside Chats"
+          title="Make the sample chats and open the practice beside Chats"
           onClick={onStart}>
           Start
         </Button>

@@ -193,7 +193,7 @@ export function AgentPreviewFacts({
           label="Agent app"
           value={agentShortName(identities, agent.agent.agent)}
         />
-        <ValueRowFact label="Model" value={model ?? 'default model'} />
+        <ValueRowFact label="Model" value={model ?? 'Default model'} />
         <ValueRowFact
           label="Permissions"
           value={approvalWords(agent.agent.approval)}

@@ -447,7 +447,7 @@ export function needsYouReadFailure({
     (boardCards === null ? boardError : null) ??
     (itemsFailed ? 'Your own items could not be read.' : null) ??
     (noticesFailed
-      ? 'Finished threads and decisions waiting for you could not be read.'
+      ? 'Finished chats and decisions waiting for you could not be read.'
       : null)
   );
 }

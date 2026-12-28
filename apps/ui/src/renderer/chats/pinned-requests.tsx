@@ -336,6 +336,7 @@ function DockSteps({
       size="icon"
       className={cn(
         'size-[24px] rounded-md text-muted-foreground max-sm:w-[36px]',
+        glyph === 'on' && 'max-sm:mr-[4px]',
         PHONE_TOUCH_REACH_CLASS,
       )}
       disabled={to === undefined}

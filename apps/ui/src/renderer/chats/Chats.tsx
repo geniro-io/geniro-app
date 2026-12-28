@@ -2041,6 +2041,8 @@ export function Chats({
   // (persisted in settings); each chat records its own cwd, so this is only the
   // default the picker starts from.
   const [folder, setFolder] = useState<string | null>(null);
+  /** The configuration the new chat was last set up from. */
+  const [appliedConfig, setAppliedConfig] = useState<string | null>(null);
   const [composerProject, setComposerProject] = useState<ComposerProject>(
     () => {
       const kept = composerMemory.project();
@@ -4339,10 +4341,10 @@ export function Chats({
           const source = runsRef.current.find((r) => r.id === sourceId);
           return {
             prefix: 'Analyzing',
-            action: 'Open the thread',
+            action: 'Open the chat',
             label: source
               ? runLabel(source, teamNames, identities)
-              : 'the analysed thread',
+              : 'the analysed chat',
             onOpen: () => void activateRun(sourceId),
           };
         }
@@ -4424,7 +4426,7 @@ export function Chats({
           await openSystemChat(chatApi, analysis, handleActivateRun);
         })
         .catch((err: unknown) =>
-          setError(stripFailureOf(err, { action: 'open the thread analysis' })),
+          setError(stripFailureOf(err, { action: 'open the chat analysis' })),
         );
     },
     [chatApi, teamNames, handleActivateRun, setError, runRowOf],
@@ -4454,7 +4456,7 @@ export function Chats({
             includeSystem: true,
           }));
         if (source === undefined) {
-          setError('The analysed thread is gone.');
+          setError('The analysed chat is gone.');
           return;
         }
         setAnalysisSetup({
@@ -6131,6 +6133,9 @@ export function Chats({
     if (chosenProjectGone) {
       setComposerProject(FOLDER_PROJECT);
     }
+    if (chosen !== folder) {
+      setAppliedConfig(null);
+    }
     chooseFolder(chosen);
   }, []);
 
@@ -7290,7 +7295,7 @@ export function Chats({
       });
       if (run === undefined) {
         messageQueue.forgetRun(runId);
-        throw new Error('This thread no longer exists.');
+        throw new Error('This chat no longer exists.');
       }
       return run;
     },
@@ -9694,8 +9699,6 @@ export function Chats({
     name: string;
     text: string;
   } | null>(null);
-  /** The configuration the new chat was last set up from. */
-  const [appliedConfig, setAppliedConfig] = useState<string | null>(null);
   /**
    * Put a configuration's prompt into the new chat's box, never over the user's
    * own text: that keeps it and offers the prompt instead. An untouched prompt
@@ -13050,7 +13053,7 @@ export function Chats({
     activeRun?.archivedAt !== null && activeRun?.archivedAt !== undefined;
   const goalRun = (): string => {
     if (goalRunId === null) {
-      throw new Error('No thread is open.');
+      throw new Error('No chat is open.');
     }
     return goalRunId;
   };
@@ -14782,7 +14785,7 @@ export function Chats({
           ? [
               {
                 runId: run.id,
-                title: run.title ?? 'Untitled thread',
+                title: run.title ?? 'Untitled chat',
                 awaiting: run.awaiting!,
                 lastActivityAt: lastActivityOf(run),
               },

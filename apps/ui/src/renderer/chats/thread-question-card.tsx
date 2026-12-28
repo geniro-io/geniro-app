@@ -128,17 +128,17 @@ function deliveryNote(
   switch (outcome) {
     case 'waiting':
       return {
-        text: 'Not with the thread yet — it goes when its current work ends.',
+        text: 'Not with the chat yet — it goes when its current work ends.',
         lost: false,
       };
     case 'not-sent':
       return {
-        text: 'Not sent — the thread stopped before it took this. Open the thread to send it again.',
+        text: 'Not sent — the chat stopped before it took this. Open the chat to send it again.',
         lost: true,
       };
     case 'not-delivered':
       return {
-        text: 'Not delivered — the thread no longer waited on this.',
+        text: 'Not delivered — the chat no longer waited on this.',
         lost: true,
       };
     default:
@@ -608,7 +608,7 @@ export function ThreadQuestionCard({
           {state === 'closed'
             ? closed(
                 <p className="text-xs text-muted-foreground">
-                  No longer open — answered in the thread, or its turn ended.
+                  No longer open — answered in the chat, or its turn ended.
                 </p>,
               )
             : children}

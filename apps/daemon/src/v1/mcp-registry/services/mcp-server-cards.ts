@@ -157,7 +157,7 @@ export class SaveMcpServerCard
           resource: 'mcp_server',
           action: current === null ? 'create' : 'change',
           name: args.name,
-          summary: `${current === null ? 'Add' : 'Change'} MCP server ${args.name} (${projectName === null ? 'global' : `project ${projectName}`})`,
+          summary: `${current === null ? 'Add' : 'Change'} connection ${args.name} (${projectName === null ? 'global' : `project ${projectName}`})`,
           primary: current === null ? 'Add and approve' : 'Save and approve',
           rows,
           ...(changes.length === 0 ? {} : { changes }),
@@ -325,7 +325,7 @@ export class DeleteMcpServerCard
           resource: 'mcp_server',
           action: 'delete',
           name: stored.key,
-          summary: `Delete MCP server ${stored.key} (${projectName === null ? 'global' : `project ${projectName}`})`,
+          summary: `Delete connection ${stored.key} (${projectName === null ? 'global' : `project ${projectName}`})`,
           primary: 'Delete server',
           rows: [
             { label: 'Where', value: whereOf(projectName) },
@@ -431,7 +431,7 @@ export class SwitchMcpServerCard
             resource: 'mcp_server',
             action: 'change',
             name: stored.key,
-            summary: `Turn MCP server ${stored.key} ${word(args.on).toLowerCase()} (${projectName === null ? 'global' : `project ${projectName}`})`,
+            summary: `Turn connection ${stored.key} ${word(args.on).toLowerCase()} (${projectName === null ? 'global' : `project ${projectName}`})`,
             primary: args.on ? 'Turn on' : 'Turn off',
             changes: [
               {
@@ -495,7 +495,7 @@ export class SwitchMcpServerCard
           resource: 'mcp_server',
           action: 'change',
           name: args.name,
-          summary: `Turn MCP server ${args.name} ${word(args.on).toLowerCase()} in project ${named.name}`,
+          summary: `Turn connection ${args.name} ${word(args.on).toLowerCase()} in project ${named.name}`,
           primary: args.on ? 'Turn on' : 'Turn off',
           changes: [
             {
@@ -732,7 +732,7 @@ export class MoveMcpServersCard
           resource: 'mcp_server',
           action: 'import',
           name:
-            plan.length === 1 ? (names[0] ?? '') : `${plan.length} MCP servers`,
+            plan.length === 1 ? (names[0] ?? '') : `${plan.length} connections`,
           summary: `Move ${names.join(', ')} from the CLIs into Geniro`,
           primary:
             plan.length === 1

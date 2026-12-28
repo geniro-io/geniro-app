@@ -79,7 +79,7 @@ export function archiveThreadAction(
     value: 'archive',
     word: 'Archive',
     label: `Archive ${title}`,
-    title: 'Archive this finished thread',
+    title: 'Archive this finished chat',
     icon: <Archive aria-hidden="true" />,
     onPress: onArchive,
   };
@@ -94,7 +94,7 @@ export function unarchiveThreadAction(
     value: 'unarchive',
     word: 'Unarchive',
     label: `Unarchive ${title}`,
-    title: 'Put this thread back',
+    title: 'Put this chat back',
     icon: <ArchiveRestore aria-hidden="true" />,
     onPress: onUnarchive,
   };

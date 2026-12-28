@@ -131,7 +131,7 @@ describe('ApprovalModeSelect', () => {
       'Ask first',
       'Edit files without asking',
       'Plan first',
-      "Don't ask",
+      'Don’t ask',
     ]);
     act(() => {
       el.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click();
@@ -184,7 +184,7 @@ describe('ApprovalModeSelect', () => {
         onChange={() => {}}
       />,
     );
-    expect(optionValues(el)).toEqual(['Ask first', "Don't ask"]);
+    expect(optionValues(el)).toEqual(['Ask first', 'Don’t ask']);
   });
 
   it('withholds a mode this surface passed in `withheld`, even though the CLI honours it', () => {

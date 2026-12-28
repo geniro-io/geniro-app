@@ -726,7 +726,7 @@ describe('a new task with everything set', () => {
     await pickRow('Choose another folder');
     openChip('Add');
     openFromAdd('Permissions');
-    await pickRow("Don't ask");
+    await pickRow('Don’t ask');
     submit();
 
     const month = String(now.getMonth() + 1).padStart(2, '0');

@@ -977,7 +977,7 @@ describe('TaskDetail — the pull request of the card’s thread', () => {
     });
 
     expect(container!.textContent).toContain(
-      'Fix CI and conflicts in this chat',
+      'Fix failed checks and conflicts in this chat',
     );
     expect(
       container!.querySelector('[data-slot="pull-request-line"]')?.textContent,

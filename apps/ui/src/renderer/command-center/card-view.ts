@@ -350,7 +350,7 @@ export function threadIdentityOf(
   const attention = attentionOf(card, now);
   const flag = flagMarkOf(card, status, decisions.has(run.id));
   return {
-    title: run.title ?? 'Untitled thread',
+    title: run.title ?? 'Untitled chat',
     face: faceOf(card, identities, teams),
     pullRequest: pullRequestOf(card, pullRequest),
     workplace: run.workplace ?? null,

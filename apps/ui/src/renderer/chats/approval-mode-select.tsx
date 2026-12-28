@@ -20,7 +20,7 @@ export const MODE_LABELS: readonly {
   { value: 'ask', label: 'Ask first' },
   { value: 'acceptEdits', label: 'Edit files without asking' },
   { value: 'plan', label: 'Plan first' },
-  { value: 'auto', label: "Don't ask" },
+  { value: 'auto', label: 'Don’t ask' },
   { value: 'autoReview', label: 'Checks itself' },
 ];
 

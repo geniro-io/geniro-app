@@ -319,16 +319,16 @@ function readSent(value: unknown): ThreadMessageSent | null {
  */
 const REASON_WORDS: Record<ThreadMessageReason, string> = {
   running_turn: 'waits for the turn running there to end',
-  stopped: 'waits, because the user stopped that thread',
+  stopped: 'waits, because the user stopped that chat',
   failed: 'waits, because the last turn there failed',
-  not_started: 'waits, because that thread has not started',
-  question: 'waits, because that thread has a question for the user',
+  not_started: 'waits, because that chat has not started',
+  question: 'waits, because that chat has a question for the user',
   sender_opted_out:
-    'waits for its next turn: it was sent without waking that thread',
+    'waits for its next turn: it was sent without waking that chat',
   cold_and_large:
-    'waits for its next turn, because waking that large idle thread would be costly',
+    'waits for its next turn, because waking that large idle chat would be costly',
   wake_limit:
-    'waits for its next turn, because other threads reached that thread too often this hour',
+    'waits for its next turn, because other chats reached that chat too often this hour',
 };
 
 export function threadMessageReasonWords(reason: ThreadMessageReason): string {

@@ -74,6 +74,11 @@ export function formatDateTime(iso: string): string {
   return `${shortDateWithYear().format(date)}, ${clockOf(date)}`;
 }
 
+/** A day and a time without the year, on the Mac's clock: "Aug 10, 14:07". */
+export function formatDayTime(date: Date): string {
+  return `${shortDate().format(date)}, ${clockOf(date)}`;
+}
+
 /**
  * The three dates a sidebar row stands for, one per line — the hover on its
  * relative time. REPORTED against the archive: every row read "just now" and

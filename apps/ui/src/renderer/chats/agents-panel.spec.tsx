@@ -413,7 +413,7 @@ describe('AgentsPage — the lead mark', () => {
       undefined;
 
     expect(words(items[0]!)).toContain('model-x');
-    expect(words(items[1]!)).toContain('default model');
+    expect(words(items[1]!)).toContain('Default model');
     expect(
       items.map((item) =>
         [...item.querySelectorAll('[aria-label]')]
@@ -857,7 +857,7 @@ describe('AgentCard', () => {
     const reviewer = rows.find((row) => row.textContent?.includes('Reviewer'))!;
     expect(
       reviewer.querySelector('[data-slot="agent-model"]')?.textContent,
-    ).toBe('cursor-agent · default model');
+    ).toBe('cursor-agent · Default model');
   });
 
   it('states what each agent SPENT — tokens and price, under its name', () => {
@@ -3525,7 +3525,7 @@ describe('AgentCard — controls and card layout', () => {
       />,
     );
     expect(el.querySelector('[data-slot="agent-model"]')?.textContent).toBe(
-      'claude · default model',
+      'claude · Default model',
     );
     expect(el.querySelector('[data-slot="agent-spend"]')?.textContent).toBe(
       '$0.50',
@@ -3973,7 +3973,9 @@ describe('ThreadPullRequestsSection — automatic fixes', () => {
         fixing={pullRequestFixing({ follow: { needsUser: 'tries' } })}
       />,
     );
-    expect(el.textContent).toContain('Fix CI and conflicts in this chat');
+    expect(el.textContent).toContain(
+      'Fix failed checks and conflicts in this chat',
+    );
     expect(
       el.querySelector('[data-slot="pull-request-line"]')?.textContent,
     ).toContain('CI still fails after 3 tries');

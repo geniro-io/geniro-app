@@ -196,6 +196,7 @@ export function AgentsPage({
     [...found].sort((a, b) => a.agent.name.localeCompare(b.agent.name)),
     (agent) => agent.projectId,
     projects,
+    colors,
   );
   const anything = agents.length > 0 || unreadable.length > 0;
 

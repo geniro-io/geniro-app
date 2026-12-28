@@ -15,7 +15,7 @@ import { useConfigProfiles } from '../chats/settings-attention';
 import { projectChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
-import { projectColorsOf } from '../command-center/project-colors';
+import { useProjectColors } from '../command-center/project-colors';
 import {
   autopilotIntakeClosed,
   autopilotResumesAt,
@@ -27,16 +27,13 @@ import {
 } from '../components/commit-marking-row';
 import { HelpHint } from '../components/help-hint';
 import { LessonsRow, ownLessonsValue } from '../components/lessons-row';
+import { LIBRARY_PAGE_COLUMN } from '../components/library-header';
 import {
   type LiveValue,
   useLiveValue,
   useOwnLiveValue,
 } from '../components/live-value';
-import {
-  PAGE_BODY_SCROLL,
-  PageHeader,
-  PEOPLE_PAGE_COLUMN,
-} from '../components/page-header';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState, type SaveStateKind } from '../components/save-state';
 import { Button } from '../components/ui/button';
 import { Switch } from '../components/ui/switch';
@@ -294,9 +291,7 @@ export function ProjectDetail({
   const scroller = useRef<HTMLDivElement | null>(null);
   useSectionFocus(scroller, section);
   const [addSlot, setAddSlot] = useState<HTMLElement | null>(null);
-  const projectColor =
-    projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
-    null;
+  const projectColor = useProjectColors(projects).get(project.id) ?? null;
   const sample = useContext(PracticeSampleContext).projectId === project.id;
   const failed = useLatestCallback(
     (message: string): void => onError(message, project.id),
@@ -852,7 +847,7 @@ export function ProjectDetail({
         }
         onBack={section === null ? onBack : closeSection}
         cameFrom={section === null ? cameFrom : null}
-        column={PEOPLE_PAGE_COLUMN}
+        column={LIBRARY_PAGE_COLUMN}
         saveState={<ProjectSaveState {...saveStateProps} />}
         phoneSub={
           section === null ? (
@@ -879,7 +874,7 @@ export function ProjectDetail({
           ) : (
             <>
               {narrow || apis === null ? null : (
-                <Button variant="ghost" className="relative" {...editPress}>
+                <Button variant="secondary" className="relative" {...editPress}>
                   {editByChatting}
                 </Button>
               )}
@@ -916,7 +911,7 @@ export function ProjectDetail({
           )}>
           <div
             className={cn(
-              PEOPLE_PAGE_COLUMN,
+              LIBRARY_PAGE_COLUMN,
               'flex flex-col gap-[20px] pt-[20px] max-sm:pt-[16px] max-sm:pb-[96px]',
               section === null && banner === null ? 'pb-[24px]' : 'pb-[96px]',
             )}>
@@ -958,7 +953,7 @@ export function ProjectDetail({
           <div
             data-slot="project-page-error"
             className="pointer-events-none absolute inset-x-0 bottom-4 z-30">
-            <div className={PEOPLE_PAGE_COLUMN}>
+            <div className={LIBRARY_PAGE_COLUMN}>
               <div className="pointer-events-auto animate-notice-in rounded-lg bg-background shadow-[0_0_0_1px_var(--border),0_12px_32px_rgb(0_0_0/0.3)]">
                 {banner}
               </div>

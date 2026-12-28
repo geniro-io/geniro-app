@@ -370,7 +370,7 @@ export function LessonsPage({
     { value: CHECK_OFF, label: 'Off' },
     ...pickable.map((kind) => ({
       value: kind,
-      label: `${agentShortName(agentIdentities, kind)} · default model`,
+      label: `${agentShortName(agentIdentities, kind)} · Default model`,
     })),
   ];
 

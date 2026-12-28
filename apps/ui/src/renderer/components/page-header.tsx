@@ -23,15 +23,34 @@ export const PAGE_BODY_SCROLL =
 export const WIDE_PAGE_COLUMN =
   'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
 
-/** The Teams and Projects pages' column: 1024px of content between its side paddings. */
-export const PEOPLE_PAGE_COLUMN =
-  'mx-auto w-full max-w-[1072px] px-[24px] max-sm:px-[16px]';
-
 /** A breadcrumb parent: its name, or its name with the press that goes there. */
 export type PageHeaderParent = string | { label: string; onPress: () => void };
 
 const labelOfParent = (parent: PageHeaderParent): string =>
   typeof parent === 'string' ? parent : parent.label;
+
+/** A header's ‹, saying where it goes. */
+export function HeaderBack({
+  label,
+  className,
+  onPress,
+}: {
+  label: string;
+  className?: string;
+  onPress: () => void;
+}): React.JSX.Element {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="bar"
+      aria-label={`Back to ${label}`}
+      className={className}
+      onClick={onPress}>
+      <ChevronLeft className="size-[16px] max-sm:size-[20px]" />
+    </Button>
+  );
+}
 
 /**
  * The sheet's page header: a 46px band with a hairline under it. The title is
@@ -142,18 +161,19 @@ export function PageHeader({
     );
   const backButton =
     onBack === undefined ? null : (
-      <Button
-        type="button"
-        variant="ghost"
-        size="bar"
-        aria-label={`Back to ${cameFrom?.label ?? (parents.length === 0 ? 'the list' : labelOfParent(parents[parents.length - 1]!))}`}
+      <HeaderBack
+        label={
+          cameFrom?.label ??
+          (parents.length === 0
+            ? 'the list'
+            : labelOfParent(parents[parents.length - 1]!))
+        }
         className={cn(
           '-mr-[6px] ml-[var(--back-inset,-7px)] max-sm:mr-0',
           stacked ? 'max-sm:-ml-[12px]' : 'max-sm:-ml-[8px]',
         )}
-        onClick={onBack}>
-        <ChevronLeft className="size-[16px] max-sm:size-[20px]" />
-      </Button>
+        onPress={onBack}
+      />
     );
   const backSlot =
     backButton === null || !stacked ? (

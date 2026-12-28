@@ -97,7 +97,7 @@ describe('useRunProcesses', () => {
     await flush();
 
     expect(seen?.error).toBe(
-      'Could not read this thread’s processes — The process table could not be read',
+      'Could not read this chat’s processes — The process table could not be read',
     );
   });
 

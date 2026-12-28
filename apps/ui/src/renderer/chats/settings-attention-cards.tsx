@@ -201,7 +201,7 @@ export function AgentSignInCard({
       onDismiss={rows.length > 0 && !signingHere ? onDismiss : undefined}>
       {rows.length === 0 ? null : gallery ? (
         <p className="m-0 text-[13px] text-muted-foreground">
-          Threads that use{' '}
+          Chats that use{' '}
           {[...new Set(rows.map((row) => nameOf(row.kind)))].join(' and ')}{' '}
           cannot start a turn until you sign in.
         </p>

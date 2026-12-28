@@ -95,12 +95,14 @@ describe('readLastClaudeCostState', () => {
     expect(readLastClaudeCostState(path, SESSION)).toBeNull();
   });
 
-  it('answers null for a file it cannot read', () => {
-    expect(readLastClaudeCostState('/nonexistent/x.jsonl', SESSION)).toBeNull();
+  it('answers undefined, not "no line", for a file it cannot read', () => {
+    expect(
+      readLastClaudeCostState('/nonexistent/x.jsonl', SESSION),
+    ).toBeUndefined();
   });
 
-  it('answers null for a FIFO instead of blocking on it', () => {
-    expect(readLastClaudeCostState(fifo(), SESSION)).toBeNull();
+  it('answers undefined for a FIFO instead of blocking on it', () => {
+    expect(readLastClaudeCostState(fifo(), SESSION)).toBeUndefined();
   });
 });
 

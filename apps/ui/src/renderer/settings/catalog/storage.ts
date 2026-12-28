@@ -126,6 +126,12 @@ export const STORAGE_SETTINGS = defineSettings('storage', {
     words: 'approved copies earlier versions',
     desktopOnly: true,
   },
+  pluginData: {
+    label: 'Plugin data',
+    description: 'What your plugins remember between runs.',
+    words: 'saved records not needed deleted plugin',
+    desktopOnly: true,
+  },
   connections: {
     label: 'Connections',
     description: 'Your servers and their approved copies.',

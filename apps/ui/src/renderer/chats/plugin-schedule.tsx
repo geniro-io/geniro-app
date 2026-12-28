@@ -64,7 +64,7 @@ export function PluginScheduleLine({
           variant="link"
           reach={false}
           className={cn(
-            'relative h-auto px-0 text-[12px] text-muted-foreground underline',
+            'relative h-auto px-0 text-[length:inherit] text-muted-foreground underline',
             PHONE_TEXT_REACH_CLASS,
           )}
           aria-label={`Change when ${name} runs by itself`}

@@ -161,5 +161,17 @@ describe('LabelEditor', () => {
 
       expect(onChange).toHaveBeenCalledWith(['docs']);
     });
+
+    it('stays open after a pick, on the row it picked', () => {
+      const { el } = editor([], ['bug', 'docs']);
+      open(el);
+
+      press('ArrowDown');
+      press('Enter');
+
+      expect(field().getAttribute('aria-activedescendant')).toBe(
+        option('docs').id,
+      );
+    });
   });
 });

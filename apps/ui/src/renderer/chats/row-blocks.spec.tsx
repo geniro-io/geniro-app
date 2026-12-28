@@ -3,11 +3,7 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import {
-  BLOCK_ROWS,
-  blocksOfRows,
-  TranscriptBlocks,
-} from './transcript-blocks';
+import { BLOCK_ROWS, blocksOfRows, TranscriptBlocks } from './row-blocks';
 import { TRANSCRIPT_BLOCK } from './transcript-row';
 
 (

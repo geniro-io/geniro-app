@@ -26,6 +26,7 @@ import {
   withReasoningRuns,
 } from './reasoning-runs';
 import { formatClockTime } from './relative-time';
+import { TranscriptBlocks } from './row-blocks';
 import { SubagentActivityBlock } from './subagent-block';
 import { NestedThreadContext } from './subagent-context';
 import {
@@ -35,7 +36,6 @@ import {
   ThinkingDisclosure,
 } from './thinking-block';
 import { ToolGroup } from './tool-group';
-import { TranscriptBlocks } from './transcript-blocks';
 import {
   type CallBlockEntry,
   entryStartSeq,

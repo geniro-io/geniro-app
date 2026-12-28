@@ -493,6 +493,7 @@ import { formatClockTime } from './relative-time';
 import { triedRows, unsendableRows } from './retry-context';
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
+import { drawInBlocks } from './row-blocks';
 import { rowsShownOnCards } from './rows-shown-on-cards';
 import { savedAgentsUnreadOf } from './run-agents-context';
 import { useRunCommitMembers } from './run-commit-members';
@@ -680,7 +681,6 @@ import {
 } from './thread-ui-memory';
 import { TimelineChip } from './timeline-tab';
 import { recordOf, resultTextOf } from './tool-result-text';
-import { drawInBlocks } from './transcript-blocks';
 import { CallActivityUnit, TranscriptEntryView } from './transcript-entry';
 import {
   type CallBlockEntry,

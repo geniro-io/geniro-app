@@ -224,6 +224,10 @@ export function ProjectWorkers({
         ? (project.agentId ?? '')
         : savedAgentName(worker);
   const job = worker === undefined ? '' : savedAgentJob(worker, agents);
+  const livesHere = worker?.projectId === project.id;
+  const under = [job, ...(phone && livesHere ? [ONLY_HERE] : [])]
+    .filter((part) => part !== '')
+    .join(' · ');
   const face =
     teamSlug !== null
       ? team === undefined
@@ -287,16 +291,26 @@ export function ProjectWorkers({
                   <span className="flex min-w-0 items-center gap-[8px]">
                     <span
                       title={name}
-                      className="min-w-0 truncate font-medium max-sm:line-clamp-2 max-sm:whitespace-normal">
+                      className={cn(
+                        'min-w-0 font-medium',
+                        phone ? 'wrap-anywhere' : 'truncate',
+                      )}>
                       {name}
                     </span>
-                    {worker?.projectId === project.id ? (
+                    {!phone && livesHere ? (
                       <Tag className="shrink-0">{ONLY_HERE}</Tag>
                     ) : null}
                   </span>
-                  {job === '' ? null : (
-                    <span className="truncate text-[12px] leading-[16px] text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
-                      {job}
+                  {under === '' ? null : (
+                    <span
+                      data-slot="project-worker-under"
+                      className={cn(
+                        'text-muted-foreground',
+                        phone
+                          ? 'text-[13px] leading-[18px] wrap-anywhere'
+                          : 'truncate text-[12px] leading-[16px]',
+                      )}>
+                      {under}
                     </span>
                   )}
                 </span>

@@ -1096,6 +1096,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   /** Moves each time the reader asks to be somewhere else, so a window read for an earlier move is dropped. */
   const readerMoveRef = useRef(0);
   const visitRef = useRef(0);
+  const openedPageRef = useRef<readonly ChatItem[] | null>(null);
   /** The renewal in flight; a later one supersedes it. */
   const renewalRef = useRef<object | null>(null);
   /** After a failed renewal, the arrivals the next one waits for. */
@@ -1666,12 +1667,15 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     onMissed: (runId, rows) => {
       // A replay finishes an open that failed, so its tail is read over the rows held.
       const reopened = failedOpenRef.current === runId;
-      const tail = reopened
-        ? mergeAnchorRows(
-            itemsRef.current,
-            rows.filter((row) => !isCallRow(row)),
-          )
-        : rows;
+      const under = reopened ? itemsRef.current : openedPageRef.current;
+      openedPageRef.current = null;
+      const tail =
+        under === null
+          ? rows
+          : mergeAnchorRows(
+              under,
+              rows.filter((row) => !isCallRow(row)),
+            );
       // A replay is not live: the tail decides the working state, and the
       // queue is drained only when the run's own status says it is owed one.
       const run = runRowOf(runId);
@@ -3379,6 +3383,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       !awayFromTailRef.current;
     settleOpen(runId, history, !behind);
     if (behind) {
+      openedPageRef.current = history;
       standAtTail(last.seq);
       replay();
     }
@@ -3434,6 +3439,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       activeRunIdRef.current = runId;
       lastSeqRef.current = -1;
       const finishOpen = startWindow(cached?.cursor ?? null);
+      openedPageRef.current = null;
       failedOpenRef.current = null;
       firstOpenFailedRef.current = null;
       sawTerminalRef.current = false;

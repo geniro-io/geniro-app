@@ -146,10 +146,10 @@ export function batchThreadReads(api: ChatsApi): ChatsApi {
     }) as ChatsApi[M];
   };
 
+  const batchedState = batched('readRunState');
   for (const method of Object.keys(BATCHED) as BatchedMethod[]) {
     Object.assign(api, { [method]: batched(method) });
   }
-  const batchedState = api.readRunState;
   api.readRunState = (...args) => {
     const [{ runId }, initOverrides] = args;
     if (initOverrides !== undefined || ahead?.runId !== runId) {

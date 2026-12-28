@@ -7457,6 +7457,17 @@ describe('opening a chat with its page read ahead of the room join', () => {
     expect(harness.drain).toHaveBeenCalledWith('r1');
   });
 
+  it('releases the queue when the page ends the turn its listed row still runs', async () => {
+    serveRows([own(1), turnEnd('r1', 2)]);
+    const harness = await mount(makeClient().client, 10);
+    harness.queued.add('r1');
+
+    await open(harness, 'r1');
+
+    expect(harness.state().streaming).toBe(false);
+    expect(harness.drain).toHaveBeenCalledTimes(1);
+  });
+
   it('releases the queue of a finished or a held chat once', async () => {
     for (const row of [
       { ...run1, status: 'completed' as const },

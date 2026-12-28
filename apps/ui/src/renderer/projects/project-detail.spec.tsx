@@ -1102,7 +1102,7 @@ describe('ProjectDetail · what the project is', () => {
             [TaskStatus.Todo]: 2,
             [TaskStatus.InReview]: 1,
             [TaskStatus.Done]: 4,
-          } as ReturnType<typeof slotsQueue>['statusCounts'],
+          },
         }),
       }),
     );
@@ -1150,8 +1150,8 @@ describe('ProjectDetail · what the project is', () => {
     await draw(page(aProject({ id: 'p1', description }), apis()));
     const button = [...about().querySelectorAll('button')].find(
       (candidate) =>
-        (candidate.getAttribute('aria-label') ??
-          candidate.textContent) === press,
+        (candidate.getAttribute('aria-label') ?? candidate.textContent) ===
+        press,
     )!;
     await act(async () => button.click());
 

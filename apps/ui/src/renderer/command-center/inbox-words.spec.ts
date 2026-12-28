@@ -71,7 +71,7 @@ describe('threadNeedsOf', () => {
     const needs = threadNeedsOf([approval('a'), decision('d'), failed('f')]);
 
     expect([...needs]).toEqual([
-      ['a', { count: 1, word: 'Approve', text: 'ls' }],
+      ['a', { count: 1, word: 'Allow', text: 'ls' }],
       ['d', { count: 1, word: 'Decide', text: 'Add the ship label.' }],
       ['f', { count: 1, word: 'Try again', text: 'Timed out' }],
     ]);

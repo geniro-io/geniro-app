@@ -7,7 +7,7 @@ import {
 /** What a model reads about `publish_action`. */
 export function publishActionInstructions(): string {
   return (
-    'Put a button in this chat that the user can press later — on the composer shelf and as a card ' +
+    'Put a button in this chat that the user can press later — above the message box and as a card ' +
     'in the transcript. Pressing a message action sends its `message` into this chat as if the user ' +
     'had typed it, so you pick up from there. ' +
     'Use it when the next step waits on something only the user will see happen — "PR merged", ' +

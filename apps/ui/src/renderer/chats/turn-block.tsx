@@ -34,13 +34,14 @@ import {
   ReasoningRunFold,
   ThinkingDisclosure,
 } from './thinking-block';
-import { ToolGroup } from './tool-group';
+import { ToolGroup, WorkRunLine } from './tool-group';
 import {
   type CallBlockEntry,
   entryStartSeq,
   groupSubagentRuns,
   isCardEntry,
   type SubagentBlockEntry,
+  type ToolGroupEntry,
   type TranscriptEntry,
   transcriptEntryKey,
   type TurnBlockEntry,
@@ -52,6 +53,7 @@ import {
 } from './transcript-item';
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
 import { JumpMarkContext } from './use-transcript-jump';
+import { withWorkRuns, type WorkStep } from './work-runs';
 
 /**
  * Reasoning inside a turn reads as the standalone reasoning bubble does: 13px,
@@ -91,7 +93,6 @@ export const TurnBlock = memo(function TurnBlock({
   soloAgent?: boolean;
 }): React.JSX.Element {
   const nested = useContext(NestedThreadContext);
-  const approvalRequestBody = useContext(ApprovalRequestBodyContext);
   const folded = useWorkFold({
     memoryKey: `turn-block:${block.id}`,
     collapsible: true,
@@ -118,7 +119,7 @@ export const TurnBlock = memo(function TurnBlock({
       <span
         data-role="subagent-label"
         className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase opacity-70">
-        sub-agent
+        helper
       </span>
     );
   const mark = useContext(JumpMarkContext);
@@ -256,7 +257,9 @@ export const TurnBlock = memo(function TurnBlock({
       );
       calls = [];
     };
-    for (const piece of groupSubagentRuns(withReasoningRuns(entries))) {
+    for (const piece of withWorkRuns(
+      groupSubagentRuns(withReasoningRuns(entries)),
+    )) {
       if (piece.type === 'call-block') {
         calls.push(piece);
         continue;
@@ -264,6 +267,19 @@ export const TurnBlock = memo(function TurnBlock({
       flush();
       if (piece.type === 'subagent-run') {
         pushSubagents(piece.id, piece.blocks);
+        continue;
+      }
+      if (piece.type === 'work-run') {
+        markBefore(piece.steps.flatMap(stepRows));
+        const seq = entryStartSeq(piece.steps[0] as ToolGroupEntry);
+        out.push(
+          <TranscriptRow
+            key={`work:${piece.id}`}
+            className={cn(mark?.key === `work:${seq}` && JUMP_MARK_CLASS)}
+            {...jumpAnchorProps('row', seq, `work:${seq}`)}>
+            <WorkRunLine run={piece} renderStep={renderRow} />
+          </TranscriptRow>,
+        );
         continue;
       }
       markBefore(piece.type === 'reasoning-run' ? piece.entries : [piece]);
@@ -336,7 +352,7 @@ export const TurnBlock = memo(function TurnBlock({
       );
     }
     if (item.kind === 'approval_request') {
-      return approvalRequestBody?.(item) ?? null;
+      return <ApprovalRequestBody item={item} />;
     }
     return <TranscriptItem key={item.id} item={item} nodes={nodes} />;
   };
@@ -445,7 +461,7 @@ export const TurnBlock = memo(function TurnBlock({
             <button
               type="button"
               data-slot="turn-block-continues"
-              title="Show where this turn goes on"
+              title="Show where this reply goes on"
               onClick={() => revealTurnBlock(continuesIn)}
               className="shrink-0 rounded-md px-1 text-[12px] font-normal tracking-normal normal-case transition-colors duration-fast hover:bg-accent focus-outline">
               <ContinuedBelowMark slot="turn-block-continued-where" />
@@ -459,6 +475,16 @@ export const TurnBlock = memo(function TurnBlock({
 });
 
 /** A message inside a turn, its live text as the newest delta has it. */
+/** A member's own question, drawn by the screen that answers it; alone in reading how, since that changes with every row. */
+function ApprovalRequestBody({
+  item,
+}: {
+  item: ChatItem;
+}): React.JSX.Element | null {
+  const draw = useContext(ApprovalRequestBodyContext);
+  return <>{draw?.(item)}</>;
+}
+
 function TurnMessage({ row }: { row: ChatItem }): React.JSX.Element {
   const item = useFreshLiveItem(row);
   return (
@@ -471,6 +497,11 @@ function TurnMessage({ row }: { row: ChatItem }): React.JSX.Element {
       </AnswerBlock>
     </div>
   );
+}
+
+/** The transcript rows one step of a stretch of work holds. */
+function stepRows(step: WorkStep): readonly TranscriptEntry[] {
+  return step.type === 'reasoning-run' ? step.entries : [step];
 }
 
 /** A question or approval card, which a folded part of a turn still shows: an answered one is the record of the decision. */

@@ -1,11 +1,8 @@
 import { RowText } from '../components/ui/row';
-import { clip } from './script-describe';
 import { scriptCallName } from './script-payload';
 import { TranscriptDivider } from './transcript-divider';
 
-const TOOL_NAME_CHARS = 40;
-
-const NO_TOOL_SENTENCE = 'The agent continued with a script result';
+const NO_TOOL_SENTENCE = 'The agent went on with a script result';
 
 function listOf(names: readonly string[]): string {
   const last = names.at(-1) ?? '';
@@ -14,16 +11,19 @@ function listOf(names: readonly string[]): string {
     : `${names.slice(0, -1).join(', ')} and ${last}`;
 }
 
-function sentenceOf(names: readonly string[]): string {
-  return names.length === 0
-    ? NO_TOOL_SENTENCE
-    : `The agent continued with the result${names.length > 1 ? 's' : ''} of ${listOf(names)}`;
+function sentenceOf(names: readonly string[], named: boolean): string {
+  if (names.length === 0) {
+    return NO_TOOL_SENTENCE;
+  }
+  const result = names.length > 1 ? 'results' : 'result';
+  return named
+    ? `The agent went on with the ${result} of ${listOf(names)}`
+    : `The agent went on with the ${result}`;
 }
 
 /**
  * What the divider says where a late script result opened the agent's turn:
- * `text` names every tool, each cut to {@link TOOL_NAME_CHARS}; `title` is
- * the same sentence with every name whole.
+ * `text` says the agent went on, `title` adds every tool's name.
  */
 export function lateResultSentence(tools: readonly string[]): {
   text: string;
@@ -31,8 +31,8 @@ export function lateResultSentence(tools: readonly string[]): {
 } {
   const names = tools.map(scriptCallName);
   return {
-    text: sentenceOf(names.map((name) => clip(name, TOOL_NAME_CHARS))),
-    title: sentenceOf(names),
+    text: sentenceOf(names, false),
+    title: sentenceOf(names, true),
   };
 }
 

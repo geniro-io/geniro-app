@@ -26,6 +26,7 @@ export function SplitButton({
   label,
   title,
   className,
+  menuClassName,
 }: {
   children: React.ReactNode;
   groups: MenuGroup[];
@@ -50,6 +51,7 @@ export function SplitButton({
   /** The labelled half's hover sentence. */
   title?: string;
   className?: string;
+  menuClassName?: string;
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
@@ -86,6 +88,7 @@ export function SplitButton({
           variant === 'secondary'
             ? 'before:bg-foreground/8'
             : 'before:bg-primary-foreground/25',
+          menuClassName,
         )}
         disabled={menuHeld}
         aria-disabled={held || undefined}

@@ -4,15 +4,21 @@ import { Button } from '../components/ui/button';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
+/** One line of two pills: the agent's keeps its words, so it gives up its glyph and its effort. */
+const PHONE_PILLS_CLASS =
+  'grid max-w-full grid-cols-[fit-content(55%)_minmax(0,auto)] gap-[8px] [&_[data-slot=who-chip]>.contents>:nth-child(n+3)]:hidden [&_[data-slot=who-chip]>svg:first-child]:hidden';
+
 /**
  * The new-chat screen's layout: the question, the composer box, then the saved
  * setups. On a phone the question and the setups scroll and the composer docks
- * at the bottom, the place the chat starts in just above it.
+ * at the bottom, the place the chat starts in and who works just above it.
  */
 export function NewChatSetup({
   phone = false,
   onBack,
   where = null,
+  who = null,
+  firstMessage = null,
   composer,
   setups,
   notice,
@@ -22,8 +28,12 @@ export function NewChatSetup({
   phone?: boolean;
   /** Phone: the way back to the chat list, from the page's own header. */
   onBack?: () => void;
-  /** Phone: the where pill, over the composer; a Mac has it inside. */
+  /** Phone: the place's pill, over the composer; a Mac has it inside, as it has the next two. */
   where?: React.ReactNode;
+  /** Phone: the pill saying who works, beside the place. */
+  who?: React.ReactNode;
+  /** Phone: who in a team gets the first message, where there is a choice. */
+  firstMessage?: React.ReactNode;
   /** The composer box. */
   composer: React.ReactNode;
   /** The saved setups. */
@@ -63,14 +73,20 @@ export function NewChatSetup({
             {setups}
           </div>
         </div>
-        <div className="mx-[10px] mb-[6px] shrink-0">
+        <div className="mx-[12px] mt-[8px] mb-[10px] shrink-0">
           {unsent === null ? null : <div className="pb-[8px]">{unsent}</div>}
           {hasNotice ? (
             <div data-slot="new-chat-notice" className="pb-[8px]">
               {notice}
             </div>
           ) : null}
-          <div className="flex pb-[8px]">{where}</div>
+          <div className="flex flex-col items-start gap-[8px] px-[4px] pb-[8px]">
+            <div className={PHONE_PILLS_CLASS}>
+              {where}
+              {who}
+            </div>
+            {firstMessage}
+          </div>
           {composer}
         </div>
       </div>

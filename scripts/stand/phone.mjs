@@ -49,7 +49,6 @@ import {
   REFUSED_EXIT_CODE,
   newLaunchId,
   parseLaunchId,
-  proofTarget,
   readOwner,
   updateLaunchRecord,
   verifyLaunch,
@@ -175,13 +174,12 @@ async function standGateway(launch) {
   if (!id.startsWith('stand-')) {
     throw new LaunchRefused(`${id} is not a stand's launch id`);
   }
-  const { record, targets } = await verifyLaunch(id);
+  const { record, target } = await verifyLaunch(id);
   if (record.mode === 'dev') {
     throw new Error(
       `stand ${id} runs the vite dev server, whose gateway answers the phone page 403: boot it with --built (or --app) and --remote-access`,
     );
   }
-  const target = proofTarget(record, targets);
   const session = await cdpSession(target);
   try {
     await verifyLaunch(id, { session, targetId: target.id });

@@ -7,6 +7,7 @@ import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
+  McpToolIndexHint,
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
@@ -20,7 +21,10 @@ import {
   takeAnswer,
   threadOutcomeResultText,
 } from './record-outcome.reader';
-import { recordOutcomeSchema } from './record-outcome.schema';
+import {
+  recordOutcomeIndexHint,
+  recordOutcomeSchema,
+} from './record-outcome.schema';
 
 /** `record_outcome` — record how this thread ended, or where one pull request of it stands. */
 export class RecordOutcomeTool extends BaseMcpTool {
@@ -40,6 +44,10 @@ export class RecordOutcomeTool extends BaseMcpTool {
 
   protected inputSchema(): Record<string, unknown> {
     return recordOutcomeSchema();
+  }
+
+  protected catalogHint(): McpToolIndexHint {
+    return recordOutcomeIndexHint();
   }
 
   protected async run(

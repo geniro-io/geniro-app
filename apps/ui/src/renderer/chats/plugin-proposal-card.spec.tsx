@@ -195,9 +195,11 @@ describe('PluginProposalCard', () => {
     const said = (): string | null | undefined =>
       el.querySelector('[data-slot="plugin-not-saved"]')?.textContent;
 
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toBe('Not saved');
+    const outcomeWord = el.querySelector<HTMLElement>(
+      '[data-slot="receipt-verb"]',
+    )!;
+    expect(outcomeWord.textContent).toBe('Not saved');
+    expect(outcomeWord.dataset.whole).toBe('true');
     expect(said()).toBe(reason);
 
     openFold(el);

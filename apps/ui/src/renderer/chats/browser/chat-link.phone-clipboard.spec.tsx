@@ -107,8 +107,11 @@ describe('a phone copies a path from the tap, the only place the browser lets it
     });
     expect(copies).toEqual([]);
 
-    const copyPath = [...document.querySelectorAll('button')].find(
-      (button) => button.getAttribute('aria-label') === 'Copy path',
+    await act(async () => {
+      tap(document.querySelector('[aria-label="More for this file"]')!);
+    });
+    const copyPath = [...document.querySelectorAll('[role="option"]')].find(
+      (item) => item.textContent === 'Copy path',
     );
     expect(copyPath).toBeDefined();
     await act(async () => {

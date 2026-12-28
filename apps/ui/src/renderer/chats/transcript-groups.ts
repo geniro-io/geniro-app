@@ -87,12 +87,7 @@ import {
   readTaskAnnouncement,
 } from './task-payload';
 import { readTeamNotePayload, savedTeamNoteSeq } from './team-note-payload';
-import {
-  isAgentToolName,
-  toolKindOf,
-  type ToolOperation,
-  toolOperationOf,
-} from './tool-kind';
+import { isAgentToolName, toolKindOf, toolOperationOf } from './tool-kind';
 import {
   formatToolName,
   resultDiffsOf,
@@ -173,6 +168,8 @@ function isCallEnvelopeResult(payload: unknown): boolean {
 export interface ToolPair {
   call: ChatItem;
   result: ChatItem | null;
+  /** Its permission request kept it from running: refused, or not answered yet. */
+  heldBack?: 'refused' | 'unanswered';
   /**
    * An `execute` call's script calls, in the order they were made: the rows the
    * daemon tagged with its id, folded here and never drawn in the flow. Set on
@@ -1990,7 +1987,7 @@ export function subagentTitle(block: SubagentBlockEntry): string {
     // So the identity is what is shown, because it is what is known. Its tail
     // rather than the whole: `toolu_01AD1kjdJCqfkzGRTjn5M6mo` is twenty-odd
     // characters of prefix shared by every row, and it is the end that differs.
-    `Sub-agent ${subagentRef(block.id)}`
+    `Helper ${subagentRef(block.id)}`
   );
 }
 
@@ -3392,6 +3389,81 @@ function foldOneMore(
   ]);
 }
 
+/** The nearest earlier unanswered call that `request` asks about: same tool, member, sub-agent and call. */
+function callAskedAbout(
+  unanswered: ReadonlyMap<string, ChatItem>,
+  request: ChatItem,
+  toolName: string,
+  input?: string,
+): string | null {
+  const open = [...unanswered.entries()]
+    .reverse()
+    .find(
+      ([, call]) =>
+        payloadString(call.payload, 'name') === toolName &&
+        call.memberId === request.memberId &&
+        subagentIdOf(call) === subagentIdOf(request) &&
+        (call.inCall ?? null) === (request.inCall ?? null) &&
+        (input === undefined || inputTextOf(call) === input),
+    );
+  return open?.[0] ?? null;
+}
+
+function inputTextOf(row: ChatItem): string {
+  return JSON.stringify(
+    (row.payload as { input?: unknown } | null)?.input ?? null,
+  );
+}
+
+/**
+ * The calls a permission request kept from running: refused by the user, or
+ * still without an answer and a result. Matched on the arguments too, since an
+ * agent may ask about several calls of one tool at once.
+ */
+function heldBackCallsOf(
+  items: readonly ChatItem[],
+): Map<string, 'refused' | 'unanswered'> {
+  const unanswered = new Map<string, ChatItem>();
+  const askedAbout = new Map<string, string>();
+  const heldBack = new Map<string, 'refused' | 'unanswered'>();
+  for (const item of items) {
+    const id = payloadString(item.payload, 'id');
+    if (id === null) {
+      continue;
+    }
+    if (item.kind === 'tool_call') {
+      unanswered.set(id, item);
+    } else if (item.kind === 'tool_result') {
+      unanswered.delete(id);
+      if (heldBack.get(id) === 'unanswered') {
+        heldBack.delete(id);
+      }
+    } else if (item.kind === 'approval_request') {
+      const toolName = payloadString(item.payload, 'toolName');
+      const call =
+        toolName === null
+          ? null
+          : callAskedAbout(unanswered, item, toolName, inputTextOf(item));
+      if (call !== null) {
+        unanswered.delete(call);
+        askedAbout.set(id, call);
+        heldBack.set(call, 'unanswered');
+      }
+    } else if (item.kind === 'approval_verdict') {
+      const call = askedAbout.get(id);
+      if (call === undefined) {
+        continue;
+      }
+      if ((item.payload as { allow?: unknown }).allow === true) {
+        heldBack.delete(call);
+      } else {
+        heldBack.set(call, 'refused');
+      }
+    }
+  }
+  return heldBack;
+}
+
 /**
  * The tool calls a question card speaks for: for each `approval_request` that
  * carries questions, the nearest earlier unanswered call of the same tool by
@@ -3429,18 +3501,10 @@ export function questionToolCallIdsOf(items: readonly ChatItem[]): Set<string> {
     ) {
       continue;
     }
-    const open = [...unanswered.entries()]
-      .reverse()
-      .find(
-        ([, call]) =>
-          payloadString(call.payload, 'name') === payload.toolName &&
-          call.memberId === item.memberId &&
-          subagentIdOf(call) === subagentIdOf(item) &&
-          (call.inCall ?? null) === (item.inCall ?? null),
-      );
-    if (open !== undefined) {
-      claimed.add(open[0]);
-      unanswered.delete(open[0]);
+    const call = callAskedAbout(unanswered, item, payload.toolName);
+    if (call !== null) {
+      claimed.add(call);
+      unanswered.delete(call);
     }
   }
   return claimed;
@@ -3759,6 +3823,7 @@ export function groupTranscript(
     }
   }
   const questionToolCallIds = questionToolCallIdsOf(items);
+  const heldBackCalls = heldBackCallsOf(items);
   // A `team_note` or `record_outcome` call is hidden because its row tells the
   // story — but a REFUSED one writes no row, so its call and the refusal stay
   // on screen.
@@ -3940,7 +4005,12 @@ export function groupTranscript(
         }
         continue;
       }
-      const pair: ToolPair = { call: item, result: null };
+      const heldBack = callId === null ? undefined : heldBackCalls.get(callId);
+      const pair: ToolPair = {
+        call: item,
+        result: null,
+        ...(heldBack === undefined ? {} : { heldBack }),
+      };
       if (callId) {
         pairsByCallId.set(callId, pair);
       }
@@ -5486,7 +5556,11 @@ export function toolPairStatus(pair: ToolPair, settled: boolean): BlockStatus {
     outcome?: unknown;
   } | null;
   // TWIN PARSER: `outcome` of the daemon's `tool_result` event.
-  if (payload?.outcome === 'stopped' || isNotSent(pair)) {
+  if (
+    payload?.outcome === 'stopped' ||
+    pair.heldBack === 'refused' ||
+    isNotSent(pair)
+  ) {
     return 'stopped';
   }
   return payload?.isError === true ? 'error' : 'done';
@@ -5517,7 +5591,7 @@ function diffPathOf(result: ChatItem | null): string | null {
 
 /**
  * The collapsed group's one-line summary, Claude/Cursor-style:
- * "Read 4 files · ran 3 commands · edited 1 file".
+ * "Read 4 files, edited 1, ran 3 commands".
  *
  * Every bucket names what the agent DID, because a bare "Used 7 tools" is the
  * one thing a reader cannot act on — seven reads and seven edits are the same
@@ -5652,79 +5726,60 @@ export function pullFileChangesOutOfGroups(
 }
 
 export function toolGroupSummary(pairs: readonly ToolPair[]): string {
-  const sent = pairs.filter((pair) => !isNotSent(pair));
-  const unsent = pairs.length - sent.length;
-  if (unsent === 0) {
-    return sentSummary(sent);
+  const ran: ToolPair[] = [];
+  const others = new Map<string, ToolPair[]>();
+  for (const pair of pairs) {
+    const fate = unrunFateOf(pair);
+    if (fate === null) {
+      ran.push(pair);
+    } else {
+      others.set(fate, [...(others.get(fate) ?? []), pair]);
+    }
   }
-  return sent.length === 0
-    ? `${plural(unsent, 'call')} not sent`
-    : `${sentSummary(sent)} · ${unsent} not sent`;
+  const parts = ran.length === 0 ? [] : [sentSummary(ran)];
+  for (const [fate, held] of others) {
+    parts.push(
+      `${parts.length === 0 ? plural(held.length, unrunNounOf(held)) : String(held.length)} ${fate}`,
+    );
+  }
+  return parts.join(', ');
+}
+
+/** Why a call never ran, in the summary's words; null for one that ran. */
+function unrunFateOf(pair: ToolPair): string | null {
+  if (isNotSent(pair)) {
+    return 'not sent';
+  }
+  return pair.heldBack === 'refused'
+    ? 'not allowed'
+    : pair.heldBack === 'unanswered'
+      ? 'not run'
+      : null;
+}
+
+function unrunNounOf(pairs: readonly ToolPair[]): string {
+  return pairs.every(
+    (pair) =>
+      !isNotSent(pair) && toolOperationOf(pair.call.payload) === 'execute',
+  )
+    ? 'command'
+    : 'call';
 }
 
 function sentSummary(pairs: readonly ToolPair[]): string {
-  const { spoken, accounted } = foldToolGroup(pairs);
-  const parts = spoken.map((phrase) => phrase.text);
+  const { parts, accounted } = foldToolGroup(pairs);
   if (parts.length === 0 || accounted < pairs.length) {
     parts.unshift(`Used ${plural(pairs.length, 'tool')}`);
-    return parts.join(' · ');
+    return parts.join(', ');
   }
   // The breakdown is now the whole line, so it opens the sentence.
   const [first, ...rest] = parts;
-  return [first!.charAt(0).toUpperCase() + first!.slice(1), ...rest].join(
-    ' · ',
-  );
+  return [first!.charAt(0).toUpperCase() + first!.slice(1), ...rest].join(', ');
 }
 
-/**
- * How many operation glyphs a collapsed group's header carries.
- *
- * Three because the header is a one-line summary sitting in a narrow column and
- * a strip of glyphs long enough to need counting has stopped being a glance —
- * and because the phrases behind them are already spelled out in the sentence
- * beside it, so the icons are an index into that sentence rather than a
- * replacement for it.
- */
-const MAX_GROUP_OPERATION_ICONS = 3;
-
-/**
- * The operations a collapsed group's header should draw glyphs for — the same
- * ones {@link toolGroupSummary} SPEAKS, in the same order, capped.
- *
- * Off the same fold as the sentence, deliberately: a second pass over the pairs
- * is how an icon strip comes to disagree with the words next to it (a group
- * reading "read 2 files" under a terminal glyph). It also means the strip
- * inherits the summary's own honesty rules for free — an operation the sentence
- * cannot account for gets no glyph either, rather than a picture asserting
- * something the text declined to.
- *
- * `delegate`, `delete` and `move` are counted by the fold and never spoken, so
- * they draw nothing here either — see the note beside their phrases.
- */
-export function toolGroupOperations(
-  pairs: readonly ToolPair[],
-): ToolOperation[] {
-  return foldToolGroup(pairs.filter((pair) => !isNotSent(pair)))
-    .spoken.map((phrase) => phrase.operation)
-    .slice(0, MAX_GROUP_OPERATION_ICONS);
-}
-
-/** One thing a group is reported to have done: the operation, and its wording. */
-interface ToolGroupPhrase {
-  operation: ToolOperation;
-  text: string;
-}
-
-/**
- * The ONE pass over a group's pairs, feeding both the header's sentence and its
- * glyphs.
- *
- * Split out of {@link toolGroupSummary} rather than copied so the two readings
- * cannot drift — the same reason `toolOperationOf` is one classifier serving
- * both the summary and the per-row icon.
- */
+/** The pass over a group's pairs behind its sentence. */
 function foldToolGroup(pairs: readonly ToolPair[]): {
-  spoken: ToolGroupPhrase[];
+  parts: string[];
   accounted: number;
 } {
   let commands = 0;
@@ -5824,59 +5879,39 @@ function foldToolGroup(pairs: readonly ToolPair[]): {
         break;
     }
   }
-  const spoken: ToolGroupPhrase[] = [];
+  const parts: string[] = [];
+  let namedFiles = false;
+  const speakFiles = (verb: string, count: number): void => {
+    parts.push(`${verb} ${namedFiles ? String(count) : plural(count, 'file')}`);
+    namedFiles = true;
+  };
   if (opened.size > 0) {
-    spoken.push({
-      operation: 'read',
-      text: `read ${plural(opened.size, 'file')}`,
-    });
+    speakFiles('read', opened.size);
   }
   if (searches > 0) {
-    spoken.push({
-      operation: 'search',
-      text: `searched ${plural(searches, 'time')}`,
-    });
-  }
-  if (commands > 0) {
-    spoken.push({
-      operation: 'execute',
-      text: `ran ${plural(commands, 'command')}`,
-    });
+    parts.push(`searched ${plural(searches, 'time')}`);
   }
   if (edited.size > 0) {
-    spoken.push({
-      operation: 'edit',
-      text: `edited ${plural(edited.size, 'file')}`,
-    });
+    speakFiles('edited', edited.size);
   }
   if (created.size > 0) {
-    spoken.push({
-      operation: 'create',
-      text: `created ${plural(created.size, 'file')}`,
-    });
+    speakFiles('created', created.size);
+  }
+  if (commands > 0) {
+    parts.push(`ran ${plural(commands, 'command')}`);
   }
   if (fetches > 0) {
-    spoken.push({
-      operation: 'fetch',
-      text: `fetched ${plural(fetches, 'page')}`,
-    });
+    parts.push(`fetched ${plural(fetches, 'page')}`);
   }
   // `delegations` is counted into `accounted` and then deliberately NOT
   // spoken: a delegation already renders as its own sub-agent block directly
-  // below this row, so naming it here says the same thing twice — which is
-  // what "Delegated to 5 subagents" sitting over five sub-agent cards actually
-  // looked like. It stays ACCOUNTED for so a group that MIXES delegations with
-  // real work still reads as its breakdown ("Read 3 files") rather than
-  // falling through to the "Used N tools" catch-all. A group of nothing BUT
-  // delegations never reaches a reader at all: `buildSubagentBlocks` strips
-  // those pairs out and drops the emptied group.
+  // below this row, so naming it here says the same thing twice. It stays
+  // ACCOUNTED for so a group that MIXES delegations with real work still reads
+  // as its breakdown rather than falling through to the "Used N tools" line.
   if (mcpCalls > 0) {
-    spoken.push({
-      operation: 'mcp',
-      text: `called ${plural(mcpCalls, 'MCP tool')}`,
-    });
+    parts.push(`called ${plural(mcpCalls, 'MCP tool')}`);
   }
-  return { spoken, accounted };
+  return { parts, accounted };
 }
 
 /** One-line argument preview for a tool row (the command, the path, …). */

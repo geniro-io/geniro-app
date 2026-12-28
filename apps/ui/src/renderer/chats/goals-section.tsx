@@ -21,9 +21,6 @@ export interface RunGoals {
   checks?: GoalChecksContext;
   /** Asks the daemon to compare the proofs with the code again. */
   refresh?: () => Promise<unknown>;
-  /** The Goals view was asked for from outside the panel. */
-  showGoals?: boolean;
-  onGoalsShown?: () => void;
 }
 
 /**
@@ -46,7 +43,7 @@ export function GoalsSection({
           <span
             data-slot="goals-figure"
             title="Achieved of the goals not dropped"
-            className="text-[11px] text-muted-foreground tabular-nums">
+            className="text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums">
             {figure} achieved
           </span>
         )

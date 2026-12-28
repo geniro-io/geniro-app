@@ -72,7 +72,7 @@ describe('thread message rows in the transcript', () => {
       '[data-slot="thread-event-card"]',
     );
     expect(card?.dataset.kind).toBe('woken');
-    expect(card?.textContent).toContain('Woken by a message from');
+    expect(card?.textContent).toContain('Went on after a message from');
     expect(card?.textContent).toContain('Pelican');
     expect(el.textContent).not.toContain('Woken by a message from Pelican.');
   });

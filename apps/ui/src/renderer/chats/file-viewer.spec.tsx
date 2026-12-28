@@ -100,6 +100,18 @@ async function press(label: string): Promise<void> {
   });
 }
 
+async function openMenu(): Promise<HTMLButtonElement[]> {
+  await act(async () => {
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="More for this file"]')!
+      .click();
+  });
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+}
+
+const menuLabels = async (): Promise<(string | null)[]> =>
+  (await openMenu()).map((option) => option.textContent);
+
 describe('FileViewerDialog — text', () => {
   it('draws Markdown rendered, and its source with line numbers on Source', async () => {
     const read = vi.fn(() =>
@@ -159,7 +171,7 @@ describe('FileViewerDialog — what is not shown at once', () => {
     await open('/Users/me/notes.md', read);
 
     expect(slot('file-viewer-confirm')?.textContent).toContain(
-      'outside the thread’s folders',
+      'outside the chat’s folders',
     );
     expect(document.body.textContent).not.toContain('private notes');
 
@@ -302,7 +314,7 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('gives every press of the viewer a finger on a phone and keeps the desktop size', async () => {
+  it('gives every press of a file that is not shown a finger on a phone and keeps the desktop size', async () => {
     const classOf = (label: string): string =>
       [...document.querySelectorAll('button')].find(
         (entry) =>
@@ -318,13 +330,6 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
       expect(classes).toContain(phone);
       expect(classes).toContain(desktop);
     };
-
-    await open('/repo/report.md', () =>
-      Promise.resolve(answer({ text: '# Report' })),
-    );
-    for (const label of ['Copy contents', 'Show in Finder', 'Open in editor']) {
-      takesAFinger(label, 'max-sm:h-touch', 'h-control');
-    }
 
     await open('/repo/gone.md', () =>
       Promise.reject(
@@ -348,10 +353,10 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     takesAFinger('Copy details', 'max-sm:after:h-touch', 'size-5');
   });
 
-  it('draws the Rendered and Source switch at the phone size on a phone only', async () => {
+  it('draws the Read and Source switch at the phone size on a phone only', async () => {
     const renderedClass = (): string =>
       [...document.querySelectorAll('button')].find(
-        (entry) => entry.textContent?.trim() === 'Rendered',
+        (entry) => entry.textContent?.trim() === 'Read',
       )?.className ?? '';
 
     await open('/repo/report.md', () =>
@@ -400,6 +405,7 @@ describe('FileViewerDialog — actions by client', () => {
       Promise.resolve(answer({ text: '# Report' })),
     );
 
+    await openMenu();
     await press('Open in editor');
     await act(async () => {
       await Promise.resolve();
@@ -417,24 +423,60 @@ describe('FileViewerDialog — actions by client', () => {
       Promise.resolve(answer({ text: '# Report' })),
     );
 
-    expect(button('Show in Finder')).toBeDefined();
+    expect(await menuLabels()).toEqual([
+      'Copy path',
+      'Show in Finder',
+      'Open in editor',
+    ]);
     await press('Open in editor');
 
     expect(openInTextEditor).toHaveBeenCalledWith('/repo/report.md');
   });
 
-  it('offers Copy path, not Finder or the editor, on a paired phone', async () => {
+  it('keeps Finder and the editor greyed on a paired phone, where Copy path works', async () => {
     remote.isRemote = true;
     await open('/repo/report.md', () =>
       Promise.resolve(answer({ text: '# Report' })),
     );
 
-    const labels = [...document.querySelectorAll('button')].map(
-      (entry) => entry.getAttribute('aria-label') ?? entry.textContent?.trim(),
+    const options = await openMenu();
+    const enabled = options.filter((option) => !option.disabled);
+    expect(enabled.map((option) => option.textContent)).toEqual(['Copy path']);
+    expect(
+      options
+        .filter((option) => option.disabled)
+        .every((option) => option.textContent?.includes('On your Mac')),
+    ).toBe(true);
+    expect(options).toHaveLength(3);
+  });
+
+  it('says the size and copies the path behind ⋯, and says it copied', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    await open('/repo/report.md', () =>
+      Promise.resolve(answer({ text: '# Report', size: 2048 })),
     );
-    expect(labels).toContain('Copy path');
-    expect(labels).not.toContain('Show in Finder');
-    expect(labels).not.toContain('Open in editor');
+    expect(document.body.textContent).not.toContain('2 KB');
+
+    await openMenu();
+    expect(document.body.textContent).toMatch(/2(\.0)? KB/);
+    await press('Copy path');
+
+    expect(writeText).toHaveBeenCalledWith('/repo/report.md');
+    expect(slot('copied-note')?.textContent).toBe('Path copied');
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
+  it('gives a folder and a binary file the way to Finder where they stand', async () => {
+    for (const state of ['folder', 'binary'] as const) {
+      await open(`/repo/${state}`, () => Promise.resolve(answer({ state })));
+      expect(slot(`file-viewer-${state}`)?.textContent).toContain(
+        'Show in Finder',
+      );
+    }
   });
 
   it('closes on Escape', async () => {

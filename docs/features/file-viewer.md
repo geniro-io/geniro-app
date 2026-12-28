@@ -24,7 +24,7 @@ The link wears a small icon for its kind of file, and its tooltip says what the 
 - **Copy contents** copies the whole text. On a file shown only from its beginning it reads **Copy the beginning** and copies what is shown.
 - **Show in Finder** selects the file in its folder; nothing is launched.
 - **Open in editor** hands a text file to your Mac's default text editor (the one macOS opens plain text with). A script or a `.command` file opens there as text and never runs.
-- **Esc** closes the viewer.
+- The file opens as a page, with the title bar and the left column in sight. **Back** or **Esc** returns to the chat where you left it.
 
 ## What waits for you
 

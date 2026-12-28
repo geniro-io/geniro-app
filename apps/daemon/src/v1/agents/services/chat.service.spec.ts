@@ -2695,14 +2695,15 @@ describe('ChatService', () => {
         ).toEqual(order);
       });
 
-      it('appends a pinned run the client never named', async () => {
+      it('keeps a pinned run the client never named in its place', async () => {
         const { service } = setup();
         const [a, b, c] = await band(service, dir);
-        // `c` was pinned in another window while this drag was in flight — it
-        // must not lose its place because a stale client failed to mention it.
-        expect(
-          (await service.reorderPinned(null, [b!, a!])).map((run) => run.id),
-        ).toEqual([b, a, c]);
+        const order = async (ids: string[]): Promise<string[]> =>
+          (await service.reorderPinned(null, ids)).map((run) => run.id);
+
+        expect(await order([b!, a!])).toEqual([b, a, c]);
+        expect(await order([c!, a!])).toEqual([b, c, a]);
+        expect(await order([a!, b!])).toEqual([a, c, b]);
       });
 
       it('ignores an id that names nothing pinned in THIS scope', async () => {

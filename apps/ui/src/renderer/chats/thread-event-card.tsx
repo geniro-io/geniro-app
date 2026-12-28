@@ -333,7 +333,7 @@ function ThreadMessageLine({
           data-slot="thread-event-open"
           aria-label={`Open ${name}`}
           onClick={() => open(runId)}
-          className="rounded-sm text-[12.5px] font-medium text-foreground transition-colors duration-fast hover:text-muted-foreground focus-outline">
+          className="rounded-sm text-[12.5px] font-medium text-foreground transition-colors duration-fast hover:text-muted-foreground focus-outline max-sm:min-h-touch max-sm:text-[13px]">
           {from}
         </button>
       )}

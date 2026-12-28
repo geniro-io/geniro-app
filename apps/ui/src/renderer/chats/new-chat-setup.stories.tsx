@@ -181,6 +181,37 @@ function NewChatScreen({
       defaultOpen={defaultOpen}
     />
   );
+  const who = (
+    <WhoChip
+      look={phone ? 'pill' : 'flat'}
+      target={target}
+      onTargetChange={setTarget}
+      teams={TEAMS}
+      cliDetections={DETECTIONS}
+      settings={{
+        agentKind: 'claude',
+        models: MODELS,
+        model: null,
+        onModelChange: () => undefined,
+        efforts: EFFORTS,
+        effort: null,
+        onEffortChange: () => undefined,
+        approvalCapability: APPROVAL,
+        approval: 'ask',
+        onApprovalChange: () => undefined,
+        windows: [],
+        contextWindow: null,
+        onContextWindowChange: () => undefined,
+        parameters: [],
+        parameterValues: {},
+        onParameterChange: () => undefined,
+        configProfiles: [],
+        configDirUnavailableReason: null,
+        onAutoCompactChange: () => undefined,
+        autoCompactPercent: null,
+      }}
+    />
+  );
   return (
     <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
       <div
@@ -191,6 +222,7 @@ function NewChatScreen({
           notice={notice}
           unsent={unsent}
           where={phone ? where : null}
+          who={phone ? who : null}
           composer={
             <div
               className={
@@ -205,34 +237,7 @@ function NewChatScreen({
               <div className="flex items-center gap-[2px]">
                 {phone ? null : where}
                 <span className="flex-1" />
-                <WhoChip
-                  target={target}
-                  onTargetChange={setTarget}
-                  teams={TEAMS}
-                  cliDetections={DETECTIONS}
-                  settings={{
-                    agentKind: 'claude',
-                    models: MODELS,
-                    model: null,
-                    onModelChange: () => undefined,
-                    efforts: EFFORTS,
-                    effort: null,
-                    onEffortChange: () => undefined,
-                    approvalCapability: APPROVAL,
-                    approval: 'ask',
-                    onApprovalChange: () => undefined,
-                    windows: [],
-                    contextWindow: null,
-                    onContextWindowChange: () => undefined,
-                    parameters: [],
-                    parameterValues: {},
-                    onParameterChange: () => undefined,
-                    configProfiles: [],
-                    configDirUnavailableReason: null,
-                    onAutoCompactChange: () => undefined,
-                    autoCompactPercent: null,
-                  }}
-                />
+                {phone ? null : who}
               </div>
             </div>
           }
@@ -240,6 +245,7 @@ function NewChatScreen({
             <SavedSetups
               phone={phone}
               configs={configs}
+              library={{ agents: [], teams: TEAMS, projects: [] }}
               appliedId="c2"
               colorOf={(id) =>
                 PROJECTS.find((project) => project.id === id)?.color
@@ -270,7 +276,7 @@ export const Desk: Story = {};
 /** The same screen with the where menu open. */
 export const WhereOpen: Story = { args: { defaultOpen: true } };
 
-/** The phone width: the setups as a list, the place over the docked composer. */
+/** The phone width: the setups as a list, the place and who works over the docked composer. */
 export const Phone: Story = { args: { width: 390 } };
 
 /** With no setup saved, the way in for a chat from the terminal. */

@@ -3,7 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { pressFold, verdictOf } from '../__tests__/receipt';
+import {
+  foldToggleOf,
+  pressFold,
+  settledLineOf,
+  verdictOf,
+} from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
@@ -46,7 +51,7 @@ function press(label: string): void {
 }
 
 describe('the new-host card in the gallery layout', () => {
-  it('draws Approve and Allow for this session from the left of the footer bar, and Deny last, pushed to its far end', () => {
+  it('draws Allow and the remembering option, and the refusal last', () => {
     act(() =>
       root.render(
         <CardLayoutProvider value="gallery">
@@ -64,14 +69,10 @@ describe('the new-host card in the gallery layout', () => {
     expect(footer.dataset.layout).toBe('gallery');
     const buttons = [...footer.querySelectorAll('button')];
     expect(buttons.map((b) => b.textContent)).toEqual([
-      'Approve',
-      'Allow for this session',
-      'Deny',
+      'Allow',
+      'Allow in this chat',
+      'Don’t allow',
     ]);
-    expect(buttons[2]!.className).toContain('ml-auto');
-    expect(buttons[2]!.parentElement!.className).not.toContain(
-      'justify-center',
-    );
   });
 });
 
@@ -95,7 +96,27 @@ describe('the new-host card', () => {
     expect(container.textContent).toContain('https://staging.acme.dev/login');
   });
 
-  it('sends Approve and Deny as a plain verdict', () => {
+  it('keeps keyboard focus on the answered card’s fold control as it opens and folds', () => {
+    act(() =>
+      root.render(
+        <BrowserHostCard
+          request={REQUEST}
+          verdict={true}
+          onRespond={vi.fn()}
+        />,
+      ),
+    );
+    foldToggleOf(container)!.focus();
+    for (const expanded of ['true', 'false']) {
+      pressFold(container);
+      expect(document.activeElement).toBe(foldToggleOf(container));
+      expect(document.activeElement?.getAttribute('aria-expanded')).toBe(
+        expanded,
+      );
+    }
+  });
+
+  it('sends Allow as a plain verdict', () => {
     const onRespond = vi.fn();
     act(() =>
       root.render(
@@ -106,11 +127,11 @@ describe('the new-host card', () => {
         />,
       ),
     );
-    press('Approve');
+    press('Allow');
     expect(onRespond).toHaveBeenCalledWith(true);
   });
 
-  it('sends Deny as a refusal', () => {
+  it('sends Don’t allow as a refusal', () => {
     const onRespond = vi.fn();
     act(() =>
       root.render(
@@ -121,11 +142,11 @@ describe('the new-host card', () => {
         />,
       ),
     );
-    press('Deny');
+    press('Don’t allow');
     expect(onRespond).toHaveBeenCalledWith(false);
   });
 
-  it('sends Allow for this session as optionId session', () => {
+  it('sends Allow in this chat as optionId session', () => {
     const onRespond = vi.fn();
     act(() =>
       root.render(
@@ -136,7 +157,7 @@ describe('the new-host card', () => {
         />,
       ),
     );
-    press('Allow for this session');
+    press('Allow in this chat');
     expect(onRespond).toHaveBeenCalledWith(
       true,
       undefined,
@@ -151,22 +172,20 @@ describe('the new-host card', () => {
         <BrowserHostCard
           request={REQUEST}
           verdict
-          verdictOption="Allow for this session"
+          verdictOption="Allow in this chat"
           onRespond={vi.fn()}
         />,
       ),
     );
-    const summary = container.querySelector(
-      '[data-slot="settled-card-summary"]',
-    );
-    expect(summary?.textContent).toContain('You approved');
-    expect(summary?.textContent).toContain('staging.acme.dev');
-    expect(summary?.textContent).toContain('Allow for this session');
+    const summary = settledLineOf(container);
+    expect(summary).toContain('You allowed');
+    expect(summary).toContain('staging.acme.dev');
+    expect(summary).toContain('Allow in this chat');
     expect(container.textContent).not.toContain(REQUEST.url);
     pressFold(container);
     expect(container.textContent).toContain(REQUEST.url);
     expect(container.querySelector('[data-slot="receipt"] button')).toBeNull();
-    expect(verdictOf(container).textContent).toContain('You approved');
+    expect(verdictOf(container).textContent).toContain('You allowed');
     pressFold(container);
     expect(container.textContent).not.toContain(REQUEST.url);
   });
@@ -181,9 +200,9 @@ describe('the new-host card', () => {
         />,
       ),
     );
-    expect(button('Approve')!.disabled).toBe(true);
-    expect(button('Allow for this session')!.disabled).toBe(true);
-    expect(button('Deny')!.disabled).toBe(false);
+    expect(button('Allow')!.disabled).toBe(true);
+    expect(button('Allow in this chat')!.disabled).toBe(true);
+    expect(button('Don’t allow')!.disabled).toBe(false);
   });
 });
 
@@ -207,8 +226,8 @@ describe('an approval row for browser_host', () => {
       null,
     );
     expect(container.textContent).toContain('Agent wants to run a tool');
-    expect(button('Approve')).toBeDefined();
-    expect(button('Deny')).toBeDefined();
+    expect(button('Allow')).toBeDefined();
+    expect(button('Don’t allow')).toBeDefined();
   });
 });
 

@@ -35,6 +35,7 @@ import {
 } from './plugin-surface';
 import {
   type CardFold,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -254,12 +255,14 @@ export function PluginProposalCard({
   const frame = (
     <TranscriptCard
       data-slot="plugin-proposal-card"
-      needsYou={verdict === null && !expired}>
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true && !notSaved}
         summary={settledSummary(verb, detail, notSaved ? null : card.name)}
         summaryWhole={notSaved}
+        time={verdictTime}
         icon={<Puzzle aria-hidden />}
         title={
           card.oldText === null
@@ -467,6 +470,8 @@ export function PluginProposalCard({
             sending={sending}
             gate={gate}
             respond={respond}
+            primaryLabel="Approve"
+            denyLabel="Decline"
             verdictLine={verdictLine}
           />
         </>

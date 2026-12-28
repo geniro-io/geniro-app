@@ -321,7 +321,11 @@ export function ThreadNotes({
       {error === null ? null : (
         <ErrorText className="text-xs">{error}</ErrorText>
       )}
-      {conflict === null ? null : (
+      {conflict === null ? (
+        <p data-slot="thread-notes-hint" className="m-0 type-meta text-hint">
+          Saved as you type · never sent to the agent
+        </p>
+      ) : (
         <NotesConflictCard conflict={conflict} onSettle={settle} />
       )}
     </div>

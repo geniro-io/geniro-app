@@ -1,4 +1,12 @@
-import { createContext } from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import type {
   CallClock,
@@ -14,6 +22,7 @@ import {
   partialOwnerKey,
 } from './live-text';
 import { subagentIdOf } from './subagent-payload';
+import type { CallBlockEntry } from './transcript-groups';
 import type { NodeDurableReading } from './use-node-context';
 
 /**
@@ -544,10 +553,11 @@ export function resolveConversationCacheExpiry(
  * ring both read, so a continuation that has not reported yet cannot draw two
  * different rings for one conversation.
  */
-export type CalleeContextResolver = (
-  calleeMemberId: string,
-  callIds: readonly string[],
-) => CalleeReading;
+export interface CalleeContextResolver {
+  (calleeMemberId: string, callIds: readonly string[]): CalleeReading;
+  /** Told when an answer may have moved, by a resolver that stays the same object. */
+  subscribe?: (listener: () => void) => () => void;
+}
 
 /**
  * Where a call block's ring gets a reading from while the call is still open.
@@ -565,3 +575,60 @@ export type CalleeContextResolver = (
  */
 export const CalleeContextResolverContext =
   createContext<CalleeContextResolver | null>(null);
+
+/**
+ * `resolver` as one object for the life of the thread, telling its readers when
+ * it changed: handed down as it is, every reading that moved anywhere in the
+ * run would redraw every card of it.
+ */
+export function useSteadyResolver(
+  resolver: CalleeContextResolver | null,
+): CalleeContextResolver | null {
+  const latest = useRef(resolver);
+  latest.current = resolver;
+  const [listeners] = useState(() => new Set<() => void>());
+  useLayoutEffect(() => {
+    listeners.forEach((listener) => listener());
+  }, [resolver, listeners]);
+  const present = resolver !== null;
+  return useMemo(
+    () =>
+      present
+        ? Object.assign(
+            (calleeMemberId: string, callIds: readonly string[]) =>
+              latest.current!(calleeMemberId, callIds),
+            {
+              subscribe: (listener: () => void) => {
+                listeners.add(listener);
+                return () => {
+                  listeners.delete(listener);
+                };
+              },
+            },
+          )
+        : null,
+    [present, listeners],
+  );
+}
+
+const noSubscription = (): (() => void) => () => {};
+
+/** What the daemon and the live plane say of each block's callee, null without one; redraws only when that changes. */
+export function useCalleeReadings(
+  blocks: readonly Pick<
+    CallBlockEntry,
+    'calleeMemberId' | 'conversationCallIds'
+  >[],
+): (CalleeReading | null)[] {
+  const resolve = useContext(CalleeContextResolverContext);
+  const said = useSyncExternalStore(resolve?.subscribe ?? noSubscription, () =>
+    JSON.stringify(
+      blocks.map(({ calleeMemberId, conversationCallIds }) =>
+        resolve === null || calleeMemberId === null
+          ? null
+          : resolve(calleeMemberId, conversationCallIds),
+      ),
+    ),
+  );
+  return useMemo(() => JSON.parse(said) as (CalleeReading | null)[], [said]);
+}

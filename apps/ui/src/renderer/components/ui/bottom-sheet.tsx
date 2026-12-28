@@ -49,6 +49,7 @@ export function BottomSheet({
   title,
   label,
   done = false,
+  onKeyDown,
   children,
   className,
 }: {
@@ -59,6 +60,8 @@ export function BottomSheet({
   label?: string;
   /** A Done press in the title row, for a sheet whose picks leave it open. */
   done?: boolean;
+  /** Hears every key pressed in the sheet, for a list its arrows move through. */
+  onKeyDown?: (event: React.KeyboardEvent<HTMLElement>) => void;
   children: React.ReactNode;
   className?: string;
 }): React.JSX.Element | null {
@@ -139,6 +142,7 @@ export function BottomSheet({
         if (panelRef.current !== null) {
           trapTab(panelRef.current, event);
         }
+        onKeyDown?.(event);
       }}>
       <div
         ref={scrimRef}

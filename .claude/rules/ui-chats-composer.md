@@ -45,6 +45,10 @@ paths:
 - A refusal reads "that can only be done on your Mac" (`failureCause`, `describeDaemonError`), never the channel's name.
 - The new chat's folder, recents and saved configurations follow every settings write; a read that began before a pick here, or lands while its write is in flight, is dropped.
 
+## The box in an open chat
+
+- It is the new chat's box: + at the left, the model and the context ring at the right. On a phone the empty box is one line without the model, which + then offers as Model and permissions; typing brings it back (`composer-model-slot.tsx`).
+
 ## Who a new chat starts with
 
 - In a project: its worker, applied once per folder, New chat or project picked by hand, never over a pick, an applied configuration or an opened unsent message, and never written as the last target. Outside every project: the last pick, a project's own version remembered as its base and one without a base not at all (`rememberedTarget`).
@@ -61,14 +65,14 @@ paths:
 
 ## Fast actions (`Settings.fastActions`)
 
-- On screen: Saved prompts, under + in the message box (`composer-add-button.tsx`) with files and the agent's skills. No row of buttons under the box (user decision 2026-12-27).
+- On screen: Saved prompts, under + in the message box (`composer-add-button.tsx`) with files, the agent's skills and Set goals, in a new chat and an open one alike. No row of buttons under the box (user decision 2026-12-27).
 - A name and a description, nothing else. A press appends the description to the message box: it sends nothing and touches no chip. Never add run setup to an action.
 - The editor refuses locally whatever `settingsPatchSchema` would, because that boundary throws on the whole patch.
 - The desktop new-chat screen is laid out only once `Chats`' first `getSettings` settles, so the centred composer does not jump.
 
 ## Run configurations (`Settings.runConfigs`)
 
-- On screen in Chats: Saved setups. Under the new chat's box stand at most three and a way to all (`saved-setups.tsx`); a phone has them in the list's button.
+- On screen in Chats: Saved setups. Under the new chat's box stand at most three and a way to all (`saved-setups.tsx`); a phone lists them over its docked box, each with its model or who works, and has all of them in the list's button too. The place and who works stand there as two pills over the box; the branch is in the place's sheet.
 - An edit rewrites the list as settings.json holds it at that moment (`rewriteSetting`), never a screen's copy: that erases what another device saved.
 - Named new-chat setups: applying one seeds the new-chat screen, switches the branch and, when it carries a default prompt, puts it into an empty message box; it sends nothing. Never fold them together with fast actions: doing so once deleted users' saved configurations.
 - A box holding the person's own text keeps it and offers `Use the prompt of <name>`. A prompt put in and left untouched is replaced by another configuration's and cleared by New chat, across a reload (`inserted` in `composer-draft-store.ts`).

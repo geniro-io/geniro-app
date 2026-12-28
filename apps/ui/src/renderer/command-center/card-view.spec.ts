@@ -142,7 +142,7 @@ describe('statusTextOf', () => {
         'working',
       );
 
-    expect(working('waiting on 2 sub-agents')).toBe('Waiting on 2 sub-agents');
+    expect(working('waiting on 2 sub-agents')).toBe('Waiting on 2 helpers');
     expect(working('waiting on 1 background command')).toBe(
       'Waiting on 1 background command',
     );

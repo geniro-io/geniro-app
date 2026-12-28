@@ -1005,3 +1005,54 @@ describe('Dialog — focus once the lost daemon is back', () => {
     }
   });
 });
+
+describe('a full-screen page on the Mac', () => {
+  const observed: (() => void)[] = [];
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(told: () => void) {
+          observed.push(told);
+        }
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+  });
+
+  afterEach(() => {
+    observed.length = 0;
+    vi.unstubAllGlobals();
+  });
+
+  it('lies over the app’s content alone, and is left by Back', () => {
+    const home = document.createElement('main');
+    home.setAttribute('data-focus-home', '');
+    home.getBoundingClientRect = () => new DOMRect(64, 40, 1216, 760);
+    container.before(home);
+    const onClose = vi.fn();
+    act(() => {
+      root.render(
+        <Dialog open onClose={onClose} title="Changes" fullScreen page>
+          <p>src/auth.ts</p>
+        </Dialog>,
+      );
+    });
+
+    const page = document.querySelector<HTMLElement>('[data-page]')!;
+    expect(page.style.left).toBe('64px');
+    expect(page.style.top).toBe('40px');
+    expect(page.style.width).toBe('1216px');
+    expect(page.querySelector('button[aria-label="Close"]')).toBeNull();
+    act(() => {
+      page
+        .querySelector<HTMLButtonElement>('button[aria-label="Back"]')!
+        .click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    home.remove();
+  });
+});

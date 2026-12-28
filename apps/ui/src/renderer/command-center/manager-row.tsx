@@ -11,7 +11,6 @@ import {
 } from '../chats/chat-row-look';
 import { formatRelativeTime } from '../chats/relative-time';
 import {
-  isWorkingRunStatus,
   RunStatusIcon,
   threadRowPhrase,
   threadWaitsOf,
@@ -90,8 +89,7 @@ export function ManagerRow({
           )}>
           {MANAGER_TITLE}
         </RowText>
-        {at === null ||
-        (working !== null && isWorkingRunStatus(working)) ? null : (
+        {at === null ? null : (
           <time dateTime={at} className={CHAT_ROW_TIME_CLASS}>
             {formatRelativeTime(at)}
           </time>

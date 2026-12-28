@@ -30,7 +30,11 @@ import { MEMORY_TITLE_MAX_CHARS, MemoryTitleCount } from './memory-form';
 import { shownMemoryTitle, titleCharCount } from './memory-row-text';
 import { Disclosure } from './recommendations-figures';
 import { SplitButton } from './split-button';
-import { TranscriptCard, TranscriptCardBody } from './transcript-card';
+import {
+  DOCK_CONTROLS_ROOM_CLASS,
+  TranscriptCard,
+  TranscriptCardBody,
+} from './transcript-card';
 import { Button } from './ui/button';
 import { Menu, type MenuGroup, type MenuItem } from './ui/menu';
 import { MenuAnchorContext } from './ui/menu-anchor';
@@ -39,8 +43,11 @@ import { useVouch } from './use-vouch';
 
 export type { LessonInstructionsRoom, LessonPlaces };
 
+/** On a phone each button of a lesson, a split button's chevron too, is at least 44px wide. */
+const PRESS_WIDTH_CLASS = 'max-sm:[&_[data-slot=button]]:min-w-touch';
+
 /** On a phone wrapped rows stand 12px apart, so each button's 44px press box ends where the next row's begins. */
-const PRESSES_CLASS = 'flex flex-wrap gap-1 max-sm:gap-y-[12px]';
+const PRESSES_CLASS = `flex flex-wrap gap-1 max-sm:gap-y-[12px] ${PRESS_WIDTH_CLASS}`;
 
 export type LessonScope = LessonMemoryTarget['scope'];
 export type LessonDedupVerdict = LessonDedup['verdict'];
@@ -653,13 +660,16 @@ export function LessonsCard({
           ]
             .filter((part): part is string => part !== null)
             .join('\n')}
-          className="m-0 flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium">
+          className={cn(
+            'm-0 flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium',
+            DOCK_CONTROLS_ROOM_CLASS,
+          )}>
           <span className="flex items-center gap-1.5">
             <Lightbulb
               aria-hidden="true"
               className="size-[14px] shrink-0 self-center text-muted-foreground"
             />
-            Lessons from this thread
+            Lessons from this chat
           </span>{' '}
           <span className="font-normal text-muted-foreground">
             {countsOf(lessons, outcomes)}
@@ -907,7 +917,8 @@ export function DecidedRow({
 
   const decisionButtons =
     outcome.status === 'saved' && canUndo ? (
-      <div className="flex shrink-0 items-center gap-1">
+      <div
+        className={cn('flex shrink-0 items-center gap-1', PRESS_WIDTH_CLASS)}>
         <Button
           size="sm"
           variant="ghost"
@@ -935,7 +946,8 @@ export function DecidedRow({
         ) : null}
       </div>
     ) : outcome.status === 'pending' ? (
-      <div className="flex shrink-0 items-center gap-1">
+      <div
+        className={cn('flex shrink-0 items-center gap-1', PRESS_WIDTH_CLASS)}>
         <Button
           size="sm"
           variant="ghost"
@@ -1066,7 +1078,7 @@ export function DecidedRow({
       {editing ? (
         <>
           <p className="m-0 text-xs text-muted-foreground">{statusText}</p>
-          <div className="flex flex-wrap items-center gap-1">
+          <div className={cn('items-center', PRESSES_CLASS)}>
             <Button
               size="sm"
               title="Save the edited title and rule."
@@ -1610,7 +1622,7 @@ export function LessonRow({
           onDismiss={() => setError(null)}
         />
         {wayOut === undefined ? null : (
-          <div className="flex flex-wrap items-center gap-1">
+          <div className={cn('items-center', PRESSES_CLASS)}>
             <Button
               size="sm"
               variant="outline"
@@ -1810,7 +1822,7 @@ export function LessonRow({
               maxLength={REJECT_REASON_MAX_CHARS}
               disabled={rejectDisabled}
             />
-            <div className="flex flex-wrap items-center gap-1">
+            <div className={cn('items-center', PRESSES_CLASS)}>
               <Button
                 size="sm"
                 variant="outline"
@@ -1830,7 +1842,7 @@ export function LessonRow({
             </div>
           </div>
         ) : editing ? (
-          <div className="flex flex-wrap items-center gap-1">
+          <div className={cn('items-center', PRESSES_CLASS)}>
             <Button
               size="sm"
               busy={primaryBusy}
@@ -1857,7 +1869,9 @@ export function LessonRow({
   }
   if (compact && !editing && !rejecting) {
     return (
-      <div data-slot="lesson-row" className="flex min-w-0 flex-col gap-1">
+      <div
+        data-slot="lesson-row"
+        className="flex min-w-0 flex-col gap-1 max-sm:gap-[8px]">
         <div
           className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
           title={`${lesson.rule} — ${selected?.label ?? targetWords(lesson.target, places)}`}>
@@ -1866,7 +1880,11 @@ export function LessonRow({
             className="size-3.5 shrink-0 text-muted-foreground"
           />
           <p className={LESSON_TITLE_CLASS}>{lesson.title}</p>
-          <div className="ml-auto flex shrink-0 items-center gap-1">
+          <div
+            className={cn(
+              'ml-auto flex shrink-0 items-center gap-1',
+              PRESS_WIDTH_CLASS,
+            )}>
             {primary}
             {action === 'moveUp' ? (
               <Button

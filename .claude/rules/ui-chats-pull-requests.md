@@ -6,7 +6,7 @@ paths:
   - "apps/ui/src/renderer/chats/run-outcome*"
   - "apps/ui/src/renderer/chats/use-run-outcomes*"
   - "apps/ui/src/renderer/chats/use-run-daemon-read*"
-  - "apps/ui/src/renderer/chats/timeline-tab*"
+  - "apps/ui/src/renderer/chats/goals-history*"
   - "apps/ui/src/renderer/chats/stage-*"
   - "apps/ui/src/renderer/chats/stages-section*"
   - "apps/ui/src/renderer/chats/use-chat-run*"

@@ -37,6 +37,17 @@ export class CommandCenterRosterDao extends BaseDao<CommandCenterRosterEntry> {
     );
   }
 
+  async activeEntry(
+    managerRunId: string,
+    threadRunId: string,
+    txEm?: EntityManager,
+  ): Promise<CommandCenterRosterEntry | null> {
+    return this.getRepo(txEm ?? this.em.fork()).findOne(
+      { managerRunId, threadRunId, leftAt: null },
+      { disableIdentityMap: true },
+    );
+  }
+
   /**
    * Put threads on the roster: a new one under the next handle, one that had
    * left back under its own. Answers whether any row changed.

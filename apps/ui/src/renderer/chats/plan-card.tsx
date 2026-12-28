@@ -12,6 +12,7 @@ import { cn } from '../components/ui/utils';
 import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import {
   type CardFold,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -133,11 +134,14 @@ export function PlanCard({
   const settledFold = useSettledFold(foldKey, verdict, fold);
   const verb = verdict ? 'You approved' : 'You declined';
   return (
-    <TranscriptCard needsYou={verdict === null && !expired}>
+    <TranscriptCard
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true}
         summary={settledSummary(verb, plan.title)}
+        time={verdictTime}
         icon={<ListChecks aria-hidden="true" />}
         title={`${requester ?? 'Agent'} proposes a plan`}
         meta={`${plan.steps.length} ${plan.steps.length === 1 ? 'step' : 'steps'}`}

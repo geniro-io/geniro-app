@@ -170,7 +170,7 @@ describe('EntryCard — a card that waits in the dock', () => {
     outcomes: {},
   };
 
-  it('leaves a note in its slot instead of a second live card', () => {
+  it('leaves only the row’s anchor in its slot instead of a second live card', () => {
     act(() =>
       root.render(
         <DockedCardsContext.Provider value={new Set(['e1'])}>
@@ -179,9 +179,10 @@ describe('EntryCard — a card that waits in the dock', () => {
       ),
     );
 
-    expect(container.textContent).toBe(
-      '⏳ waiting on you — the card is pinned below',
-    );
+    expect(
+      container.querySelector('[data-slot="docked-row-anchor"]'),
+    ).not.toBeNull();
+    expect(container.textContent).toBe('');
     expect(
       container.querySelector('[data-slot="recommendations-card"]'),
     ).toBeNull();

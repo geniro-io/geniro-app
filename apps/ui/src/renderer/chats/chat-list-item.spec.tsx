@@ -183,17 +183,18 @@ describe('ChatListItem', () => {
       expect(onArchive).toHaveBeenCalledWith('run-1');
     });
 
-    it('stands the buttons over the end of the line, so the title is never cut anew, and beside it on a touch screen', async () => {
+    it('stands the buttons over the marks and the age, in room those always keep, and beside them on a touch screen', async () => {
       const container = await mount(<ChatListItem {...props()} />);
       const actions = container.querySelector<HTMLElement>(
         '[data-slot="chat-row-actions"]',
       )!;
-      const line = container.querySelector<HTMLElement>(
-        '[data-slot="chat-row-line"]',
+      const end = container.querySelector<HTMLElement>(
+        '[data-slot="chat-row-end"]',
       )!;
 
-      expect(line.contains(container.querySelector('time'))).toBe(true);
-      expect(line.contains(actions)).toBe(false);
+      expect(end.contains(container.querySelector('time'))).toBe(true);
+      expect(end.classList.contains('sm:pointer-fine:min-w-[40px]')).toBe(true);
+      expect(end.contains(actions)).toBe(false);
       for (const name of [
         'absolute',
         'max-sm:static',
@@ -714,7 +715,7 @@ describe('ChatListItem', () => {
     expect(container.querySelector('a')).toBeNull();
   });
 
-  it('spins the status icon and HIDES the activity time while running', async () => {
+  it('spins the status icon and keeps the age while running', async () => {
     const container = await mount(
       <ChatListItem {...props({ status: 'running' })} />,
     );
@@ -725,7 +726,7 @@ describe('ChatListItem', () => {
     expect(
       container.querySelector('[role="img"]')?.getAttribute('aria-label'),
     ).toBe('running');
-    expect(container.textContent).not.toContain('5m');
+    expect(container.querySelector('time')?.textContent).toBe('5m');
   });
 
   it('rename opens an inline field IN the row — no dialog, and no activation', async () => {
@@ -1047,12 +1048,7 @@ describe('ChatListItem — a finish that waits on the user’s decision', () => 
 });
 
 describe('ChatListItem — a HELD row reads as live, not as history', () => {
-  it('keeps the daemon’s phrase and drops the relative time', async () => {
-    // The reported row: `⟳ idle · 24m`, on a thread that turned out to be
-    // waiting on six sub-agents. Both halves said "finished a while
-    // ago" — the badge in a word, the `24m` in a number — so both are pinned
-    // here. The elapsed clock belongs to a run that has STOPPED, and this one
-    // has not: its turn is open and its process is up.
+  it('says what it waits on beside its age, never that it is idle', async () => {
     const container = await mount(
       <ChatListItem
         {...props({
@@ -1062,8 +1058,9 @@ describe('ChatListItem — a HELD row reads as live, not as history', () => {
       />,
     );
 
-    expect(container.textContent).toContain('Waiting on 6 sub-agents');
-    expect(container.textContent).not.toContain('5m');
+    expect(container.textContent).toContain('Waiting on 6 helpers');
+    expect(container.textContent).not.toContain('idle');
+    expect(container.querySelector('time')?.textContent).toBe('5m');
   });
 });
 

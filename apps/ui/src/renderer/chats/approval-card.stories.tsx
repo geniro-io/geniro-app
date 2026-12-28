@@ -148,7 +148,7 @@ export const RequesterEdit: Story = {
   },
 };
 
-/** An MCP tool call with its arguments as field rows and Show raw. */
+/** An MCP tool call with its arguments as field rows and Show details. */
 export const RequesterMcpCall: Story = {
   args: {
     requester: 'codex',

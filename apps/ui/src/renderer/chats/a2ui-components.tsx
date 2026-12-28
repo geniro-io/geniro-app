@@ -1196,7 +1196,7 @@ export function PressStatus({
       data-slot="a2ui-press-status"
       className={cn(PRESS_STATUS_CLASS, 'text-muted-foreground')}>
       {buttons.some((button) => phaseOf(button)?.kind === 'waiting')
-        ? 'Waiting — sent when the turn ends'
+        ? 'Waiting — sent when the reply ends'
         : buttons.some(spent)
           ? 'Sent · this button works once'
           : buttons.some((button) => phaseOf(button)?.kind === 'done')

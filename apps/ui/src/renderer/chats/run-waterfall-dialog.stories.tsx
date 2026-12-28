@@ -22,6 +22,7 @@ function lane(
   costUsd: number | null,
   turns: number,
   toolCalls: number,
+  workedMs: number | null,
 ): RunWaterfallLane {
   return {
     memberId,
@@ -31,7 +32,7 @@ function lane(
     turns,
     toolCalls,
     delegateToolCalls: 0,
-    workedMs: null,
+    workedMs,
   };
 }
 
@@ -119,10 +120,10 @@ const fanOut: RunWaterfallDto = {
   from: at(0),
   to: at(540),
   lanes: [
-    lane('manager', 'claude', 4.24, 2, 36),
-    lane('engineer', 'claude', 2.1, 2, 49),
-    lane('researcher', 'codex', 1.5, 1, 44),
-    lane('reviewer', 'cursor-agent', 1.1, 2, 21),
+    lane('manager', 'claude', 4.24, 2, 36, 465 * SECOND),
+    lane('engineer', 'claude', 2.1, 2, 49, 228 * SECOND),
+    lane('researcher', 'codex', 1.5, 1, 44, 242 * SECOND),
+    lane('reviewer', 'cursor-agent', 1.1, 2, 21, null),
   ],
   toolUse: [
     { memberId: 'engineer', name: 'Bash', calls: 28, delegateCalls: 0 },
@@ -286,3 +287,15 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const MultiAgentRun: Story = {};
+
+export const LongNames: Story = {
+  args: {
+    subtitle:
+      'Checkout: retry failed payments without charging the customer twice',
+    people: new Map([
+      ['manager', { name: 'Ada' }],
+      ['engineer', { name: 'Payments and refunds engineer' }],
+      ['researcher', { name: 'Margaret' }],
+    ]),
+  },
+};

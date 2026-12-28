@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { ChevronLeft, X } from 'lucide-react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
@@ -13,6 +13,8 @@ import {
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
+import { useNarrowViewport } from '../use-narrow-viewport';
+import { usePageBox } from '../use-page-box';
 import {
   FULL_SCREEN_BACK_OWNER,
   phoneBackSettling,
@@ -32,6 +34,7 @@ import {
 } from './return-focus';
 import { Spinner } from './spinner';
 import { showInTopLayer } from './top-layer';
+import { PHONE_TOUCH_BAR_CLASS } from './touch-reach';
 import { useBackdropPress } from './use-backdrop-press';
 import { cn } from './utils';
 
@@ -41,6 +44,54 @@ export const VIEWER_HEADER_BUTTON_CLASS = 'size-[44px] [&>svg]:size-[20px]';
 export const VIEWER_HEADER_GLYPH_CLASS = 'size-[20px]';
 
 const KEEP_OPEN = (): void => undefined;
+
+/**
+ * A page's title: its name and one quiet line about it, beside each other in a
+ * window and one over the other on a phone, then the page's own controls.
+ */
+export function DialogPageTitle({
+  title,
+  detail = null,
+  children,
+}: {
+  title: string;
+  detail?: React.ReactNode;
+  children?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="flex min-w-0 items-center gap-[8px]">
+      <div className="flex min-w-0 flex-1 items-center gap-[10px] max-sm:flex-col max-sm:items-stretch max-sm:gap-0">
+        <span
+          title={title}
+          className="max-w-full min-w-0 truncate text-[14px] font-semibold max-sm:text-[17px] max-sm:leading-[22px] sm:shrink-0 sm:max-w-[60%]">
+          {title}
+        </span>
+        {detail === null ? null : (
+          <div
+            data-slot="dialog-page-detail"
+            className="flex min-w-0 flex-1 items-center gap-[6px] text-[12.5px] font-normal whitespace-nowrap text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
+            {typeof detail === 'string' ? (
+              <span className="min-w-0 truncate" title={detail}>
+                {detail}
+              </span>
+            ) : (
+              detail
+            )}
+          </div>
+        )}
+      </div>
+      {children === undefined ? null : (
+        <div
+          className={cn(
+            'flex shrink-0 items-center gap-[4px]',
+            PHONE_TOUCH_BAR_CLASS,
+          )}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * True inside a surface the platform's Back closes (a viewer, a bottom sheet, a
@@ -154,6 +205,7 @@ export function Dialog({
   children,
   className,
   fullScreen = false,
+  page = false,
   viewer = false,
   flush = false,
   bare = false,
@@ -173,6 +225,12 @@ export function Dialog({
   className?: string;
   /** Fill the window, with no card border, rounded corners or content padding. */
   fullScreen?: boolean;
+  /**
+   * A full-screen dialog that reads as a page of the app: its way out is a
+   * back chevron at the left. On a phone the tab bar under it stays lit; on the
+   * Mac it covers the app's content, with the title bar and the rail in reach.
+   */
+  page?: boolean;
   /**
    * A window the user looks at rather than fills in (a picture, a report): it
    * takes a full-screen dialog's Back entry and 44px close in the safe area,
@@ -226,6 +284,10 @@ export function Dialog({
   const titleId = React.useId();
   const takesBack = React.useContext(DialogTakesBackContext);
   const isViewer = fullScreen || viewer;
+  const narrow = useNarrowViewport();
+  const phonePage = narrow && page;
+  const windowPage = !narrow && page && fullScreen;
+  const pageBox = usePageBox(open && windowPage);
   const [leaving, setLeaving] = React.useState(false);
   const holdsEntry =
     open && dismissible && draft?.asking !== true && (isViewer || takesBack);
@@ -312,7 +374,7 @@ export function Dialog({
     // the card itself is the fallback for a content-only popup.
     const initial =
       initialFocusRef.current?.current ??
-      focusables.find((el) => el.getAttribute('aria-label') !== 'Close') ??
+      focusables.find((el) => !el.matches('[data-slot="dialog-close"]')) ??
       focusables[0];
     // On a touch screen a field focused by script raises the keyboard and puts
     // the tab bar aside, so the card takes focus until the user picks a field.
@@ -350,6 +412,48 @@ export function Dialog({
     return null;
   }
 
+  const closeButton = dismissible ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      data-slot="dialog-close"
+      className={cn(
+        'shrink-0 text-muted-foreground',
+        windowPage
+          ? 'size-[30px]'
+          : isViewer
+            ? VIEWER_HEADER_BUTTON_CLASS
+            : 'size-[28px] max-sm:size-touch',
+      )}
+      aria-label={phonePage || windowPage ? 'Back' : 'Close'}
+      aria-disabled={closeHeld || undefined}
+      onClick={
+        closeHeld
+          ? undefined
+          : (event) => {
+              if (
+                isViewer &&
+                (event.nativeEvent as Partial<PointerEvent>).pointerType ===
+                  'touch'
+              ) {
+                swallowFollowingTap(
+                  event.currentTarget.getBoundingClientRect(),
+                );
+              }
+              close();
+            }
+      }>
+      {phonePage || windowPage ? (
+        <ChevronLeft
+          className={windowPage ? 'size-[18px]' : VIEWER_HEADER_GLYPH_CLASS}
+        />
+      ) : (
+        <X className={isViewer ? VIEWER_HEADER_GLYPH_CLASS : 'size-[16px]'} />
+      )}
+    </Button>
+  ) : null;
+
   return createPortal(
     <div
       ref={(node) => {
@@ -367,7 +471,8 @@ export function Dialog({
       data-covers-browser={coversBrowser ? '' : undefined}
       data-visible-viewport={tabBarShown ? undefined : ''}
       data-leaving={leaving ? '' : undefined}
-      style={dismissible ? heldTabBarStyle(heldTabBar) : undefined}
+      data-page={windowPage ? '' : undefined}
+      style={pageBox ?? (dismissible ? heldTabBarStyle(heldTabBar) : undefined)}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
         // beneath an overlay, regardless of its z-index. Exclude the whole
@@ -397,10 +502,13 @@ export function Dialog({
       }}
       {...backdropPress}>
       <div
-        className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
+        className={cn(
+          'absolute inset-0 bg-overlay',
+          (leaving || windowPage) && 'opacity-0',
+        )}
         aria-hidden="true"
       />
-      {dismissible && !bare ? <TabBarScrim /> : null}
+      {dismissible && !bare && !phonePage ? <TabBarScrim /> : null}
       {leaving ? (
         <div
           role="status"
@@ -444,10 +552,18 @@ export function Dialog({
             'flex shrink-0 items-center justify-between gap-[8px] border-b border-border',
             fullScreen &&
               'pt-[max(0.375rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[6px] pl-[max(1.25rem,env(safe-area-inset-left),var(--window-controls-inset,0px))]',
+            phonePage &&
+              'min-h-[56px] justify-start gap-[4px] pl-[max(2px,env(safe-area-inset-left))]',
+            windowPage &&
+              cn(
+                'min-h-[46px] justify-start gap-[6px] py-0 pr-[12px]',
+                pageBox !== null && 'pl-[10px]',
+              ),
             viewer && !fullScreen && 'py-[6px] pr-[8px] pl-[20px]',
             !isViewer && 'min-h-[48px] py-[8px] pr-[10px] pl-[18px]',
             bare && 'hidden',
           )}>
+          {phonePage || windowPage ? closeButton : null}
           {/* `min-w-0` so a long title (an image viewer's file path) can be
               truncated or wrapped by the title node itself — a flex item
               defaults to `min-width: auto`, which refuses to shrink below its
@@ -469,42 +585,11 @@ export function Dialog({
             className="min-w-0 flex-1 type-page-header">
             {title}
           </div>
-          {dismissible ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={cn(
-                'shrink-0 text-muted-foreground',
-                isViewer
-                  ? VIEWER_HEADER_BUTTON_CLASS
-                  : 'size-[28px] max-sm:size-touch',
-              )}
-              aria-label="Close"
-              aria-disabled={closeHeld || undefined}
-              onClick={
-                closeHeld
-                  ? undefined
-                  : (event) => {
-                      if (
-                        isViewer &&
-                        (event.nativeEvent as Partial<PointerEvent>)
-                          .pointerType === 'touch'
-                      ) {
-                        swallowFollowingTap(
-                          event.currentTarget.getBoundingClientRect(),
-                        );
-                      }
-                      close();
-                    }
-              }>
-              <X
-                className={isViewer ? VIEWER_HEADER_GLYPH_CLASS : 'size-[16px]'}
-              />
-            </Button>
-          ) : null}
+          {phonePage || windowPage ? null : closeButton}
         </div>
-        {fullScreen && !bare ? <CoveredAlertStrip modal /> : null}
+        {fullScreen && !bare && pageBox === null ? (
+          <CoveredAlertStrip modal />
+        ) : null}
         {/* The body SCROLLS, so it clips: a picker inside it whose panel opens
             past an edge is cut, and `overflow-x: visible` cannot be restored on
             a box that scrolls vertically. Declaring it here is what lets every

@@ -7,6 +7,7 @@ import {
   answerButtonsOf,
   openFold,
   pressFold,
+  settledLineOf,
   verdictOf,
 } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
@@ -43,7 +44,7 @@ describe('a message to another thread, as an approval card', () => {
     expect(el.textContent).toContain('the closing words');
   });
 
-  it('is approved or denied in one press, with no acknowledgment for its line breaks and no option to remember it', () => {
+  it('is allowed or not in one press, with no acknowledgment for its line breaks and no option to remember it', () => {
     const onRespond = vi.fn();
     const el = render(
       <ApprovalCard
@@ -58,8 +59,8 @@ describe('a message to another thread, as an approval card', () => {
     );
     const buttons = [...el.querySelectorAll<HTMLButtonElement>('button')];
     expect(buttons.map((button) => button.textContent)).toEqual([
-      'Approve',
-      'Deny',
+      'Allow',
+      'Don’t allow',
     ]);
     act(() => buttons[1]!.click());
     expect(onRespond.mock.calls[0]?.[0]).toBe(false);
@@ -80,7 +81,7 @@ describe('a message to another thread, as an approval card', () => {
     expect(answerButtonsOf(el)).toHaveLength(0);
     openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('yes');
-    expect(verdictOf(el).textContent).toContain('You approved');
+    expect(verdictOf(el).textContent).toContain('You allowed');
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 
@@ -98,9 +99,7 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('You approved');
+    expect(settledLineOf(el)).toContain('You allowed');
     expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
     pressFold(el);
     expect(el.textContent).toContain(SEND.message);
@@ -110,7 +109,7 @@ describe('a message to another thread, as an approval card', () => {
     expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
   });
 
-  it('holds Approve until a direction override in the title is acknowledged', () => {
+  it('holds Allow until a direction override in the title is acknowledged', () => {
     const el = render(
       <ApprovalCard
         toolName="message_thread"
@@ -124,7 +123,7 @@ describe('a message to another thread, as an approval card', () => {
     );
     const approve = (): HTMLButtonElement =>
       [...el.querySelectorAll<HTMLButtonElement>('button')].find(
-        (button) => button.textContent === 'Approve',
+        (button) => button.textContent === 'Allow',
       )!;
     expect(el.querySelector('[data-slot="hazard-warning"]')).not.toBeNull();
     expect(approve().disabled).toBe(true);

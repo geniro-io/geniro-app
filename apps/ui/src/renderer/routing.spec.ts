@@ -139,7 +139,11 @@ describe('parseRoute', () => {
       view: 'settings',
       section: 'usage',
     });
-    expect(parseRoute('#/more')).toEqual({ view: 'chats', runId: null });
+    expect(parseRoute('#/more')).toEqual({
+      view: 'chats',
+      runId: null,
+      list: true,
+    });
   });
 
   it('answers null for an empty hash', () => {

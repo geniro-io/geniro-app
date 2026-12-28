@@ -1,6 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-
-import { ConfirmDialog } from './confirm-dialog';
+import { useLeaveWindows } from '../use-leave-windows';
 import { navAnnouncement, NavCount } from './nav-count';
 import {
   type AppView,
@@ -10,13 +8,6 @@ import {
   sectionOf,
   sectionWaits,
 } from './nav-rail';
-import {
-  closeOverlays,
-  overlaysHoldInput,
-  watchOverlays,
-} from './overlay-closers';
-import { DialogTakesBackContext } from './ui/dialog';
-import { focusOnNothing } from './ui/return-focus';
 import { cn } from './ui/utils';
 import {
   afterPhoneBackSettles,
@@ -104,47 +95,19 @@ export function BottomTabBar({
   details?: NavDetails;
 }): React.JSX.Element {
   const current = sectionOf(view);
-  const [leavingFor, setLeavingFor] = useState<AppView | null>(null);
-  const focusBeforeTab = useRef<Element | null>(null);
-  const focusWindowOnKeep = useRef(false);
-  useEffect(() => {
-    if (leavingFor !== null || !focusWindowOnKeep.current) {
-      return;
-    }
-    focusWindowOnKeep.current = false;
-    const before = focusBeforeTab.current;
-    const target =
-      before instanceof HTMLElement &&
-      !focusOnNothing(before) &&
-      before.isConnected &&
-      before.closest('[data-slot="bottom-tab-bar"]') === null
-        ? before
-        : document.querySelector<HTMLElement>(
-            '[role="dialog"] input:not([disabled]), [role="dialog"] textarea:not([disabled]), [role="dialog"] button:not([disabled])',
-          );
-    target?.focus({ preventScroll: true });
-  }, [leavingFor]);
-  useEffect(() => {
-    if (leavingFor === null) {
-      return;
-    }
-    return watchOverlays(() => {
-      if (!overlaysHoldInput()) {
-        setLeavingFor(null);
-      }
-    });
-  }, [leavingFor]);
-  const leave = (to: AppView): void => {
-    closeOverlays();
-    forgetSheetSteps();
-    afterPhoneBackSettles(() => {
-      // A press that goes back to the list of the view on show opens no view over it.
-      if (to !== current) {
-        pushViewOverPage();
-      }
-      onNavigate(to);
-    });
-  };
+  const { leaveFor, noteFocus, question } = useLeaveWindows<AppView>({
+    navSlot: 'bottom-tab-bar',
+    onLeave: (to) => {
+      forgetSheetSteps();
+      afterPhoneBackSettles(() => {
+        // A press that goes back to the list of the view on show opens no view over it.
+        if (to !== current) {
+          pushViewOverPage();
+        }
+        onNavigate(to);
+      });
+    },
+  });
   return (
     <>
       <nav
@@ -172,16 +135,8 @@ export function BottomTabBar({
               title={navAnnouncement(item.label, 0, detail)}
               aria-current={active ? 'page' : undefined}
               data-tab={item.view}
-              onPointerDown={() => {
-                focusBeforeTab.current = document.activeElement;
-              }}
-              onClick={() => {
-                if (overlaysHoldInput()) {
-                  setLeavingFor(item.view);
-                } else {
-                  leave(item.view);
-                }
-              }}
+              onPointerDown={noteFocus}
+              onClick={() => leaveFor(item.view)}
               className={cn(
                 'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] pb-[env(safe-area-inset-bottom)] text-[11px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
                 active ? 'text-foreground' : 'text-muted-foreground',
@@ -209,29 +164,7 @@ export function BottomTabBar({
           );
         })}
       </nav>
-      {/* A tab press opened it, so it takes Back first: a Back would otherwise
-          close the window under it, losing what it asks about. */}
-      <DialogTakesBackContext.Provider value>
-        <ConfirmDialog
-          open={leavingFor !== null}
-          title="Leave without saving?"
-          confirmLabel="Leave"
-          busyLabel="Leaving…"
-          cancelLabel="Keep editing"
-          onCancel={() => {
-            focusWindowOnKeep.current = true;
-            setLeavingFor(null);
-          }}
-          onConfirm={() => {
-            const to = leavingFor;
-            setLeavingFor(null);
-            if (to !== null) {
-              leave(to);
-            }
-          }}>
-          What you typed in the open window is not saved yet and will be lost.
-        </ConfirmDialog>
-      </DialogTakesBackContext.Provider>
+      {question}
     </>
   );
 }

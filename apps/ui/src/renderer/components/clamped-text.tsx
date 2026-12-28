@@ -6,7 +6,8 @@ import { FoldChevron } from './ui/fold-chevron';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
-const EMPTY_LINES = /\n(?:[ \t]*\n)+/g;
+const withoutEmptyLines = (text: string): string =>
+  text.replace(/\n(?:[ \t]*\n)+/g, '\n');
 
 const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
   variants: {
@@ -73,9 +74,12 @@ export function ClampedText({
       onExpandedChange(!expanded);
     }
   };
-  const [reading, setReading] = useState({ cut: false, width: 0, round: 0 });
-  const overflowing = reading.cut;
-  const squeezed = overflowing && !expanded;
+  const [overflowing, setOverflowing] = useState(false);
+  /** The text whose empty lines were dropped to fit more of it, and the width that asked for it. */
+  const [tight, setTight] = useState<{ text: string; width: number } | null>(
+    null,
+  );
+  const squeezed = tight?.text === text && !expanded;
 
   useLayoutEffect(() => {
     if (expanded) {
@@ -87,17 +91,14 @@ export function ClampedText({
     }
     return watchClampedBody(body, (isCut) => {
       const width = body.clientWidth;
-      setReading((last) => {
-        if (!last.cut || isCut) {
-          return { ...last, cut: isCut, width };
-        }
-        // Without its empty lines the text may fit; another width asks again with them.
-        return last.width === width
-          ? last
-          : { cut: false, width, round: last.round + 1 };
-      });
+      setOverflowing(isCut);
+      if (isCut && !squeezed && withoutEmptyLines(text) !== text) {
+        setTight({ text, width });
+      } else if (!isCut && squeezed && tight.width !== width) {
+        setTight(null);
+      }
     });
-  }, [expanded, text, reading.round]);
+  }, [expanded, text, squeezed, tight]);
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -110,7 +111,7 @@ export function ClampedText({
           className,
         )}>
         {lead}
-        {squeezed ? text.replace(EMPTY_LINES, '\n') : text}
+        {squeezed ? withoutEmptyLines(text) : text}
       </p>
       {overflowing || cut || expanded || actions !== undefined ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

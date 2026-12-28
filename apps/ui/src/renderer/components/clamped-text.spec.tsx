@@ -89,7 +89,7 @@ describe('ClampedText with empty lines', () => {
     expect(body()).toBe(text);
   });
 
-  it('still offers Show more when the text fits without them', () => {
+  it('shows the whole text and offers nothing more when it fits without them', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(
       function (this: HTMLElement) {
         return this.textContent === text ? 200 : 40;
@@ -100,7 +100,8 @@ describe('ClampedText with empty lines', () => {
       root.render(<ClampedText text={text} lines={4} slot="body" />);
     });
 
-    expect(container.querySelector('button')?.textContent).toBe('Show more');
+    expect(body()).toBe('One.\nTwo.\nThree.');
+    expect(container.querySelector('button')).toBeNull();
   });
 });
 

@@ -192,7 +192,7 @@ const key = (target: Element, name: string, shiftKey = false): void =>
 
 describe('AttentionGallery', () => {
   it('moves one card per press of → and ←, and the counter follows', () => {
-    paint([QUESTION, APPROVAL, FINISHED]);
+    paint([QUESTION, APPROVAL, FAILED]);
 
     expect(current()).toBe(QUESTION.key);
     expect(counter()).toBe('1 of 3');
@@ -219,13 +219,13 @@ describe('AttentionGallery', () => {
   });
 
   it('keeps the card in view when a card arrives ahead of it', () => {
-    paint([QUESTION, FINISHED]);
+    paint([QUESTION, FAILED]);
     press('attention-gallery-next');
-    expect(current()).toBe(FINISHED.key);
+    expect(current()).toBe(FAILED.key);
 
-    paint([QUESTION, APPROVAL, FINISHED]);
+    paint([QUESTION, APPROVAL, FAILED]);
 
-    expect(current()).toBe(FINISHED.key);
+    expect(current()).toBe(FAILED.key);
     expect(counter()).toBe('3 of 3');
   });
 
@@ -236,7 +236,7 @@ describe('AttentionGallery', () => {
     paint([QUESTION, APPROVAL, FAILED, FINISHED]);
 
     expect(current()).toBe(QUESTION.key);
-    expect(counter()).toBe('1 of 4');
+    expect(counter()).toBe('1 of 3');
   });
 
   it('lets only the card in view take focus', () => {
@@ -273,7 +273,7 @@ describe('AttentionGallery', () => {
   });
 
   it('opens on the card it was asked for, not the first', () => {
-    paint([QUESTION, APPROVAL, FINISHED], vi.fn(), false, true, undefined, {
+    paint([QUESTION, APPROVAL, FAILED], vi.fn(), false, true, undefined, {
       startKey: APPROVAL.key,
     });
 
@@ -456,14 +456,14 @@ describe('AttentionGallery', () => {
       '[data-slot="attention-gallery-position"]',
     )!;
 
-    expect(counter()).toBe('1 of 4');
+    expect(counter()).toBe('1 of 3');
     expect(position.title).toBe(
-      '1 question · 1 approval · 1 failed · 1 finished · 1 can wait: 1 review',
+      '1 question · 1 approval · 1 failed · 2 can wait: 1 finished, 1 review',
     );
-    for (let step = 0; step < 4; step += 1) {
+    for (let step = 0; step < 3; step += 1) {
       press('attention-gallery-next');
     }
-    expect(counter()).toBe('Can wait · 1 of 1');
+    expect(counter()).toBe('Can wait · 1 of 2');
   });
 });
 
@@ -517,7 +517,7 @@ describe('AttentionGallery across a width change', () => {
     relayout(400, 1230);
     expect(track.scrollLeft).toBe(1200);
     expect(current()).toBe(FINISHED.key);
-    expect(counter()).toBe('4 of 4');
+    expect(counter()).toBe('Can wait · 1 of 2');
     vi.unstubAllGlobals();
   });
 });

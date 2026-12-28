@@ -142,20 +142,6 @@ export function threadNeedsOf(
   return needs;
 }
 
-/** How many threads of each project wait, by project id. */
-export function projectWaitsOf(
-  threads: readonly Pick<BoardThread, 'run'>[] | null,
-  needs: ReadonlyMap<string, ThreadNeed>,
-): Record<string, number> {
-  const waits: Record<string, number> = {};
-  for (const { run } of threads ?? []) {
-    if (run.project && needs.has(run.id)) {
-      waits[run.project.id] = (waits[run.project.id] ?? 0) + 1;
-    }
-  }
-  return waits;
-}
-
 /** Which projects' boards hold something that waits: a card's thread, or an epic's plan. */
 export function projectBoardsWaitingOf(
   threads: readonly Pick<BoardThread, 'run'>[] | null,
@@ -228,6 +214,39 @@ function optionsOf(card: AttentionCard): readonly string[] {
   return questions.length === 1 ? questions[0]!.options : [];
 }
 
+/** One line of what "need you" counts, as the title bar's list draws it. */
+export interface InboxWait {
+  key: string;
+  kind: AttentionKind;
+  /** The chat a press opens; null opens the card in Needs you instead. */
+  chatRunId: string | null;
+  title: string;
+  line: string;
+  at: string | null;
+}
+
+export function inboxWaitsOf(
+  cards: readonly AttentionCard[],
+  identities: ReadonlyMap<string, ThreadIdentity>,
+  managerRunId: string | null,
+): InboxWait[] {
+  return cards.filter(needsYouNow).map((card) => {
+    const runId = cardRunId(card);
+    const identity = runId === null ? undefined : identities.get(runId);
+    return {
+      key: card.key,
+      kind: card.kind,
+      // The manager's own question and a reply not sent are answered on the card.
+      chatRunId:
+        runId === managerRunId || card.kind === 'unsent-reply' ? null : runId,
+      title:
+        runId === null ? 'My to-dos' : (identity?.title ?? 'Untitled thread'),
+      line: plainPreview(cardLineOf(card)),
+      at: card.at,
+    };
+  });
+}
+
 export function inboxStackOf(
   cards: readonly AttentionCard[],
   identities: ReadonlyMap<string, ThreadIdentity>,
@@ -263,7 +282,7 @@ export function inboxStackOf(
             : (identity?.title ?? ''),
     projectColor: identity?.projectColor ?? null,
     options: optionsOf(first),
-    urgent: needsYouNow(first) && first.kind !== 'finished',
+    urgent: needsYouNow(first),
     behind: cards
       .slice(1, 1 + edgesUnder(cards.length))
       .map(({ kind }) => kind),

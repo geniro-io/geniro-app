@@ -424,7 +424,7 @@ describe('the manager chat lists each waiting thread, and Needs you draws its ca
     );
   });
 
-  it('counts in the Inbox exactly the threads the chat draws as waiting, several at once', () => {
+  it('counts in the Inbox the threads the chat draws as waiting, and holds the finish it draws as what can wait', () => {
     const cards = [
       decision('r-a'),
       decision('r-b'),
@@ -464,7 +464,7 @@ describe('the manager chat lists each waiting thread, and Needs you draws its ca
     );
 
     expect(waitingInChat).toHaveLength(4);
-    expect(counts.needsYou).toBe(waitingInChat.length);
+    expect([counts.needsYou, counts.later]).toEqual([3, 1]);
     expect([counts.decisions, counts.failed, counts.finished]).toEqual([
       2, 1, 1,
     ]);

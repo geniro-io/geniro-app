@@ -128,6 +128,6 @@ describe('Needs you and the manager chat feed', () => {
     const counts = attentionCountsOf(cards);
     expect([counts.finished, counts.decisions]).toEqual([1, 1]);
     expect(counts.finished + counts.decisions).toBe(feed.length);
-    expect(counts.needsYou).toBe(cards.length);
+    expect([counts.needsYou, counts.later]).toEqual([1, 1]);
   });
 });

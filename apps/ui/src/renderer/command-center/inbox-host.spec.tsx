@@ -853,7 +853,7 @@ describe('InboxHost — what it reads', () => {
       requests: [questionRequest('run-q', 'q-1')],
     });
     await draw();
-    expect(setDockBadge).toHaveBeenLastCalledWith(2);
+    expect(setDockBadge).toHaveBeenLastCalledWith(1);
 
     fakes.requests = requestsOf();
     act(() => listRead([]));
@@ -867,14 +867,15 @@ describe('InboxHost — what it reads', () => {
   ])(
     'keeps the Dock’s number while a source %s, and clears it only on an answer of 0',
     async (_case, unread) => {
-      fakes.board = boardOf([finishedCard('run-b')]);
-      listRead(['run-b']);
+      listRead([]);
+      fakes.requests = requestsOf({
+        requests: [questionRequest('run-q', 'q-1')],
+      });
       await draw();
       expect(setDockBadge).toHaveBeenLastCalledWith(1);
       setDockBadge.mockClear();
 
       fakes.requests = requestsOf(unread);
-      act(() => listRead([]));
       await draw();
       expect(setDockBadge).not.toHaveBeenCalled();
 
@@ -884,7 +885,7 @@ describe('InboxHost — what it reads', () => {
     },
   );
 
-  it('keeps an old finish nobody marked in the Inbox, out of the number, until the thread is read', async () => {
+  it('keeps an old finish nobody marked in the Inbox, after the unread ones, until the thread is read', async () => {
     const marks = { attentionAt: null, seenAt: null, lastReadRootSeq: null };
     fakes.board = boardOf([
       finishedCard('old', marks),
@@ -902,15 +903,14 @@ describe('InboxHost — what it reads', () => {
     report(['old']);
     await draw();
 
-    const { counts, stack, needs } = store.view.get();
-    expect([counts.needsYou, counts.later]).toEqual([1, 2]);
+    const { counts, stack } = store.view.get();
+    expect([counts.needsYou, counts.later]).toEqual([0, 3]);
     expect(stack?.key).toBe('finished:run-b');
-    expect([...needs.keys()]).toEqual(['run-b']);
-    expect(setDockBadge).toHaveBeenLastCalledWith(1);
+    expect(setDockBadge).toHaveBeenLastCalledWith(0);
 
     act(() => report([]));
     await settle();
-    expect(store.view.get().counts).toMatchObject({ needsYou: 1, later: 1 });
+    expect(store.view.get().counts).toMatchObject({ needsYou: 0, later: 2 });
   });
 
   it('leaves the Dock to the desktop window: a paired phone sends nothing', async () => {

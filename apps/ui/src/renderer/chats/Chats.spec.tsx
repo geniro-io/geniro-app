@@ -33485,55 +33485,6 @@ describe('Chats — system chats', () => {
     expect(kindOf(container, 'Second chat')).toBeNull();
   });
 
-  it('lists the projects in a project chat’s header: another one opens its own chat, All projects the manager', async () => {
-    projectsApi.listProjects.mockResolvedValue([
-      aProject({ id: 'p1', name: 'Atlas' }),
-      aProject({ id: 'p2', name: 'Web' }),
-    ]);
-    const web: ChatRun = {
-      ...PROJECT,
-      id: 'project-2',
-      title: 'Project: Web',
-      editsProjectId: 'p2',
-    };
-    projectsApi.listProjectChats.mockResolvedValue({
-      chats: [{ runId: web.id, archivedAt: null }],
-    });
-    projectsApi.reopenProjectChat.mockResolvedValue(web);
-    api.listChats.mockResolvedValue([LOOSE, PROJECT, web]);
-    const onManagerOpenChange = vi.fn();
-    const container = await mount(makeClient().client, undefined, {
-      inbox: inboxStoreOf(),
-      onManagerOpenChange,
-    });
-    const picker = (): HTMLButtonElement | null =>
-      container.querySelector('[data-slot="manager-projects"]');
-    const pick = async (name: string): Promise<void> => {
-      await clickEl(picker()!);
-      await clickEl(
-        [...document.querySelectorAll('[role="option"]')].find((option) =>
-          option.textContent?.startsWith(name),
-        )!,
-      );
-    };
-    await clickRun(container, 'Second chat');
-    expect(picker()).toBeNull();
-    await openSystemSection(container);
-    await clickRun(container, 'Project change');
-    expect(picker()?.textContent).toBe('Atlas');
-
-    await pick('Web');
-    expect(projectsApi.listProjectChats).toHaveBeenCalledWith({
-      projectId: 'p2',
-    });
-    expect(headerTitle(container)).toBe('Project: Web');
-    expect(picker()?.textContent).toBe('Web');
-
-    onManagerOpenChange.mockClear();
-    await pick('All projects');
-    expect(onManagerOpenChange).toHaveBeenCalledExactlyOnceWith(true);
-  });
-
   it('offers a system chat no Analyze chat and no Save lessons, where an ordinary chat offers both', async () => {
     api.listChats.mockResolvedValue([LOOSE, BUILDER]);
     const { client } = makeClient();

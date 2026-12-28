@@ -32,7 +32,7 @@ export type AttentionCard =
   | (CardBase & {
       kind: 'finished';
       card: CommandCenterCard;
-      /** Nothing says it is unread, so it waits for later and is in no number. */
+      /** Nothing says it is unread either, so it stands after the unread ones. */
       unmarked?: boolean;
     })
   | (CardBase & { kind: 'unsent-reply'; card: CommandCenterCard })
@@ -52,12 +52,12 @@ export type AttentionKind = AttentionCard['kind'];
 export interface AttentionCounts {
   /** The one number of the app: what stands still until the user deals with it. */
   needsYou: number;
-  /** Finished threads with no mark, reviews and Settings notices, which can wait. */
+  /** Finished threads that ask nothing, reviews and Settings notices, which can wait. */
   later: number;
   questions: number;
   /** Finished threads whose agent said what the user must decide or do. */
   decisions: number;
-  /** Finished threads nobody opened; those with no mark are in `later` alone. */
+  /** Finished threads that ask nothing: not opened yet, or with no mark. */
   finished: number;
   /** Tool approvals. */
   approvals: number;
@@ -85,22 +85,24 @@ const GROUP: Record<AttentionKind, number> = {
   notice: 8,
 };
 
-/** Finished threads with no mark stand with what waits for later, first of it. */
+/** Finished threads with no mark stand after the unread ones. */
 const UNMARKED_GROUP = 6;
 
 function groupOf(card: AttentionCard): number {
-  return isUnmarkedFinish(card) ? UNMARKED_GROUP : GROUP[card.kind];
+  return card.kind === 'finished' && card.unmarked === true
+    ? UNMARKED_GROUP
+    : GROUP[card.kind];
 }
 
-function isUnmarkedFinish(card: AttentionCard): boolean {
-  return card.kind === 'finished' && card.unmarked === true;
-}
-
-const LATER_KINDS: ReadonlySet<AttentionKind> = new Set(['review', 'notice']);
+const LATER_KINDS: ReadonlySet<AttentionKind> = new Set([
+  'finished',
+  'review',
+  'notice',
+]);
 
 /** Whether the card counts in "need you", rather than waiting for later. */
 export function needsYouNow(card: AttentionCard): boolean {
-  return !LATER_KINDS.has(card.kind) && !isUnmarkedFinish(card);
+  return !LATER_KINDS.has(card.kind);
 }
 
 /** The thread a card is about, or null for one about no thread; the user's own item is about itself even where it names one. */
@@ -188,13 +190,13 @@ function noticeRowOf(notice: SettingsNotice) {
 /**
  * Every card that waits on the user, in the gallery's order: questions and tool
  * approvals, answers and replies that were not sent, finished threads that
- * need a decision, failed threads, the user's own items, the other finished
- * threads, reviews, then Settings notices; oldest first inside each group. A finish or a notice the user dismissed on
- * any device is left out, and both wait for the manager's notices to be first
- * read, so a dismissed card never flashes in; a notice whose card would draw
- * nothing right now is left out too. A finish that asks for nothing stands only
- * while its thread was not opened since; one of a thread with no mark stands
- * too, after everything that needs the user, until the thread is read.
+ * need a decision, failed threads, the user's own items, then what can wait:
+ * the other finished threads, reviews and Settings notices; oldest first inside
+ * each group. A finish or a notice the user dismissed on any device is left out,
+ * and both wait for the manager's notices to be first read, so a dismissed card
+ * never flashes in; a notice whose card would draw nothing right now is left
+ * out too. A finish that asks for nothing stands only while its thread was not
+ * opened since; one of a thread with no mark stands too, until it is read.
  */
 export function attentionCardsOf({
   requests,
@@ -223,27 +225,12 @@ export function attentionCardsOf({
         kind: 'failed',
         card,
       });
-    } else if (
-      attention === 'decision' ||
-      (attention === 'finished' && unseen?.has(card.run.id) === true)
-    ) {
+    } else if (attention === 'decision') {
       cards.push({
         key: `finished:${card.run.id}`,
         at: threadAt(card),
-        kind: attention,
+        kind: 'decision',
         card,
-      });
-    } else if (
-      attention === 'finished' &&
-      unmarked?.has(card.run.id) === true &&
-      failedReplies?.has(card.run.id) !== true
-    ) {
-      cards.push({
-        key: `finished:${card.run.id}`,
-        at: threadAt(card),
-        kind: 'finished',
-        card,
-        unmarked: true,
       });
     } else if (failedReplies?.has(card.run.id) === true) {
       cards.push({
@@ -253,6 +240,17 @@ export function attentionCardsOf({
         kind: 'unsent-reply',
         card,
       });
+    } else if (attention === 'finished') {
+      const unread = unseen?.has(card.run.id) === true;
+      if (unread || unmarked?.has(card.run.id) === true) {
+        cards.push({
+          key: `finished:${card.run.id}`,
+          at: threadAt(card),
+          kind: 'finished',
+          card,
+          ...(unread ? {} : { unmarked: true }),
+        });
+      }
     }
   }
   for (const item of items ?? []) {
@@ -311,7 +309,7 @@ export function attentionCountsOf(
         counts.decisions += 1;
         break;
       case 'finished':
-        counts.finished += isUnmarkedFinish(card) ? 0 : 1;
+        counts.finished += 1;
         break;
       case 'approval':
         counts.approvals += 1;
@@ -376,7 +374,11 @@ export function attentionSplitParts(
   });
 }
 
-const LATER_GROUPS: ReadonlySet<AttentionGroup> = new Set(['reviews', 'other']);
+const LATER_GROUPS: ReadonlySet<AttentionGroup> = new Set([
+  'finished',
+  'reviews',
+  'other',
+]);
 
 /**
  * The split in words, only the kinds that wait: what adds up to `needsYou`,
@@ -389,11 +391,7 @@ export function attentionSplitText(counts: AttentionCounts): string {
     parts
       .filter(({ group }) => LATER_GROUPS.has(group) === later)
       .map(({ text }) => text);
-  const unmarked = counts.later - counts.reviews - counts.other;
-  const later = [
-    ...(unmarked > 0 ? [`${unmarked} finished`] : []),
-    ...textsOf(true),
-  ];
+  const later = textsOf(true);
   return [
     ...textsOf(false),
     ...(later.length === 0

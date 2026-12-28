@@ -61,7 +61,6 @@ export function useChangeChat({
   apis,
   subject,
   active = true,
-  title = 'Change with chat',
   onOpenThread,
   onOpened,
 }: {
@@ -69,15 +68,11 @@ export function useChangeChat({
   subject: ChangeChatSubject | null;
   /** False while the page is mounted but off screen: an answer still out is dropped. */
   active?: boolean;
-  /** Heads the notice of a failed press. */
-  title?: string;
   onOpenThread: (runId: string) => void;
   /** A chat about the subject was opened or started: the page re-reads the one it follows. */
   onOpened?: () => void;
 }): {
   open: () => Promise<void>;
-  /** Straight to the newest chat not archived, or the setup of a new one. */
-  openLatest: () => Promise<void>;
   opening: boolean;
   /** False until the page knows what it changes: the control waits for it. */
   ready: boolean;
@@ -208,34 +203,8 @@ export function useChangeChat({
     [apis, subject, ask, onOpenThread, onOpened],
   );
 
-  const openLatest = useLatestCallback(async (): Promise<void> => {
-    if (apis === null || subject === null) {
-      return;
-    }
-    await ask(
-      async (current) => {
-        const latest = (await subject.list()).find(
-          (chat) => chat.archivedAt === null,
-        );
-        if (!current()) {
-          return;
-        }
-        if (latest === undefined) {
-          setSetupOpen(true);
-          return;
-        }
-        await subject.reopen(latest.runId);
-        if (current()) {
-          onOpenThread(latest.runId);
-          onOpened?.();
-        }
-      },
-      () => void openLatest(),
-    );
-  }, [apis, subject, ask, onOpenThread, onOpened]);
-
   if (apis === null || subject === null) {
-    return { open, openLatest, opening, ready: false, dialogs: null };
+    return { open, opening, ready: false, dialogs: null };
   }
   const agents = capabilities?.agents ?? [];
   const entries =
@@ -250,7 +219,6 @@ export function useChangeChat({
         }));
   return {
     open,
-    openLatest,
     opening,
     ready: true,
     dialogs: (
@@ -287,7 +255,7 @@ export function useChangeChat({
         <Dialog
           open={failure !== null}
           onClose={() => setFailure(null)}
-          title={title}
+          title="Change with chat"
           className="max-w-[420px]">
           <div data-slot="change-chat-failed" className="flex flex-col gap-3.5">
             <ErrorText>{failure?.message}</ErrorText>

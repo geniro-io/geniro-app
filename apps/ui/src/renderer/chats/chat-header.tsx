@@ -231,8 +231,6 @@ function HeaderIconButton({
 
 interface ChatHeaderProps extends HeaderActionProps {
   label: string;
-  /** A surface's own control beside the state: the manager's and a project chat's project. */
-  wherePicker?: React.ReactNode;
   /** The DISPLAY status — wider than `RunStatus` because `needs-input` is derived. */
   status: RunStatusKind;
   /** What a `needs-input` thread waits on the user for. */
@@ -268,7 +266,6 @@ interface ChatHeaderProps extends HeaderActionProps {
 export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
   const {
     label,
-    wherePicker = null,
     waiting = null,
     status,
     awaiting = null,
@@ -329,12 +326,6 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
               proof={proof}
               lastActivityAt={lastActivityAt}
             />
-            {wherePicker === null ? null : (
-              <>
-                <span aria-hidden="true">·</span>
-                {wherePicker}
-              </>
-            )}
             {waiting === null ? null : (
               <span className="ml-auto flex shrink-0">{waiting}</span>
             )}
@@ -414,7 +405,6 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
       <div
         data-slot="chat-header-aside"
         className="flex shrink-0 items-center gap-[6px]">
-        {wherePicker}
         {systemSource !== null ? (
           <Button
             type="button"

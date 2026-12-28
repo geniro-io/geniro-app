@@ -56,9 +56,10 @@ export const ThreeNeedYou: Story = {
     waiting: (
       <WaitingStatus
         store={inboxStoreOf({
-          counts: { needsYou: 3, questions: 2, finished: 1 },
+          counts: { needsYou: 3, questions: 2, decisions: 1 },
         })}
-        onJump={() => undefined}
+        onOpenThread={() => undefined}
+        onOpenCard={() => undefined}
       />
     ),
   },
@@ -70,7 +71,8 @@ export const NarrowWindow: Story = {
     waiting: (
       <WaitingStatus
         store={inboxStoreOf({ counts: { needsYou: 29, questions: 29 } })}
-        onJump={() => undefined}
+        onOpenThread={() => undefined}
+        onOpenCard={() => undefined}
       />
     ),
   },

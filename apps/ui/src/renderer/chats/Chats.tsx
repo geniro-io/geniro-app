@@ -90,7 +90,6 @@ import {
   needsYouOf,
   NO_CHROME,
 } from '../command-center/inbox-store';
-import { ManagerProjects } from '../command-center/manager-projects';
 import { ManagerRow } from '../command-center/manager-row';
 import { groupColorOfProject } from '../command-center/project-colors';
 import {
@@ -15985,6 +15984,47 @@ export function Chats({
     [callBlockIndex, openCall, runLead],
   );
 
+  const contextRing = (className: string): React.ReactNode => {
+    if (activeRun === null) {
+      return null;
+    }
+    if (activeRun.teamId === null) {
+      return !activeRun.agentKind ? null : (
+        <ContextMeter
+          className={className}
+          runId={activeRun.id}
+          contextTokens={chatContext.tokens}
+          contextWindowTokens={chatContext.window}
+          contextEstimated={chatContext.estimated}
+          awaitingReading={awaitingReading}
+          live={isWorkingRunStatus(activeRunStatus)}
+          runningCost={threadLiveCost}
+          side="top"
+          layout="full"
+          compaction={{ onCompactNow: compactNow, last: lastCompaction }}
+        />
+      );
+    }
+    return wfNodes.triggers.length === 0 ||
+      chatContext.tokens === null ? null : (
+      <ContextMeter
+        className={className}
+        runId={runLead === null ? null : activeRun.id}
+        memberId={runLead}
+        contextTokens={chatContext.tokens}
+        contextWindowTokens={chatContext.window}
+        contextEstimated={chatContext.estimated}
+        live={isWorkingRunStatus(activeRunStatus)}
+        runningCost={
+          runLead === null ? null : liveNodeCost(nodeLiveCosts, runLead)
+        }
+        side="top"
+        layout="full"
+        compaction={{ last: lastCompaction }}
+      />
+    );
+  };
+
   const whoChip = (
     <WhoChip
       look={narrowViewport ? 'pill' : 'flat'}
@@ -17124,28 +17164,6 @@ export function Chats({
                             <BrowserAwareHeader
                               browserEnabled={browserEnabled}
                               label={openThreadLabel(activeRun)}
-                              wherePicker={
-                                activeSystemKind === 'project' &&
-                                inbox !== null ? (
-                                  <ManagerProjects
-                                    key={activeRun.id}
-                                    apis={apis}
-                                    view={inbox.view}
-                                    projects={whereProjects}
-                                    current={activeRun.editsProjectId ?? ''}
-                                    active={active && !managerOpen}
-                                    onOpenAll={() =>
-                                      onManagerOpenChange?.(true)
-                                    }
-                                    onOpenThread={handleActivateRun}
-                                  />
-                                ) : (
-                                  (hosted?.headerWhere?.({
-                                    projects: whereProjects,
-                                    active,
-                                  }) ?? null)
-                                )
-                              }
                               {...chatActionsOf(activeRun)}
                               status={activeRunStatus}
                               awaiting={
@@ -17660,6 +17678,7 @@ export function Chats({
                                     askerOf={dockAskerOf}
                                     reveal={dockReveal}
                                     onRevealed={dockRevealed}
+                                    meter={contextRing('mx-1.5 shrink-0')}
                                   />
                                 </ComposerPicturesContext.Provider>
                               ) : null}
@@ -17949,34 +17968,9 @@ export function Chats({
                                           />
                                         </ModelSlot>
                                       )}
-                                      {
-                                        <ContextMeter
-                                          className="mx-1.5 shrink-0 max-sm:ml-[24px]"
-                                          runId={
-                                            activeRun.teamId
-                                              ? null
-                                              : activeRun.id
-                                          }
-                                          contextTokens={chatContext.tokens}
-                                          contextWindowTokens={
-                                            chatContext.window
-                                          }
-                                          contextEstimated={
-                                            chatContext.estimated
-                                          }
-                                          awaitingReading={awaitingReading}
-                                          live={isWorkingRunStatus(
-                                            activeRunStatus,
-                                          )}
-                                          runningCost={threadLiveCost}
-                                          side="top"
-                                          layout="full"
-                                          compaction={{
-                                            onCompactNow: compactNow,
-                                            last: lastCompaction,
-                                          }}
-                                        />
-                                      }
+                                      {contextRing(
+                                        'mx-1.5 shrink-0 max-sm:ml-[24px]',
+                                      )}
                                     </>
                                   ) : activeRun?.teamId &&
                                     wfNodes.triggers.length > 0 ? (
@@ -18004,37 +17998,8 @@ export function Chats({
                                           />
                                         </ModelSlot>
                                       )}
-                                      {chatContext.tokens === null ? null : (
-                                        <ContextMeter
-                                          className="mx-1.5 shrink-0 max-sm:ml-[24px]"
-                                          runId={
-                                            runLead === null
-                                              ? null
-                                              : activeRun.id
-                                          }
-                                          memberId={runLead}
-                                          contextTokens={chatContext.tokens}
-                                          contextWindowTokens={
-                                            chatContext.window
-                                          }
-                                          contextEstimated={
-                                            chatContext.estimated
-                                          }
-                                          live={isWorkingRunStatus(
-                                            activeRunStatus,
-                                          )}
-                                          runningCost={
-                                            runLead === null
-                                              ? null
-                                              : liveNodeCost(
-                                                  nodeLiveCosts,
-                                                  runLead,
-                                                )
-                                          }
-                                          side="top"
-                                          layout="full"
-                                          compaction={{ last: lastCompaction }}
-                                        />
+                                      {contextRing(
+                                        'mx-1.5 shrink-0 max-sm:ml-[24px]',
                                       )}
                                     </>
                                   ) : null}

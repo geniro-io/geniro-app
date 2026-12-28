@@ -8,6 +8,7 @@ import {
   type InboxViewOverrides,
 } from '../__fixtures__/inbox-store';
 import { mountRoots } from '../__tests__/mount-into-document';
+import type { InboxWait } from '../command-center/inbox-words';
 import { ATTENTION_CHIP_CLASS } from '../components/attention-chip';
 import { WaitingStatus } from './waiting-status';
 
@@ -18,32 +19,42 @@ import { WaitingStatus } from './waiting-status';
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-function render(
-  overrides: InboxViewOverrides,
-  onJump = vi.fn(),
-  compact = false,
-): HTMLDivElement {
+const openRoot = mountRoots();
+
+function mount(element: React.ReactNode): HTMLDivElement {
   act(() => {
     root?.unmount();
   });
   host?.remove();
   ({ root, container: host } = openRoot());
   act(() => {
-    root?.render(
-      <WaitingStatus
-        store={inboxStoreOf(overrides)}
-        onJump={onJump}
-        compact={compact}
-      />,
-    );
+    root?.render(element);
   });
   return host;
 }
 
-const openRoot = mountRoots();
+function render(
+  overrides: InboxViewOverrides,
+  onOpenThread = vi.fn(),
+  onOpenCard = vi.fn(),
+): HTMLDivElement {
+  return mount(
+    <WaitingStatus
+      store={inboxStoreOf(overrides)}
+      onOpenThread={onOpenThread}
+      onOpenCard={onOpenCard}
+    />,
+  );
+}
 
 const button = (view: HTMLElement): HTMLButtonElement | null =>
-  view.querySelector<HTMLButtonElement>('[data-slot="waiting-status"]');
+  view.querySelector<HTMLButtonElement>(
+    '[data-slot="waiting-status"] > button',
+  );
+
+const rows = (): HTMLButtonElement[] => [
+  ...document.querySelectorAll<HTMLButtonElement>('[data-slot="waiting-row"]'),
+];
 
 const total = (view: HTMLElement): string | null | undefined =>
   view.querySelector('[data-slot="waiting-total"]')?.textContent;
@@ -51,6 +62,20 @@ const total = (view: HTMLElement): string | null | undefined =>
 const needs = (needsYou: number): InboxViewOverrides => ({
   counts: { needsYou, questions: needsYou },
 });
+
+const wait = (key: string, chatRunId: string | null): InboxWait => ({
+  key,
+  kind: chatRunId === null ? 'item' : 'question',
+  chatRunId,
+  title: key,
+  line: `${key} line`,
+  at: null,
+});
+
+const TWO: InboxViewOverrides = {
+  ...needs(2),
+  waits: [wait('request:t1:q1', 't1'), wait('item:i1', null)],
+};
 
 describe('WaitingStatus', () => {
   it('says how many things need you, in the attention colour', () => {
@@ -73,34 +98,83 @@ describe('WaitingStatus', () => {
     ).toBeNull();
   });
 
-  it('jumps on a press, in the phone header too', () => {
-    for (const compact of [false, true]) {
-      const onJump = vi.fn();
-      const view = render(needs(1), onJump, compact);
-      act(() => button(view)?.click());
-      expect(onJump).toHaveBeenCalledTimes(1);
-    }
+  it('lists what it counts on a press: a row opens its chat, or its card where no chat answers it, and the foot opens Needs you', () => {
+    const onOpenThread = vi.fn();
+    const onOpenCard = vi.fn();
+    const view = render(TWO, onOpenThread, onOpenCard);
+    expect(button(view)?.getAttribute('title')).toBeNull();
+
+    act(() => button(view)?.click());
+    expect(rows()).toHaveLength(2);
+    act(() => rows()[0]!.click());
+    expect(onOpenThread).toHaveBeenCalledExactlyOnceWith('t1');
+    expect(rows()).toHaveLength(0);
+
+    act(() => button(view)?.click());
+    act(() => rows()[1]!.click());
+    expect(onOpenCard).toHaveBeenLastCalledWith('item:i1');
+
+    act(() => button(view)?.click());
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="waiting-open-all"]')!
+        .click(),
+    );
+    expect(onOpenCard).toHaveBeenLastCalledWith(null);
   });
 
-  it('keeps the chord and the words off the phone header, which shows only the figure', () => {
-    const view = render(
-      {
-        counts: {
-          needsYou: 2,
-          questions: 1,
-          finished: 1,
-          later: 3,
-          reviews: 2,
-        },
-      },
-      vi.fn(),
-      true,
+  it('stays open as the keyboard moves into a row, and Escape closes it for good', () => {
+    const view = render(TWO);
+    const press = (key: string): void => {
+      act(() => {
+        document.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true }),
+        );
+      });
+    };
+    press('Tab');
+    act(() => button(view)?.focus());
+    press('Tab');
+    act(() => rows()[0]!.focus());
+    act(() => {
+      vi.useFakeTimers();
+      vi.runAllTimers();
+      vi.useRealTimers();
+    });
+    expect(rows()).toHaveLength(2);
+
+    press('Escape');
+    expect(rows()).toHaveLength(0);
+    expect(document.activeElement).toBe(button(view));
+  });
+
+  it('jumps to the most urgent on a press in the phone header, which shows only the figure', () => {
+    const onJump = vi.fn();
+    const view = mount(
+      <WaitingStatus
+        compact
+        store={inboxStoreOf({
+          counts: {
+            needsYou: 2,
+            questions: 2,
+            later: 3,
+            finished: 1,
+            reviews: 2,
+          },
+        })}
+        onJump={onJump}
+      />,
     );
+    const phone = view.querySelector<HTMLButtonElement>(
+      '[data-slot="waiting-status"]',
+    )!;
 
     expect(total(view)).toBe('2');
-    expect(button(view)?.querySelector('kbd')).toBeNull();
-    expect(button(view)?.getAttribute('aria-label')).toBe(
-      '2 need you: 1 question · 1 finished · 3 can wait: 1 finished, 2 reviews. Open the most urgent',
+    expect(phone.querySelector('kbd')).toBeNull();
+    expect(phone.getAttribute('aria-label')).toBe(
+      '2 need you: 2 questions · 3 can wait: 1 finished, 2 reviews. Open the most urgent',
     );
+    act(() => phone.click());
+    expect(onJump).toHaveBeenCalledTimes(1);
   });
 });

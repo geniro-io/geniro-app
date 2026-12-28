@@ -9,6 +9,9 @@ import { cn } from '../components/ui/utils';
  */
 export const DockMessageContext = createContext<(() => void) | null>(null);
 
+/** The chat's context ring, which leaves the screen with the message box. */
+export const DockMeterContext = createContext<React.ReactNode>(null);
+
 /** The last action of a card that stands in the message box's place. */
 export function DockMessageButton({
   className,
@@ -16,17 +19,22 @@ export function DockMessageButton({
   className?: string;
 }): React.JSX.Element | null {
   const write = useContext(DockMessageContext);
+  const meter = useContext(DockMeterContext);
   return write === null ? null : (
-    <Button
-      type="button"
-      variant="ghost"
-      data-slot="dock-write-message"
+    <div
       className={cn(
-        'font-normal text-muted-foreground in-data-answering:hidden max-sm:h-touch max-sm:text-[15px]',
+        'flex items-center justify-center gap-[4px] in-data-answering:hidden',
         className,
-      )}
-      onClick={write}>
-      Write a message instead
-    </Button>
+      )}>
+      {meter}
+      <Button
+        type="button"
+        variant="ghost"
+        data-slot="dock-write-message"
+        className="font-normal text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
+        onClick={write}>
+        Write a message instead
+      </Button>
+    </div>
   );
 }

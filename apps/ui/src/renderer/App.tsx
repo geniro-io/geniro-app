@@ -1271,8 +1271,14 @@ export function App(): React.JSX.Element {
     return next;
   };
   const jumpToNextWaiting = useLatestCallback((): void => {
-    jumpAmong(waiting);
-  }, [waiting, view, openRunId]);
+    const { needs } = inbox.view.get();
+    // A finish nobody opened asks nothing, so the cycle goes past it unless a card of its thread waits.
+    jumpAmong(
+      waiting.filter(
+        ({ runId, state }) => state !== 'unseen' || needs.has(runId),
+      ),
+    );
+  }, [waiting, view, openRunId, inbox]);
   /** The count's own press: the most urgent thread among what it counts, else the Inbox. */
   const openMostUrgent = useLatestCallback((): void => {
     const { needs } = inbox.view.get();
@@ -1805,7 +1811,14 @@ export function App(): React.JSX.Element {
                           narrowViewport || showStartup ? null : (
                             <WaitingStatus
                               store={inbox}
-                              onJump={() => leaveFor(openMostUrgent)}
+                              onOpenThread={(runId) =>
+                                leaveFor(() => openThreadFromTitleBar(runId))
+                              }
+                              onOpenCard={(key) =>
+                                leaveFor(() =>
+                                  inbox.opening.set({ key, option: null }),
+                                )
+                              }
                             />
                           )
                         }

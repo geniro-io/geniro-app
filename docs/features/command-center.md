@@ -9,7 +9,7 @@ Everything that waits on you and one agent that runs your threads, both on the *
 - **One card at the top of your chats.** The top card says who asks and what, how long it has waited, the golden number of everything that needs you and, in grey, what can wait. The edges under it are the next cards. The card scrolls away with the list and never changes while you scroll; it is there whatever the list is narrowed to.
 - **A press only opens the card.** Nothing is sent from the list. Press an answer on it and the card opens with that answer marked; it goes when you press **Send answer**. An answer you had already begun is never replaced.
 - **One card at a time.** Press the card and a window opens with the chat it is about, one line under its name ("Claude asks · acme-api · 9m"), the question, the permission, the report or your own to-do, and the buttons always in the same place at the foot. Answer in your own words or with pictures, **Reply**, **Try again**, or **Open chat**. **Archive** puts the chat away, with Undo; **Hide** puts away only the card, on every device, and the chat stays. The head says where you are, **1 of 4**; move with its arrows, ← and → or a swipe. Once a card is dealt with, the next one comes up; after the last one the window says **All done** until you close it, and the list says **All clear**. A finished or needs-decision card's **Reply** can hold a [suggested reply](chats.md) in grey; **Tab** takes it and **Esc** hides it, and a second **Esc** closes Needs you. Switch suggested replies off on the Mac and it goes from an open **Reply** too, on every device.
-- **What waits, in order.** Questions and approvals, decisions, failures, your own items, finished threads you have not opened. Memory entries, lessons, knowledge changes, agent sign-ins and updates come last: they can wait and are not in the number. So do finished threads from before Geniro kept track of what you have read. A finished thread leaves Needs you once you open it, on any device; a decision or a failure stays until you deal with it.
+- **What waits, in order.** Questions and approvals, replies that did not go out, decisions, failures, your own items. After them comes what can wait, which is not in the number: finished threads you have not opened, memory entries, lessons, knowledge changes, agent sign-ins and updates. A finished thread leaves Needs you once you open it, on any device; a decision or a failure stays until you deal with it.
 - **What an agent recorded stands on the card.** **Your decision** with the one thing to decide, or "No action needed from you"; the message its agent marked as the answer, its pages by kind with the one to open first marked **Main**, and the whole report behind **Show full report**. Once you reply, the card stops asking and shows **Your reply** and the thread's newest report, marked **Updated**.
 - **A reply that did not go out is kept.** Its thread stays in Needs you as **Not sent**, with what you wrote and **Retry**, also after a reload or a restart, and **Retry** never sends it twice. Very large pictures may not be kept through a reload; the card says so.
 - **Hide it when you want just the list.** **Needs you card**, a switch in the button beside the list's title, puts the card away and brings it back; while it is away that button carries the number. Each device remembers its own choice.
@@ -17,7 +17,9 @@ Everything that waits on you and one agent that runs your threads, both on the *
 
 ## One number
 
-The golden number is the same on the card, on **Chats**, on **Needs you** in the list's button, in the title bar (**7 need you**), in a thread's header on the phone and on the Dock. It counts things to do, not threads: two questions of one thread are 2. A press on **7 need you**, or ⇧⌘J, goes to the thread that needs you most; when only your own item or the manager's question waits, it opens Needs you.
+The golden number is the same on the card, on **Chats**, on **Needs you** in the list's button, in the title bar (**7 need you**), in a thread's header on the phone and on the Dock. It counts things to do, not threads: two questions of one thread are 2. It counts questions, permissions, decisions, failed chats, answers and replies that did not go out and your own items, never a chat that only finished.
+
+On the Mac, point at **7 need you** or press it for the list of what it counts: each line names the chat, what it asks and how long it has waited, and a press opens the chat, or its card in Needs you for your own item, the manager's question and a reply that did not go out. **Open Needs you** is at its foot; Esc or a press outside closes it. ⇧⌘J goes straight to the thread that needs you most; when only your own item or the manager's question waits, it opens Needs you. On the phone a press on the number goes to that thread.
 
 ## What each thread asks
 
@@ -41,9 +43,9 @@ The golden number is the same on the card, on **Chats**, on **Needs you** in the
 - **Its own agent.** You pick its agent, account, model, effort and approval mode; **Start over** in its header's ⋯, on the Mac and on the phone, starts a fresh conversation on those settings and deletes the current one; the chats stay. Its list of threads and its notes on them survive compaction.
 - **Your standing instructions** for it are in **Settings → Instructions → Manager** ("answer in Russian", "never start threads on Fridays").
 
-## A project's own chat
+## One manager for every project
 
-**All projects** in the manager's header, under its name on a phone, lists your projects with how many of their threads wait. Pick one to open that project's chat. Besides changing the project, it reads, writes to, starts and answers the threads of its project, and refuses any other. A finished thread and a question still come to the manager, so you never hear the same news twice.
+The manager's header has no project list: it is always about all of your projects. A project's own chat opens from **Change with chat** on the [project's page](task-board.md).
 
 ## On your phone
 

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 
-import { ImportType, initSync, parse as parseModule } from 'es-module-lexer';
+import { type Import, parse as parseModule } from 'es-module-lexer';
 import {
   defaultTreeAdapter,
   type DefaultTreeAdapterMap,
@@ -95,12 +95,6 @@ const JS_TYPES: ReadonlySet<string> = new Set([
   'application/ecmascript',
 ]);
 
-const STATIC_IMPORTS: ReadonlySet<ImportType> = new Set([
-  ImportType.Static,
-  ImportType.StaticSourcePhase,
-  ImportType.StaticDeferPhase,
-]);
-
 const isElement = (node: ChildNode): node is Element => 'tagName' in node;
 
 const attribute = (element: Element, name: string): string | undefined =>
@@ -123,19 +117,25 @@ const styleText = (text: string): string =>
 
 /** The first import in `text` that names what it loads, as it is written there; a computed address stands in one-file bundles such as pdf.js, which never reach it. */
 function deadImport(text: string): string | null {
-  initSync();
-  let imports: ReturnType<typeof parseModule>[0];
+  let imports: readonly Import[];
   try {
     [imports] = parseModule(text);
   } catch {
     return null;
   }
   const dead = imports.find(
-    ({ t, n }) =>
-      STATIC_IMPORTS.has(t) ||
-      (t === ImportType.Dynamic && n !== undefined && /^\.{0,2}\/|:/.test(n)),
+    (found) =>
+      found.type === 'static' ||
+      found.type === 'reexport-star' ||
+      (found.type === 'dynamic' &&
+        found.phase === null &&
+        !found.glob &&
+        found.specifier !== undefined &&
+        /^\.{0,2}\/|:/.test(found.specifier)),
   );
-  return dead === undefined ? null : text.slice(dead.ss, dead.se);
+  return dead === undefined
+    ? null
+    : text.slice(dead.importStart, dead.importEnd);
 }
 
 /** A page being put together from one plugin folder. */

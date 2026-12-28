@@ -140,7 +140,7 @@ function pruneSearchRuntime(modules) {
   for (const platform of ['linux', 'win32']) {
     rmSync(join(onnx, platform), { recursive: true, force: true });
   }
-  rmSync(join(onnx, 'darwin', 'arm64', 'libonnxruntime.1.30.0.dylib'), { force: true });
+  rmSync(join(onnx, 'darwin', 'arm64', 'libonnxruntime.1.31.1.dylib'));
   for (const name of ['adm-zip', 'global-agent']) {
     rmSync(join(modules, name), { recursive: true, force: true });
   }

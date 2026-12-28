@@ -91,7 +91,7 @@ export const TriggerMissing: Story = {
 };
 
 export const Phone: Story = {
-  parameters: { viewport: { defaultViewport: 'mobile1' } },
+  globals: { viewport: { value: 'mobile1' } },
   decorators: [(story) => <div className="w-[360px]">{story()}</div>],
   render: () => <Stateful stages={STAGES} initialTrigger="ada" />,
 };

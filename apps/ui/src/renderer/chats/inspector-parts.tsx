@@ -1,7 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 
 import { Row, RowText } from '../components/ui/row';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
 /**
@@ -47,10 +46,8 @@ export const INSPECTOR_LINK_CLASS =
   'inline-flex h-[18px] items-center gap-1 rounded-sm px-0 text-[12px] max-sm:text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors is-hover:text-foreground focus-outline';
 
 /** A row's name that opens what it names. */
-export const INSPECTOR_NAME_CLASS = cn(
-  'min-w-0 max-w-full truncate rounded-sm text-left text-[12.5px] font-normal transition-colors is-hover:text-foreground focus-outline max-sm:text-[15px]',
-  PHONE_TOUCH_REACH_TALL_CLASS,
-);
+export const INSPECTOR_NAME_CLASS =
+  'min-w-0 max-w-full truncate rounded-sm text-left text-[12.5px] font-normal transition-colors is-hover:text-foreground focus-outline max-sm:min-h-touch max-sm:w-full max-sm:text-[15px]';
 
 export function InspectorList({
   label,
@@ -107,7 +104,11 @@ export function InspectorRow({
           </span>
         )}
       </Row>
-      {detail}
+      {detail === undefined || detail === null ? null : (
+        <div className="max-sm:pointer-events-none max-sm:relative max-sm:-mt-[8px] max-sm:pb-[4px]">
+          {detail}
+        </div>
+      )}
     </li>
   );
 }

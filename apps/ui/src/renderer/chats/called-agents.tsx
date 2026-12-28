@@ -238,7 +238,7 @@ export function CalledAgents({
             aria-expanded={settledOpen}
             onClick={() => setSettledOpen((value) => !value)}
             className={cn(
-              'flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[12px] max-sm:text-[13px] font-normal text-muted-foreground hover:text-foreground',
+              'flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[12px] max-sm:min-h-touch max-sm:text-[13px] font-normal text-muted-foreground hover:text-foreground',
               CONTROL_HOVER,
             )}>
             <FoldChevron open={settledOpen} className="size-[12px]" />

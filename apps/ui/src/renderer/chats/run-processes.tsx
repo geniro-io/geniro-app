@@ -25,6 +25,7 @@ import {
 } from '../components/process-figures';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { DetailsGroup } from './details-rows';
@@ -869,7 +870,11 @@ export function ProcessesSection({
           <button
             type="button"
             aria-expanded={showAll}
-            className={cn(INSPECTOR_LINK_CLASS, 'mt-1 ml-[2px]')}
+            className={cn(
+              INSPECTOR_LINK_CLASS,
+              PHONE_TOUCH_REACH_CLASS,
+              'mt-1 ml-[2px]',
+            )}
             onClick={() => setShowAll((value) => !value)}>
             {showAll
               ? 'Show fewer'

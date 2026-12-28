@@ -50,6 +50,7 @@ function Linked({ initial }: { initial: RunConfig[] }): React.JSX.Element {
     writeRunConfigs: async (edit) => setRunConfigs(edit),
     teams: [],
     agents: [],
+    agentsRead: true,
     cliDetections: null,
     recentFolders: [],
     recentConfigDirs: {},

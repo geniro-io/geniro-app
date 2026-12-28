@@ -645,6 +645,7 @@ import {
   systemKindLabelOf,
 } from './system-chat';
 import { systemChatActions } from './system-chat-actions';
+import { runAgentFace } from './target-list';
 import {
   rememberedTarget,
   savedAgentName,
@@ -17886,6 +17887,13 @@ export function Chats({
                                               composerSettingsRequest
                                             }
                                             oneLine={compactComposer}
+                                            who={
+                                              activeRun.workerName ?? undefined
+                                            }
+                                            face={runAgentFace(
+                                              activeRun,
+                                              savedAgents.agents,
+                                            )}
                                             settings={{
                                               configProfiles:
                                                 configProfiles.filter(

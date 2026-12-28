@@ -191,6 +191,7 @@ import {
 } from '../../agents/utils/commit-identity';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { lateResultNotice } from '../../agents/utils/late-script-result';
+import { unreachableConnectorsNotice } from '../../agents/utils/mcp-allow-list';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
 import {
   type AttentionMemory,
@@ -246,7 +247,6 @@ import {
 import { callerKey } from '../utils/caller-key';
 import { teamInstructionsHashOf } from '../utils/conversation-instructions';
 import { foldFreshStarts } from '../utils/fresh-session-base';
-import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
 import { turnsLeftForContinuation } from '../utils/open-call-work';
 import { resetClock } from '../utils/reset-instant';
 import { SETTINGS_MOVE_TRANSCRIPT_LEAD } from '../utils/run-member-settings';

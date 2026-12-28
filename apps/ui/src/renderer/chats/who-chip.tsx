@@ -87,6 +87,7 @@ export function WhoChip({
   firstMessageOf = null,
   settings,
   who,
+  face,
   model,
   loadTeam,
   className,
@@ -119,6 +120,8 @@ export function WhoChip({
   settings?: ModelSettingsSelectProps;
   /** The trigger's first word: in a thread the member who answers, in a new chat the name of a team no longer listed. */
   who?: string;
+  /** The face beside `who`, for a thread whose agent has one of its own. */
+  face?: React.ReactNode;
   /** The trigger's model in a thread, as its own label. */
   model?: string;
   /** Reads a team's members, stages and trigger for the right pane; absent, the pane shows only the team's summary. */
@@ -270,7 +273,9 @@ export function WhoChip({
     chosenAgentId ??
     (agentKind === null ? '' : agentShortName(identities, agentKind));
   const chosenTeam = teams.find((team) => team.slug === chosenTeamSlug);
-  const glyph = isTeam ? (
+  const glyph = face ? (
+    face
+  ) : isTeam ? (
     ((chosenTeam === undefined ? null : teamFaces(chosenTeam)) ?? (
       <UsersRound />
     ))

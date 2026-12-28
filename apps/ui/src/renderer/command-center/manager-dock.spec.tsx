@@ -77,6 +77,7 @@ const CHOICE: ManagerConfig = {
   effort: 'high',
   contextWindow: null,
   modelParameters: {},
+  savedAgentId: null,
   approval: null,
   autoCompactPercent: null,
 };

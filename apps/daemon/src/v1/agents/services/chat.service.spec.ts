@@ -139,6 +139,7 @@ import {
   serializePendingQuestion,
 } from '../utils/pending-question';
 import { NO_ATTENTION_MEMORY, readAttention } from '../utils/run-attention';
+import type { RunAgentCopy } from '../utils/run-agent-copy';
 import { readRestartContinuation } from '../utils/run-restart-continuation';
 import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
 import {
@@ -18486,6 +18487,80 @@ describe('ChatService — approval modes (parity M1)', () => {
       },
     ]);
     expect(startArg.mcpDisabled).toEqual(['linear']);
+  });
+
+  it("runs a saved agent's chat on the agent's own server switches, and files no folder listing from it", async () => {
+    const forTurn = vi.fn(async () => ({ servers: [], cliOff: ['linear'] }));
+    const gateway = new McpGatewayDirectory();
+    gateway.use({
+      forTurn,
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+    });
+    const { service, claude, mcpHarvest } = setup({ mcpGateway: gateway });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      commandCenter: true,
+      agent: {
+        id: 'tony',
+        copy: {
+          name: 'Tony Stark',
+          agent: 'claude',
+          mcpDisabled: ['figma'],
+          mcpAllowed: ['sentry'],
+          mcpRegistryDisabled: ['global/notion'],
+        },
+      },
+    });
+    await service.sendMessage(run.id, 'hi');
+
+    const startArg = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+    expect(startArg.mcpDisabled).toEqual(['figma', 'linear']);
+    expect(startArg.mcpAllowed?.map(({ name }) => name)).toEqual(['sentry']);
+    expect(forTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ memberDisabled: ['global/notion'] }),
+    );
+
+    claude.emit({ type: 'mcp_servers', servers: [] });
+    await drain();
+    expect(mcpHarvest.record).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ agentId: 'tony', workerName: 'Tony Stark' });
+  });
+
+  it("follows the agent's file, keeps the last copy once the file is gone, and keeps its server names when the file moves to another CLI", async () => {
+    const { service } = setup();
+    const copy: RunAgentCopy = {
+      name: 'Tony Stark',
+      agent: 'claude',
+      instructions: 'Old rules.',
+      mcpAllowed: ['sentry'],
+    };
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      commandCenter: true,
+      agent: { id: 'tony', copy },
+    });
+
+    const edited = { ...copy, name: 'Tony', instructions: 'New rules.' };
+    expect(await service.followSavedAgent(run.id, async () => edited)).toEqual(
+      edited,
+    );
+    expect(
+      await service.followSavedAgent(run.id, () =>
+        Promise.reject(new Error('AGENT_NOT_FOUND')),
+      ),
+    ).toEqual(edited);
+    expect(
+      await service.followSavedAgent(run.id, async () => ({
+        name: 'Tony',
+        agent: 'codex',
+        instructions: 'Codex rules.',
+      })),
+    ).toEqual({
+      ...edited,
+      instructions: 'Codex rules.',
+    });
   });
 
   it('hands the turn the CLI copies the registry confirms beside a server it is offered', async () => {

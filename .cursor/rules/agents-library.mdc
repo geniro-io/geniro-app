@@ -50,6 +50,13 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 - The chat's turn slot is held from the check for what is in the way until the run is a team (`claimTurn`), and an accepted call leaves `Run.pendingAgentCalls` only once the pass has made it.
 - `CALLS_PER_MESSAGE` calls without a word from the user pause a chat: a card with the user there, `CALLS_SPENT` under the autopilot. A saved team's run has no such pause. Each call takes its place in the run's queue before it is made (`takeCall`), so calls made at once cannot share the last one.
 
+## The manager as a saved agent
+
+- The command center's manager stays a plain chat (`Run.teamId` null), never a team of one: its tools, wakes and brief are bound to that. `Run.agentId` names its agent and `Run.agentCopy` keeps what only the agent's file says: instructions, character, server switches. Model, account, compaction and approvals become the chat's own settings at the start and are changed there.
+- The copy follows the file before each turn (`ChatService.followSavedAgent`). An agent deleted, moved into one project or no longer readable leaves the last copy, so its limits never lapse; one moved to another CLI keeps the copy's server names, which are names in the first.
+- Neither side widens the other: the start takes the stricter of the two approvals, and one the CLI does not offer is refused, never replaced by a freer one. The agent's words stand ahead of the manager's brief, which says that its own rules win.
+- An agent of one project is refused (`AGENT_NOT_HERE`): the manager has no project. The agent's pool is not used: a plain chat has none.
+
 ## Files to share
 
 - An exported file carries the agents, the differences, the ticked documents and, for a based team, its base. Never an account folder, a commit address, a project id or a comment (`library-exchange.ts`).

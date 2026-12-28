@@ -269,6 +269,10 @@ import {
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../utils/mcp-gateway';
+import {
+  mcpAllowListOf,
+  unreachableConnectorsNotice,
+} from '../utils/mcp-allow-list';
 import { resendContent } from '../utils/message-to-resend';
 import {
   readModelParameters,
@@ -310,6 +314,12 @@ import { reopenableSession } from '../utils/reopenable-session';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { originFields } from '../utils/row-origin';
+import {
+  followedAgentCopy,
+  readRunAgentCopy,
+  type RunAgentCopy,
+  writeRunAgentCopy,
+} from '../utils/run-agent-copy';
 import { awaitsAnswer, commandNeedsIdle, runBusy } from '../utils/run-busy';
 import { assertChatRun } from '../utils/run-kind';
 import {
@@ -1098,6 +1108,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private cardCloser: CardCloser | null = null;
   private projectChatSource: ProjectChatSource | null = null;
   private commandCenterSource: CommandCenterSource | null = null;
+  /** The account connectors each chat was last told its turns go without. */
+  private readonly connectorWarnings = new Map<string, string>();
 
   constructor(
     private readonly em: EntityManager,
@@ -3137,6 +3149,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     /** Marks the command center's manager chat (`Run.commandCenter`). */
     commandCenter?: boolean;
     teamInstructions?: string;
+    /** The saved agent this chat works as. Its settings are the ones above; the copy is what only its file says. */
+    agent?: { id: string; copy: RunAgentCopy };
     /**
      * The user's per-CLI switches, snapshotted like the instructions above;
      * an option absent from it reads as that option's declared default.
@@ -3300,6 +3314,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         editsProjectId: input.editsProjectId ?? null,
         commandCenter: input.commandCenter === true ? true : null,
         teamInstructions: input.teamInstructions?.trim() || null,
+        agentId: input.agent?.id ?? null,
+        workerName: input.agent?.copy.name ?? null,
+        agentCopy:
+          input.agent === undefined
+            ? null
+            : writeRunAgentCopy(input.agent.copy),
         agentOptions: writeAgentOptions(input.agentOptions),
         groupId,
         taskId: input.taskId ?? null,
@@ -3932,7 +3952,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * without a permission channel lands there by construction instead of by an
    * `if` naming it.
    */
-  private initialApproval(
+  initialApproval(
     kind: AgentKind,
     picked: ChatApprovalMode | undefined,
   ): ChatApprovalMode {
@@ -4336,6 +4356,43 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       { teamInstructions: next },
       em,
     );
+  }
+
+  /**
+   * The chat's copy of its saved agent, brought in line with the agent's file
+   * as `read` finds it; null for a chat with no saved agent. An agent that was
+   * deleted, moved into one project or no longer reads leaves the copy as it is.
+   */
+  async followSavedAgent(
+    runId: string,
+    read: (agentId: string) => Promise<RunAgentCopy>,
+  ): Promise<RunAgentCopy | null> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    const held = readRunAgentCopy(run?.agentCopy ?? null);
+    if (!run || held === null || run.agentId === null) {
+      return null;
+    }
+    const agentId = run.agentId;
+    const file = await read(agentId).catch((err: unknown) => {
+      this.logger.warn(
+        `chat ${runId} keeps its copy of agent ${agentId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    });
+    if (file === null) {
+      return held;
+    }
+    const next = followedAgentCopy(held, file);
+    const agentCopy = writeRunAgentCopy(next);
+    if (agentCopy !== run.agentCopy) {
+      await this.runDao.updateWithoutActivity(
+        runId,
+        { agentCopy, workerName: next.name },
+        em,
+      );
+    }
+    return next;
   }
 
   /**
@@ -5381,6 +5438,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // Same rule, same one place: nothing can read a deleted run's context.
       this.contexts.forget(runId);
       this.compactionBaselines.delete(runId);
+      this.connectorWarnings.delete(runId);
       // Nor send a notification about it.
       this.dropKeptHostTools(runId);
     }
@@ -5882,8 +5940,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // of this arm: a chat carries one now, and filing it under the default
       // account's key both starves the profile's panel and poisons the default
       // one with another subscription's servers.
-      this.mcpHarvest.record(agent, cwd, configDir, event.servers);
-      this.noteMcpMismatch(runId, agent, cwd, configDir, event.servers, null);
+      const copy = readRunAgentCopy(
+        (await this.runDao.getById(runId, this.em.fork()))?.agentCopy ?? null,
+      );
+      const allowListed = copy?.mcpAllowed !== undefined;
+      if (!allowListed) {
+        this.mcpHarvest.record(agent, cwd, configDir, event.servers);
+      }
+      this.noteMcpMismatch(
+        runId,
+        agent,
+        cwd,
+        configDir,
+        event.servers,
+        copy === null
+          ? null
+          : { allowListed, disabled: copy.mcpDisabled ?? [] },
+      );
       return;
     }
     if (event.type === 'session') {
@@ -9297,6 +9370,40 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // would leave the figure blank for the whole gap between turns, which is
       // exactly when a reader is looking at what the last one cost.
       this.partials.startTurn(runId, SINGLE_AGENT_NODE);
+      const agentCopy = readRunAgentCopy(settings.agentCopy);
+      const allowList = await untilAborted(
+        mcpAllowListOf(
+          {
+            names: agentCopy?.mcpAllowed,
+            agent: agentKind,
+            configDir: configDir ?? null,
+            cwd,
+            mcp: adapter.getConfig().mcp,
+          },
+          this.agentMcp,
+          (message) => this.logger.warn(message),
+        ),
+        startStop.signal,
+        STOPPED_BEFORE_LAUNCH,
+      );
+      const unreachable = allowList?.unreachable ?? [];
+      if (
+        unreachable.length > 0 &&
+        this.connectorWarnings.get(runId) !== unreachable.join(', ')
+      ) {
+        this.connectorWarnings.set(runId, unreachable.join(', '));
+        await this.persist(
+          this.em.fork(),
+          runId,
+          await this.seqs.reserve(runId),
+          'system',
+          null,
+          {
+            message: unreachableConnectorsNotice(unreachable),
+            severity: 'warning',
+          },
+        );
+      }
       const gateway =
         mcpEndpoint === null || port === null || callToken === null
           ? null
@@ -9309,7 +9416,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   agent: agentKind,
                   configDir: configDir ?? null,
                   cwd,
-                  memberDisabled: [],
+                  memberDisabled: agentCopy?.mcpRegistryDisabled ?? [],
                   readOnly: runsReadOnly(run),
                 }),
               ),
@@ -9341,6 +9448,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               toolsHidden: (this.geniroToolsMode?.mode ?? 'classic') === 'code',
               sameServers: gateway.sameServers,
             });
+      const mcpDisabled = [
+        ...new Set([
+          ...(agentCopy?.mcpDisabled ?? []),
+          ...(gateway?.cliOff ?? []),
+        ]),
+      ];
       const sameServers = gatewaySameServerPrompt(
         mcpGateway.length > 0 ? (gateway?.sameServers ?? []) : [],
         (this.geniroToolsMode?.mode ?? 'classic') === 'code',
@@ -9404,9 +9517,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // publish.
           ...(mcpEndpoint === null ? {} : { mcpEndpoint }),
           ...(mcpGateway.length > 0 ? { mcpGateway } : {}),
-          // A chat's only switches: the CLI's own copies of the servers moved
-          // into Geniro, while Geniro's copy is ready (D13, D19).
-          ...(gateway?.cliOff.length ? { mcpDisabled: gateway.cliOff } : {}),
+          // The saved agent's own switches, and the CLI's own copies of the
+          // servers moved into Geniro, while Geniro's copy is ready (D13, D19).
+          ...(mcpDisabled.length > 0 ? { mcpDisabled } : {}),
+          ...(allowList === undefined ? {} : { mcpAllowed: allowList.servers }),
           streamPartials: liveStream.partials,
           streamReasoning: liveStream.reasoning,
           images: attachments.map((attachment) => ({
@@ -9650,19 +9764,25 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // machine — a panel listing 15 servers belonging to
               // `.claude-work-personal` where the default profile's own
               // dial found 10.
-              this.mcpHarvest.record(
-                adapter.getConfig().kind,
-                cwd,
-                configDir ?? null,
-                event.servers,
-              );
+              // An allow-listed turn reports only its list, not the folder's servers.
+              if (allowList === undefined) {
+                this.mcpHarvest.record(
+                  adapter.getConfig().kind,
+                  cwd,
+                  configDir ?? null,
+                  event.servers,
+                );
+              }
               this.noteMcpMismatch(
                 runId,
                 adapter.getConfig().kind,
                 cwd,
                 configDir ?? null,
                 event.servers,
-                { allowListed: false, disabled: gateway?.cliOff ?? [] },
+                {
+                  allowListed: allowList !== undefined,
+                  disabled: mcpDisabled,
+                },
               );
               return;
             }

@@ -295,6 +295,7 @@ describe('readSettings', () => {
       effort: 'high',
       contextWindow: null,
       modelParameters: {},
+      savedAgentId: null,
       approval: null,
       autoCompactPercent: null,
     };
@@ -312,7 +313,7 @@ describe('readSettings', () => {
     expect(settings.onboardingComplete).toBe(true);
   });
 
-  it('a manager choice saved before its approval and auto-compact existed reads with both unset', () => {
+  it('a manager choice saved before its saved agent, approval and auto-compact existed reads with them unset', () => {
     writeRaw({
       lastManagerConfig: {
         agent: 'claude',
@@ -331,12 +332,13 @@ describe('readSettings', () => {
       effort: 'high',
       contextWindow: null,
       modelParameters: {},
+      savedAgentId: null,
       approval: null,
       autoCompactPercent: null,
     });
   });
 
-  it('a manager choice keeps its approval and auto-compact, and an out-of-range auto-compact costs only the choice', () => {
+  it('a manager choice keeps its saved agent, approval and auto-compact, and an out-of-range auto-compact costs only the choice', () => {
     const choice = {
       agent: 'claude',
       configDir: null,
@@ -344,6 +346,7 @@ describe('readSettings', () => {
       effort: null,
       contextWindow: null,
       modelParameters: {},
+      savedAgentId: 'tony',
       approval: 'auto',
       autoCompactPercent: 80,
     };

@@ -256,6 +256,8 @@ function ManagerChat({
       apis={apis}
       choice={choice}
       onPick={pick}
+      agents={sources.agents}
+      agentsRead={sources.agentsRead}
       cliDetections={sources.cliDetections}
       capabilities={capabilities}
       capabilitiesLoading={capabilitiesLoading}

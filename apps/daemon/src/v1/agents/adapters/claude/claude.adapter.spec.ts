@@ -53,6 +53,11 @@ import type {
 } from '../adapter.types';
 import type { AgentModelParameter, AgentSkillsInput } from '../adapter.types';
 import { TITLE_SYSTEM_PROMPT, titlePrompt } from '../utils/title-prompt.utils';
+import {
+  LONG_HAIKU_COST_USD,
+  longHaikuBill,
+  longHaikuPrices,
+} from './__tests__/long-haiku-turn';
 import { ClaudeAdapter } from './claude.adapter';
 import {
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
@@ -5121,32 +5126,8 @@ describe('ClaudeAdapter — a fresh session’s first cost', () => {
     }
   }
 
-  const haiku: ModelPrice = {
-    input: 0.1,
-    output: 0.5,
-    cacheRead: 0.01,
-    cacheWrite: 0.125,
-    tiers: [
-      {
-        input: 0.5,
-        output: 2.5,
-        cacheRead: 0.05,
-        cacheWrite: 0.625,
-        aboveContextTokens: 100_000,
-      },
-    ],
-    contextTokens: 1_000_000,
-  };
-
   it('bills the figure Claude reports past the context price tier, then only what the next turn adds', () => {
-    const adapter = new ArgsAdapter({
-      prices: {
-        priceOf: (provider, model) =>
-          provider === 'anthropic' && model === 'claude-haiku-5-5'
-            ? haiku
-            : null,
-      },
-    });
+    const adapter = new ArgsAdapter({ prices: longHaikuPrices });
     const args = adapter.args({
       prompt: 'go',
       cwd: '/proj',
@@ -5160,33 +5141,17 @@ describe('ClaudeAdapter — a fresh session’s first cost', () => {
           type: 'result',
           subtype: 'success',
           session_id: sessionId,
-          total_cost_usd: total,
           duration_ms: 14_639,
           duration_api_ms: apiMs,
-          usage: {
-            input_tokens: 20,
-            output_tokens: 1_532,
-            cache_read_input_tokens: 1_185_765,
-            cache_creation_input_tokens: 155_350,
-          },
-          modelUsage: {
-            'claude-haiku-5-5': {
-              inputTokens: 20,
-              outputTokens: 1_532,
-              cacheReadInputTokens: 1_185_765,
-              cacheCreationInputTokens: 155_350,
-              costUSD: total,
-              contextWindow: 1_000_000,
-            },
-          },
+          ...longHaikuBill(total),
           result: 'ok',
         })
         .find((event) => event.type === 'turn_complete');
       return done?.type === 'turn_complete' ? done.usage : null;
     };
 
-    const first = turn(0.17405337, 13_000);
-    expect(first?.costUsd).toBeCloseTo(0.17405337, 8);
+    const first = turn(LONG_HAIKU_COST_USD, 13_000);
+    expect(first?.costUsd).toBeCloseTo(LONG_HAIKU_COST_USD, 8);
     expect(first?.estimatedCostUsd).toBeUndefined();
     expect(first?.apiMs).toBe(13_000);
 
@@ -6011,6 +5976,20 @@ describe('ClaudeAdapter.askPlain', () => {
       text: reply.result,
       usage: { costUsd: 0.0001424, inputTokens: 1339, outputTokens: 17 },
     });
+  });
+
+  it('answers the CLI’s figure for a reply past the context price tier', async () => {
+    const { groupSpawnFn } = fakeListing(
+      JSON.stringify({ ...reply, ...longHaikuBill() }),
+    );
+
+    const { usage } = await new ClaudeAdapter({
+      groupSpawnFn,
+      prices: longHaikuPrices,
+    }).askPlain(ask);
+
+    expect(usage?.costUsd).toBeCloseTo(LONG_HAIKU_COST_USD, 8);
+    expect(usage?.estimatedCostUsd).toBeUndefined();
   });
 
   it.each(['', '  '])(

@@ -934,6 +934,18 @@ export function readClaudeUsage(
   };
 }
 
+export function readClaudeOneShotUsage(
+  root: Record<string, unknown>,
+  prices: ClaudeListPrices,
+): AgentUsage {
+  const ledger = new ClaudeSessionCostLedger(prices);
+  const sessionId = asString(root.session_id);
+  if (sessionId !== null) {
+    ledger.expectFresh(sessionId);
+  }
+  return readClaudeUsage(root, ledger);
+}
+
 /**
  * Which cache lifetime the turn wrote under — the LAST request's split first,
  * since that request is the one whose cache the next message will read, and

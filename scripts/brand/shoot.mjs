@@ -7,7 +7,6 @@ import {
   LaunchRefused,
   REFUSED_EXIT_CODE,
   parseLaunchId,
-  proofTarget,
   verifyLaunch,
 } from '../stand/launch.mjs';
 import {
@@ -334,8 +333,7 @@ async function main() {
   }
   const launchId = parseLaunchId(launchArg);
   const shots = pickShots(SHOTS, rest);
-  const { record, targets } = await verifyLaunch(launchId);
-  const target = proofTarget(record, targets);
+  const { target } = await verifyLaunch(launchId);
   const session = await cdpSession(target);
   const verify = () => verifyLaunch(launchId, { session, targetId: target.id });
   let failed = 0;

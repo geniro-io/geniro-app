@@ -1884,6 +1884,7 @@ export interface MemberTurnReading {
   contextTokens: number | null;
   /** The prompt side of the turn's first request; null when the CLI reported none. */
   firstRequestContextTokens: number | null;
+  firstRequestFromStream: boolean;
   /** How many requests the turn made. */
   numTurns: number | null;
   agent: string | null;
@@ -4778,6 +4779,12 @@ export const ChatHistoryWireSchema = z.object({
     .describe(
       'Rows outside the page its rows refer to, in seq order — never part of the window',
     ),
+  newest: z
+    .boolean()
+    .optional()
+    .describe(
+      "True when more rows followed `afterSeq` than `limit` and `overflow` asked for the newest page of the run's own flow in their place",
+    ),
 });
 export type ChatHistoryWire = z.infer<typeof ChatHistoryWireSchema>;
 
@@ -6164,6 +6171,10 @@ export const RunCallStateSchema = z
       .string()
       .nullable()
       .describe('the start of what the caller asked — see RUN_CALL_BRIEF_MAX'),
+    briefCut: z
+      .boolean()
+      .optional()
+      .describe('true when `brief` is not the whole of it'),
     mode: z.string().nullable(),
     thread: z
       .string()
@@ -9386,10 +9397,10 @@ export type RunStateWire = z.infer<typeof RunStateWireSchema>;
 
 /**
  * How much of a call's brief the run-state route carries. A brief is routinely
- * a whole specification and the panel shows its first line; the full text is on
- * the call's own card.
+ * a whole specification and the panel folds it to three lines; opening it reads
+ * the rest off the call's own rows (`readCallBrief` in the renderer).
  */
-export const RUN_CALL_BRIEF_MAX = 2_000;
+export const RUN_CALL_BRIEF_MAX = 400;
 
 /**
  * What became of a kill the user asked for.
@@ -12252,6 +12263,8 @@ export interface HistoryWindow {
   take?: 'newest' | 'oldest';
   /** The far-end row is a probe, not part of the page — see `HistoryQueryDto`. */
   probe?: boolean;
+  /** Answers a range longer than `limit` with the newest page — see `HistoryQueryDto`. */
+  overflow?: 'newest';
 }
 
 /**

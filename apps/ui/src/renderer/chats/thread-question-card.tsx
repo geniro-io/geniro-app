@@ -117,11 +117,33 @@ export function threadQuestionRelayOfRow(
     : null;
 }
 
-/** What became of an answer pressed on the card, as its verdict row's `outcome` says. */
-function deliveryNote(outcome: unknown): string | null {
-  return outcome === 'not-delivered'
-    ? 'Not delivered — the thread no longer waited on this.'
-    : null;
+/**
+ * What became of an answer pressed on the card, as its verdict row's `outcome`
+ * says; null once the thread's agent has it. TWIN PARSER:
+ * `ThreadAnswerOutcome` in the daemon's `command-center-notify.service.ts`.
+ */
+function deliveryNote(
+  outcome: unknown,
+): { text: string; lost: boolean } | null {
+  switch (outcome) {
+    case 'waiting':
+      return {
+        text: 'Not with the thread yet — it goes when its current work ends.',
+        lost: false,
+      };
+    case 'not-sent':
+      return {
+        text: 'Not sent — the thread stopped before it took this. Open the thread to send it again.',
+        lost: true,
+      };
+    case 'not-delivered':
+      return {
+        text: 'Not delivered — the thread no longer waited on this.',
+        lost: true,
+      };
+    default:
+      return null;
+  }
 }
 
 type QuestionState = 'waiting' | 'answered' | 'declined' | 'closed';
@@ -471,7 +493,16 @@ export function ThreadQuestionCard({
   const dockedOpen = docked && state !== 'closed';
   const note = verdict === null ? null : deliveryNote(outcome);
   const noteLine =
-    note === null ? null : <p className="text-xs text-destructive">{note}</p>;
+    note === null ? null : (
+      <p
+        data-slot="thread-question-delivery"
+        className={cn(
+          'text-xs',
+          note.lost ? 'text-destructive' : 'text-muted-foreground',
+        )}>
+        {note.text}
+      </p>
+    );
   if (folded && state !== 'closed' && !docked) {
     return (
       <article

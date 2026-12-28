@@ -10,7 +10,9 @@ import type {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -44,7 +46,7 @@ type Responder = (
   allow: boolean,
   answer?: string,
   optionId?: string,
-) => boolean;
+) => boolean | Promise<void>;
 type ListChats = (
   scope: string,
   page: { runIds?: string[] },
@@ -127,6 +129,7 @@ describe('CommandCenterNotifyService', () => {
     typeof vi.fn<(managerRunId: string) => Promise<RunWire[]>>
   >;
   let ownedManager: string | null;
+  let outbox: AnswerOutbox;
   let service: CommandCenterNotifyService;
 
   beforeEach(async () => {
@@ -169,6 +172,12 @@ describe('CommandCenterNotifyService', () => {
 
   function makeService(notices?: RunNoticeWriter): CommandCenterNotifyService {
     const itemDao = new ItemDao(db.em);
+    outbox = new AnswerOutbox(
+      db.em,
+      new RunDao(db.em),
+      { notSent: () => Promise.resolve() } as unknown as RunNoticeWriter,
+      {} as AttachmentStoreService,
+    );
     return new CommandCenterNotifyService(
       db.em,
       {
@@ -205,8 +214,41 @@ describe('CommandCenterNotifyService', () => {
       { syncRoster } as unknown as CommandCenterChatService,
       new ManagerAnnouncementsService(db.em, itemDao),
       dismissalDao,
+      outbox,
     );
   }
+
+  /** The user answers the relayed card while no agent can take the answer; `settle` ends that wait. */
+  /** Answers the thread's question, on the relayed card or in the thread itself, while no agent takes the answer. */
+  async function answerHeld(where: 'card' | 'thread' = 'card'): Promise<{
+    relayId: string;
+    settle: () => void;
+  }> {
+    let settle = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    await roster.join(MANAGER, [THREAD], 'auto', new Date());
+    setThread({ id: THREAD, status: 'running' });
+    await openQuestion(
+      THREAD,
+      vi.fn<Responder>(() => {
+        void outbox.accept(THREAD, REQUEST, 'yes');
+        return held;
+      }),
+    );
+    await service.review(THREAD);
+    const { relayId, respondToCard } = firstRelay();
+    if (where === 'card') {
+      respondToCard(true, 'yes');
+    } else {
+      approvals.resolve(THREAD, REQUEST, true, 'yes');
+    }
+    return { relayId, settle };
+  }
+
+  const recordedOutcomes = (): unknown[] =>
+    recordOwnedCardVerdict.mock.calls.map(([, , , fields]) => fields);
 
   function setThread(fields: RunFields): void {
     runs.set(fields.id, runOf(fields));
@@ -1699,13 +1741,88 @@ describe('CommandCenterNotifyService', () => {
     respondToCard(true, 'yes');
 
     expect(respond).toHaveBeenCalledWith(true, 'yes');
-    expect(recordOwnedCardVerdict).toHaveBeenCalledWith(
-      MANAGER,
-      relayId,
-      true,
-      { answer: 'yes', outcome: 'delivered' },
+    await vi.waitFor(() =>
+      expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+        MANAGER,
+        relayId,
+        true,
+        { answer: 'yes', outcome: 'delivered' },
+      ),
     );
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('says an answer no agent has taken is waiting, and that it was not sent once the thread gives it up', async () => {
+    const { settle } = await answerHeld();
+    await vi.waitFor(() =>
+      expect(recordedOutcomes()).toEqual([
+        { answer: 'yes', outcome: 'waiting' },
+      ]),
+    );
+
+    await outbox.notSent(THREAD, [REQUEST]);
+    settle();
+
+    await vi.waitFor(() =>
+      expect(recordedOutcomes().slice(1)).toEqual([
+        { answer: 'yes', outcome: 'not-sent' },
+      ]),
+    );
+  });
+
+  it('says an answer given in the thread and given up there was not sent, never that it was delivered', async () => {
+    service.onModuleInit();
+    const { settle } = await answerHeld('thread');
+    await outbox.notSent(THREAD, [REQUEST]);
+    settle();
+    await service.review(THREAD);
+
+    await vi.waitFor(() =>
+      expect(recordedOutcomes()).toEqual([
+        { answer: 'yes', outcome: 'not-sent' },
+      ]),
+    );
+  });
+
+  it('says a waiting answer was delivered once an agent took it', async () => {
+    const { settle } = await answerHeld();
+    await vi.waitFor(() => expect(recordedOutcomes()).toHaveLength(1));
+
+    await outbox.handedOver(THREAD, [REQUEST]);
+    settle();
+
+    await vi.waitFor(() =>
+      expect(recordedOutcomes().slice(1)).toEqual([
+        { answer: 'yes', outcome: 'delivered' },
+      ]),
+    );
+  });
+
+  it('closes a receipt a restart left waiting as not sent, and leaves the settled ones', async () => {
+    const at = new Date();
+    for (const [seq, id, outcome] of [
+      [1, 'left', 'waiting'],
+      [2, 'told', 'waiting'],
+      [3, 'told', 'delivered'],
+    ] as const) {
+      await db.seedItem(MANAGER, seq, at, 'approval_verdict', {
+        id,
+        allow: true,
+        answer: 'yes',
+        outcome,
+      });
+    }
+
+    service.onApplicationBootstrap();
+
+    await vi.waitFor(() =>
+      expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+        MANAGER,
+        'left',
+        true,
+        { answer: 'yes', outcome: 'not-sent' },
+      ),
+    );
   });
 
   it('records a verdict that reached no thread as not delivered', async () => {
@@ -1741,11 +1858,13 @@ describe('CommandCenterNotifyService', () => {
     approvals.resolve(THREAD, REQUEST, true, 'CSV');
     await service.review(THREAD);
 
-    expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
-      MANAGER,
-      relayId,
-      true,
-      { answer: 'CSV', outcome: 'delivered' },
+    await vi.waitFor(() =>
+      expect(recordOwnedCardVerdict).toHaveBeenCalledExactlyOnceWith(
+        MANAGER,
+        relayId,
+        true,
+        { answer: 'CSV', outcome: 'delivered' },
+      ),
     );
     expect(retireOwnedCard).not.toHaveBeenCalled();
   });
@@ -1770,12 +1889,16 @@ describe('CommandCenterNotifyService', () => {
     );
     await service.review(THREAD);
 
-    expect(recordOwnedCardVerdict.mock.lastCall?.[3]).toEqual({
-      answer: 'CSV',
-      outcome: 'delivered',
-      via: 'manager',
-      userWords: 'take csv',
-    });
+    await vi.waitFor(() =>
+      expect(recordedOutcomes()).toEqual([
+        {
+          answer: 'CSV',
+          outcome: 'delivered',
+          via: 'manager',
+          userWords: 'take csv',
+        },
+      ]),
+    );
   });
 
   it.each(['in the thread', 'on the relayed card'])(
@@ -1797,9 +1920,9 @@ describe('CommandCenterNotifyService', () => {
         firstRelay().respondToCard(true, 'typed-by-the-user');
       }
 
-      expect(recordOwnedCardVerdict.mock.lastCall?.[3]).toEqual({
-        outcome: 'delivered',
-      });
+      await vi.waitFor(() =>
+        expect(recordedOutcomes()).toEqual([{ outcome: 'delivered' }]),
+      );
     },
   );
 
@@ -1988,11 +2111,13 @@ describe('CommandCenterNotifyService', () => {
     ]);
     call[3](true, 'yes');
     expect(respond).toHaveBeenCalledWith(true, 'yes');
-    expect(recordOwnedCardVerdict).toHaveBeenCalledWith(
-      MANAGER,
-      'thread_question#kept',
-      true,
-      { answer: 'yes', outcome: 'delivered' },
+    await vi.waitFor(() =>
+      expect(recordOwnedCardVerdict).toHaveBeenCalledWith(
+        MANAGER,
+        'thread_question#kept',
+        true,
+        { answer: 'yes', outcome: 'delivered' },
+      ),
     );
   });
 

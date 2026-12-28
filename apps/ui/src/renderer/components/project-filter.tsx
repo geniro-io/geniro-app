@@ -182,6 +182,10 @@ export function ProjectFilter<T extends Named>({
   const folder = (
     <FolderGit2 className="size-[14px] max-sm:size-[18px]" aria-hidden />
   );
+  const waitsDot =
+    waits === undefined || waits === null ? null : (
+      <WaitsDot label={waits} className="mr-[4px] ml-[2px]" />
+    );
   const trigger = (props: BoardMenuTrigger): React.ReactNode => {
     const { 'aria-expanded': open, ...rest } = props;
     if (variant === 'named') {
@@ -252,6 +256,9 @@ export function ProjectFilter<T extends Named>({
       className={cn(
         'inline-flex min-w-0 items-center',
         variant === 'named' && 'shrink-[100]',
+        variant === 'named' &&
+          !phone &&
+          (waitsDot === null ? 'min-w-[112px]' : 'min-w-[125px]'),
       )}>
       <BoardMenu
         label={variant === 'named' ? 'Projects' : 'Project'}
@@ -273,9 +280,7 @@ export function ProjectFilter<T extends Named>({
         }}
         trigger={trigger}
       />
-      {waits === undefined || waits === null ? null : (
-        <WaitsDot label={waits} className="mr-[4px] ml-[2px]" />
-      )}
+      {waitsDot}
     </span>
   );
 }

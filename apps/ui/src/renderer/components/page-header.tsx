@@ -118,6 +118,8 @@ export function PageHeader({
     cameFrom === null || onBack === undefined
       ? parents
       : [{ label: cameFrom.page, onPress: onBack }];
+  const pathGivesWay =
+    actionsGiveWay && cameFrom !== null && '@max-[800px]/page-header:hidden';
   const stacked = phoneSub !== undefined && narrow;
   const wraps = stacked && wrapTitle;
   const hasLead = titleLead !== undefined && titleLead !== null;
@@ -295,6 +297,7 @@ export function PageHeader({
                     index === 0
                       ? 'shrink-0'
                       : 'min-w-[48px] shrink-[9999] truncate',
+                    pathGivesWay,
                   )}>
                   {label}
                 </button>
@@ -312,6 +315,7 @@ export function PageHeader({
                 className={cn(
                   'shrink-0 text-hint',
                   onBack !== undefined && 'max-sm:hidden',
+                  pathGivesWay,
                 )}>
                 ›
               </span>

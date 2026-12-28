@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type DaemonHandle, DEFAULT_SETTINGS } from '../../shared/contracts';
@@ -38,6 +38,9 @@ import {
 import type { InboxStore } from '../command-center/inbox-store';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { type CameFrom, CameFromContext } from '../components/came-from';
+import { SectionColumn } from '../components/section-column';
+import { SectionNavContext } from '../components/section-nav';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type * as daemonApiModule from '../daemon-api';
 import { DaemonClient } from '../daemon-client';
 import { PROJECT_MEANING } from '../projects/project-meaning';
@@ -153,6 +156,7 @@ const other: ProjectDto = aProject({
   id: 'p2',
   name: 'Other',
   folder: '/tmp/other',
+  taskKey: 'OTH',
 });
 const card = (over: Partial<TaskDto> = {}): TaskDto => aTask(over);
 
@@ -218,15 +222,9 @@ const plan: NonNullable<EpicDto['proposal']> = {
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
-/** What each project's board holds, by the project's id. */
+/** What each project holds, by the project's id. */
 const boards = (rows: Record<string, TaskDto[]>): void => {
-  mocks.reconcileTasks.mockImplementation(
-    async ({
-      reconcileTasksDto,
-    }: {
-      reconcileTasksDto: { projectId: string };
-    }) => rows[reconcileTasksDto.projectId] ?? [],
-  );
+  mocks.reconcileTasks.mockResolvedValue(Object.values(rows).flat());
 };
 
 const queueIdle = (): void => {
@@ -235,6 +233,7 @@ const queueIdle = (): void => {
     waiting: 0,
     eligible: [],
     blocked: [],
+    working: [],
   });
 };
 
@@ -302,27 +301,86 @@ afterEach(() => {
 
 const openRoot = mountRoots();
 
-async function board(
-  over: {
-    client?: DaemonClient;
-    inbox?: InboxStore;
-    onOpenThread?: (runId: string) => void;
-    projectRequest?: { projectId: string; taskId?: string };
-    onProjectRequestHandled?: () => void;
-    cameFrom?: CameFrom;
-  } = {},
-): Promise<HTMLDivElement> {
-  const { client = null, cameFrom = null, ...props } = over;
+interface BoardOptions {
+  client?: DaemonClient;
+  inbox?: InboxStore;
+  onOpenThread?: (runId: string) => void;
+  projectRequest?: { projectId: string; taskId?: string };
+  onProjectRequestHandled?: () => void;
+  onOpenProjectPage?: (projectId: string) => void;
+  cameFrom?: CameFrom;
+  /** The project chosen for the section before the page opened. */
+  chosen?: string;
+}
+
+/** Asks the open page for a project or a card, as another screen does. */
+let ask: (request: BoardOptions['projectRequest']) => Promise<void>;
+/** What the shell holds as the section's project now. */
+let chosenNow: string | null;
+
+/** The page as the shell draws it: the section's menu, the project both pages share, the press of a page's name. */
+function Shell({
+  client = null,
+  cameFrom = null,
+  chosen: first = null,
+  projectRequest: asked = null,
+  ...props
+}: Omit<BoardOptions, 'client' | 'cameFrom' | 'chosen' | 'projectRequest'> & {
+  client?: DaemonClient | null;
+  cameFrom?: CameFrom | null;
+  chosen?: string | null;
+  projectRequest?: BoardOptions['projectRequest'] | null;
+}): React.JSX.Element {
+  const [page, setPage] = useState<'tasks' | 'initiatives'>('tasks');
+  const [home, setHome] = useState(0);
+  const [chosen, setChosen] = useState<string | null>(first);
+  const [request, setRequest] = useState(asked);
+  const phone = useNarrowViewport();
+  chosenNow = chosen;
+  ask = (next) =>
+    act(async () => {
+      setRequest(next ?? null);
+    });
+  const openPage = (view: string): void => {
+    if (view === 'tasks' || view === 'initiatives') {
+      setPage(view);
+      setHome((current) => current + 1);
+    }
+  };
+  return (
+    <NoticeHostProvider>
+      <CameFromContext value={cameFrom}>
+        <SectionNavContext
+          value={{ onNavigate: openPage, counts: {}, details: {} }}>
+          {phone ? null : (
+            <SectionColumn
+              view={page}
+              onOpenPage={openPage}
+              onHide={() => undefined}
+            />
+          )}
+          <Tasks
+            handle={handle}
+            client={client}
+            active
+            page={page}
+            homeSignal={home}
+            chosenProjectId={chosen}
+            onChooseProject={setChosen}
+            projectRequest={request}
+            {...props}
+          />
+        </SectionNavContext>
+      </CameFromContext>
+      <NoticeHost />
+    </NoticeHostProvider>
+  );
+}
+
+async function board(options: BoardOptions = {}): Promise<HTMLDivElement> {
   const { root, container } = openRoot();
   await act(async () => {
-    root.render(
-      <NoticeHostProvider>
-        <CameFromContext value={cameFrom}>
-          <Tasks handle={handle} client={client} active {...props} />
-        </CameFromContext>
-        <NoticeHost />
-      </NoticeHostProvider>,
-    );
+    root.render(<Shell {...options} />);
   });
   return container;
 }
@@ -368,13 +426,36 @@ const menuRow = (words: string): HTMLElement =>
 
 const pickRow = (words: string): Promise<void> => press(menuRow(words));
 
-const navRow = (el: HTMLElement, words: string): HTMLElement =>
-  [...el.querySelectorAll<HTMLElement>('[data-nav-row]')].find((node) =>
-    (node.textContent ?? '').includes(words),
-  )!;
+/** The page of the section, by its row in the menu or its tab on a phone. */
+const openPage = (
+  el: HTMLElement,
+  page: 'tasks' | 'initiatives',
+): Promise<void> =>
+  press(
+    el.querySelector<HTMLElement>(
+      `[data-section-page="${page}"], [data-section-tab="${page}"]`,
+    )!,
+  );
 
 const openFilter = (el: HTMLElement): Promise<void> =>
-  press(el.querySelector<HTMLElement>('[data-slot="filter-button"]')!);
+  press(el.querySelector<HTMLElement>('[aria-label^="Filter"]')!);
+
+const projectButton = (el: HTMLElement): HTMLElement =>
+  el.querySelector<HTMLElement>('[aria-label^="Project: "]')!;
+
+/** The project the lists show, by the words of its button. */
+const projectShown = (el: HTMLElement): string | null =>
+  projectButton(el).getAttribute('aria-label');
+
+const chooseProject = async (el: HTMLElement, name: string): Promise<void> => {
+  await press(projectButton(el));
+  await pickRow(name);
+};
+
+const epicRow = (el: HTMLElement, title: string): HTMLElement =>
+  [...el.querySelectorAll<HTMLElement>('[data-board-row]')].find((node) =>
+    node.textContent?.includes(title),
+  )!;
 
 const openDisplay = (el: HTMLElement): Promise<void> =>
   press(el.querySelector<HTMLElement>('[data-slot="display-button"]')!);
@@ -390,16 +471,13 @@ const groupNames = (el: HTMLElement): (string | null)[] =>
   );
 
 const shown = (el: HTMLElement): string | null | undefined =>
-  el.querySelector('[data-slot="filter-button"]')?.getAttribute('aria-label');
+  el.querySelector('[aria-label^="Filter"]')?.getAttribute('aria-label');
 
 const filterByType = async (el: HTMLElement, type: string): Promise<void> => {
   await openFilter(el);
   await pickRow('Type');
   await pickRow(type);
 };
-
-const openProject = (el: HTMLElement, name: string): Promise<void> =>
-  press(navRow(el, name));
 
 const backToList = (el: HTMLElement): Promise<void> =>
   press(cardPage(el)!.querySelector<HTMLElement>('header button')!);
@@ -520,28 +598,26 @@ describe('a project’s board', () => {
     expect(el.textContent).toContain('the database is busy');
   });
 
-  it('closes the card and the epic of the project it leaves', async () => {
+  it('shows a project’s open tasks when another screen asks for them, whatever stood open', async () => {
     mocks.listProjects.mockResolvedValue([project, other]);
     boards({
       p1: [card(), epicCard(EpicPhase.Draft)],
-      p2: [card({ id: 'o1', projectId: 'p2' })],
+      p2: [
+        card({ id: 'o1', projectId: 'p2' }),
+        card({ id: 'o2', projectId: 'p2', status: TaskStatus.Backlog }),
+      ],
     });
     const el = await board();
-    await press(cardNode(el));
-    expect(cardPage(el)).not.toBeNull();
-
-    await openProject(el, 'Other');
-    expect(cardPage(el)).toBeNull();
-    expect(cardNode(el, 'o1')).not.toBeNull();
-
-    await openProject(el, 'One');
-    expect(cardPage(el)).toBeNull();
-    await press(navRow(el, 'Guest payments'));
+    await filterByType(el, 'Initiative');
+    await press(cardNode(el, 'e1'));
     expect(buttonNamed('Plan it', el)).toBeDefined();
 
-    await openProject(el, 'Other');
+    await ask({ projectId: 'p2' });
+
     expect(buttonNamed('Plan it', el)).toBeUndefined();
-    expect(cardNode(el, 'o1')).not.toBeNull();
+    expect(projectShown(el)).toBe('Project: Other');
+    expect(shown(el)).toBe('Filter: Active');
+    expect(listed(el)).toEqual(['o1']);
   });
 
   it('starts a stopped autopilot again', async () => {
@@ -796,90 +872,297 @@ describe('moving a card', () => {
   });
 });
 
-describe('the column of projects', () => {
-  it('stays hidden once put away, and comes back from the page’s header', async () => {
-    const el = await board();
-    const column = (): Element | null =>
-      el.querySelector('[data-slot="tasks-nav"]');
-    await pressButton('Hide the projects', el);
-    expect(column()).toBeNull();
-
-    const again = await board();
-    expect(again.querySelector('[data-slot="tasks-nav"]')).toBeNull();
-    await pressButton('Show the projects', again);
-    expect(again.querySelector('[data-slot="tasks-nav"]')).not.toBeNull();
+describe('the tasks of every project', () => {
+  beforeEach(() => {
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
   });
 
-  it('opens a project’s initiative from its unfolded rows while another project is on show', async () => {
-    mocks.listProjects.mockResolvedValue([project, other]);
-    const bigTask = epicCard(EpicPhase.Working, { id: 'e2', projectId: 'p2' });
-    boards({ p1: [card()], p2: [bigTask] });
-    mocks.listTasks.mockResolvedValue([bigTask]);
-    const el = await board();
-    expect(navRow(el, 'Guest payments')).toBeUndefined();
-
-    await pressButton('Show the initiatives of Other', el);
-    await press(navRow(el, 'Guest payments'));
-
-    expect(mocks.readEpic).toHaveBeenCalledWith({ epicId: 'e2' });
+  const urgent = card({
+    id: 'o-urgent',
+    projectId: 'p2',
+    number: 7,
+    priority: TaskPriority.Urgent,
+    position: 1,
+  });
+  const later = card({
+    id: 'o-later',
+    projectId: 'p2',
+    number: 8,
+    status: TaskStatus.Backlog,
   });
 
-  it('shows all tasks of a project on its name, whatever narrowed the list, the open project included', async () => {
+  beforeEach(() => {
     mocks.listProjects.mockResolvedValue([project, other]);
     boards({
       p1: [
-        card({ id: 'bug', type: TaskType.Bug }),
-        card({ id: 'later', status: TaskStatus.Backlog }),
+        card({ id: 'old', createdAt: '2026-01-01T00:00:00.000Z' }),
+        card({
+          id: 'new',
+          createdAt: '2026-01-02T00:00:00.000Z',
+          position: 1,
+        }),
       ],
-      p2: [card({ id: 'theirs', status: TaskStatus.Backlog })],
+      p2: [card({ id: 'o-low', projectId: 'p2' }), urgent, later],
     });
-    const el = await board();
-    await filterByType(el, 'Bug');
-    expect(listed(el)).toEqual(['bug']);
-
-    await openProject(el, 'One');
-    expect(listed(el)).toEqual(expect.arrayContaining(['bug', 'later']));
-    expect(shown(el)).toContain('All tasks');
-
-    await openProject(el, 'Other');
-    expect(listed(el)).toEqual(['theirs']);
   });
 
-  it('says another project’s initiatives could not be read, and reads them again on Retry', async () => {
-    mocks.listProjects.mockResolvedValue([project, other]);
-    boards({ p1: [card()] });
-    mocks.listTasks.mockRejectedValueOnce(new Error('offline'));
+  it('stand in one list by priority, the newest first, each naming its project', async () => {
+    boards({
+      p1: [
+        card({ id: 'old', createdAt: '2026-01-01T00:00:00.000Z' }),
+        card({ id: 'new', createdAt: '2026-01-03T00:00:00.000Z' }),
+      ],
+      p2: [
+        card({
+          id: 'between',
+          projectId: 'p2',
+          createdAt: '2026-01-02T00:00:00.000Z',
+        }),
+        urgent,
+      ],
+    });
     const el = await board();
-    const failure = (): string | null | undefined =>
-      el.querySelector('[data-slot="tasks-nav"] [role="alert"]')?.textContent;
 
-    await pressButton('Show the initiatives of Other', el);
-    expect(failure()).toContain('Couldn’t load');
+    expect(projectShown(el)).toBe('Project: All projects');
+    expect(listed(el)).toEqual(['o-urgent', 'new', 'between', 'old']);
+    expect(cardNode(el, 'o-urgent').getAttribute('aria-label')).toContain(
+      'project Other',
+    );
+    expect(cardNode(el, 'o-urgent').textContent).toContain('OTH-7');
+    expect(cardNode(el, 'new').getAttribute('aria-label')).toContain(
+      'project One',
+    );
+  });
 
-    mocks.listTasks.mockResolvedValue([
-      epicCard(EpicPhase.Working, { id: 'e2', projectId: 'p2' }),
+  it('are ordered by no hand and have no saved filters, which belong to one project', async () => {
+    const el = await board();
+    const offers = async (): Promise<{ manual: boolean; saves: boolean }> => {
+      await openDisplay(el);
+      await pickRow('Ordering');
+      const manual = menuRow('Manual') !== undefined;
+      await openDisplay(el);
+      await filterByType(el, 'Task');
+      await pressButton('Back from Type');
+      const saves = buttonNamed('Save this filter…') !== undefined;
+      await pressButton('Clear');
+      return { manual, saves };
+    };
+    expect(await offers()).toEqual({ manual: false, saves: false });
+
+    await chooseProject(el, 'Other');
+    expect(await offers()).toEqual({ manual: true, saves: true });
+  });
+
+  it('narrow to one project’s, with the filter as it was and no project named in a row', async () => {
+    const el = await board();
+    await openFilter(el);
+    await pickRow('Later');
+    expect(listed(el)).toEqual(['o-later']);
+
+    await chooseProject(el, 'One');
+    expect(listed(el)).toEqual([]);
+    expect(shown(el)).toBe('Filter: Later');
+
+    await chooseProject(el, 'Other');
+    expect(listed(el)).toEqual(['o-later']);
+    expect(cardNode(el, 'o-later').getAttribute('aria-label')).not.toContain(
+      'project Other',
+    );
+  });
+
+  it('are the open ones again once the project of a saved filter is left', async () => {
+    mocks.listTaskViews.mockImplementation(
+      async ({ projectId }: { projectId: string }) =>
+        projectId === 'p2'
+          ? [
+              {
+                id: 'v1',
+                projectId: 'p2',
+                name: 'Their bugs',
+                filter: { types: ['bug'], labels: [], waiting: false },
+              },
+            ]
+          : [],
+    );
+    const el = await board({ chosen: 'p2' });
+    await openFilter(el);
+    await pickRow('Their bugs');
+    expect(shown(el)).toBe('Filter: Their bugs');
+
+    await chooseProject(el, 'All projects');
+
+    expect(shown(el)).toBe('Filter: Active');
+    expect(listed(el)).toEqual(['o-urgent', 'new', 'old', 'o-low']);
+  });
+
+  it('change only their status when dragged or moved, never their place in a project', async () => {
+    const el = await board();
+
+    await drag(cardNode(el, 'new'), groupNamed(el, 'To do'), 0);
+    await key(cardNode(el, 'new'), 'ArrowUp');
+    expect(mocks.moveTaskStatus).not.toHaveBeenCalled();
+    await key(cardNode(el, 'new'), 'ArrowRight');
+
+    expect(mocks.moveTaskStatus).toHaveBeenCalledExactlyOnceWith({
+      taskId: 'new',
+      moveTaskStatusDto: { from: 'todo', to: 'in_progress' },
+    });
+    expect(mocks.reorderTasks).not.toHaveBeenCalled();
+  });
+
+  it('are shown again when the chosen project is gone', async () => {
+    const el = await board({ chosen: 'deleted' });
+
+    expect(projectShown(el)).toBe('Project: All projects');
+    expect(listed(el)).toHaveLength(4);
+  });
+
+  it('are the only project’s own where there is one', async () => {
+    mocks.listProjects.mockResolvedValue([project]);
+    boards({ p1: [card()] });
+    const el = await board();
+
+    expect(projectShown(el)).toBe('Project: One');
+    expect(cardNode(el).getAttribute('aria-label')).not.toContain('project');
+    expect(el.querySelector('header [aria-label^="Autopilot"]')).not.toBeNull();
+    await press(projectButton(el));
+    expect(menuRow('All projects')).toBeUndefined();
+  });
+
+  it('say there are none anywhere, or none in the chosen project', async () => {
+    boards({ p1: [card()] });
+    const el = await board({ chosen: 'p2' });
+    expect(el.textContent).toContain('No tasks in Other yet');
+
+    boards({});
+    expect((await board()).textContent).toContain('No tasks yet');
+  });
+
+  it('lead to a stopped autopilot, and name none while every one is well', async () => {
+    const stopped = aProject({
+      ...other,
+      autopilotEnabled: true,
+      autopilotFailureStreak: 5,
+    });
+    mocks.listProjects.mockResolvedValue([project, stopped]);
+    mocks.rearmProjectAutopilot.mockResolvedValue({
+      ...stopped,
+      autopilotFailureStreak: 0,
+    });
+    const el = await board();
+
+    await pressButton('Autopilot stopped', el);
+    expect(menuRow('One')).toBeUndefined();
+    await pickRow('Other');
+    expect(projectShown(el)).toBe('Project: Other');
+    await pressButton('Start it again');
+    expect(mocks.rearmProjectAutopilot).toHaveBeenCalledWith({
+      projectId: 'p2',
+    });
+
+    await chooseProject(el, 'All projects');
+    expect(buttonNamed('Autopilot stopped', el)).toBeUndefined();
+  });
+});
+
+describe('a card of another project than the chosen one', () => {
+  const theirs = card({
+    id: 'o1',
+    projectId: 'p2',
+    number: 7,
+    title: 'Theirs',
+  });
+
+  beforeEach(() => {
+    mocks.listProjects.mockResolvedValue([
+      aProject({ taskKey: 'ONE', folder: '/tmp/one', teamSlug: 'mine' }),
+      { ...other, agentKind: 'codex', createWorktree: false },
     ]);
-    await pressButton('Retry', el);
-    expect(failure()).toBeUndefined();
-    expect(navRow(el, 'Guest payments')).toBeDefined();
+    boards({ p1: [card()], p2: [theirs] });
+  });
+
+  it('opens with its own key and project, and leaves the list as it was', async () => {
+    const onOpenProjectPage = vi.fn();
+    const el = await board({ chosen: 'p1', onOpenProjectPage });
+    await ask({ projectId: 'p2', taskId: 'o1' });
+
+    expect(cardPage(el)!.textContent).toContain('OTH-7');
+    expect(
+      buttonNamed('Works in: Project folder', cardPage(el)!),
+    ).toBeDefined();
+    expect(buttonNamed('Agent: codex', cardPage(el)!)).toBeDefined();
+    await pressButton('Open the project Other', cardPage(el)!);
+    expect(onOpenProjectPage).toHaveBeenCalledWith('p2');
+
+    await backToList(el);
+    expect(projectShown(el)).toBe('Project: One');
+    expect(chosenNow).toBe('p1');
+    expect(listed(el)).toEqual(['t1']);
+  });
+
+  it.each([
+    ['its own project’s, with another chosen', 'p1'],
+    ['its own project’s, with all of them listed', undefined],
+  ])('says before a run the folder and the worker of %s', async (_, chosen) => {
+    const el = await board({ ...(chosen === undefined ? {} : { chosen }) });
+    await ask({ projectId: 'p2', taskId: 'o1' });
+    await pressButton('Run task', cardPage(el)!);
+
+    const run = document.querySelector('[data-slot="run-task"]')!;
+    expect(run.textContent).toContain('/tmp/other');
+    expect(run.textContent).not.toContain('/tmp/one');
+    expect(run.textContent).toContain('codex');
+  });
+
+  it('waits only for cards of its own project, and joins only its initiatives', async () => {
+    boards({
+      p1: [
+        card({ title: 'Ours' }),
+        epicCard(EpicPhase.Working, { title: 'Our goal' }),
+      ],
+      p2: [
+        theirs,
+        card({ id: 'o2', projectId: 'p2', number: 8, title: 'Their first' }),
+        epicCard(EpicPhase.Working, {
+          id: 'e2',
+          projectId: 'p2',
+          title: 'Their goal',
+        }),
+      ],
+    });
+    const el = await board();
+    await press(cardNode(el, 'o1'));
+
+    await press(
+      cardPage(el)!.querySelector<HTMLElement>(
+        'button[aria-label="Initiative"]',
+      )!,
+    );
+    expect(menuRow('Their goal')).toBeDefined();
+    expect(menuRow('Our goal')).toBeUndefined();
+
+    await pressButton('Add a task to start after', cardPage(el)!);
+    expect(menuRow('Their first')).toBeDefined();
+    expect(menuRow('Ours')).toBeUndefined();
+  });
+
+  it('keeps the reason of its refused write off the chosen project’s list', async () => {
+    mocks.moveTaskStatus.mockRejectedValue(new Error('daemon away'));
+    const el = await board({ chosen: 'p1' });
+    await ask({ projectId: 'p2', taskId: 'o1' });
+    await press(cardPage(el)!.querySelector('[aria-label^="Status"]')!);
+    await pickRow('In review');
+    expect(cardPage(el)!.textContent).toContain('daemon away');
+
+    await backToList(el);
+    expect(el.textContent).not.toContain('daemon away');
+
+    await chooseProject(el, 'Other');
+    expect(el.textContent).toContain('daemon away');
   });
 });
 
 describe('epics', () => {
-  it('leads from their list back to all tasks of the project', async () => {
-    mocks.reconcileTasks.mockResolvedValue([
-      card({ id: 'later', status: TaskStatus.Backlog }),
-      epicCard(EpicPhase.Working),
-    ]);
-    const el = await board();
-    await press(navRow(el, 'Initiatives'));
-    expect(cardNode(el, 'later')).toBeNull();
-
-    await pressButton('Back to One', el);
-
-    expect(cardNode(el, 'later')).not.toBeNull();
-  });
-
   it('leads from one back to the list it was opened from', async () => {
     mocks.reconcileTasks.mockResolvedValue([
       card({ id: 'chore' }),
@@ -890,18 +1173,68 @@ describe('epics', () => {
     await pressButton('Back to Tasks', el);
     expect(cardNode(el, 'chore')).not.toBeNull();
 
-    await press(navRow(el, 'Initiatives'));
-    await press(
-      [...el.querySelectorAll<HTMLElement>('[data-board-row]')].find((node) =>
-        node.textContent?.includes('Guest payments'),
-      )!,
-    );
+    await openPage(el, 'initiatives');
+    await press(epicRow(el, 'Guest payments'));
     await pressButton('Back to Initiatives', el);
     expect(buttonNamed('New initiative', el)).toBeDefined();
     expect(cardNode(el, 'chore')).toBeNull();
   });
 
-  it('opens one from the left column, and closes it', async () => {
+  it('closes on a press of a page’s name in the menu, its open task with it', async () => {
+    boards({
+      p1: [
+        epicCard(EpicPhase.Working),
+        card({ parent: { id: 'e1', number: null, title: 'Guest payments' } }),
+      ],
+    });
+    const el = await board();
+    await openPage(el, 'initiatives');
+    await press(epicRow(el, 'Guest payments'));
+    await press(cardNode(el));
+    expect(cardPage(el)).not.toBeNull();
+
+    await openPage(el, 'initiatives');
+
+    expect(cardPage(el)).toBeNull();
+    expect(buttonNamed('Back to Initiatives', el)).toBeUndefined();
+    expect(epicRow(el, 'Guest payments')).toBeDefined();
+  });
+
+  it('are listed for every project, those that wait for the user first', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({
+      p1: [
+        epicCard(EpicPhase.Working, {
+          id: 'newer',
+          title: 'Newer',
+          createdAt: '2026-01-03T00:00:00.000Z',
+        }),
+      ],
+      p2: [
+        epicCard(
+          EpicPhase.Checked,
+          { id: 'waits', title: 'Waits', projectId: 'p2' },
+          { needs: EpicNeed.Check },
+        ),
+      ],
+    });
+    const el = await board();
+    await openPage(el, 'initiatives');
+    expect(
+      [...el.querySelectorAll('[data-board-row]')].map((row) =>
+        row.textContent?.includes('Waits') ? 'waits' : 'newer',
+      ),
+    ).toEqual(['waits', 'newer']);
+
+    boards({ p1: [] });
+    const empty = await board({ chosen: 'p1' });
+    await openPage(empty, 'initiatives');
+    expect(empty.textContent).toContain('No initiatives in One yet');
+    await pressButton('Show all projects', empty);
+    expect(projectShown(empty)).toBe('Project: All projects');
+  });
+
+  it('is closed as done from its own page', async () => {
     mocks.reconcileTasks.mockResolvedValue([
       card(),
       epicCard(EpicPhase.Checked, {}, { needs: EpicNeed.Check }),
@@ -913,7 +1246,7 @@ describe('epics', () => {
     );
     const el = await board();
 
-    await press(navRow(el, 'Guest payments'));
+    await press(cardNode(el, 'e1'));
 
     expect(mocks.readEpic).toHaveBeenCalledWith({ epicId: 'e1' });
     expect(el.textContent).toContain('A guest can pay');
@@ -930,7 +1263,7 @@ describe('epics', () => {
       epicCard(EpicPhase.Draft, { id: 'new', status: TaskStatus.Backlog }),
     );
     const el = await board();
-    await press(navRow(el, 'Initiatives'));
+    await openPage(el, 'initiatives');
     await pressButton('New initiative', el);
     await type(input('new-task-title'), 'Guest payments');
 
@@ -959,7 +1292,7 @@ describe('epics', () => {
       epicCard(EpicPhase.Draft, { id: 'new', status: TaskStatus.Backlog }),
     );
     const el = await board();
-    await press(navRow(el, 'Initiatives'));
+    await openPage(el, 'initiatives');
     await pressButton('New initiative', el);
     await type(input('new-task-title'), 'Guest payments');
 
@@ -1003,7 +1336,7 @@ describe('a card another screen asks the board to open', () => {
       },
     };
     const el = await board(opened);
-    await press(buttonNamed('Active', cardPage(el)!));
+    await press(buttonNamed('Tasks', cardPage(el)!));
     expect(cardPage(el)).toBeNull();
     expect(go).not.toHaveBeenCalled();
 
@@ -1317,6 +1650,53 @@ describe('a new task', () => {
     });
   });
 
+  it('goes to the project chosen in the dialog while all are listed, and leaves the list as it was', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({
+      p1: [epicCard(EpicPhase.Working)],
+      p2: [card({ id: 'o1', projectId: 'p2' })],
+    });
+    const el = await board();
+    await pressButton('New task', el);
+    await type(input('new-task-title'), 'For the other');
+    await pressButton('Add');
+    await pickRow('Initiative');
+    await pickRow('Guest payments');
+    await pressButton('Project');
+    await pickRow('Other');
+    await pressButton('Create task');
+
+    const sent = mocks.createTask.mock.calls[0]![0].createTaskDto;
+    expect(sent).toMatchObject({ projectId: 'p2', title: 'For the other' });
+    expect(sent.epicId ?? null).toBeNull();
+    expect(projectShown(el)).toBe('Project: All projects');
+
+    await pressButton('New task', el);
+    await type(input('new-task-title'), 'Again');
+    await pressButton('Create task');
+    expect(mocks.createTask).toHaveBeenLastCalledWith({
+      createTaskDto: expect.objectContaining({ projectId: 'p2' }),
+    });
+  });
+
+  it('goes to the project of the initiative it is added to, whatever is chosen', async () => {
+    mocks.listProjects.mockResolvedValue([project, other]);
+    boards({
+      p1: [card()],
+      p2: [epicCard(EpicPhase.Draft, { id: 'e2', projectId: 'p2' })],
+    });
+    const el = await board({ chosen: 'p1' });
+    await ask({ projectId: 'p2', taskId: 'e2' });
+    await pressButton('Add a task myself', el);
+    expect(buttonNamed('Project')).toBeUndefined();
+    await type(input('new-task-title'), 'One more');
+    await pressButton('Create task');
+
+    expect(mocks.createTask).toHaveBeenCalledWith({
+      createTaskDto: expect.objectContaining({ projectId: 'p2' }),
+    });
+  });
+
   it('goes to the status whose + was pressed', async () => {
     mocks.reconcileTasks.mockResolvedValue([
       card({ status: TaskStatus.InReview }),
@@ -1448,7 +1828,7 @@ describe('typed text the daemon refuses', () => {
       new Error('Atlas already uses that folder'),
     );
     const el = await board();
-    await press(navRow(el, 'New project'));
+    await chooseProject(el, 'New project…');
     await type(input('new-project-name'), 'Atlas two');
     await type(input('new-project-folder'), '/w/atlas');
     await pressButton('Create project');
@@ -1648,21 +2028,6 @@ describe('running a card', () => {
     await press(cardNode(el, 't2'));
     expect(alertsIn(el)).toEqual([]);
   });
-
-  it('keeps a refusal on its own project’s board, not on another’s', async () => {
-    mocks.listProjects.mockResolvedValue([project, other]);
-    boards({ p1: [card()], p2: [] });
-    refusedRuns();
-    const el = await board();
-    await press(cardNode(el));
-    await runTask(el);
-
-    await openProject(el, 'Other');
-    expect(el.textContent).not.toContain('the folder is gone');
-
-    await openProject(el, 'One');
-    expect(el.textContent).toContain('the folder is gone');
-  });
 });
 
 describe('deleting a working card from the board', () => {
@@ -1753,13 +2118,13 @@ describe('on a phone', () => {
       ).length;
     boards({ p1: [card()] });
     const empty = await board();
-    await pressButton('Initiatives', empty);
-    expect(empty.textContent).toContain('No initiatives yet');
+    await openPage(empty, 'initiatives');
+    expect(empty.textContent).toContain('No initiatives in One yet');
     expect(offers(empty)).toBe(1);
 
     boards({ p1: [card(), epicCard(EpicPhase.Working)] });
     const filled = await board();
-    await pressButton('Initiatives', filled);
+    await openPage(filled, 'initiatives');
     expect(offers(filled)).toBe(1);
   });
 
@@ -1768,21 +2133,23 @@ describe('on a phone', () => {
     boards({
       p1: [card()],
       p2: [
-        card({ id: 'bug', type: TaskType.Bug }),
-        card({ id: 'chore' }),
-        card({ id: 'later', status: TaskStatus.Backlog }),
+        card({ id: 'bug', projectId: 'p2', type: TaskType.Bug }),
+        card({ id: 'chore', projectId: 'p2' }),
+        card({ id: 'later', projectId: 'p2', status: TaskStatus.Backlog }),
       ],
     });
     const el = await board();
+    expect(cardNode(el)).not.toBeNull();
 
-    await pressButton('Project: One', el);
-    await pickRow('Other');
+    await chooseProject(el, 'Other');
+    expect(cardNode(el)).toBeNull();
     expect(cardNode(el, 'chore')).not.toBeNull();
-    expect(cardNode(el, 'later')).not.toBeNull();
 
     await openFilter(el);
-    await pickRow('Active');
-    expect(cardNode(el, 'later')).toBeNull();
+    await pickRow('Later');
+    expect(listed(el)).toEqual(['later']);
+    await openFilter(el);
+    await pickRow('All tasks');
 
     await filterByType(el, 'Bug');
     expect(cardNode(el, 'bug')).not.toBeNull();

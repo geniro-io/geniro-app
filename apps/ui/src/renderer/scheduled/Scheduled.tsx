@@ -21,7 +21,6 @@ import { DataState } from '../components/load-state';
 import { pickedAmong, ProjectFilter } from '../components/project-filter';
 import { SectionHeader } from '../components/section-header';
 import { SectionNavContext } from '../components/section-nav';
-import { SectionTabs } from '../components/section-tabs';
 import { Button } from '../components/ui/button';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { focusOnNothing } from '../components/ui/return-focus';
@@ -500,8 +499,7 @@ export function Scheduled({
               Open Tasks
             </Button>
           }>
-          A schedule runs in a project's folder. Add a project on the Tasks tab
-          first.
+          A schedule runs in a project's folder. Add a project in Tasks first.
         </EmptyState>
       ) : sorted.length === 0 ? (
         <EmptyState
@@ -555,27 +553,19 @@ export function Scheduled({
         hidden={!phone && shown !== null}
         inert={phone && shown !== null}
         className="@container/schedules relative flex min-w-0 flex-1 flex-col [&[hidden]]:hidden">
-        {phone ? (
-          <>
-            <header className="flex h-[52px] shrink-0 items-center gap-[4px] px-[8px]">
-              {ready && !noProjects ? filter : null}
-            </header>
-            <SectionTabs view="scheduled" />
-          </>
-        ) : (
-          <SectionHeader
-            view="scheduled"
-            actionsGiveWay
-            actions={
-              ready && !noProjects ? (
-                <>
-                  {filter}
-                  {creates ? newButton : null}
-                </>
-              ) : undefined
-            }
-          />
-        )}
+        <SectionHeader
+          view="scheduled"
+          actionsGiveWay
+          {...(ready && !noProjects ? { phoneTitle: filter } : {})}
+          actions={
+            ready && !noProjects ? (
+              <>
+                {filter}
+                {creates ? newButton : null}
+              </>
+            ) : undefined
+          }
+        />
         <div className="relative flex min-h-0 flex-1 flex-col">
           {creates && ready ? (
             <CreatePill label="New schedule" onPress={startNew} />

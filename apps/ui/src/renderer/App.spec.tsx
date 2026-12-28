@@ -318,13 +318,11 @@ vi.mock('./remote/remote-session', async (importOriginal) => {
 });
 vi.mock('./agents/agents-page', () => ({
   AgentsPage: (props: {
-    phoneHomeSignal?: number;
+    homeSignal?: number;
     onChat?: (agentId: string) => void;
   }) => (
     <>
-      <output data-slot="agents-home-signal">
-        {props.phoneHomeSignal ?? 0}
-      </output>
+      <output data-slot="agents-home-signal">{props.homeSignal ?? 0}</output>
       <button type="button" onClick={() => props.onChat?.('a1')}>
         chat with the agent
       </button>
@@ -332,17 +330,23 @@ vi.mock('./agents/agents-page', () => ({
   ),
 }));
 vi.mock('./teams/Teams', () => ({
-  Teams: (props: { phoneHomeSignal?: number; openRequest?: string | null }) => (
+  Teams: (props: { homeSignal?: number; openRequest?: string | null }) => (
     <>
-      <output data-slot="teams-home-signal">
-        {props.phoneHomeSignal ?? 0}
-      </output>
+      <output data-slot="teams-home-signal">{props.homeSignal ?? 0}</output>
       <output data-slot="teams-open-request">{props.openRequest ?? ''}</output>
     </>
   ),
 }));
+interface ProjectChoice {
+  chosenProjectId: string | null;
+  onChooseProject: (projectId: string | null) => void;
+}
 const tasksMock = vi.hoisted(() => ({
   projectRequests: [] as string[],
+  choice: null as ProjectChoice | null,
+}));
+const scheduledMock = vi.hoisted(() => ({
+  choice: null as ProjectChoice | null,
 }));
 vi.mock('./tasks/Tasks', async (importOriginal) => {
   const actual = await importOriginal<typeof tasksModule>();
@@ -352,7 +356,18 @@ vi.mock('./tasks/Tasks', async (importOriginal) => {
       if (props.projectRequest) {
         tasksMock.projectRequests.push(props.projectRequest.projectId);
       }
+      tasksMock.choice = props;
       return <actual.Tasks {...props} />;
+    },
+  };
+});
+vi.mock('./scheduled/Scheduled', async (importOriginal) => {
+  const actual = await importOriginal<typeof scheduledModule>();
+  return {
+    ...actual,
+    Scheduled: (props: ComponentProps<typeof actual.Scheduled>) => {
+      scheduledMock.choice = props;
+      return <actual.Scheduled {...props} />;
     },
   };
 });
@@ -401,6 +416,7 @@ import { CoveredAlertStrip } from './components/alert-strip';
 import { KEYBOARD_RISE_MS } from './components/use-soft-keyboard-open';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
+import type * as scheduledModule from './scheduled/Scheduled';
 import { aTask } from './tasks/__tests__/fixtures';
 import type * as tasksModule from './tasks/Tasks';
 import { teamLibraryWrites } from './teams/team-write-signals';
@@ -3468,12 +3484,10 @@ describe('App — phone pages and the tab bar', () => {
     expect(published()).toBe('');
   });
 
-  it('never lays the hidden board out on a phone, and draws no page title over the board’s own project picker', async () => {
+  it('lays the board out on a phone only while its tab is open', async () => {
     const tasksView = (): Element =>
       container.querySelector('[data-slot="tasks-view"]')!;
     expect(tasksView().classList.contains('hidden')).toBe(true);
-    expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
-    expect(tasksView().querySelector('h2')).toBeNull();
 
     await pressTab('Tasks');
     for (
@@ -3488,11 +3502,9 @@ describe('App — phone pages and the tab bar', () => {
       });
     }
     expect(tasksView().classList.contains('hidden')).toBe(false);
-    expect(tasksView().classList.contains('max-sm:flex')).toBe(true);
 
     await pressTab('Chats');
     expect(tasksView().classList.contains('hidden')).toBe(true);
-    expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
   });
 
   it('bumps only the Agents view’s home signal when its tab is pressed again', async () => {
@@ -4540,8 +4552,9 @@ describe('App — the menu bar’s Claude Code commands', () => {
   });
 
   for (const [address, column] of [
-    ['#/tasks', 'tasks'],
-    ['#/scheduled', 'tasks'],
+    ['#/tasks', 'tasks-menu'],
+    ['#/scheduled', 'tasks-menu'],
+    ['#/mcp', 'agents-menu'],
     ['#/settings/general', 'settings'],
   ] as const) {
     it(`puts the left column of ${address} away on ⌘B and brings it back`, async () => {
@@ -4558,6 +4571,30 @@ describe('App — the menu bar’s Claude Code commands', () => {
       expect(chatCommand()).toBe('none');
     });
   }
+
+  it('keeps one project for the lists of tasks and of schedules, and over a restart', async () => {
+    localStorage.removeItem('geniro:tasks:project');
+    window.location.hash = '#/tasks';
+    await boot();
+    await vi.waitFor(() => expect(tasksMock.choice).not.toBeNull());
+    expect(tasksMock.choice!.chosenProjectId).toBeNull();
+    act(() => tasksMock.choice!.onChooseProject('p2'));
+
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[data-section-page="scheduled"]')!
+        .click();
+    });
+    await vi.waitFor(() => expect(scheduledMock.choice).not.toBeNull());
+    expect(scheduledMock.choice!.chosenProjectId).toBe('p2');
+
+    scheduledMock.choice = null;
+    await act(async () => {
+      root.render(<App key="restarted" />);
+    });
+    await vi.waitFor(() => expect(scheduledMock.choice).not.toBeNull());
+    expect(scheduledMock.choice!.chosenProjectId).toBe('p2');
+  });
 
   it('does nothing while a modal dialog holds the focus', async () => {
     const { send, closeWindow } = await boot();

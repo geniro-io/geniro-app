@@ -111,6 +111,7 @@ describe('NavRail', () => {
       agents: true,
       teams: true,
       tasks: true,
+      initiatives: true,
       scheduled: true,
       projects: true,
       knowledge: true,

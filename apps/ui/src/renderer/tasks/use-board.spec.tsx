@@ -341,10 +341,7 @@ describe('a card held for a worktree failure', () => {
       >;
       // A fresh object per read, as a parsed response is.
       readProjectQueue.mockImplementation(async () => queueHolding(60_000));
-      const board = await mount(apis);
-      await act(async () => {
-        board.current.selectProject('p1');
-      });
+      await mount(apis);
       return readProjectQueue;
     }
 
@@ -384,8 +381,8 @@ describe('a card held for a worktree failure', () => {
   });
 });
 
-describe('the autopilot queue read for the board on view', () => {
-  it('reads the queue of the project on view only, never one per card', async () => {
+describe('what an open board reads', () => {
+  it('is every project’s cards at once and one queue a project, never one per card', async () => {
     const { apis, reconcileTasks } = stubApis();
     vi.mocked(apis.projects.listProjects).mockResolvedValue([
       project({ id: 'p1' }),
@@ -397,10 +394,11 @@ describe('the autopilot queue read for the board on view', () => {
 
     await mount(apis);
 
-    expect(queueReadOf(apis).mock.calls).toEqual([[{ projectId: 'p1' }]]);
-    expect(reconcileTasks).toHaveBeenCalledWith({
-      reconcileTasksDto: { projectId: 'p1' },
-    });
+    expect(queueReadOf(apis).mock.calls).toEqual([
+      [{ projectId: 'p1' }],
+      [{ projectId: 'p2' }],
+    ]);
+    expect(reconcileTasks.mock.calls).toEqual([[{ reconcileTasksDto: {} }]]);
   });
 });
 
@@ -1386,35 +1384,6 @@ describe('the first read of the board failing', () => {
     expect(handle.current.tasksError).toContain('the database is busy');
     expect(handle.current.error).toBeNull();
   });
-
-  describe('with two projects', () => {
-    const twoProjectBoard = async (): Promise<{
-      stub: Stub;
-      board: { current: BoardApi };
-    }> => {
-      const stub = stubApis();
-      (
-        stub.apis.projects.listProjects as ReturnType<typeof vi.fn>
-      ).mockResolvedValue([
-        project({ id: 'p1' }),
-        project({ id: 'p2', name: 'Atlas' }),
-      ]);
-      const board = await mount(stub.apis);
-      return { stub, board };
-    };
-
-    it('judges each board on its own: another board that never answered fails as a first read', async () => {
-      const { stub, board } = await twoProjectBoard();
-      stub.reconcileTasks.mockRejectedValueOnce(busy());
-
-      await act(async () => {
-        board.current.selectProject('p2');
-      });
-
-      expect(board.current.tasksError).toContain('the database is busy');
-      expect(board.current.error).toBeNull();
-    });
-  });
 });
 
 describe('useBoard error text and refresh scope', () => {
@@ -1456,36 +1425,27 @@ describe('useBoard error text and refresh scope', () => {
         project({ id: 'p1' }),
         project({ id: 'p2', name: 'Atlas' }),
       ]);
-      const board = await mount(stub.apis);
-      await act(async () => {
-        board.current.selectProject('p1');
-      });
-      return { stub, board };
+      stub.reconcileTasks.mockResolvedValue([
+        task(),
+        task({ id: 't9', projectId: 'p2' }),
+      ]);
+      return { stub, board: await mount(stub.apis) };
     };
 
-    it('draws a move refused after the user switched projects on the board it was made on, not on the new one', async () => {
-      const refusal = Promise.withResolvers<never>();
+    it('is the card’s own, whichever card was written last', async () => {
       const { board } = await twoProjectBoard({
-        moveTaskStatus: vi.fn().mockReturnValue(refusal.promise),
-      });
-      let pending: Promise<void> = Promise.resolve();
-      await act(async () => {
-        pending = board.current.moveTask('t1', 'in_progress');
-      });
-      await act(async () => {
-        board.current.selectProject('p2');
+        moveTaskStatus: vi
+          .fn()
+          .mockRejectedValue(new Error('t9 is in done, not todo')),
       });
 
       await act(async () => {
-        refusal.reject(new Error('task t1 is in done, not todo'));
-        await pending;
+        await board.current.moveTask('t9', 'in_progress');
       });
 
-      expect(board.current.error).toBeNull();
-      await act(async () => {
-        board.current.selectProject('p1');
-      });
       expect(board.current.error).toContain('not todo');
+      expect(board.current.errorProjectId).toBe('p2');
+      expect(board.current.errorTaskId).toBe('t9');
     });
 
     it('does not carry a failure of the project list onto the project it then creates', async () => {
@@ -1500,46 +1460,18 @@ describe('useBoard error text and refresh scope', () => {
       });
       expect(board.current.error).toContain('the database is busy');
 
+      let made: ProjectDto | null = null;
       await act(async () => {
-        await board.current.createProject({
+        made = await board.current.createProject({
           name: 'New one',
           folder: '/work/new',
         });
       });
 
-      expect(board.current.selectedProjectId).toBe('p3');
+      expect(made).toMatchObject({ id: 'p3' });
+      expect(board.current.projects.map((row) => row.id)).toContain('p3');
       expect(board.current.error).toBeNull();
     });
-  });
-
-  it('moves to a project that is still there when the one on view is deleted', async () => {
-    const { apis } = stubApis();
-    const listProjects = apis.projects.listProjects as ReturnType<typeof vi.fn>;
-    const board = await mount(apis);
-    expect(board.current.selectedProjectId).toBe('p1');
-
-    listProjects.mockResolvedValue([aProject({ id: 'p2', name: 'Survivor' })]);
-    await act(async () => {
-      board.current.refreshProjects();
-    });
-
-    expect(board.current.selectedProjectId).toBe('p2');
-  });
-
-  it('opens on the project the board was last left on', async () => {
-    const { apis } = stubApis();
-    vi.mocked(apis.projects.listProjects).mockResolvedValue([
-      project({ id: 'p1' }),
-      project({ id: 'p2', name: 'Atlas' }),
-    ]);
-    const first = await mount(apis);
-    await act(async () => {
-      first.current.selectProject('p2');
-    });
-
-    const reopened = await mount(apis);
-
-    expect(reopened.current.selectedProjectId).toBe('p2');
   });
 
   it('does not re-read the project list when a task changes', async () => {
@@ -1979,48 +1911,33 @@ describe('a board that keeps up with the daemon', () => {
       working: [workingCard],
     });
     const board = await mount(apis, client);
-    await act(async () => {
-      board.current.selectProject('p1');
-    });
     queueReadOf(apis).mockRejectedValueOnce(new Error('timeout'));
 
     await act(async () => {
       taskChanged(cardChanged);
     });
 
-    expect(board.current.activeTasks.map((row) => row.id)).toEqual(['t1']);
+    expect(
+      board.current.queues.get('p1')?.working.map((row) => row.id),
+    ).toEqual(['t1']);
     expect(board.current.error).toBeNull();
   });
 
-  it('shows no card, figure or empty board of its own until the project picked answers', async () => {
+  it('knows who works in every project, one whose queue cannot be read aside', async () => {
     const { apis } = stubApis();
     twoProjects(apis);
-    queueReadOf(apis).mockResolvedValue({
-      ...EMPTY_QUEUE,
-      running: 1,
-      working: [workingCard],
+    queueReadOf(apis).mockImplementation(async ({ projectId }) => {
+      if (projectId === 'p1') {
+        throw new Error('timeout');
+      }
+      return { ...EMPTY_QUEUE, working: [workingCard] };
     });
+
     const board = await mount(apis);
-    await act(async () => {
-      board.current.selectProject('p1');
-    });
-    expect(board.current.activeTasks).toHaveLength(1);
-    const reads = heldReads(apis);
-    queueReadOf(apis).mockReturnValue(new Promise(() => {}));
 
-    await act(async () => {
-      board.current.selectProject('p2');
-    });
-
-    expect(board.current.tasks).toEqual([]);
-    expect(board.current.queue).toBeNull();
-    expect(board.current.activeTasks).toEqual([]);
-    expect(board.current.loading).toBe(true);
-
-    await reads.answer(0, [task({ id: 't9', projectId: 'p2' })]);
-
-    expect(board.current.tasks.map((row) => row.id)).toEqual(['t9']);
-    expect(board.current.loading).toBe(false);
+    expect(board.current.queues.has('p1')).toBe(false);
+    expect(board.current.queues.get('p2')?.working).toHaveLength(1);
+    expect(board.current.error).toBeNull();
   });
 
   it('draws a picked blocker as its card before the daemon answers, and a second pick keeps the first', async () => {

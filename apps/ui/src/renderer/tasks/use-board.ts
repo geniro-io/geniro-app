@@ -713,6 +713,7 @@ export function useBoard(
         createProjectDto: dto,
       });
       setProjects((current) => [...current, project]);
+      settleFailure(['projects'], null);
       return project;
     },
     [apis],

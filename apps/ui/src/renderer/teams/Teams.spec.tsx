@@ -5594,7 +5594,7 @@ describe('Teams — the phone’s Teams tab pressed again', () => {
     expect(openButton()).toBeDefined();
   });
 
-  it('keeps an open team on the desktop when the signal comes', async () => {
+  it('goes back to the library on the desktop too', async () => {
     await openBuilder();
     await wait(50);
     expect(inBuilder()).toBe(true);
@@ -5602,7 +5602,7 @@ describe('Teams — the phone’s Teams tab pressed again', () => {
     await paint(true, undefined, undefined, undefined, 1);
     await wait(50);
 
-    expect(inBuilder()).toBe(true);
+    expect(inBuilder()).toBe(false);
   });
 });
 

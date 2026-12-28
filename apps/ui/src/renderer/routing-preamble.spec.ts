@@ -16,6 +16,7 @@ const ROUTE_VIEWS: Record<Route['view'], boolean> = {
   teams: true,
   agents: false,
   tasks: true,
+  initiatives: false,
   scheduled: false,
   projects: true,
   knowledge: true,

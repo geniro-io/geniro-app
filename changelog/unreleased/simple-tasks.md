@@ -1,5 +1,6 @@
 ### Improved
 
+- **Tasks:** the tasks of all your projects are in one list, the most urgent first, each with its project's name; one button narrows Tasks, Initiatives and Scheduled to one project
 - **Tasks:** two buttons, Filter and Display. Filter names what is on show, such as "Bug, phone", and holds the active, later and all tasks, your saved filters, what needs you, a type or a label. Display switches between the list and the board, groups the tasks by status, type, label or priority, orders them, and picks what a row shows
 - **Tasks:** initiatives stand in the list and on the board among the others, with how many of their tasks are done
 - **Tasks:** the board has new cards: who works the task, its status and title, its labels and due date in small pills, and when it was created
@@ -9,11 +10,8 @@
 - **Tasks:** a task's page reads as one document with its properties in a column beside it, "3 / 12" and arrows go through the list you came from, and its key and branch copy with one press
 - **New task:** only the title, the text, the type, the status and the agent are in sight; everything else is under Add
 - **Tasks:** a big goal made of several tasks is called an initiative now; it was an epic
-- **Tasks:** a project's name shows all its tasks, whatever the list was narrowed to
-- **Initiatives:** their list and each one's page show the way back to the project and its tasks at the top
 - **Initiatives:** the goal, the plan, the tasks step by step and what it is done by stand on one page
 - **Autopilot:** its button says whether it is on, off, stopped or waits for your usage limit, and a task it cannot start is explained in one plain sentence with a way out
-- The tabs of a section, such as Tasks and Scheduled, have icons
 - **Phone:** Tasks, Initiatives and Scheduled are one row of tabs, a task is one scroll with its buttons under your thumb, and New task keeps its type, status and agent in one line above the keyboard
 - **Phone:** a long list of projects has a search field, and the task instructions open as a page
 - Plainer names: Starts after (was Waits for), Separate copy and Project folder (Worktree and Checkout), Task instructions (Types and labels) and Save this filter (Save as view)

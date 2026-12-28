@@ -34,6 +34,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
         waiting: 0,
         eligible: [],
         blocked: [],
+        working: [],
       }),
     },
     tasks: { reconcileTasks: mocks.reconcileTasks },
@@ -151,7 +152,10 @@ describe('the board’s lists of tasks', () => {
             startedAt: '2026-01-01T00:00:00.000Z',
           }}
           client={null}
+          page="tasks"
           active
+          chosenProjectId={null}
+          onChooseProject={() => undefined}
         />,
       );
     });

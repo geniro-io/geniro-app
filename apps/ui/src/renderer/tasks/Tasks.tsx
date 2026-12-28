@@ -783,7 +783,7 @@ export function Tasks({
 
   const showFilter = (
     <TaskFilter
-      key={pickedId}
+      key={`filter:${pickedId ?? ''}`}
       views={views}
       viewId={viewId}
       filter={filter}
@@ -823,7 +823,7 @@ export function Tasks({
       />
     ) : (
       <AutopilotControl
-        key={picked.id}
+        key={`autopilot:${picked.id}`}
         project={picked}
         defaultOpen={autopilotOf === picked.id}
         blocked={queue?.blocked ?? []}

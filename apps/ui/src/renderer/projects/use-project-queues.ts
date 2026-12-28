@@ -56,6 +56,8 @@ export function useProjectQueues(
     useState<ReadonlyMap<string, ProjectQueueReading>>(NO_QUEUES);
   const generations = useRef(new Map<string, number>());
   const readAts = useRef(new Map<string, number>());
+  /** Counts answers that still hold a card: one equal to the last leaves `queues` as it was, yet its hold runs anew. */
+  const [heldAnswers, setHeldAnswers] = useState(0);
   const key = projectIds.join('\n');
 
   const read = useLatestCallback(
@@ -89,6 +91,9 @@ export function useProjectQueues(
         for (const { projectId, answer } of latest) {
           if (answer !== null && answer !== 'gone') {
             readAts.current.set(projectId, answeredAt);
+            if (soonestRetryInMs(answer.blocked) !== null) {
+              setHeldAnswers((count) => count + 1);
+            }
           }
         }
         setQueues((current) => {
@@ -148,7 +153,7 @@ export function useProjectQueues(
     return () => {
       clearTimeout(timer);
     };
-  }, [queues, key, read]);
+  }, [queues, heldAnswers, key, read]);
 
   useEffect(() => {
     if (client === null) {

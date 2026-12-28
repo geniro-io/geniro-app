@@ -7,7 +7,7 @@ Below it, four rows each state a figure and open a page of their own:
 - **Replies and tokens**: replies (each time an agent finished, was stopped or failed), the cost of one, tokens read and written, cache reads and writes, thinking, the cache hit rate (counting cache writes, with the share written beside it) and the per-day tokens chart.
 - **How chats ended**: done, partial, failed and abandoned, the share of watched chats that recorded goals (watched are the ones Geniro tracked for goals from their start; older ones are left out) and how many goals were achieved.
 - **Tools and connections**: all the recorded calls, then the most used tools and every connection, each with its calls, errors and, on a desktop, total time.
-- **Geniro’s own requests**: what Geniro asked the agents for on its own, by purpose: learning from finished chats, [suggested replies](chats.md), naming chats, and questions about [memory](shared-memory.md).
+- **Geniro’s own requests**: what Geniro asked the agents for on its own, by purpose: learning from finished chats, [suggested replies](chats.md), naming chats, questions about [memory](shared-memory.md), and what [plugins](plugins.md) read from your connections.
 
 A dash means the agent app did not report the figure; it is never shown as zero. A “?” explains a figure. Prices come from the public [models.dev](https://models.dev) catalog, refreshed every hour. A model without a price shows a dash, never a made-up `$0`. The usage ledger survives deleted chats.
 

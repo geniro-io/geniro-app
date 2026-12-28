@@ -3091,6 +3091,7 @@ async function seedUsageDetails(
     { purpose: 'suggested_reply', costUsd: 0.08, turn: false },
     { purpose: 'thread_title', costUsd: 0.12, turn: false },
     { purpose: 'memory_question', costUsd: 0.05, turn: false },
+    { purpose: 'plugin', costUsd: 0.09, turn: false },
   ] as const;
   for (const [index, { purpose, costUsd, turn }] of ownRequests.entries()) {
     const row: Omit<UsageEventInput, 'seq'> = {

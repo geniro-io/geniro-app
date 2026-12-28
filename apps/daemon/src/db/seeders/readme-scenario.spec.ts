@@ -269,6 +269,7 @@ describe('the readme scenario', () => {
         suggested_reply: false,
         thread_title: false,
         memory_question: false,
+        plugin: false,
       });
     });
 

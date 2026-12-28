@@ -601,12 +601,15 @@ describe('StatsService (in-memory sqlite)', () => {
         cwd: '/work/project',
         purpose: 'thread_title',
       });
-      for (const costUsd of [0.5, 1]) {
+      for (const [purpose, costUsd] of [
+        ['memory_question', 0.5],
+        ['plugin', 1],
+      ] as const) {
         await dao.recordSideSpend({
           ...asked,
           runId: NO_RUN_ID,
           cwd: null,
-          purpose: 'memory_question',
+          purpose,
           costUsd,
         });
       }
@@ -627,7 +630,8 @@ describe('StatsService (in-memory sqlite)', () => {
           .map((row) => [row.key, row.totals.costUsd, row.totals.turns])
           .sort(),
       ).toEqual([
-        ['memory_question', 1.5, 0],
+        ['memory_question', 0.5, 0],
+        ['plugin', 1, 0],
         ['thread_title', 0.25, 0],
       ]);
       expect(after.ownRequests.costUsd).toBe(1.75);

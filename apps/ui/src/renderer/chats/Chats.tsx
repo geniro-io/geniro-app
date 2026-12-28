@@ -891,6 +891,7 @@ import {
   workingAgentRows,
   workingRowKeys,
 } from './working-agents';
+import { WorkingAgentsChip } from './working-agents-chip';
 import { WorkingThreadsCorner } from './working-threads-card';
 
 /**
@@ -15516,7 +15517,21 @@ export function Chats({
     />
   );
   const composerShelf = !drawShelf ? null : (
-    <ComposerShelf>
+    <ComposerShelf
+      pinned={
+        activeRun?.teamId ? (
+          <WorkingAgentsChip
+            rows={startedAgents}
+            leadId={runLead}
+            runWorking={isWorkingFilterStatus(activeRunStatus)}
+            runId={activeRun.id}
+            api={chatApi}
+            client={client}
+            work={startedAgentsWork}
+            onOpenConversation={(row) => setCallPopup({ row, target: null })}
+          />
+        ) : undefined
+      }>
       <TaskListChip
         done={sidePanelLive.tasks.done}
         total={sidePanelLive.tasks.total}

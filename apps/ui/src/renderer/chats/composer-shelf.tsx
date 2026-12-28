@@ -111,8 +111,8 @@ const SHELF_SCROLLER_CLASS =
 
 /**
  * The row of chips directly above the composer: what the chat produced that is
- * worth a press at any time — its steps, its changes, its pull requests. What
- * else a chat has stands in its Details, and what asks for something now on a
+ * worth a press at any time — its steps, its changes, its pull requests — and,
+ * at its end, the agents a team works through. What else a chat has stands in its Details, and what asks for something now on a
  * line of its own (`ComposerLine`).
  *
  * Its height is RESERVED even when it holds nothing. The transcript above is
@@ -127,8 +127,11 @@ const SHELF_SCROLLER_CLASS =
  */
 export function ComposerShelf({
   children,
+  pinned,
 }: {
   children: React.ReactNode;
+  /** Stands at the row's right end and never scrolls away: who works on the chat. */
+  pinned?: React.ReactNode;
 }): React.JSX.Element {
   const row = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -187,6 +190,13 @@ export function ComposerShelf({
             />
           ) : null}
         </div>
+        {pinned === undefined ? null : (
+          <div
+            data-slot="shelf-pinned"
+            className="flex shrink-0 items-center empty:hidden">
+            {pinned}
+          </div>
+        )}
       </div>
     </ShelfCompactProvider>
   );

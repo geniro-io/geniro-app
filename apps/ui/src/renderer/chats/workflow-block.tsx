@@ -3,6 +3,7 @@ import { memo, useContext } from 'react';
 
 import { PanelActionRow } from '../components/panel-link-row';
 import { StateGlyph } from '../components/state-mark';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
@@ -149,6 +150,7 @@ function StepRow({
         aria-label={`Show the agents of ${phase ?? 'this step'}`}
         onClick={() => setOverride(!open)}
         className="flex min-h-[26px] w-full min-w-0 items-center gap-[9px] rounded-md text-left text-[13px] transition-colors duration-fast hover:bg-accent focus-outline">
+        <FoldChevron open={open} className="size-[14px] text-hint" />
         <span className="flex size-[14px] shrink-0 items-center justify-center">
           <StepMark status={status} />
         </span>

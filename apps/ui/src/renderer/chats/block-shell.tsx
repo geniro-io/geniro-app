@@ -227,6 +227,10 @@ export interface WorkRowFold {
   headerAction?: React.ReactNode;
 }
 
+/** A row of a block the reader can be SENT to, ringed inside its own straight edges. */
+export const REVEALABLE_ROW_CLASS =
+  'w-full transition-shadow duration-panel only:rounded-card first:rounded-t-card data-[revealed]:ring-2 data-[revealed]:ring-ring data-[revealed]:ring-inset';
+
 /**
  * A press on a row's header opens the row, unless it lands on a control of its
  * own (the toggle, a chip's popover, a jump): those keep their own action.
@@ -244,8 +248,8 @@ function isOwnControlPress(target: EventTarget): boolean {
  * A row of a work block: the leading avatars or icon, a title over one muted
  * line and chips. The state, the actions and the figures sit at the right,
  * top-aligned with the title line. With `fold` the row is a disclosure: its
- * header is the button, and its children draw in place under it while it is
- * open. Rows are split by a hairline (`WorkRows`).
+ * header is the button, led by the fold chevron, and its children draw in place
+ * under it while it is open. Rows are split by a hairline (`WorkRows`).
  */
 export function WorkRow({
   leading,
@@ -295,6 +299,9 @@ export function WorkRow({
   const hasFigures = figures !== undefined && figures !== null;
   const content = (
     <>
+      {fold === undefined ? null : (
+        <FoldChevron open={open} className="-mr-[4px] size-[14px] text-hint" />
+      )}
       {leading === undefined || leading === null ? null : (
         <span className="flex shrink-0 items-center gap-[4px] text-hint">
           {leading}

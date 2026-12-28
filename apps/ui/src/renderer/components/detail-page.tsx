@@ -6,6 +6,7 @@ import {
   FloatingStatus,
   FloatingStatusCard,
 } from './floating-status';
+import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
@@ -20,6 +21,8 @@ export function DetailPage({
   slot,
   label,
   back,
+  backLabel,
+  onUp,
   mark,
   actions,
   header,
@@ -37,6 +40,10 @@ export function DetailPage({
   label: string;
   /** The list it goes back to, by name; a page with a `header` of its own draws its way back itself. */
   back?: string;
+  /** Where `onClose` goes when a link on another screen opened the page. */
+  backLabel?: string;
+  /** To the list, while `onClose` goes elsewhere. */
+  onUp?: () => void;
   /** A short fact after the way back, such as a task's key. */
   mark?: React.ReactNode;
   actions?: React.ReactNode;
@@ -66,12 +73,19 @@ export function DetailPage({
       <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[16px]">
         {header ?? (
           <>
+            <Button
+              variant="ghost"
+              size="bar"
+              className="-mr-[2px] -ml-[7px]"
+              aria-label={`Back to ${backLabel ?? back}`}
+              onClick={onClose}>
+              <ChevronLeft className="size-[16px]" aria-hidden />
+            </Button>
             <button
               type="button"
-              onClick={onClose}
-              className="-ml-[4px] flex min-w-0 shrink cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
-              <ChevronLeft className="size-[14px] shrink-0" aria-hidden />
-              <span className="min-w-0 truncate">{back}</span>
+              onClick={backLabel === undefined ? onClose : (onUp ?? onClose)}
+              className="min-w-0 cursor-pointer truncate rounded-sm text-[13px] text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground">
+              {back}
             </button>
             {mark}
             <span className="ml-auto flex shrink-0 items-center gap-[6px]">

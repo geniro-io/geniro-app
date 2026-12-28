@@ -318,7 +318,7 @@ describe('RunningMonitorChips', () => {
     );
     expect(
       el.querySelector('[data-slot="running-monitors"]')!.textContent,
-    ).toBe('3');
+    ).toBe('Watching3');
 
     await press(el, 'running-monitors');
 

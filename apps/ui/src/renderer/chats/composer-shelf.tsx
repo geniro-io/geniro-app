@@ -960,8 +960,8 @@ export function RunningMonitorChips({
       openOn="click"
       onOpenChange={reportOpen}
       label={`${count} monitor${count === 1 ? '' : 's'} running`}
-      title={`Monitors · ${count} running`}
-      panelLabel="Monitors"
+      title={`Watching · ${count} running`}
+      panelLabel="Watching"
       side="top"
       align="end"
       className={SHELF_CHIP_WRAPPER_CLASS}
@@ -971,11 +971,13 @@ export function RunningMonitorChips({
         shownGroups === undefined ? 'max-h-80' : 'max-h-[26rem]',
       )}
       trigger={
-        <StatusFigure icon={MonitorGlyph} live>
-          {count}
-        </StatusFigure>
+        <>
+          <MonitorGlyph live className="size-3.5 shrink-0 text-info" />
+          <span className={SHELF_LABEL_CLASS}>Watching</span>
+          <span className="text-muted-foreground tabular-nums">{count}</span>
+        </>
       }>
-      <ShelfPanelHeader title="Monitors" summary={`${count} running`} />
+      <ShelfPanelHeader title="Watching" summary={`${count} running`} />
       {shownGroups === undefined ? (
         <MonitorRows
           monitors={monitors}

@@ -340,12 +340,22 @@ export function useThreadReplyParts({
   closable?: boolean;
   /** The thread waits for the user's next message, so the box may suggest it. */
   suggests?: boolean;
-}): { button: React.ReactNode; box: React.ReactNode; open: boolean } {
+}): {
+  button: React.ReactNode;
+  box: React.ReactNode;
+  open: boolean;
+  /** The button's press, for a card that offers Reply in a menu; null where it has none. */
+  toggle: (() => void) | null;
+} {
   const { available, open, setOpen } = useThreadReply(runId);
   const [sent, setSent] = useState(false);
   if (!available) {
-    return { button: null, box: null, open: false };
+    return { button: null, box: null, open: false, toggle: null };
   }
+  const toggle = (): void => {
+    setSent(false);
+    setOpen(!open);
+  };
   const button = (
     <ThreadReplyButton
       slot={slot}
@@ -353,10 +363,7 @@ export function useThreadReplyParts({
       open={open}
       emphasis={emphasis}
       form={form}
-      onToggle={() => {
-        setSent(false);
-        setOpen(!open);
-      }}
+      onToggle={toggle}
     />
   );
   const box = open ? (
@@ -379,7 +386,7 @@ export function useThreadReplyParts({
       Sent. The chat picks it up from here.
     </p>
   ) : null;
-  return { button, box, open };
+  return { button, box, open, toggle };
 }
 
 /**

@@ -10,6 +10,7 @@ import type { LiveValue } from '../components/live-value';
 import type { ThreadIdentity } from '../components/thread-head';
 import type { PullRequestGroup } from './composer-shelf';
 import type { MonitorGroup } from './monitor-list';
+import type { SystemChatAction } from './system-chat-actions';
 import type { ManagerNotices } from './use-manager-notices';
 import type { WaitingItemsStore } from './waiting-items-context';
 import type { WhereProject } from './where-pill';
@@ -90,8 +91,10 @@ export interface HostedThread {
    * it. What it queued goes out only while the surface is mounted.
    */
   queueScope: string;
-  /** The surface's own controls, drawn at the end of the thread's header. */
-  headerActions?: (controls: { discard: (() => void) | null }) => ReactNode;
+  /** The surface's own rows of the header's ⋯. */
+  menuActions?: (controls: {
+    discard: (() => void) | null;
+  }) => readonly SystemChatAction[];
   /** What an empty conversation says it is for. */
   emptyText: string;
   composerLabel: string;

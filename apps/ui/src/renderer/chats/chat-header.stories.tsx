@@ -1,14 +1,21 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { RotateCw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 
 import { inboxStoreOf } from '../__fixtures__/inbox-store';
-import { Button } from '../components/ui/button';
 import { ChatHeader } from './chat-header';
 import type { ProofCount } from './goal-state';
+import type { SystemChatAction } from './system-chat-actions';
 import { WaitingStatus } from './waiting-status';
 
 const hoursAgo = (hours: number): string =>
   new Date(Date.now() - hours * 3_600_000).toISOString();
+
+const NEW_ANALYSIS: SystemChatAction = {
+  label: 'New analysis',
+  title: 'Set up a new analysis',
+  icon: RotateCcw,
+  run: () => undefined,
+};
 
 const meta = {
   title: 'Chats/ChatHeader',
@@ -140,12 +147,7 @@ export const States: Story = {
         }}
         changesCount={null}
         lastActivityAt={hoursAgo(1)}
-        actions={
-          <Button type="button" variant="secondary">
-            <RotateCw aria-hidden="true" />
-            New analysis
-          </Button>
-        }
+        systemActions={[NEW_ANALYSIS]}
       />
     </div>
   ),
@@ -170,12 +172,7 @@ export const SystemRunsOutOfRoom: Story = {
             }}
             changesCount={null}
             lastActivityAt={hoursAgo(1)}
-            actions={
-              <Button type="button" variant="ghost" size="sm">
-                <RotateCw aria-hidden="true" />
-                New analysis
-              </Button>
-            }
+            systemActions={[NEW_ANALYSIS]}
           />
         </div>
       ))}

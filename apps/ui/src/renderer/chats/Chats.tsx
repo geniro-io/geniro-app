@@ -889,7 +889,7 @@ import {
   workingAgentRows,
   workingRowKeys,
 } from './working-agents';
-import { WorkingThreadsCorner } from './working-threads-card';
+import { WorkingThreadsChip } from './working-threads-card';
 
 /**
  * A follow-up typed while the agent was still working. It carries its images
@@ -15606,6 +15606,12 @@ export function Chats({
   );
   const composerShelf = !drawShelf ? null : (
     <ComposerShelf>
+      {hosted?.workingThreads === undefined ? null : (
+        <WorkingThreadsChip
+          threads={hosted.workingThreads}
+          onOpenThread={hosted.onOpenThread}
+        />
+      )}
       <TaskListChip
         done={sidePanelLive.tasks.done}
         total={sidePanelLive.tasks.total}
@@ -15621,6 +15627,13 @@ export function Chats({
         reviewWaiting={review.sending === 'waiting'}
         onOpen={openChatChanges}
       />
+      {shelfMonitorGroups === undefined ? null : (
+        <RunningMonitorChips
+          monitors={[]}
+          groups={shelfMonitorGroups}
+          onOpen={shelfRoster?.refreshMonitors}
+        />
+      )}
       <ThreadPullRequestChips
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
@@ -15633,13 +15646,6 @@ export function Chats({
           shelfPullRequestGroups === undefined ? undefined : openRosterReview
         }
       />
-      {shelfMonitorGroups === undefined ? null : (
-        <RunningMonitorChips
-          monitors={[]}
-          groups={shelfMonitorGroups}
-          onOpen={shelfRoster?.refreshMonitors}
-        />
-      )}
     </ComposerShelf>
   );
   const waitingWakes = resetWakes ?? [];
@@ -17036,17 +17042,12 @@ export function Chats({
                                       onStartOver: () =>
                                         handleStartOver(activeRun),
                                     })
-                                  : undefined
-                              }
-                              actions={
-                                hosted === null
-                                  ? null
-                                  : (hosted.headerActions?.({
+                                  : hosted?.menuActions?.({
                                       discard:
                                         hosted.discard === undefined
                                           ? null
                                           : discardHosted,
-                                    }) ?? null)
+                                    })
                               }
                               status={activeRunStatus}
                               awaiting={
@@ -17590,13 +17591,6 @@ export function Chats({
                                   onDeliver={waitingMessages.deliver}
                                   onRemove={waitingMessages.remove}
                                 />
-                                {activeRun === null ||
-                                hosted?.workingThreads === undefined ? null : (
-                                  <WorkingThreadsCorner
-                                    threads={hosted.workingThreads}
-                                    onOpenThread={hosted.onOpenThread}
-                                  />
-                                )}
                                 {activeRun === null ||
                                 (isHosted && !managerChat) ? null : (
                                   <PluginStrip

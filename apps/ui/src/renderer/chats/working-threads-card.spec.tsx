@@ -48,10 +48,7 @@ function thread(
 
 function render(
   threads: readonly WorkingThread[],
-  options: {
-    onOpenThread?: (runId: string) => void;
-    size?: 'default' | 'compact';
-  } = {},
+  options: { onOpenThread?: (runId: string) => void } = {},
 ): HTMLElement {
   ({ root, container } = openRoot());
   act(() => {
@@ -59,15 +56,11 @@ function render(
       <WorkingThreadsCard
         threads={threads}
         onOpenThread={options.onOpenThread}
-        size={options.size}
       />,
     );
   });
   return container;
 }
-
-const summaryRow = (el: Element): HTMLElement =>
-  slot(el, 'working-threads-tile-summary')!.parentElement!;
 
 const slot = (el: Element, name: string): HTMLElement | null =>
   el.querySelector<HTMLElement>(`[data-slot="${name}"]`);
@@ -93,82 +86,6 @@ async function press(target: HTMLElement): Promise<void> {
 }
 
 describe('WorkingThreadsCard', () => {
-  it('draws the compact pill 32px high with a 24px tile and 12px words', () => {
-    const el = render([thread({})], { size: 'compact' });
-    const tileSized = Array.from(summaryRow(el).querySelectorAll('*')).some(
-      (node) => node.classList.contains('size-[24px]'),
-    );
-
-    expect(summaryRow(el).className).toContain('h-[32px]');
-    expect(summaryRow(el).className).not.toContain('h-[44px]');
-    expect(slot(el, 'working-threads-tile-summary')!.className).toContain(
-      'text-[12px]',
-    );
-    expect(tileSized).toBe(true);
-  });
-
-  it('draws the compact pill tile at the pill size, its +N badge centred under the face', () => {
-    const el = render(
-      [thread({}), thread({ runId: 'run-2' }), thread({ runId: 'run-3' })],
-      { size: 'compact' },
-    );
-    const tile = slot(el, 'working-agents-tile')!;
-    const more = slot(tile, 'working-agents-tile-more')!;
-
-    expect(tile.dataset.size).toBe('pill');
-    expect(more.textContent).toBe('+2');
-    expect(more.className).toContain('left-1/2');
-    expect(more.className).toContain('-translate-x-1/2');
-  });
-
-  const three = (): HTMLElement =>
-    render([
-      thread({ runId: 'a' }),
-      thread({ runId: 'b' }),
-      thread({
-        runId: 'c',
-        background: { held: false, subagents: 0, commands: 0, monitors: 1 },
-      }),
-      thread({ runId: 'd', status: 'waiting' }),
-    ]);
-
-  it('breaks its counts only between them, so none is torn across two lines', () => {
-    const el = three();
-    const summary = slot(el, 'working-threads-tile-summary')!;
-
-    expect([...summary.children].map((part) => part.textContent)).toEqual([
-      '3 working ·',
-      '1 waiting on you',
-    ]);
-    for (const part of summary.children) {
-      expect(part.classList.contains('whitespace-nowrap')).toBe(true);
-    }
-    expect(summary.classList.contains('whitespace-nowrap')).toBe(false);
-    expect(summary.textContent).toBe('3 working · 1 waiting on you');
-  });
-
-  it('lets the pill narrow to the room it has, keeping its faces whole', () => {
-    const el = three();
-    const summary = slot(el, 'working-threads-tile-summary')!;
-    const narrowing = [
-      slot(el, 'working-threads-card')!,
-      slot(el, 'working-threads-toggle')!,
-      trigger(el),
-      summaryRow(el),
-      summary,
-    ];
-
-    for (const element of narrowing) {
-      expect(element.classList.contains('min-w-0')).toBe(true);
-    }
-    expect(slot(el, 'working-threads-toggle')!.classList).not.toContain(
-      'shrink-0',
-    );
-    expect(slot(el, 'working-agents-tile')!.parentElement!.classList).toContain(
-      'shrink-0',
-    );
-  });
-
   it('draws nothing with no thread to list', () => {
     const el = render([]);
 
@@ -183,20 +100,7 @@ describe('WorkingThreadsCard', () => {
     ]);
 
     expect(trigger(el).getAttribute('aria-label')).toBe(
-      'Threads working · 2 working · 1 waiting on you',
-    );
-  });
-
-  it("reads its counts beside the faces, as the redesign's corner pill does", () => {
-    const el = render([
-      thread({ runId: 'a' }),
-      thread({ runId: 'b' }),
-      thread({ runId: 'c', status: 'waiting' }),
-    ]);
-
-    expect(slot(el, 'working-threads-count')).toBeNull();
-    expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
-      '2 working · 1 waiting on you',
+      'Chats at work · 2 working · 1 waiting on you',
     );
   });
 
@@ -212,9 +116,7 @@ describe('WorkingThreadsCard', () => {
       }),
     ]);
 
-    expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
-      '2 working',
-    );
+    expect(trigger(el).textContent).toBe('Chats at work2');
     await openPanel(el);
 
     const groups = Array.from(

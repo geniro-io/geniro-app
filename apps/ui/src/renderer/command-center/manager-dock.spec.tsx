@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,7 +32,8 @@ const { drawn } = vi.hoisted(() => ({
   drawn: { hosted: null as HostedThread | null, renders: 0 },
 }));
 vi.mock('../chats/Chats', async () => {
-  const { createElement, Fragment, useEffect } = await import('react');
+  const { createElement, useEffect } = await import('react');
+  const { ChatHeader } = await import('../chats/chat-header');
   return {
     Chats: function ChatsStub({
       hosted,
@@ -55,13 +56,14 @@ vi.mock('../chats/Chats', async () => {
           hosted.onDiscarded();
         }
       };
-      return createElement(
-        Fragment,
-        null,
-        hosted.headerActions?.({
+      return createElement(ChatHeader, {
+        label: 'Manager',
+        status: 'completed',
+        lastActivityAt: '2026-12-28T00:00:00.000Z',
+        systemActions: hosted.menuActions?.({
           discard: discard === undefined ? null : () => void discardAndTell(),
         }),
-      );
+      } as ComponentProps<typeof ChatHeader>);
     },
   };
 });
@@ -204,6 +206,20 @@ async function click(button: HTMLButtonElement): Promise<void> {
   await act(async () => undefined);
 }
 
+/** Presses Start over, which stands only in the header's ⋯. */
+async function startOver(): Promise<void> {
+  expect(container.textContent).not.toContain('Start over');
+  await click(
+    container.querySelector<HTMLButtonElement>(
+      '[data-slot="chat-header-menu"]',
+    )!,
+  );
+  const row = [
+    ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+  ].find((option) => option.textContent?.includes('Start over'));
+  await click(row!);
+}
+
 describe('ManagerDock', () => {
   it('draws the composer shelf in the compact manager chat, with the board threads’ readings on it', async () => {
     await paint();
@@ -249,11 +265,7 @@ describe('ManagerDock', () => {
     await paint();
     expect(openCommandCenterChat).toHaveBeenCalledTimes(1);
 
-    await click(
-      container.querySelector<HTMLButtonElement>(
-        '[aria-label="Start over with the Manager"]',
-      )!,
-    );
+    await startOver();
     expect(dialog().textContent).toContain('Start over with the Manager?');
 
     await click(buttonIn(dialog(), 'Start over'));
@@ -266,11 +278,7 @@ describe('ManagerDock', () => {
   it('keeps the manager when the new chat is cancelled', async () => {
     await paint();
 
-    await click(
-      container.querySelector<HTMLButtonElement>(
-        '[aria-label="Start over with the Manager"]',
-      )!,
-    );
+    await startOver();
     await click(buttonIn(dialog(), 'Cancel'));
 
     expect(discardCommandCenterChat).not.toHaveBeenCalled();

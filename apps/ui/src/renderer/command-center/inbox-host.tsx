@@ -749,6 +749,18 @@ export function InboxHost({
   );
 
   const dismissalsKnown = noticeStore.notices !== null;
+  const openCard = useLatestCallback((runId: string): void => {
+    const card = attention.cards.find(
+      (entry) =>
+        (entry.kind === 'decision' || entry.kind === 'failed') &&
+        cardRunId(entry) === runId,
+    );
+    if (card === undefined) {
+      goToThread(runId);
+    } else {
+      store.opening.set({ key: card.key, option: null });
+    }
+  }, []);
   const threadBoard = useMemo(
     (): ThreadBoard => ({
       loaded: boardCards !== null,
@@ -756,8 +768,9 @@ export function InboxHost({
       dismissals: doneDismissals,
       dismissalsKnown,
       retry: retryFromChat,
+      openCard,
     }),
-    [boardCards, doneDismissals, dismissalsKnown, retryFromChat],
+    [boardCards, doneDismissals, dismissalsKnown, retryFromChat, openCard],
   );
 
   const goToThread = useLatestCallback((runId: string): void => {

@@ -221,37 +221,30 @@ export function ThreadRequestThread({
 
 /**
  * The way into a waiting request's thread and the thread's head, as its node
- * shows it. A card that heads the thread itself draws its own head in place of
- * the thread's.
+ * shows it.
  */
 export function ThreadRequestHead({
   threadRunId,
   title,
   slot = 'thread-question',
-  head,
 }: {
   threadRunId: string;
   /** The thread's title, until its identity is known. */
   title: string;
   slot?: string;
-  /** Drawn first, in place of the thread's own head, by a card that heads the thread itself. */
-  head?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <>
-      {head}
       <ThreadRequestActions
         threadRunId={threadRunId}
         title={title}
         slot={slot}
       />
-      {head === undefined ? (
-        <ThreadRequestThread
-          threadRunId={threadRunId}
-          title={title}
-          slot={slot}
-        />
-      ) : null}
+      <ThreadRequestThread
+        threadRunId={threadRunId}
+        title={title}
+        slot={slot}
+      />
     </>
   );
 }
@@ -345,41 +338,6 @@ export function ThreadRequestMessages({
       attachmentsVariant="compact"
       folded={folded}
     />
-  );
-}
-
-/** What a thread's waiting request is about, as the Needs you gallery heads it: the thread, then its pages and messages. */
-export function ThreadRequestContext({
-  threadRunId,
-  threadRequestId,
-  title,
-  attached,
-  slot = 'thread-question',
-  head,
-}: {
-  threadRunId: string;
-  threadRequestId: string | null;
-  /** The thread's title, until its identity is known. */
-  title: string;
-  attached?: QuestionAttachmentSet;
-  slot?: string;
-  /** Drawn first, in place of the thread's own head, by a card that heads the thread itself. */
-  head?: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <>
-      <ThreadRequestHead
-        threadRunId={threadRunId}
-        title={title}
-        slot={slot}
-        head={head}
-      />
-      <ThreadRequestMessages
-        threadRunId={threadRunId}
-        threadRequestId={threadRequestId}
-        attached={attached}
-      />
-    </>
   );
 }
 

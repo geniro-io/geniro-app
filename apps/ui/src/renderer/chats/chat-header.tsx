@@ -327,7 +327,6 @@ export function ChatHeader({
   systemKind = null,
   systemSource = null,
   systemActions = NO_SYSTEM_ACTIONS,
-  actions = null,
   workingAgents = 0,
   pullRequestCount = 0,
   onOpenPullRequests,
@@ -375,10 +374,9 @@ export function ChatHeader({
   systemKind?: string | null;
   /** What a system chat is about and how to open it; null on every other chat. */
   systemSource?: SystemChatSource | null;
-  /** A system chat's own actions: the first is the header's one text button where there is no source to open, the rest rows of ⋯. */
+  /** A system chat's or the manager's own actions: the first that is not `menuOnly` is the header's one text button where there is no source to open, the rest rows of ⋯. */
   systemActions?: readonly SystemChatAction[];
   /** A hosted surface's own controls at the row's end. */
-  actions?: React.ReactNode;
   /** The DISPLAY status — wider than `RunStatus` because `needs-input` is derived. */
   status: RunStatusKind;
   /** What a `needs-input` thread waits on the user for. */
@@ -465,7 +463,9 @@ export function ChatHeader({
     }
   };
   const textAction =
-    phone || systemSource !== null ? null : (systemActions[0] ?? null);
+    phone || systemSource !== null
+      ? null
+      : (systemActions.find(({ menuOnly }) => menuOnly !== true) ?? null);
   const menuSystemActions: HeaderAction[] = [
     ...(phone && systemSource !== null
       ? [
@@ -834,7 +834,6 @@ export function ChatHeader({
             {textAction.label}
           </Button>
         )}
-        {actions}
         {archived && onUnarchive !== undefined ? (
           <Button type="button" variant="secondary" onClick={onUnarchive}>
             <ArchiveRestore aria-hidden="true" />

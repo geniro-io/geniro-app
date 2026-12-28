@@ -226,94 +226,121 @@ function slotText(scope: ParentNode, name: string): string | null {
   return scope.querySelector(`[data-slot="${name}"]`)?.textContent ?? null;
 }
 
-describe('the manager chat and the Inbox draw one card per waiting thread', () => {
-  it('draws a decision in the chat with the Inbox card itself: status, what happened, the decision and Reply first', async () => {
-    const board = boardOf([decision('r-restore')]);
+const rowOf = (scope: ParentNode): HTMLElement | null =>
+  scope.querySelector<HTMLElement>('[data-slot="manager-chat"]');
+
+function pressSlot(scope: ParentNode, name: string): void {
+  act(() => {
+    scope.querySelector<HTMLButtonElement>(`[data-slot="${name}"]`)!.click();
+  });
+}
+
+const menuRows = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+];
+
+function pick(scope: ParentNode, label: string): void {
+  pressSlot(scope, 'manager-chat-more');
+  act(() => {
+    menuRows()
+      .find((row) => row.textContent === label)!
+      .click();
+  });
+}
+
+describe('the manager chat lists each waiting thread, and Needs you draws its card', () => {
+  it('gives a decision one row with what is to be decided, and Decide opens its card in Needs you', () => {
+    const openCard = vi.fn();
+    const board = { ...boardOf([decision('r-restore')]), openCard };
 
     const chat = chatRow(board, [{ seq: 5, row: doneRow('r-restore') }], 5);
-    const inbox = galleryCard(board, 'r-restore');
 
-    const chatCard = chat.querySelector('[data-slot="inbox-thread-card"]');
-    expect(chatCard?.getAttribute('data-kind')).toBe('decision');
-    for (const name of [
-      'inbox-card-status',
-      'inbox-card-what-happened',
-      'inbox-card-needs-you',
-    ]) {
-      expect(slotText(chat, name)).toBe(slotText(inbox, name));
-    }
-    expect(slotText(chat, 'inbox-card-needs-you')).toContain(NEEDS);
-    expect(
-      chat
-        .querySelector('[data-slot="inbox-card-primary"]')
-        ?.querySelector('[data-slot="inbox-card-reply"]'),
-    ).not.toBeNull();
+    expect(rowOf(chat)?.dataset.kind).toBe('decision');
+    expect(slotText(chat, 'manager-chat-line')).toBe(NEEDS);
+    expect(slotText(chat, 'manager-chat-open')).toBe('Decide');
+    pressSlot(chat, 'manager-chat-open');
+    expect(openCard).toHaveBeenCalledExactlyOnceWith('r-restore');
+
+    const inbox = galleryCard(board, 'r-restore');
+    expect(slotText(inbox, 'inbox-card-needs-you')).toContain(NEEDS);
   });
 
-  it('draws a failed thread in the chat with the Inbox failed card', () => {
+  it('gives a failed thread a row with its reason, whose card in Needs you runs it again', () => {
+    const openCard = vi.fn();
     const failed = boardCard('r-e2e', {
       status: 'failed',
       title: 'Flaky e2e',
       failure: 'Timed out after 30 s',
     });
-    const board = boardOf([failed]);
 
     const chat = chatRow(
-      board,
+      { ...boardOf([failed]), openCard },
       [{ seq: 4, row: doneRow('r-e2e', { failed: true, summary: null }) }],
       4,
     );
 
-    expect(
-      chat
-        .querySelector('[data-slot="inbox-thread-card"]')
-        ?.getAttribute('data-kind'),
-    ).toBe('failed');
-    expect(slotText(chat, 'inbox-card-what-happened')).toContain(
-      'Timed out after 30 s',
-    );
+    expect(rowOf(chat)?.dataset.kind).toBe('failed');
+    expect(slotText(chat, 'manager-chat-line')).toBe('Timed out after 30 s');
+    pressSlot(chat, 'manager-chat-open');
+    expect(openCard).toHaveBeenCalledExactlyOnceWith('r-e2e');
   });
 
-  it('draws a finish with nothing to decide in the chat with the Inbox Finished card and its actions', () => {
+  it('opens a finished thread itself, with Reply, Archive, Hide and Open chat in its ⋯', () => {
+    const openCard = vi.fn();
     const finished = boardCard('r-done', {
       column: 'done',
       title: 'Clear the cache',
       report: 'Cache cleared.',
       outcome: { summary: 'Cache cleared.', needsYou: '' },
     });
-    const board = boardOf([finished]);
 
-    const chat = chatRow(board, [{ seq: 3, row: doneRow('r-done') }], 3);
-    const inbox = galleryCard(board, 'r-done');
-
-    expect(
-      chat
-        .querySelector('[data-slot="inbox-thread-card"]')
-        ?.getAttribute('data-kind'),
-    ).toBe('finished');
-    for (const name of ['inbox-card-status', 'inbox-card-what-happened']) {
-      expect(slotText(chat, name)).toBe(slotText(inbox, name));
-    }
-    expect(slotText(chat, 'inbox-card-what-happened')).toContain(
-      'Cache cleared.',
+    const chat = chatRow(
+      { ...boardOf([finished]), openCard },
+      [{ seq: 3, row: doneRow('r-done') }],
+      3,
     );
-    const pressable = (scope: ParentNode): string[] =>
-      [...scope.querySelectorAll('[data-actions="inbox-card"] [data-slot]')]
-        .map((el) => el.getAttribute('data-slot') ?? '')
-        .filter((slot) => /^inbox-card-(?!primary|row|apart)/.test(slot));
-    expect(pressable(chat)).toEqual(pressable(inbox));
+
+    expect(rowOf(chat)?.dataset.kind).toBe('finished');
+    expect(slotText(chat, 'manager-chat-line')).toBe('Cache cleared.');
+    pressSlot(chat, 'manager-chat-open');
+    expect(openCard).not.toHaveBeenCalled();
+    pressSlot(chat, 'manager-chat-more');
+    expect(menuRows().map((row) => row.textContent)).toEqual([
+      'Reply',
+      'Archive',
+      'Hide',
+      'Open chat',
+    ]);
+  });
+
+  it('puts the waiting threads of one message in one list, and folds the settled ones beside it', () => {
+    const finished = boardCard('r-done', {
+      column: 'done',
+      outcome: { summary: 'Done.', needsYou: '' },
+    });
+    const board = boardOf([decision('r-a'), finished]);
+    const [a, b, gone] = ['r-a', 'r-done', 'r-gone'].map((runId) => {
+      const row = doneRow(runId);
+      return row.kind === 'done' ? row.done[0]! : null;
+    });
+
+    const chat = chatRow(
+      board,
+      [{ seq: 3, row: { kind: 'done', done: [a!, gone!, b!] } }],
+      3,
+    );
+
     expect(
-      chat
-        .querySelector('[data-slot="inbox-card-primary"]')
-        ?.querySelector('[data-slot="inbox-card-archive"]'),
-    ).not.toBeNull();
-    for (const name of [
-      'inbox-card-reply',
-      'inbox-card-go',
-      'inbox-card-dismiss',
-    ]) {
-      expect(chat.querySelector(`[data-slot="${name}"]`)).not.toBeNull();
-    }
+      chat.querySelectorAll('[data-slot="manager-chat-list"]'),
+    ).toHaveLength(1);
+    expect(
+      [...chat.querySelectorAll<HTMLElement>('[data-slot="manager-chat"]')].map(
+        ({ dataset }) => dataset.run,
+      ),
+    ).toEqual(['r-a', 'r-done']);
+    expect(slotText(chat, 'thread-event-earlier-label')).toBe(
+      'Finished earlier',
+    );
   });
 
   it('resolves the answered thread once it finishes again: the chat line and the Inbox card carry the newest report, the Inbox card the reply and no open decision', () => {
@@ -351,23 +378,13 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     const newer = chatRow(board, rows, 9);
     const inbox = galleryCard(board, 'r-restore');
 
-    expect(older.querySelector('[data-slot="inbox-thread-card"]')).toBeNull();
+    expect(rowOf(older)).toBeNull();
     expect(slotText(older, 'thread-event-earlier-label')).toBe('You replied:');
     expect(slotText(older, 'thread-event-earlier-detail')).toBe(
       'Add the comment for Sagar',
     );
-    expect(
-      newer
-        .querySelector('[data-slot="inbox-thread-card"]')
-        ?.getAttribute('data-kind'),
-    ).toBe('finished');
-    expect(slotText(newer, 'inbox-card-what-happened')).toContain(
-      'mentions @sagar',
-    );
-    expect(slotText(newer, 'inbox-card-what-happened')).not.toContain(SUMMARY);
-    expect(
-      newer.querySelector('[data-slot="inbox-card-needs-you"]'),
-    ).toBeNull();
+    expect(rowOf(newer)?.dataset.kind).toBe('finished');
+    expect(slotText(newer, 'manager-chat-line')).toContain('mentions @sagar');
     expect(
       inbox
         .querySelector('[data-slot="inbox-thread-card"]')
@@ -401,12 +418,10 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
 
     const chat = chatRow(board, [{ seq: 9, row: doneRow('r-restore') }], 9);
 
-    expect(slotText(chat, 'inbox-card-needs-you')).toContain(
+    expect(rowOf(chat)?.dataset.kind).toBe('decision');
+    expect(slotText(chat, 'manager-chat-line')).toBe(
       'Give Sagar access through Share.',
     );
-    expect(
-      chat.querySelector('[data-slot="inbox-card-your-reply"]'),
-    ).toBeNull();
   });
 
   it('counts in the Inbox exactly the threads the chat draws as waiting, several at once', () => {
@@ -434,10 +449,7 @@ describe('the manager chat and the Inbox draw one card per waiting thread', () =
     }));
 
     const waitingInChat = rows.filter(
-      ({ seq }) =>
-        chatRow(board, rows, seq).querySelector(
-          '[data-slot="inbox-thread-card"]',
-        ) !== null,
+      ({ seq }) => rowOf(chatRow(board, rows, seq)) !== null,
     );
     const counts = attentionCountsOf(
       attentionCardsOf({
@@ -494,11 +506,7 @@ describe('a manager-chat row the board no longer stands behind', () => {
       </Surfaces>,
     );
 
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        '[data-slot="inbox-card-reply"]',
-      )!.click();
-    });
+    pick(el, 'Reply');
     const box = el.querySelector<HTMLTextAreaElement>('textarea');
     expect(box).not.toBeNull();
   });
@@ -521,11 +529,7 @@ describe('a manager-chat row the board no longer stands behind', () => {
       </Surfaces>,
     );
 
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        '[data-slot="inbox-card-archive"]',
-      )!.click();
-    });
+    pick(el, 'Archive');
 
     expect(archive).toHaveBeenCalledTimes(1);
   });
@@ -559,7 +563,7 @@ describe('every manager-chat row keeps what the user did with its own event', ()
       case 'reply':
         return `You replied: Reply ${event}`;
       case 'dismiss':
-        return 'Dismissed';
+        return 'Hidden';
       case 'archive':
         return 'Archived';
       case 'nothing':
@@ -568,9 +572,9 @@ describe('every manager-chat row keeps what the user did with its own event', ()
   }
 
   function labelOf(el: HTMLElement): string {
-    const card = el.querySelector('[data-slot="inbox-thread-card"]');
-    if (card !== null) {
-      return `card:${card.getAttribute('data-kind')}`;
+    const waiting = rowOf(el);
+    if (waiting !== null) {
+      return `card:${waiting.dataset.kind}`;
     }
     if (el.querySelector('[data-slot="thread-event-archived"]') !== null) {
       return 'archived now';
@@ -674,7 +678,7 @@ describe('every manager-chat row keeps what the user did with its own event', ()
           break;
         case 'dismiss':
           stored = { finishKey: `fk-${event}`, dismissedAt: now() };
-          check(`event ${event} dismissed`, 'Dismissed');
+          check(`event ${event} dismissed`, 'Hidden');
           break;
         case 'archive': {
           const restoredCard = card;
@@ -710,7 +714,7 @@ describe('a suggested reply on a board card', () => {
     ['needs-decision', () => decision('r-restore')],
     ['finished', finished],
   ])(
-    'is asked for by a %s card’s Reply in the Inbox, never by the same card in the manager chat',
+    'is asked for by a %s card’s Reply in the Inbox, never by its row in the manager chat',
     async (_, make) => {
       vi.spyOn(document, 'hasFocus').mockReturnValue(true);
       const quiet = (): (() => void) => () => undefined;
@@ -737,12 +741,12 @@ describe('a suggested reply on a board card', () => {
           },
         },
       };
-      const openReply = async (scope: HTMLElement): Promise<void> => {
-        await act(async () => {
-          scope
-            .querySelector<HTMLButtonElement>('[data-slot="inbox-card-reply"]')!
-            .click();
-        });
+      const openReply = async (
+        scope: HTMLElement,
+        press: () => void,
+      ): Promise<void> => {
+        press();
+        await act(async () => undefined);
         expect(document.activeElement).toBe(scope.querySelector('textarea'));
         await act(
           () =>
@@ -753,18 +757,18 @@ describe('a suggested reply on a board card', () => {
       };
       const board = boardOf([make()]);
 
-      await openReply(
-        chatRow(
-          board,
-          [{ seq: 5, row: doneRow('r-restore') }],
-          5,
-          null,
-          sender,
-        ),
+      const chat = chatRow(
+        board,
+        [{ seq: 5, row: doneRow('r-restore') }],
+        5,
+        null,
+        sender,
       );
+      await openReply(chat, () => pick(chat, 'Reply'));
       expect(suggestReply).not.toHaveBeenCalled();
 
-      await openReply(galleryCard(board, 'r-restore', sender));
+      const inbox = galleryCard(board, 'r-restore', sender);
+      await openReply(inbox, () => pressSlot(inbox, 'inbox-card-reply'));
       expect(suggestReply).toHaveBeenCalledExactlyOnceWith({
         runId: 'r-restore',
       });

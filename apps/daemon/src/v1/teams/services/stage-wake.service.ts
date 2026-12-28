@@ -155,7 +155,7 @@ export class StageWakeService implements OnModuleInit {
 
   /**
    * With `onDropped` the prompt is never owed as a note: it is told when no turn
-   * can take it, and a pass that cannot start throws why.
+   * takes it, and a pass that cannot start throws why.
    */
   async wakeLead(
     runId: string,
@@ -182,10 +182,15 @@ export class StageWakeService implements OnModuleInit {
             lead,
             prompt,
             opening,
-            true,
+            {
+              onStarted: () => onStarted?.(),
+              onNotStarted: onDropped,
+            },
           ))
     ) {
-      onStarted?.();
+      if (onDropped === undefined) {
+        onStarted?.();
+      }
       return true;
     }
     const row: HostRowWire = {

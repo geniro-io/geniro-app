@@ -933,7 +933,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       runId,
       requestId,
       literalAnswer(message).text,
-      'Told the agent your answer to its question',
+      'Starting the agent to give it your answer',
       memberId,
       () => {
         void this.answerOutbox?.handedOver(runId, [requestId]);

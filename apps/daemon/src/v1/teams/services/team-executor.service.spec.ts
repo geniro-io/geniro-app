@@ -35499,10 +35499,15 @@ describe('TeamExecutorService — the user’s answer to a standing question of 
     return { ...harness, run, answer, notSent, prompts };
   }
 
-  it.each(['finished', 'stopped'])(
-    'starts the team again when its turn has %s',
-    async (ending) => {
-      const { service, claude, run, answer, notSent, prompts } =
+  it.each([
+    ['finished', 'onPromptSent'],
+    ['stopped', 'onPromptSent'],
+    ['finished', 'onPromptTaken'],
+    ['stopped', 'onPromptTaken'],
+  ] as const)(
+    'starts the team again when its turn has %s, and hands the answer over on %s',
+    async (ending, signal) => {
+      const { service, claude, runDao, run, answer, notSent, prompts } =
         await askedByLead();
       if (ending === 'stopped') {
         await service.cancel(run.id);
@@ -35511,12 +35516,65 @@ describe('TeamExecutorService — the user’s answer to a standing question of 
       }
       await drain();
 
-      await answer();
+      const answered = answer();
+      await drain();
+      expect(runDao.runs.get(run.id)!.undeliveredAnswers).toContain('Redis');
+      claude.starts[1]!.input[signal]!();
+      await answered;
 
-      expect(prompts()).toEqual(['go', 'Redis']);
-      expect(notSent()).toEqual([]);
+      expect(runDao.runs.get(run.id)!.undeliveredAnswers).toBeNull();
       completeTurn(claude.starts[1]!, 'done');
       await drain();
+      expect(prompts()).toEqual(['go', 'Redis']);
+      expect(notSent()).toEqual([]);
+    },
+  );
+
+  describe.each(['finished', 'stopped'])(
+    'when the team has %s and its CLI has not been handed the answer yet',
+    (ending) => {
+      const starting = async () => {
+        const harness = await askedByLead();
+        if (ending === 'stopped') {
+          await harness.service.cancel(harness.run.id);
+        } else {
+          completeTurn(harness.claude.starts[0]!, 'asked');
+        }
+        await drain();
+        const answered = harness.answer();
+        await drain();
+        expect(harness.prompts()).toEqual(['go', 'Redis']);
+        return { ...harness, answered, turn: harness.claude.starts[1]! };
+      };
+
+      it('keeps it as not sent, with the reason, when the CLI refuses the session', async () => {
+        const { turn, answered, notSent, itemDao, run } = await starting();
+        turn.emit({ type: 'error', message: 'acp session failed: refused' });
+        turn.finish();
+        await answered;
+
+        expect(notSent()).toEqual(['acp session failed: refused']);
+        expect(userTexts(itemDao, run.id)).toEqual(['go', 'Redis']);
+      });
+
+      it('keeps it as not sent when the user presses Stop', async () => {
+        const { service, answered, notSent, itemDao, run } = await starting();
+        await service.cancel(run.id);
+        await answered;
+
+        expect(notSent()).toEqual([undefined]);
+        expect(userTexts(itemDao, run.id)).toEqual(['go', 'Redis']);
+      });
+
+      it('never offers it again when Stop comes after the CLI was handed it', async () => {
+        const { service, turn, answered, notSent, run } = await starting();
+        turn.input.onPromptSent!();
+        await answered;
+        await service.cancel(run.id);
+        await drain();
+
+        expect(notSent()).toEqual([]);
+      });
     },
   );
 
@@ -35570,7 +35628,9 @@ describe('TeamExecutorService — the user’s answer to a standing question of 
     expect(prompts()).toEqual(['go']);
     expect(notSent()).toEqual([expect.stringContaining('cwd does not exist')]);
     expect(
-      itemDao.items.filter(({ payload }) => payload.includes('Told the agent')),
+      itemDao.items.filter(({ payload }) =>
+        payload.includes('Starting the agent'),
+      ),
     ).toEqual([]);
     expect(runDao.runs.get(run.id)!.status).toBe('completed');
 

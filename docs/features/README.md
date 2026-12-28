@@ -16,7 +16,7 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 - [**🔬 Thread analyzer**](thread-analyzer.md): An agent studies a finished run, or a team's runs over a period you pick, shows where the time and money went and why, and proposes fixes with what each should save — including to the project's instructions. Tick the ones you like and press **Apply selected**. A **system analysis** in Settings reads every troubled thread of a period, Geniro's own analyses included, and files what Geniro itself should fix as cards on your board.
 - [**📊 Usage**](stats-cost-and-cpu-ram.md): Spend, tokens, cache hits, working time, lines changed and pull requests, broken down by agent, model, project, team and chat.
 - [**🧮 CPU & RAM**](stats-cost-and-cpu-ram.md): See which thread is chewing through your Mac, down to each agent's processes, stop the leftovers, and get warned before a runaway command or a full disk takes the Mac down.
-- [**⚡ Saved prompts & run configs**](fast-actions-and-tidy-threads.md): Your own prompt buttons under the message box, and saved new-chat setups you apply in one click.
+- [**⚡ Saved prompts & run configs**](fast-actions-and-tidy-threads.md): Your own prompts under **+** in the message box, and saved new-chat setups you apply in one click.
 - [**🗂 Folders, colours & groups**](fast-actions-and-tidy-threads.md): Every chat runs in a folder and branch you pick. Colour your threads, file them into groups and keep notes on them.
 - [**🦙 Local models**](local-models.md): Run tool-capable Ollama models through Claude Code or Codex, offline if you want to.
 - [**🔌 Accounts & MCP**](bring-your-own-agents.md): Named profiles for several accounts on one CLI. Keep MCP servers in Geniro once for every agent, on a page of their own in the main menu, or add, edit and toggle each CLI's own. Use skills and slash commands right in the composer.
@@ -32,7 +32,7 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 
 - [Scheduled tasks](scheduled-tasks.md): A project's prompt that runs by itself.
 - [Browser](browser.md): A browser beside every chat, for your preview stands and any other page.
-- [Plugins](plugins.md): Ask an agent for a block that shows something from your Mac, such as "last prod deploys", as a plain list or with a page of its own.
+- [Plugins](plugins.md): Ask an agent for a block that shows something from your Mac, such as "last prod deploys", as a plain list or with a page of its own; or for one that checks something on the days you pick and writes to you what to do.
 - [Goals and outcomes](goals-and-outcomes.md): Every chat and team run can say what it set out to do and whether it did it.
 - [Commits marked by team members](commit-attribution.md): Every commit a team member makes can name that member, beside you as the author.
 - [Messages between threads](messages-between-threads.md): An agent in one thread can tell another thread something while it works: a finding, a decision, a warning.

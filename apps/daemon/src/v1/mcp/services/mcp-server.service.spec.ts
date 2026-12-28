@@ -179,6 +179,7 @@ import type {
 } from '../../memory/memory.types';
 import { DEFAULT_MEMORY_CONFIG } from '../../memory/memory.types';
 import type { MemoryService } from '../../memory/services/memory.service';
+import type { PluginItemsService } from '../../plugins/services/plugin-items.service';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
 import { AgentKind } from '../../runs/runs.types';
 import type { ScheduleProposalsService } from '../../schedules/services/schedule-proposals.service';
@@ -453,6 +454,7 @@ function service(
       projectInstructionCards,
       pluginCards,
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       // Never asked by the cases that list tools.
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
@@ -5529,6 +5531,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectInstructionCards: new ProjectInstructionsBroker(),
       pluginCards: new PluginProposalBroker(),
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
       teamGate: openGate(),
@@ -5647,6 +5650,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectInstructionCards: cards,
       pluginCards: new PluginProposalBroker(),
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
       teamGate,
@@ -5985,6 +5989,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectInstructionCards: new ProjectInstructionsBroker(),
       pluginCards: new PluginProposalBroker(),
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
       teamGate: openGate(),
@@ -6144,6 +6149,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         projectInstructionCards: new ProjectInstructionsBroker(),
         pluginCards: new PluginProposalBroker(),
         pluginProposals: {} as PluginProposalService,
+        pluginItems: {} as PluginItemsService,
         teamHistory: {} as TeamHistoryService,
         systemHistory: {} as SystemAnalysisHistoryService,
         teamGate: openGate(),
@@ -6311,6 +6317,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       projectInstructionCards: new ProjectInstructionsBroker(),
       pluginCards: new PluginProposalBroker(),
       pluginProposals: {} as PluginProposalService,
+      pluginItems: {} as PluginItemsService,
       teamHistory: {} as TeamHistoryService,
       systemHistory: {} as SystemAnalysisHistoryService,
       teamGate: gate,
@@ -6393,6 +6400,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
         projectInstructionCards: new ProjectInstructionsBroker(),
         pluginCards: new PluginProposalBroker(),
         pluginProposals: {} as PluginProposalService,
+        pluginItems: {} as PluginItemsService,
         teamHistory: {} as TeamHistoryService,
         systemHistory: {} as SystemAnalysisHistoryService,
         teamGate: gate,

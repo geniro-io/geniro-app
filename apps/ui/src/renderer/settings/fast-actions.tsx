@@ -49,8 +49,8 @@ const LENGTH_FROM = 0.8;
 const NAME_REQUIRED = 'Give the prompt a name.';
 
 /**
- * Saved prompts: the user's own buttons for writing a message. Each is a name
- * and a text and nothing else; pressing its button writes the text into the
+ * Saved prompts: the user's own texts for a message. Each is a name and a text
+ * and nothing else; picking it under the composer's + writes the text into the
  * message box, so it is usable under whatever setup the composer carries. A
  * press on a row opens its editor, which also deletes it.
  */
@@ -192,7 +192,7 @@ export function FastActionsPane({
       type="button"
       variant={variant}
       size="sm"
-      title="Write a new prompt: a name for its button and the text it puts in the message box."
+      title="Write a new prompt: its name in the + menu and the text it puts in the message field."
       onClick={openNew}>
       <Plus aria-hidden="true" />
       New prompt
@@ -276,8 +276,8 @@ export function FastActionsPane({
               icon={<Zap className="size-[18px]" />}
               heading="No saved prompts yet"
               actions={newButton('default')}>
-              Save a message you send often. Its button appears under the
-              message field of a new chat.
+              Save a message you send often. You find it under + in the message
+              field of a chat.
             </EmptyState>
           </SettingsPanel>
         )}
@@ -396,7 +396,7 @@ function FastActionEditor({
                 className="text-destructive"
                 title="Delete this prompt. You are asked first."
                 question="Delete this prompt?"
-                description="Its button goes from the new chat screen. This cannot be undone."
+                description="It goes from the + menu of the message field too. This cannot be undone."
                 confirmLabel="Delete"
                 busyLabel="Deleting…"
                 onConfirm={async () => onDelete()}>

@@ -96,6 +96,7 @@ import type {
 import {
   ACCOUNT_SIGNED_OUT,
   AGENT_OPTION_TIMING,
+  agentStepUnmeasured,
   type ScriptPermissionRulesReading,
   type ScriptPolicyPlace,
 } from '../adapter.types';
@@ -620,6 +621,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason:
         'Geniro drives Cursor through ACP sessions only and keeps no one-off print-mode turn for it, as it asks Cursor for no chat titles either.',
+      agentStepUnavailableReason: agentStepUnmeasured('Cursor'),
       options: [
         {
           id: CURSOR_MAX_MODE_OPTION,

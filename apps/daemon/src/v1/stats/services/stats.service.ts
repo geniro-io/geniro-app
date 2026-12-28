@@ -52,6 +52,7 @@ const OWN_REQUEST_PURPOSES: ReadonlySet<string> = new Set<UsagePurpose>([
   'suggested_reply',
   'thread_title',
   'memory_question',
+  'plugin',
 ]);
 
 /** What a range resolves to when the caller names neither end and the ledger is empty. */

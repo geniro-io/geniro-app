@@ -69,6 +69,11 @@ const OWN_REQUESTS = [
     label: 'Memory questions',
     about: 'Questions about memory entries',
   },
+  {
+    purpose: 'plugin',
+    label: 'Plugins',
+    about: 'Reading your connections for a plugin',
+  },
 ] as const;
 
 /** One of Geniro's own requests that spent something in the period, as its page lists it. */

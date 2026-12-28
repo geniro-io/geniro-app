@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,6 +11,7 @@ import type { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { pluginFiles } from '../__tests__/plugin-files';
+import { type PluginsWorld, pluginsWorld } from '../__tests__/plugins-world';
 import type { StoredPlugin } from '../plugins.types';
 import {
   type PluginFiles,
@@ -21,6 +22,7 @@ import { PluginEventBus } from './plugin-events.bus';
 import { PluginPagesService } from './plugin-pages.service';
 import { PluginProposalFilesService } from './plugin-proposal-files.service';
 import type { PluginRunnerService } from './plugin-runner.service';
+import type { PluginStepsService } from './plugin-steps.service';
 import { PluginStoreService } from './plugin-store.service';
 import { PluginsService } from './plugins.service';
 
@@ -49,10 +51,12 @@ describe('PluginsService', () => {
   let copies: PluginProposalFilesService;
   let pages: PluginPagesService;
   let service: PluginsService;
+  let world: PluginsWorld;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'geniro-plugins-service-'));
     store = new PluginStoreService({ pluginsDir: join(root, 'plugins') });
+    world = await pluginsWorld(root);
     forget = vi.fn();
     broker = new PluginProposalBroker();
     service = serviceOver(store, broker);
@@ -60,6 +64,7 @@ describe('PluginsService', () => {
   });
 
   afterEach(async () => {
+    await world.close();
     await removePluginFolder(root);
   });
 
@@ -82,6 +87,10 @@ describe('PluginsService', () => {
       cards,
       copies,
       pages,
+      { look: async () => null } as unknown as PluginStepsService,
+      world.installs,
+      world.db.records,
+      world.schedule(),
     );
   }
 
@@ -230,6 +239,155 @@ describe('PluginsService', () => {
     await service.delete('deploys');
 
     expect(await pages.document(id, key)).toBeNull();
+  });
+
+  describe('one life of a plugin', () => {
+    const rowsOf = async (id: string) =>
+      await world.db.records.countOf(id, new Date());
+    /** Approve the plugin and let it keep one value. */
+    const keepsOne = async (): Promise<string> => {
+      await save(TEXT, { approve: true });
+      const id = await world.installs.idOf('deploys', 'Deploys');
+      await world.db.orm.em
+        .fork()
+        .transactional((tx) =>
+          world.db.records.apply(
+            id,
+            '',
+            [{ key: 'rule:a', shared: false, value: 'true', expiresAt: null }],
+            new Date(),
+            tx,
+          ),
+        );
+      return id;
+    };
+    const replaceByHand = async (text: string): Promise<void> => {
+      await removePluginFolder(store.pathOf('deploys'));
+      await mkdir(store.pathOf('deploys'));
+      await writeFile(join(store.pathOf('deploys'), 'plugin.yaml'), text);
+    };
+    const OTHER = TEXT.replace('Deploys', 'Another plugin');
+
+    it('ends with the folder the list no longer finds, even when the same one is put back', async () => {
+      const id = await keepsOne();
+      await removePluginFolder(store.pathOf('deploys'));
+
+      expect((await service.list()).plugins).toEqual([]);
+
+      await save(TEXT, { approve: true });
+      expect((await service.list()).plugins).toMatchObject([
+        { records: 0, dataId: null },
+      ]);
+      expect(await world.installs.idOf('deploys', 'Deploys')).not.toBe(id);
+      expect(await rowsOf(id)).toBe(1);
+    });
+
+    it('ends when another plugin took its folder while nobody looked: approving that one gives it no values', async () => {
+      const id = await keepsOne();
+      await replaceByHand(OTHER);
+
+      const { hash } = await store.getOrThrow('deploys');
+      expect(await service.approve('deploys', hash)).toMatchObject({
+        name: 'Another plugin',
+        state: 'approved',
+        records: 0,
+      });
+
+      expect(await world.installs.idOf('deploys', 'x')).not.toBe(id);
+      expect(await rowsOf(id)).toBe(1);
+    });
+
+    it('goes on through an edit made in place', async () => {
+      const id = await keepsOne();
+      await writeFile(join(store.pathOf('deploys'), 'plugin.yaml'), OTHER);
+
+      const { hash } = await store.getOrThrow('deploys');
+      expect(await service.approve('deploys', hash)).toMatchObject({
+        records: 1,
+        dataId: id,
+      });
+    });
+
+    it('deletes the values the user was shown, never those of the plugin that took its place', async () => {
+      const shown = await keepsOne();
+      await replaceByHand(OTHER);
+
+      await expect(service.delete('deploys', shown)).rejects.toMatchObject({
+        errorCode: 'PLUGIN_CHANGED',
+      });
+      expect((await store.getOrThrow('deploys')).plugin?.name).toBe(
+        'Another plugin',
+      );
+      expect(await rowsOf(shown)).toBe(1);
+
+      const { hash } = await store.getOrThrow('deploys');
+      await service.approve('deploys', hash);
+      expect(await service.delete('deploys')).toBe(true);
+      expect(await rowsOf(shown)).toBe(1);
+    });
+
+    it('takes its values with it when the delete names them', async () => {
+      const id = await keepsOne();
+
+      expect(await service.delete('deploys', id)).toBe(true);
+
+      expect((await service.keptData()).plugins).toEqual([]);
+    });
+  });
+
+  describe('its schedule', () => {
+    const scheduled = (on = true): string =>
+      stringify({
+        name: 'Deploys',
+        command: 'echo {}',
+        view: [{ id: 'root', component: 'Text', text: 'hi' }],
+        buttons: [{ id: 'check', command: 'true' }],
+        schedule: { press: 'check', on, days: ['mon'], times: ['08:30'] },
+      });
+    const stands = async () =>
+      world.db.places.read(await world.installs.idOf('deploys', 'Deploys'), '');
+    const paused = async (): Promise<void> =>
+      world.db.places.write(
+        await world.installs.idOf('deploys', 'Deploys'),
+        '',
+        { pausedAt: new Date(), failures: 3 },
+      );
+
+    it('has its next run on record as soon as it is approved, so a Mac put to sleep at once still owes it', async () => {
+      const { hash } = await save(scheduled());
+
+      await service.approve('deploys', hash);
+
+      expect((await stands()).nextRunAt).toBeInstanceOf(Date);
+    });
+
+    it('has a time the user set on record at once, so it is not lost when it comes before the next look', async () => {
+      const { hash } = await save(scheduled(), { approve: true });
+      await service.patch('deploys', {
+        baseHash: hash,
+        schedule: { on: true, days: ['mon'], times: ['09:41'] },
+      });
+
+      const { nextRunAt } = await stands();
+      expect([nextRunAt?.getHours(), nextRunAt?.getMinutes()]).toEqual([9, 41]);
+    });
+
+    it('stays stopped where it failed when only its times are changed, and runs there again once it is switched on anew', async () => {
+      await save(scheduled(), { approve: true });
+      await paused();
+      const change = async (on: boolean, time: string) =>
+        service.patch('deploys', {
+          baseHash: (await store.getOrThrow('deploys')).hash,
+          schedule: { on, days: ['mon'], times: [time] },
+        });
+
+      await change(true, '09:30');
+      expect((await stands()).pausedAt).not.toBeNull();
+
+      await change(false, '09:30');
+      await change(true, '09:30');
+      expect(await stands()).toMatchObject({ pausedAt: null, failures: 0 });
+    });
   });
 
   describe('admits', () => {

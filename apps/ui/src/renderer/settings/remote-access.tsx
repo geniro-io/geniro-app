@@ -21,6 +21,7 @@ import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError, readableDaemonError } from '../daemon-api';
+import { serverName } from '../remote/host-name';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
   REMOTE_ACCESS_SETTINGS,
@@ -359,6 +360,7 @@ export function RemoteAccess({
   onTurnedOff?: () => void;
 } = {}): React.JSX.Element {
   const save = useSettingsSave();
+  const server = serverName();
   const [state, setState] = useState<RemoteAccessState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
@@ -671,16 +673,18 @@ export function RemoteAccess({
   } = useShowAll(state?.devices ?? NO_DEVICES, DEVICES_SHOWN);
 
   const codeLine =
-    remote && !state?.pairingCode
-      ? 'Open Settings → Remote access on the computer running Geniro. A paired device is never sent the code.'
-      : state?.pairingCodeExpiresAt
-        ? `A new device types this. Rotates at ${new Date(
-            state.pairingCodeExpiresAt,
-          ).toLocaleTimeString([], {
-            hour: 'numeric',
-            minute: '2-digit',
-          })}.`
-        : 'A new device types this.';
+    server !== null
+      ? `Run geniro pair on ${server} to see it. A new device types it.`
+      : remote && !state?.pairingCode
+        ? 'Open Settings → Remote access on the computer running Geniro. A paired device is never sent the code.'
+        : state?.pairingCodeExpiresAt
+          ? `A new device types this. Rotates at ${new Date(
+              state.pairingCodeExpiresAt,
+            ).toLocaleTimeString([], {
+              hour: 'numeric',
+              minute: '2-digit',
+            })}.`
+          : 'A new device types this.';
 
   return (
     <SettingsGroups>
@@ -715,7 +719,16 @@ export function RemoteAccess({
         </DataState>
       ) : (
         <>
-          <SettingsPanel>
+          {server === null ? null : (
+            <SettingsPanel>
+              <SettingsPanelRow layout="block">
+                <p className="m-0 text-[13px] text-muted-foreground">
+                  {`Geniro on ${server} listens on the machine itself only. A Mac reaches it over SSH, and a phone through your own proxy, after pairing.`}
+                </p>
+              </SettingsPanelRow>
+            </SettingsPanel>
+          )}
+          <SettingsPanel className={server === null ? undefined : 'hidden'}>
             <SettingsPanelRow
               {...settingRow(REMOTE_ACCESS_SETTINGS.remoteAccess)}
               htmlFor="settings-remote-access"
@@ -761,35 +774,37 @@ export function RemoteAccess({
 
           {state?.enabled && state.listening ? (
             <>
-              <SettingsGroup
-                title="Open on a device"
-                description="The addresses to type or scan on the phone."
-                help={OPEN_HINT}>
-                <SettingsPanel>
-                  <div className="flex items-stretch">
-                    <div className="min-w-0 flex-1 divide-y divide-border">
+              {server === null ? (
+                <SettingsGroup
+                  title="Open on a device"
+                  description="The addresses to type or scan on the phone."
+                  help={OPEN_HINT}>
+                  <SettingsPanel>
+                    <div className="flex items-stretch">
+                      <div className="min-w-0 flex-1 divide-y divide-border">
+                        {state.hostUrl ? (
+                          <RemoteLinkRow
+                            label="This device (.local)"
+                            url={state.hostUrl}
+                          />
+                        ) : null}
+                        {state.addressUrl ? (
+                          <RemoteLinkRow
+                            label="This device (IP address, if .local doesn’t resolve)"
+                            url={state.addressUrl}
+                          />
+                        ) : null}
+                      </div>
                       {state.hostUrl ? (
-                        <RemoteLinkRow
-                          label="This device (.local)"
-                          url={state.hostUrl}
-                        />
-                      ) : null}
-                      {state.addressUrl ? (
-                        <RemoteLinkRow
-                          label="This device (IP address, if .local doesn’t resolve)"
-                          url={state.addressUrl}
+                        <QrCell
+                          value={state.hostUrl}
+                          label="Scan to open this device’s link on your phone"
                         />
                       ) : null}
                     </div>
-                    {state.hostUrl ? (
-                      <QrCell
-                        value={state.hostUrl}
-                        label="Scan to open this device’s link on your phone"
-                      />
-                    ) : null}
-                  </div>
-                </SettingsPanel>
-              </SettingsGroup>
+                  </SettingsPanel>
+                </SettingsGroup>
+              ) : null}
 
               <SettingsGroup
                 title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
@@ -809,8 +824,12 @@ export function RemoteAccess({
                             data-slot="pairing-code-elsewhere"
                             className="text-[13px] text-muted-foreground">
                             {regeneratedHere
-                              ? 'New code is on your computer’s screen'
-                              : 'Shown on your computer'}
+                              ? server === null
+                                ? 'New code is on your computer’s screen'
+                                : `New code is on ${server}`
+                              : server === null
+                                ? 'Shown on your computer'
+                                : `Shown on ${server}`}
                           </span>
                         ) : (
                           <span className="text-[13px] text-muted-foreground">
@@ -840,16 +859,18 @@ export function RemoteAccess({
                 </SettingsPanel>
               </SettingsGroup>
 
-              <TunnelPanel
-                tunnel={state.tunnel}
-                pending={tunnelPending}
-                onOpen={() =>
-                  runTunnel('open', () => window.geniro.startRemoteTunnel())
-                }
-                onClose={() =>
-                  runTunnel('close', () => window.geniro.stopRemoteTunnel())
-                }
-              />
+              {server === null ? (
+                <TunnelPanel
+                  tunnel={state.tunnel}
+                  pending={tunnelPending}
+                  onOpen={() =>
+                    runTunnel('open', () => window.geniro.startRemoteTunnel())
+                  }
+                  onClose={() =>
+                    runTunnel('close', () => window.geniro.stopRemoteTunnel())
+                  }
+                />
+              ) : null}
 
               <SettingsGroup
                 title="Paired devices"

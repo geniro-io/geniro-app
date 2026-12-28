@@ -79,9 +79,7 @@ const meta: Meta<typeof KnowledgeList> = {
     revealId: null,
     onRevealed: () => {},
     agentsOff: false,
-    newDisabled: false,
     onOpen: () => {},
-    onNew: () => {},
   },
 };
 

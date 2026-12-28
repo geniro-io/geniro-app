@@ -2,6 +2,10 @@
 
 - **Knowledge:** what waits for your review stands on top of the list; one filter button replaces the row of chips, and a document shows its text first, with everything else behind one menu
 - **Knowledge:** reviewing a change looks the same on the Knowledge page, in the manager's chat and on your phone, where Approve and Reject stay within reach of the thumb
+- **Knowledge:** a new document is readable by every chat unless you choose otherwise, and you no longer type a short name: it is made from the title, and a move never stops on a name that is taken
+- **Knowledge:** **When to read** grows with what you type
+- **Knowledge:** the list, its search and its filter stay in place when there is nothing to show
+- **Knowledge and Connections:** a filter that is on shows a dot instead of looking pressed
 - **Connections:** everything that needs you is in one group on top, a connection that doesn't answer included, and the number on the tab counts them all
 - **Connections:** each one says its state once, in plain words, with one button that fixes it; open it for where it works, its address and the rest
 - **Connections:** an error reads as a sentence, and the technical text is there to copy

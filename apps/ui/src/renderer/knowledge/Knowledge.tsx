@@ -1,6 +1,5 @@
 import {
   Archive,
-  BookOpen,
   Check,
   Copy,
   Info,
@@ -23,7 +22,6 @@ import { writeClipboard } from '../clipboard';
 import { useNotice } from '../components/action-notice';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CreatePill } from '../components/create-pill';
-import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import {
   useLiveValueFact,
@@ -71,10 +69,14 @@ import {
 } from './knowledge-form';
 import { appliedRevisions } from './knowledge-history';
 import { KnowledgeLastRead } from './knowledge-last-read';
-import { AGENTS_OFF, KnowledgeFilter, KnowledgeList } from './knowledge-list';
-import { KnowledgeNote } from './knowledge-note';
+import { KnowledgeFilter, KnowledgeList } from './knowledge-list';
 import { approvalOf, ReviewActions } from './knowledge-review-actions';
-import { appliedAt, currentOf, NO_PLACE, placeLabel } from './knowledge-text';
+import {
+  appliedAt,
+  currentOf,
+  GLOBAL_PLACE,
+  placeLabel,
+} from './knowledge-text';
 import {
   type KnowledgeStatusFilter,
   useKnowledgeList,
@@ -175,9 +177,8 @@ const LEAVING_WORDS = {
 const EMPTY_FORM: KnowledgeFormValue = {
   title: '',
   whenToRead: '',
-  handle: '',
   body: '',
-  place: NO_PLACE,
+  place: GLOBAL_PLACE,
 };
 
 /** When the text agents read now was let in. */
@@ -195,7 +196,6 @@ function sameForm(a: KnowledgeFormValue, b: KnowledgeFormValue): boolean {
   return (
     a.title === b.title &&
     a.whenToRead === b.whenToRead &&
-    a.handle === b.handle &&
     a.body === b.body &&
     a.place === b.place
   );
@@ -523,8 +523,8 @@ export function Knowledge({
   );
 
   const openNewForm = useLatestCallback(
-    (at: string | null): void => {
-      const next = { ...EMPTY_FORM, place: at ?? NO_PLACE };
+    (at: string): void => {
+      const next = { ...EMPTY_FORM, place: at };
       closeDocument();
       setInfo(null);
       form.set(next);
@@ -672,7 +672,7 @@ export function Knowledge({
   }, [apis, recover]);
 
   const startNew = (): void => {
-    const begin = (): void => openNewForm(place);
+    const begin = (): void => openNewForm(GLOBAL_PLACE);
     if (hasUnsavedEdits()) {
       setLeaving({ to: 'elsewhere', go: begin });
     } else {
@@ -684,7 +684,6 @@ export function Knowledge({
     const next = {
       title: open.title,
       whenToRead: open.whenToRead,
-      handle: open.handle,
       body: open.body,
       place: open.place,
     };
@@ -726,18 +725,14 @@ export function Knowledge({
 
   const refuseField = (err: unknown): void => {
     const code = daemonErrorCode(err);
-    if (code === 'HANDLE_TAKEN') {
-      setFormErrors({
-        handle: `This short name is taken in ${placeLabel(form.get().place, formPlaces)}.`,
-      });
-    } else if (code === 'KNOWLEDGE_STALE') {
+    if (code === 'KNOWLEDGE_STALE') {
       setStale(true);
     } else if (placeIsGone(err)) {
       setFormErrors({ place: PLACE_GONE });
       recheck.set(recheck.get() + 1);
-    } else if (code === 'KNOWLEDGE_CHANGED') {
+    } else if (code === 'KNOWLEDGE_CHANGED' || code === 'HANDLE_TAKEN') {
       setFormErrors({
-        handle: 'This changed meanwhile: look again, then save.',
+        place: 'This changed meanwhile: look again, then save.',
       });
       recheck.set(recheck.get() + 1);
     } else {
@@ -773,7 +768,6 @@ export function Knowledge({
           title: value.title,
           whenToRead: value.whenToRead,
           body: value.body,
-          handle: value.handle.trim().length > 0 ? value.handle : undefined,
         },
       });
       if (at === generation.current) {
@@ -790,12 +784,16 @@ export function Knowledge({
   };
 
   const checkMove = useLatestCallback(
-    (to: string, handle: string) => {
+    (to: string, handle?: string) => {
       if (apis === null || document === null) {
         return Promise.reject(new Error('No document is open.'));
       }
       return apis.knowledge
-        .previewKnowledgeMove({ id: document.id, to, handle })
+        .previewKnowledgeMove({
+          id: document.id,
+          to,
+          ...(handle === undefined ? {} : { handle }),
+        })
         .catch((err: unknown) => {
           if (!isNotFound(err)) {
             throw err;
@@ -812,11 +810,10 @@ export function Knowledge({
       return;
     }
     const value = form.get();
-    const handle = value.handle.trim();
-    const refiled = value.place !== editing.place || handle !== editing.handle;
+    const refiled = value.place !== editing.place;
     const rewritten = rewritesText(value, editing);
     const sendable = refiled
-      ? moveSendable(moveState.get(), value.place, handle)
+      ? moveSendable(moveState.get(), value.place)
       : null;
     if (sendable !== null && 'held' in sendable) {
       setFormErrors(sendable.held);
@@ -833,7 +830,9 @@ export function Knowledge({
                 to: value.place,
                 rev: editing.rev,
                 consent: sendable.preview.consent,
-                ...(handle === editing.handle ? {} : { handle }),
+                ...(sendable.rename === undefined
+                  ? {}
+                  : { handle: sendable.rename }),
                 ...(rewritten
                   ? {
                       title: value.title,
@@ -1181,18 +1180,6 @@ export function Knowledge({
       onPlace={onPlaceChange}
     />
   );
-  const holdsNothing =
-    !docOpen &&
-    status === 'active' &&
-    place === null &&
-    q.trim() === '' &&
-    !typed &&
-    !list.stale &&
-    list.error === null &&
-    list.documents?.length === 0 &&
-    totals !== null &&
-    totals.everywhere.archived + totals.everywhere.waiting === 0;
-
   let pane: React.ReactNode;
   if (loadingDoc) {
     pane = <KnowledgeDocumentLoading phone={phone} onBack={phoneBack} />;
@@ -1336,14 +1323,13 @@ export function Knowledge({
         {infoLine === null ? null : (
           <div className="px-[28px] pt-[16px] max-sm:px-[16px]">{infoLine}</div>
         )}
-        {holdsNothing ? null : (
-          <KnowledgeLastRead
-            apis={apis}
-            client={client}
-            place={place}
-            onOpen={openRow}
-          />
-        )}
+        <KnowledgeLastRead
+          apis={apis}
+          client={client}
+          place={place}
+          pickable={(list.documents?.length ?? 0) > 0}
+          onOpen={openRow}
+        />
       </div>
     );
   }
@@ -1362,25 +1348,23 @@ export function Knowledge({
           view="knowledge"
           actions={
             phone ? (
-              holdsNothing ? null : (
-                <div className="flex items-center gap-[4px]">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Search documents"
-                    aria-pressed={searchOpen}
-                    className={cn(
-                      'rounded-full text-foreground',
-                      PHONE_TOUCH_TILE_CLASS,
-                    )}
-                    onClick={() => setSearchOpen((open) => !open)}>
-                    <Search aria-hidden="true" className="size-[20px]" />
-                  </Button>
-                  {filter}
-                </div>
-              )
-            ) : holdsNothing ? null : (
+              <div className="flex items-center gap-[4px]">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Search documents"
+                  aria-pressed={searchOpen}
+                  className={cn(
+                    'rounded-full text-foreground',
+                    PHONE_TOUCH_TILE_CLASS,
+                  )}
+                  onClick={() => setSearchOpen((open) => !open)}>
+                  <Search aria-hidden="true" className="size-[20px]" />
+                </Button>
+                {filter}
+              </div>
+            ) : (
               <Button type="button" disabled={apis === null} onClick={startNew}>
                 <Plus aria-hidden="true" /> New document
               </Button>
@@ -1396,79 +1380,43 @@ export function Knowledge({
           )}
         </>
       )}
-      {holdsNothing ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {phone ? null : (
-            <>
-              {failure}
-              {infoLine === null ? null : (
-                <div className="px-[28px] pt-[16px]">{infoLine}</div>
-              )}
-            </>
-          )}
-          {agentsOff ? (
-            <div className="p-[16px]">
-              <KnowledgeNote>{AGENTS_OFF}</KnowledgeNote>
-            </div>
-          ) : null}
-          <EmptyState
-            icon={<BookOpen aria-hidden="true" />}
-            heading="No documents yet"
-            actions={
-              phone ? undefined : (
-                <Button
-                  type="button"
-                  disabled={apis === null}
-                  onClick={startNew}>
-                  <Plus aria-hidden="true" /> New document
-                </Button>
-              )
+      <div className="flex min-h-0 flex-1">
+        {listVisible ? (
+          <aside
+            className={
+              phone
+                ? 'flex min-h-0 min-w-0 flex-1 flex-col'
+                : 'flex min-h-0 w-[300px] flex-none flex-col border-r border-border'
             }>
-            Guides and checklists your agents open when a task calls for them.
-            Write one, or ask an agent in a chat to save one.
-          </EmptyState>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          {listVisible ? (
-            <aside
-              className={
-                phone
-                  ? 'flex min-h-0 min-w-0 flex-1 flex-col'
-                  : 'flex min-h-0 w-[300px] flex-none flex-col border-r border-border'
-              }>
-              <KnowledgeList
-                list={list}
-                totals={totals}
-                status={status}
-                onStatus={setStatus}
-                query={q}
-                search={search}
-                showSearch={!phone || searchOpen || typed}
-                filter={phone ? null : filter}
-                place={place}
-                places={places}
-                placesSettled={placesSettled}
-                onPlace={onPlaceChange}
-                selectedId={loadingDoc ? opening : openId}
-                revealId={revealId}
-                onRevealed={clearReveal}
-                agentsOff={agentsOff}
-                newDisabled={apis === null}
-                onOpen={openRow}
-                onNew={startNew}
-              />
-            </aside>
-          ) : null}
-          {docVisible ? (
-            <section
-              data-slot="knowledge-pane"
-              className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {pane}
-            </section>
-          ) : null}
-        </div>
-      )}
+            <KnowledgeList
+              list={list}
+              totals={totals}
+              status={status}
+              onStatus={setStatus}
+              query={q}
+              search={search}
+              showSearch={!phone || searchOpen || typed}
+              filter={phone ? null : filter}
+              place={place}
+              places={places}
+              placesSettled={placesSettled}
+              onPlace={onPlaceChange}
+              selectedId={loadingDoc ? opening : openId}
+              revealId={revealId}
+              onRevealed={clearReveal}
+              agentsOff={agentsOff}
+              onOpen={openRow}
+            />
+          </aside>
+        ) : null}
+        {docVisible ? (
+          <section
+            data-slot="knowledge-pane"
+            className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {pane}
+          </section>
+        ) : null}
+      </div>
       <DialogTakesBackContext.Provider value={false}>
         <ConfirmDialog
           open={leaving !== null}

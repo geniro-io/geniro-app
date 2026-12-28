@@ -11,7 +11,6 @@ import {
 const VALUE: KnowledgeFormValue = {
   title: 'Release checklist',
   whenToRead: 'Cutting a release or bumping a version.',
-  handle: 'release-checklist',
   body: '# Before you start\n\nWork from `main` with a clean tree.',
   place: 'project:p1',
 };
@@ -60,12 +59,14 @@ export const Edit: Story = {};
 export const New: Story = {
   args: {
     isNew: true,
-    initial: { ...VALUE, title: '', whenToRead: '', handle: '', body: '' },
+    initial: {
+      ...VALUE,
+      title: '',
+      whenToRead: '',
+      body: '',
+      place: 'global',
+    },
   },
-};
-
-export const HandleTaken: Story = {
-  args: { errors: { handle: 'This handle is taken in this place.' } },
 };
 
 const MOVING_PREVIEW = {
@@ -74,7 +75,7 @@ const MOVING_PREVIEW = {
   to: 'global',
   handle: 'release-checklist',
   unchanged: false,
-  conflict: { handle: 'release-checklist', suggested: 'release-checklist-2' },
+  conflict: null,
   gains: [{ places: [], except: ['project:p1'] }],
   loses: [],
   shadowedBy: [],
@@ -98,12 +99,8 @@ export const Moving: Story = {
   args: {
     initial: { ...VALUE, place: 'global' },
     move: {
-      saved: { ...VALUE, place: 'project:p1', handle: 'release-checklist' },
-      check: async (to: string, handle: string) => ({
-        ...MOVING_PREVIEW,
-        to,
-        handle,
-      }),
+      saved: { ...VALUE, place: 'project:p1' },
+      check: async (to: string) => ({ ...MOVING_PREVIEW, to }),
       state: createLiveValue<KnowledgeMoveState>(null),
       recheck: createLiveValue(0),
     },

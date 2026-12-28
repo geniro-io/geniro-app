@@ -521,6 +521,7 @@ export function Teams({
   onFirstLaunchHandled,
   openRequest = null,
   onOpenRequestHandled,
+  onTeamShown,
   onOpenSettings,
   onOpenMcpServers,
   onOpenProject,
@@ -543,6 +544,8 @@ export function Teams({
    */
   openRequest?: string | null;
   onOpenRequestHandled?: () => void;
+  /** The team on show, for the way back to it. */
+  onTeamShown?: (slug: string | null) => void;
   /** Opens a Settings section, for a member warning whose fix lives there. */
   onOpenSettings?: (section: 'agents') => void;
   onOpenMcpServers?: () => void;
@@ -577,6 +580,9 @@ export function Teams({
    */
   const heldOrder = useRef<readonly string[]>([]);
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
+  useEffect(() => {
+    onTeamShown?.(activeSlug);
+  }, [activeSlug, onTeamShown]);
   /**
    * The open team as the editor holds it; null in the library. The page
    * redraws when what it draws of it changes ({@link drawnFactsOf}), or when a

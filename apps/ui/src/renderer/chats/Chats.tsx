@@ -101,6 +101,7 @@ import {
   archiveWorkOf,
   useArchiveThread,
 } from '../components/archive-thread-dialog';
+import { useWayBack } from '../components/came-from';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
@@ -15372,6 +15373,7 @@ export function Chats({
    * From a thread it closes the thread, so the list is what is left; from the
    * composer it only leaves the page, keeping the draft for the next visit.
    */
+  const wayBack = useWayBack('chats', active ? activeRunId : null);
   const phoneBack = usePhoneBackEntry(
     'chats',
     phoneDetailPage && active,
@@ -15389,6 +15391,7 @@ export function Chats({
           setDeleting(null);
         }
         deactivateRun();
+        wayBack?.go();
       } else {
         // `deactivateRun` clears the shared error on the thread arm; a
         // composer refusal must not follow the reader onto the list.

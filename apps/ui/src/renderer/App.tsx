@@ -1932,6 +1932,7 @@ export function App(): React.JSX.Element {
                             <Suspense fallback={null}>
                               <LibraryMovedDialog
                                 api={apis?.agentLibrary ?? null}
+                                teamsApi={apis?.teams ?? null}
                               />
                             </Suspense>
                           ) : null}

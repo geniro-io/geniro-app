@@ -77,7 +77,9 @@ export function PersonCard({
       className={cn(
         'min-h-[112px] min-w-0 rounded-card bg-card p-[14px] shadow-panel-sm max-sm:min-h-[64px] max-sm:justify-center max-sm:rounded-none max-sm:px-[14px] max-sm:py-[10px] max-sm:shadow-none',
         CARD_HOVER_CLASS,
-        selected && 'bg-accent ring-1 ring-inset ring-field-border',
+        'is-hover:[&_[data-slot=tag]]:bg-card',
+        selected &&
+          'bg-accent ring-1 ring-inset ring-field-border [&_[data-slot=tag]]:bg-card',
       )}
       contentClassName="flex h-full flex-row gap-[12px] max-sm:h-auto max-sm:items-center">
       <span className="flex shrink-0">{avatar(narrow ? 40 : 44)}</span>

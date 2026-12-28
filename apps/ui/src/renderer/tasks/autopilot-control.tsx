@@ -187,7 +187,7 @@ export function AutopilotControl(
         title={words}
         className={cn(
           'min-w-0 shrink text-foreground max-sm:text-[15px] max-sm:font-normal @min-[700px]/page-header:min-w-[118px]',
-          stuck && 'text-attention',
+          stuck && 'text-attention is-hover:text-attention',
           open && 'bg-accent',
         )}
         onClick={() => setOpen((current) => !current)}>
@@ -266,7 +266,7 @@ export function StoppedAutopilots({
           aria-label="Autopilot stopped"
           title="Autopilot stopped"
           className={cn(
-            'min-w-0 shrink text-attention max-sm:text-[15px] max-sm:font-normal @min-[700px]/page-header:min-w-[118px]',
+            'min-w-0 shrink text-attention is-hover:text-attention max-sm:text-[15px] max-sm:font-normal @min-[700px]/page-header:min-w-[118px]',
             props['aria-expanded'] && 'bg-accent',
           )}>
           <Zap aria-hidden className="size-[14px] max-sm:size-[17px]" />

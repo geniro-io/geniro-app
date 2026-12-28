@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { PhoneWidth } from '../__stories__/sheet';
 import type { AppView } from './nav-rail';
-import { SectionNavContext, SectionWaitsContext } from './section-nav';
+import { SectionNavContext } from './section-nav';
 import { SectionTabs } from './section-tabs';
 
 function Tabs({ start }: { start: AppView }): React.JSX.Element {
@@ -14,10 +14,9 @@ function Tabs({ start }: { start: AppView }): React.JSX.Element {
         onNavigate: setView,
         counts: { knowledge: 2, scheduled: 1 },
         details: { knowledge: '2 to review' },
+        waits: { initiatives: true },
       }}>
-      <SectionWaitsContext.Provider value={{ initiatives: true }}>
-        <SectionTabs view={view} />
-      </SectionWaitsContext.Provider>
+      <SectionTabs view={view} />
     </SectionNavContext.Provider>
   );
 }

@@ -315,6 +315,8 @@ interface BoardOptions {
 
 /** Asks the open page for a project or a card, as another screen does. */
 let ask: (request: BoardOptions['projectRequest']) => Promise<void>;
+/** Shows a page by its address or by the way back, with no press of its name. */
+let turnTo: (page: 'tasks' | 'initiatives') => Promise<void>;
 /** What the shell holds as the section's project now. */
 let chosenNow: string | null;
 
@@ -340,6 +342,10 @@ function Shell({
   ask = (next) =>
     act(async () => {
       setRequest(next ?? null);
+    });
+  turnTo = (next) =>
+    act(async () => {
+      setPage(next);
     });
   const openPage = (view: string): void => {
     if (view === 'tasks' || view === 'initiatives') {
@@ -1197,6 +1203,18 @@ describe('epics', () => {
 
     expect(cardPage(el)).toBeNull();
     expect(buttonNamed('Back to Initiatives', el)).toBeUndefined();
+    expect(epicRow(el, 'Guest payments')).toBeDefined();
+  });
+
+  it('stands under the page it was opened on, never under the other one', async () => {
+    boards({ p1: [card(), epicCard(EpicPhase.Working)] });
+    const el = await board();
+    await press(cardNode(el));
+    expect(cardPage(el)).not.toBeNull();
+
+    await turnTo('initiatives');
+
+    expect(cardPage(el)).toBeNull();
     expect(epicRow(el, 'Guest payments')).toBeDefined();
   });
 

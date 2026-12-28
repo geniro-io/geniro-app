@@ -2,7 +2,7 @@ import { useContext, useLayoutEffect, useRef } from 'react';
 
 import { navAnnouncement } from './nav-count';
 import { type AppView, navItem, sectionOf, sectionPages } from './nav-rail';
-import { SectionNavContext, SectionWaitsContext } from './section-nav';
+import { SectionNavContext } from './section-nav';
 import { cn } from './ui/utils';
 
 /**
@@ -11,8 +11,12 @@ import { cn } from './ui/utils';
  * waiting carries a dot.
  */
 export function SectionTabs({ view }: { view: AppView }): React.JSX.Element {
-  const { onNavigate, counts, details } = useContext(SectionNavContext);
-  const waits = useContext(SectionWaitsContext);
+  const {
+    onNavigate,
+    counts,
+    details,
+    waits = {},
+  } = useContext(SectionNavContext);
   const currentRef = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
     const tab = currentRef.current;

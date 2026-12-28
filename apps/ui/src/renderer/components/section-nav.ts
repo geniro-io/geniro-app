@@ -8,6 +8,8 @@ export interface SectionNav {
   onNavigate: (view: AppView) => void;
   counts: NavCounts;
   details: NavDetails;
+  /** Pages where something waits for the user that no count says: a dot on a phone's tab. */
+  waits?: Partial<Record<AppView, boolean>>;
 }
 
 export const SectionNavContext = createContext<SectionNav>({
@@ -15,8 +17,3 @@ export const SectionNavContext = createContext<SectionNav>({
   counts: {},
   details: {},
 });
-
-/** Pages where something waits for the user that no count says: a dot on a phone's tab. */
-export const SectionWaitsContext = createContext<
-  Partial<Record<AppView, boolean>>
->({});

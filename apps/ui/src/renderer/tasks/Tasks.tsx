@@ -288,6 +288,15 @@ export function Tasks({
     },
     [epics, openEpic],
   );
+  /** What stands open belongs to the page it was opened on. */
+  const openedOn = useRef(page);
+  useEffect(() => {
+    if (openedOn.current !== page) {
+      openedOn.current = page;
+      setOpenTaskId(null);
+      setOpenEpicId(null);
+    }
+  }, [page]);
   useBoardRequest({
     request: projectRequest,
     cards,

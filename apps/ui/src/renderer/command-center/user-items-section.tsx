@@ -205,7 +205,7 @@ export function UserItemsSection({
   }
   return (
     <li data-slot="user-items" className="list-none">
-      <WaitingSectionLabel label="Yours" count={items.length} />
+      <WaitingSectionLabel label="My to-dos" count={items.length} />
       <ul className="m-0 flex list-none flex-col gap-[2px] p-0">
         {items.map((item) => (
           <ItemRow

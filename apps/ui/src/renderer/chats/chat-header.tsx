@@ -233,8 +233,6 @@ interface ChatHeaderProps extends HeaderActionProps {
   label: string;
   /** A surface's own control beside the state: the manager's and a project chat's project. */
   wherePicker?: React.ReactNode;
-  /** A hosted surface's own controls at the row's end. */
-  actions?: React.ReactNode;
   /** The DISPLAY status — wider than `RunStatus` because `needs-input` is derived. */
   status: RunStatusKind;
   /** What a `needs-input` thread waits on the user for. */
@@ -277,7 +275,6 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
     lastActivityAt,
     systemKind = null,
     systemSource = null,
-    actions = null,
     detailsOpen = false,
     onToggleDetails,
     waits = NO_WAITS,
@@ -442,7 +439,6 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
             {textAction.label}
           </Button>
         )}
-        {actions}
         {archived && onUnarchive !== undefined ? (
           <Button type="button" variant="secondary" onClick={onUnarchive}>
             <ArchiveRestore aria-hidden="true" />

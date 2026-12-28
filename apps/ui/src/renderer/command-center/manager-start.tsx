@@ -92,10 +92,10 @@ export function ManagerStart({
 
   return (
     <section
-      aria-label="Open the manager"
+      aria-label="Start the Manager"
       className="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center text-sm">
       <p className="text-muted-foreground">
-        The manager messages every thread for you, shows you when each one
+        The Manager writes to your chats for you, shows you when each one
         finishes, and starts new ones when you ask. Run it on
       </p>
       <div className="flex min-w-0 flex-wrap items-center justify-center gap-1">
@@ -133,13 +133,13 @@ export function ManagerStart({
             capability={capability}
             value={approval}
             withheld={PLAN_WITHHELD}
-            ariaLabel="Permissions of the manager"
+            ariaLabel="Permissions of the Manager"
             onChange={(mode) => onPick({ ...choice, approval: mode })}
           />
         ) : null}
       </div>
       <Button type="button" size="sm" busy={opening} onClick={open}>
-        Open the manager
+        Start the Manager
       </Button>
       {error === null ? null : (
         <p role="alert" className="text-destructive">

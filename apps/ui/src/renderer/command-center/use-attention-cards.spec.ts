@@ -258,7 +258,7 @@ describe('attentionCardsOf', () => {
     const split = attentionSplitText(
       attentionCountsOf(attentionCardsOf(sources(board))),
     );
-    expect(split).toBe('1 finished · 2 later: 1 finished, 1 review');
+    expect(split).toBe('1 finished · 2 can wait: 1 finished, 1 review');
 
     expect(keysAndCounts({})).toEqual([
       ['finished:new', 'finished:old', 'review:memory:m1'],
@@ -508,7 +508,7 @@ describe('attentionCountsOf', () => {
       other: 1,
     });
     expect(attentionSplitText(counts)).toBe(
-      '1 question · 1 approval · 1 failed · 1 finished · 2 later: 1 review, 1 other',
+      '1 question · 1 approval · 1 failed · 1 finished · 2 can wait: 1 review, 1 other',
     );
   });
 });

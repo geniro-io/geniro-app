@@ -47,7 +47,9 @@ function open(width: 'phone' | 'tablet'): void {
   act(() =>
     root.render(
       <section>
-        <div data-slot="transcript" />
+        <div data-slot="transcript">
+          <textarea data-slot="row-reply" />
+        </div>
         <PinnedRequests
           requests={requests}
           renderCard={({ id }) => <textarea aria-label={id} />}
@@ -104,17 +106,20 @@ describe('the dock under a phone’s keyboard', () => {
     expect(slot('composer-dock').hidden).toBe(false);
   });
 
-  it('folds to its line while a message is typed, and opens again after', () => {
-    open('phone');
-    typeIn(slot('composer-field'));
+  it.each(['composer-field', 'row-reply'])(
+    'folds to its line while a message is typed in %s, and opens again after',
+    (field) => {
+      open('phone');
+      typeIn(slot(field));
 
-    expect(cards().hidden).toBe(true);
-    expect(line().hidden).toBe(false);
-    expect(line().getAttribute('aria-expanded')).toBe('false');
+      expect(cards().hidden).toBe(true);
+      expect(line().hidden).toBe(false);
+      expect(line().getAttribute('aria-expanded')).toBe('false');
 
-    act(() => slot('composer-field').blur());
-    expect(cards().hidden).toBe(false);
-  });
+      act(() => slot(field).blur());
+      expect(cards().hidden).toBe(false);
+    },
+  );
 
   it('puts the keyboard away and shows the card on a press of that line', () => {
     open('phone');

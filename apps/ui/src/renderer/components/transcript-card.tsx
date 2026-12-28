@@ -72,6 +72,10 @@ const AttentionBarAboveContext = createContext(false);
 const CardCaptionContext = createContext<React.ReactNode>(null);
 const HeaderCaptionContext = createContext<React.ReactNode>(null);
 const CardFooterSlotContext = createContext<HTMLDivElement | null>(null);
+const CardFootContext = createContext<HTMLDivElement | null>(null);
+
+/** Where the footers of the cards below are drawn, out of what scrolls: the foot of the Needs you window. */
+export const CardFootProvider = CardFootContext.Provider;
 
 /**
  * A muted line the card's own header draws under its title — where a card
@@ -232,18 +236,10 @@ export function useCardLayout(): CardLayout {
 /** A plain action button in a gallery card's row: the sheet's button on a desk, 44px tall on a phone. */
 export const GALLERY_ACTION_CLASS = 'max-sm:h-[44px]';
 
-/** A column of cards capped in height, scrolling inside: no card shrinks to fit, and each keeps its action row at the column's foot. */
-export const CARD_SCROLLER_CLASS = cn(
-  'flex min-h-0 flex-col overflow-y-auto [&>*]:shrink-0',
-  // A thread's messages above a card scroll in their own box, so only the cards are clipped.
-  '[&>:not([data-slot=question-context-region])]:overflow-clip',
-  '[&_[data-slot=transcript-card-footer]]:sticky [&_[data-slot=transcript-card-footer]]:bottom-0 [&_[data-slot=transcript-card-footer]]:z-10 [&_[data-slot=transcript-card-footer]]:bg-card',
-);
-
 /**
  * A card's action row: buttons 8px apart, the primary first and a refusal
- * pushed to the right. In the gallery it is a bar under a hairline across the
- * card, ending in its age (`CardAge`), and each button takes the phone's
+ * pushed to the right. In the gallery it stands on the window's own foot
+ * (`CardFootProvider`) and each button takes the phone's
  * touch height (`GALLERY_ACTION_CLASS`). Docked above the composer it sticks
  * to the dock's foot while the card scrolls behind it, so the way to answer
  * stays in sight.
@@ -254,14 +250,18 @@ export function TranscriptCardFooter({
 }: React.ComponentProps<'div'>): React.ReactNode {
   const layout = useCardLayout();
   const slot = useContext(CardFooterSlotContext);
+  const foot = useContext(CardFootContext);
   const portalled = layout === 'docked' && slot !== null;
+  const onFoot = layout === 'gallery' && foot !== null;
   const footer = (
     <div
       data-slot="transcript-card-footer"
       data-layout={layout}
       className={cn(
-        'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
+        'flex flex-wrap items-center gap-[8px]',
+        !onFoot && 'px-[12px] pb-[12px]',
         layout === 'gallery' &&
+          !onFoot &&
           'mt-[4px] border-t border-border/60 pt-[12px] max-sm:gap-y-[10px]',
         layout === 'docked' &&
           '-mt-[4px] sticky -bottom-(--dock-foot,0px) z-[1] border-t border-border/60 bg-card pt-[10px]',
@@ -271,7 +271,11 @@ export function TranscriptCardFooter({
       {...props}
     />
   );
-  return portalled ? createPortal(footer, slot) : footer;
+  return portalled
+    ? createPortal(footer, slot)
+    : onFoot
+      ? createPortal(footer, foot)
+      : footer;
 }
 
 /** The age of a gallery card, the last item of its footer bar; nothing in the chat. */

@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { HoverPopover } from '../components/hover-popover';
 import { type LiveValue, useLiveValue } from '../components/live-value';
@@ -12,16 +12,17 @@ import { plainPreview } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
 import { scriptCallName } from './script-payload';
 import {
+  SHELF_CHIP_WRAPPER_CLASS,
+  SHELF_COUNTER_TRIGGER_CLASS,
+  SHELF_LABEL_CLASS,
+} from './shelf-chip';
+import {
   CallGlyph,
   MonitorGlyph,
   SubagentGlyph,
   TerminalGlyph,
 } from './shelf-glyphs';
-import {
-  AgentsTile,
-  type AgentsTileFace,
-  CONTROL_HOVER,
-} from './working-card-parts';
+import { CONTROL_HOVER } from './working-card-parts';
 
 /** Work a settled thread still has out: a held turn, background sub-agents, detached commands, monitors. */
 export interface WorkingThreadBackground {
@@ -62,44 +63,11 @@ const LIST_MAX_PX = 480;
 const PANEL_HEAD_PX = 44;
 const CEILING_GAP_PX = 8;
 
-export type WorkingThreadsSize = 'default' | 'compact';
-
-/**
- * The pill in the graph's corner stands beside its 44px chat toggle; the manager
- * chat's corner is compact. On a touch screen the compact pill's invisible box
- * grows its press target back to 44px.
- */
-const PILL: Record<
-  WorkingThreadsSize,
-  { trigger: string; tile: 'card' | 'pill'; words: string; touch: string }
-> = {
-  default: {
-    trigger: 'h-[44px] gap-[8px] pr-[12px] pl-[8px]',
-    tile: 'card',
-    words: 'text-[12.5px] leading-[16px]',
-    touch: '',
-  },
-  compact: {
-    trigger: 'h-[32px] gap-[6px] pr-[10px] pl-[4px]',
-    tile: 'pill',
-    words: 'text-[12px] whitespace-nowrap',
-    touch:
-      'pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[6px]',
-  },
-};
-
 /** A press that lands on a control of its own inside an openable row. */
 function pressedOwnControl(event: React.MouseEvent): boolean {
   const control =
     event.target instanceof Element ? event.target.closest('button, a') : null;
   return control !== null && control !== event.currentTarget;
-}
-
-function tileFace(thread: WorkingThread): AgentsTileFace {
-  return {
-    name: thread.identity.agentLabel ?? thread.identity.title,
-    colorKey: thread.identity.agentLabel ?? thread.runId,
-  };
 }
 
 function summaryParts(threads: readonly WorkingThread[]): string[] {
@@ -304,16 +272,14 @@ function listRoom(section: HTMLElement | null): number {
   return Math.max(120, Math.min(LIST_MAX_PX, room));
 }
 
+/** The shelf's chip for the chats at work, over their list. */
 export function WorkingThreadsCard({
   threads,
   onOpenThread,
-  size = 'default',
 }: {
   threads: readonly WorkingThread[];
   onOpenThread?: (runId: string) => void;
-  size?: WorkingThreadsSize;
 }): React.JSX.Element | null {
-  const pill = PILL[size];
   const sectionRef = useRef<HTMLElement | null>(null);
   const phone = useNarrowViewport();
   const [opened, setOpened] = useState({ room: LIST_MAX_PX, now: 0 });
@@ -322,59 +288,38 @@ export function WorkingThreadsCard({
       setOpened({ room: listRoom(sectionRef.current), now: Date.now() });
     }
   }, []);
-  const lead =
-    threads.find((thread) => thread.status === 'working') ?? threads[0];
-  if (lead === undefined) {
+  if (threads.length === 0) {
     return null;
   }
-  const parts = summaryParts(threads);
-  const summary = parts.join(' · ');
+  const summary = summaryParts(threads).join(' · ');
   const anyWorking = threads.some((thread) => thread.status === 'working');
   return (
     <section
       ref={sectionRef}
       data-slot="working-threads-card"
-      aria-label="Threads working"
-      className="pointer-events-auto relative z-20 flex min-w-0 flex-col rounded-card bg-card shadow-[0_0_0_1px_var(--border),var(--shadow-panel-md)]">
+      aria-label="Chats at work"
+      className="flex shrink-0">
       <HoverPopover
         slot="working-threads-toggle"
-        label={`Threads working · ${summary}`}
-        panelLabel="Threads working"
+        label={`Chats at work · ${summary}`}
+        panelLabel="Chats at work"
         side="top"
-        className="min-w-0"
-        triggerClassName={cn(
-          'group relative min-w-0 rounded-card text-left font-normal',
-          CONTROL_HOVER,
-          pill.touch,
-        )}
+        align="start"
+        className={SHELF_CHIP_WRAPPER_CLASS}
+        triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
         panelClassName="w-[26rem] max-w-[calc(100vw-1rem)] p-0"
         onOpenChange={onOpenChange}
         trigger={
-          <span className={cn('flex min-w-0 items-center', pill.trigger)}>
-            <span className="flex shrink-0">
-              <AgentsTile
-                face={tileFace(lead)}
-                others={threads.length - 1}
-                activity={anyWorking ? 'working' : 'waiting'}
-                size={pill.tile}
-              />
+          <>
+            <CallGlyph
+              live={anyWorking}
+              className={cn('size-3.5 shrink-0', anyWorking && 'text-info')}
+            />
+            <span className={SHELF_LABEL_CLASS}>Chats at work</span>
+            <span className="text-muted-foreground tabular-nums">
+              {threads.length}
             </span>
-            <span
-              data-slot="working-threads-tile-summary"
-              className={cn(
-                'min-w-0 text-foreground tabular-nums',
-                pill.words,
-              )}>
-              {parts.map((part, at) => (
-                <Fragment key={part}>
-                  {at === 0 ? null : ' '}
-                  <span className="whitespace-nowrap">
-                    {at === parts.length - 1 ? part : `${part} ·`}
-                  </span>
-                </Fragment>
-              ))}
-            </span>
-          </span>
+          </>
         }>
         <div className="flex flex-col">
           <div className="flex h-11 min-w-0 items-center gap-2 px-3">
@@ -383,7 +328,7 @@ export function WorkingThreadsCard({
               className={cn('size-3.5 shrink-0', anyWorking && 'text-info')}
             />
             <span className="shrink-0 text-sm font-semibold text-foreground">
-              Threads working
+              Chats at work
             </span>
             <span
               data-slot="working-threads-panel-summary"
@@ -438,7 +383,7 @@ export function WorkingThreadsCard({
  * The chat's corner row of working threads, reading them live, so their moves
  * redraw this row alone and never the conversation around it.
  */
-export function WorkingThreadsCorner({
+export function WorkingThreadsChip({
   threads,
   onOpenThread,
 }: {
@@ -446,13 +391,5 @@ export function WorkingThreadsCorner({
   onOpenThread?: (runId: string) => void;
 }): React.JSX.Element | null {
   const working = useLiveValue(threads);
-  return working.length === 0 ? null : (
-    <div data-slot="transcript-corner" className="flex justify-end">
-      <WorkingThreadsCard
-        threads={working}
-        onOpenThread={onOpenThread}
-        size="compact"
-      />
-    </div>
-  );
+  return <WorkingThreadsCard threads={working} onOpenThread={onOpenThread} />;
 }

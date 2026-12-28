@@ -48,7 +48,7 @@ export interface HeaderActionProps {
   systemKind?: string | null;
   /** What a system chat is about and how to open it; null on every other chat. */
   systemSource?: SystemChatSource | null;
-  /** A system chat's own actions: on the Mac the first is the header's one text button where there is no source to open. */
+  /** A system chat's or the manager's own actions: on the Mac the first that is not `menuOnly` is the header's one text button where there is no source to open. */
   systemActions?: readonly SystemChatAction[];
   archived?: boolean;
   browserOpen?: boolean;
@@ -150,7 +150,9 @@ export function useHeaderActions(
     }
   };
   const textAction =
-    phone || systemSource !== null ? null : (systemActions[0] ?? null);
+    phone || systemSource !== null
+      ? null
+      : (systemActions.find(({ menuOnly }) => menuOnly !== true) ?? null);
   const surface = systemKind === null && !archived;
   const remote = isRemoteRuntime();
   const onMac = {

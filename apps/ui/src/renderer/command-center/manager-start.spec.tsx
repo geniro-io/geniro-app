@@ -146,7 +146,7 @@ describe('ManagerStart', () => {
     const onOpened = vi.fn();
     await renderStart(CHOICE, vi.fn(), onOpened, openCommandCenterChat);
 
-    await click(button('Open the manager'));
+    await click(button('Start the Manager'));
 
     expect(openCommandCenterChat).toHaveBeenCalledTimes(1);
     expect(openCommandCenterChat).toHaveBeenCalledWith({
@@ -169,10 +169,10 @@ describe('ManagerStart', () => {
     const openCommandCenterChat = vi.fn(() => new Promise<never>(() => {}));
     await renderStart(CHOICE, vi.fn(), vi.fn(), openCommandCenterChat);
 
-    await click(button('Open the manager'));
-    await click(button('Open the manager'));
+    await click(button('Start the Manager'));
+    await click(button('Start the Manager'));
 
-    expect(button('Open the manager').getAttribute('aria-busy')).toBe('true');
+    expect(button('Start the Manager').getAttribute('aria-busy')).toBe('true');
     expect(openCommandCenterChat).toHaveBeenCalledTimes(1);
   });
 
@@ -180,7 +180,7 @@ describe('ManagerStart', () => {
     const onPick = vi.fn();
     await renderStart({ ...CHOICE, agent: 'claude' }, onPick, vi.fn(), vi.fn());
 
-    await click(picker('Permissions of the manager')!);
+    await click(picker('Permissions of the Manager')!);
     expect(optionNamed(labelOf('plan'))).toBeUndefined();
     await click(optionNamed(labelOf('auto'))!);
 

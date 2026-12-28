@@ -221,6 +221,15 @@ function settleRequest(key: string, stored: boolean, requestId: string): void {
   }
 }
 
+/** Drops the answer to `requestId` once the daemon has it, for a surface whose card leaves before it could show the verdict. */
+export function settleQuestionDraft(runId: string, requestId: string): void {
+  for (const [key, open] of openDrafts) {
+    if (key.startsWith(`${runId}:`) && open.requestIds.has(requestId)) {
+      dropDraft(open);
+    }
+  }
+}
+
 /** One question's answer as it is sent: the labels picked, then the words typed. */
 export function joinParts(parts: string[]): string {
   return parts.filter((part) => part.length > 0).join(', ');

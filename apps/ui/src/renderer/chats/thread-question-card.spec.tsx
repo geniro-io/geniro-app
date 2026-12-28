@@ -117,7 +117,7 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBeNull();
   });
 
-  it('offers Go to thread where the view can open it, and shows the messages before the question expanded at once', async () => {
+  it('offers Open chat where the view can open it, and shows the messages before the question expanded at once', async () => {
     const opened: string[] = [];
     const reader = vi.fn().mockResolvedValue([
       { seq: 4, role: 'user', text: 'Clear the cache' },
@@ -607,7 +607,7 @@ describe('a relayed question once settled', () => {
     expect(
       container.querySelector('[data-slot="thread-question-head"]'),
     ).toBeNull();
-    expect(button('Go to thread')).toBeUndefined();
+    expect(button('Open chat')).toBeUndefined();
     expect(
       container.querySelectorAll('[data-slot="question-card-toggle"]'),
     ).toHaveLength(1);
@@ -681,14 +681,14 @@ describe('a relayed question once settled', () => {
     expect(card().dataset.folded).toBeUndefined();
     expect(slotText('thread-question-label')).toBe('Answered');
     expect(slotText('thread-question-title')).toBe('Billing cache');
-    expect(button('Go to thread')).toBeDefined();
+    expect(button('Open chat')).toBeDefined();
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
     expect(slotText('question-card-title')).toBe('Agent asks');
 
     press();
     expect(card().dataset.folded).toBe('true');
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
-    expect(button('Go to thread')).toBeUndefined();
+    expect(button('Open chat')).toBeUndefined();
   });
 
   it.each([

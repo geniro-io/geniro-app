@@ -48,7 +48,7 @@ export function inboxCountWords(view: InboxView): string {
   }
   const parts = [
     ...(count > 0 ? [`${count} ${count === 1 ? 'needs' : 'need'} you`] : []),
-    ...(view.counts.later > 0 ? [`${view.counts.later} later`] : []),
+    ...(view.counts.later > 0 ? [`${view.counts.later} can wait`] : []),
   ];
   return parts.length === 0 ? 'nothing waits' : parts.join(', ');
 }

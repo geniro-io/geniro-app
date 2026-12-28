@@ -21,7 +21,7 @@ import { ThreadRunBindings } from './thread-run-bindings';
 import { useThreadFlag } from './thread-ui-memory';
 
 function messageLabel(role: ThreadContextMessage['role']): string {
-  return role === 'user' ? 'Sent to the thread' : 'The thread';
+  return role === 'user' ? 'Sent to the chat' : 'The agent';
 }
 
 type ContextState =
@@ -64,7 +64,7 @@ function ContextMessage({
         {text === '' ? null : (
           <MarkdownContent
             content={text}
-            className="line-clamp-3 text-xs [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
+            className="line-clamp-3 text-xs max-sm:text-[13px]"
           />
         )}
         {pictures.length === 0 ? null : (

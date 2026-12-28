@@ -380,7 +380,7 @@ const LATER_GROUPS: ReadonlySet<AttentionGroup> = new Set(['reviews', 'other']);
 
 /**
  * The split in words, only the kinds that wait: what adds up to `needsYou`,
- * then what can wait under its own count ("2 questions · 1 failed · 3 later:
+ * then what can wait under its own count ("2 questions · 1 failed · 3 can wait:
  * 1 finished, 2 reviews").
  */
 export function attentionSplitText(counts: AttentionCounts): string {
@@ -398,7 +398,7 @@ export function attentionSplitText(counts: AttentionCounts): string {
     ...textsOf(false),
     ...(later.length === 0
       ? []
-      : [`${counts.later} later: ${later.join(', ')}`]),
+      : [`${counts.later} can wait: ${later.join(', ')}`]),
   ].join(' · ');
 }
 

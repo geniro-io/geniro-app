@@ -1,0 +1,16 @@
+### Improved
+
+- **Needs you:** one calm window — the chat, one line saying who asks and how long ago, the question or the result, and the buttons in the same place on every card
+- **Needs you:** the arrows and "1 of 4" are in the window's head, so they stay in sight with the keyboard open
+- **Needs you:** **Reply** leads on a finished chat and **Try again** on a failed one, on the Mac and on the phone; **Archive** puts the chat away, **Hide** only the card
+- **Manager:** the chats that wait on you are one list, a line and one button each, instead of a stack of cards; the rest of what you can do is in the row's ⋯
+- **Manager:** the plugins' line has one button per project, with a check or how many need a look
+- **Manager:** Chats at work and Watching are chips above the message box, beside Pull requests, and Start over is in the header's ⋯, now on the phone too
+- Plainer names: Hide (was Dismiss on a card), Open chat (Go to thread), Your decision (Needs your decision), Can wait (later), My to-dos (Yours), Send again (Resend) and Start over with the Manager (New chat)
+
+### Fixed
+
+- **Needs you:** the last line of the message before a question is no longer half faded out
+- **Needs you:** an answer sent from its window no longer stays in the Manager's chat as "Your answer was not sent"
+- **Phone:** replying to a chat from the Manager's chat no longer hides the field behind the question above the keyboard
+- **Phone:** the page of Needs you no longer leaves the tabs dimmed under an undimmed page

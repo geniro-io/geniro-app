@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { RotateCcw } from 'lucide-react';
 import { act, Fragment, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
@@ -35204,6 +35205,18 @@ describe('Chats — one hosted conversation', () => {
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
   }
 
+  const startOverRow: NonNullable<HostedThread['menuActions']> = ({
+    discard,
+  }) => [
+    {
+      label: 'Start over',
+      title: 'Start a new conversation',
+      icon: RotateCcw,
+      menuOnly: true,
+      run: () => discard?.(),
+    },
+  ];
+
   const stubManagerEvents = (client: DaemonClient): void => {
     const quiet = (): (() => void) => () => undefined;
     for (const name of [
@@ -35689,19 +35702,12 @@ describe('Chats — one hosted conversation', () => {
     const container = await mount(client, undefined, { hosted });
 
     const card = container.querySelector('[data-slot="working-threads-card"]');
-    const corner = card?.closest<HTMLElement>(
-      '[data-slot="transcript-corner"]',
-    );
-    expect(corner).not.toBeNull();
-    expect(card?.closest('[data-slot="transcript"]')).toBeNull();
-    expect(corner!.className.split(/\s+/)).not.toContain('absolute');
-    expect(
-      corner!.closest('[data-slot="composer-lines"]')!.getAttribute('style'),
-    ).toContain('calc((100% - 960px) / 2)');
+    const shelf = card?.closest<HTMLElement>('[data-slot="composer-shelf"]');
+    expect(shelf).not.toBeNull();
     const composer = container.querySelector('[data-slot="composer-card"]')!;
     expect(
       Boolean(
-        corner!.compareDocumentPosition(composer) &
+        shelf!.compareDocumentPosition(composer) &
         Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
@@ -35780,7 +35786,7 @@ describe('Chats — one hosted conversation', () => {
   it('draws the one conversation the surface opens, with no list and no new-chat composer', async () => {
     const { client } = makeClient();
     const hosted = hostedThread({
-      headerActions: () => <button type="button">Hide the dock</button>,
+      menuActions: startOverRow,
     });
 
     const container = await mount(client, undefined, { hosted });
@@ -35793,7 +35799,8 @@ describe('Chats — one hosted conversation', () => {
     ).toContain('Change Dev Team');
     expect(
       container.querySelector('[data-slot="chat-header-aside"]')?.textContent,
-    ).toContain('Hide the dock');
+    ).not.toContain('Start over');
+    await pickHeaderAction(container, 'Start over');
     expect(
       container.querySelector('[data-slot="composer-shelf"]'),
     ).not.toBeNull();
@@ -35879,7 +35886,7 @@ describe('Chats — one hosted conversation', () => {
     ).not.toBeNull();
     expect(container.querySelector('textarea')!.rows).toBe(1);
     const chip = container.querySelector('[data-slot="running-monitors"]')!;
-    expect(chip.textContent).toBe('2');
+    expect(chip.textContent).toBe('Watching2');
 
     await act(async () => {
       chip
@@ -36154,20 +36161,11 @@ describe('Chats — one hosted conversation', () => {
       hosted: hostedThread({
         open,
         discard,
-        headerActions: ({ discard: startOver }) => (
-          <button type="button" onClick={() => startOver?.()}>
-            Start over
-          </button>
-        ),
+        menuActions: startOverRow,
       }),
     });
 
-    const button = [...container.querySelectorAll('button')].find(
-      (candidate) => candidate.textContent === 'Start over',
-    );
-    await act(async () => {
-      button!.click();
-    });
+    await pickHeaderAction(container, 'Start over');
 
     expect(discard).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledTimes(2);
@@ -36186,21 +36184,12 @@ describe('Chats — one hosted conversation', () => {
         open,
         discard,
         onDiscarded,
-        headerActions: ({ discard: startOver }) => (
-          <button type="button" onClick={() => startOver?.()}>
-            Start over
-          </button>
-        ),
+        menuActions: startOverRow,
       }),
     });
     const opensBefore = open.mock.calls.length;
 
-    const button = [...container.querySelectorAll('button')].find(
-      (candidate) => candidate.textContent === 'Start over',
-    );
-    await act(async () => {
-      button!.click();
-    });
+    await pickHeaderAction(container, 'Start over');
 
     expect(discard).toHaveBeenCalledTimes(1);
     expect(onDiscarded).toHaveBeenCalledTimes(1);
@@ -38103,11 +38092,12 @@ describe('Chats — the plugins above the composer', () => {
       },
     });
     projectsApi.listProjects.mockResolvedValue([]);
-    expect(segment(container)?.getAttribute('aria-label')).toContain(
-      'Shop, Deploys',
-    );
+    const project = container.querySelector(
+      '[data-slot="plugin-strip-project"]',
+    )!;
+    expect(project.getAttribute('aria-label')).toContain('Shop: ');
 
-    await clickEl(segment(container)!);
+    await clickEl(project);
 
     expect(
       container.querySelector(

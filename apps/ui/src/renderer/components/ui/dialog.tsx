@@ -537,7 +537,9 @@ export function Dialog({
         )}
         aria-hidden="true"
       />
-      {dismissible && !phonePage && !coversTabBar ? <TabBarScrim /> : null}
+      {dismissible && !bare && !phonePage && !coversTabBar ? (
+        <TabBarScrim />
+      ) : null}
       {leaving ? (
         <div
           role="status"

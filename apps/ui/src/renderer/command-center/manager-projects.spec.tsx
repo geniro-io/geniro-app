@@ -105,7 +105,7 @@ describe('ManagerProjects', () => {
     await act(async () => container.querySelector('button')?.click());
     expect(options().map((option) => option.textContent)).toEqual([
       'All projects',
-      'web2 waiting',
+      'web2 need you',
       'api',
     ]);
   });

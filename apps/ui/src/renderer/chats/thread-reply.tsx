@@ -340,12 +340,22 @@ export function useThreadReplyParts({
   closable?: boolean;
   /** The thread waits for the user's next message, so the box may suggest it. */
   suggests?: boolean;
-}): { button: React.ReactNode; box: React.ReactNode; open: boolean } {
+}): {
+  button: React.ReactNode;
+  box: React.ReactNode;
+  open: boolean;
+  /** The button's press, for a card that offers Reply in a menu; null where it has none. */
+  toggle: (() => void) | null;
+} {
   const { available, open, setOpen } = useThreadReply(runId);
   const [sent, setSent] = useState(false);
   if (!available) {
-    return { button: null, box: null, open: false };
+    return { button: null, box: null, open: false, toggle: null };
   }
+  const toggle = (): void => {
+    setSent(false);
+    setOpen(!open);
+  };
   const button = (
     <ThreadReplyButton
       slot={slot}
@@ -353,10 +363,7 @@ export function useThreadReplyParts({
       open={open}
       emphasis={emphasis}
       form={form}
-      onToggle={() => {
-        setSent(false);
-        setOpen(!open);
-      }}
+      onToggle={toggle}
     />
   );
   const box = open ? (
@@ -376,10 +383,10 @@ export function useThreadReplyParts({
       role="status"
       data-slot={`${slot}-reply-sent`}
       className="text-xs text-muted-foreground">
-      Sent — the thread picks it up from here.
+      Sent. The chat picks it up from here.
     </p>
   ) : null;
-  return { button, box, open };
+  return { button, box, open, toggle };
 }
 
 /**
@@ -420,7 +427,7 @@ export function ThreadReplyButton({
     <ThreadActionButton
       slot={`${slot}-reply`}
       label={`Reply to ${title}`}
-      title={open ? 'Close the reply field' : 'Write to this thread from here'}
+      title={open ? 'Close the reply field' : 'Write to this chat from here'}
       icon={<Reply aria-hidden="true" />}
       emphasis={emphasis}
       form={form}
@@ -643,7 +650,7 @@ export function ThreadReplyComposer({
             rows: 2,
             autoFocus: true,
             'aria-label': `Reply to ${title}`,
-            placeholder: 'Write to this thread…',
+            placeholder: 'Write to this chat…',
             onBlur: () => setFocused(false),
             onFocus: (event) => {
               setFocused(true);
@@ -670,7 +677,7 @@ export function ThreadReplyComposer({
                   busy
                     ? 'Waiting for the attachments to finish'
                     : sending
-                      ? 'Sending — waits while the thread finishes its turn'
+                      ? 'Sending — waits while the chat finishes its turn'
                       : 'Send (Enter)'
                 }
                 disabled={!hasContent || sending}

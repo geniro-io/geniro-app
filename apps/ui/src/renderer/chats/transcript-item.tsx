@@ -50,6 +50,7 @@ import { readMilestonePayload } from './milestone-payload';
 import { MilestoneRow } from './milestone-row';
 import { callFollowUpId, NotSentMessagesContext } from './not-sent-messages';
 import { NotSentNotice } from './not-sent-notice';
+import { PluginMessageCard } from './plugin-message-card';
 import {
   PullRequestMergedRow,
   PullRequestNewsRow,
@@ -636,6 +637,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       }
       if (view.kind === 'settings-notice') {
         return <SettingsNoticeCard row={view.row} />;
+      }
+      if (view.kind === 'plugin-message') {
+        return <PluginMessageCard row={view.row} at={item.createdAt} />;
       }
       if (view.kind === 'goal-event') {
         return (

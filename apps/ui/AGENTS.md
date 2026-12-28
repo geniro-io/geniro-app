@@ -88,6 +88,7 @@ The renderer decides when (`renderer/notifications/run-notifications.ts`); `main
 - A run seen for the first time never notifies. A cancelled turn is not announced; a failed one is. The open chat is withheld only while the window has focus and Chats is on screen.
 - A turn output of a still running monitor opened (`hostTurn`) is a `monitor` event, off by default.
 - A turn that ends with a command still running is announced provisionally and withdrawn if the run goes back to work, unless its agent marked its answer or recorded the outcome. Never guess with a timer.
+- A plugin's message is the event `plugin`, on by default, posted when the plugin wrote it and withheld while the manager's chat is watched. It names no thread, carries only the plugin's name and how many items wait, never their words, and opens the manager's chat.
 - Each daemon-raised notice (`notify_user`, a share sign-in, a resource alert, filed lessons) is posted once; a share's never carries the link.
 
 ## Sidebar

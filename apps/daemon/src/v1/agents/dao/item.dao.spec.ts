@@ -1281,6 +1281,104 @@ describe('ItemDao (in-memory sqlite)', () => {
     });
   });
 
+  describe('the list reads', () => {
+    async function threads(count: number): Promise<string[]> {
+      const ids = Array.from({ length: count }, (_, i) => `run-${i}`);
+      const at = new Date(1_000);
+      await orm.em.fork().insertMany(
+        Item,
+        ids.map((runId) => ({
+          id: `${runId}-asked`,
+          runId,
+          seq: 1,
+          kind: 'message' as const,
+          role: 'user',
+          payload: JSON.stringify({ text: runId }),
+          createdAt: at,
+          updatedAt: at,
+        })),
+      );
+      return ids;
+    }
+
+    async function itemStatementsOf(asked: string[]) {
+      const fresh = new ItemDao(orm.em.fork());
+      const { sent, stop } = await recordSentStatements(orm);
+      await fresh.latestMessageTextPerRun(asked);
+      await fresh.newestUserMessagePerRun(asked);
+      await fresh.runPreviews(asked);
+      stop();
+      return sent.filter(({ sql }) => !sql.includes('from "runs"'));
+    }
+
+    it('send statements of one length however many runs they name', async () => {
+      const ids = await threads(40);
+
+      const few = await itemStatementsOf(ids.slice(0, 10));
+      const many = await itemStatementsOf(ids);
+
+      expect(new Set(many.map(({ sql }) => sql))).toEqual(
+        new Set(few.map(({ sql }) => sql)),
+      );
+    });
+
+    it('find each run’s rows by its run and kind index', async () => {
+      const sent = await itemStatementsOf(await threads(2));
+
+      for (const { sql, params } of sent) {
+        const steps = (
+          await orm.em
+            .getConnection()
+            .execute<{ detail: string }[]>(`explain query plan ${sql}`, params)
+        ).map((step) => step.detail);
+        expect(steps.join(' | ')).not.toContain('SCAN items');
+        for (const step of steps.filter((s) => s.includes('SEARCH items'))) {
+          expect(step).toMatch(
+            /\(id=\?\)$|items_run_id_kind_seq_index \(run_id=\? AND kind=\?\)/,
+          );
+        }
+      }
+      expect(sent.length).toBeGreaterThan(0);
+    });
+
+    it('answer each run’s newest message from the user, past agents, delegates, callees and deleted rows', async () => {
+      const at = new Date(1_000);
+      const said = (
+        runId: string,
+        seq: number,
+        role: string,
+        text: string,
+        extra: Record<string, string> = {},
+        deletedAt: Date | null = null,
+      ) => ({
+        id: `${runId}-${seq}`,
+        runId,
+        seq,
+        kind: 'message' as const,
+        role,
+        payload: JSON.stringify({ text, ...extra }),
+        createdAt: at,
+        updatedAt: at,
+        deletedAt,
+      });
+      await orm.em
+        .fork()
+        .insertMany(Item, [
+          said('run-a', 1, 'user', 'first'),
+          said('run-a', 2, 'user', 'asked'),
+          said('run-a', 3, 'assistant', 'answered'),
+          said('run-a', 4, 'user', 'delegated', { parentToolUseId: 't' }),
+          said('run-a', 5, 'user', 'called', { callId: 'call-1' }),
+          said('run-a', 6, 'user', 'deleted', {}, at),
+          said('run-b', 1, 'assistant', 'unprompted'),
+        ]);
+
+      expect([
+        ...(await dao.newestUserMessagePerRun(['run-a', 'run-b', 'run-c'])),
+      ]).toEqual([['run-a', { seq: 2, at: at.toISOString(), text: 'asked' }]]);
+    });
+  });
+
   describe('ownFlowRows', () => {
     async function row(
       runId: string,

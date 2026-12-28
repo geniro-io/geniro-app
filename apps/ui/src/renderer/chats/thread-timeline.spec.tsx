@@ -171,7 +171,7 @@ describe('ThreadTimeline', () => {
       'message',
     ]);
     const [finished, step, failure, , message] = rows();
-    expect(finished!.textContent).toContain('Thread finished · Success');
+    expect(finished!.textContent).toContain('Chat finished · Success');
     expect(step!.textContent).toContain('Tony Stark');
     expect(step!.textContent).toContain('Found the cause');
     expect(failure!.textContent).toContain('test run timed out');

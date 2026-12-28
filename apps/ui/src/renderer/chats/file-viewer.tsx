@@ -387,12 +387,12 @@ const CONFIRM_TEXT: Record<
     body: 'Its name looks like keys, tokens or an .env file. Show its contents only if you mean to.',
   },
   outside: {
-    heading: 'This file is outside the thread’s folders',
-    body: 'Geniro shows files from the thread’s own folders right away. Show this one only if you mean to.',
+    heading: 'This file is outside the chat’s folders',
+    body: 'Geniro shows files from the chat’s own folders right away. Show this one only if you mean to.',
   },
   linked: {
     heading: 'This file is a hard link',
-    body: 'Its contents may also live outside the thread’s folders. Show it only if you mean to.',
+    body: 'Its contents may also live outside the chat’s folders. Show it only if you mean to.',
   },
 };
 

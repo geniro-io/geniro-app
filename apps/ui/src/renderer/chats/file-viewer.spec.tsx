@@ -171,7 +171,7 @@ describe('FileViewerDialog — what is not shown at once', () => {
     await open('/Users/me/notes.md', read);
 
     expect(slot('file-viewer-confirm')?.textContent).toContain(
-      'outside the thread’s folders',
+      'outside the chat’s folders',
     );
     expect(document.body.textContent).not.toContain('private notes');
 

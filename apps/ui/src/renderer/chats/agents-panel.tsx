@@ -53,7 +53,6 @@ import {
 } from '../components/mcp-section';
 import { avatarToneOf, MemberAvatar } from '../components/member-avatar';
 import { ModelPrice } from '../components/model-price';
-import { PanelSection } from '../components/panel-section';
 import { Button, buttonVariants } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
@@ -63,7 +62,6 @@ import { SegmentedControl } from '../components/ui/segmented-control';
 import {
   PHONE_TOUCH_CLUSTER_WRAP_CLASS,
   PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
   PHONE_TOUCH_ROW_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
@@ -124,6 +122,7 @@ import {
 } from './details-rows';
 import {
   INSPECTOR_LINK_CLASS,
+  INSPECTOR_NAME_CLASS,
   InspectorList,
   InspectorRow,
   InspectorSection,
@@ -696,10 +695,6 @@ export function SearchChatButton({
   );
 }
 
-/**
- * How a member the run removed mid-run reads: leaving while it is still running,
- * left once it is not. Null for a member still in the team.
- */
 const SUBAGENT_ROWS = 10;
 
 function subagentIsLive(thread: AgentThread): boolean {
@@ -719,6 +714,10 @@ function standingOf({
   return standing ?? agentStanding({ status });
 }
 
+/**
+ * How a member the run removed mid-run reads: leaving while it is still running,
+ * left once it is not. Null for a member still in the team.
+ */
 function departureWord(
   departed: boolean,
   status: AgentDisplay['status'],
@@ -2092,15 +2091,19 @@ function WorkflowsSection({
   onReveal: (workflowId: string) => void;
 }): React.JSX.Element {
   return (
-    <PanelSection label="Workflows" count={workflows.length}>
-      <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {[...workflows].reverse().map((entry) => (
-          <li key={entry.id}>
-            <WorkflowPanelRow entry={entry} onReveal={onReveal} />
-          </li>
-        ))}
-      </ul>
-    </PanelSection>
+    <InspectorSection label="Workflows" count={workflows.length}>
+      <DetailsGroup className="px-[12px]">
+        <InspectorList label="Workflows">
+          {[...workflows].reverse().map((entry) => (
+            <WorkflowPanelRow
+              key={entry.id}
+              entry={entry}
+              onReveal={onReveal}
+            />
+          ))}
+        </InspectorList>
+      </DetailsGroup>
+    </InspectorSection>
   );
 }
 
@@ -3076,10 +3079,7 @@ export function HelpersPage({
               {onOpenSubagent ? (
                 <button
                   type="button"
-                  className={cn(
-                    'min-w-0 max-w-full truncate rounded-sm text-left text-[12.5px] font-normal transition-colors is-hover:text-foreground focus-outline max-sm:text-[15px]',
-                    PHONE_TOUCH_REACH_TALL_CLASS,
-                  )}
+                  className={INSPECTOR_NAME_CLASS}
                   title={`Open ${thread.label}'s timeline and conversation`}
                   onClick={() => onOpenSubagent(thread.id)}>
                   {thread.label}

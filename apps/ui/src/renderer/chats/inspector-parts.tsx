@@ -1,10 +1,11 @@
 import type { LucideIcon } from 'lucide-react';
 
 import { Row, RowText } from '../components/ui/row';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
 /**
- * A block of one inspector tab: its muted label with the count after it, and a
+ * A block of one page of the Details: its muted label with the count after it, and a
  * link-like control at the far end.
  */
 export function InspectorSection({
@@ -44,6 +45,12 @@ export function InspectorSection({
 /** The quiet text button an inspector heading carries at its end. */
 export const INSPECTOR_LINK_CLASS =
   'inline-flex h-[18px] items-center gap-1 rounded-sm px-0 text-[12px] max-sm:text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors is-hover:text-foreground focus-outline';
+
+/** A row's name that opens what it names. */
+export const INSPECTOR_NAME_CLASS = cn(
+  'min-w-0 max-w-full truncate rounded-sm text-left text-[12.5px] font-normal transition-colors is-hover:text-foreground focus-outline max-sm:text-[15px]',
+  PHONE_TOUCH_REACH_TALL_CLASS,
+);
 
 export function InspectorList({
   label,

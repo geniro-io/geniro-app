@@ -103,7 +103,7 @@ const NO_CONTEXT: GoalChecksContext = {
   folder: null,
   agentName: null,
   cards: NO_CHECK_CARDS,
-  readOutput: () => Promise.reject(new Error('No thread is open.')),
+  readOutput: () => Promise.reject(new Error('No chat is open.')),
 };
 
 export const GOAL_STATUS_LABEL: Record<RunGoal['status'], string> = {

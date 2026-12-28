@@ -256,7 +256,7 @@ export function ShellRows({
   if (shells.length === 0) {
     return (
       <p className="text-[12px] max-sm:text-[13px] text-muted-foreground">
-        Nothing running — this thread&rsquo;s agents have no shell open.
+        No commands run now.
       </p>
     );
   }

@@ -117,7 +117,7 @@ function shown(el: HTMLElement): { view: string; heading: string } {
     view: [...el.querySelectorAll<HTMLElement>('[data-view]')]
       .find((view) => !view.hidden)!
       .getAttribute('data-view')!,
-    heading: el.querySelector('h2')!.textContent!,
+    heading: el.querySelector('h2')!.textContent,
   };
 }
 

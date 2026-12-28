@@ -3318,7 +3318,7 @@ describe('AgentCard workflows', () => {
     // and it is always the newest — the reverse of the launch order the
     // transcript hands over.
     const { el } = withWorkflows([card('a', 'first-run'), card('b', 'latest')]);
-    const rows = [...(section(el)?.querySelectorAll('button') ?? [])];
+    const rows = [...(section(el)?.querySelectorAll('li') ?? [])];
     expect(rows.map((row) => row.textContent)).toEqual([
       'latest1 agent · 219.3k tokens',
       'first-run1 agent · 219.3k tokens',

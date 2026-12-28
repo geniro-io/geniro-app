@@ -95,7 +95,7 @@ function processTitle(
       ? monitor
         ? 'the shell of an agent’s monitor'
         : detached
-          ? 'left running by this thread’s agents — no agent CLI holds it; stop it here or archive the thread'
+          ? 'left running by this chat’s agents, which hold it no more; stop it here or archive the chat'
           : 'the agent CLI geniro started'
       : process.link === 'group'
         ? 'outlived the shell that started it — kept by the CLI’s process group'
@@ -431,7 +431,7 @@ function DetachedSection({
         label={
           <span
             className="flex items-center gap-1"
-            title="Started by this thread’s agents and left running — no agent CLI holds them. Stop them here, or archive or delete the thread.">
+            title="Started by this chat’s agents and left running, held by none of them now. Stop them here, or archive or delete the chat.">
             Detached
             <span className="ml-1 tabular-nums">{groups.length}</span>
             {onStop === undefined ? null : (

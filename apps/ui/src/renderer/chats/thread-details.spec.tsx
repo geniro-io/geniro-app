@@ -74,7 +74,7 @@ const CHANGED: ChangesReading = {
   pullRequests: 0,
   folders: 1,
   noun: 'file',
-} as ChangesReading;
+};
 
 const props = (over: Partial<ThreadDetailsProps> = {}): ThreadDetailsProps => ({
   ...threadInspectorProps().details,

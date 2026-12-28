@@ -1,7 +1,6 @@
 import { Circle, Waypoints } from 'lucide-react';
 import { memo, useContext } from 'react';
 
-import { PanelActionRow } from '../components/panel-link-row';
 import { StateGlyph } from '../components/state-mark';
 import { RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
@@ -16,6 +15,7 @@ import {
   BlockStatusIcon,
   REVEALABLE_CARD_CLASS,
 } from './block-shell';
+import { INSPECTOR_NAME_CLASS, InspectorRow } from './inspector-parts';
 import { formatElapsed, RunSettledContext } from './live-row';
 import { useThreadOverride } from './thread-ui-memory';
 import { workflowCardStatus, type WorkflowEntry } from './transcript-groups';
@@ -409,11 +409,8 @@ function WorkflowMark({ status }: { status: BlockStatus }): React.JSX.Element {
 }
 
 /**
- * One workflow in the side panel's list — the same statement as the chip, in
- * the shape the panel's other rows take.
- *
- * `PanelActionRow` rather than `PanelLinkRow`: the press goes to a card in this
- * window, and the outward-link glyph is a promise about where a press lands.
+ * One workflow in the Details, its figures on a second line; a press goes to its
+ * card in the transcript.
  */
 export function WorkflowPanelRow({
   entry,
@@ -427,12 +424,23 @@ export function WorkflowPanelRow({
   const heading = workflowHeading(entry);
   const facts = workflowFactsParts(entry, { withRunning: false }).join(' · ');
   return (
-    <PanelActionRow
-      onClick={() => onReveal(entry.id)}
-      title={heading}
-      tooltip={facts === '' ? heading : `${heading} · ${facts}`}
-      icon={<WorkflowMark status={status} />}
-      meta={facts === '' ? undefined : facts}
-    />
+    <InspectorRow
+      icon={Waypoints}
+      trailing={<WorkflowMark status={status} />}
+      detail={
+        facts === '' ? null : (
+          <p className="m-0 pb-[4px] pl-[24px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+            {facts}
+          </p>
+        )
+      }>
+      <button
+        type="button"
+        title={`Show ${heading} in the chat`}
+        className={INSPECTOR_NAME_CLASS}
+        onClick={() => onReveal(entry.id)}>
+        {heading}
+      </button>
+    </InspectorRow>
   );
 }

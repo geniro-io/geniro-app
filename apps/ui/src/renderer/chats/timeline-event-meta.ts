@@ -234,8 +234,8 @@ export function eventSentence(
       return {
         name: null,
         words: isOutcomeKind(event.detail)
-          ? `Thread finished · ${OUTCOME_LABEL[event.detail]}`
-          : 'Thread finished',
+          ? `Chat finished · ${OUTCOME_LABEL[event.detail]}`
+          : 'Chat finished',
       };
     case ChatTimelineEventKind.Step:
       return { name: name ?? 'Agent', words: event.text ?? '' };

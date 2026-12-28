@@ -135,8 +135,8 @@ function TimelineSummary({
                 data-slot="thread-outcome"
                 title={
                   outcome.source === 'goals'
-                    ? 'How the thread ended, from its goals'
-                    : 'How the thread ended, as its agent recorded it'
+                    ? 'How the chat ended, from its goals'
+                    : 'How the chat ended, as its agent recorded it'
                 }
                 className={outcomeTone({ kind: outcome.kind })}>
                 {OUTCOME_LABEL[outcome.kind]}

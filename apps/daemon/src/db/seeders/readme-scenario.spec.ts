@@ -14,6 +14,7 @@ import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
+import { isSpendWithoutTurn } from '../../v1/stats/utils/polled-spend';
 import { Task } from '../../v1/tasks/entity/task.entity';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { standFixtureDb } from './__tests__/stand-fixture-db';
@@ -251,6 +252,24 @@ describe('the readme scenario', () => {
       const rows = await orm.em.fork().find(UsageEvent, readmeUsage);
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.filter((row) => row.model === null)).toEqual([]);
+    });
+
+    it('counts a turn for each reading of finished chats, and none for a request made beside a chat', async () => {
+      await seed(['readme']);
+      const rows = await orm.em
+        .fork()
+        .find(UsageEvent, { runId: { $like: `${README_PREFIX}usage-%` } });
+      expect(
+        Object.fromEntries(
+          rows.map((row) => [row.purpose, !isSpendWithoutTurn(row)]),
+        ),
+      ).toEqual({
+        lessons: true,
+        lessons_check: true,
+        suggested_reply: false,
+        thread_title: false,
+        memory_question: false,
+      });
     });
 
     it('spreads a month of spend over at least 25 of the last 30 days', async () => {

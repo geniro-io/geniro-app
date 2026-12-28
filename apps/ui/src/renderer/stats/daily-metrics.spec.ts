@@ -36,14 +36,14 @@ describe('the per-day tooltip and table', () => {
     const unpriced = day({ costUsd: null });
 
     expect(dailyMetricOf('cost').tip(unpriced)).toBe(
-      `${NOT_MEASURED} · 5 threads`,
+      `${NOT_MEASURED} · 5 chats`,
     );
     expect(cells('cost', unpriced)[0]).toEqual(['Spent', NOT_MEASURED]);
   });
 
   it('reads agent time nobody reported as not measured', () => {
     expect(dailyMetricOf('time').tip(day({ workedMs: null }))).toBe(
-      `${NOT_MEASURED} · 5 threads`,
+      `${NOT_MEASURED} · 5 chats`,
     );
   });
 

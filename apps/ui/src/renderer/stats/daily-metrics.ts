@@ -22,7 +22,7 @@ export const DAILY_METRIC_IDS = [
 
 export type DailyMetricId = (typeof DAILY_METRIC_IDS)[number];
 
-/** The hero tiles, which pick the chart. Lines is picked from the line of the rest. */
+/** The hero tiles, which pick the chart. Lines is picked beside Pull requests in the chart. */
 export const HERO_METRIC_IDS = [
   'cost',
   'time',
@@ -47,7 +47,7 @@ export interface DailyMetric {
   ticks: 'auto' | 'whole' | 'duration';
   /** A column's height, null for a day nobody measured. */
   valueOf: (day: DayPoint) => number | null;
-  /** Whether Running total is offered. */
+  /** Whether Total is offered beside Per day. */
   running: boolean;
   /** The tooltip's figures line. */
   tip: (day: DayPoint) => string;
@@ -55,8 +55,8 @@ export interface DailyMetric {
   table: readonly TableColumn[];
 }
 
-const threadsOf = (day: DayPoint): string =>
-  plural(day.threadsCreated, 'thread', 'threads', formatCount);
+const chatsOf = (day: DayPoint): string =>
+  plural(day.threadsCreated, 'chat', 'chats', formatCount);
 
 const orDash = (value: number | null, format: (value: number) => string) =>
   value === null ? NOT_MEASURED : format(value);
@@ -80,16 +80,16 @@ function lineFigure(
 const METRICS: Record<DailyMetricId, DailyMetric> = {
   cost: {
     id: 'cost',
-    title: 'Spend',
+    title: 'Spent',
     hint: 'per day',
     axis: formatUsdAxis,
     ticks: 'auto',
     valueOf: (day) => day.costUsd,
     running: true,
-    tip: (day) => `${spent(day)} · ${threadsOf(day)}`,
+    tip: (day) => `${spent(day)} · ${chatsOf(day)}`,
     table: [
       { header: 'Spent', cell: spent },
-      { header: 'Threads', cell: (day) => formatCount(day.threadsCreated) },
+      { header: 'Chats', cell: (day) => formatCount(day.threadsCreated) },
       {
         header: 'Tokens',
         cell: (day) => orDash(day.totalTokens, formatTokens),
@@ -98,32 +98,32 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
   },
   time: {
     id: 'time',
-    title: 'Agent time',
+    title: 'Worked',
     hint: 'per day',
     axis: formatDuration,
     ticks: 'duration',
     valueOf: (day) => day.workedMs,
     running: false,
-    tip: (day) => `${orDash(day.workedMs, formatDuration)} · ${threadsOf(day)}`,
+    tip: (day) => `${orDash(day.workedMs, formatDuration)} · ${chatsOf(day)}`,
     table: [
       {
-        header: 'Agent time',
+        header: 'Worked',
         cell: (day) => orDash(day.workedMs, formatDuration),
       },
-      { header: 'Threads', cell: (day) => formatCount(day.threadsCreated) },
+      { header: 'Chats', cell: (day) => formatCount(day.threadsCreated) },
     ],
   },
   threads: {
     id: 'threads',
-    title: 'Threads',
+    title: 'Chats',
     hint: 'started per day',
     axis: formatCountAxis,
     ticks: 'whole',
     valueOf: (day) => day.threadsCreated,
     running: false,
-    tip: threadsOf,
+    tip: chatsOf,
     table: [
-      { header: 'Threads', cell: (day) => formatCount(day.threadsCreated) },
+      { header: 'Chats', cell: (day) => formatCount(day.threadsCreated) },
     ],
   },
   pullRequests: {
@@ -166,12 +166,12 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
   },
 };
 
-/** The metric a tile or the Lines figure names. */
+/** The metric a tile or the chart's Lines switch names. */
 export function dailyMetricOf(id: DailyMetricId): DailyMetric {
   return METRICS[id];
 }
 
-/** What Running total's table says: the figure its line draws, through each day. */
+/** What Total's table says: the figure its line draws, through each day. */
 export const RUNNING_TOTAL_TABLE: readonly TableColumn[] = [
   {
     header: 'Total so far',

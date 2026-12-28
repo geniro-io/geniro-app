@@ -32,7 +32,6 @@ describe('KpiTile hero', () => {
         caption="Spent"
         value="$1.00"
         sub="$1.00 a day"
-        trend={[1, 2, 3]}
         selected
         onSelect={onSelect}
       />,
@@ -57,7 +56,6 @@ describe('KpiTile hero', () => {
         value={null}
         sub="$0 a day"
         reason="cursor reported no cost"
-        trend={[1, 2]}
       />,
     );
     expect(el.textContent).toContain('—');
@@ -65,6 +63,26 @@ describe('KpiTile hero', () => {
       'cursor reported no cost',
     );
     expect(el.querySelector('[data-slot="kpi-sub"]')).toBeNull();
-    expect(el.querySelector('[data-slot="kpi-sparkline"]')).toBeNull();
+  });
+
+  it('keeps its "?" outside the tile’s own button, so a press on it picks nothing', () => {
+    const onSelect = vi.fn();
+    const el = render(
+      <KpiTile
+        layout="hero"
+        caption="Chats"
+        value="3"
+        help={<button type="button" aria-label="About Chats" />}
+        onSelect={onSelect}
+      />,
+    );
+    const help = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="About Chats"]',
+    )!;
+    expect(help.closest('[data-slot="kpi-tile"]')).toBeNull();
+    act(() => {
+      help.click();
+    });
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

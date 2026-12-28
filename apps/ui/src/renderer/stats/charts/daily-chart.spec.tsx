@@ -111,8 +111,8 @@ describe('DailyChartCard', () => {
       <DailyChartCard
         days={days(rows)}
         metric={metric}
-        range="Aug 10 – 12"
-        phone={false}
+        onMetric={() => undefined}
+        linesMeasured
       />,
     );
 
@@ -125,11 +125,36 @@ describe('DailyChartCard', () => {
     expect(floored).toEqual([true, false, true]);
   });
 
+  it('keeps a year of days inside the plot, so All time does not read as empty', () => {
+    const [first] = days([{ cost: 2 }]);
+    const el = render(
+      <DailyChartCard
+        days={Array.from({ length: 370 }, (_, index) => ({
+          ...first!,
+          date: new Date(Date.UTC(2026, 0, 1 + index))
+            .toISOString()
+            .slice(0, 10),
+        }))}
+        metric="cost"
+        onMetric={() => undefined}
+        linesMeasured
+      />,
+    );
+
+    const columns = el.querySelector('[data-slot="daily-column"]')!;
+    expect(columns.parentElement!.classList.contains('gap-0')).toBe(true);
+  });
+
   it('leaves a day nobody measured without a column bar, not a zero one', () => {
     const rows = days([{ cost: 2 }, { cost: 2 }, { cost: 2 }]);
     rows[1] = { ...rows[1]!, costUsd: null };
     const el = render(
-      <DailyChartCard days={rows} metric="cost" range="" phone={false} />,
+      <DailyChartCard
+        days={rows}
+        metric="cost"
+        onMetric={() => undefined}
+        linesMeasured={false}
+      />,
     );
 
     const bars = [...el.querySelectorAll('[data-slot="daily-column"]')].map(
@@ -141,27 +166,55 @@ describe('DailyChartCard', () => {
     ).toContain('—');
   });
 
-  it('names the period beside Spend only, and on a desktop window only', () => {
+  it('offers Per day and Total on Spent, and names the unit of a chart that has neither', () => {
+    const spent = draw([{ cost: 1 }]);
     expect(
-      draw([{ cost: 1 }]).querySelector('[data-slot="figure-block-hint"]')!
-        .textContent,
-    ).toBe('per day · Aug 10 – 12');
+      [...spent.querySelectorAll('[aria-label="Chart mode"] button')].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Per day', 'Total']);
+    expect(spent.querySelector('[data-slot="figure-block-hint"]')).toBeNull();
     act(() => root?.unmount());
     container?.remove();
-    const phone = render(
+
+    const chats = draw([{ cost: 1 }], 'threads');
+    expect(chats.querySelector('h3')!.textContent).toBe('Chats');
+    expect(chats.querySelector('[aria-label="Chart mode"]')).toBeNull();
+    expect(
+      chats.querySelector('[data-slot="figure-block-hint"]')!.textContent,
+    ).toBe('started per day');
+  });
+
+  it('switches the pull requests’ chart to the lines, only while some were measured', () => {
+    const picked: string[] = [];
+    const el = render(
       <DailyChartCard
-        days={days([{ cost: 1 }])}
-        metric="cost"
-        range="Aug 10 – 12"
-        phone
+        days={days([{ added: 5, removed: 1 }])}
+        metric="pullRequests"
+        onMetric={(metric) => picked.push(metric)}
+        linesMeasured
       />,
     );
-    expect(
-      phone.querySelector('[data-slot="figure-block-hint"]')!.textContent,
-    ).toBe('per day');
-    expect(
-      phone.querySelector('[role="group"][aria-label="Chart mode"]'),
-    ).toBeNull();
+    const lines = [
+      ...el.querySelectorAll<HTMLButtonElement>('[aria-label="Figure"] button'),
+    ].find((button) => button.textContent === 'Lines')!;
+    act(() => {
+      lines.click();
+    });
+    expect(picked).toEqual(['lines']);
+    act(() => root?.unmount());
+    container?.remove();
+
+    const unmeasured = render(
+      <DailyChartCard
+        days={days([{ cost: 1 }])}
+        metric="pullRequests"
+        onMetric={() => undefined}
+        linesMeasured={false}
+      />,
+    );
+    expect(unmeasured.querySelector('[aria-label="Figure"]')).toBeNull();
+    expect(unmeasured.querySelector('h3')!.textContent).toBe('Pull requests');
   });
 
   it('draws Lines as added above a centre line and removed below it, both in the one chart-1 hue', () => {
@@ -192,7 +245,12 @@ describe('DailyChartCard', () => {
   it('says nothing was measured rather than drawing empty axes', () => {
     const rows = days([{ cost: 1 }]).map((day) => ({ ...day, costUsd: null }));
     const el = render(
-      <DailyChartCard days={rows} metric="cost" range="" phone={false} />,
+      <DailyChartCard
+        days={rows}
+        metric="cost"
+        onMetric={() => undefined}
+        linesMeasured={false}
+      />,
     );
 
     expect(
@@ -201,17 +259,51 @@ describe('DailyChartCard', () => {
     expect(el.querySelector('[data-slot="daily-column"]')).toBeNull();
   });
 
-  it('keeps saying nothing was measured on Running total, never drawing a $0 line', () => {
+  it('draws the Total of one day as a point at that day, with no slope to it', () => {
+    const pressTotal = (el: HTMLElement): void =>
+      act(() => {
+        [...el.querySelectorAll('button')]
+          .find((button) => button.textContent === 'Total')!
+          .click();
+      });
+    const one = draw([{ cost: 11.08 }]);
+    pressTotal(one);
+
+    expect(one.querySelector('[data-slot="running-total"] svg')).toBeNull();
+    expect(
+      one
+        .querySelector('[data-slot="running-total-end"]')!
+        .classList.contains('left-[8px]'),
+    ).toBe(true);
+    expect(
+      one.querySelector('[data-slot="running-total-label"]')!.textContent,
+    ).toBe('$11.08');
+    act(() => root?.unmount());
+    container?.remove();
+
+    const two = draw([{ cost: 1 }, { cost: 2 }]);
+    pressTotal(two);
+    expect(
+      two.querySelector('[data-slot="running-total"] svg polyline'),
+    ).not.toBeNull();
+  });
+
+  it('keeps saying nothing was measured on Total, never drawing a $0 line', () => {
     const rows = days([{ cost: 1 }, { cost: 2 }]).map((day) => ({
       ...day,
       costUsd: null,
       cumulativeUsd: 0,
     }));
     const el = render(
-      <DailyChartCard days={rows} metric="cost" range="" phone={false} />,
+      <DailyChartCard
+        days={rows}
+        metric="cost"
+        onMetric={() => undefined}
+        linesMeasured={false}
+      />,
     );
     const total = [...el.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Running total',
+      (button) => button.textContent === 'Total',
     )!;
     act(() => {
       total.click();
@@ -231,7 +323,7 @@ describe('DailyChartCard', () => {
     expect(el.textContent).not.toContain('$0');
   });
 
-  it('shows each day’s total so far in the table of Running total, and the day’s own spend in Per day', () => {
+  it('shows each day’s total so far in the table of Total, and the day’s own spend in Per day', () => {
     const el = draw([
       { cost: 0.42 },
       { cost: 0.18 },
@@ -254,14 +346,14 @@ describe('DailyChartCard', () => {
         )
         .filter((cells) => cells.length > 0);
 
-    pressText('Running total');
+    pressText('Total');
     act(() => {
       el.querySelector<HTMLButtonElement>(
         '[aria-label="Show as a table"]',
       )!.click();
     });
 
-    expect(table().getAttribute('aria-label')).toBe('Spend running total');
+    expect(table().getAttribute('aria-label')).toBe('Spent running total');
     expect(table().textContent).toContain('Total so far');
     expect(spentByDay()).toEqual([
       ['Aug 13', '$12.74'],
@@ -271,7 +363,7 @@ describe('DailyChartCard', () => {
     ]);
 
     pressText('Per day');
-    expect(table().getAttribute('aria-label')).toBe('Spend per day');
+    expect(table().getAttribute('aria-label')).toBe('Spent per day');
     expect(spentByDay()).toEqual([
       ['Aug 13', '$12.14'],
       ['Aug 12', '—'],

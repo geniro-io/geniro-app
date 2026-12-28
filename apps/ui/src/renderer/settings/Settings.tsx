@@ -154,7 +154,7 @@ import {
   RecentNotifications,
   useNotificationLog,
 } from './notification-rows';
-import { PageBannerSlotContext } from './page-banner';
+import { PAGE_BANNER_SLOT_CLASS, PageBannerSlotContext } from './page-banner';
 import { PluginsSettings } from './plugins-settings';
 import { PracticeSettingsRow } from './practice-settings-row';
 import { RemoteAccess } from './remote-access';
@@ -1740,6 +1740,7 @@ export function Settings({
                     client={client}
                     headerLead={listToggle}
                     onBack={() => onSectionOpenChange?.(false)}
+                    sectionOpen={sectionOpen}
                   />
                 </Suspense>
               </div>
@@ -1779,10 +1780,7 @@ export function Settings({
                 className={PAGE_BODY_SCROLL}>
                 <div
                   ref={setBannerSlot}
-                  className={cn(
-                    SETTINGS_COLUMN,
-                    'pointer-events-none sticky top-0 z-10 flex flex-col gap-[8px] bg-background pt-[8px] empty:pt-0',
-                  )}
+                  className={cn(SETTINGS_COLUMN, PAGE_BANNER_SLOT_CLASS)}
                 />
                 <div
                   className={cn(

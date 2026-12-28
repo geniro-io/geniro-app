@@ -13,6 +13,7 @@
 - Changes, a linked file and an agent's page open on the Mac as pages over the content, with Back at the left and the title bar and the rail in sight (they were full-screen windows with a ✕).
 - The terminal is a drawer under the open chat, 240px high, not across the window; on another page it stands at the window's foot. The browser and the terminal open from ⋯.
 - An agent has one colour everywhere in a chat: its card, its page, its lane in Time and cost.
+- Usage (replaces Step 10's layout): the four figures carry no sparkline, lines added and removed stand under Pull requests, whose chart switches to them, the running total is "Total", and Replies and tokens, How chats ended, Tools and connections and Geniro's own requests are rows that each state a figure and open a page of their own. A phone lists Where it went as name, amount and bar; a press opens the rest of a row.
 - Hint text: `#686868` light, `#929292` dark, for 4.5:1 on every surface; the mocks draw `#6e6e6e` and `#8f8f8f`.
 
 Card GEN-363. The redesign is agreed screen by screen with the user, then implemented in one go after the last screen. This file is the running record: what was shown, what was decided, what the implementation must do. **Repository copy:** start from `README.md`. `references.md` labels every reference screenshot under `shots/`; rejected and alternative drawings, and the screenshots of the app before the redesign (`shots/current*`), are not in the repository. The section "Open questions resolved" near the end overrides earlier steps where they disagree.

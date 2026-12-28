@@ -4,6 +4,12 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import type { ImageCodec } from './normalize-image';
+import {
+  MAX_ATTACHMENT_BYTES,
+  type StagedAttachment,
+  useAttachments,
+} from './use-attachments';
 import {
   appendPaths,
   CHAT_UPLOAD_MAX_BYTES,
@@ -189,5 +195,125 @@ describe('useFileAttach', () => {
     expect(harness.error()).toBe('could not upload a.txt: daemon said no');
     expect(harness.uploading()).toBe(false);
     expect(target.delivered).toEqual([]);
+  });
+});
+
+describe('useFileAttach — pictures picked for a composer', () => {
+  const HEAVY = MAX_ATTACHMENT_BYTES + 1;
+  const opens: ImageCodec = {
+    decode: () =>
+      Promise.resolve({
+        width: 1320,
+        height: 2868,
+        source: 'bitmap',
+        close: () => {},
+      }),
+    encode: (_image, _width, _height, mediaType) =>
+      Promise.resolve(new Blob(['shrunk'], { type: mediaType })),
+  };
+  const opensNothing: ImageCodec = {
+    decode: () => Promise.reject(new Error('not decodable')),
+    encode: () => Promise.reject(new Error('unreachable')),
+  };
+
+  /** Waits for `check`, letting React draw what landed before each try. */
+  const drawn = (check: () => void): Promise<void> =>
+    vi.waitFor(async () => {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      check();
+    });
+
+  function mountComposer(
+    codec: ImageCodec,
+    overrides: Partial<FileAttachTarget>,
+  ): {
+    pick: (files: File[]) => void;
+    staged: () => StagedAttachment[];
+    error: () => string | null;
+    busy: () => boolean;
+    delivered: { owner: string; paths: readonly string[] }[];
+  } {
+    const target = targetOf(overrides);
+    let stage!: ReturnType<typeof useAttachments>;
+    let clip!: ReturnType<typeof useFileAttach>;
+    function Probe(): null {
+      stage = useAttachments(codec);
+      clip = useFileAttach({ ...target, stageImages: stage.addFiles });
+      return null;
+    }
+    root = openRoot().root;
+    act(() => root!.render(<Probe />));
+    return {
+      pick: (files) => act(() => clip.attach(files)),
+      staged: () => stage.attachments,
+      error: () => stage.error ?? clip.error,
+      busy: () => stage.reading || clip.uploading,
+      delivered: target.delivered,
+    };
+  }
+
+  it('attaches a heavy screenshot and an iPhone photo as pictures on a phone', async () => {
+    const upload = vi.fn(() => Promise.reject(new Error('unreachable')));
+    const composer = mountComposer(opens, { remote: true, upload });
+
+    composer.pick([
+      file('IMG_7910.png', 'image/png', HEAVY),
+      file('IMG_7911.heic', 'image/heic'),
+    ]);
+    expect(composer.busy()).toBe(true);
+    await drawn(() => expect(composer.busy()).toBe(false));
+
+    expect(composer.staged().map((a) => [a.name, a.mediaType, a.data])).toEqual(
+      [
+        ['IMG_7910.png', 'image/png', btoa('shrunk')],
+        ['IMG_7911.heic', 'image/png', btoa('shrunk')],
+      ],
+    );
+    expect(upload).not.toHaveBeenCalled();
+    expect(composer.delivered).toEqual([]);
+    expect(composer.error()).toBeNull();
+  });
+
+  it('uploads what a phone cannot shrink, into the draft it was picked for', async () => {
+    let owner = 'run-1';
+    const composer = mountComposer(opensNothing, {
+      remote: true,
+      currentOwner: () => owner,
+      upload: (f) => Promise.resolve(`/Mac/${f.name}`),
+    });
+
+    composer.pick([
+      file('moving.gif', 'image/gif', HEAVY),
+      file('broken.png', 'image/png', HEAVY),
+      file('IMG_7911.heic', 'image/heic'),
+    ]);
+    owner = 'run-2';
+    await drawn(() => expect(composer.delivered).toHaveLength(3));
+
+    expect(composer.delivered).toEqual([
+      { owner: 'run-1', paths: ['/Mac/moving.gif'] },
+      { owner: 'run-1', paths: ['/Mac/broken.png'] },
+      { owner: 'run-1', paths: ['/Mac/IMG_7911.heic'] },
+    ]);
+    expect(composer.staged()).toEqual([]);
+    expect(composer.error()).toBeNull();
+  });
+
+  it('writes the path of a heavy picture on the Mac, where the file is', () => {
+    const composer = mountComposer(opens, {});
+
+    composer.pick([
+      file('shot.png', 'image/png', HEAVY),
+      file('photo.heic', 'image/heic'),
+    ]);
+
+    expect(composer.delivered).toEqual([
+      { owner: 'run-1', paths: ['/Users/me/shot.png', '/Users/me/photo.heic'] },
+    ]);
+    expect(composer.busy()).toBe(false);
   });
 });

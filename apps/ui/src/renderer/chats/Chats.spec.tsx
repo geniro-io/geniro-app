@@ -34677,13 +34677,16 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
     return {
       release: async () => {
         await act(async () => {
-          for (const resolve of waiting.splice(0)) {
-            resolve();
-          }
-          // One macrotask drains every microtask the read chains through.
-          await new Promise((resolve) => {
-            setTimeout(resolve, 0);
-          });
+          // Images are read one at a time, so each release lets the next begin.
+          do {
+            for (const resolve of waiting.splice(0)) {
+              resolve();
+            }
+            // One macrotask drains every microtask the read chains through.
+            await new Promise((resolve) => {
+              setTimeout(resolve, 0);
+            });
+          } while (waiting.length > 0);
         });
       },
     };

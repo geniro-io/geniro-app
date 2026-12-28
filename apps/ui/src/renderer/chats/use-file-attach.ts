@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
+import type { PickedImageOptions } from './use-attachments';
 
 /**
  * TWIN LIMIT: apps/daemon/src/v1/agents/chat.types.ts CHAT_UPLOAD_MAX_BYTES.
@@ -44,7 +45,7 @@ export interface FileAttachTarget {
    * Stage what can travel as image bytes and answer with the rest —
    * `useAttachments().addFiles`.
    */
-  stageImages: (files: readonly File[]) => File[];
+  stageImages: (files: readonly File[], options?: PickedImageOptions) => File[];
   /** The file's absolute path on this Mac, or null — `GeniroApi.filePath`. */
   resolvePath: (file: File) => string | null;
   /** Store one file's bytes on the Mac and answer with its path there. */
@@ -68,8 +69,10 @@ export interface FileAttachTarget {
  * - Any other file on the Mac becomes its PATH in the message — the rule a
  *   pasted file already follows (`paste-file-paths.ts`): the file is here, the
  *   agent can open it, and a copy would go stale.
- * - On a phone there is no path to offer, so the file is UPLOADED to the Mac
- *   and the path of that copy goes into the message instead.
+ * - On a phone every picture the browser can open is staged, shrunk and
+ *   re-encoded where it must be. There is no path to offer for anything else, so
+ *   that file is UPLOADED to the Mac and the path of that copy goes into the
+ *   message instead.
  *
  * `uploading` answers for the draft on screen, the rule `useAttachments`'
  * `reading` follows: Send waits for it, or a message pressed straight after a
@@ -91,58 +94,69 @@ export function useFileAttach(target: FileAttachTarget): {
   const targetRef = useRef(target);
   targetRef.current = target;
 
+  const uploadAll = useLatestCallback(
+    (files: readonly File[], owner: string): void => {
+      const sendable = files.filter((file) => {
+        if (file.size > CHAT_UPLOAD_MAX_BYTES) {
+          setError(
+            `${file.name} is larger than ${Math.floor(CHAT_UPLOAD_MAX_BYTES / 1024 / 1024)}MB`,
+          );
+          return false;
+        }
+        return true;
+      });
+      if (sendable.length === 0) {
+        return;
+      }
+      const id = nextIdRef.current++;
+      setPending((list) => [...list, { id, owner }]);
+      // One after another rather than all at once: each is a whole file's bytes
+      // over the Wi-Fi, and in order so the paths land in the order picked.
+      void (async () => {
+        for (const file of sendable) {
+          try {
+            const path = await targetRef.current.upload(file);
+            targetRef.current.deliver(owner, [path]);
+          } catch (err: unknown) {
+            setError(
+              `could not upload ${file.name}: ${
+                err instanceof Error ? err.message : String(err)
+              }`,
+            );
+          }
+        }
+      })().finally(() => {
+        setPending((list) => list.filter((entry) => entry.id !== id));
+      });
+    },
+    [],
+  );
+
   const attach = useLatestCallback((files: readonly File[]): void => {
     const current = targetRef.current;
     setError(null);
+    // Whose draft these were picked for, captured NOW: an upload can outlive
+    // the switch to another thread.
+    const owner = current.currentOwner();
+    if (current.remote) {
+      const rest = current.stageImages(files, {
+        shrink: true,
+        giveBack: (file) => uploadAll([file], owner),
+      });
+      uploadAll(rest, owner);
+      return;
+    }
     const rest = current.stageImages(files);
     if (rest.length === 0) {
       return;
     }
-    // Whose draft these were picked for, captured NOW: an upload can outlive
-    // the switch to another thread.
-    const owner = current.currentOwner();
-    if (!current.remote) {
-      const paths = rest
-        .map((file) => current.resolvePath(file))
-        .filter((path): path is string => path !== null && path.length > 0);
-      if (paths.length < rest.length) {
-        setError('some of those files have no path on this Mac');
-      }
-      current.deliver(owner, paths);
-      return;
+    const paths = rest
+      .map((file) => current.resolvePath(file))
+      .filter((path): path is string => path !== null && path.length > 0);
+    if (paths.length < rest.length) {
+      setError('some of those files have no path on this Mac');
     }
-    const sendable = rest.filter((file) => {
-      if (file.size > CHAT_UPLOAD_MAX_BYTES) {
-        setError(
-          `${file.name} is larger than ${Math.floor(CHAT_UPLOAD_MAX_BYTES / 1024 / 1024)}MB`,
-        );
-        return false;
-      }
-      return true;
-    });
-    if (sendable.length === 0) {
-      return;
-    }
-    const id = nextIdRef.current++;
-    setPending((list) => [...list, { id, owner }]);
-    // One after another rather than all at once: each is a whole file's bytes
-    // over the Wi-Fi, and in order so the paths land in the order picked.
-    void (async () => {
-      for (const file of sendable) {
-        try {
-          const path = await targetRef.current.upload(file);
-          targetRef.current.deliver(owner, [path]);
-        } catch (err: unknown) {
-          setError(
-            `could not upload ${file.name}: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          );
-        }
-      }
-    })().finally(() => {
-      setPending((list) => list.filter((entry) => entry.id !== id));
-    });
+    current.deliver(owner, paths);
   }, []);
 
   const clearError = useLatestCallback((): void => setError(null), []);

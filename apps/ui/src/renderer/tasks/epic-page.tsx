@@ -40,6 +40,7 @@ import { Textarea } from '../components/ui/textarea';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { type BoardCrumb, BoardCrumbs } from './board-crumbs';
 import { BoardMenu } from './board-menu';
 import { RowStateMark } from './board-state';
 import { doneWords, EpicRing, openWords, taskCount } from './epic-look';
@@ -62,7 +63,7 @@ import { targetLabel, targetOf } from './task-target';
 import { TaskTypeIcon } from './task-type-icon';
 import type { EpicApi } from './use-epic';
 
-/** A big task's own page: what is asked of the user, its tasks by step, and when it is done. */
+/** An initiative's own page: what is asked of the user, its tasks by step, and when it is done. */
 export function EpicPage({
   epic,
   tasks,
@@ -72,7 +73,8 @@ export function EpicPage({
   onResumeAutopilot,
   refused,
   onDismissRefused,
-  onBack,
+  back,
+  parents,
   onOpenTask,
   onAddTask,
   onOpenThread,
@@ -93,7 +95,10 @@ export function EpicPage({
   /** Why the last change of the card itself was refused. */
   refused: string | null;
   onDismissRefused: () => void;
-  onBack: () => void;
+  /** Where the page was opened from. */
+  back: BoardCrumb;
+  /** The project and its list of initiatives. */
+  parents: readonly BoardCrumb[];
   onOpenTask: (taskId: string) => void;
   onAddTask: () => void;
   onOpenThread?: (runId: string) => void;
@@ -131,7 +136,7 @@ export function EpicPage({
         value={epic}
         onChange={onChange}
         context={workerContext}
-        who="Agent of this big task"
+        who="Agent of this initiative"
       />
       <PropertyRow name="Priority">
         <PriorityPicker
@@ -179,23 +184,23 @@ export function EpicPage({
           <Button
             variant="ghost"
             size="bar"
-            aria-label="Back to big tasks"
-            onClick={onBack}>
+            aria-label={`Back to ${back.label}`}
+            onClick={back.onPress}>
             <ChevronLeft className="size-[20px]" aria-hidden />
           </Button>
         ) : (
-          <button
-            type="button"
-            onClick={onBack}
-            className="-ml-[4px] flex cursor-pointer items-center gap-[6px] rounded-md px-[4px] text-[13px] text-muted-foreground focus-outline is-hover:text-foreground">
-            <ChevronLeft className="size-[14px]" aria-hidden />
-            Big tasks
-          </button>
+          <BoardCrumbs back={back} parents={parents}>
+            <span className="shrink-0 font-mono text-[12px] text-hint">
+              {identifier}
+            </span>
+          </BoardCrumbs>
         )}
-        <span className="ml-[6px] shrink-0 font-mono text-[12px] text-hint max-sm:ml-0 max-sm:font-sans max-sm:text-[15px] max-sm:font-semibold max-sm:text-foreground">
-          {identifier}
-        </span>
-        <span className="ml-auto flex items-center gap-[6px]">
+        {phone ? (
+          <span className="shrink-0 text-[15px] font-semibold">
+            {identifier}
+          </span>
+        ) : null}
+        <span className="ml-auto flex shrink-0 items-center gap-[6px]">
           <BoardMenu
             label="More actions"
             groups={[
@@ -232,14 +237,14 @@ export function EpicPage({
                     : [
                         {
                           value: 'done',
-                          label: 'Close the big task',
+                          label: 'Close the initiative',
                           icon: (
                             <CircleCheck className="size-[14px]" aria-hidden />
                           ),
                         },
                         {
                           value: 'canceled',
-                          label: 'Cancel big task',
+                          label: 'Cancel initiative',
                           subLabel: 'Its tasks stay as they are',
                           icon: <CircleX className="size-[14px]" aria-hidden />,
                         },
@@ -250,7 +255,7 @@ export function EpicPage({
                 items: [
                   {
                     value: 'delete',
-                    label: 'Delete big task…',
+                    label: 'Delete initiative…',
                     icon: <Trash2 className="size-[14px]" aria-hidden />,
                     tone: 'destructive' as const,
                   },
@@ -300,10 +305,10 @@ export function EpicPage({
               {editor.goal}
             </div>
             <DataState
-              what="the big task"
+              what="the initiative"
               data={api.epic}
               error={api.readError}
-              loading="Loading the big task…"
+              loading="Loading the initiative…"
               onRetry={api.retry}>
               {(read) => (
                 <>
@@ -392,8 +397,8 @@ export function EpicPage({
       <ConfirmDialog
         open={confirming}
         busy={deleting}
-        title={`Delete the big task ${identifier ?? ''}?`}
-        confirmLabel="Delete big task"
+        title={`Delete the initiative ${identifier ?? ''}?`}
+        confirmLabel="Delete initiative"
         busyLabel="Deleting…"
         onCancel={() => setConfirming(false)}
         onConfirm={() => {
@@ -406,8 +411,8 @@ export function EpicPage({
           });
         }}>
         {tasks.length === 0
-          ? 'The big task and its plan are deleted for good.'
-          : `The big task and its plan are deleted for good. Its ${taskCount(tasks.length)} ${tasks.length === 1 ? 'stays' : 'stay'} in the project without a big task.`}
+          ? 'The initiative and its plan are deleted for good.'
+          : `The initiative and its plan are deleted for good. Its ${taskCount(tasks.length)} ${tasks.length === 1 ? 'stays' : 'stay'} in the project without an initiative.`}
       </ConfirmDialog>
     </div>
   );
@@ -699,7 +704,7 @@ export function EpicAsk({
         actions={
           <>
             <Button onClick={onClose}>
-              {allMet ? 'Close the big task' : 'Close as it is'}
+              {allMet ? 'Close the initiative' : 'Close as it is'}
             </Button>
             {allMet ? null : (
               <Button

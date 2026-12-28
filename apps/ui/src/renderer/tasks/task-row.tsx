@@ -52,7 +52,7 @@ export function taskWords(
     rowStateWords(state, taskKey),
     task.priority === 'none' ? null : priorityMeta(task.priority).label,
     task.labels.length === 0 ? null : `labels ${task.labels.join(', ')}`,
-    task.parent === null ? null : `big task ${task.parent.title}`,
+    task.parent === null ? null : `initiative ${task.parent.title}`,
   ]
     .filter((part) => part !== null)
     .join(' — ');
@@ -71,7 +71,7 @@ export function shownOf(
   };
 }
 
-/** A big task's status follows its plan, so it is never dragged into another one. */
+/** An initiative's status follows its plan, so it is never dragged into another one. */
 export function movable(task: Pick<TaskDto, 'type'>): boolean {
   return task.type !== TaskType.Epic;
 }

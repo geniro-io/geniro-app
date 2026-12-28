@@ -11,7 +11,7 @@ const PHASE_ORDER: readonly EpicPhase[] = [
   EpicPhase.Draft,
 ];
 
-/** The big tasks still at work, those that wait on the user first. */
+/** The initiatives still at work, those that wait on the user first. */
 export function openEpicsOf(
   epics: readonly TaskDto[],
   waits: (epic: TaskDto) => boolean,

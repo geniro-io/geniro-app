@@ -91,7 +91,7 @@ const HANDOFF_ARG = {
   required: ['changed'],
   additionalProperties: false,
   description:
-    `The note a task of an epic leaves for the tasks after it, each part at most ${TASK_HANDOFF_FIELD_MAX} characters. ` +
+    `The note a task of an initiative leaves for the tasks after it, each part at most ${TASK_HANDOFF_FIELD_MAX} characters. ` +
     'Required to move such a task to `in_review` or `done`: without it the move is refused (HANDOFF_REQUIRED) and ' +
     `nothing is saved. Send it in the same call as \`status\` and \`report\`: \`${EPIC_TASK_FINISH_EXAMPLE}\`. Replaces an earlier note.`,
 };
@@ -441,7 +441,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
     description:
       'List cards on the board — key, id, type, title, column, priority, labels, due date, whether an agent run is ' +
       'attached, `waitingOn`: the keys of the cards blocking it that are not closed yet (empty when none), and, for a ' +
-      'task of an epic, its `epic` and `step`; an epic has its `phase`, `progress` and what it `needsUser` for — ' +
+      'task of an initiative (type `epic`), its `epic` and `step`; an initiative has its `phase`, `progress` and what it `needsUser` for — ' +
       'ordered by column then position. Use it when you need to find a card (by words, label or ' +
       'column) or see what a board holds before filing a duplicate. Do not use it to read one card in full — ' +
       'get_task does that.',
@@ -460,7 +460,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
         epic: {
           type: 'string',
           description:
-            'Only the tasks of this epic — its key (e.g. "GEN-40") or id. Omit for any.',
+            'Only the tasks of this initiative — its key (e.g. "GEN-40") or id. Omit for any.',
         },
         status: {
           type: 'array',
@@ -493,9 +493,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'Read one card in full: key, type, title, description, column, priority, labels, due date, `blockedBy` (each card ' +
       'it waits on: key, id, title, column) with `waitingOnBlockers` (true while any of them is not closed, so an ' +
       'armed autopilot will not start it), its own run ' +
-      'configuration (a null field inherits the epic’s, for a task of one, then the project’s, listed beside it), the agent’s report, its branch, ' +
-      'worktree and run, `workplace` (whether that run works in a worktree of its own or in the folder’s current checkout), attached files (name, path and size of every one) and pull requests. A task of an epic also has its `epic`, the other tasks ' +
-      'there (`epicTasks`) and the `handoff` note it left; an epic has its `base_revision`, `done_when`, `tasks`, the ' +
+      'configuration (a null field inherits the initiative’s, for a task of one, then the project’s, listed beside it), the agent’s report, its branch, ' +
+      'worktree and run, `workplace` (whether that run works in a worktree of its own or in the folder’s current checkout), attached files (name, path and size of every one) and pull requests. A task of an initiative (type `epic`) also has its `epic`, the other tasks ' +
+      'there (`epicTasks`) and the `handoff` note it left; an initiative has its `base_revision`, `done_when`, `tasks`, the ' +
       `\`proposal\` waiting for the user and its last \`check\`, which is what \`${HOST_PLAN_EPIC_TOOL}\` starts from.` +
       ' Use it when you need a card’s current state — the user ' +
       'can move a card at any time — or its full brief. When this conversation is WORKING a card, omit `task` to ' +
@@ -554,7 +554,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'Change a card — any of its fields, its column, and the agent report — in one call; only the fields you ' +
       'pass change. Use it when you change or move any card, and, when this conversation is WORKING a card, to finish it: ' +
       'send `report` together with `status` (`in_review` when there is something for a person to review, `done` ' +
-      `only when nothing is left to review, \`failed\` when you could not do the task). A task of an epic takes \`handoff: {changed, follow, left_plan}\` in that same call. For the card you are working, ` +
+      `only when nothing is left to review, \`failed\` when you could not do the task). A task of an initiative takes \`handoff: {changed, follow, left_plan}\` in that same call. For the card you are working, ` +
       '`task` may be omitted, and it may go to any column except a `backlog` or `todo` an ARMED autopilot takes ' +
       'work from (it would start the card again). Put it back in `backlog` or `todo` when the user asks or the ' +
       'work is put off; it stays there until you or a person moves it, also while you go on working. The run-owned fields — the run, branch, worktree, number and ' +
@@ -562,7 +562,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       AUTOPILOT_HAZARD +
       ' ' +
       NOT_A_CHECKLIST +
-      ` What an epic holds is changed only through \`${HOST_PLAN_EPIC_TOOL}\`, never here.` +
+      ` What an initiative holds is changed only through \`${HOST_PLAN_EPIC_TOOL}\`, never here.` +
       ' Do NOT use it to narrate progress while you work — a report is the final account — and do not use it to ' +
       'create a card (create_task) or delete one (delete_task).',
     inputSchema: withSynonymProperties(

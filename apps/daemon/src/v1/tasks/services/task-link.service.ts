@@ -328,7 +328,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     if (task.type === 'epic') {
       throw new TaskLinkRefusal(
-        `${label} is an epic: no thread works it as a task. Attach the thread to one of its tasks.`,
+        `${label} is an initiative: no thread works it as a task. Attach the thread to one of its tasks.`,
       );
     }
     if (run.projectId !== task.projectId) {

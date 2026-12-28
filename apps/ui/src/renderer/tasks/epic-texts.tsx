@@ -55,7 +55,7 @@ export function EpicTitle({
     <div className="flex flex-col gap-[4px]">
       <LiveInput
         autoFocus={editor.field === 'typing'}
-        aria-label="Big task title"
+        aria-label="Initiative title"
         aria-invalid={editor.field === 'unsaved' || undefined}
         text={editor.text}
         maxLength={TASK_TITLE_MAX}
@@ -118,7 +118,7 @@ export function EpicGoal({
         type="button"
         onClick={start}
         className="cursor-pointer self-start rounded-md text-left text-[14px] leading-[21px] text-hint focus-outline-label is-hover:text-foreground">
-        What should be true once this big task is done?
+        What should be true once this initiative is done?
       </button>
     ) : (
       <div className="group/goal flex min-w-0 items-start justify-between gap-[6px] text-[14px] leading-[21px] text-muted-foreground max-sm:text-[16px]/[23px]">

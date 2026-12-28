@@ -90,7 +90,7 @@ export function taskCount(count: number): string {
   return count === 1 ? '1 task' : `${count} tasks`;
 }
 
-/** What the last check of a big task's result left open: "1 not met, 1 not checked". */
+/** What the last check of an initiative's result left open: "1 not met, 1 not checked". */
 export function openWords(unmet: number, unchecked: number): string {
   const open = [
     ...(unmet === 0 ? [] : [`${unmet} not met`]),

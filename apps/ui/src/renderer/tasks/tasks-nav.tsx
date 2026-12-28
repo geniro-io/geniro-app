@@ -24,7 +24,10 @@ const EPICS_SHOWN = 6;
 const FOLDS_KEY = 'geniro:board:project-folds';
 
 export type BoardSection =
-  { kind: 'tasks' } | { kind: 'epics' } | { kind: 'epic'; epicId: string };
+  | { kind: 'tasks' }
+  | { kind: 'epics' }
+  /** `from`: the list it was opened from, which its way back returns to. */
+  | { kind: 'epic'; epicId: string; from: 'tasks' | 'epics' };
 
 const ROW_BASE_CLASS =
   'flex h-[30px] min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-control px-[8px] text-left text-[13px] transition-colors duration-fast ease-standard';
@@ -77,7 +80,7 @@ function useProjectFolds(): {
   };
 }
 
-/** The column of the Tasks section: every project, and under each one unfolded its big tasks. */
+/** The column of the Tasks section: every project, and under each one unfolded its initiatives. */
 export function TasksNav({
   apis,
   client,
@@ -214,7 +217,7 @@ export function TasksNav({
   );
 }
 
-/** One project: its row with the fold before it, and its big tasks while it is unfolded. */
+/** One project: its row with the fold before it, and its initiatives while it is unfolded. */
 function ProjectRows({
   apis,
   client,
@@ -272,8 +275,8 @@ function ProjectRows({
           type="button"
           data-slot="project-fold"
           aria-expanded={unfolded}
-          aria-label={`${unfolded ? 'Hide' : 'Show'} the big tasks of ${project.name}`}
-          title={unfolded ? 'Hide big tasks' : 'Show big tasks'}
+          aria-label={`${unfolded ? 'Hide' : 'Show'} the initiatives of ${project.name}`}
+          title={unfolded ? 'Hide initiatives' : 'Show initiatives'}
           onClick={() => onUnfold(!unfolded)}
           className="flex h-[30px] w-[24px] shrink-0 cursor-pointer items-center justify-center rounded-control text-hint transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-foreground/8 is-hover:text-foreground">
           <FoldChevron open={unfolded} className="size-[12px]" />
@@ -321,7 +324,7 @@ function ProjectRows({
   );
 }
 
-/** Under another project's big tasks: that they are being read, or could not be. */
+/** Under another project's initiatives: that they are being read, or could not be. */
 function EpicsRead({ read }: { read: ProjectEpics }): React.JSX.Element | null {
   if (read.failed) {
     return (
@@ -379,7 +382,7 @@ function EpicRows({
             className="size-[15px] shrink-0 text-muted-foreground"
             aria-hidden
           />
-          <span className="min-w-0 flex-1 truncate">Big tasks</span>
+          <span className="min-w-0 flex-1 truncate">Initiatives</span>
           {epics.slice(EPICS_SHOWN).some(epicWaits) ? <WaitsDot /> : null}
         </button>
       </div>

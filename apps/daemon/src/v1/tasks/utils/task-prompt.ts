@@ -120,7 +120,7 @@ export const TASK_REPORT_INSTRUCTIONS_TEAM = [
 ].join('\n');
 
 /** Last of all, since the ask above shows the call without the note and would be followed as it stands. */
-const EPIC_FINISH_ASK = `This card is a task of an epic, so the \`update_task\` call that moves it to \`in_review\` or \`done\` carries \`handoff\` as well, or it is refused and nothing is saved. Send the whole call at once: \`${EPIC_TASK_FINISH_EXAMPLE}\`.`;
+const EPIC_FINISH_ASK = `This card is a task of an initiative, so the \`update_task\` call that moves it to \`in_review\` or \`done\` carries \`handoff\` as well, or it is refused and nothing is saved. Send the whole call at once: \`${EPIC_TASK_FINISH_EXAMPLE}\`.`;
 
 /** A card as an attached thread is told about it: its key, when it has one, and its title. */
 export interface AttachedCardRef {

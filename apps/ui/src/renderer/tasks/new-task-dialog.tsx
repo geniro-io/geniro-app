@@ -379,7 +379,7 @@ export function NewTaskDialog({
       : `The description is ${overLimit.toLocaleString('en-US')} characters over the ${TASK_DESCRIPTION_MAX.toLocaleString('en-US')} limit.`;
 
   const landsIn = goneProject === null ? projectName : null;
-  const noun = isEpic ? 'New big task' : 'New task';
+  const noun = isEpic ? 'New initiative' : 'New task';
   const footWords = isEpic
     ? 'An agent proposes tasks. You approve them.'
     : draft.status !== autopilot?.status

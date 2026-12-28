@@ -50,7 +50,7 @@ export function TaskTypePicker({
   );
 }
 
-/** The big tasks a task may belong to, and none of them. */
+/** The initiatives a task may belong to, and none of them. */
 export function epicChoice({
   value,
   epics,
@@ -66,8 +66,8 @@ export function epicChoice({
       ? epics
       : [value, ...epics];
   return {
-    label: 'Big task',
-    placeholder: 'Move to a big task…',
+    label: 'Initiative',
+    placeholder: 'Move to an initiative…',
     value: value?.id ?? NO_EPIC,
     onChange: (next: string) =>
       onChange(offered.find((epic) => epic.id === next) ?? null),
@@ -76,7 +76,7 @@ export function epicChoice({
         options: [
           {
             value: NO_EPIC,
-            label: 'No big task',
+            label: 'No initiative',
             icon: <Hexagon className="text-hint" />,
           },
           ...offered.map((epic) => ({

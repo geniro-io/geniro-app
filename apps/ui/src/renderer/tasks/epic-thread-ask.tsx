@@ -169,7 +169,7 @@ function AskedEpic({
           size="sm"
           onClick={() => host.onOpenEpic(epic.projectId, epic.id)}>
           <ArrowUpRight className="size-[13px]" aria-hidden />
-          Open the big task
+          Open the initiative
         </Button>
       </div>
       {error === null ? null : (

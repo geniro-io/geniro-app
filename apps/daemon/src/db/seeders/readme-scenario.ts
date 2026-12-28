@@ -2737,6 +2737,8 @@ export function writeReadme(
     projectId: api.id,
     groupId: group('acme-api', 'acme-api', 'teal', 1),
   };
+  web.groupId = webPlace.groupId;
+  api.groupId = apiPlace.groupId;
 
   writeReadmeChat(
     em,

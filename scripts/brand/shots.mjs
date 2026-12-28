@@ -153,7 +153,7 @@ function appProcesses(now) {
       thread(
         'offline-cache',
         'Pick a store for the offline cache',
-        ['cursor'],
+        ['cursor-agent'],
         52.1,
       ),
     ],
@@ -224,11 +224,18 @@ const turn = (card) => [
   '[data-slot="turn-end"]',
 ];
 
-const sidePanel = [
+const openDetails = [
   {
-    eval: `(() => { const b = document.querySelector('button[aria-label="Side panel"]'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); })()`,
+    eval: `(() => { const b = document.querySelector('button[aria-label="Details"]'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); })()`,
   },
-  { text: 'Agents' },
+  { waitFor: '[data-slot="thread-details"]' },
+];
+const agentsPanel = [
+  openDetails[0],
+  {
+    eval: `document.querySelector('[data-slot="details-agents"] button')?.click()`,
+  },
+  { waitFor: '[data-slot="agent-rows"]' },
 ];
 
 const SYNTHETIC_HOST = 'acme-mac.local';
@@ -260,8 +267,8 @@ async function maskRemoteAccess({ evaluate }) {
     const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       node.textContent = node.textContent
-        .replace(/http:\\/\\/[^\\s/:]+\\.local:/g, 'http://${SYNTHETIC_HOST}:')
-        .replace(/http:\\/\\/\\d+\\.\\d+\\.\\d+\\.\\d+:/g, 'http://${SYNTHETIC_ADDRESS}:');
+        .replace(/[^\\s/:]+\\.local(?=:)/g, '${SYNTHETIC_HOST}')
+        .replace(/\\b\\d{1,3}(?:\\.\\d{1,3}){3}(?=:)/g, '${SYNTHETIC_ADDRESS}');
     }
     const svg = main.querySelector('svg[role="img"][viewBox]');
     if (!svg) throw new Error('no QR code on the page');
@@ -270,6 +277,9 @@ async function maskRemoteAccess({ evaluate }) {
     svg.querySelector('rect').setAttribute('width', '${dimension}');
     svg.querySelector('rect').setAttribute('height', '${dimension}');
     svg.querySelector('path').setAttribute('d', '${d}');
+    const hosts = main.innerText.match(/[^\\s/:]+\\.local\\b|\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b/g) ?? [];
+    const real = hosts.filter((h) => h !== '${SYNTHETIC_HOST}' && h !== '${SYNTHETIC_ADDRESS}');
+    if (real.length > 0) throw new Error(real.length + ' address(es) left unmasked');
   })()`);
 }
 
@@ -283,12 +293,12 @@ const noSidePanel = [
 
 const darkTheme = [
   { go: '#/settings/general' },
-  { waitText: 'Appearance' },
+  { waitText: 'Theme' },
   { text: 'Dark' },
 ];
 const lightTheme = [
   { go: '#/settings/general' },
-  { waitText: 'Appearance' },
+  { waitText: 'Theme' },
   { text: 'Light' },
 ];
 
@@ -334,7 +344,7 @@ const SLIDE_SHOTS = [
     [
       { go: chat('saved-searches') },
       { waitText: 'Both halves fit together' },
-      ...sidePanel,
+      ...agentsPanel,
     ],
     [slot('stage-change', 0), slot('block-body', 0), slot('stage-change', 1)],
     [12, 0, 25, 12],
@@ -366,7 +376,7 @@ const SLIDE_SHOTS = [
     [
       { go: chat('saved-searches') },
       { waitText: 'Both halves fit together' },
-      ...sidePanel,
+      ...agentsPanel,
     ],
     [slot('agent-head', 0), slot('agent-head', 3)],
     [4, 8, 4, 8],
@@ -491,7 +501,7 @@ export const SHOTS = [
     steps: [
       { go: chat('saved-searches') },
       { waitText: 'Both halves fit together' },
-      ...sidePanel,
+      ...agentsPanel,
     ],
   },
   {
@@ -500,7 +510,7 @@ export const SHOTS = [
     steps: [
       { go: chat('rate-limit') },
       { waitText: 'The limiter is in' },
-      ...sidePanel,
+      ...openDetails,
     ],
   },
   {
@@ -516,7 +526,7 @@ export const SHOTS = [
   {
     name: 'settings',
     out: `${DOCS}/settings.png`,
-    steps: [{ go: '#/settings/general' }, { waitText: 'Appearance' }],
+    steps: [{ go: '#/settings/general' }, { waitText: 'Theme' }],
   },
   {
     name: 'sharing',
@@ -529,7 +539,7 @@ export const SHOTS = [
     steps: [
       { go: '#/settings/remote-access' },
       { click: remoteSwitch },
-      { waitText: 'Open on a device' },
+      { waitText: 'Pair a phone' },
       { run: maskRemoteAccess },
       { hover: [1100, 20] },
     ],
@@ -542,7 +552,7 @@ export const SHOTS = [
       { go: '#/chats' },
       { click: '[data-slot="new-chat-button"]' },
       { waitText: 'What are we building?' },
-      { click: 'button[aria-label="Saved configurations"]' },
+      { click: 'button[aria-label="Saved setups"]' },
     ],
   },
   {
@@ -552,8 +562,8 @@ export const SHOTS = [
       { go: chat('saved-searches') },
       { waitText: 'Both halves fit together' },
       { text: 'More actions' },
-      { text: 'Where the run went' },
-      { waitText: 'Where the run went' },
+      { text: 'Time and cost' },
+      { waitFor: '[data-slot="waterfall-who-worked"]' },
       { hover: [1100, 20] },
     ],
   },
@@ -658,10 +668,7 @@ export const SHOTS = [
     out: `${DOCS}/practice.png`,
     steps: [
       { go: '#/settings/general' },
-      {
-        click:
-          'button[title="Make the sample threads and open the practice beside Chats"]',
-      },
+      { click: '[data-setting-id="general.practice"] button' },
       { waitFor: '[aria-label="Practice"]' },
       { go: '#/chats' },
       { waitFor: '[aria-label="Practice steps"]' },

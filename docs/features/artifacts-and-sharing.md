@@ -16,4 +16,4 @@ Sometimes the right answer is a page, not a paragraph. Agents call `show_artifac
 
 <img src="../screenshots/chat-artifact.png" alt="An interactive release dashboard the agent published as a page inside the chat" width="100%">
 
-![Settings, Sharing: agents may not share by default, pages go to a Google Cloud Storage bucket or an S3 bucket, links are revoked after 30 days, and one shared page is listed with Get link and Revoke](../screenshots/sharing.png)
+![Settings, Sharing: agents may not share by default, pages go to a Google Cloud Storage bucket or an S3 bucket, links stop after 30 days, and one shared page is listed with Get link](../screenshots/sharing.png)

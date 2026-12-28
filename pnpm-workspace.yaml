@@ -35,7 +35,7 @@ allowBuilds:
 # Force a single fastify so NestJS (platform-fastify) and our direct dep share
 # one copy — otherwise the @fastify/websocket type augmentation doesn't unify.
 overrides:
-  fastify: 5.12.5
+  fastify: 5.12.10
   # @nestjs/platform-socket.io pins socket.io exactly; without this its IoAdapter
   # runs that pin while the daemon's own (newer) copy only supplies types.
   socket.io: 4.8.4

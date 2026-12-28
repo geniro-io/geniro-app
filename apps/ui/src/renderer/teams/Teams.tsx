@@ -57,6 +57,7 @@ import { useFollowedChat } from '../chats/use-followed-chat';
 import { projectColorsOf } from '../command-center/project-colors';
 import { ActionMenu } from '../components/action-menu';
 import { useNotice } from '../components/action-notice';
+import { useWayBack } from '../components/came-from';
 import {
   CommitMarkingRow,
   ownCommitMarking,
@@ -959,6 +960,9 @@ export function Teams({
     setCreateOpen(true);
   }, []);
 
+  const wayBack = useWayBack('teams', activeSlug ?? opening?.slug ?? null);
+  /** The leave under way is Back's, so it ends where the team was opened from. */
+  const returning = useRef(false);
   /** Clear the builder and return to the library. Callers flush first. */
   const backToLibrary = useLatestCallback((): void => {
     openGeneration.current += 1;
@@ -979,6 +983,10 @@ export function Teams({
     setLeavePrompt(false);
     heldOrder.current = [];
     void refreshList();
+    if (returning.current) {
+      returning.current = false;
+      wayBack?.go();
+    }
   }, [refreshList]);
 
   /** The team as drawn, serialized as a write would store it. */
@@ -1522,6 +1530,14 @@ export function Teams({
     setLeavePrompt(true);
     return false;
   }, [flushTeam, backToLibrary]);
+  const goUp = (): void => {
+    returning.current = false;
+    void leaveToLibrary();
+  };
+  const goBack = (): void => {
+    returning.current = true;
+    void leaveToLibrary();
+  };
 
   /** Open a team another screen asked for, read against a fresh library. */
   const openRequested = useLatestCallback(
@@ -1885,6 +1901,7 @@ export function Teams({
       try {
         // An open team is left the way Back leaves it; when that cannot write
         // it, the request waits on the leave dialog's answer.
+        returning.current = false;
         if (started && !(await leaveToLibrary())) {
           openAfterLeave.current = slug;
           return;
@@ -2322,7 +2339,7 @@ export function Teams({
   const leaveForPhone = usePhoneBackEntry(
     'team',
     narrow && active && (team !== null || opening !== null) && !leavePrompt,
-    () => void leaveToLibrary(),
+    goBack,
     {
       stackedOwners: ['team-section', 'team-subsection', ...PANEL_BACK_OWNERS],
     },
@@ -2465,7 +2482,9 @@ export function Teams({
             void refreshList();
             void openTeam(opening.slug);
           }}
-          onBack={narrow ? leaveForPhone : backToLibrary}
+          onBack={narrow ? leaveForPhone : goBack}
+          onUp={goUp}
+          backLabel={wayBack?.label}
         />
         {changeChat.dialogs}
         {deleteDialog}
@@ -3940,7 +3959,9 @@ export function Teams({
           )
         }
         statuses={statuses}
-        onBack={narrow ? leaveForPhone : () => void leaveToLibrary()}
+        onBack={narrow ? leaveForPhone : goBack}
+        onUp={goUp}
+        backLabel={wayBack?.label}
         headerActions={
           section === null ? (
             headerActions
@@ -4195,6 +4216,7 @@ export function Teams({
           busyLabel="Leaving…"
           onCancel={() => {
             openAfterLeave.current = null;
+            returning.current = false;
             setLeavePrompt(false);
           }}
           onConfirm={() => {

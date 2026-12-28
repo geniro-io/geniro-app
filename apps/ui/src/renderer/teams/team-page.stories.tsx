@@ -83,6 +83,7 @@ const meta = {
     title: 'Dev Team',
     saveState: <SaveState state="saved" />,
     onBack: () => {},
+    onUp: () => {},
     onCloseSection: () => {},
     headerActions: ACTIONS,
     children: null,

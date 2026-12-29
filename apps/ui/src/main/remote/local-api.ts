@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 
 import type { AccessKeys } from './access-keys';
 import type { ApiDoor } from './access-keys.service';
-import { API_PREFIX, type ApiGate, refuse } from './api-gate';
+import { ApiGate, refuse } from './api-gate';
 import { isServerHost, sameOriginAsHost } from './host-guard';
 
 export interface LocalApiOptions {
@@ -78,7 +78,7 @@ export class LocalApi implements ApiDoor {
       const url = URL.canParse(req.url ?? '/', 'http://internal')
         ? new URL(req.url ?? '/', 'http://internal')
         : null;
-      if (url === null || !url.pathname.startsWith(API_PREFIX)) {
+      if (url === null || !ApiGate.owns(url)) {
         refuse(res, 404, 'NOT_FOUND', 'There is no such address');
         return;
       }

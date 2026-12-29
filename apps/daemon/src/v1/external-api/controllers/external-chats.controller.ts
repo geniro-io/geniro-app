@@ -27,6 +27,7 @@ import {
   ReadExternalChatQueryDto,
   SendExternalMessageDto,
   StartChatHereDto,
+  StopExternalChatDto,
 } from '../dto/external-api.dto';
 import {
   type ExternalAnswered,
@@ -144,7 +145,10 @@ export class ExternalChatsController {
 
   @Post('chats/:id/stop')
   @HttpCode(200)
-  stop(@Param('id') id: string): Promise<ExternalStopped> {
+  stop(
+    @Param('id') id: string,
+    @Body() _nothing: StopExternalChatDto,
+  ): Promise<ExternalStopped> {
     return this.chats.stop(id);
   }
 

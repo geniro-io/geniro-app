@@ -230,6 +230,12 @@ export const AnswerExternalSchema = z
   );
 export type AnswerExternal = z.infer<typeof AnswerExternalSchema>;
 
+/** A stop asks for nothing; an empty body and none are the same. */
+export const StopExternalChatSchema = z.preprocess(
+  (body) => body ?? {},
+  z.strictObject({}),
+);
+
 const PageSizeSchema = z.coerce
   .number()
   .int()

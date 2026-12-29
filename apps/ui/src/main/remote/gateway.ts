@@ -25,7 +25,7 @@ import {
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
 import { answerRemotely } from './after-answer';
-import { API_PREFIX, type ApiGate, refuse } from './api-gate';
+import { API_PREFIX, ApiGate, refuse } from './api-gate';
 import {
   isArtifactMediaRequest,
   isPluginPageRequest,
@@ -426,12 +426,21 @@ export class RemoteGateway {
   }
 
   private handleRequest(req: IncomingMessage, res: ServerResponse): void {
+    const url = requestUrl(req);
     if (!this.hostAllowed(req)) {
+      if (url !== null && this.isForPrograms(url)) {
+        refuse(
+          res,
+          403,
+          'FORBIDDEN_HOST',
+          'This Geniro does not answer under this name. Add it to GENIRO_SERVER_PROXY_HOSTS',
+        );
+        return;
+      }
       res.writeHead(403, { 'content-type': 'text/plain' });
       res.end('forbidden host');
       return;
     }
-    const url = requestUrl(req);
     if (url === null) {
       res.writeHead(400, { 'content-type': 'text/plain' });
       res.end('bad request');
@@ -452,6 +461,13 @@ export class RemoteGateway {
   private toldOfAnother(socket: Socket): boolean {
     const told = this.toldOf.get(socket);
     return told !== undefined && told !== this.options.daemonHandle()?.token;
+  }
+
+  /** Asked by a program, which reads every refusal in one form; the Mac has a door of its own for them. */
+  private isForPrograms(url: URL): boolean {
+    return this.options.server === undefined
+      ? url.pathname.startsWith(API_PREFIX)
+      : ApiGate.owns(url);
   }
 
   private handleUpgrade(
@@ -606,8 +622,12 @@ export class RemoteGateway {
     // request with no Origin is the page's own same-origin GET and passes as
     // it always has; a same-origin POST names this gateway (or the tunnel's
     // public origin), which the check admits exactly as it does for `/ws`.
-    const api = url.pathname.startsWith(API_PREFIX);
+    const api = this.isForPrograms(url);
     if ((own || proxied || api) && !this.originAllowed(req)) {
+      if (api) {
+        refuse(res, 403, 'FORBIDDEN_ORIGIN', 'A web page cannot use this API');
+        return;
+      }
       res.writeHead(403, { 'content-type': 'text/plain' });
       res.end('forbidden origin');
       return;

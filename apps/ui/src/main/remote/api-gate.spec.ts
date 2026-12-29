@@ -42,6 +42,7 @@ let dir: string;
 let heard: Heard[];
 let daemon: DaemonHandle;
 let folder: string | null;
+let ready: boolean;
 let keys: AccessKeys;
 let gate: ApiGate;
 
@@ -60,6 +61,8 @@ async function startDaemon(): Promise<DaemonHandle> {
       });
       if (path === '/v1/external-chats/folder') {
         res.end(JSON.stringify({ folder }));
+      } else if (path === '/health/check') {
+        res.writeHead(ready ? 200 : 503).end('{"status":"checked"}');
       } else if (path.endsWith('/events')) {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         res.write('event: state\ndata: {}\n\n');
@@ -158,6 +161,7 @@ beforeEach(async () => {
   writeFileSync(join(dir, 'index.html'), '<title>Geniro</title>');
   heard = [];
   folder = '/work/shelf';
+  ready = true;
   daemon = await startDaemon();
   keys = new AccessKeys(join(dir, 'access-keys.json'));
   gate = new ApiGate({
@@ -225,6 +229,7 @@ describe('a program with an access key', () => {
     for (const path of [
       ...paths,
       '/health',
+      '/health/check/../../v1/chats',
       '/ws/?EIO=4&transport=polling',
       '/api/v1/../../v1/chats',
       '/api/v1/%2e%2e/%2e%2e/v1/chats',
@@ -355,6 +360,34 @@ describe('a program with an access key', () => {
     expect(await status({ host: 'geniro.example.net' })).toBe(200);
   });
 
+  it('is refused in one form by a server and by the Mac, before its key is looked at', async () => {
+    const api = new LocalApi({ keys, gate, enabled: () => true });
+    stops.push(() => api.stop());
+    keys.create('CI', 'read');
+    await api.sync();
+    const refusals = await Promise.all(
+      [await serverPort(), Number(new URL(api.url()!).port)].map((port) =>
+        Promise.all(
+          [
+            { host: 'evil.example.net' },
+            { origin: 'http://evil.example.net' },
+          ].map(async (headers) => {
+            const { status, type, body } = await ask(port, '/api/v1/chats', {
+              headers,
+            });
+            return [status, type, JSON.parse(body).error.code];
+          }),
+        ),
+      ),
+    );
+
+    expect(refusals[0]).toEqual([
+      [403, 'application/json', 'FORBIDDEN_HOST'],
+      [403, 'application/json', 'FORBIDDEN_ORIGIN'],
+    ]);
+    expect(refusals[1]).toEqual(refusals[0]);
+  });
+
   it('goes on being let in, and its neighbours too, when the disk takes no note of its use', async () => {
     const port = await serverPort();
     const { secret } = keys.create('CI', 'read');
@@ -368,6 +401,28 @@ describe('a program with an access key', () => {
     );
     expect(answers.map(({ status }) => status)).toEqual([200, 200, 401]);
     expect(keys.list()).toMatchObject([{ name: 'CI', lastUsedAt: null }]);
+  });
+
+  it('tells a monitor without a key whether Geniro is ready, on a server and on the Mac', async () => {
+    const api = new LocalApi({ keys, gate, enabled: () => true });
+    stops.push(() => api.stop());
+    keys.create('CI', 'read');
+    await api.sync();
+    const ports = [await serverPort(), Number(new URL(api.url()!).port)];
+    const checked = () =>
+      Promise.all(
+        ports.map(async (port) => (await ask(port, '/health/check')).status),
+      );
+
+    expect(await checked()).toEqual([200, 200]);
+    expect(heard.map(({ headers }) => headers.authorization)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    ready = false;
+    expect(await checked()).toEqual([503, 503]);
+    daemon = { ...daemon, port: 1 };
+    expect(await checked()).toEqual([502, 502]);
   });
 
   it('is not let in through the Mac’s phone access, whatever its key', async () => {

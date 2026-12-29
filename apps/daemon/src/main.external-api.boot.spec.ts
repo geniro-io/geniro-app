@@ -426,6 +426,14 @@ describe('chats for programs', () => {
 
     const stop = (): Promise<Reply> =>
       call('POST', `/api/v1/chats/${body.id}/stop`, { body: {} });
+    expect(
+      await call('POST', `/api/v1/chats/${body.id}/stop`, {
+        body: { after: 60 },
+      }),
+    ).toMatchObject({
+      status: 400,
+      body: { error: { code: expect.any(String) } },
+    });
     expect(await stop()).toEqual({ status: 200, body: { stopped: true } });
     expect((await follow(body.id, ended)).at(-1)!.data.status).toBe('stopped');
     expect(await stop()).toEqual({ status: 200, body: { stopped: false } });

@@ -7,6 +7,8 @@ import type { AccessKeys } from './access-keys';
 import { ACCESS_KEY_HEADER, proxyHttp } from './daemon-proxy';
 
 export const API_PREFIX = '/api/';
+/** Whether this Geniro is ready, asked by any monitor without a key. */
+const HEALTH = '/health/check';
 const CHATS = '/api/v1/chats';
 const FOLDER_ROUTE = '/v1/external-chats/folder';
 
@@ -40,6 +42,10 @@ export class ApiGate {
     res: ServerResponse,
     url: URL,
   ): Promise<void> {
+    if (url.pathname === HEALTH) {
+      await this.health(req, res);
+      return;
+    }
     const key = this.keyOf(req);
     if (key === null) {
       refuse(
@@ -79,11 +85,37 @@ export class ApiGate {
     }
   }
 
+  /** Whether a path is this door's to answer, a refusal of its host included. */
+  static owns({ pathname }: URL): boolean {
+    return pathname.startsWith(API_PREFIX) || pathname === HEALTH;
+  }
+
   /** Ends everything this key has open: a stream is let in once, when it begins. */
   close(keyId: string): void {
     for (const res of this.open.get(keyId) ?? []) {
       res.destroy();
     }
+  }
+
+  /** The daemon's own word, so a monitor sees it fail when the daemon does. */
+  private async health(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      refuse(res, 404, 'NOT_FOUND', 'There is no such address');
+      return;
+    }
+    const daemon = await this.options.daemon().catch(() => null);
+    if (daemon === null) {
+      refuse(res, 503, 'UNAVAILABLE', 'Geniro could not start. Try again');
+      return;
+    }
+    proxyHttp(req, res, daemon, {
+      path: HEALTH,
+      withToken: false,
+      failure: errorBody('UNAVAILABLE', 'Geniro did not answer. Try again'),
+    });
   }
 
   private keyOf(req: IncomingMessage): AccessKeyInfo | null {

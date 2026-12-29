@@ -16,6 +16,7 @@ import {
   StartChatHereSchema,
   StartChatSchema,
   StartFolderSchema,
+  StopExternalChatSchema,
 } from '../external-api.types';
 
 export class StartChatDto extends createZodDto(StartChatSchema) {}
@@ -34,6 +35,7 @@ export class SendExternalMessageDto extends createZodDto(
   SendExternalMessageSchema,
 ) {}
 export class AnswerExternalDto extends createZodDto(AnswerExternalSchema) {}
+export class StopExternalChatDto extends createZodDto(StopExternalChatSchema) {}
 export class ExternalChatDto extends createZodDto(
   ExternalChatSchema.meta({ id: undefined }),
 ) {}

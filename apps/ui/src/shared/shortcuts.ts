@@ -171,7 +171,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: 'toggle-sidebar',
     area: 'window',
-    label: 'Show or hide the left column',
+    label: 'Show or hide the chat list, or fold the menu',
     chords: [{ code: 'KeyB', meta: true }],
   },
   {

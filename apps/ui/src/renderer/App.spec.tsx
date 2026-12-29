@@ -4674,6 +4674,72 @@ describe('App — the menu bar’s Claude Code commands', () => {
     });
   }
 
+  it('starts folded where the window is narrower than 1200px, and keeps what was chosen there apart from a wide window', async () => {
+    const real = window.matchMedia;
+    onTestFinished(() => {
+      window.matchMedia = real;
+    });
+    const at = async (width: number): Promise<void> => {
+      window.matchMedia = (query: string) => ({
+        ...real(query),
+        matches: width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? 0),
+      });
+      await act(async () => {
+        root.render(<App key={`at-${width}`} />);
+      });
+      await flush();
+    };
+    window.location.hash = '#/tasks';
+    const { send } = await boot();
+
+    await at(1199);
+    expect(menuDrawn()).toBe('nav-rail');
+    await at(1200);
+    expect(menuDrawn()).toBe('nav-menu');
+
+    await at(960);
+    await send('toggle-sidebar');
+    expect(menuDrawn()).toBe('nav-menu');
+    await at(1440);
+    await send('toggle-sidebar');
+    expect(menuDrawn()).toBe('nav-rail');
+    await at(961);
+    expect(menuDrawn()).toBe('nav-menu');
+  });
+
+  it('keeps the keyboard on the same row of the menu when ⌘B folds it', async () => {
+    window.location.hash = '#/tasks';
+    const { send } = await boot();
+    act(() => menuRow('projects').focus());
+
+    await send('toggle-sidebar');
+    expect(menuDrawn()).toBe('nav-rail');
+    expect(document.activeElement).toBe(menuRow('projects'));
+  });
+
+  it('folds the menu and brings it back in a tablet’s browser, which has no title bar', async () => {
+    window.location.hash = '#/tasks';
+    await boot();
+    runtimeOverride.remote = true;
+    onTestFinished(() => {
+      runtimeOverride.remote = false;
+    });
+    await act(async () => {
+      root.render(<App key="tablet" />);
+    });
+    await flush();
+    const toggle = (): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>(
+        '[data-slot="main-menu"] [data-slot="menu-toggle"]',
+      )!;
+
+    expect(menuDrawn()).toBe('nav-menu');
+    await act(async () => toggle().click());
+    expect(menuDrawn()).toBe('nav-rail');
+    await act(async () => toggle().click());
+    expect(menuDrawn()).toBe('nav-menu');
+  });
+
   it('hides the list of settings on ⌘B there, and leaves the menu as it is', async () => {
     window.location.hash = '#/settings/general';
     const { send } = await boot();

@@ -34,7 +34,7 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 | Composer chips, model settings, saved setups | `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |
 | Pull requests, the Changes review, stage progress | `chats/use-thread-pull-requests.ts`, `chats/changes-review-dialog.tsx` | `ui-chats-pull-requests.md` | main `git-changes.ts`, `pull-requests.ts` |
 | Inspector, shelf, browser pane, the manager, the Inbox | `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `command-center/inbox-host.tsx`, `command-center/manager-pane.tsx` | `ui-chats-layout.md` | daemon `command-center/` |
-| Sections, their menus, phone tabs, addresses | `components/nav-rail.tsx`, `components/section-column.tsx`, `components/section-tabs.tsx`, `routing.ts`, `App.tsx` | `apps/ui/AGENTS.md` → _Renderer shell_ | |
+| The main menu, sections, phone tabs, addresses | `components/nav-menu.tsx`, `components/nav-rail.tsx`, `components/use-main-menu.ts`, `components/section-tabs.tsx`, `routing.ts`, `App.tsx` | `apps/ui/AGENTS.md` → _Renderer shell_ | |
 | Chat list, unread, notifications, title bar, phone shell | `chats/chat-list-item.tsx`, `chats/chat-list-menu.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts`, `App.tsx` | `apps/ui/AGENTS.md` | main `notifications/` |
 | Agents page, import and export | `agents/agents-page.tsx` | `ui-teams.md`, `agents-library.md` | daemon `agent-library/` |
 | Teams page | `teams/Teams.tsx`, `teams/team-page.tsx`, `teams/team-file.ts` | `ui-teams.md` | daemon `teams/` |

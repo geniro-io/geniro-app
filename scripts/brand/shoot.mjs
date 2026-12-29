@@ -287,7 +287,7 @@ async function shoot(session, shot) {
     await pause(SETTLE_MS);
     await waitUntil(
       session.evaluate,
-      visible('[data-slot="titlebar"], [data-slot="nav-rail"], nav'),
+      visible('[data-slot="titlebar"], [data-slot="main-menu"], nav'),
       'the app',
     );
     for (const action of [...shot.steps, ...SETTLED])

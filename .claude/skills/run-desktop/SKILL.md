@@ -71,7 +71,7 @@ Then actually open `/tmp/shots/chats.png`. Blank frame = launch failed.
 |---|---|
 | `launch` | boot daemon + warm probe + Chromium + stub, open the renderer |
 | `caps` | print `GET /v1/capabilities` (the claude modes probe verdict) |
-| `nav <Chats\|Teams\|Tasks\|Stats\|Settings>` | click a nav-rail item. Matches VISIBLE text, so the rail must be expanded — a collapsed item carries only `aria-label`/`title` and returns `NOT_FOUND` |
+| `nav <Chats\|Tasks\|Scheduled\|Projects\|Agents\|Teams\|Settings>` | click a row of the main menu. Matches VISIBLE text: a page of a folded section, or of the 64px rail (a window under 1200px), returns `NOT_FOUND` |
 | `seed-team` | drop a demo team (an acceptEdits + an auto agent) — run AFTER `launch`, then `nav Teams` |
 | `fill <css-sel> <text>` | fill an input/textarea |
 | `click <css-sel>` / `click-text <text>` | click (DOM click; coords not needed) |
@@ -102,7 +102,7 @@ Environment knobs, set before `node .claude/skills/run-desktop/driver.mjs`:
   branches and an unclean tree, instead of "not a repo".
 - `GENIRO_FAKE_UPDATE=<version>[:<phase>[:<progress>]]` — make the stub report
   an app update, e.g. `1.47.0` or `1.47.0:downloading:0.62` (phase defaults to
-  `available`), so the nav rail's update control can be driven.
+  `available`), so the title bar's update control can be driven.
 
 Useful selectors: composer textarea `textarea[aria-label="Task for the new run"]`,
 approval chip `[aria-label="Tool-approval mode"]`, Send `button[aria-label="Send"]`.

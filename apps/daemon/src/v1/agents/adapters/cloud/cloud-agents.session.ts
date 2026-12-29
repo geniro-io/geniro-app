@@ -524,8 +524,9 @@ class CloudAgentTurn implements AgentTurnHandle {
       }
       this.onEvent({
         type: 'notice',
-        message: `Not confirmed: ${this.vendor.name} took your message and shows no answer to it`,
+        message: `${this.vendor.name} took your message and shows no answer to it`,
         severity: 'warning',
+        caption: 'not confirmed',
       });
     }
     for (const { branch, prUrl } of run.git?.branches ?? []) {
@@ -598,8 +599,9 @@ class CloudAgentTurn implements AgentTurnHandle {
         // Asked again it could arrive twice.
         this.onEvent({
           type: 'notice',
-          message: `Not confirmed: ${this.vendor.name} may not have got your message. Open the agent there before you send it again.`,
+          message: `${this.vendor.name} may not have got your message. Open the agent there before you send it again.`,
           severity: 'warning',
+          caption: 'not confirmed',
         });
       } else {
         dropped(error instanceof Error ? error.message : String(error));
@@ -645,7 +647,12 @@ class CloudAgentTurn implements AgentTurnHandle {
 
   /** Not an ending anybody saw: the chat says so itself, and nothing is sent again. */
   private notConfirmed(message: string): void {
-    this.onEvent({ type: 'notice', message, severity: 'warning' });
+    this.onEvent({
+      type: 'notice',
+      message,
+      severity: 'warning',
+      caption: 'not confirmed',
+    });
     this.end(
       { type: 'turn_cancelled', outcome: 'not-confirmed' },
       {

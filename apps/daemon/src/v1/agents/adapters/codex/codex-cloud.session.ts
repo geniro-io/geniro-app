@@ -350,7 +350,12 @@ class CodexCloudTurn implements AgentTurnHandle {
       return;
     }
     if (message !== undefined) {
-      this.emit({ type: 'notice', message, severity: 'warning' });
+      this.emit({
+        type: 'notice',
+        message,
+        severity: 'warning',
+        caption: outcome === 'unknown' ? 'outcome unknown' : 'not confirmed',
+      });
     }
     this.state = { ...this.state, outcome, sending: false };
     this.end({ type: 'turn_cancelled', outcome });

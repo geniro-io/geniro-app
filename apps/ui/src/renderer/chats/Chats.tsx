@@ -57,6 +57,7 @@ import type {
   ChatSearchThread,
   CloseRunGoalDtoGoalClosingStatus,
   CloseRunGoalDtoGoalSeen,
+  CreateChatDto,
   CreateRunGoalDtoRunGoalCheckInput,
   EditRunGoalDto,
   GlobalChatSearchHit,
@@ -323,6 +324,18 @@ import { ChatMetricsLoaderContext, useChatMetricsLoader } from './chat-metrics';
 import type { ChatPlace } from './chat-place-menu';
 import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { type SendClosedAnswer, sendDtoOf } from './closed-answer';
+import { CloudLine, cloudLineOf } from './cloud-line';
+import {
+  CLOUD_LOCATION,
+  cloudPlaceOf,
+  CloudPlacesContext,
+  useCloudModels,
+} from './cloud-places';
+import {
+  cloudSourceWords,
+  readStartSource,
+  useCloudSource,
+} from './cloud-source';
 import { compactionFacts } from './compaction-payload';
 import { ComposerAddButton } from './composer-add-button';
 import { lostPicturesNotice, type ParkedDraft } from './composer-draft-store';
@@ -2006,9 +2019,29 @@ export function Chats({
     id: string;
     model: string | null;
     approval: ChatApprovalMode | null;
+    /** Absent where the agent works in its own place. */
+    location?: string | null;
   } | null>(null);
   const ownPicks =
     agentPicks !== null && agentPicks.id === savedAgentId ? agentPicks : null;
+  const { places: cloudPlaces } = useContext(CloudPlacesContext);
+  /** The bare CLI's new chat runs in its vendor's cloud, on this model of the cloud's own; every new chat starts on this Mac. */
+  const [cloudPick, setCloudPick] = useState<{
+    agent: CliKind;
+    model: string | null;
+  } | null>(null);
+  const cloudPicks = cloudPick?.agent === agentKind ? cloudPick : null;
+  const newChatLocation =
+    teamSlug !== null
+      ? null
+      : savedAgentId === null
+        ? cloudPicks === null
+          ? null
+          : CLOUD_LOCATION
+        : ownPicks?.location === undefined
+          ? (savedAgent?.location ?? null)
+          : ownPicks.location;
+  const newChatCloud = cloudPlaceOf(cloudPlaces, agentKind);
   // Approval mode for the NEXT new chat, narrowed to what its CLI honours.
   const [approvalMode, setApprovalMode] =
     useState<ChatApprovalMode>(NEW_CHAT_APPROVAL);
@@ -6023,8 +6056,32 @@ export function Chats({
 
   /** The composer's chips as a new chat takes them, read when Send is pressed. */
   const composerChatFields = useLatestCallback(
-    () => ({
+    (): Omit<CreateChatDto, 'cwd'> => ({
       agentKind,
+      ...(newChatLocation === null
+        ? macChatFields()
+        : {
+            location: newChatLocation,
+            ...(cloudPicks?.model ? { model: cloudPicks.model } : {}),
+          }),
+      // Sent only when this CLI can actually load one — the daemon REFUSES
+      // a config directory on a CLI without the mechanism (it is an
+      // interactive choice, not something to silently drop), so sending a
+      // directory left over from a claude chat would 400 every cursor run
+      // the user started next. The chip is hidden in exactly that case, so
+      // this guard and the chip read the same answer.
+      ...(configDir !== null &&
+      composerConfigDirUnavailableReason === null &&
+      (newChatLocation === null || newChatCloud?.needsKey === false)
+        ? { configDir }
+        : {}),
+      ...projectFieldOf(composerProject),
+    }),
+    [],
+  );
+
+  const macChatFields = useLatestCallback(
+    () => ({
       // Omitted entirely when the composer is on the CLI default — the
       // daemon only passes `--model` when a run names one.
       ...(models[agentKind] ? { model: models[agentKind] } : {}),
@@ -6049,16 +6106,6 @@ export function Chats({
       ...(composerApprovalCapability?.modes.includes(approvalMode)
         ? { approval: approvalMode }
         : {}),
-      // Sent only when this CLI can actually load one — the daemon REFUSES
-      // a config directory on a CLI without the mechanism (it is an
-      // interactive choice, not something to silently drop), so sending a
-      // directory left over from a claude chat would 400 every cursor run
-      // the user started next. The chip is hidden in exactly that case, so
-      // this guard and the chip read the same answer.
-      ...(configDir !== null && composerConfigDirUnavailableReason === null
-        ? { configDir }
-        : {}),
-      ...projectFieldOf(composerProject),
     }),
     // `composerApprovalCapability` belongs here: it starts undefined and only
     // fills in once capabilities load, so a callback that captured the first
@@ -6215,6 +6262,9 @@ export function Chats({
           // shows. Omitted when empty so the daemon stores null.
           ...(await currentRunSettings()),
           ...(await chatGitStamp(cwd)),
+          ...(composer.location
+            ? { cloudSource: await readStartSource(cwd) }
+            : {}),
         },
       }),
     [chatApi],
@@ -6756,6 +6806,7 @@ export function Chats({
         ['chat', cwd, composer],
         (runId) => createChatRun(cwd, composer, firstMessage, runId),
       );
+      setCloudPick(null);
       addRun(run);
       const stayed = sent.box === shownBox();
       onCreated(run);
@@ -6807,6 +6858,7 @@ export function Chats({
     leaveNewChat();
     if (newChatUntouched()) {
       composerMemory.keepPicked(null);
+      setCloudPick(null);
     }
     closeOpenThread();
     // A prompt the user never touched is not their message: a new chat starts
@@ -7454,13 +7506,17 @@ export function Chats({
             ? { approval: ownPicks.approval as ApprovalMode }
             : {}),
         };
+        const place =
+          ownPicks?.location === undefined
+            ? {}
+            : { location: ownPicks.location };
         const body = {
           runId: sendAttempts.next(
             sent.box,
             draft,
             teamSlug
               ? ['team', teamSlug, cwd, project]
-              : ['agent', savedAgentId, cwd, project, settings],
+              : ['agent', savedAgentId, cwd, project, settings, place],
           ).id,
           cwd,
           prompt: text,
@@ -7479,6 +7535,10 @@ export function Chats({
               id: savedAgentId!,
               startSavedAgentRunDto: {
                 ...body,
+                ...place,
+                ...(newChatLocation === null
+                  ? {}
+                  : { cloudSource: await readStartSource(cwd) }),
                 ...(Object.keys(settings).length > 0 ? { settings } : {}),
               },
             });
@@ -9612,12 +9672,22 @@ export function Chats({
   ]);
   // After `effortModel`, so the model list is asked in the same request as the
   // three listings below (`requestAgentVocabulary`).
-  const { models: agentModels, loading: agentModelsLoading } = useAgentModels(
+  const macModels = useAgentModels(
     agentsApi,
     modelKind,
     vocabularyConfigDir,
     effortModel,
   );
+  const composerInCloud =
+    (activeRunId === null ? newChatLocation : (activeRun?.location ?? null)) !==
+    null;
+  const cloudModels = useCloudModels(
+    modelKind,
+    vocabularyConfigDir,
+    composerInCloud,
+  );
+  const agentModels = composerInCloud ? cloudModels.models : macModels.models;
+  const agentModelsLoading = !composerInCloud && macModels.loading;
   // Same scoping as the models above — whichever CLI the visible composer is
   // about, or none at all for a team target — narrowed to that composer's
   // own model, which is what makes the chip offer only what will apply.
@@ -9758,6 +9828,7 @@ export function Chats({
       modelParameters,
       approval: approvalMode,
       agentPicks: ownPicks,
+      cloud: cloudPicks,
       projectId,
     });
     return {
@@ -9858,6 +9929,7 @@ export function Chats({
             modelParameters,
             approval: approvalMode,
             agentPicks: ownPicks,
+            cloud: cloudPicks,
             projectId: composerProject.projectId,
           }),
     [
@@ -9905,12 +9977,18 @@ export function Chats({
           id: agentId,
           model: seed.model,
           approval: seed.approval,
+          ...(seed.location === undefined ? {} : { location: seed.location }),
         });
       }
       if (!seed.isCli) {
         return;
       }
       chooseConfigDir(seed.agentKind, seed.configDir);
+      if (seed.location) {
+        setCloudPick({ agent: seed.agentKind, model: seed.model });
+        return;
+      }
+      setCloudPick(null);
       if (seed.approval !== null) {
         changeApprovalMode(seed.approval);
       }
@@ -10236,12 +10314,20 @@ export function Chats({
                   // answer does not name. The sentence still says where it is.
                   useFolder: null,
                 }));
+  const cloudSource = useCloudSource(
+    folder,
+    git.info?.branch ?? null,
+    newChatLocation !== null && activeRunId === null,
+  );
+  const cloudWords = cloudSourceWords(cloudSource, newChatCloud);
+  const quietNotice =
+    newChatLocation === null ? modeNotice : cloudWords.refusal;
   const composerNotice: GitNotice | null =
     ownNotice ??
-    (modeNotice === null
+    (quietNotice === null
       ? null
       : {
-          message: modeNotice,
+          message: quietNotice,
           tone: 'warning',
           offerPull: false,
           carryTo: null,
@@ -10644,13 +10730,21 @@ export function Chats({
 
   // Whether Send-now can reach those agents mid-turn, and whether it stops
   // what they are doing — see `steerReadiness`.
+  const cloudTakesMessages = activeRun?.cloud?.takesMessages;
   const { reason: steerUnavailableReason, interrupts: steerInterrupts } =
     useMemo(
       () =>
-        steerReadiness(capabilities?.followUps ?? [], steerAgents, (agent) =>
-          agentShortName(identities, agent),
-        ),
-      [capabilities, steerAgents, identities],
+        cloudTakesMessages === undefined
+          ? steerReadiness(
+              capabilities?.followUps ?? [],
+              steerAgents,
+              (agent) => agentShortName(identities, agent),
+            )
+          : {
+              reason: cloudTakesMessages ? null : 'Sends when this turn ends',
+              interrupts: false,
+            },
+      [capabilities, steerAgents, identities, cloudTakesMessages],
     );
   // Node display metadata for the transcript (names + kinds), and the
   // transcript folded into render entries — consecutive tool calls collapse
@@ -15761,11 +15855,15 @@ export function Chats({
       />
     );
   const waitingWakes = resetWakes ?? [];
+  const activeCloud = activeRun?.cloud ?? null;
+  const cloudSays = activeRunArchived ? null : cloudLineOf(activeCloud);
   const composerLine =
     chatActions.actions.length === 0 &&
     waitingWakes.length === 0 &&
+    cloudSays === null &&
     queueRows.length === 0 ? null : (
       <ComposerLine>
+        {cloudSays === null ? null : <CloudLine cloud={cloudSays} />}
         <ResetWakeChip
           wakes={waitingWakes}
           cancelling={cancellingResetWakes}
@@ -15860,6 +15958,24 @@ export function Chats({
     sendFailure.message === shownError?.message
       ? sendFailure
       : null;
+  const pushBranch =
+    cloudWords.push === null || folder === null || isRemoteRuntime() ? null : (
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className={cn('h-5 shrink-0 p-0 text-xs', PHONE_TOUCH_REACH_TALL_CLASS)}
+        title={`Open Terminal and push ${cloudWords.push} to origin`}
+        onClick={() =>
+          void window.geniro.openInTerminal({
+            command: 'git',
+            args: ['push', '-u', 'origin', cloudWords.push!],
+            cwd: folder,
+          })
+        }>
+        Push branch
+      </Button>
+    );
   const retrySend =
     shownSendFailure?.retry === true && hasContent ? (
       <Button
@@ -16127,16 +16243,22 @@ export function Chats({
                 agentKind,
                 models: agentModels,
                 loading: agentModelsLoading,
+                settingsLoading: cloudModels.loading,
                 model: ownPicks?.model ?? null,
                 onModelChange: (model) =>
                   setAgentPicks({
                     id: savedAgent.id,
+                    approval: null,
+                    ...ownPicks,
                     model,
-                    approval: ownPicks?.approval ?? null,
                   }),
                 inherited: {
                   label: 'As the agent does',
-                  model: savedAgent.agent.model ?? null,
+                  // Each place has a model list of its own.
+                  model:
+                    newChatLocation === savedAgent.location
+                      ? (savedAgent.agent.model ?? null)
+                      : null,
                   effort: null,
                   parameterValues: {},
                 },
@@ -16149,7 +16271,8 @@ export function Chats({
                 onApprovalChange: (approval) =>
                   setAgentPicks({
                     id: savedAgent.id,
-                    model: ownPicks?.model ?? null,
+                    model: null,
+                    ...ownPicks,
                     approval,
                   }),
                 windows: [],
@@ -16158,14 +16281,42 @@ export function Chats({
                 parameters: [],
                 parameterValues: NO_PARAMETER_VALUES,
                 onParameterChange: () => undefined,
+                runsOn: {
+                  cloud: newChatCloud,
+                  location: newChatLocation,
+                  onLocationChange: (location) =>
+                    setAgentPicks({
+                      id: savedAgent.id,
+                      approval: null,
+                      ...ownPicks,
+                      model: null,
+                      location,
+                    }),
+                },
               }
             : {
                 agentKind,
                 models: agentModels,
                 loading: agentModelsLoading,
-                settingsLoading: modelSettingsLoading,
-                model: models[agentKind] ?? null,
-                onModelChange: (model) => changeModel(agentKind, model),
+                settingsLoading: modelSettingsLoading || cloudModels.loading,
+                model:
+                  cloudPicks === null
+                    ? (models[agentKind] ?? null)
+                    : cloudPicks.model,
+                onModelChange: (model) =>
+                  cloudPicks === null
+                    ? changeModel(agentKind, model)
+                    : setCloudPick({ agent: agentKind, model }),
+                runsOn: {
+                  cloud: newChatCloud,
+                  location: newChatLocation,
+                  onLocationChange: (location) =>
+                    setCloudPick(
+                      location === null
+                        ? null
+                        : { agent: agentKind, model: null },
+                    ),
+                },
                 efforts: agentEfforts.efforts,
                 effort: efforts[agentKind] ?? null,
                 onEffortChange: (effort) => changeEffort(agentKind, effort),
@@ -16244,8 +16395,17 @@ export function Chats({
       onSearch: inChat(openChatSearch),
       onTimeline: openProgressTimeline,
       onTimeAndCost: () => openRunPopup('waterfall'),
-      onProcesses: () =>
-        narrowViewport ? openInspector('commands') : openRunPopup('processes'),
+      onProcesses:
+        run.location === null
+          ? () =>
+              narrowViewport
+                ? openInspector('commands')
+                : openRunPopup('processes')
+          : undefined,
+      cloudPage:
+        run.cloud === null || run.cloud.url === null
+          ? null
+          : { site: run.cloud.site, url: run.cloud.url },
       onNotes: () => openNotes(null),
       notesCount: teamNotes.length > 0 ? teamNoteCount(teamNotes).figure : null,
       onExport: () => handleExportRun(run.id),
@@ -16277,7 +16437,7 @@ export function Chats({
       place: isHosted || !narrowViewport ? null : placeOf(run),
       terminalOpen,
       onToggleTerminal:
-        onToggleTerminal === undefined
+        onToggleTerminal === undefined || run.location !== null
           ? undefined
           : inChat(toggleFolderTerminal),
     };
@@ -17100,7 +17260,9 @@ export function Chats({
                                 )
                               }
                               notice={
-                                composerNotice || offeredPrompt !== null ? (
+                                composerNotice ||
+                                offeredPrompt !== null ||
+                                cloudWords.stays !== null ? (
                                   <div className="flex flex-col gap-[8px]">
                                     {composerNotice ? (
                                       <ErrorBanner
@@ -17157,6 +17319,8 @@ export function Chats({
                                               }}>
                                               Use that folder
                                             </Button>
+                                          ) : pushBranch !== null ? (
+                                            pushBranch
                                           ) : retrySend !== null ? (
                                             retrySend
                                           ) : (
@@ -17194,6 +17358,13 @@ export function Chats({
                                         }
                                       />
                                     ) : null}
+                                    {cloudWords.stays === null ? null : (
+                                      <div
+                                        data-slot="cloud-stays"
+                                        className="text-[12px]/[16px] text-muted-foreground max-sm:text-[14px]/[20px]">
+                                        {cloudWords.stays}
+                                      </div>
+                                    )}
                                     {offeredPrompt !== null ? (
                                       <div
                                         data-slot="offered-prompt"
@@ -18037,6 +18208,17 @@ export function Chats({
                                                 changeRunConfigDir,
                                               onBrowseConfigDir: () =>
                                                 void pickRunConfigDir(),
+                                              runsOn:
+                                                activeRun.location === null
+                                                  ? undefined
+                                                  : {
+                                                      cloud: cloudPlaceOf(
+                                                        cloudPlaces,
+                                                        activeRun.agentKind,
+                                                      ),
+                                                      location:
+                                                        activeRun.location,
+                                                    },
                                             }}
                                           />
                                         </ModelSlot>
@@ -18237,6 +18419,7 @@ export function Chats({
                                   }
                                 : null,
                               workplace: activeRun.workplace ?? null,
+                              cloud: activeCloud,
                             },
                             card:
                               activeRun.taskId && activeRun.project
@@ -18333,6 +18516,7 @@ export function Chats({
                                 ? undefined
                                 : openAgentTerminal,
                             workFolder: activeRun.cwd,
+                            cloudPage: activeCloud,
                             onOpenThread: (agent, thread) =>
                               void openThreadTerminal(agent, thread),
                             onOpenSubagent: openSubagentById,

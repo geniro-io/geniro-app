@@ -80,13 +80,19 @@ describe('a saved agent’s edits', () => {
   });
 
   it('saves an agent of its own as a whole', () => {
-    const doc: AgentDoc = { kind: 'own', agent: ROSA, callable: true };
+    const doc: AgentDoc = {
+      kind: 'own',
+      agent: ROSA,
+      callable: true,
+      location: null,
+    };
 
     const edited = patchDoc(doc, { role: 'Reviews and tests' }, null);
 
     expect(saveOf(edited, 'h1')).toEqual({
       agent: { ...ROSA, role: 'Reviews and tests' },
       callable: true,
+      location: null,
       baseHash: 'h1',
     });
   });

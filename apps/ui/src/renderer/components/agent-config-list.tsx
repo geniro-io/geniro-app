@@ -194,6 +194,8 @@ export interface AgentConfigListProps {
    * options fold away.
    */
   agentConfigurations?: Partial<Record<CliKind, ReactNode>>;
+  /** The vendor's cloud of each app that has one, under its accounts. */
+  agentClouds?: Partial<Record<CliKind, ReactNode>>;
   /**
    * A sign-in the daemon is running right now, rendered under the row it
    * belongs to. Absent on onboarding, and absent between attempts.
@@ -536,6 +538,7 @@ function AgentRowGroup({
   agentSettings,
   accountCounts,
   agentConfigurations,
+  agentClouds,
 }: AgentConfigListProps & {
   kind: CliKind;
   clis: CliDetection[];
@@ -889,6 +892,7 @@ function AgentRowGroup({
                 {signInError.message}
               </ErrorText>
             ) : null}
+            {agentClouds?.[kind] ?? null}
             {agentSettings === undefined ? (
               pathField
             ) : (

@@ -1788,6 +1788,21 @@ describe('parseSchedulesChanged — the schedules_changed twin', () => {
     expect(seen).toBe(1);
   });
 
+  it('hands a bare clouds_changed event to its listeners until they let go', () => {
+    const client = new DaemonClient(handle, {});
+    let seen = 0;
+    const off = client.onCloudsChanged(() => {
+      seen += 1;
+    });
+    client.connect();
+
+    mocks.ref.any?.('clouds_changed', {});
+    off();
+    mocks.ref.any?.('clouds_changed', {});
+
+    expect(seen).toBe(1);
+  });
+
   it('hands a bare suggested_replies_changed event to its listeners until they let go', () => {
     const client = new DaemonClient(handle, {});
     let seen = 0;

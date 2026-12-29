@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 
 import type {
   AgentKind,
@@ -15,6 +15,8 @@ import {
   changedChoice,
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
+import { cloudPlaceOf, CloudPlacesContext } from '../chats/cloud-places';
+import { PlaceSelect, useOffersPlace } from '../chats/place-select';
 import type { PendingTexts } from '../components/committed-text';
 import { OwnValue, ValueRow, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
@@ -28,6 +30,15 @@ import { UnofferedApprovalNote } from './unoffered-approval-note';
 import type { MemberProfileSources } from './use-member-profile-sources';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
+
+/** Where a saved agent works. A team's member has none: its colleagues reach it on this Mac alone. */
+export interface MemberPlace {
+  /** `RunDto.location`: null is this Mac. */
+  location: string | null;
+  /** It differs from the agent this one is based on. */
+  own: boolean;
+  onChange: (location: string | null) => void;
+}
 
 /** Another CLI for the member: its model, profile and server switches belong to the one it leaves. */
 export function agentSwitchPatch(agent: AgentKind): MemberPatch {
@@ -61,6 +72,7 @@ export function MemberRunsOn({
   onPatch,
   onOpen,
   pendingTexts = null,
+  place = null,
 }: {
   agentsApi: DaemonApis['agents'] | null;
   capabilities: CapabilitiesDto | null;
@@ -75,6 +87,7 @@ export function MemberRunsOn({
   /** Opens a row's own page inside the panel. */
   onOpen: (view: MemberView) => void;
   pendingTexts?: PendingTexts | null;
+  place?: MemberPlace | null;
 }): React.JSX.Element {
   const approvalCapability = useMemo(
     () => capabilities?.approvals.find((entry) => entry.agent === member.agent),
@@ -82,6 +95,10 @@ export function MemberRunsOn({
   );
   const choice = memberChoice(member);
   const own = ownPartsOf(below, member);
+  const { places } = useContext(CloudPlacesContext);
+  const cloud = cloudPlaceOf(places, member.agent);
+  const location = place?.location ?? null;
+  const offersPlace = useOffersPlace(member.agent, location);
 
   return (
     <ValueRows title="Runs on">
@@ -121,19 +138,45 @@ export function MemberRunsOn({
           onBrowseConfigDir={onBrowseConfigDir}
           allowCustom
           pending={pendingTexts}
+          location={location}
         />
       </div>
-      <ValueRow
-        label="Backups"
-        data-view="backups"
-        value={
-          <OwnValue own={own.has('backups')}>
-            {backupsWords(member.pool)}
-          </OwnValue>
-        }
-        onClick={() => onOpen({ name: 'backups' })}
-      />
-      {approvalOptions(approvalCapability, member.approval, PLAN_WITHHELD)
+      {place === null || !offersPlace ? null : (
+        <div data-slot="member-place">
+          <PlaceSelect
+            agent={member.agent}
+            rowLabel="Where"
+            value={location}
+            own={place.own}
+            onChange={(next) => place.onChange(next ?? null)}
+          />
+          {location === null ? null : (
+            <p
+              data-slot="member-place-note"
+              className="m-0 px-[14px] pb-[9px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+              {cloud === null
+                ? 'This place is not set up here, so a chat with it does not start.'
+                : cloud.unavailableReason !== null
+                  ? `A chat with it does not start: ${cloud.unavailableReason}.`
+                  : 'It starts from what is pushed and runs commands without asking. Backups and connections stay on this Mac.'}
+            </p>
+          )}
+        </div>
+      )}
+      {location === null ? (
+        <ValueRow
+          label="Backups"
+          data-view="backups"
+          value={
+            <OwnValue own={own.has('backups')}>
+              {backupsWords(member.pool)}
+            </OwnValue>
+          }
+          onClick={() => onOpen({ name: 'backups' })}
+        />
+      ) : null}
+      {location !== null ||
+      approvalOptions(approvalCapability, member.approval, PLAN_WITHHELD)
         .length === 0 ? null : (
         <div data-slot="member-approvals">
           <ApprovalModeSelect
@@ -153,14 +196,18 @@ export function MemberRunsOn({
           />
         </div>
       )}
-      <ValueRow
-        label="Connections"
-        data-view="tools"
-        value={
-          <OwnValue own={own.has('tools')}>{connectionsWords(member)}</OwnValue>
-        }
-        onClick={() => onOpen({ name: 'tools' })}
-      />
+      {location === null ? (
+        <ValueRow
+          label="Connections"
+          data-view="tools"
+          value={
+            <OwnValue own={own.has('tools')}>
+              {connectionsWords(member)}
+            </OwnValue>
+          }
+          onClick={() => onOpen({ name: 'tools' })}
+        />
+      ) : null}
     </ValueRows>
   );
 }

@@ -262,6 +262,9 @@ vi.mock('./daemon-client', () => ({
     onSignInsChanged(): () => void {
       return () => {};
     }
+    onCloudsChanged(): () => void {
+      return () => {};
+    }
     onSuggestedRepliesChanged(): () => void {
       return () => {};
     }

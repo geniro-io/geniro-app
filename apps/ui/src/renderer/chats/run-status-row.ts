@@ -95,5 +95,8 @@ export function runStatusRowFields(
   if (event.flag !== undefined) {
     fields.flag = event.flag;
   }
+  if (event.cloud !== undefined) {
+    fields.cloud = event.cloud;
+  }
   return fields;
 }

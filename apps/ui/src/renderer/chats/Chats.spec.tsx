@@ -27,6 +27,7 @@ import {
   type Settings,
 } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
+import { CODEX_CLOUD } from '../__fixtures__/cloud-places';
 import { inboxStoreOf } from '../__fixtures__/inbox-store';
 import {
   pluginBlock,
@@ -107,6 +108,7 @@ import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
 import type * as chatHeaderModule from './chat-header';
 import type * as chatListItemModule from './chat-list-item';
 import { Chats } from './Chats';
+import { CloudPlacesContext } from './cloud-places';
 import { COMPOSER_MAX_LINES } from './composer-card';
 import { TIGHT_MODEL_CLASS } from './composer-model-slot';
 import type { HostedThread } from './hosted-thread';
@@ -957,6 +959,25 @@ async function mount(
   });
   return container;
 }
+
+function WithClouds({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <CloudPlacesContext.Provider value={CLOUDS}>
+      {children}
+    </CloudPlacesContext.Provider>
+  );
+}
+
+const CLOUDS = {
+  places: [CODEX_CLOUD],
+  api: {
+    listCloudModels: () => Promise.resolve({ models: [] }),
+  } as unknown as DaemonApis['clouds'],
+};
 
 async function mountWithNotices(client: DaemonClient): Promise<HTMLElement> {
   const container = document.createElement('div');
@@ -13530,6 +13551,64 @@ describe('Chats composer memory & suggestions', () => {
     });
   });
 
+  describe('in a vendor’s cloud', () => {
+    const IN_CODEX_CLOUD = {
+      repositoryUrl: 'https://github.com/acme/shop',
+      ref: 'main',
+      pushed: true,
+      dirtyFiles: 0,
+      unpushedCommits: 0,
+    };
+
+    it('starts the chat on the folder’s repository, with none of this Mac’s settings', async () => {
+      stubSettings({
+        lastChatTarget: 'codex',
+        lastModels: { codex: 'gpt-mac' },
+        lastAutoCompactPercent: 70,
+      });
+      window.geniro.getCloudSource = vi.fn().mockResolvedValue(IN_CODEX_CLOUD);
+      api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+      const { client } = makeClient();
+      const container = await mount(client, undefined, {}, WithClouds);
+
+      await pickSetting(container, 'Runs on', CODEX_CLOUD.label);
+      await sendTask(container);
+
+      expect(api.createChat).toHaveBeenCalledWith({
+        createChatDto: expect.objectContaining({
+          agentKind: 'codex',
+          location: 'cloud',
+          cloudSource: {
+            repositoryUrl: IN_CODEX_CLOUD.repositoryUrl,
+            ref: 'main',
+            pushed: true,
+          },
+        }),
+      });
+      const { createChatDto } = api.createChat.mock.calls[0]![0] as {
+        createChatDto: object;
+      };
+      expect(createChatDto).not.toHaveProperty('model');
+      expect(createChatDto).not.toHaveProperty('approval');
+      expect(createChatDto).not.toHaveProperty('autoCompactPercent');
+    });
+
+    it('starts a chat left on this Mac without a word of a cloud', async () => {
+      stubSettings({ lastChatTarget: 'codex' });
+      api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+      const { client } = makeClient();
+      const container = await mount(client, undefined, {}, WithClouds);
+
+      await sendTask(container);
+
+      const { createChatDto } = api.createChat.mock.calls[0]![0] as {
+        createChatDto: object;
+      };
+      expect(createChatDto).not.toHaveProperty('location');
+      expect(createChatDto).not.toHaveProperty('cloudSource');
+    });
+  });
+
   it('sends no project for the folder’s own, and shows it on the chip', async () => {
     const app = aProject({ id: 'p-app', name: 'App', folder: '/proj' });
     projectsApi.listProjects.mockResolvedValue([app]);
@@ -16141,6 +16220,40 @@ describe('Chats — where a new chat starts, and with what', () => {
       expect(api.createChat).not.toHaveBeenCalled();
     });
 
+    it('starts an agent that lives in a cloud there, on the folder’s repository', async () => {
+      agentLibraryApi.listSavedAgents.mockResolvedValue({
+        agents: [
+          aSavedAgent('ada', { agent: 'codex' }, { location: 'cloud' }),
+        ],
+        unreadable: [],
+      });
+      window.geniro.getCloudSource = vi.fn().mockResolvedValue({
+        repositoryUrl: 'https://github.com/acme/shop',
+        ref: 'main',
+        pushed: true,
+        dirtyFiles: 0,
+        unpushedCommits: 0,
+      });
+      const container = await mount(aClient(), undefined, {}, WithClouds);
+      await settle();
+      await settle();
+
+      await typeTask(container, 'hello');
+      await pressEnter(container);
+
+      expect(agentLibraryApi.startSavedAgentRun).toHaveBeenCalledWith({
+        id: 'ada',
+        startSavedAgentRunDto: expect.objectContaining({
+          prompt: 'hello',
+          cloudSource: {
+            repositoryUrl: 'https://github.com/acme/shop',
+            ref: 'main',
+            pushed: true,
+          },
+        }),
+      });
+    });
+
     it('keeps a project’s agent whose file does not load, and says so at Send', async () => {
       agentLibraryApi.listSavedAgents.mockResolvedValue({
         agents: [],
@@ -18218,6 +18331,8 @@ describe('Chats queued messages', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -19948,6 +20063,8 @@ describe('Chats run composer chips', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         archivedAt: null,
@@ -20030,6 +20147,8 @@ describe('Chats run composer chips', () => {
       status: 'completed',
       agentKind: null,
       teamId: 'review-team',
+      location: null,
+      cloud: null,
       cwd: '/proj',
       model: null,
       archivedAt: null,
@@ -20248,6 +20367,8 @@ describe('Chats run composer chips', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -20350,6 +20471,8 @@ describe('Chats run composer chips', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -20495,6 +20618,8 @@ describe('Chats run composer chips', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -20667,6 +20792,8 @@ describe('Chats queued messages — a team run', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -20733,6 +20860,8 @@ describe('Chats queued messages — a team run', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -20816,6 +20945,8 @@ describe('Chats queued messages — a team run', () => {
           title: null,
           agentKind: null,
           teamId: 'review-team',
+          location: null,
+          cloud: null,
           cwd: '/proj',
           model: null,
           createdAt: 'later',
@@ -20998,6 +21129,8 @@ describe('Chats queued messages — a team run', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: '2026-12-16T10:00:00.000Z',
@@ -21070,6 +21203,8 @@ describe('Chats queued messages — a team run', () => {
           title: null,
           agentKind: null,
           teamId: 'review-team',
+          location: null,
+          cloud: null,
           cwd: '/proj',
           model: null,
           createdAt: 'later',
@@ -21207,6 +21342,8 @@ describe('Chats queued messages — a team run', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -21304,6 +21441,8 @@ describe('Chats queued messages — a team run', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -21360,6 +21499,8 @@ describe('Chats queued messages — a team run', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -23554,6 +23695,8 @@ describe('Chats sidebar list', () => {
         title: 'Lead run',
         agentKind: null,
         teamId: 'dev-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -23607,6 +23750,8 @@ describe('Chats sidebar list', () => {
         title: 'Old run',
         agentKind: null,
         teamId: 'dev-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -23761,6 +23906,8 @@ describe('Chats sidebar list', () => {
         title: 'Big team',
         agentKind: null,
         teamId: 'big-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -23934,6 +24081,8 @@ describe('Chats sidebar list', () => {
         title: 'Big team',
         agentKind: null,
         teamId: 'big-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -24034,6 +24183,8 @@ describe('Chats sidebar list', () => {
         title: 'Big team',
         agentKind: null,
         teamId: 'big-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -24249,6 +24400,8 @@ describe('Chats skill autocomplete', () => {
         title: 'Team run',
         agentKind: null,
         teamId: 'dev-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -25802,6 +25955,8 @@ describe('Chats error strip', () => {
     title: null,
     agentKind: null,
     teamId: 'review-team',
+    location: null,
+    cloud: null,
     cwd: '/proj',
     startSha: null,
     startDirty: null,
@@ -26496,6 +26651,8 @@ describe('Chats — signing the CLI itself back in from a failed turn', () => {
         title: 'Team run',
         agentKind: null,
         teamId: 'dev-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         model: null,
         createdAt: 'later',
@@ -32989,6 +33146,8 @@ describe('Chats — the phone layout (narrow viewport)', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         startSha: null,
         startDirty: null,
@@ -33040,6 +33199,8 @@ describe('Chats — the phone layout (narrow viewport)', () => {
         title: null,
         agentKind: null,
         teamId: 'review-team',
+        location: null,
+        cloud: null,
         cwd: '/proj',
         startSha: null,
         startDirty: null,

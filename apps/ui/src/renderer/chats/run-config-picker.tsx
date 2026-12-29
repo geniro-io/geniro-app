@@ -57,6 +57,7 @@ import { ApprovalModeSelect, PLAN_WITHHELD } from './approval-mode-select';
 import { APPROVAL_PHRASE } from './approval-phrase';
 import { BranchValueSelect } from './branch-select';
 import { changedChoice, ChoiceModelSettings } from './choice-model-settings';
+import { useCloudModels } from './cloud-places';
 import {
   isChatApprovalMode,
   isCliTarget,
@@ -66,6 +67,7 @@ import {
 } from './composer-values';
 import { folderName, shortenPath } from './directory-select';
 import { FolderSelect } from './folder-select';
+import { PlaceSelect, useOffersPlace } from './place-select';
 import { ProjectSelect } from './project-select';
 import type { RunConfigDraft } from './run-config';
 import {
@@ -87,11 +89,17 @@ const EMPTY_DRAFT: RunConfigDraft = blankRunConfigDraft();
 const AGENTS_MODEL = '__agents__';
 
 /** A configuration that stops naming a CLI leaves these to who it now names. */
-const WORKERS_OWN_SETTINGS = {
+/** Another place has models of its own. */
+const PLACE_BOUND_SETTINGS = {
   model: null,
   effort: null,
   contextWindow: null,
   modelParameters: {},
+} satisfies Partial<RunConfigDraft>;
+
+const WORKERS_OWN_SETTINGS = {
+  ...PLACE_BOUND_SETTINGS,
+  location: undefined,
   approval: null,
   configDir: null,
 } satisfies Partial<RunConfigDraft>;
@@ -813,6 +821,12 @@ export function RunConfigEditor({
   const agent =
     agents.find((entry) => entry.id === savedAgentIdOf(draft.target)) ?? null;
   const kind = targetAgentKind(draft.target);
+  const location =
+    draft.location === undefined ? (agent?.location ?? null) : draft.location;
+  const offersPlace = useOffersPlace(
+    agent?.agent.agent ?? (cli ? kind : null),
+    location,
+  );
   const choice = {
     agent: kind,
     model: draft.model,
@@ -880,7 +894,10 @@ export function RunConfigEditor({
               // invisibly: their rows disappear, and a value the user can
               // neither see nor edit would still be saved.
               isCliTarget(target) && cli
-                ? set({ target })
+                ? set({
+                    target,
+                    ...(target === draft.target ? {} : { location: undefined }),
+                  })
                 : set({ target, ...WORKERS_OWN_SETTINGS })
             }
           />
@@ -931,51 +948,77 @@ export function RunConfigEditor({
         </SettingsPanelRow>
         {agent === null ? null : (
           <>
+            {offersPlace ? (
+              <SettingsPanelRow label="Runs on">
+                <PlaceSelect
+                  agent={agent.agent.agent}
+                  inherited="Same as agent"
+                  value={draft.location}
+                  onChange={(location) => set({ location, model: null })}
+                />
+              </SettingsPanelRow>
+            ) : null}
             <SettingsPanelRow label="Model">
               <AgentModelSelect
                 agentsApi={agentsApi}
                 agent={agent}
+                inCloud={location !== null}
                 value={draft.model}
                 onChange={(model) => set({ model })}
               />
             </SettingsPanelRow>
-            <SettingsPanelRow label="Permissions">
-              <ApprovalModeSelect
-                capability={approvalCapabilityFor(agent.agent.agent)}
-                value={
-                  isChatApprovalMode(draft.approval) ? draft.approval : null
-                }
-                withheld={PLAN_WITHHELD}
-                inherited={{
-                  label: 'Same as agent',
-                  mode: agent.agent.approval,
-                  onReset: () => set({ approval: null }),
-                }}
-                onChange={(approval) => set({ approval })}
-              />
-            </SettingsPanelRow>
+            {location !== null ? null : (
+              <SettingsPanelRow label="Permissions">
+                <ApprovalModeSelect
+                  capability={approvalCapabilityFor(agent.agent.agent)}
+                  value={
+                    isChatApprovalMode(draft.approval) ? draft.approval : null
+                  }
+                  withheld={PLAN_WITHHELD}
+                  inherited={{
+                    label: 'Same as agent',
+                    mode: agent.agent.approval,
+                    onReset: () => set({ approval: null }),
+                  }}
+                  onChange={(approval) => set({ approval })}
+                />
+              </SettingsPanelRow>
+            )}
           </>
         )}
         {!cli ? null : (
           <>
-            <SettingsPanelRow label="Permissions">
-              <ApprovalModeSelect
-                capability={approvalCapabilityFor(kind)}
-                // Guarded against the CURRENT kind's own modes, unlike a
-                // stored value elsewhere in this app: switching the Agent
-                // row between two CLIs does not clear `approval` (only a
-                // switch to/from a team does, above), so a value left
-                // over from the PREVIOUS CLI must not be shown as this
-                // one's current pick.
-                value={
-                  isChatApprovalMode(draft.approval) &&
-                  approvalCapabilityFor(kind)?.modes.includes(draft.approval)
-                    ? draft.approval
-                    : null
-                }
-                onChange={(approval) => set({ approval })}
-              />
-            </SettingsPanelRow>
+            {offersPlace ? (
+              <SettingsPanelRow label="Runs on">
+                <PlaceSelect
+                  agent={kind}
+                  value={location}
+                  onChange={(next) =>
+                    set({ location: next, ...PLACE_BOUND_SETTINGS })
+                  }
+                />
+              </SettingsPanelRow>
+            ) : null}
+            {location !== null ? null : (
+              <SettingsPanelRow label="Permissions">
+                <ApprovalModeSelect
+                  capability={approvalCapabilityFor(kind)}
+                  // Guarded against the CURRENT kind's own modes, unlike a
+                  // stored value elsewhere in this app: switching the Agent
+                  // row between two CLIs does not clear `approval` (only a
+                  // switch to/from a team does, above), so a value left
+                  // over from the PREVIOUS CLI must not be shown as this
+                  // one's current pick.
+                  value={
+                    isChatApprovalMode(draft.approval) &&
+                    approvalCapabilityFor(kind)?.modes.includes(draft.approval)
+                      ? draft.approval
+                      : null
+                  }
+                  onChange={(approval) => set({ approval })}
+                />
+              </SettingsPanelRow>
+            )}
             {/* The composer's own chip: the model, its effort and window, the
                   model's parameters and the profile, in one row. */}
             <SettingsPanelRow label="Model">
@@ -987,6 +1030,7 @@ export function RunConfigEditor({
                 capabilitiesLoading={capabilitiesLoading}
                 recentConfigDirs={recentConfigDirs}
                 configProfiles={configProfiles}
+                location={location}
               />
             </SettingsPanelRow>
           </>
@@ -1043,19 +1087,20 @@ export function RunConfigEditor({
 function AgentModelSelect({
   agentsApi,
   agent,
+  inCloud,
   value,
   onChange,
 }: {
   agentsApi: DaemonApis['agents'] | null;
   agent: SavedAgentWire;
+  inCloud: boolean;
   value: string | null;
   onChange: (model: string | null) => void;
 }): React.JSX.Element {
-  const { models } = useAgentModels(
-    agentsApi,
-    agent.agent.agent,
-    agent.agent.configDir ?? null,
-  );
+  const configDir = agent.agent.configDir ?? null;
+  const onMac = useAgentModels(agentsApi, agent.agent.agent, configDir);
+  const cloud = useCloudModels(agent.agent.agent, configDir, inCloud);
+  const { models } = inCloud ? cloud : onMac;
   const listed =
     value === null || models.some((model) => model.id === value)
       ? models

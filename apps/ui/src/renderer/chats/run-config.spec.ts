@@ -133,6 +133,7 @@ describe('applyRunConfig', () => {
       target: 'cursor-agent',
       agentKind: 'cursor-agent',
       isCli: true,
+      location: null,
       cwd: '/Users/dev/geniro-app',
       configDir: '/Users/dev/.config/work',
       model: 'auto-smart',

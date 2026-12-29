@@ -9,7 +9,7 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
   accounts: {
     label: 'Accounts of an agent app',
     words:
-      'configuration configurations profile default setup config directory folder colour add account mcp servers to bring along',
+      'configuration configurations profile default setup config directory folder colour add account mcp servers to bring along cloud api key cursor grok codex',
   },
   programLocation: {
     label: 'Program location',

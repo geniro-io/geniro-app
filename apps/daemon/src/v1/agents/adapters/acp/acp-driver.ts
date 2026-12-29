@@ -1330,6 +1330,13 @@ export class AcpTurnDriver {
    * window joins the first rather than interrupting a prompt not yet sent.
    */
   private readonly queuedFollowUps: FollowUpMessage[] = [];
+  /** Messages whose prompt went out and which no output has followed yet. */
+  private readonly unreadFollowUps: FollowUpMessage[] = [];
+  /**
+   * The stopped prompt never confirmed, so its output cannot be told from the
+   * next prompt's and proves nothing about what was read.
+   */
+  private promptsOverlap = false;
   /** The {@link INTERRUPT_ACK_DEADLINE_MS} bound on that confirmation. */
   private interruptTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -2691,6 +2698,24 @@ export class AcpTurnDriver {
       this.deliveredMessages.push(message.text);
       this.deliveredImages.push(...buildAcpImageBlocks(message.images));
     }
+    if (!this.promptsOverlap) {
+      this.unreadFollowUps.push(...messages);
+    }
+  }
+
+  /** The agent produced something under the prompt that carries these: it has read them. */
+  private takenFollowUps(): AgentEvent[] {
+    return this.unreadFollowUps.splice(0).flatMap(({ deliveryId, fromUser }) =>
+      deliveryId === undefined
+        ? []
+        : [
+            {
+              type: 'follow_up_taken' as const,
+              deliveryId,
+              fromUser: fromUser === true,
+            },
+          ],
+    );
   }
 
   /**
@@ -2713,6 +2738,7 @@ export class AcpTurnDriver {
         return;
       }
       this.interruptedPromptId = null;
+      this.promptsOverlap = true;
       this.session.options.logger?.warn(
         `acp: prompt ${String(interrupted)} did not answer its session/cancel within ${INTERRUPT_ACK_DEADLINE_MS}ms — going on without its answer`,
       );
@@ -5557,6 +5583,7 @@ export class AcpTurnDriver {
         // The chunk streams as an EPHEMERAL delta; the row is written when the
         // block closes (see `pending`).
         return [
+          ...this.takenFollowUps(),
           ...this.appendPending('text', text),
           { type: 'text_delta', text },
         ];
@@ -5585,6 +5612,7 @@ export class AcpTurnDriver {
         this.progressedSinceResume = true;
         this.unconsumedDelegates.clear();
         return [
+          ...this.takenFollowUps(),
           ...this.appendPending('reasoning', text),
           { type: 'reasoning_delta', text },
         ];
@@ -5608,7 +5636,7 @@ export class AcpTurnDriver {
         // (say something → call a tool → say something) intact. The TEXT block
         // only: a call held before this one is still waiting for its own
         // arguments, and a sibling arriving says nothing about them.
-        const closed = this.flushTextBlock();
+        const closed = [...this.takenFollowUps(), ...this.flushTextBlock()];
         if (toolCall.status === 'pending' && toolCall.rawInput === null) {
           // Named and not yet described — see `heldToolCalls`.
           this.heldToolCalls.set(toolCall.toolCallId, toolCall);

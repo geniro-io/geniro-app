@@ -3684,6 +3684,7 @@ export abstract class AgentAdapter {
             ? (message) =>
                 driver.sendFollowUp!(this.withWithheldFollowUpDefused(message))
             : undefined,
+          onUserFollowUpTaken: () => driver.onUserFollowUpTaken?.(),
           subagentsAFollowUpCancels: () =>
             driver.subagentsAFollowUpCancels?.() ?? 0,
           buildApprovalModePayload: (mode) => {

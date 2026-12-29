@@ -6256,6 +6256,54 @@ describe('AcpSession — a message delivered into the running turn', () => {
     ]);
   });
 
+  it('says a message was read at the first output under the prompt that carries it, never before', () => {
+    const h = running();
+    const says = (text: string): AgentEvent[] =>
+      h.feed(
+        update({
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text },
+        }),
+      );
+    const reads = (events: AgentEvent[]): AgentEvent[] =>
+      events.filter((event) => event.type === 'follow_up_taken');
+    h.driver.sendFollowUp({
+      text: 'do X instead',
+      deliveryId: 'delivery-1',
+      fromUser: true,
+    });
+
+    expect(reads(says('still on the old work'))).toEqual([]);
+    expect(reads(h.feed(STOPPED))).toEqual([]);
+    expect(reads(says('Doing X.'))).toEqual([
+      { type: 'follow_up_taken', deliveryId: 'delivery-1', fromUser: true },
+    ]);
+    expect(reads(says(' More.'))).toEqual([]);
+  });
+
+  it('says nothing was read when the stopped prompt never confirmed, since its output may still be running', () => {
+    vi.useFakeTimers();
+    try {
+      const h = running();
+      h.driver.sendFollowUp({ text: 'do X instead', deliveryId: 'delivery-1' });
+      vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+      expect(prompts(h)).toHaveLength(2);
+
+      expect(
+        h
+          .feed(
+            update({
+              sessionUpdate: 'agent_message_chunk',
+              content: { type: 'text', text: 'whose words are these' },
+            }),
+          )
+          .map((event) => event.type),
+      ).not.toContain('follow_up_taken');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ends the turn, and sends nothing, when Stop is pressed while the cancel is in flight', () => {
     vi.useFakeTimers();
     try {

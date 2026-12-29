@@ -11041,7 +11041,8 @@ export const ItemKind = {
     LessonOutcome: 'lesson_outcome',
     Milestone: 'milestone',
     AnswerMark: 'answer_mark',
-    UserFlag: 'user_flag'
+    UserFlag: 'user_flag',
+    MessageRead: 'message_read'
 } as const;
 export type ItemKind = typeof ItemKind[keyof typeof ItemKind];
 

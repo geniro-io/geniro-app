@@ -3916,6 +3916,7 @@ export function groupTranscript(
       item.kind === 'subagent_info' ||
       item.kind === 'report_findings' ||
       item.kind === 'answer_mark' ||
+      item.kind === 'message_read' ||
       isHeldCountUpdate(item) ||
       isStallUpdate(item) ||
       isUndrawnMonitorNotice(item) ||

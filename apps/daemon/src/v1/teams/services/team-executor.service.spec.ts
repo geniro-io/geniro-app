@@ -7996,6 +7996,7 @@ describe('TeamExecutorService — follow-up messages', () => {
       text: 'one more thing',
       images: [],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     expect(claude.starts).toHaveLength(1);
     expect(userTexts(itemDao, run.id)).toEqual(['go', 'one more thing']);
@@ -9009,6 +9010,7 @@ describe('TeamExecutorService — a message sent while the lead is starting', ()
       text: 'while starting',
       images: [],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     expect(userTexts(itemDao, run.id)).toEqual(['go', 'while starting']);
     completeTurn(claude.starts[0]!, 'done');
@@ -9505,6 +9507,7 @@ describe('TeamExecutorService — agent calls', () => {
       text: 'also check the flag control',
       images: [],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     expect(await envelope).toMatchObject({
       status: 'pending',
@@ -9520,7 +9523,7 @@ describe('TeamExecutorService — agent calls', () => {
   });
 
   it('a message the caller’s CLI already took does not cut its next wait short', async () => {
-    const { service, claude, callBroker } = setup();
+    const { service, claude, callBroker, itemDao } = setup();
     const run = await service.startRun({
       slug: 'c',
       team: CALL_WF,
@@ -9532,8 +9535,28 @@ describe('TeamExecutorService — agent calls', () => {
     await service.sendMessage(run.id, 'noted');
     await drain();
     // …until the CLI reports it has taken the message.
-    claude.starts[0]!.emit({ type: 'user_message_consumed', text: 'noted' });
+    const [{ deliveryId }] = claude.starts[0]!.sendUserMessage.mock.calls[0]!;
+    claude.starts[0]!.emit({
+      type: 'follow_up_taken',
+      deliveryId: deliveryId!,
+      fromUser: true,
+    });
     await drain();
+    // The mark names the user's row, whose id is not the one the lead was told under.
+    const sent = itemDao.items.find((row) => row.payload.includes('noted'));
+    expect(
+      itemDao.items
+        .filter((row) => row.kind === 'message_read')
+        .map((row) => [row.memberId, JSON.parse(row.payload) as unknown]),
+    ).toEqual([
+      [
+        null,
+        {
+          deliveryId: (JSON.parse(sent!.payload) as { deliveryId: string })
+            .deliveryId,
+        },
+      ],
+    ]);
 
     await callBroker.callAgent(run.id, 'orch', {
       title: 'why',
@@ -10495,6 +10518,7 @@ describe('TeamExecutorService — agent calls', () => {
       text: 'use v2',
       images: [],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     // Past the caller: the trigger's agent is not told.
     expect(caller.sendUserMessage).not.toHaveBeenCalled();
@@ -10615,6 +10639,7 @@ describe('TeamExecutorService — agent calls', () => {
         },
       ],
       deliveryId: expect.any(String),
+      fromUser: true,
     });
     const row = itemDao.items.find(
       (item) =>
@@ -10626,6 +10651,7 @@ describe('TeamExecutorService — agent calls', () => {
       nodeId: 'helper',
       callId: 'call-1',
       deliveryId: expect.any(String),
+      readReported: true,
     });
   });
 
@@ -28609,6 +28635,7 @@ describe('TeamExecutorService — Ollama launch validation', () => {
           text: 'second follow-up',
           images: [],
           deliveryId: expect.any(String),
+          fromUser: true,
         },
       );
       expect(

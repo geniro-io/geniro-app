@@ -40,6 +40,7 @@ import {
   hidesCardValue,
   isCardAnswer,
   notSentDeliveryIds,
+  readDeliveryIds,
   type ResendState,
   resentDeliveryIds,
   stagedFrom,
@@ -548,6 +549,9 @@ export function useThreadOpening({
   const notSentIds = useKeptUnchanged(
     useMemo(() => notSentDeliveryIds(transcriptRows), [transcriptRows]),
   );
+  const readIds = useKeptUnchanged(
+    useMemo(() => readDeliveryIds(transcriptRows), [transcriptRows]),
+  );
   // The rows the call cards are folded from: a call's `call_started` can be an
   // anchor from before the loaded window.
   const foldItemsRef = useRef(foldItems);
@@ -655,8 +659,13 @@ export function useThreadOpening({
     ),
   );
   const notSent = useMemo(
-    () => ({ unsent: notSentIds, resend: resendNotSent, again: sentAgain }),
-    [notSentIds, resendNotSent, sentAgain],
+    () => ({
+      unsent: notSentIds,
+      resend: resendNotSent,
+      again: sentAgain,
+      read: readIds,
+    }),
+    [notSentIds, resendNotSent, sentAgain, readIds],
   );
   // A drop that happens NOW also puts the words back in the composer — only
   // into an empty one, which `restoreUnsent` already guarantees. A message to a

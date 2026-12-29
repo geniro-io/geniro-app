@@ -43,6 +43,17 @@ describe('mapEventToItem', () => {
     ).toBe(false);
   });
 
+  it('records only a message of the user as read, and never as the run working again', () => {
+    const taken = { type: 'follow_up_taken', deliveryId: 'd-1' } as const;
+    expect(mapEventToItem({ ...taken, fromUser: true })).toEqual({
+      kind: 'message_read',
+      role: null,
+      payload: { deliveryId: 'd-1' },
+    });
+    expect(mapEventToItem({ ...taken, fromUser: false })).toBeNull();
+    expect(restatesRunAsWorking({ ...taken, fromUser: true })).toBe(false);
+  });
+
   it('writes dropped follow-ups as a not-sent row naming their delivery ids', () => {
     expect(
       mapEventToItem({ type: 'follow_up_dropped', deliveryIds: ['d-1'] }),

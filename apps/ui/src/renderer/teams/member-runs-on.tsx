@@ -37,6 +37,8 @@ export interface MemberPlace {
   location: string | null;
   /** It differs from the agent this one is based on. */
   own: boolean;
+  /** It is in a team, which does not start with an agent in a cloud. */
+  inTeam: boolean;
   onChange: (location: string | null) => void;
 }
 
@@ -158,7 +160,7 @@ export function MemberRunsOn({
                 ? 'This place is not set up here, so a chat with it does not start.'
                 : cloud.unavailableReason !== null
                   ? `A chat with it does not start: ${cloud.unavailableReason}.`
-                  : 'It starts from what is pushed and runs commands without asking. Backups and connections stay on this Mac.'}
+                  : `It starts from what is pushed and runs commands without asking. Backups and connections stay on this Mac.${place.inTeam ? ' No team can start with it there.' : ''}`}
             </p>
           )}
         </div>

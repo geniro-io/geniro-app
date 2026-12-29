@@ -516,6 +516,7 @@ export function AgentPanel({
             place={{
               location,
               own: base !== null && location !== base.location,
+              inTeam: teams.length > 0,
               onChange: chooseLocation,
             }}
           />

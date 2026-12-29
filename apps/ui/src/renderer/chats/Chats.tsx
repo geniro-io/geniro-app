@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 
 import { ErrorBanner } from '../components/error-banner';
+import { SilentMachineContext } from '../components/stored-on';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
@@ -646,6 +647,7 @@ export function Chats({
     jumpToSeq,
     chatLocation,
     machine,
+    machineSilentSince,
     placedAgentsApi,
   } = threadSearch;
   const {
@@ -682,319 +684,322 @@ export function Chats({
   const { namesAround } = threadComposer;
 
   return (
-    <CardBackedRequestsContext.Provider value={cardBacked}>
-      <OpenReviewCommentContext.Provider
-        value={isHosted ? null : openReviewComment}>
-        <ChatProviders
-          namesAround={namesAround}
-          folderMachineId={machineIdOf(chatLocation)}
-          runCommitMembers={runCommitMembers}
-          jumpMark={mark}
-          queuedMessages={openQueued}
-          signIn={machine === null ? resolveSignIn : null}
-          retry={retryOffer}
-          folderTrust={activeRun?.archivedAt ? null : folderTrust}
-          memberSettings={memberSettingsOffer}
-          runAgents={runAgentsView}
-          callContext={resolveCallReading}
-          approvalRequestBody={approvalRequestBody}
-          callChannel={callChannel}
-          artifactUrl={artifactUrl}
-          artifactAnswers={artifactAnswers}
-          artifactSharing={artifactSharing}
-          readFile={readLocalFile}
-          // What the reader folded and opened is remembered per THREAD — see
-          // `thread-ui-memory.ts`.
-          threadId={activeRunId}
-          runSettledAt={activeRunSettledAt}
-          callConversations={callConversations}
-          delegateConversations={delegateConversations}
-          liveText={liveText}
-          liveStore={liveStore}
-          applyRecommendations={applyRecommendations}
-          keepRecommendations={keepRecommendations}
-          measureRecommendations={measureRecommendations}
-          applySystemRecommendations={applySystemRecommendations}
-          notSent={notSent}
-          chatActions={chatActions}
-          loadMemory={loadMemory}
-          loadKnowledge={loadKnowledge}
-          lessonsApi={apis.lessons}
-          lessonsKnowledgeApi={apis.knowledge}
-          agentsApi={placedAgentsApi}
-          transcriptJump={jumpToSeq}
-          taskReader={taskReader}
-          threadStartReader={threadStartReader}
-          threadContext={threadContext}
-          surfaceHost={surfaceHost}
-          runningMonitors={runningMonitors}>
-          <AttachmentLoaderContext.Provider value={loadAttachment}>
-            <ChatMetricsLoaderContext.Provider value={loadChatMetrics}>
-              <LocalImageLoaderContext.Provider value={loadMarkdownImage}>
-                <KnownImageContext.Provider value={knownImageOf}>
-                  <MinuteContext.Provider value={runGroups.minuteNow}>
-                    <CallDetailHostContext.Provider value={callDetailHost}>
-                      <BrowserGrid
-                        runId={browserEnabled ? activeRunId : null}
-                        offered={!isHosted && !isRemoteRuntime()}
-                        className="relative grid h-full"
-                        // The list's width is shared with the shell: the title bar's
-                        // divider is placed from it, so the band above ends exactly on
-                        // this column's border rather than near it.
-                        //
-                        // At phone width there is ONE column, and the list and the
-                        // pane beside it take turns in it as separate pages: the one
-                        // not on show is `hidden`, which takes it out of the grid.
-                        //
-                        // `minmax(0,1fr)`, NOT bare `1fr`, same as the desktop
-                        // columns below: a bare `fr` track's automatic minimum is
-                        // `auto` (its content's min-content size), so one long
-                        // unbreakable line — a user message with no spaces, a cwd
-                        // path — grows the TRACK past the window instead of wrapping
-                        // or clipping inside it, and that growth cascades up through
-                        // every ancestor `flex`/`grid` box (each shares the identical
-                        // `min-width: auto` default) until something wide enough
-                        // absorbs it.
-                        style={{
-                          gridTemplateColumns: narrowViewport
-                            ? 'minmax(0,1fr)'
-                            : isHosted
-                              ? showAgentsPanel
-                                ? 'minmax(0,1fr) auto'
-                                : 'minmax(0,1fr)'
-                              : `${listCollapsed ? '' : `${listWidth}px `}minmax(0,1fr)${browserTrack}${showAgentsPanel ? ' auto' : ''}`,
-                        }}>
-                        {activeRunId !== null &&
-                        !isHosted &&
-                        !narrowViewport ? (
-                          <PaneRoom
-                            runId={activeRunId}
-                            inspectorOpen={inspectorOpen}
-                            listWidth={listWidth}
-                            listCollapsed={listCollapsed}
-                            listPinned={listPinned}
-                            listFoldedForRoom={
-                              listAutoHidden &&
-                              !listPinned &&
-                              !listHiddenByUser &&
-                              !tabletViewport
-                            }
-                            onCollapseList={collapseList}
-                            onRestoreList={restoreList}
-                            onShutInspector={shutInspector}
-                          />
-                        ) : null}
-                        {/* On a phone the list is a PAGE of its own: hidden (and its
+    <SilentMachineContext.Provider
+      value={machineSilentSince === null ? null : (machine?.name ?? null)}>
+      <CardBackedRequestsContext.Provider value={cardBacked}>
+        <OpenReviewCommentContext.Provider
+          value={isHosted ? null : openReviewComment}>
+          <ChatProviders
+            namesAround={namesAround}
+            folderMachineId={machineIdOf(chatLocation)}
+            runCommitMembers={runCommitMembers}
+            jumpMark={mark}
+            queuedMessages={openQueued}
+            signIn={machine === null ? resolveSignIn : null}
+            retry={retryOffer}
+            folderTrust={activeRun?.archivedAt ? null : folderTrust}
+            memberSettings={memberSettingsOffer}
+            runAgents={runAgentsView}
+            callContext={resolveCallReading}
+            approvalRequestBody={approvalRequestBody}
+            callChannel={callChannel}
+            artifactUrl={artifactUrl}
+            artifactAnswers={artifactAnswers}
+            artifactSharing={artifactSharing}
+            readFile={readLocalFile}
+            // What the reader folded and opened is remembered per THREAD — see
+            // `thread-ui-memory.ts`.
+            threadId={activeRunId}
+            runSettledAt={activeRunSettledAt}
+            callConversations={callConversations}
+            delegateConversations={delegateConversations}
+            liveText={liveText}
+            liveStore={liveStore}
+            applyRecommendations={applyRecommendations}
+            keepRecommendations={keepRecommendations}
+            measureRecommendations={measureRecommendations}
+            applySystemRecommendations={applySystemRecommendations}
+            notSent={notSent}
+            chatActions={chatActions}
+            loadMemory={loadMemory}
+            loadKnowledge={loadKnowledge}
+            lessonsApi={apis.lessons}
+            lessonsKnowledgeApi={apis.knowledge}
+            agentsApi={placedAgentsApi}
+            transcriptJump={jumpToSeq}
+            taskReader={taskReader}
+            threadStartReader={threadStartReader}
+            threadContext={threadContext}
+            surfaceHost={surfaceHost}
+            runningMonitors={runningMonitors}>
+            <AttachmentLoaderContext.Provider value={loadAttachment}>
+              <ChatMetricsLoaderContext.Provider value={loadChatMetrics}>
+                <LocalImageLoaderContext.Provider value={loadMarkdownImage}>
+                  <KnownImageContext.Provider value={knownImageOf}>
+                    <MinuteContext.Provider value={runGroups.minuteNow}>
+                      <CallDetailHostContext.Provider value={callDetailHost}>
+                        <BrowserGrid
+                          runId={browserEnabled ? activeRunId : null}
+                          offered={!isHosted && !isRemoteRuntime()}
+                          className="relative grid h-full"
+                          // The list's width is shared with the shell: the title bar's
+                          // divider is placed from it, so the band above ends exactly on
+                          // this column's border rather than near it.
+                          //
+                          // At phone width there is ONE column, and the list and the
+                          // pane beside it take turns in it as separate pages: the one
+                          // not on show is `hidden`, which takes it out of the grid.
+                          //
+                          // `minmax(0,1fr)`, NOT bare `1fr`, same as the desktop
+                          // columns below: a bare `fr` track's automatic minimum is
+                          // `auto` (its content's min-content size), so one long
+                          // unbreakable line — a user message with no spaces, a cwd
+                          // path — grows the TRACK past the window instead of wrapping
+                          // or clipping inside it, and that growth cascades up through
+                          // every ancestor `flex`/`grid` box (each shares the identical
+                          // `min-width: auto` default) until something wide enough
+                          // absorbs it.
+                          style={{
+                            gridTemplateColumns: narrowViewport
+                              ? 'minmax(0,1fr)'
+                              : isHosted
+                                ? showAgentsPanel
+                                  ? 'minmax(0,1fr) auto'
+                                  : 'minmax(0,1fr)'
+                                : `${listCollapsed ? '' : `${listWidth}px `}minmax(0,1fr)${browserTrack}${showAgentsPanel ? ' auto' : ''}`,
+                          }}>
+                          {activeRunId !== null &&
+                          !isHosted &&
+                          !narrowViewport ? (
+                            <PaneRoom
+                              runId={activeRunId}
+                              inspectorOpen={inspectorOpen}
+                              listWidth={listWidth}
+                              listCollapsed={listCollapsed}
+                              listPinned={listPinned}
+                              listFoldedForRoom={
+                                listAutoHidden &&
+                                !listPinned &&
+                                !listHiddenByUser &&
+                                !tabletViewport
+                              }
+                              onCollapseList={collapseList}
+                              onRestoreList={restoreList}
+                              onShutInspector={shutInspector}
+                            />
+                          ) : null}
+                          {/* On a phone the list is a PAGE of its own: hidden (and its
                     scroll position kept) while a thread or the composer is on
                     show, the whole screen otherwise. */}
-                        {isHosted ? null : (
-                          <ChatListPane
-                            screen={screen}
-                            shell={shell}
-                            composerDrafts={composerDrafts}
-                            choices={choices}
-                            openRun={openRun}
-                            runGroups={runGroups}
-                            threadSearch={threadSearch}
-                            lifecycle={lifecycle}
-                            newChatSetups={newChatSetups}
-                            inspector={inspector}
-                            threadNotices={threadNotices}
-                            chatSections={chatSections}
-                            commands={commands}
-                          />
-                        )}
+                          {isHosted ? null : (
+                            <ChatListPane
+                              screen={screen}
+                              shell={shell}
+                              composerDrafts={composerDrafts}
+                              choices={choices}
+                              openRun={openRun}
+                              runGroups={runGroups}
+                              threadSearch={threadSearch}
+                              lifecycle={lifecycle}
+                              newChatSetups={newChatSetups}
+                              inspector={inspector}
+                              threadNotices={threadNotices}
+                              chatSections={chatSections}
+                              commands={commands}
+                            />
+                          )}
 
-                        {isHosted ? null : (
-                          <section
-                            ref={managerSlotRef}
-                            data-slot="manager-slot"
-                            aria-label="Manager"
-                            className={cn(
-                              'flex min-h-0 min-w-0 flex-col',
-                              !managerShown && 'hidden',
-                            )}
-                          />
-                        )}
-                        {activeRunId === null && isHosted ? (
-                          <section
-                            data-slot="hosted-thread-opening"
-                            className="flex min-h-0 flex-col items-center justify-center gap-3 p-4 text-sm text-muted-foreground">
-                            {error === null ? (
-                              <span
-                                role="status"
-                                className="flex items-center gap-2">
-                                <Spinner />
-                                Opening the chat…
-                              </span>
-                            ) : (
-                              <ErrorBanner
-                                className="w-full max-w-xl"
-                                message={stripMessageOf(error).message}
-                                detail={stripMessageOf(error).detail}
-                                action={
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="shrink-0"
-                                    onClick={() => {
-                                      setError(null);
-                                      refreshRuns();
-                                    }}>
-                                    Try again
-                                  </Button>
-                                }
-                                onDismiss={() => setError(null)}
-                              />
-                            )}
-                          </section>
-                        ) : activeRunId === null ? (
-                          <NewChatPane
+                          {isHosted ? null : (
+                            <section
+                              ref={managerSlotRef}
+                              data-slot="manager-slot"
+                              aria-label="Manager"
+                              className={cn(
+                                'flex min-h-0 min-w-0 flex-col',
+                                !managerShown && 'hidden',
+                              )}
+                            />
+                          )}
+                          {activeRunId === null && isHosted ? (
+                            <section
+                              data-slot="hosted-thread-opening"
+                              className="flex min-h-0 flex-col items-center justify-center gap-3 p-4 text-sm text-muted-foreground">
+                              {error === null ? (
+                                <span
+                                  role="status"
+                                  className="flex items-center gap-2">
+                                  <Spinner />
+                                  Opening the chat…
+                                </span>
+                              ) : (
+                                <ErrorBanner
+                                  className="w-full max-w-xl"
+                                  message={stripMessageOf(error).message}
+                                  detail={stripMessageOf(error).detail}
+                                  action={
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="shrink-0"
+                                      onClick={() => {
+                                        setError(null);
+                                        refreshRuns();
+                                      }}>
+                                      Try again
+                                    </Button>
+                                  }
+                                  onDismiss={() => setError(null)}
+                                />
+                              )}
+                            </section>
+                          ) : activeRunId === null ? (
+                            <NewChatPane
+                              screen={screen}
+                              shell={shell}
+                              composerDrafts={composerDrafts}
+                              choices={choices}
+                              place={place}
+                              unsentParts={unsentParts}
+                              openRun={openRun}
+                              recipient={recipient}
+                              composerFolder={composerFolder}
+                              newTurn={newTurn}
+                              vocabulary={vocabulary}
+                              newChatSetups={newChatSetups}
+                              skillMenu={skillMenu}
+                              inspector={inspector}
+                              commands={commands}
+                              threadComposer={threadComposer}
+                              chips={chips}
+                            />
+                          ) : (
+                            <ThreadPane
+                              screen={screen}
+                              shell={shell}
+                              composerDrafts={composerDrafts}
+                              choices={choices}
+                              place={place}
+                              openRun={openRun}
+                              runGroups={runGroups}
+                              agentFacts={agentFacts}
+                              transcriptScroll={transcriptScroll}
+                              threadSearch={threadSearch}
+                              runSettings={runSettings}
+                              loaders={loaders}
+                              lifecycle={lifecycle}
+                              followUps={followUps}
+                              requestCards={requestCards}
+                              threadOpen={threadOpen}
+                              threadChanges={threadChanges}
+                              vocabulary={vocabulary}
+                              skillMenu={skillMenu}
+                              teamSnapshot={teamSnapshot}
+                              threadActivity={threadActivity}
+                              entries={entries}
+                              callReveal={callReveal}
+                              inspector={inspector}
+                              progress={progress}
+                              processes={processes}
+                              goalParts={goalParts}
+                              threadWork={threadWork}
+                              threadPages={threadPages}
+                              signInParts={signInParts}
+                              threadNotices={threadNotices}
+                              commands={commands}
+                              shelf={shelf}
+                              threadComposer={threadComposer}
+                              chips={chips}
+                              activeRunId={activeRunId}
+                            />
+                          )}
+
+                          {browserEnabled ? (
+                            <BrowserColumn
+                              key={`browser:${activeRunId}`}
+                              narrow={narrowViewport}
+                              chatTitle={
+                                activeRun
+                                  ? runLabel(activeRun, teamNames, identities)
+                                  : 'Chat'
+                              }
+                            />
+                          ) : null}
+
+                          {(inspectorOpen || pluginPagesKept) &&
+                          activeRun &&
+                          runGoals !== undefined ? (
+                            <ThreadInspectorPane
+                              screen={screen}
+                              shell={shell}
+                              runGroups={runGroups}
+                              agentFacts={agentFacts}
+                              transcriptScroll={transcriptScroll}
+                              threadSearch={threadSearch}
+                              requestCards={requestCards}
+                              threadOpen={threadOpen}
+                              threadChanges={threadChanges}
+                              vocabulary={vocabulary}
+                              teamSnapshot={teamSnapshot}
+                              threadActivity={threadActivity}
+                              callReveal={callReveal}
+                              inspector={inspector}
+                              progress={progress}
+                              processes={processes}
+                              rosterParts={rosterParts}
+                              goalParts={goalParts}
+                              threadWork={threadWork}
+                              threadPages={threadPages}
+                              signInParts={signInParts}
+                              commands={commands}
+                              shelf={shelf}
+                              threadComposer={threadComposer}
+                              chips={chips}
+                              activeRun={activeRun}
+                              runGoals={runGoals}
+                            />
+                          ) : null}
+
+                          <ChatDialogs
                             screen={screen}
                             shell={shell}
-                            composerDrafts={composerDrafts}
                             choices={choices}
                             place={place}
                             unsentParts={unsentParts}
                             openRun={openRun}
                             recipient={recipient}
-                            composerFolder={composerFolder}
-                            newTurn={newTurn}
-                            vocabulary={vocabulary}
-                            newChatSetups={newChatSetups}
-                            skillMenu={skillMenu}
-                            inspector={inspector}
-                            commands={commands}
-                            threadComposer={threadComposer}
-                            chips={chips}
-                          />
-                        ) : (
-                          <ThreadPane
-                            screen={screen}
-                            shell={shell}
-                            composerDrafts={composerDrafts}
-                            choices={choices}
-                            place={place}
-                            openRun={openRun}
                             runGroups={runGroups}
+                            runActions={runActions}
                             agentFacts={agentFacts}
-                            transcriptScroll={transcriptScroll}
                             threadSearch={threadSearch}
-                            runSettings={runSettings}
                             loaders={loaders}
                             lifecycle={lifecycle}
-                            followUps={followUps}
                             requestCards={requestCards}
-                            threadOpen={threadOpen}
                             threadChanges={threadChanges}
-                            vocabulary={vocabulary}
-                            skillMenu={skillMenu}
+                            newChatSetups={newChatSetups}
                             teamSnapshot={teamSnapshot}
-                            threadActivity={threadActivity}
-                            entries={entries}
-                            callReveal={callReveal}
-                            inspector={inspector}
-                            progress={progress}
-                            processes={processes}
-                            goalParts={goalParts}
-                            threadWork={threadWork}
-                            threadPages={threadPages}
-                            signInParts={signInParts}
-                            threadNotices={threadNotices}
-                            commands={commands}
-                            shelf={shelf}
-                            threadComposer={threadComposer}
-                            chips={chips}
-                            activeRunId={activeRunId}
-                          />
-                        )}
-
-                        {browserEnabled ? (
-                          <BrowserColumn
-                            key={`browser:${activeRunId}`}
-                            narrow={narrowViewport}
-                            chatTitle={
-                              activeRun
-                                ? runLabel(activeRun, teamNames, identities)
-                                : 'Chat'
-                            }
-                          />
-                        ) : null}
-
-                        {(inspectorOpen || pluginPagesKept) &&
-                        activeRun &&
-                        runGoals !== undefined ? (
-                          <ThreadInspectorPane
-                            screen={screen}
-                            shell={shell}
-                            runGroups={runGroups}
-                            agentFacts={agentFacts}
-                            transcriptScroll={transcriptScroll}
-                            threadSearch={threadSearch}
-                            requestCards={requestCards}
-                            threadOpen={threadOpen}
-                            threadChanges={threadChanges}
-                            vocabulary={vocabulary}
-                            teamSnapshot={teamSnapshot}
-                            threadActivity={threadActivity}
                             callReveal={callReveal}
                             inspector={inspector}
                             progress={progress}
                             processes={processes}
                             rosterParts={rosterParts}
-                            goalParts={goalParts}
                             threadWork={threadWork}
                             threadPages={threadPages}
-                            signInParts={signInParts}
-                            commands={commands}
+                            threadNotices={threadNotices}
+                            chatSections={chatSections}
                             shelf={shelf}
                             threadComposer={threadComposer}
-                            chips={chips}
-                            activeRun={activeRun}
-                            runGoals={runGoals}
                           />
-                        ) : null}
-
-                        <ChatDialogs
-                          screen={screen}
-                          shell={shell}
-                          choices={choices}
-                          place={place}
-                          unsentParts={unsentParts}
-                          openRun={openRun}
-                          recipient={recipient}
-                          runGroups={runGroups}
-                          runActions={runActions}
-                          agentFacts={agentFacts}
-                          threadSearch={threadSearch}
-                          loaders={loaders}
-                          lifecycle={lifecycle}
-                          requestCards={requestCards}
-                          threadChanges={threadChanges}
-                          newChatSetups={newChatSetups}
-                          teamSnapshot={teamSnapshot}
-                          callReveal={callReveal}
-                          inspector={inspector}
-                          progress={progress}
-                          processes={processes}
-                          rosterParts={rosterParts}
-                          threadWork={threadWork}
-                          threadPages={threadPages}
-                          threadNotices={threadNotices}
-                          chatSections={chatSections}
-                          shelf={shelf}
-                          threadComposer={threadComposer}
-                        />
-                      </BrowserGrid>
-                    </CallDetailHostContext.Provider>
-                  </MinuteContext.Provider>
-                </KnownImageContext.Provider>
-              </LocalImageLoaderContext.Provider>
-            </ChatMetricsLoaderContext.Provider>
-          </AttachmentLoaderContext.Provider>
-        </ChatProviders>
-      </OpenReviewCommentContext.Provider>
-    </CardBackedRequestsContext.Provider>
+                        </BrowserGrid>
+                      </CallDetailHostContext.Provider>
+                    </MinuteContext.Provider>
+                  </KnownImageContext.Provider>
+                </LocalImageLoaderContext.Provider>
+              </ChatMetricsLoaderContext.Provider>
+            </AttachmentLoaderContext.Provider>
+          </ChatProviders>
+        </OpenReviewCommentContext.Provider>
+      </CardBackedRequestsContext.Provider>
+    </SilentMachineContext.Provider>
   );
 }

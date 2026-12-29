@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 
 import { ErrorBanner } from '../components/error-banner';
 import { LoadFailed } from '../components/load-state';
+import { useStoredOn } from '../components/stored-on';
 import { ViewerCloseContext } from '../components/ui/dialog';
 import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
@@ -231,6 +232,7 @@ export function ArtifactFrame({
       ? INITIAL_HEIGHT
       : page.height + ARTIFACT_FRAME_BORDER_PX;
   const { unloaded, retry } = page;
+  const storedOn = useStoredOn();
 
   useEffect(
     () =>
@@ -322,6 +324,7 @@ export function ArtifactFrame({
             className,
           )}
           what="the page"
+          title={storedOn ?? undefined}
           onRetry={retry}
         />
       )}

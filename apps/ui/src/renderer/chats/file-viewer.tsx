@@ -18,6 +18,7 @@ import { FileSourceView } from '../components/file-source-view';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { MiddleCutText } from '../components/middle-cut-text';
 import { RowActionsMenu } from '../components/row-actions-menu';
+import { useStoredOn } from '../components/stored-on';
 import { Button } from '../components/ui/button';
 import { languageForPath } from '../components/ui/code-language';
 import { Dialog, DialogPageTitle } from '../components/ui/dialog';
@@ -58,6 +59,7 @@ const MARKDOWN_RENDER_MAX_CHARS = 128 * 1024;
 
 /** The daemon's refusal of a file in Geniro's own data folder (TWIN: `LocalFileService.read`). */
 const GENIRO_OWN_DATA_CODE = 'FILE_GENIRO_OWN_DATA';
+const MACHINE_UNREACHABLE_CODE = 'MACHINE_UNREACHABLE';
 
 /** What a failed read says, in the daemon's own words. */
 function reasonOf(error: unknown): string {
@@ -75,7 +77,10 @@ function refusalOf(error: unknown, picture: boolean): Reading {
   if (daemonErrorCode(error) === GENIRO_OWN_DATA_CODE) {
     return { kind: 'protected', reason: reasonOf(error) };
   }
-  return picture && status !== null && status < 500
+  return picture &&
+    status !== null &&
+    status < 500 &&
+    daemonErrorCode(error) !== MACHINE_UNREACHABLE_CODE
     ? { kind: 'picture', reason: reasonOf(error) }
     : { kind: 'failed', message: describeDaemonError(error) };
 }
@@ -119,6 +124,7 @@ export function FileViewerDialog({
   open: boolean;
   onClose: () => void;
 }): React.JSX.Element {
+  const storedOn = useStoredOn();
   const loadImage = useContext(LocalImageLoaderContext);
   const loadPicture = fileKindOf(path) === 'image' ? loadImage : null;
   const read = useContext(LocalFileReaderContext);
@@ -342,7 +348,8 @@ export function FileViewerDialog({
           ) : reading.kind === 'failed' ? (
             <LoadFailed
               what={loadPicture === null ? 'the file' : 'the picture'}
-              message={reading.message}
+              title={storedOn ?? undefined}
+              message={storedOn === null ? reading.message : ''}
               onRetry={retry}
             />
           ) : (

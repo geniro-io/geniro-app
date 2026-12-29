@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { ThemePair } from '../__stories__/sheet';
+import { SilentMachineContext } from './stored-on';
 import { UnreadPicture } from './unread-picture';
 
 const meta = {
@@ -30,6 +31,13 @@ export const Sheet: Story = {
         </UnreadPicture>
         <UnreadPicture {...args} iconOnly className="size-6 rounded-md" />
       </div>
+      <SilentMachineContext.Provider value="Dev server">
+        <div className="flex items-start gap-[12px] px-[16px] pb-[16px]">
+          <UnreadPicture {...args} className="h-14 rounded-lg" />
+          <UnreadPicture {...args} className="h-[98px] w-[156px] rounded-lg" />
+          <UnreadPicture {...args} iconOnly className="size-6 rounded-md" />
+        </div>
+      </SilentMachineContext.Provider>
       <div className="px-[16px] pb-[16px]">
         <UnreadPicture
           {...args}

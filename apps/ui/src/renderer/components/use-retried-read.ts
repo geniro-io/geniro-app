@@ -8,6 +8,7 @@ import {
 } from 'react';
 
 import type { DaemonClient } from '../daemon-client';
+import { SilentMachineContext } from './stored-on';
 import { useLatestCallback } from './use-latest-callback';
 
 /** Where a screen part hears that the daemon is back; null outside the app shell. */
@@ -16,7 +17,7 @@ export const ReconnectContext = createContext<Pick<
   'onReconnect'
 > | null>(null);
 
-/** Calls `again` each time the daemon is back while something is `missing`, asked at that moment. */
+/** Calls `again` each time the daemon, or the machine that holds the thing, is back while something is `missing`, asked at that moment. */
 export function useWhenBack(missing: () => boolean, again: () => void): void {
   const source = useContext(ReconnectContext);
   const back = useLatestCallback(() => {
@@ -32,6 +33,14 @@ export function useWhenBack(missing: () => boolean, again: () => void): void {
     }
     return source?.onReconnect(back);
   }, [source, back]);
+  const silent = useContext(SilentMachineContext);
+  const wasSilent = useRef(silent);
+  useEffect(() => {
+    if (wasSilent.current !== null && silent === null) {
+      back();
+    }
+    wasSilent.current = silent;
+  }, [silent, back]);
 }
 
 /**

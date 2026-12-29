@@ -38534,6 +38534,32 @@ describe('Chats — a chat on a server of the user’s own', () => {
     expect(container.querySelector('[data-slot="machine-line"]')).toBeNull();
   });
 
+  it('names the silent server that holds a picture this Mac has no copy of', async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.readChatAttachment.mockRejectedValue(new Error('not here'));
+    const made = makeClient();
+    const container = await mount(
+      made.client,
+      undefined,
+      {},
+      amid({ ...dev, state: 'no-answer', silentSince: there.machine!.heardAt }),
+    );
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      made.emitItem({
+        ...msg(6, 'user', 'look'),
+        payload: {
+          text: 'look',
+          images: [{ id: 'a-1', mediaType: 'image/png' }],
+        },
+      });
+    });
+    await act(async () => undefined);
+    expect(
+      container.querySelector('[data-slot="unread-picture"]')?.textContent,
+    ).toContain('Stored on Dev server');
+  });
+
   it('says why a silent server’s chat can only be read, and deletes no more than this Mac’s copy', async () => {
     api.listChats.mockImplementation(
       (params?: { scope?: string }): Promise<ChatRun[]> =>

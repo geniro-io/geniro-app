@@ -27,6 +27,7 @@ A chat with `Run.location = 'machine:<id>'` runs on that machine. This Mac keeps
 
 - `MachineChatsInterceptor` is the one place a request leaves for a machine, by the mark in `utils/chat-routes.ts`. Every route and socket event that can name a chat has one; a spec walks them all, so a new route without a mark fails it.
 - A page is drawn from the copy. Its audio and video play from the copy too, or from the machine, a range at a time, while the copy lacks them (over 50 MB in all).
+- A picture, page or file that only a silent machine holds stands as **Stored on <its name>** (`components/stored-on.ts`), and is read again once the machine answers.
 - `act` is done there or refused with nothing written here. `read` falls back to the copy while the machine is silent. `both` is an archive, its undoing or a delete. The chat of a machine that was removed, or that deleted the chat, is put away here alone.
 - What this Mac does with a chat by itself, with no request to pass on (a card run again, stopped with its card, an old chat of a schedule or one the manager puts away), goes through `MachineActs.done` first. Calling `ChatService` or the executor on a copy writes nowhere or only here.
 - A paired phone's request goes on as a phone's: the machine judges it by the same rights (`x-geniro-via`). Never send one as the owner's.

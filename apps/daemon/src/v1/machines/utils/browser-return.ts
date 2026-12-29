@@ -9,6 +9,21 @@ const PAGE = (title: string, words: string): string => `<!doctype html>
 <style>body{font:15px/1.5 -apple-system,system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;text-align:center}h1{font-size:18px;margin:0 0 4px}p{margin:0;opacity:.7}</style>
 </head><body><h1>${title}</h1><p>${words}</p><script>window.close()</script></body></html>`;
 
+/** An address of this computer as a sign-in page may name it; `localhost` is either of the others, by the browser's choice. */
+export const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'] as const;
+
+export interface ReturnAddress {
+  host: (typeof LOOPBACK_HOSTS)[number];
+  /** 0 where any will do. */
+  port: number;
+  path: string;
+}
+
+/** The addresses a program that waits at `host` may be behind. */
+export function addressesOf(host: ReturnAddress['host']): string[] {
+  return host === 'localhost' ? ['127.0.0.1', '[::1]'] : [host];
+}
+
 export interface BrowserReturn {
   readonly port: number;
   /** A page of ours that sends the browser on: the address it leads to can hold a token, and a command line may not. */
@@ -23,14 +38,12 @@ export interface BrowserReturn {
  * One page, answered once: whatever else is asked gets nothing.
  */
 export async function awaitBrowserReturn({
-  path,
-  port,
+  to,
   signal,
   take = async () => undefined,
 }: {
-  path: string;
-  /** The port the sign-in names, or 0 where any will do. */
-  port: number;
+  /** Where the page sends the browser back to, or null when it sends it nowhere. */
+  to: ReturnAddress | null;
   signal: AbortSignal;
   /** Has the answer used before the browser is told how it went. */
   take?: (query: URLSearchParams) => Promise<void>;
@@ -57,7 +70,11 @@ export async function awaitBrowserReturn({
       response.end();
       return;
     }
-    if (url.pathname !== path || used || url.search.length > MAX_QUERY_CHARS) {
+    if (
+      url.pathname !== to?.path ||
+      used ||
+      url.search.length > MAX_QUERY_CHARS
+    ) {
       response.writeHead(404).end();
       return;
     }
@@ -80,17 +97,37 @@ export async function awaitBrowserReturn({
         : PAGE('Signed in', 'You can close this tab and go back to Geniro.'),
     );
   };
-  const server = createServer((request, response) => {
-    if (request.method !== 'GET') {
-      response.writeHead(405).end();
-      return;
+  const { host, port }: Pick<ReturnAddress, 'host' | 'port'> = to ?? {
+    host: '127.0.0.1',
+    port: 0,
+  };
+  const addresses = addressesOf(host);
+  const servers: Server[] = [];
+  let bound = port;
+  try {
+    for (const address of addresses) {
+      const server = createServer((request, response) => {
+        // A kept connection would bring the next sign-in's browser to this one.
+        response.setHeader('connection', 'close');
+        if (request.method !== 'GET') {
+          response.writeHead(405).end();
+          return;
+        }
+        void answer(new URL(request.url ?? '/', 'http://127.0.0.1'), response);
+      });
+      const taken = await listen(server, address, bound);
+      if (taken !== null) {
+        bound = taken;
+        servers.push(server);
+      }
     }
-    void answer(new URL(request.url ?? '/', 'http://127.0.0.1'), response);
-  });
-  const bound = await listen(server, port);
+  } catch (error) {
+    servers.forEach((server) => server.close());
+    throw error;
+  }
   const close = (): void => {
     signal.removeEventListener('abort', giveUp);
-    server.close();
+    servers.forEach((server) => server.close());
     settle?.reject(new Error('The sign-in was given up.'));
   };
   const giveUp = (): void => {
@@ -102,25 +139,34 @@ export async function awaitBrowserReturn({
     port: bound,
     startAt: (address) => {
       onward = address;
-      return `http://127.0.0.1:${bound}${start}`;
+      return `http://${addresses[0]}:${bound}${start}`;
     },
     returned,
     close,
   };
 }
 
-function listen(server: Server, port: number): Promise<number> {
+/** The port it listens on, or null where this computer has no such address. */
+function listen(
+  server: Server,
+  address: string,
+  port: number,
+): Promise<number | null> {
   return new Promise((resolve, reject) => {
-    server.once('error', (error: NodeJS.ErrnoException) =>
+    server.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EADDRNOTAVAIL' || error.code === 'EAFNOSUPPORT') {
+        resolve(null);
+        return;
+      }
       reject(
         error.code === 'EADDRINUSE'
           ? new Error(
               `Another program on this Mac holds port ${port}, which this sign-in comes back to. Finish the other sign-in and try again.`,
             )
           : error,
-      ),
-    );
-    server.listen(port, '127.0.0.1', () => {
+      );
+    });
+    server.listen(port, address.replace(/[[\]]/g, ''), () => {
       const address = server.address();
       resolve(typeof address === 'object' && address ? address.port : port);
     });

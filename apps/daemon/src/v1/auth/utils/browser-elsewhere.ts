@@ -2,6 +2,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import {
+  LOOPBACK_HOSTS,
+  type ReturnAddress,
+} from '../../machines/utils/browser-return';
+
 /** Whole or not there: the reader looks again every moment. */
 const KEEP_PAGE = `#!/bin/sh
 cd "\${0%/*}" && printf '%s' "$1" > page.part && mv page.part page
@@ -32,12 +37,8 @@ export class BrowserElsewhere {
   }
 }
 
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
-
 /** Where a sign-in page sends the browser back to on its own computer, or null when it sends it nowhere. */
-export function returnAddressOf(
-  page: string,
-): { port: number; path: string } | null {
+export function returnAddressOf(page: string): ReturnAddress | null {
   const named = URL.canParse(page)
     ? new URL(page).searchParams.get('redirect_uri')
     : null;
@@ -45,7 +46,8 @@ export function returnAddressOf(
     return null;
   }
   const { protocol, hostname, port, pathname } = new URL(named);
-  return protocol === 'http:' && LOOPBACK.has(hostname) && port !== ''
-    ? { port: Number(port), path: pathname }
+  const host = LOOPBACK_HOSTS.find((known) => known === hostname);
+  return protocol === 'http:' && host !== undefined && port !== ''
+    ? { host, port: Number(port), path: pathname }
     : null;
 }

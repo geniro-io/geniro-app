@@ -1228,7 +1228,7 @@ describe('CliAuthService — a browser on another computer', () => {
       expect(returns).toBe(true);
       expect(session).toMatchObject({
         url: page,
-        returnsTo: { port, path: '/callback' },
+        returnsTo: { host: 'localhost', port, path: '/callback' },
       });
 
       await service.returned(session.id, 'code=c&state=s');
@@ -1241,6 +1241,53 @@ describe('CliAuthService — a browser on another computer', () => {
       cleanup();
     },
   );
+
+  it('passes over another program at the first address of localhost', async () => {
+    const { asked, server, port, page } = await cliWaiting('::1');
+    const other = createServer((_, response) => {
+      response.writeHead(404).end();
+    }).listen(port, '127.0.0.1');
+    await once(other, 'listening');
+    const { service, cleanup } = build({
+      onRunLogin: ({ env }) => execFileSync(env!.BROWSER!, [page]),
+    });
+    const { id } = await service.startLogin({
+      agent: AgentKind.Claude,
+      browser: 'elsewhere',
+    });
+    await service.returned(id, 'code=c');
+    expect(asked).toEqual(['/callback?code=c']);
+    server.close();
+    await expect(service.returned(id, 'code=c')).rejects.toThrow(
+      'did not take the answer',
+    );
+    other.close();
+    cleanup();
+  });
+
+  it('tells of a page the CLI opened after it was asked, and where that one comes back to', async () => {
+    const pageBackTo = (port: number): string =>
+      `https://vendor.test/authorize?redirect_uri=${encodeURIComponent(`http://127.0.0.1:${port}/callback`)}`;
+    let browser = '';
+    const { service, fake, cleanup } = build({
+      onRunLogin: ({ env }) => {
+        browser = env!.BROWSER!;
+      },
+    });
+    const started = service.startLogin({
+      agent: AgentKind.Claude,
+      browser: 'elsewhere',
+    });
+    fake.stdout.emit('data', `visit ${pageBackTo(4001)}\n`);
+    const { id, returnsTo } = await started;
+    expect(returnsTo?.port).toBe(4001);
+    execFileSync(browser, [pageBackTo(4002)]);
+    expect(service.status(id)).toMatchObject({
+      url: pageBackTo(4002),
+      returnsTo: { host: '127.0.0.1', port: 4002, path: '/callback' },
+    });
+    cleanup();
+  });
 
   it('takes no answer for a sign-in whose browser is here', async () => {
     const { service, fake, cleanup } = build();

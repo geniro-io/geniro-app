@@ -27,6 +27,10 @@ import {
   SETTLED_LOGIN_RETENTION_MS,
   URL_WAIT_MS,
 } from '../auth.types';
+import {
+  addressesOf,
+  type ReturnAddress,
+} from '../../machines/utils/browser-return';
 import { BrowserElsewhere, returnAddressOf } from '../utils/browser-elsewhere';
 import {
   firstUrlIn,
@@ -372,7 +376,7 @@ export class CliAuthService {
   /** Hands the CLI what the browser on the other computer was sent back with. */
   async returned(id: string, query: string): Promise<LoginSession> {
     const run = this.mustFind(id);
-    const { returnsTo } = run.session;
+    const { returnsTo } = this.told(run);
     if (returnsTo === undefined || isOver(run.session.status)) {
       throw new BadRequestException(
         'CLI_LOGIN_NOT_RETURNING',
@@ -388,12 +392,16 @@ export class CliAuthService {
     return this.told(run);
   }
 
-  /** A CLI that names `localhost` listens on one of its two addresses, and which one is its computer's choice. */
+  /**
+   * A CLI that names `localhost` listens on one of its two addresses, and which
+   * one is its computer's choice: another program may hold the other, and that
+   * one refuses.
+   */
   private async bringBack(
-    { port, path }: { port: number; path: string },
+    { host: named, port, path }: ReturnAddress,
     query: string,
   ): Promise<boolean> {
-    for (const host of ['127.0.0.1', '[::1]']) {
+    for (const host of addressesOf(named)) {
       const address = new URL(`http://${host}:${port}`);
       address.pathname = path;
       address.search = query;
@@ -402,8 +410,8 @@ export class CliAuthService {
         redirect: 'manual',
         signal: AbortSignal.timeout(RETURN_TIMEOUT_MS),
       }).catch(() => null);
-      if (answer !== null) {
-        await answer.body?.cancel();
+      await answer?.body?.cancel();
+      if (answer !== null && answer.status < 400) {
         return true;
       }
     }
@@ -421,7 +429,8 @@ export class CliAuthService {
    * since: no screen then shows an old outcome beside the current reason.
    */
   private told(run: LoginRun): LoginSession {
-    const { session, endedAt } = run;
+    const { endedAt } = run;
+    const session = this.withPage(run);
     if (run.server !== null || endedAt === null) {
       return session;
     }
@@ -506,6 +515,7 @@ export class CliAuthService {
     if (run.evictTimer !== null) {
       return;
     }
+    run.elsewhere?.dispose();
     run.evictTimer = setTimeout(() => {
       this.runs.delete(run.session.id);
       // Nothing more is read from it, and the transcript is the one stream
@@ -774,15 +784,27 @@ export class CliAuthService {
     }
   }
 
+  /**
+   * The page as the browser elsewhere needs it, with the way back. A CLI may
+   * open one long after it printed another, so it is read each time.
+   */
+  private withPage({ session, elsewhere }: LoginRun): LoginSession {
+    if (elsewhere === null || isOver(session.status)) {
+      return session;
+    }
+    const url = elsewhere.page() ?? session.url;
+    const returnsTo = url === null ? null : returnAddressOf(url);
+    return { ...session, url, ...(returnsTo === null ? {} : { returnsTo }) };
+  }
+
   /** The page a CLI opens leads back to it; the one it prints may ask for a code instead. */
   private async waitForPage(
     run: LoginRun,
     elsewhere: BrowserElsewhere,
     deadline: number,
   ): Promise<void> {
-    let page = elsewhere.page();
     while (
-      page === null &&
+      elsewhere.page() === null &&
       !isOver(run.session.status) &&
       Date.now() < deadline &&
       (run.session.url === null || returnAddressOf(run.session.url) === null)
@@ -790,16 +812,7 @@ export class CliAuthService {
       await new Promise((resolve) => {
         setTimeout(resolve, URL_POLL_MS);
       });
-      page = elsewhere.page();
     }
-    elsewhere.dispose();
-    const url = page ?? run.session.url;
-    const returnsTo = url === null ? null : returnAddressOf(url);
-    run.session = {
-      ...run.session,
-      url,
-      ...(returnsTo === null ? {} : { returnsTo }),
-    };
   }
 
   private mustFind(id: string): LoginRun {

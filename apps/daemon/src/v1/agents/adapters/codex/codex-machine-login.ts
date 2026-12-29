@@ -123,8 +123,7 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
     const endpoints = await this.endpoints();
     const attempt = newAttempt();
     const back = await awaitBrowserReturn({
-      path: CALLBACK_PATH,
-      port: 0,
+      to: { host: '127.0.0.1', port: 0, path: CALLBACK_PATH },
       signal: ask.signal,
     });
     try {

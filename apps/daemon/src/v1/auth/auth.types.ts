@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { LOOPBACK_HOSTS } from '../machines/utils/browser-return';
 import { AgentKindSchema } from '../runs/runs.types';
 
 /**
@@ -108,6 +109,7 @@ export const LoginSessionSchema = z.object({
   message: z.string().nullable(),
   returnsTo: z
     .object({
+      host: z.enum(LOOPBACK_HOSTS),
       port: z.number().int().min(1).max(65_535),
       path: z.string().startsWith('/'),
     })

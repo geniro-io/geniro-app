@@ -6,66 +6,30 @@ import {
   type AddMachineResult,
   type FolderMethod,
   type Machine,
-  MACHINE_PROTOCOL,
-  type MachineArchive,
-  type MachineIdentity,
   type MachineLink,
-  type MachineStatus,
   type MachineView,
   MAX_MACHINES,
   parseSshAddress,
 } from '../../shared/machines';
-import {
-  type MachineStatusAnswer,
-  readPairing,
-  readStatus,
-} from './machine-answers';
+import type { MachineStatusAnswer } from './machine-answers';
 import { callBridge } from './machine-bridge';
-import type { MachineRelay, MachineRelayDeps } from './machine-relay';
 import {
-  MachineError,
-  type MachineWay,
-  NoAnswerError,
-  type Tunnel,
-} from './machine-way';
-import { sshWords } from './own-server/ssh-way';
+  askStatus,
+  type ConnectionHost,
+  failureOf,
+  MachineConnection,
+} from './machine-connection';
+import type { MachineWay } from './machine-way';
 
-/** How often a connected machine is asked whether it still answers. */
-export const CHECK_EVERY_MS = 15_000;
-/** Silence after which the list says so. */
-export const SILENCE_MS = 30_000;
-/** A machine that does not answer is tried this rarely in the end. */
-const MAX_RETRY_MS = 60_000;
 const TICK_MS = 5_000;
 
 const CLOSING = 'Geniro is closing.';
 const REMOVED = 'This machine is not in the list any more.';
-const SIGNED_OUT =
-  'This Mac was signed out there. Open this machine to sign in again.';
-const NO_GIT_IDENTITY =
-  'Set your git name and email on this machine. Until then Geniro cannot commit unfinished work there, and keeps the copy that holds it.';
-/** Asks for both, so the command is pasted as it stands. */
-const SET_GIT_IDENTITY =
-  'printf "Name: "; read -r name; printf "Email: "; read -r email; git config --global user.name "$name" && git config --global user.email "$email"';
 
-export interface MachinesDeps {
+export interface MachinesDeps extends ConnectionHost {
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
   way: (address: string) => MachineWay;
-  /** The port of this Mac the machine's window asks. */
-  relay: (machineId: string, deps: MachineRelayDeps) => Promise<MachineRelay>;
-  /** Which Geniro answers behind the tunnel; sends nothing of the user's. */
-  identity: (tunnel: Tunnel) => Promise<MachineIdentity>;
-  session: {
-    /** The session kept for this machine and whether the machine still takes it; null when none is kept. */
-    held: (machineId: string, localPort: number) => Promise<HeldSession | null>;
-    keep: (
-      machineId: string,
-      localPort: number,
-      token: string,
-    ) => Promise<void>;
-    forget: (machineId: string) => Promise<void>;
-  };
   windows: {
     open: (
       machine: Machine,
@@ -74,54 +38,15 @@ export interface MachinesDeps {
     ) => Promise<void>;
     close: (machineId: string) => void;
   };
-  /** How this Mac is named in the machine's list of devices. */
-  deviceLabel: string;
-  appVersion: string;
-  changed: () => void;
-  /** Something the daemon starts and follows chats by changed. */
-  linked: () => void;
-  log: (message: string) => void;
-  now?: () => number;
-}
-
-export interface HeldSession {
-  token: string;
-  accepted: boolean;
-}
-
-interface Live {
-  status: MachineStatus;
-  version: string | null;
-  problem: string | null;
-  fix: string | null;
-  silentSince: string | null;
-  arch: MachineArchive | null;
-  tunnel: Tunnel | null;
-  relay: MachineRelay | null;
-  /** The session the machine takes, once it was asked. */
-  session: string | null;
-  /** The machine refused the session it once gave: only the user's press asks for another. */
-  signedOut: boolean;
-  lastAnswerAt: number | null;
-  failures: number;
-  nextTryAt: number;
-  connecting: Promise<void> | null;
-  entering: Promise<void> | null;
-  opening: Promise<void> | null;
-  /** Ends every step still under way when the machine is removed or the app closes. */
-  readonly work: AbortController;
 }
 
 /** The machines of the user's own: their list, whether each answers, and their windows. */
 export class MachinesService {
-  private readonly live = new Map<string, Live>();
-  private readonly now: () => number;
+  private readonly connections = new Map<string, MachineConnection>();
   private timer: NodeJS.Timeout | null = null;
   private readonly closing = new AbortController();
 
-  constructor(private readonly deps: MachinesDeps) {
-    this.now = deps.now ?? Date.now;
-  }
+  constructor(private readonly deps: MachinesDeps) {}
 
   start(): void {
     this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -135,15 +60,15 @@ export class MachinesService {
       this.timer = null;
     }
     this.closing.abort(new Error(CLOSING));
-    for (const id of [...this.live.keys()]) {
-      this.drop(id, CLOSING);
+    for (const id of [...this.connections.keys()]) {
+      void this.drop(id, CLOSING);
     }
   }
 
   /** The Mac woke up or changed networks: ask every machine at once. */
   checkNow(): void {
-    for (const live of this.live.values()) {
-      live.nextTryAt = 0;
+    for (const connection of this.connections.values()) {
+      connection.hurry();
     }
     if (this.timer !== null) {
       this.tick();
@@ -156,19 +81,9 @@ export class MachinesService {
 
   /** What the daemon starts and follows chats there by. */
   links(): MachineLink[] {
-    return this.deps.machines().map(({ id, name, geniroId }) => {
-      const live = this.liveOf(id);
-      const state = linkStateOf(live);
-      const open = state === 'ready';
-      return {
-        id,
-        name,
-        geniroId,
-        state,
-        silentSince: live.silentSince,
-        port: open ? (live.relay?.port ?? null) : null,
-        session: open ? live.session : null,
-      };
+    return this.deps.machines().map((machine) => {
+      const { id, name, geniroId } = machine;
+      return { id, name, geniroId, ...this.connectionTo(machine).link() };
     });
   }
 
@@ -210,7 +125,7 @@ export class MachinesService {
     }
     let service: MachineStatusAnswer;
     try {
-      service = await this.askService(input.address, signal);
+      service = await askStatus(this.deps.way(input.address), signal);
     } catch (error) {
       signal.throwIfAborted();
       const { message, fix } = failureOf(error);
@@ -237,17 +152,16 @@ export class MachinesService {
     };
     this.deps.save([...this.deps.machines(), machine]);
     this.deps.linked();
-    void this.connect(machine).catch(() => undefined);
+    this.connectionTo(machine).start();
     return { ok: true, machine: this.view(machine) };
   }
 
   async remove(id: string): Promise<void> {
-    const { opening, entering } = this.live.get(id) ?? {};
-    this.drop(id, REMOVED);
+    const ended = this.drop(id, REMOVED);
     this.deps.save(this.deps.machines().filter((machine) => machine.id !== id));
     this.deps.linked();
     // A session it was about to store must be forgotten too.
-    await Promise.allSettled([opening, entering]);
+    await ended;
     await this.deps.session.forget(id);
     this.deps.changed();
   }
@@ -258,447 +172,39 @@ export class MachinesService {
     if (machine === undefined) {
       throw new Error(REMOVED);
     }
-    const live = this.liveOf(id);
-    live.opening ??= this.openOnce(machine, live)
-      .catch((error: unknown) => {
-        live.work.signal.throwIfAborted();
-        throw error;
-      })
-      .finally(() => {
-        live.opening = null;
-      });
-    return live.opening;
-  }
-
-  private async openOnce(machine: Machine, live: Live): Promise<void> {
-    const { signal } = live.work;
-    if (live.status !== 'ready' || live.tunnel?.isOpen() !== true) {
-      await this.connect(machine);
-    }
-    this.requireReady(live);
-    await this.enter(machine, live, true);
-    const relay = await this.relayOf(machine, live);
-    this.requireReady(live);
-    await this.deps.windows.open(machine, relay.port, signal);
-  }
-
-  /** The machine lets this Mac in: with the session kept for it, or with a new one asked for over SSH. One at a time. */
-  private async enter(
-    machine: Machine,
-    live: Live,
-    pressed: boolean,
-  ): Promise<void> {
-    await live.entering?.catch(() => undefined);
-    if (live.entering !== null) {
-      return live.entering;
-    }
-    live.entering = this.enterOnce(machine, live, pressed).finally(() => {
-      live.entering = null;
-    });
-    return live.entering;
-  }
-
-  private async enterOnce(
-    machine: Machine,
-    live: Live,
-    pressed: boolean,
-  ): Promise<void> {
-    const { signal } = live.work;
-    const relay = await this.relayOf(machine, live);
-    this.requireReady(live);
-    const held = await this.deps.session.held(machine.id, relay.port);
-    this.requireReady(live);
-    if (held?.accepted === true) {
-      this.setSession(live, held.token, false);
-      return;
-    }
-    if (held !== null && !pressed) {
-      this.setSession(live, null, true);
-      return;
-    }
-    const pairing = readPairing(
-      await this.deps
-        .way(machine.address)
-        .run(
-          `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}`,
-          { signal },
-        ),
+    return this.connectionTo(machine).open((localPort, signal) =>
+      this.deps.windows.open(machine, localPort, signal),
     );
-    this.accept(machine, live, pairing);
-    this.requireReady(live);
-    await this.deps.session.keep(machine.id, relay.port, pairing.sessionToken);
-    this.requireReady(live);
-    this.setSession(live, pairing.sessionToken, false);
   }
 
-  private setSession(
-    live: Live,
-    session: string | null,
-    signedOut: boolean,
-  ): void {
-    this.set(live, {
-      session,
-      signedOut,
-      ...(signedOut ? { problem: SIGNED_OUT, fix: null } : {}),
-      ...(live.signedOut && !signedOut ? { problem: null } : {}),
-    });
-  }
-
-  /** Without a press: chats there go on, and can be started, with the machine's window never opened. */
-  private enterQuietly(machine: Machine, live: Live): void {
-    void this.enter(machine, live, false).catch((error: unknown) => {
-      if (!live.work.signal.aborted) {
-        this.deps.log(`machine ${machine.id}: ${failureOf(error).message}`);
-      }
-    });
-  }
-
-  private async relayOf(machine: Machine, live: Live): Promise<MachineRelay> {
-    if (live.relay !== null) {
-      return live.relay;
-    }
-    const relay = await this.deps.relay(machine.id, {
-      tunnel: () =>
-        live.status === 'ready' && live.tunnel?.isOpen() === true
-          ? live.tunnel
-          : null,
-      admits: (identity) => this.accept(machine, live, identity),
-    });
-    if (live.work.signal.aborted) {
-      relay.close();
-    } else {
-      live.relay = relay;
-    }
-    return relay;
-  }
-
-  private requireReady(live: Live): void {
-    live.work.signal.throwIfAborted();
-    if (live.status !== 'ready') {
-      throw new Error(live.problem ?? 'This machine does not answer.');
-    }
-  }
-
-  private drop(id: string, reason: string): void {
+  private async drop(id: string, reason: string): Promise<void> {
     this.deps.windows.close(id);
-    const live = this.live.get(id);
-    if (live !== undefined) {
-      this.live.delete(id);
-      live.work.abort(new Error(reason));
-      live.relay?.close();
-      live.tunnel?.close();
-    }
+    const connection = this.connections.get(id);
+    this.connections.delete(id);
+    await connection?.end(reason);
   }
 
   private tick(): void {
     for (const machine of this.deps.machines()) {
-      const live = this.liveOf(machine.id);
-      const now = this.now();
-      if (
-        live.status === 'ready' &&
-        live.lastAnswerAt !== null &&
-        now - live.lastAnswerAt >= SILENCE_MS
-      ) {
-        this.silent(
-          live,
-          new NoAnswerError(`Nothing answers at ${machine.address}.`),
-        );
-      }
-      if (now < live.nextTryAt || live.connecting !== null) {
-        continue;
-      }
-      if (live.tunnel?.isOpen() === true) {
-        live.nextTryAt = now + CHECK_EVERY_MS;
-        void this.check(machine, live, live.tunnel);
-      } else {
-        void this.connect(machine).catch(() => undefined);
-      }
+      this.connectionTo(machine).tick();
     }
   }
 
-  private async check(
-    machine: Machine,
-    live: Live,
-    tunnel: Tunnel,
-  ): Promise<void> {
-    let identity: MachineIdentity;
-    try {
-      identity = await this.deps.identity(tunnel);
-    } catch {
-      // One lost answer is not silence: the tick judges it by the clock.
-      return;
-    }
-    if (live.tunnel === tunnel && this.accept(machine, live, identity)) {
-      this.enterQuietly(machine, live);
-    }
-  }
-
-  /** One attempt at a time per machine; a press joins the one under way. */
-  private connect(machine: Machine): Promise<void> {
-    const live = this.liveOf(machine.id);
-    live.connecting ??= this.connectOnce(machine, live).finally(() => {
-      live.connecting = null;
-    });
-    return live.connecting;
-  }
-
-  private async connectOnce(machine: Machine, live: Live): Promise<void> {
-    const { signal } = live.work;
-    if (live.status === 'unchecked') {
-      this.set(live, { status: 'connecting' });
-    }
-    try {
-      const service = await this.askService(machine.address, signal);
-      signal.throwIfAborted();
-      live.arch = service.arch;
-      if (service.identity === null) {
-        throw new MachineError(service.problem ?? 'Geniro is starting there.');
-      }
-      if (!this.accept(machine, live, service.identity, false)) {
-        this.retryLater(live);
-        return;
-      }
-      const tunnel = await this.deps.way(machine.address).tunnel(
-        service.port,
-        () => {
-          if (live.tunnel === tunnel) {
-            live.tunnel = null;
-            live.nextTryAt = 0;
-          }
-        },
-        signal,
-      );
-      try {
-        const identity = await this.deps.identity(tunnel);
-        signal.throwIfAborted();
-        if (!this.accept(machine, live, identity)) {
-          tunnel.close();
-          this.retryLater(live);
-          return;
-        }
-      } catch (error) {
-        tunnel.close();
-        throw error;
-      }
-      live.tunnel = tunnel;
-      live.failures = 0;
-      live.nextTryAt = this.now() + CHECK_EVERY_MS;
-      this.enterQuietly(machine, live);
-    } catch (error) {
-      signal.throwIfAborted();
-      const failure = failureOf(error);
-      this.deps.log(`machine ${machine.id}: ${failure.message}`);
-      this.retryLater(live);
-      const quiet =
-        live.lastAnswerAt === null ||
-        this.now() - live.lastAnswerAt >= SILENCE_MS;
-      if (quiet || live.status !== 'ready') {
-        this.silent(live, failure);
-      }
-      throw failure;
-    }
-  }
-
-  private async askService(
-    address: string,
-    signal: AbortSignal,
-  ): Promise<MachineStatusAnswer> {
-    return readStatus(
-      await this.deps.way(address).run('geniro status --json', { signal }),
-    );
-  }
-
-  /**
-   * Whether this is the Geniro that was added, speaking the language this app
-   * speaks. Anything else loses its window and its tunnel at once.
-   */
-  private accept(
-    machine: Machine,
-    live: Live,
-    identity: MachineIdentity,
-    answered = true,
-  ): boolean {
-    if (live.work.signal.aborted) {
-      return false;
-    }
-    const refusal = this.refusalOf(machine, live, identity);
-    if (refusal !== null) {
-      this.deps.windows.close(machine.id);
-      live.tunnel?.close();
-      live.tunnel = null;
-      this.set(live, {
-        ...refusal,
-        version: identity.version,
-        silentSince: null,
-      });
-      return false;
-    }
-    if (answered) {
-      live.lastAnswerAt = this.now();
-      const unsigned = !live.signedOut && identity.needsGitIdentity === true;
-      this.set(live, {
-        status: 'ready',
-        version: identity.version,
-        problem: live.signedOut
-          ? SIGNED_OUT
-          : unsigned
-            ? NO_GIT_IDENTITY
-            : null,
-        fix: unsigned
-          ? `ssh -t ${sshWords(machine.address)} '${SET_GIT_IDENTITY}'`
-          : null,
-        silentSince: null,
-      });
-    }
-    return true;
-  }
-
-  private refusalOf(
-    machine: Machine,
-    live: Live,
-    { geniroId, protocol }: MachineIdentity,
-  ): Pick<Live, 'status' | 'problem' | 'fix'> | null {
-    if (geniroId !== machine.geniroId) {
-      return {
-        status: 'other-geniro',
-        problem:
-          'Another Geniro answers at this address, so nothing was sent to it. If you set the machine up again, remove it here and add it.',
-        fix: null,
-      };
-    }
-    if (protocol < MACHINE_PROTOCOL) {
-      return {
-        status: 'needs-update',
-        problem: 'Geniro there is too old for this app. Your chats stay there.',
-        fix: this.updateCommand(machine, live.arch),
-      };
-    }
-    if (protocol > MACHINE_PROTOCOL) {
-      return {
-        status: 'app-needs-update',
-        problem:
-          'Geniro there is newer than this app. Update Geniro on this Mac.',
-        fix: null,
-      };
-    }
-    return null;
-  }
-
-  private updateCommand(
-    machine: Machine,
-    arch: MachineArchive | null,
-  ): string | null {
-    const target = parseSshAddress(machine.address);
-    if (arch === null || target === null) {
-      return null;
-    }
-    const archive = `geniro-server-${this.deps.appVersion}-linux-${arch}`;
-    const port = target.port === null ? '' : `-P ${target.port} `;
-    return `scp ${port}${archive}.tar.gz ${target.destination}: && ssh -t ${sshWords(machine.address)} 'tar -xzf ${archive}.tar.gz && ./${archive}/install.sh'`;
-  }
-
-  private silent(live: Live, failure: MachineError): void {
-    live.tunnel?.close();
-    live.tunnel = null;
-    this.set(live, {
-      status: 'no-answer',
-      problem: failure instanceof NoAnswerError ? null : failure.message,
-      fix: failure.fix,
-      silentSince:
-        live.silentSince ??
-        (live.lastAnswerAt === null
-          ? null
-          : new Date(live.lastAnswerAt).toISOString()),
-    });
-  }
-
-  private retryLater(live: Live): void {
-    live.failures += 1;
-    live.nextTryAt =
-      this.now() +
-      Math.min(CHECK_EVERY_MS * 2 ** (live.failures - 1), MAX_RETRY_MS);
-  }
-
-  private set(live: Live, change: Partial<Live>): void {
-    const shown = JSON.stringify(publicPart(live));
-    const linked = JSON.stringify(linkPart(live));
-    Object.assign(live, change);
-    if (JSON.stringify(publicPart(live)) !== shown) {
-      this.deps.changed();
-    }
-    if (JSON.stringify(linkPart(live)) !== linked) {
-      this.deps.linked();
-    }
-  }
-
-  private liveOf(id: string): Live {
-    const known = this.live.get(id);
+  private connectionTo(machine: Machine): MachineConnection {
+    const known = this.connections.get(machine.id);
     if (known !== undefined) {
       return known;
     }
-    const live: Live = {
-      status: 'unchecked',
-      version: null,
-      problem: null,
-      fix: null,
-      silentSince: null,
-      arch: null,
-      tunnel: null,
-      relay: null,
-      session: null,
-      signedOut: false,
-      lastAnswerAt: null,
-      failures: 0,
-      nextTryAt: 0,
-      connecting: null,
-      entering: null,
-      opening: null,
-      work: new AbortController(),
-    };
-    this.live.set(id, live);
-    return live;
+    const connection = new MachineConnection(machine, {
+      ...this.deps,
+      way: this.deps.way(machine.address),
+      refused: () => this.deps.windows.close(machine.id),
+    });
+    this.connections.set(machine.id, connection);
+    return connection;
   }
 
   private view(machine: Machine): MachineView {
-    return { ...machine, ...publicPart(this.liveOf(machine.id)) };
+    return { ...machine, ...this.connectionTo(machine).view() };
   }
-}
-
-function publicPart({ status, version, problem, fix, silentSince }: Live) {
-  return { status, version, problem, fix, silentSince };
-}
-
-function linkPart(live: Live) {
-  const { session, silentSince } = live;
-  return { state: linkStateOf(live), session, silentSince };
-}
-
-function linkStateOf(live: Live): MachineLink['state'] {
-  switch (live.status) {
-    case 'unchecked':
-    case 'connecting':
-      return 'connecting';
-    case 'no-answer':
-    case 'other-geniro':
-      return 'no-answer';
-    case 'needs-update':
-    case 'app-needs-update':
-      return 'needs-update';
-    case 'ready':
-      if (live.signedOut) {
-        return 'no-answer';
-      }
-      return live.session === null ? 'connecting' : 'ready';
-  }
-}
-
-function failureOf(error: unknown): MachineError {
-  return error instanceof MachineError
-    ? error
-    : new MachineError(error instanceof Error ? error.message : String(error));
-}
-
-/** One argument for the shell of the other machine. */
-function remoteQuote(value: string): string {
-  return `'${value.replaceAll("'", `'\\''`)}'`;
 }

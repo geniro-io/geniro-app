@@ -5,14 +5,10 @@ import {
   MACHINE_PROTOCOL,
   type MachineIdentity,
 } from '../../shared/machines';
+import { CHECK_EVERY_MS, SILENCE_MS } from './machine-connection';
 import type { MachineRelayDeps } from './machine-relay';
 import { NoAnswerError, type Tunnel } from './machine-way';
-import {
-  CHECK_EVERY_MS,
-  type MachinesDeps,
-  MachinesService,
-  SILENCE_MS,
-} from './machines.service';
+import { type MachinesDeps, MachinesService } from './machines.service';
 
 /** What a machine's opening waits for, in order. */
 const STEPS = [

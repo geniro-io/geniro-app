@@ -10,7 +10,7 @@ import { raiseWindow, showWindow } from '../headless';
 import { installSessionProxy } from '../network-lockdown';
 import { siteAdmitted } from '../plugin-site-admission';
 import { readSession } from './machine-answers';
-import type { HeldSession } from './machines.service';
+import type { HeldSession } from './machine-connection';
 import { markMachineContents } from './own-windows';
 
 const REQUEST_TIMEOUT_MS = 10_000;

@@ -100,6 +100,17 @@ describe('ClaudeMidTurnAnswer', () => {
     ).toEqual(['tool', 'message: Canberra.']);
   });
 
+  it('makes a message of the summary when the CLI withholds the reasoning before it', () => {
+    const answer = new ClaudeMidTurnAnswer();
+    answer.expect();
+    expect(
+      rows(
+        answer,
+        message('m1', [think(''), think('It is done.'), call('t1')], 40),
+      ),
+    ).toEqual(['message: It is done.', 'tool']);
+  });
+
   it('leaves a lone block of real reasoning a thought and waits for the answer', () => {
     const answer = new ClaudeMidTurnAnswer();
     answer.expect();

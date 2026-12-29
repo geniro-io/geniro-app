@@ -1626,7 +1626,9 @@ export const TRAFFIC_LIGHT_GAP = 12;
 export const TITLEBAR_CONTENT_INSET =
   TRAFFIC_LIGHT_INSET.x + TRAFFIC_LIGHT_WIDTH + TRAFFIC_LIGHT_GAP;
 
+/** The main menu folded to icons, and with its names and pages. */
 export const RAIL_WIDTH = 64;
+export const MENU_WIDTH = 208;
 /**
  * The chat list's DEFAULT width — what it opens at before anyone drags it.
  *

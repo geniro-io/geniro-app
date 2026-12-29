@@ -4,7 +4,6 @@ import type { WayBack } from './came-from';
 import { type AppView, navItem, sectionOf } from './nav-rail';
 import { HeaderBack, PageHeader } from './page-header';
 import { SectionTabs } from './section-tabs';
-import { SectionLead } from './side-column';
 import { useNarrowViewport } from './use-narrow-viewport';
 
 /** The header's own row on every page of a section. */
@@ -12,9 +11,8 @@ export const SECTION_HEADER_COLUMN =
   'w-full pr-[14px] pl-[20px] max-sm:px-[16px]';
 
 /**
- * The header of a page that is one of several in its section: the page's name,
- * and before it the button that brings the section's menu back while it is
- * away. A phone draws the section's name and the tabs under it.
+ * The header of a page that is one of several in its section: the page's name.
+ * A phone draws the section's name and the tabs under it.
  */
 export function SectionHeader({
   view,
@@ -48,7 +46,6 @@ export function SectionHeader({
       ) : (
         <PageHeader
           title={navItem(phone ? sectionOf(view) : view).label}
-          lead={<SectionLead view={view} />}
           column={SECTION_HEADER_COLUMN}
           actions={actions}
           actionsGiveWay={actionsGiveWay}

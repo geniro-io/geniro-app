@@ -56,7 +56,6 @@ import { ListPager, type ListPlace } from '../components/list-pager';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact } from '../components/live-value';
 import { SaveState } from '../components/save-state';
-import { SectionLead } from '../components/side-column';
 import { SideSheet } from '../components/side-sheet';
 import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
@@ -1492,7 +1491,6 @@ export function TaskDetail({
       <DetailPage
         slot="task-detail"
         label={`Task: ${task.title}`}
-        headerLead={<SectionLead view="tasks" />}
         back={place?.label ?? 'Tasks'}
         cameFrom={cameFrom}
         mark={

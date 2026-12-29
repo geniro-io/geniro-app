@@ -25,7 +25,6 @@ import {
 } from '../components/live-value';
 import { PageHeader } from '../components/page-header';
 import { SECTION_HEADER_COLUMN } from '../components/section-header';
-import { SectionLead } from '../components/side-column';
 import { Button } from '../components/ui/button';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
@@ -368,7 +367,6 @@ export function KnowledgePageHead({
   return (
     <div data-slot={slot} className="contents">
       <PageHeader
-        lead={<SectionLead view="knowledge" />}
         parents={[
           { label: 'Knowledge', onPress: onList },
           ...(within === undefined ? [] : [within]),

@@ -68,7 +68,7 @@ export function Projects({
   onNewAgent,
   onOpenKnowledge,
   onOpenThread,
-  phoneHomeSignal = 0,
+  homeSignal = 0,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -89,7 +89,7 @@ export function Projects({
   /** Open a chat on the Chats screen — a project's own chat. */
   onOpenThread?: (runId: string) => void;
   /** Counts the presses of the tab already on show, which close the open project. */
-  phoneHomeSignal?: number;
+  homeSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
@@ -215,9 +215,14 @@ export function Projects({
     { stackedOwners: PAGE_BACK_OWNERS },
   );
   const back = narrow ? closeForPhone : goBack;
-  useHomeSignal(phoneHomeSignal, () => {
-    if (narrow && openId !== null) {
+  useHomeSignal(homeSignal, () => {
+    if (openId === null) {
+      return;
+    }
+    if (narrow) {
       closeForPhone();
+    } else {
+      goUp();
     }
   });
 

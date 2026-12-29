@@ -107,6 +107,22 @@ function clamp(offset: number, ceiling: number): number {
   );
 }
 
+/** A panel beside its trigger: level with it, raised only as far as the window's bottom asks. */
+function besideBox(
+  trigger: DOMRect,
+  panel: { width: number; height: number },
+): React.CSSProperties {
+  const floor = panelFloor();
+  return {
+    left: clamp(
+      trigger.right + GAP_PX,
+      window.innerWidth - panel.width - EDGE_MARGIN_PX,
+    ),
+    top: clamp(trigger.top, floor - panel.height - EDGE_MARGIN_PX),
+    maxHeight: floor - 2 * EDGE_MARGIN_PX,
+  };
+}
+
 /**
  * An anchored panel holding ARBITRARY content, for the cases `Menu` cannot
  * serve — it renders a list of values, and the composer's overflow needs the
@@ -142,7 +158,8 @@ export function Popover({
    * REQUIRED for `anchor="viewport"`, which has nothing else to measure from.
    */
   triggerRef?: React.RefObject<HTMLElement | null>;
-  side?: 'top' | 'bottom';
+  /** `right` stands beside the trigger, with `anchor="viewport"` alone; a phone, which has no room there, opens it below. */
+  side?: 'top' | 'bottom' | 'right';
   align?: 'start' | 'end';
   /**
    * What the panel is positioned against.
@@ -216,6 +233,16 @@ export function Popover({
       const height = panel?.height ?? 0;
       const width = panel?.width ?? 0;
       const phone = mediaMatches(narrowViewportQuery());
+      if (side === 'right' && !phone) {
+        setBox({
+          position: 'fixed',
+          ...besideBox(rect, { width, height }),
+          overflowY: 'auto',
+          ...counterZoomStyle(trigger),
+        });
+        return;
+      }
+      const upright = side === 'right' ? 'bottom' : side;
       const typing =
         phone && panelEl?.contains(document.activeElement) === true
           ? typingWindow()
@@ -236,14 +263,14 @@ export function Popover({
       // so no ancestor can clip it, which also means no ancestor can stop it.
       // The requested side is kept whenever it fits, so a panel that has room
       // never moves; the other side is taken only when it has more.
-      const wanted = side === 'top' ? above : below;
-      const other = side === 'top' ? below : above;
+      const wanted = upright === 'top' ? above : below;
+      const other = upright === 'top' ? below : above;
       // An UNMEASURED panel (the first pass, before it mounts) keeps the
       // requested side. `height === 0` is not "fits in no space" — it is "we
       // do not know yet", and flipping on it would move every panel on the
       // frame before the one that could tell.
       const fits = height === 0 || height <= wanted;
-      const placed = !fits && other > wanted ? flip(side) : side;
+      const placed = !fits && other > wanted ? flip(upright) : upright;
       const room = placed === 'top' ? above : below;
       // A panel typed in lets go of a trigger the keyboard leaves no room
       // beside, and takes all of the window still seen.

@@ -70,6 +70,9 @@ export function HoverPopover({
   panelLabel,
   side = 'bottom',
   align = 'end',
+  openKey,
+  onOpenKey,
+  triggerProps,
   slot,
   className,
   triggerClassName,
@@ -95,8 +98,20 @@ export function HoverPopover({
    * Which way the panel opens. `Popover` does no collision detection — its
    * placement is two static ternaries — so a caller near an edge has to say.
    */
-  side?: 'top' | 'bottom';
+  side?: 'top' | 'bottom' | 'right';
   align?: 'start' | 'end';
+  /**
+   * A key that opens the panel from the trigger, for a trigger whose press does
+   * something else. Such a panel closes as the keyboard moves on past it.
+   */
+  openKey?: string;
+  /** Runs as {@link openKey} is pressed, the panel open or not. */
+  onOpenKey?: () => void;
+  /** What else the trigger says of itself. */
+  triggerProps?: {
+    'aria-current'?: 'page';
+    [data: `data-${string}`]: string | undefined;
+  };
   /** `data-slot` for the wrapper, so a test can find this one by name. */
   slot?: string;
   className?: string;
@@ -261,6 +276,21 @@ export function HoverPopover({
         ) {
           setPinned(true);
         }
+      }}
+      onBlurCapture={(event) => {
+        const to = event.relatedTarget;
+        if (
+          openKey !== undefined &&
+          pinned &&
+          to !== null &&
+          !event.currentTarget.contains(to)
+        ) {
+          blurClose.current = setTimeout(() => {
+            blurClose.current = null;
+            setPinned(false);
+            setHovered(false);
+          }, 0);
+        }
       }}>
       <button
         ref={triggerRef}
@@ -268,6 +298,14 @@ export function HoverPopover({
         aria-expanded={open}
         aria-label={label}
         title={title}
+        {...triggerProps}
+        onKeyDown={(event) => {
+          if (openKey !== undefined && event.key === openKey) {
+            event.preventDefault();
+            onOpenKey?.();
+            setPinned(true);
+          }
+        }}
         className={cn(
           'flex cursor-pointer items-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
           triggerClassName,

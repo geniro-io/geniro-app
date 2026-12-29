@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { type AppView, NAV_ITEMS, NavRail, sectionPages } from './nav-rail';
+import { TOUCH_DEVICE_QUERY } from './use-touch-device';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -105,7 +106,7 @@ describe('NavRail', () => {
     );
   });
 
-  it('reaches every view through its section: a rail item or one of its tabs', () => {
+  it('reaches every view through its section: its own item or one of its pages', () => {
     const VIEWS: Record<AppView, true> = {
       chats: true,
       agents: true,
@@ -130,5 +131,67 @@ describe('NavRail', () => {
     const el = rail('knowledge');
 
     expect(byName(el, 'Agents').getAttribute('aria-current')).toBe('page');
+  });
+
+  const pages = (): HTMLButtonElement[] => [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="popover-panel"] [data-nav]',
+    ),
+  ];
+  const press = (key: string): void =>
+    act(() => {
+      for (const type of ['keydown', 'keyup']) {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent(type, { key, bubbles: true, cancelable: true }),
+        );
+      }
+    });
+
+  it('opens a section’s pages beside its tile with →, and ← gives the keyboard back to the tile', () => {
+    const opened: AppView[] = [];
+    const el = rail('chats', { onNavigate: (next) => opened.push(next) });
+
+    act(() => byName(el, 'Agents').focus());
+    press('ArrowRight');
+    expect(pages().map((page) => page.dataset.nav)).toEqual([
+      'agents',
+      'teams',
+      'knowledge',
+      'mcp',
+    ]);
+    expect(document.activeElement).toBe(pages()[0]);
+
+    press('ArrowLeft');
+    expect(pages()).toEqual([]);
+    expect(document.activeElement).toBe(byName(el, 'Agents'));
+
+    press('ArrowRight');
+    act(() => pages()[2]!.click());
+    expect(opened).toEqual(['knowledge']);
+    expect(pages()).toEqual([]);
+  });
+
+  it('opens the section on a press of its tile, and its pages where only touch can press it', () => {
+    const opened: AppView[] = [];
+    const onNavigate = (next: AppView): number => opened.push(next);
+    const mouse = rail('chats', { onNavigate });
+    act(() => byName(mouse, 'Tasks').click());
+    expect(opened).toEqual(['tasks']);
+    expect(pages()).toEqual([]);
+
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === TOUCH_DEVICE_QUERY,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const touch = rail('chats', { onNavigate });
+    act(() => byName(touch, 'Tasks').click());
+    expect(opened).toEqual(['tasks']);
+    act(() => pages()[2]!.click());
+    expect(opened).toEqual(['tasks', 'scheduled']);
   });
 });

@@ -429,6 +429,7 @@ import type { WaitReading } from './chats/waiting';
 import type { InboxStore } from './command-center/inbox-store';
 import type { ManagerPaneProps } from './command-center/manager-pane';
 import { CoveredAlertStrip } from './components/alert-strip';
+import { registerOverlayCloser } from './components/overlay-closers';
 import { KEYBOARD_RISE_MS } from './components/use-soft-keyboard-open';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
@@ -2845,7 +2846,7 @@ describe('App — what needs the user', () => {
 
   const railCurrent = (): string | null | undefined =>
     container
-      .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+      .querySelector('[data-slot="main-menu"] button[aria-current="page"]')
       ?.getAttribute('aria-label');
 
   const managerShown = (): string | null | undefined =>
@@ -2865,7 +2866,7 @@ describe('App — what needs the user', () => {
     const rail = [
       ...container.querySelectorAll<HTMLButtonElement>('nav button'),
     ].find((button) => button.textContent?.startsWith('Chats'));
-    expect(rail?.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
+    expect(rail?.querySelector('[data-slot="count-badge"]')?.textContent).toBe(
       '2',
     );
     expect(
@@ -2927,8 +2928,8 @@ describe('App — the phone’s navigation', () => {
         .querySelector('button[aria-current="page"]')
         ?.getAttribute('aria-label');
     expect(current()).toBe('Chats');
-    // The rail stays for wider widths only, and carries no collapse control.
-    const rail = container.querySelector('[data-slot="nav-rail"]');
+    // The menu stays for wider widths only, and carries no collapse control.
+    const rail = container.querySelector('[data-slot="main-menu"]');
     expect(rail).not.toBeNull();
     expect(rail!.closest('[class*="max-sm:hidden"]')).not.toBeNull();
     expect(
@@ -4218,8 +4219,8 @@ describe('App — the menu counts what waits on you', () => {
 
   function railCount(label: string): string | null {
     return (
-      railButton(label).querySelector('[data-slot="nav-count"]')?.textContent ??
-      null
+      railButton(label).querySelector('[data-slot="count-badge"]')
+        ?.textContent ?? null
     );
   }
 
@@ -4234,11 +4235,19 @@ describe('App — the menu counts what waits on you', () => {
     return tab!.getAttribute('aria-label');
   }
 
-  it('counts beside the rail what waits on you for Chats and the Agents section, marks Settings, and counts nothing on Tasks or elsewhere', async () => {
+  it('counts in the menu what waits on you for Chats and for each page once, marks Settings, and counts nothing elsewhere', async () => {
+    localStorage.removeItem('geniro:menu-open:agents');
     await bootWithCounts({ pending: 4, knowledgeWaiting: 5 });
     await act(() => vi.waitFor(() => expect(railCount('Chats')).toBe('3')));
 
     expect(railCount('Tasks')).toBeNull();
+    expect(railCount('Knowledge')).toBe('5');
+    expect(railCount('Agents')).toBeNull();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-nav-fold="agents"]')!
+        .click(),
+    );
     expect(railCount('Agents')).toBe('5');
     expect(railName('Settings')).toBe(
       'Settings, 4 waiting: 4 waiting for your review',
@@ -4328,7 +4337,7 @@ describe('App — the title bar, the chat search and the notice host', () => {
   };
   const railCurrent = (): string | null | undefined =>
     container
-      .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+      .querySelector('[data-slot="main-menu"] button[aria-current="page"]')
       ?.getAttribute('aria-label');
   const chatSearchSignal = (): string | null | undefined =>
     container.querySelector('[data-slot="chat-search-signal"]')?.textContent;
@@ -4537,7 +4546,7 @@ describe('App — a new chat from the Agents page', () => {
     ).toBe('agent:a1');
     expect(
       container
-        .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+        .querySelector('[data-slot="main-menu"] button[aria-current="page"]')
         ?.getAttribute('aria-label'),
     ).toBe('Chats');
   });
@@ -4588,8 +4597,26 @@ describe('App — the menu bar’s Claude Code commands', () => {
     container.querySelector('[data-slot="chat-command"]')?.textContent;
   const railCurrent = (): string | null | undefined =>
     container
-      .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+      .querySelector('[data-slot="main-menu"] button[aria-current="page"]')
       ?.getAttribute('aria-label');
+
+  const menuDrawn = (): string | null | undefined =>
+    container
+      .querySelector('[data-slot="main-menu"] nav')
+      ?.getAttribute('data-slot');
+  const menuRow = (view: string): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>(
+      `[data-slot="main-menu"] [data-nav="${view}"]`,
+    )!;
+  const fold = (section: string): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>(`[data-nav-fold="${section}"]`)!;
+  beforeEach(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('geniro:menu-')) {
+        localStorage.removeItem(key);
+      }
+    }
+  });
 
   it('closes the window on ⌘W when no thread is open, and hands the chat screen nothing', async () => {
     const { send, closeWindow } = await boot();
@@ -4632,26 +4659,105 @@ describe('App — the menu bar’s Claude Code commands', () => {
     expect(railCurrent()).toBe('Settings');
   });
 
-  for (const [address, column] of [
-    ['#/tasks', 'tasks-menu'],
-    ['#/scheduled', 'tasks-menu'],
-    ['#/mcp', 'agents-menu'],
-    ['#/settings/general', 'settings'],
-  ] as const) {
-    it(`puts the left column of ${address} away on ⌘B and brings it back`, async () => {
+  for (const address of ['#/tasks', '#/scheduled', '#/projects', '#/mcp']) {
+    it(`folds the menu to the rail on ⌘B at ${address} and brings it back`, async () => {
       window.location.hash = address;
       const { send } = await boot();
-      const hidden = (): string | null =>
-        localStorage.getItem(`geniro:column-hidden:${column}`);
+      expect(menuDrawn()).toBe('nav-menu');
 
       await send('toggle-sidebar');
-      expect(hidden()).toBe('1');
+      expect(menuDrawn()).toBe('nav-rail');
 
       await send('toggle-sidebar');
-      expect(hidden()).toBe('0');
+      expect(menuDrawn()).toBe('nav-menu');
       expect(chatCommand()).toBe('none');
     });
   }
+
+  it('hides the list of settings on ⌘B there, and leaves the menu as it is', async () => {
+    window.location.hash = '#/settings/general';
+    const { send } = await boot();
+    const hidden = (): string | null =>
+      localStorage.getItem('geniro:column-hidden:settings');
+
+    await send('toggle-sidebar');
+    expect(hidden()).toBe('1');
+    expect(menuDrawn()).toBe('nav-menu');
+
+    await send('toggle-sidebar');
+    expect(hidden()).toBe('0');
+  });
+
+  it('keeps the menu for a profile that had put a section’s old column away', async () => {
+    localStorage.setItem('geniro:column-hidden:tasks-menu', '1');
+    localStorage.setItem('geniro:column-hidden:agents-menu', '1');
+    window.location.hash = '#/tasks';
+    await boot();
+
+    expect(menuDrawn()).toBe('nav-menu');
+    expect(menuRow('scheduled').closest('[inert]')).toBeNull();
+  });
+
+  it('keeps a folded section folded over a link into it and over a restart, and still shows the page on show', async () => {
+    window.location.hash = '#/chats';
+    await boot();
+    await act(async () => fold('agents').click());
+
+    await act(async () => {
+      window.location.hash = '#/knowledge';
+    });
+    await flush();
+    const shown = (): (string | undefined)[] =>
+      ['teams', 'knowledge', 'mcp'].filter(
+        (page) => menuRow(page).closest('[inert]') === null,
+      );
+    expect(fold('agents').getAttribute('aria-expanded')).toBe('false');
+    expect(shown()).toEqual(['knowledge']);
+
+    await act(async () => {
+      root.render(<App key="restarted" />);
+    });
+    await flush();
+    expect(fold('agents').getAttribute('aria-expanded')).toBe('false');
+    expect(shown()).toEqual(['knowledge']);
+  });
+
+  it('brings a page back as it was left from another section, and shows its list on a second press', async () => {
+    window.location.hash = '#/teams';
+    await boot();
+    const homes = (): string | null | undefined =>
+      container.querySelector('[data-slot="teams-home-signal"]')?.textContent;
+    await vi.waitFor(() => expect(homes()).toBe('0'));
+
+    await act(async () => menuRow('chats').click());
+    await act(async () => menuRow('teams').click());
+    expect(railCurrent()).toBe('Teams');
+    expect(homes()).toBe('0');
+
+    await act(async () => menuRow('teams').click());
+    expect(homes()).toBe('1');
+  });
+
+  it('asks before a row of the menu drops text typed in an open page', async () => {
+    window.location.hash = '#/chats';
+    await boot();
+    const close = vi.fn();
+    const unregister = registerOverlayCloser(close, () => true);
+    onTestFinished(unregister);
+
+    await act(async () => menuRow('teams').click());
+    expect(document.body.textContent).toContain('Leave without saving?');
+    expect(railCurrent()).toBe('Chats');
+    expect(close).not.toHaveBeenCalled();
+
+    await act(async () =>
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Leave')!
+        .click(),
+    );
+    expect(close).toHaveBeenCalled();
+    expect(railCurrent()).toBe('Teams');
+  });
 
   it('keeps one project for the lists of tasks and of schedules, and over a restart', async () => {
     localStorage.removeItem('geniro:tasks:project');
@@ -4662,9 +4768,7 @@ describe('App — the menu bar’s Claude Code commands', () => {
     act(() => tasksMock.choice!.onChooseProject('p2'));
 
     await act(async () => {
-      container
-        .querySelector<HTMLElement>('[data-section-page="scheduled"]')!
-        .click();
+      container.querySelector<HTMLElement>('[data-nav="scheduled"]')!.click();
     });
     await vi.waitFor(() => expect(scheduledMock.choice).not.toBeNull());
     expect(scheduledMock.choice!.chosenProjectId).toBe('p2');

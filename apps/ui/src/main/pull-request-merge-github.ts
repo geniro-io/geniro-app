@@ -4,7 +4,7 @@ import {
 } from '../shared/contracts';
 import { mergeOfferOf } from '../shared/pull-request-offer';
 import type { PullRequestRef } from '../shared/pull-request-ref';
-import { objectOf } from './pull-request-fields';
+import { HERE, objectOf } from './pull-request-fields';
 import { parseJson } from './pull-request-files';
 import type { FollowedCheck } from './pull-request-follow-reader';
 import {
@@ -412,7 +412,7 @@ export function githubMergeAnswer({ stderr, ended }: CliResult): MergeAnswer {
     return {
       kind: 'refused',
       reason: 'signed-out',
-      text: 'gh is not signed in on this Mac',
+      text: `gh is not signed in on ${HERE}`,
     };
   }
   if (

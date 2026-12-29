@@ -1,7 +1,9 @@
 import { TerminalIcon } from 'lucide-react';
 
 import type { PullRequestAccess } from '../../shared/contracts';
+import { CopyCommand } from '../components/copy-command';
 import { Button } from '../components/ui/button';
+import { serverName } from '../remote/host-name';
 import { isRemoteRuntime } from '../remote/remote-session';
 
 const ACTION_VERB: Record<
@@ -46,12 +48,15 @@ function buttonLabel(access: PullRequestAccess): string | null {
  * Says in place why a pull request has no state, as muted text: never a toast
  * or a red mark, because a missing CLI is the user's setup, not a failure. The
  * button hands the fixing command to the user's own terminal, so it is absent
- * on a paired device, where that terminal is another computer.
+ * on a paired device, where that terminal is another computer. The page of a
+ * server has no terminal either and shows the command to run there over SSH.
  */
 export function PullRequestAccessNote({
   access,
+  onServer = serverName() !== null,
 }: {
   access: PullRequestAccess;
+  onServer?: boolean;
 }): React.JSX.Element {
   const label = buttonLabel(access);
   const command = access.command;
@@ -78,6 +83,8 @@ export function PullRequestAccessNote({
           <TerminalIcon aria-hidden="true" />
           {label}
         </Button>
+      ) : onServer && command !== null ? (
+        <CopyCommand command={command.join(' ')} />
       ) : null}
     </div>
   );

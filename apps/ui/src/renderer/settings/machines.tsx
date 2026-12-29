@@ -10,7 +10,7 @@ import {
 } from '../../shared/machines';
 import { formatDayAndClock } from '../chats/relative-time';
 import { ConfirmDialog } from '../components/confirm-dialog';
-import { CopyButton } from '../components/copy-button';
+import { CopyCommand } from '../components/copy-command';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { FormErrorSlot } from '../components/form-error-slot';
@@ -271,8 +271,8 @@ function MachineRow({
 }
 
 /**
- * Why a machine cannot be opened, and the command for the user's own terminal
- * that fixes it. Under the list, so a machine that stops never moves the
+ * Why a machine cannot be opened, or what it needs while it can, and the command
+ * for the user's own terminal that fixes it. Under the list, so a machine that stops never moves the
  * buttons of the others.
  */
 function Problem({
@@ -287,16 +287,7 @@ function Problem({
       <p className="m-0 break-words">
         <span className="font-medium text-foreground">{name}</span>: {problem}
       </p>
-      {fix === null ? null : (
-        <span className="flex min-w-0 items-center gap-[6px] rounded-md bg-accent py-[4px] pr-[4px] pl-[10px]">
-          <code
-            title={fix}
-            className="type-mono min-w-0 flex-1 truncate text-foreground">
-            {fix}
-          </code>
-          <CopyButton text={fix} label="Copy the command" />
-        </span>
-      )}
+      {fix === null ? null : <CopyCommand command={fix} />}
     </div>
   );
 }
@@ -396,14 +387,7 @@ function AddMachineDialog({
         </div>
         <FormErrorSlot>{failure?.problem ?? null}</FormErrorSlot>
         {failure === null || failure.fix === null ? null : (
-          <span className="flex min-w-0 items-center gap-[6px] rounded-md bg-accent py-[4px] pr-[4px] pl-[10px]">
-            <code
-              title={failure.fix}
-              className="type-mono min-w-0 flex-1 truncate">
-              {failure.fix}
-            </code>
-            <CopyButton text={failure.fix} label="Copy the command" />
-          </span>
+          <CopyCommand command={failure.fix} />
         )}
         <div
           data-keyboard-actions=""

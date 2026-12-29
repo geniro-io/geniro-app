@@ -17,7 +17,12 @@ import {
   githubCommit,
   type ProviderCommits,
 } from './pull-request-commits';
-import { numberOrNull, objectOf, timeOrUndefined } from './pull-request-fields';
+import {
+  brewCommand,
+  numberOrNull,
+  objectOf,
+  timeOrUndefined,
+} from './pull-request-fields';
 import {
   collectFiles,
   failureSentence,
@@ -699,7 +704,7 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     reason: 'cli-missing',
     cli: 'gh',
     host: GITHUB_HOST,
-    command: ['brew', 'install', 'gh'],
+    command: brewCommand('install', 'gh'),
   }),
   async read(refs, { run }) {
     const byRepo = new Map<

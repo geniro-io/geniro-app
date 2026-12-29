@@ -12,6 +12,7 @@ import {
   pullRequestRefOf,
   pullRequestRepositoryKey,
 } from '../shared/pull-request-ref';
+import { HERE } from './pull-request-fields';
 import {
   githubMergeAnswer,
   githubMergeArgs,
@@ -87,7 +88,7 @@ export class PullRequestMerger {
     }
     const cli = (this.deps.cli ?? mergeCliOf)(parsed.kind);
     if ('missing' in cli) {
-      return { unavailable: `${cli.missing} is not installed on this Mac.` };
+      return { unavailable: `${cli.missing} is not installed on ${HERE}.` };
     }
     const reading = await this.look(parsed, cli.run);
     switch (reading.state) {
@@ -133,7 +134,7 @@ export class PullRequestMerger {
     }
     const cli = (this.deps.cli ?? mergeCliOf)(ref.kind);
     if ('missing' in cli) {
-      return refused('failed', `${cli.missing} is not installed on this Mac`);
+      return refused('failed', `${cli.missing} is not installed on ${HERE}`);
     }
     const before = await this.look(ref, cli.run);
     if (before.state === 'merged') {

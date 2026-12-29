@@ -6232,6 +6232,53 @@ describe('AcpSession — a message delivered into the running turn', () => {
       expect(textOf(prompts(acted)[2])).toBe('B');
     });
 
+    it.each<[string, (h: Harness, promptId: number) => AgentEvent[]]>([
+      [
+        'was stopped',
+        (h, id) => h.feed({ id, result: { stopReason: 'cancelled' } }),
+      ],
+      [
+        'failed',
+        (h, id) => h.feed({ id, error: { code: -32603, message: 'Broken' } }),
+      ],
+      ['lost its process', (h) => h.driver.onProcessEnded()],
+    ])(
+      'reports a message the agent only began on dropped when the turn %s and the conversation lost it, sent again or not',
+      (_how, end) => {
+        let saved: string[] = [BASE_INPUT.prompt];
+        const begunOn = (): Harness => {
+          const h = running(holding(() => saved));
+          h.driver.sendFollowUp({
+            text: 'use port 8080',
+            deliveryId: 'a',
+            fromUser: true,
+          });
+          h.feed(STOPPED);
+          expect(about(says(h, 'Auto routed to a model'))).toEqual([read('a')]);
+          return h;
+        };
+        const lost = (...deliveryIds: string[]): AgentEvent => ({
+          type: 'follow_up_dropped',
+          deliveryIds,
+        });
+
+        const again = begunOn();
+        again.driver.sendFollowUp({
+          text: 'B',
+          deliveryId: 'b',
+          fromUser: true,
+        });
+        again.feed({ id: 4, result: { stopReason: 'cancelled' } });
+        expect(textOf(prompts(again)[2])).toBe('use port 8080\n\nB');
+        expect(about(end(again, 5))).toEqual([lost('a', 'b')]);
+
+        expect(about(end(begunOn(), 4))).toEqual([lost('a')]);
+
+        saved = [BASE_INPUT.prompt, 'use port 8080'];
+        expect(about(end(begunOn(), 4))).toEqual([]);
+      },
+    );
+
     it.each([
       [
         'is a picture alone',
@@ -6512,6 +6559,103 @@ describe('AcpSession — a message delivered into the running turn', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('messages sent beside a prompt that never confirmed it stopped', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const about = (events: AgentEvent[]): AgentEvent[] =>
+      events.filter(({ type }) => type.startsWith('follow_up_'));
+    const interrupt = (h: Harness, deliveryId: string): void => {
+      h.driver.sendFollowUp({ text: deliveryId, deliveryId, fromUser: true });
+    };
+    const taken = (deliveryId: string): AgentEvent => ({
+      type: 'follow_up_taken',
+      deliveryId,
+      fromUser: true,
+    });
+    const dropped = (...deliveryIds: string[]): AgentEvent => ({
+      type: 'follow_up_dropped',
+      deliveryIds,
+    });
+    const someone = update({
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: 'whose words are these' },
+    });
+    const FAILED = { code: -32603, message: 'Internal error' };
+
+    it('are reported dropped at any ending but an answer, though words of either prompt came first', () => {
+      const overlapping = (): Harness => {
+        const h = running();
+        interrupt(h, 'b');
+        vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+        expect(about(h.feed(someone))).toEqual([]);
+        return h;
+      };
+
+      const failure = overlapping().feed({ id: 4, error: FAILED });
+      expect(about(failure)).toEqual([dropped('b')]);
+      dropBeforeTerminal(failure);
+      expect(
+        about(
+          overlapping().feed({ id: 4, result: { stopReason: 'cancelled' } }),
+        ),
+      ).toEqual([dropped('b')]);
+      expect(about(overlapping().driver.onProcessEnded())).toEqual([
+        dropped('b'),
+      ]);
+      expect(
+        about(
+          overlapping().feed({ id: 4, result: { stopReason: 'end_turn' } }),
+        ),
+      ).toEqual([taken('b')]);
+    });
+
+    it('are read once their own prompt answers, late or not', () => {
+      const h = running();
+      interrupt(h, 'a');
+      h.feed(STOPPED);
+      interrupt(h, 'b');
+      vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+      h.feed(someone);
+
+      expect(
+        about(h.feed({ id: 4, result: { stopReason: 'end_turn' } })),
+      ).toEqual([taken('a')]);
+      expect(about(h.feed({ id: 5, error: FAILED }))).toEqual([dropped('b')]);
+    });
+
+    it('are never sent again, nor is the task, since that prompt may still run them', () => {
+      const h = running({
+        agentFailure: {
+          read: () => null,
+          resume: {
+            isTransient: () => false,
+            prompt: () => 'continue',
+            delaysMs: [0],
+            maxPerTurn: 1,
+            readConversation: () => ({ messages: 0, userTexts: [] }),
+          },
+        },
+      });
+      interrupt(h, 'a');
+      vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+      interrupt(h, 'b');
+      h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+
+      expect(prompts(h)[2]?.params).toEqual({
+        sessionId: 'sess-1',
+        prompt: [{ type: 'text', text: 'b' }],
+      });
+      expect(
+        about(h.feed({ id: 5, result: { stopReason: 'end_turn' } })),
+      ).toEqual([taken('b'), dropped('a')]);
+    });
   });
 
   it('ends the turn, and sends nothing, when Stop is pressed while the cancel is in flight', () => {

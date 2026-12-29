@@ -1242,6 +1242,8 @@ interface SentFollowUp {
   readonly savedFrom: number | null;
   /** The agent has begun on it, though only words: a cut-off prompt can still lose it. */
   readonly taken: boolean;
+  /** Its owner has heard it was read, which is said once however often it goes out. */
+  readonly told: boolean;
 }
 
 const PROMPT_PROBE_CHARS = 400;
@@ -2762,6 +2764,7 @@ export class AcpTurnDriver {
         inBrief,
         savedFrom: this.conversationAtFollowUp,
         taken: false,
+        told: false,
       })),
     );
   }
@@ -2769,22 +2772,25 @@ export class AcpTurnDriver {
   /** The agent produced something: it has read what the latest prompt carries. */
   private takenFollowUps(): AgentEvent[] {
     if (this.promptsOverlap) {
-      // Whose output this is cannot be told, so neither is anything said.
-      this.unreadFollowUps = [];
+      // Whose output this is cannot be told, so nothing is said to be read. A
+      // host's message is let go: reported dropped, it would be sent again.
+      this.unreadFollowUps = this.unreadFollowUps.filter(
+        (sent) => sent.message.fromUser === true,
+      );
       return [];
     }
-    return this.latestPromptTaken();
+    return this.promptTaken(this.latestPromptId);
   }
 
-  private latestPromptTaken(): AgentEvent[] {
+  private promptTaken(promptId: JsonRpcId | null): AgentEvent[] {
     const taken = this.unreadFollowUps.filter(
-      (sent) => !sent.taken && sent.promptId === this.latestPromptId,
+      (sent) => !sent.taken && sent.promptId === promptId,
     );
     this.unreadFollowUps = this.unreadFollowUps.map((sent) =>
-      taken.includes(sent) ? { ...sent, taken: true } : sent,
+      taken.includes(sent) ? { ...sent, taken: true, told: true } : sent,
     );
-    return taken.flatMap(({ message: { deliveryId, fromUser } }) =>
-      deliveryId === undefined
+    return taken.flatMap(({ told, message: { deliveryId, fromUser } }) =>
+      told || deliveryId === undefined
         ? []
         : [
             {
@@ -2796,7 +2802,16 @@ export class AcpTurnDriver {
     );
   }
 
-  /** The agent acted on what it took, or answered it to the end: never sent again. */
+  /** A prompt answered to the end: what it carried is read, and never sent again. */
+  private promptAnswered(promptId: JsonRpcId): AgentEvent[] {
+    const read = this.promptTaken(promptId);
+    this.unreadFollowUps = this.unreadFollowUps.filter(
+      (sent) => sent.promptId !== promptId,
+    );
+    return read;
+  }
+
+  /** The agent acted on what it took: never sent again. */
   private forgetTaken(): void {
     this.unreadFollowUps = this.unreadFollowUps.filter((sent) => !sent.taken);
   }
@@ -2805,7 +2820,8 @@ export class AcpTurnDriver {
    * What the prompts before the next one left unread, by what the saved
    * conversation shows: `lost` goes out again, `held` is in what the agent
    * reads next. The rest cannot be told, so it is neither repeated nor called
-   * read, and is reported undelivered when the turn ends.
+   * read, and is reported undelivered when the turn ends. Beside a prompt that
+   * never confirmed it stopped, a message not saved yet may still be.
    */
   private sortUnread(resendBrief: boolean): {
     lost: SentFollowUp[];
@@ -2814,24 +2830,33 @@ export class AcpTurnDriver {
     const lost: SentFollowUp[] = [];
     const held: SentFollowUp[] = [];
     for (const sent of this.promptOutstanding ? [] : this.unreadFollowUps) {
-      const saved = sent.inBrief
-        ? resendBrief || this.promptSaved(this.promptText)
-        : this.promptSaved(sent.message.text, sent.savedFrom);
-      if (saved !== null) {
-        (saved ? held : lost).push(sent);
+      const saved = (sent.inBrief && resendBrief) || this.followUpSaved(sent);
+      if (saved === true) {
+        held.push(sent);
+      } else if (saved === false && !this.promptsOverlap) {
+        lost.push(sent);
       }
     }
     return { lost, held };
   }
 
+  private followUpSaved(sent: SentFollowUp): boolean | null {
+    return sent.inBrief
+      ? this.promptSaved(this.promptText)
+      : this.promptSaved(sent.message.text, sent.savedFrom);
+  }
+
   /** The latest prompt went out carrying `lost` again, in a conversation that holds `held`. */
-  private moveUnread({
-    lost,
-    held,
-  }: {
-    lost: readonly SentFollowUp[];
-    held: readonly SentFollowUp[];
-  }): void {
+  private moveUnread(
+    {
+      lost,
+      held,
+    }: {
+      lost: readonly SentFollowUp[];
+      held: readonly SentFollowUp[];
+    },
+    resendBrief: boolean,
+  ): void {
     this.unreadFollowUps = this.unreadFollowUps.flatMap((sent) => {
       if (lost.includes(sent)) {
         return [
@@ -2840,15 +2865,22 @@ export class AcpTurnDriver {
             promptId: this.latestPromptId,
             inBrief: false,
             savedFrom: this.conversationAtFollowUp,
+            taken: false,
           },
         ];
       }
       if (held.includes(sent)) {
-        return [{ ...sent, promptId: this.latestPromptId }];
+        return [
+          {
+            ...sent,
+            promptId: this.latestPromptId,
+            taken: sent.taken && !(sent.inBrief && resendBrief),
+          },
+        ];
       }
       // A dropped message of the host's is sent again by itself, which only a
       // user may decide for one that may have been acted on.
-      return sent.message.fromUser === true && !sent.taken ? [sent] : [];
+      return sent.message.fromUser === true ? [sent] : [];
     });
   }
 
@@ -3020,7 +3052,9 @@ export class AcpTurnDriver {
     }
     // Cursor forgets a prompt cut off before the agent's first step.
     const cutOff =
-      !this.promptOutstanding && (interrupted || this.scheduledResume !== null);
+      !this.promptOutstanding &&
+      !this.promptsOverlap &&
+      (interrupted || this.scheduledResume !== null);
     const resendBrief = cutOff && this.promptSaved(this.promptText) === false;
     const unread = this.sortUnread(resendBrief);
     this.conversationAtFollowUp = this.savedMessageCount();
@@ -3045,7 +3079,7 @@ export class AcpTurnDriver {
     }
     this.latestPromptId = id;
     this.promptOutstanding = true;
-    this.moveUnread(unread);
+    this.moveUnread(unread, resendBrief);
     // A message pushed through during a resume PAUSE carries the turn on by
     // itself, so the scheduled "continue where you left off" is called off —
     // fired later, it would stop the user's own prompt, or start one nobody
@@ -3108,12 +3142,14 @@ export class AcpTurnDriver {
 
   /**
    * What the ending turn owes a word on, said ahead of its terminal: messages
-   * that went out with nothing to show the agent took them, those still
-   * waiting, and those whose send just failed.
+   * that went out with nothing to show the agent took them, those it only
+   * began on and its conversation lost, those still waiting, and those whose
+   * send just failed.
    */
   private undelivered(failed: readonly FollowUpMessage[] = []): AgentEvent[] {
-    this.forgetTaken();
-    const unread = this.unreadFollowUps.map((sent) => sent.message);
+    const unread = this.unreadFollowUps
+      .filter((sent) => !sent.taken || this.followUpSaved(sent) === false)
+      .map((sent) => sent.message);
     this.unreadFollowUps = [];
     return this.dropped([
       ...unread,
@@ -3923,8 +3959,13 @@ export class AcpTurnDriver {
       // pushed through is being answered, and `stopReason: "cancelled"` would
       // badge it as a Stop nobody pressed. What the agent wrote in between is
       // still closed as a row.
+      const failed = this.agentFailure !== null;
       this.dropSupersededFailure(id);
-      return this.flushPending();
+      const read =
+        failed || asString(asRecord(result)?.stopReason) === 'cancelled'
+          ? []
+          : this.promptAnswered(id);
+      return [...read, ...this.flushPending()];
     }
     if (this.compaction?.phase === 'summarizing' && !this.stopRequested) {
       const reason = asString(asRecord(result)?.stopReason);
@@ -3991,12 +4032,11 @@ export class AcpTurnDriver {
     // The prompt is over, so the last block has no more chunks coming — this
     // is the ONLY close for a reply that ended without a tool call after it.
     const events: AgentEvent[] = [
-      ...this.latestPromptTaken(),
+      ...this.promptAnswered(id),
       ...this.closeUnnamedToolCalls(),
       ...this.flushPending(),
       ...dropped,
     ];
-    this.forgetTaken();
     if (this.holdForDelegates(rawStopReason, events)) {
       return events;
     }
@@ -4492,7 +4532,7 @@ export class AcpTurnDriver {
     this.sentResumes.add(collapseWhitespace(prompt));
     this.latestPromptId = id;
     this.promptOutstanding = true;
-    this.moveUnread(unread);
+    this.moveUnread(unread, resendBrief);
     return true;
   }
 

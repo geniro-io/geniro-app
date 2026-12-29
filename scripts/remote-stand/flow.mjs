@@ -76,6 +76,7 @@ function launch() {
     });
   const service = new MachinesService({
     machines: () => kept.machines,
+    places: async () => [],
     save: (machines) => {
       kept.machines = machines;
     },
@@ -85,6 +86,8 @@ function launch() {
       knownAddresses: async () => [],
       resolvedAddress: async () => null,
       deviceLabel: 'Geniro on a test Mac',
+      // Lines alone leave a key unfinished, and this way in is none.
+      unfinished: { all: () => [], put: noKey, drop: () => undefined },
     }),
     relay: openRelay,
     identity: machineIdentity,

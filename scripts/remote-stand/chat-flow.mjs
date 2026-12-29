@@ -208,7 +208,7 @@ async function scenario([{ line, there }]) {
   assert.equal(await there(`cat '${without.body.cwd}/draft.txt'`), 'draft');
   assert.equal(await exists(`${without.body.cwd}/.env`), false);
   mac.page(
-    `window.geniro.allowMachineFiles(${JSON.stringify(files().project)}, true)`,
+    `window.geniro.allowMachineFiles(${JSON.stringify(files().project)}, true).then(() => true)`,
   );
   const whole = await start();
   assert.equal(whole.status, 201, JSON.stringify(whole.body));

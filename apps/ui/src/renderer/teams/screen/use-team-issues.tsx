@@ -33,6 +33,8 @@ export function useTeamIssues({
   memberParts: MemberSettingsPart;
   team: NonNullable<OpenTeamFilePart['team']>;
 }) {
+  'use memo';
+
   const { capabilities } = teamFile;
   const { baseName } = pageState;
   const { leadAsked, basedTeams, removing } = teamFacts;

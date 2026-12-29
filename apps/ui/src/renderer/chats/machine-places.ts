@@ -71,6 +71,13 @@ export function placeProblem({
   }
 }
 
+function lastHeard(machine: RunMachine, place: MachinePlace | null): string {
+  const answered = place?.silentSince ?? null;
+  return answered !== null && answered > machine.heardAt
+    ? answered
+    : machine.heardAt;
+}
+
 /** When the machine of a chat was last heard, while it is silent; null while it answers, and for a chat of this Mac. */
 export function silentSinceOf(
   places: MachinePlaces,
@@ -80,8 +87,10 @@ export function silentSinceOf(
   if (machine === null || places === null || machine.gone) {
     return null;
   }
-  const state = machinePlaceOf(places, run.location)?.state ?? null;
-  return state === 'ready' || state === 'connecting' ? null : machine.heardAt;
+  const place = machinePlaceOf(places, run.location);
+  return place?.state === 'ready' || place?.state === 'connecting'
+    ? null
+    : lastHeard(machine, place);
 }
 
 /** Why the open chat can only be read now, in one line; null while it goes on as any other. */
@@ -97,7 +106,7 @@ export function machineLineOf(
     return `This chat was deleted on ${machine.name}. It can only be read here.`;
   }
   const place = machinePlaceOf(places, run.location);
-  const shown = `This is the chat as of ${formatDayAndClock(machine.heardAt)}.`;
+  const shown = `This is the chat as of ${formatDayAndClock(lastHeard(machine, place))}.`;
   if (place === null) {
     return `${machine.name} was removed. ${shown}`;
   }

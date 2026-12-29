@@ -391,6 +391,18 @@ describe('MachinesService', () => {
     service.stop();
   });
 
+  it('names no moment of a last answer for a machine that has not answered since the app started', async () => {
+    const { state, service } = world();
+    state.there = null;
+    service.start();
+    await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS + SILENCE_MS);
+    expect(service.list()[0]).toMatchObject({
+      status: 'no-answer',
+      silentSince: null,
+    });
+    service.stop();
+  });
+
   it('adds what answers over SSH, and refuses a second row for one machine', async () => {
     const { state, service } = world([]);
 

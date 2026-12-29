@@ -606,7 +606,9 @@ export class MachinesService {
       fix: failure.fix,
       silentSince:
         live.silentSince ??
-        new Date(live.lastAnswerAt ?? this.now()).toISOString(),
+        (live.lastAnswerAt === null
+          ? null
+          : new Date(live.lastAnswerAt).toISOString()),
     });
   }
 

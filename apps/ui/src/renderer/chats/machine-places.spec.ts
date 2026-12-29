@@ -52,6 +52,14 @@ describe('a chat whose machine cannot be asked', () => {
     ).toBeNull();
   });
 
+  it('stands at the machine’s last answer when the chat itself had nothing new for longer', () => {
+    const answered = '2026-12-29T10:30:00.000Z';
+    const quiet = { ...silent, silentSince: answered };
+    expect(silentSinceOf([quiet], chat)).toBe(answered);
+    expect(machineLineOf([quiet], chat)).toContain(formatDayAndClock(answered));
+    expect(silentSinceOf([{ ...silent, silentSince: null }], chat)).toBe(HEARD);
+  });
+
   it('says why it can only be read, and says nothing while it goes on', () => {
     const asOf = `This is the chat as of ${formatDayAndClock(HEARD)}.`;
     expect(machineLineOf([DEV], chat)).toBeNull();

@@ -145,6 +145,7 @@ export function Popover({
   className,
   panelTabIndex,
   focusInside = false,
+  focusTrigger = true,
   children,
 }: {
   open: boolean;
@@ -196,6 +197,12 @@ export function Popover({
    * (`HoverPopover`), must not pull focus off that trigger.
    */
   focusInside?: boolean;
+  /**
+   * Focus that rested on nothing goes to the trigger once the panel closes.
+   * Off for a panel a passing pointer opens beside a control that leaves the
+   * page: the next Space would press it.
+   */
+  focusTrigger?: boolean;
   /** Accessible name for the panel. */
   label: string;
   className?: string;
@@ -370,7 +377,7 @@ export function Popover({
   useReportOverlayOpen(open);
   useReturnFocus(
     open,
-    () => triggerRef?.current,
+    () => (focusTrigger ? triggerRef?.current : null),
     () => panelRef.current,
   );
   const keyboardOpener = React.useRef<HTMLElement | null>(null);

@@ -171,6 +171,25 @@ describe('NavRail', () => {
     expect(pages()).toEqual([]);
   });
 
+  it('opens a section’s pages under a resting pointer, and leaves the keyboard where it was once the pointer goes', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const tile = byName(rail('chats'), 'Tasks').parentElement!;
+    const move = (type: 'mouseover' | 'mouseout'): void =>
+      act(() => {
+        tile.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+        vi.advanceTimersByTime(1_000);
+      });
+
+    move('mouseover');
+    expect(pages()).toHaveLength(3);
+    move('mouseout');
+    expect(pages()).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('opens the section on a press of its tile, and its pages where only touch can press it', () => {
     const opened: AppView[] = [];
     const onNavigate = (next: AppView): number => opened.push(next);

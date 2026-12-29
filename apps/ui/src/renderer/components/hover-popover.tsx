@@ -394,6 +394,7 @@ export function HoverPopover({
           // with its first two thirds off-surface.
           anchor="viewport"
           panelTabIndex={-1}
+          focusTrigger={openKey === undefined || !hoverOpens}
           label={panelLabel}
           className={cn('px-2.5 py-2', panelClassName)}>
           {content}

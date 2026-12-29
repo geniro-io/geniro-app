@@ -4,6 +4,7 @@ import { DaemonMigrationFailedError } from '../main/daemon-supervisor';
 import type { MachineServiceStatus } from '../shared/machines';
 import { loadServerEnv, readServerConfig, serverEnvFile } from './config';
 import { askControl, controlSocketPath } from './control';
+import { readDataVersion } from './data-version';
 import { serverDataDir, serverVersion } from './electron';
 import { MIGRATION_EXIT_CODE, serve } from './serve';
 
@@ -40,6 +41,9 @@ async function main(argv: readonly string[]): Promise<void> {
       return;
     case 'serve':
       await runService();
+      return;
+    case 'data-version':
+      process.stdout.write(`${readDataVersion(serverDataDir())}\n`);
       return;
     case 'status': {
       const status = (await askControl(

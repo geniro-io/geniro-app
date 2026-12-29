@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, it } from 'node:test';
+
+const SERVER = join(import.meta.dirname, '..', 'server');
+
+/** The shell of a Linux machine: `sudo` runs the command, `systemctl` starts what `current` names. */
+const TOOLS = {
+  uname: 'echo Linux',
+  id: 'echo ann',
+  sleep: ':',
+  sudo: '[ "$1" = chown ] || exec "$@"',
+  systemctl: `case "$1" in
+  start|restart)
+    package=$(readlink "$GENIRO_INSTALL_ROOT/opt/geniro/current")
+    echo "$package" > "$MACHINE/running"
+    echo "$1 $(cat "$package/VERSION")" >> "$MACHINE/starts"
+    grep -q migrates "$package/behaviour" && echo 2 > "$MACHINE/data" || true ;;
+  stop) rm -f "$MACHINE/running" ;;
+esac`,
+};
+
+/** The `geniro` of a package: it speaks for the service that runs, whichever package that came from. */
+const GENIRO = `case "$1" in
+  data-version) cat "$MACHINE/data" ;;
+  status)
+    package=$(cat "$MACHINE/running") || exit 1
+    case "$(cat "$package/behaviour")" in
+      healthy*) identity="{\\"geniroId\\":\\"mine\\",\\"version\\":\\"$(cat "$package/VERSION")\\"}" ;;
+      nameless) identity=null ;;
+      stranger) identity="{\\"geniroId\\":\\"other\\",\\"version\\":\\"$(cat "$package/VERSION")\\"}" ;;
+      *) exit 1 ;;
+    esac
+    echo "{\\"identity\\":$identity,\\"problem\\":null}" ;;
+esac`;
+
+const machines = [];
+afterEach(() => {
+  for (const dir of machines.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function program(path, text) {
+  writeFileSync(path, `#!/bin/sh\n${text}\n`);
+  chmodSync(path, 0o755);
+}
+
+function machine() {
+  const dir = mkdtempSync(join(tmpdir(), 'geniro-install-'));
+  machines.push(dir);
+  const tools = join(dir, 'tools');
+  mkdirSync(tools);
+  for (const [name, text] of Object.entries(TOOLS)) {
+    program(join(tools, name), text);
+  }
+  writeFileSync(join(dir, 'data'), '1\n');
+  const target = join(dir, 'root', 'opt', 'geniro');
+
+  const install = (version, behaviour) => {
+    const archive = join(dir, `geniro-server-${version}`);
+    mkdirSync(join(archive, 'bin'), { recursive: true });
+    mkdirSync(join(archive, 'node', 'bin'), { recursive: true });
+    for (const file of ['install.sh', 'server.env.example']) {
+      cpSync(join(SERVER, file), join(archive, file));
+    }
+    writeFileSync(join(archive, 'geniro.service'), `unit of ${version}`);
+    writeFileSync(join(archive, 'VERSION'), version);
+    writeFileSync(join(archive, 'ARCH'), 'x64');
+    writeFileSync(join(archive, 'behaviour'), behaviour);
+    program(join(archive, 'node', 'bin', 'node'), `exec '${process.execPath}' "$@"`);
+    program(join(archive, 'bin', 'geniro'), GENIRO);
+    const { status, stdout, stderr } = spawnSync(join(archive, 'install.sh'), {
+      encoding: 'utf8',
+      env: {
+        PATH: `${tools}:/usr/bin:/bin`,
+        HOME: dir,
+        MACHINE: dir,
+        GENIRO_INSTALL_ROOT: join(dir, 'root'),
+        GENIRO_INSTALL_TRIES: '2',
+      },
+    });
+    return { status, said: `${stdout}${stderr}` };
+  };
+  const current = () =>
+    readFileSync(join(readlinkSync(join(target, 'current')), 'VERSION'), 'utf8');
+  return {
+    install,
+    current,
+    kept: () => readdirSync(target).filter((name) => /^\d/.test(name)).length,
+    unit: () =>
+      readFileSync(join(dir, 'root/etc/systemd/system/geniro.service'), 'utf8'),
+    runs: () =>
+      existsSync(join(dir, 'running'))
+        ? readFileSync(join(readFileSync(join(dir, 'running'), 'utf8').trim(), 'VERSION'), 'utf8')
+        : null,
+    starts: () => readFileSync(join(dir, 'starts'), 'utf8').trim().split('\n'),
+  };
+}
+
+describe('installing Geniro on a server', () => {
+  it('has the syntax of the plain shell', () => {
+    execFileSync('sh', ['-n', join(SERVER, 'install.sh')]);
+  });
+
+  it('replaces the version before only once the new one has answered as itself', () => {
+    const box = machine();
+    assert.equal(box.install('1.0.0', 'healthy').status, 0);
+    const { status, said } = box.install('2.0.0', 'healthy-migrates');
+
+    assert.equal(status, 0, said);
+    assert.equal(box.current(), '2.0.0');
+    assert.equal(box.kept(), 1);
+  });
+
+  for (const behaviour of ['sick', 'nameless', 'stranger']) {
+    it(`puts the version before back when the new one is ${behaviour} and changed no data`, () => {
+      const box = machine();
+      box.install('1.0.0', 'healthy');
+      const { status, said } = box.install('2.0.0', behaviour);
+
+      assert.equal(status, 1);
+      assert.match(said, /The version before runs again/);
+      assert.equal(box.current(), '1.0.0');
+      assert.equal(box.unit(), 'unit of 1.0.0');
+      assert.equal(box.runs(), '1.0.0');
+    });
+  }
+
+  it('never starts the version before on data the new one has changed, and keeps it', () => {
+    const box = machine();
+    box.install('1.0.0', 'healthy');
+    const { status, said } = box.install('2.0.0', 'sick-migrates');
+
+    assert.equal(status, 1);
+    assert.match(said, /NOT started on it/);
+    assert.equal(box.current(), '2.0.0');
+    assert.equal(box.kept(), 2);
+    assert.deepEqual(
+      box.starts().filter((line) => line.endsWith('1.0.0')),
+      ['restart 1.0.0'],
+    );
+  });
+
+  it('does not call a first install done when nothing answers', () => {
+    const { status, said } = machine().install('1.0.0', 'sick');
+
+    assert.equal(status, 1);
+    assert.match(said, /did not start/);
+  });
+});

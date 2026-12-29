@@ -26,7 +26,7 @@ import {
   readSafeConfig,
   SAFE_CONFIG,
 } from './git-safe-config';
-import { serverBaseOf } from './worktree-base';
+import { fetchBranch, serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
 import { readWorktreeEntries } from './worktree-list';
 
@@ -942,12 +942,14 @@ export async function prepareChatWorktree(
       await git(input.folder, ['worktree', 'add', path, branch]);
     } else {
       const tracking = `refs/remotes/origin/${input.ref}`;
-      await git(input.folder, [
-        'fetch',
-        '--no-tags',
-        'origin',
-        `+refs/heads/${input.ref}:${tracking}`,
-      ]);
+      const failure = await fetchBranch(
+        input.folder,
+        input.ref,
+        GIT_TIMEOUT_MS,
+      );
+      if (failure !== null) {
+        throw new Error(failure);
+      }
       await git(input.folder, [
         'worktree',
         'add',

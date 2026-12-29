@@ -41,7 +41,15 @@ function fetchEnv(): NodeJS.ProcessEnv {
   };
 }
 
-function fetchBranch(folder: string, branch: string): Promise<string | null> {
+/**
+ * Brings `origin/<branch>` up to date and touches nothing else of the folder.
+ * Answers why it could not be, or null.
+ */
+export function fetchBranch(
+  folder: string,
+  branch: string,
+  timeoutMs: number,
+): Promise<string | null> {
   return new Promise((resolve) => {
     const child = spawn(
       'git',
@@ -83,8 +91,8 @@ function fetchBranch(folder: string, branch: string): Promise<string | null> {
       signal('SIGTERM');
       force = setTimeout(() => signal('SIGKILL'), KILL_AFTER_MS);
       force.unref();
-      resolve(`the server did not answer in ${FETCH_TIMEOUT_MS / 1000} s`);
-    }, FETCH_TIMEOUT_MS);
+      resolve(`the server did not answer in ${timeoutMs / 1000} s`);
+    }, timeoutMs);
     child.on('error', (error) => {
       clearTimeout(deadline);
       resolve(error.message);
@@ -120,7 +128,7 @@ function sharedFetch(
     return held.failure;
   }
   const asked: SharedFetch = {
-    failure: fetchBranch(folder, branch),
+    failure: fetchBranch(folder, branch, FETCH_TIMEOUT_MS),
     settledAt: null,
   };
   fetches.set(key, asked);

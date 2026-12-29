@@ -56,7 +56,9 @@ const START_TIMEOUT_MS = 25_000;
 const RENEW_BEFORE_MS = 30 * 24 * 60 * 60_000;
 
 const AGENTS_ROW = 'agents';
+const AGENTS_TITLE = 'Agent apps';
 const OWNER_ROW = 'owner';
+const OWNER_TITLE = 'Git name, time zone and language';
 const RETRY: SetupAction = { kind: 'retry', label: 'Try again' };
 const CANCEL: SetupAction = { kind: 'cancel', label: 'Cancel' };
 const SIGN_IN: SetupAction = { kind: 'sign-in', label: 'Sign in' };
@@ -272,6 +274,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     what: 'all' | 'logins',
   ): Promise<void> {
     if (what === 'all') {
+      this.lineUp(setup);
       await this.agentApps(link, setup);
       await this.owner(link, setup);
     }
@@ -295,10 +298,33 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     );
   }
 
+  /** Every step stands in the list from the start, so its length says how much there is. */
+  private lineUp(setup: Setup): void {
+    const wanted = this.logins
+      .all()
+      .filter(({ agent }) => agent === null || isInstalled(agent));
+    for (const { id, title } of [
+      { id: AGENTS_ROW, title: AGENTS_TITLE },
+      { id: OWNER_ROW, title: OWNER_TITLE },
+      ...wanted.map((known) => ({ id: idOf(known), title: titleOf(known) })),
+    ]) {
+      if (!setup.rows.has(id)) {
+        this.show(setup, { id, title, state: 'waiting' });
+      }
+    }
+  }
+
+  /** What stood done is looked at again without a word: a reconnect sets nothing up anew. */
+  private showBegun(setup: Setup, id: string, title: string): void {
+    if (setup.rows.get(id)?.state !== 'done') {
+      this.show(setup, { id, title, state: 'working' });
+    }
+  }
+
   private async agentApps(link: OpenLink, setup: Setup): Promise<void> {
     const wanted = [...this.adapters.all().keys()].filter(isInstalled);
-    const title = 'Agent apps';
-    this.show(setup, { id: AGENTS_ROW, title, state: 'working' });
+    const title = AGENTS_TITLE;
+    this.showBegun(setup, AGENTS_ROW, title);
     const failures: string[] = [];
     const found = await this.detect(link);
     const missing = wanted.filter((kind) => !found.includes(kind));
@@ -352,8 +378,8 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async owner(link: OpenLink, setup: Setup): Promise<void> {
-    const title = 'Git name, time zone and language';
-    this.show(setup, { id: OWNER_ROW, title, state: 'working' });
+    const title = OWNER_TITLE;
+    this.showBegun(setup, OWNER_ROW, title);
     try {
       await this.client.json(link, {
         method: 'PUT',
@@ -411,6 +437,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     const show = (row: Partial<SetupRow> & Pick<SetupRow, 'state'>): void =>
       this.show(setup, { id, title, ...row });
     const { standing, mark, blocked } = reading;
+    if (standing === 'missing' && (await this.unused(known, show))) {
+      return;
+    }
     if (blocked !== null) {
       show({
         state: 'needs-you',
@@ -475,6 +504,33 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     show(waitsFor(offer, own));
+  }
+
+  /** A sign-in this Mac does without too is offered, never asked for. */
+  private async unused(
+    known: KnownLogin,
+    show: (row: Partial<SetupRow> & Pick<SetupRow, 'state'>) => void,
+  ): Promise<boolean> {
+    const { login, agent } = known;
+    const offer = (await login?.offer()) ?? null;
+    if (agent === null) {
+      const none = offer?.kind === 'unavailable';
+      if (none) {
+        show({ ...waitsFor(offer, []), state: 'optional' });
+      }
+      return none;
+    }
+    if (offer?.kind === 'ready' || !this.logins.signedOutHere(agent)) {
+      return false;
+    }
+    show({
+      ...(offer === null
+        ? { actions: [SIGN_IN] }
+        : waitsFor(offer, [SIGN_IN])),
+      state: 'optional',
+      note: 'You are not signed in to it on this Mac either.',
+    });
+    return true;
   }
 
   /** The user's press: a sign-in on this Mac that serves every machine. */

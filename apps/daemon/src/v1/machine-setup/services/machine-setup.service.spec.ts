@@ -171,6 +171,7 @@ describe('MachineSetup', () => {
   let login: SharedLogin;
   let setup: MachineSetup;
   let browser: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>;
+  let signedOut: Set<AgentKind>;
 
   const connect = (...ids: string[]): void =>
     links.set({
@@ -209,6 +210,7 @@ describe('MachineSetup', () => {
       ['one', new Server()],
       ['two', new Server()],
     ]);
+    signedOut = new Set();
     login = new SharedLogin();
     links = new MachineLinks();
     browser = vi.fn(async () => undefined);
@@ -229,7 +231,10 @@ describe('MachineSetup', () => {
         json: async (link: { id: string }, asked: never) =>
           servers.get(link.id)!.json(asked),
       } as unknown as MachineClient,
-      { all: () => known } as MachineLogins,
+      {
+        all: () => known,
+        signedOutHere: (agent: AgentKind) => signedOut.has(agent),
+      } as MachineLogins,
       {
         all: () => new Map(known.map(({ agent }) => [agent, null])),
         for: (kind: AgentKind) => ({
@@ -263,6 +268,48 @@ describe('MachineSetup', () => {
       actions: [{ kind: 'sign-in' }],
     });
     expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('lists every step from the start, and sets nothing up anew when the server is back', async () => {
+    login.word = 'ready';
+    const states: string[][] = [];
+    setup.onChanged(() =>
+      states.push(Object.values(rows('one')).map(({ state }) => state)),
+    );
+    connect('one');
+    await settled('one');
+    expect(states).toContainEqual(['waiting', 'waiting', 'waiting', 'waiting']);
+    servers.get('one')!.silent = true;
+    connect('one');
+    servers.get('one')!.silent = false;
+    states.length = 0;
+    links.set({
+      machines: links.all().map((link) => ({
+        ...link,
+        state: 'ready' as const,
+        port: 2,
+        session: 'another-session-0123456789',
+      })),
+      gitIdentity: null,
+    });
+    await settled('one');
+    expect(states.flat()).not.toContain('working');
+  });
+
+  it('offers a sign-in this Mac does without too, and asks for none', async () => {
+    signedOut = new Set([AgentKind.Claude, AgentKind.Grok]);
+    connect('one');
+    await settled('one');
+    expect(rows('one').claude).toMatchObject({
+      state: 'optional',
+      actions: [{ kind: 'grant' }, { kind: 'sign-in' }],
+    });
+    expect(rows('one')[AgentKind.Grok]).toMatchObject({
+      state: 'optional',
+      actions: [{ kind: 'sign-in' }],
+    });
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
   });
 
   it('asks once: the servers waiting and the ones added later are signed in by it', async () => {

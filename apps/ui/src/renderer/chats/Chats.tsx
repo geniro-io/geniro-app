@@ -695,7 +695,9 @@ export function Chats({
             runCommitMembers={runCommitMembers}
             jumpMark={mark}
             queuedMessages={openQueued}
-            signIn={machine === null ? resolveSignIn : null}
+            signIn={
+              machine === null || !isRemoteRuntime() ? resolveSignIn : null
+            }
             retry={retryOffer}
             folderTrust={activeRun?.archivedAt ? null : folderTrust}
             memberSettings={memberSettingsOffer}

@@ -2414,7 +2414,10 @@ export function Settings({
                       Machines are kept in Geniro on a Mac.
                     </EmptyState>
                   ) : section === 'machines' ? (
-                    <Machines />
+                    <Machines
+                      api={apis?.machineSetup ?? null}
+                      client={client}
+                    />
                   ) : section === 'access-keys' ? (
                     <AccessKeys />
                   ) : section === 'sharing' ? (

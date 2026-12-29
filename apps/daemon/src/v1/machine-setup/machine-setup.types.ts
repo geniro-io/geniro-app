@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { AgentKindSchema } from '../runs/runs.types';
 
 export const SetupRowStateSchema = z
-  .enum(['waiting', 'working', 'done', 'needs-you', 'failed'])
+  .enum(['waiting', 'working', 'done', 'needs-you', 'failed', 'optional'])
+  .describe('`optional`: not there, and not used on this Mac either')
   .meta({ id: 'SetupRowState' });
 export type SetupRowState = z.infer<typeof SetupRowStateSchema>;
 

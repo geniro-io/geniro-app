@@ -21,6 +21,7 @@ import {
   LessonsApi,
   LibraryExchangeApi,
   MachinesApi,
+  MachineSetupApi,
   McpRegistryApi,
   MemoriesApi,
   type Middleware,
@@ -414,6 +415,7 @@ export interface DaemonApis {
   libraryExchange: LibraryExchangeApi;
   /** The user's other machines chats can run on (`/v1/machines`). */
   machines: MachinesApi;
+  machineSetup: MachineSetupApi;
   /** The sidebar's groups (`/v1/groups`) — filing ONE run lives on `chats`. */
   groups: GroupsApi;
   capabilities: CapabilitiesApi;
@@ -627,6 +629,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     agentLibrary: new AgentLibraryApi(config),
     libraryExchange: new LibraryExchangeApi(config),
     machines: new MachinesApi(config),
+    machineSetup: new MachineSetupApi(config),
     groups: new GroupsApi(config),
     capabilities: new CapabilitiesApi(config),
     handoff: new HandoffApi(config),

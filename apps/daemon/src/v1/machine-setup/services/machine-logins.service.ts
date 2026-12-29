@@ -80,6 +80,10 @@ export class MachineLogins implements OnApplicationBootstrap {
     ];
   }
 
+  signedOutHere(agent: AgentKind): boolean {
+    return this.signIns.isSignedOut(agent, null);
+  }
+
   async here(): Promise<LoginsThere> {
     this.requireMachine();
     const agents = [...this.adapters.all().keys()].filter(isInstalled);

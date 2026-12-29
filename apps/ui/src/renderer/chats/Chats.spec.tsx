@@ -56,6 +56,7 @@ import type {
   ItemDto as ChatItem,
   ItemKind,
   MachinePlace,
+  MachineSetupsDto,
   NeededSignInsDto,
   NodeStateDto,
   OpenMonitor,
@@ -355,6 +356,12 @@ const pullRequestsApi = vi.hoisted(() => ({
   current: undefined as
     Pick<DaemonApis['pullRequests'], 'listPullRequestFollows'> | undefined,
 }));
+const machineSetupApi = vi.hoisted(() => ({
+  readMachineSetups: vi.fn((): Promise<MachineSetupsDto> =>
+    Promise.resolve({ machines: [] }),
+  ),
+  pressMachineSetup: vi.fn(() => Promise.resolve()),
+}));
 const commandCenterApi = vi.hoisted(() => ({
   listCommandCenterNotices: vi.fn(() => Promise.resolve({ notices: [] })),
   reportCommandCenterNoticeReadings: vi.fn(() => Promise.resolve()),
@@ -375,6 +382,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     capabilities: capabilitiesApi,
     handoff: handoffApi,
     cliAuth: cliAuthApi,
+    machineSetup: machineSetupApi,
     projects: projectsApi,
     shares: sharesApi,
     lessons: lessonsApi,
@@ -776,6 +784,7 @@ function makeClient(): {
     onPullRequestStandingsChanged: () => () => undefined,
     onSuggestedRepliesChanged: () => () => undefined,
     onSuggestedReplyClosed: () => () => undefined,
+    onMachineSetupChanged: () => () => undefined,
     onSignInsChanged: (l: () => void) => {
       signInsChangedListeners.add(l);
       return () => {
@@ -38505,6 +38514,24 @@ describe('Chats — a chat on a server of the user’s own', () => {
     });
     await clickEl(container.querySelector('button[aria-label="New chat"]')!);
     expect(modelTrigger(container).textContent).not.toContain('Dev server');
+  });
+
+  it('signs in on the server a failed turn ran on, never on this Mac', async () => {
+    api.listChats.mockResolvedValue([there]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), authError(1)]);
+    const { client } = makeClient();
+    asOnTheMac(client);
+    const container = await mount(client, undefined, {}, amid(dev));
+    await clickRun(container, 'My chat');
+    await clickEl(
+      container.querySelector('button[title^="Sign this agent back in"]')!,
+    );
+
+    expect(machineSetupApi.pressMachineSetup).toHaveBeenCalledWith({
+      machineId: 'dev',
+      setupPressDto: { row: 'claude', kind: 'sign-in' },
+    });
+    expect(cliAuthApi.startCliLogin).not.toHaveBeenCalled();
   });
 
   it('asks the server about the chat’s folder, and offers no terminal of this Mac', async () => {

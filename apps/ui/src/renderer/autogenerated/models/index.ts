@@ -29816,7 +29816,7 @@ export interface SetupRow {
 
 
 /**
- * 
+ * `optional`: not there, and not used on this Mac either
  * @export
  */
 export const SetupRowState = {
@@ -29824,7 +29824,8 @@ export const SetupRowState = {
     Working: 'working',
     Done: 'done',
     NeedsYou: 'needs-you',
-    Failed: 'failed'
+    Failed: 'failed',
+    Optional: 'optional'
 } as const;
 export type SetupRowState = typeof SetupRowState[keyof typeof SetupRowState];
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   MACHINE_ADDRESS_MAX,
   MACHINE_LINE_MAX,
+  type MachineView,
   serverInstallCommand,
   serverInstallFromSource,
 } from '../../shared/machines';
@@ -35,7 +36,7 @@ export function AddMachineDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onAdded: () => void;
+  onAdded: (machine: MachineView) => void;
 }): React.JSX.Element {
   const line = useOwnLiveValue('');
   const address = useOwnLiveValue('');
@@ -77,7 +78,7 @@ export function AddMachineDialog({
       });
       if (added.ok) {
         close();
-        onAdded();
+        onAdded(added.machine);
         return;
       }
       setAsksAddress(added.needsAddress);

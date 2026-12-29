@@ -7,6 +7,8 @@ import { SecretField } from '../components/secret-field';
 import { Button } from '../components/ui/button';
 import { describeDaemonError } from '../daemon-api';
 
+const APPS_URL = 'https://api.slack.com/apps';
+const LABEL_CLASS = 'text-[13px] leading-[20px] font-medium';
 const HINT_CLASS =
   'text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13px]';
 
@@ -61,24 +63,20 @@ export function SlackTokensForm({
       }}>
       <NumberedSteps>
         {createAppUrl === null ? null : (
-          <NumberedStep
-            number={1}
-            action={
-              <Button asChild variant="secondary" size="sm">
-                <a href={createAppUrl} target="_blank" rel="noreferrer">
-                  Open Slack
-                </a>
-              </Button>
-            }>
-            <span className="font-medium">Create your own Slack app</span>
+          <NumberedStep number={1} action={<OpenSlack url={createAppUrl} />}>
+            <span className={LABEL_CLASS}>Create your own Slack app</span>
             <span className={HINT_CLASS}>
               It opens filled in. Pick your workspace, press Create, then
               Install to workspace.
             </span>
           </NumberedStep>
         )}
-        <NumberedStep number={first}>
-          <label htmlFor={`${id}-app`} className="font-medium">
+        <NumberedStep
+          number={first}
+          action={
+            createAppUrl === null ? <OpenSlack url={APPS_URL} /> : undefined
+          }>
+          <label htmlFor={`${id}-app`} className={LABEL_CLASS}>
             Make an app token
           </label>
           <span className={HINT_CLASS}>
@@ -95,7 +93,7 @@ export function SlackTokensForm({
           />
         </NumberedStep>
         <NumberedStep number={first + 1}>
-          <label htmlFor={`${id}-bot`} className="font-medium">
+          <label htmlFor={`${id}-bot`} className={LABEL_CLASS}>
             Copy the bot token
           </label>
           <span className={HINT_CLASS}>
@@ -123,5 +121,15 @@ export function SlackTokensForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+function OpenSlack({ url }: { url: string }): React.JSX.Element {
+  return (
+    <Button asChild variant="secondary" size="sm">
+      <a href={url} target="_blank" rel="noreferrer">
+        Open Slack
+      </a>
+    </Button>
   );
 }

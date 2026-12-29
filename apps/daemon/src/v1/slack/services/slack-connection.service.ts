@@ -109,7 +109,12 @@ export class SlackConnectionService
   }
 
   /** Check both tokens with Slack, keep them and connect; for the same workspace everything set up stays. */
-  async connect(tokens: SlackTokens): Promise<SlackStatus> {
+  async connect(pasted: SlackTokens): Promise<SlackStatus> {
+    const tokens = {
+      appToken: pasted.appToken.trim(),
+      botToken: pasted.botToken.trim(),
+    };
+    checkShape(tokens);
     registerTokens(tokens);
     await this.changes.run(SOURCE, async () => {
       const identity = await this.checked(tokens);
@@ -318,6 +323,20 @@ export class SlackConnectionService
       this.state = state;
       this.problem = problem;
       this.events.publish();
+    }
+  }
+}
+
+function checkShape({ appToken, botToken }: SlackTokens): void {
+  for (const [name, start, token] of [
+    ['app', 'xapp-', appToken],
+    ['bot', 'xoxb-', botToken],
+  ] as const) {
+    if (!new RegExp(`^${start}[A-Za-z0-9-]{10,300}$`).test(token)) {
+      throw new BadRequestException(
+        'SLACK_TOKEN_SHAPE',
+        `The ${name} token starts with ${start}. Check which token is in which field.`,
+      );
     }
   }
 }

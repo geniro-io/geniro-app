@@ -159,6 +159,21 @@ const storageApi = vi.hoisted(() => ({
   getStorageUsage: vi.fn(() => new Promise<never>(() => {})),
   getStorageJob: vi.fn(() => new Promise<never>(() => {})),
 }));
+const slackApi = vi.hoisted(() => ({
+  slackStatus: vi.fn(async () => ({
+    state: 'connected',
+    problem: null,
+    sharedWithAnother: false,
+    workspace: { id: 'T1', name: 'Acme' },
+    botName: 'geniro',
+    owner: null,
+    code: null,
+    createAppUrl: 'https://api.slack.com/apps',
+  })),
+}));
+const triggersApi = vi.hoisted(() => ({
+  listTriggers: vi.fn(async () => ({ triggers: [] })),
+}));
 const GIB = 1024 ** 3;
 const agentsApi = vi.hoisted(() => ({
   readAgentMcpConfig: vi.fn(),
@@ -202,6 +217,8 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     suggestedReplies: suggestedRepliesApi,
     shares: sharesApi,
     storage: storageApi,
+    slack: slackApi,
+    triggers: triggersApi,
   })),
 }));
 
@@ -2573,7 +2590,7 @@ describe('Settings — sections', () => {
       ),
     ].map((button) => button.dataset.section);
 
-  it('lists the sixteen sections in the nav’s order', async () => {
+  it('lists the seventeen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
       'general',
@@ -2591,6 +2608,7 @@ describe('Settings — sections', () => {
       'memory',
       'knowledge',
       'remote-access',
+      'slack',
       'sharing',
     ]);
   });
@@ -3816,6 +3834,7 @@ describe('Settings — addresses, paired devices and search by name', () => {
     Element.prototype.scrollIntoView = vi.fn();
     sharesApi.listShares.mockClear();
     storageApi.getStorageUsage.mockClear();
+    slackApi.slackStatus.mockClear();
     window.location.hash = '';
   });
 
@@ -4000,15 +4019,15 @@ describe('Settings — addresses, paired devices and search by name', () => {
     );
     expect(listed).toContain('general');
     expect(listed).not.toEqual(
-      expect.arrayContaining(['voice', 'storage', 'sharing']),
+      expect.arrayContaining(['voice', 'storage', 'slack', 'sharing']),
     );
-    for (const section of ['voice', 'storage', 'sharing']) {
+    for (const section of ['voice', 'storage', 'slack', 'sharing']) {
       expect(listed).not.toContain(section);
     }
     expect(nav.textContent).toContain(MAC_ONLY_SECTIONS_TEXT);
   });
 
-  it.each(['voice', 'storage', 'sharing'] as const)(
+  it.each(['voice', 'storage', 'slack', 'sharing'] as const)(
     'shows that line at the address of %s on a paired device, and asks the Mac for nothing',
     async (section) => {
       runtime.remote = true;
@@ -4024,6 +4043,7 @@ describe('Settings — addresses, paired devices and search by name', () => {
       ).toBe(MAC_ONLY_SECTIONS_TEXT);
       expect(sharesApi.listShares).not.toHaveBeenCalled();
       expect(storageApi.getStorageUsage).not.toHaveBeenCalled();
+      expect(slackApi.slackStatus).not.toHaveBeenCalled();
     },
   );
 

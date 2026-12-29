@@ -22,7 +22,11 @@ import {
   TriggerPostError,
   type TriggerView,
 } from '../triggers.types';
-import { ANSWER_IN_GENIRO, requestView } from '../utils/trigger-views';
+import {
+  aboutView,
+  ANSWER_IN_GENIRO,
+  requestView,
+} from '../utils/trigger-views';
 import { TriggerPorts } from './trigger-ports.registry';
 
 const TURN_ENDS = ['turn_complete', 'turn_cancelled', 'error'] as const;
@@ -86,7 +90,10 @@ export class TriggerRepliesService {
     text: string,
   ): Promise<void> {
     await this.dao.closeCard(card.id);
-    await this.rewrite(thread, card.messageId, { kind: 'note', text });
+    await this.rewrite(thread, card.messageId, {
+      kind: 'note',
+      text: card.about === '' ? text : `${card.about}\n${text}`,
+    });
   }
 
   /** The questions a card of the run asks, as they were stored. */
@@ -165,6 +172,7 @@ export class TriggerRepliesService {
         runId,
         requestId: entry.requestId,
         messageId: await port.post(thread, view),
+        about: aboutView(view),
         answerable: view.kind !== 'note',
       }),
     );

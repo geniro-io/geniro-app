@@ -28,6 +28,10 @@ export class TriggerCard extends TimestampsEntity {
   @Property({ type: 'string' })
   messageId!: string;
 
+  /** What was asked, in short: it stays above the outcome once the request is closed. */
+  @Property({ type: 'text', default: '' })
+  about: string = '';
+
   /** False for a request only Geniro's own screens answer. */
   @Property({ type: 'boolean' })
   answerable!: boolean;

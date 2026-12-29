@@ -51,6 +51,7 @@ import {
   type PostedMessage,
 } from '../__tests__/fake-slack';
 import { SlackConnectionDao } from '../dao/slack-connection.dao';
+import { SaveSlackTokensDto } from '../dto/slack.dto';
 import { SlackConnection } from '../entity/slack-connection.entity';
 import { SlackApiClient } from './slack-api.client';
 import { SlackConnectionService } from './slack-connection.service';
@@ -394,6 +395,16 @@ describe('setting Slack up', () => {
     expect((await built.connection.status()).state).toBe('none');
   });
 
+  it('refuses tokens pasted into each other’s field without repeating them, in the answer or as an invalid body', async () => {
+    const swapped = { appToken: BOT_TOKEN, botToken: APP_TOKEN };
+    expect(SaveSlackTokensDto.schema.safeParse(swapped).success).toBe(true);
+    const refusal: unknown = await daemon()
+      .connection.connect(swapped)
+      .catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ errorCode: 'SLACK_TOKEN_SHAPE' });
+    expect(JSON.stringify(refusal) + String(refusal)).not.toContain(BOT_TOKEN);
+  });
+
   it('refuses an app that lacks a permission, by its name', async () => {
     slack.scopes = ['chat:write'];
     await expect(daemon().connection.connect(TOKENS)).rejects.toThrow(
@@ -410,6 +421,21 @@ describe('setting Slack up', () => {
     slack.teamId = 'T2';
     await expect(built.connection.connect(TOKENS)).rejects.toMatchObject({
       errorCode: 'SLACK_OTHER_WORKSPACE',
+    });
+  });
+
+  it('starts one project’s work from a place, asking first when no permissions are named', async () => {
+    const built = await ready();
+    const place = {
+      source: 'slack',
+      projectId: project.id,
+      placeName: '#dev',
+      place: 'C1',
+      target: { agentKind: 'claude' },
+    } as const;
+    expect((await built.triggers.create(place)).target.approval).toBe('ask');
+    await expect(built.triggers.create(place)).rejects.toMatchObject({
+      errorCode: 'TRIGGER_PLACE_TAKEN',
     });
   });
 
@@ -801,7 +827,7 @@ describe('answering from Slack', () => {
     const { respond } = ask(built, runId);
     announce(built, runId);
     slack.press(OWNER, await said('pnpm test'), 'geniro:allow');
-    await said('Allowed.');
+    expect((await said('Allowed.')).shown).toBe('Bash: pnpm test\nAllowed.');
     expect(respond).toHaveBeenCalledExactlyOnceWith(true);
   });
 
@@ -814,6 +840,18 @@ describe('answering from Slack', () => {
     ask(built, runId, over);
     announce(built, runId);
     expect((await said('waiting for you in Geniro')).buttons).toEqual([]);
+  });
+
+  it('shows every other value of the call under its name, one of several lines quoted', async () => {
+    const built = await ready();
+    const { runId } = await chatFromSlack(built);
+    ask(built, runId, {
+      input: { command: 'rm x', description: 'Clean', note: 'a\ntimeout: 1' },
+    });
+    announce(built, runId);
+    expect((await said('rm x')).shown).toContain(
+      'rm x\n\ndescription: Clean\nnote: "a\\ntimeout: 1"',
+    );
   });
 
   it('writes out characters that would hide a part of the command', async () => {

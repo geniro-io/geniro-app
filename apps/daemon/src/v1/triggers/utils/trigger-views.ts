@@ -5,6 +5,8 @@ import { asRecord } from '../../agents/utils/json-util';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { TriggerView } from '../triggers.types';
 
+const ABOUT_MAX_CHARS = 200;
+
 export const ANSWER_IN_GENIRO: TriggerView = {
   kind: 'note',
   text: 'The agent is waiting for you in Geniro. This one can only be answered there.',
@@ -40,18 +42,45 @@ export function requestView(
     : ANSWER_IN_GENIRO;
 }
 
-/** Everything the call was given, so nothing is approved unseen: a command first, then the rest as it stands. */
-function requestText(input: unknown): string {
-  const { command, ...rest } = asRecord(input) ?? { input };
-  const lines =
-    typeof command === 'string'
-      ? [command, ...(Object.keys(rest).length === 0 ? [] : [pretty(rest)])]
-      : [pretty(asRecord(input) ?? input)];
-  return visible(redactSecrets(lines.join('\n\n')));
+/** The request in one line, for when it is no longer open; nothing for one only Geniro shows. */
+export function aboutView(view: TriggerView): string {
+  switch (view.kind) {
+    case 'permission':
+      return shorten(`${view.toolName}: ${view.request.split('\n', 1)[0]}`);
+    case 'question':
+      return shorten(view.questions.map(({ question }) => question).join(' '));
+    default:
+      return '';
+  }
 }
 
-function pretty(value: unknown): string {
-  return JSON.stringify(value, null, 2) ?? '';
+function shorten(text: string): string {
+  return text.length > ABOUT_MAX_CHARS
+    ? `${text.slice(0, ABOUT_MAX_CHARS)}…`
+    : text;
+}
+
+/** Everything the call was given, so nothing is approved unseen: a command first, then each other value under its name. */
+function requestText(input: unknown): string {
+  const { command, ...rest } = asRecord(input) ?? { input };
+  const values = Object.entries(
+    typeof command === 'string' ? rest : (asRecord(input) ?? { input }),
+  ).map(([name, value]) => `${name}: ${written(value)}`);
+  return visible(
+    redactSecrets(
+      [
+        ...(typeof command === 'string' ? [command] : []),
+        ...(values.length === 0 ? [] : [values.join('\n')]),
+      ].join('\n\n'),
+    ),
+  );
+}
+
+/** A text of several lines stays quoted, so no part of it reads as another value. */
+function written(value: unknown): string {
+  return typeof value === 'string' && !/[\r\n]/.test(value)
+    ? value
+    : (JSON.stringify(value, null, 2) ?? '');
 }
 
 /** A character that draws nothing or turns the text around is written out: it could hide a part of the command. */

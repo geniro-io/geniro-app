@@ -34,7 +34,9 @@ export function NumberedStep({
       <div className="flex min-w-0 flex-1 flex-col gap-[2px] text-[13px] leading-[20px]">
         {children}
       </div>
-      <div className="flex shrink-0 items-center">{action}</div>
+      {action === undefined ? null : (
+        <div className="flex shrink-0 items-center">{action}</div>
+      )}
     </li>
   );
 }

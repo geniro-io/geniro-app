@@ -186,7 +186,7 @@ describe('Geniro without a window', () => {
     async () => {
       await start();
       owner = JSON.parse(
-        await geniro('pair', '--json', '--device', 'Mac'),
+        await geniro('pair', '--json', '--device', 'Mac', '--access', 'mac-1'),
       ).sessionToken;
       const code = /(\d{6})/.exec(await geniro('pair'))[1];
       const paired = await ask('', REMOTE_ROUTE_PAIR, {
@@ -483,7 +483,10 @@ describe('Geniro without a window', () => {
       const listed = (await way.list()).find((entry) => entry.id === id);
       const read = await way.read(id);
       const names = new Map(
-        [question, approval].map(({ data }, index) => [data.id, `card ${index}`]),
+        [question, approval].map(({ data }, index) => [
+          data.id,
+          `card ${index}`,
+        ]),
       );
       const { createdAt: _created, ...rest } = listed;
       return JSON.parse(
@@ -519,34 +522,38 @@ describe('Geniro without a window', () => {
       client = new GeniroClient({ url: api, key });
     });
 
-    it('gives the same chat from the console, over HTTP and from JavaScript', LIMIT, async () => {
-      const [overHttp, fromJs, fromConsole] = [
-        await scenario(ways.http),
-        await scenario(ways.javascript),
-        await scenario(ways.console),
-      ];
-      assert.deepEqual(fromJs, overHttp);
-      assert.deepEqual(fromConsole, overHttp);
-      assert.deepEqual(
-        overHttp.read.map(({ event }) => event),
-        [
-          'message',
-          'tool',
-          'question',
-          'answered',
-          'message',
-          'done',
-          'message',
-          'tool',
-          'approval',
-          'answered',
-          'message',
-          'done',
-        ],
-      );
-      assert.equal(overHttp.listed.status, 'completed');
-      assert.deepEqual(overHttp.stopped, { stopped: false });
-    });
+    it(
+      'gives the same chat from the console, over HTTP and from JavaScript',
+      LIMIT,
+      async () => {
+        const [overHttp, fromJs, fromConsole] = [
+          await scenario(ways.http),
+          await scenario(ways.javascript),
+          await scenario(ways.console),
+        ];
+        assert.deepEqual(fromJs, overHttp);
+        assert.deepEqual(fromConsole, overHttp);
+        assert.deepEqual(
+          overHttp.read.map(({ event }) => event),
+          [
+            'message',
+            'tool',
+            'question',
+            'answered',
+            'message',
+            'done',
+            'message',
+            'tool',
+            'approval',
+            'answered',
+            'message',
+            'done',
+          ],
+        );
+        assert.equal(overHttp.listed.status, 'completed');
+        assert.deepEqual(overHttp.stopped, { stopped: false });
+      },
+    );
 
     it('tells a script how a chat ended by the exit code', LIMIT, async () => {
       const chat = (message, ...more) =>
@@ -560,7 +567,8 @@ describe('Geniro without a window', () => {
       assert.equal((await chat('RUN npm test')).code, 3);
       assert.equal((await cli(['list'], { login: null })).code, 4);
       assert.equal(
-        (await cli(['list'], { login: { at: { url: api }, key: 'other' } })).code,
+        (await cli(['list'], { login: { at: { url: api }, key: 'other' } }))
+          .code,
         4,
       );
       const nobody = `http://127.0.0.1:${await freePort()}`;
@@ -585,7 +593,10 @@ describe('Geniro without a window', () => {
 
     it('leaves the agent at work when the reader leaves', LIMIT, async () => {
       const file = join(home, 'third');
-      const { id } = await client.start({ agent: 'linus', message: `WORK ${file}` });
+      const { id } = await client.start({
+        agent: 'linus',
+        message: `WORK ${file}`,
+      });
       const leaving = new AbortController();
       const watching = cli(['watch', id], { left: leaving.signal });
       await until(async () => prompts().at(-1) === `WORK ${file}`);
@@ -598,46 +609,50 @@ describe('Geniro without a window', () => {
       assert.equal((await jsFollow(id)).state.status, 'completed');
     });
 
-    it('opens the seven actions and nothing else, and nothing once it is revoked', LIMIT, async () => {
-      const status = async (path) =>
-        (
-          await fetch(`${api}${path}`, {
-            headers: { authorization: `Bearer ${key}` },
-          })
-        ).status;
-      for (const path of ['/v1/chats', '/v1/storage']) {
-        assert.equal(await status(path), 401, path);
-      }
-      const bridged = await fetch(`${api}${REMOTE_ROUTE_BRIDGE}`, {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${key}`,
-          'content-type': 'application/json',
-          [REMOTE_CSRF_HEADER]: '1',
-        },
-        body: '{"channel":"geniro:getSettings","args":[]}',
-      });
-      assert.equal(bridged.status, 401);
-      assert.equal(await status('/api/v1/settings'), 404);
+    it(
+      'opens the seven actions and nothing else, and nothing once it is revoked',
+      LIMIT,
+      async () => {
+        const status = async (path) =>
+          (
+            await fetch(`${api}${path}`, {
+              headers: { authorization: `Bearer ${key}` },
+            })
+          ).status;
+        for (const path of ['/v1/chats', '/v1/storage']) {
+          assert.equal(await status(path), 401, path);
+        }
+        const bridged = await fetch(`${api}${REMOTE_ROUTE_BRIDGE}`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${key}`,
+            'content-type': 'application/json',
+            [REMOTE_CSRF_HEADER]: '1',
+          },
+          body: '{"channel":"geniro:getSettings","args":[]}',
+        });
+        assert.equal(bridged.status, 401);
+        assert.equal(await status('/api/v1/settings'), 404);
 
-      const { id } = await client.start({
-        agent: 'linus',
-        message: `WORK ${join(home, 'never')}`,
-      });
-      await assert.rejects(
-        async () => {
-          for await (const frame of client.follow(id)) {
-            if (frame.event === 'state' && frame.caughtUp) {
-              await geniro('keys', 'revoke', 'CI');
+        const { id } = await client.start({
+          agent: 'linus',
+          message: `WORK ${join(home, 'never')}`,
+        });
+        await assert.rejects(
+          async () => {
+            for await (const frame of client.follow(id)) {
+              if (frame.event === 'state' && frame.caughtUp) {
+                await geniro('keys', 'revoke', 'CI');
+              }
             }
-          }
-        },
-        { status: 401 },
-      );
-      assert.equal((await cli(['watch', id])).code, 4);
-      assert.equal(await status('/api/v1/chats'), 401);
-      assert.match(await geniro('keys'), /no access keys/);
-    });
+          },
+          { status: 401 },
+        );
+        assert.equal((await cli(['watch', id])).code, 4);
+        assert.equal(await status('/api/v1/chats'), 401);
+        assert.match(await geniro('keys'), /no access keys/);
+      },
+    );
 
     it('is written down nowhere', LIMIT, async () => {
       await stop();

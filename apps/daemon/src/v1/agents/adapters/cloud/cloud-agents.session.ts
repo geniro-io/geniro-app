@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { CloudState } from '../../utils/cloud-state';
+import type { CloudSpent, CloudState } from '../../utils/cloud-state';
 import type {
   AgentEvent,
   AgentSession,
@@ -21,7 +21,7 @@ import {
   type CloudRun,
 } from './cloud-agents.client';
 import { cloudErrorEvent } from './utils/cloud-errors';
-import { cloudUsage } from './utils/cloud-usage';
+import { addCloudRun, cloudUsage } from './utils/cloud-usage';
 import type { ServerSentEvent } from './utils/sse';
 
 /** A stream may be opened twenty times a minute, so the pauses soon grow past three seconds. */
@@ -319,9 +319,10 @@ class CloudAgentTurn implements AgentTurnHandle {
     return true;
   }
 
-  private took(runId: string): Promise<void> {
+  private took(runId: string, spent: CloudSpent | null = null): Promise<void> {
     return this.write({
       runId,
+      spent,
       sending: false,
       queued: false,
       lastEventId: null,
@@ -516,10 +517,25 @@ class CloudAgentTurn implements AgentTurnHandle {
     ) {
       this.row({ type: 'text', text: said }, { lastText: digestOf(said) });
     }
+    for (const { branch, prUrl } of run.git?.branches ?? []) {
+      this.state = { ...this.state, branch: branch ?? this.state.branch };
+      if (prUrl) {
+        await this.cloud.pullRequest(prUrl);
+      }
+    }
+    const spent = addCloudRun(
+      this.state.spent,
+      await this.unlessLeft(
+        this.vendor.client
+          .usage(this.state.agentId!, run.id)
+          .catch(() => null),
+      ),
+      run.durationMs ?? null,
+    );
     if (this.state.queued && !this.state.stopping) {
       const next = await this.runAfter(run.id, NEXT_RUN_TRIES);
       if (next !== null) {
-        await this.took(next);
+        await this.took(next, spent);
         return false;
       }
       this.onEvent({
@@ -529,19 +545,13 @@ class CloudAgentTurn implements AgentTurnHandle {
         caption: 'not confirmed',
       });
     }
-    for (const { branch, prUrl } of run.git?.branches ?? []) {
-      this.state = { ...this.state, branch: branch ?? this.state.branch };
-      if (prUrl) {
-        await this.cloud.pullRequest(prUrl);
-      }
-    }
-    const usage = cloudUsage(
-      await this.vendor.client
-        .usage(this.state.agentId!, run.id)
-        .catch(() => null),
-      run.durationMs ?? null,
-    );
-    const over = { openCalls: [], queued: false, stopping: false };
+    const usage = cloudUsage(spent);
+    const over = {
+      openCalls: [],
+      spent: null,
+      queued: false,
+      stopping: false,
+    };
     if (run.status === 'FINISHED') {
       this.end(
         { type: 'turn_complete', usage, stopReason: null, finalText: said },
@@ -708,6 +718,20 @@ class CloudAgentTurn implements AgentTurnHandle {
           Math.min(failures - 1, RECONNECT_PAUSES_MS.length - 1)
         ]!,
       );
+    }
+  }
+
+  /** What a turn left behind must not write: the next start reads it again. */
+  private async unlessLeft<T>(asked: Promise<T>): Promise<T> {
+    const { signal } = this.left;
+    const leaving = Promise.withResolvers<never>();
+    const leave = (): void => leaving.reject(signal.reason);
+    signal.addEventListener('abort', leave, { once: true });
+    try {
+      signal.throwIfAborted();
+      return await Promise.race([asked, leaving.promise]);
+    } finally {
+      signal.removeEventListener('abort', leave);
     }
   }
 

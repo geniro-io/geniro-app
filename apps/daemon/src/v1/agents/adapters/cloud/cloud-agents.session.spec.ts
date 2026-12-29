@@ -256,6 +256,31 @@ describe('a turn in a cloud', () => {
     expect(kinds().filter((kind) => kind === 'turn_complete')).toHaveLength(1);
   });
 
+  it('counts what each run of the turn used and opened, once each when Geniro is restarted between them', async () => {
+    const pullRequest = 'https://github.com/acme/shelf/pull/7';
+    const first = turn(`@@ say One.\n@@ wait\n@@ pr ${pullRequest}`);
+    await vi.waitFor(() => expect(live).toBe('One.'));
+    first.handle.sendUserMessage({ text: '@@ behind Two.' });
+    await vi.waitFor(() => expect(written.state.queued).toBe(true));
+    cloud.hold = /usage$/;
+    cloud.release();
+    await vi.waitFor(() => expect(cloud.requests.at(-1)).toMatch(/usage$/));
+    first.handle.detach!();
+    await first.handle.done;
+    cloud.hold = null;
+
+    await turn('', { attach: true }).handle.done;
+    expect(said()).toEqual(['One.', 'Two.']);
+    expect(new Set(written.opened)).toEqual(new Set([pullRequest]));
+    expect(ending()).toMatchObject({
+      type: 'turn_complete',
+      usage: { inputTokens: 2_400, outputTokens: 680, durationMs: 2_000 },
+    });
+
+    await turn('Again').handle.done;
+    expect(ending()).toMatchObject({ usage: { inputTokens: 1_200 } });
+  });
+
   it('gives a refused message back, and says of an unclear one that it may have arrived', async () => {
     const { handle } = turn('@@ say One.\n@@ wait');
     await vi.waitFor(() => expect(live).toBe('One.'));

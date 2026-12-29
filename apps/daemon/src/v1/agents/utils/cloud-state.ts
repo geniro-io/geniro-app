@@ -15,6 +15,15 @@ export const CloudOutcomeSchema = z
   .meta({ id: 'CloudOutcome' });
 export type CloudOutcome = z.infer<typeof CloudOutcomeSchema>;
 
+const CloudSpentSchema = z.object({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  cacheReadTokens: z.number(),
+  cacheWriteTokens: z.number(),
+  durationMs: z.number().nullable(),
+});
+export type CloudSpent = z.infer<typeof CloudSpentSchema>;
+
 /** The vendor's side of a chat (`Run.remoteState`): what finds the agent again after a restart. No secrets. */
 const CloudStateSchema = z.object({
   /** Whose cloud it is: the CLI of the chat. */
@@ -31,6 +40,8 @@ const CloudStateSchema = z.object({
   branch: z.string().nullable().default(null),
   /** Calls of `runId` with a row and no result yet. */
   openCalls: z.array(z.string()).default([]),
+  /** What the turn's earlier runs used, written with the step to the run after them. */
+  spent: CloudSpentSchema.nullable().catch(null).default(null),
   /** A digest of the last words written, so a result that repeats them is not. */
   lastText: z.string().nullable().default(null),
   /** A message was being sent when this was written. */

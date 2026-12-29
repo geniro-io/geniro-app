@@ -53,6 +53,8 @@ export class FakeCloudAgents {
   loseAnswerTo: RegExp | null = null;
   /** Requests that match are refused as if the network were down. */
   offline: RegExp | null = null;
+  /** Requests that match get no answer until it is lifted. */
+  hold: RegExp | null = null;
   steering = true;
   /** Streams kept by the vendor are gone. */
   expired = false;
@@ -104,6 +106,9 @@ export class FakeCloudAgents {
     this.requests.push(asked);
     if (this.offline?.test(asked) === true) {
       res.destroy();
+      return;
+    }
+    if (this.hold?.test(asked) === true) {
       return;
     }
     const body = (

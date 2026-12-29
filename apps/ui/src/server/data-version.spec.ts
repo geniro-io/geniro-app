@@ -15,10 +15,14 @@ describe('readDataVersion', () => {
     db.exec('create table runs (id text)');
     expect(readDataVersion(dir)).toBe(empty);
 
-    db.exec("create table app_migrations (id text); insert into app_migrations values ('0001-a')");
+    db.exec(
+      "create table app_migrations (id text); insert into app_migrations values ('0001-a')",
+    );
     const first = readDataVersion(dir);
     expect(first).not.toBe(empty);
-    db.exec("alter table runs add column title text; insert into runs values ('r', 't')");
+    db.exec(
+      "alter table runs add column title text; insert into runs values ('r', 't')",
+    );
     expect(readDataVersion(dir)).toBe(first);
 
     db.exec("insert into app_migrations values ('0002-b')");

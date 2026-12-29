@@ -1,9 +1,9 @@
 ### Improved
 
-- **Scheduled:** every project's schedules are in one list, and a button at the top narrows it to one of them; the column of projects is gone from this tab
+- **Scheduled:** every project's schedules are in one list instead of a group for each project, and a button at the top narrows it to one of them
 - **Scheduled:** a row says one thing, the next run or what needs you, with one button for it: Run now for a missed run, Resume after 3 failures, See why for a failed one
-- **Scheduled:** a schedule opens as a page without tabs: the next run, what the agent does, the runs, and its settings, each a press away from being changed
-- **Scheduled:** the form is shorter: what to do, a name, when as one sentence, and the agent. It asks for the project only when the list shows all of them, and for permissions only where there is a choice
+- **Scheduled:** a schedule opens as a page without tabs: the next run, what the agent does, the runs, and its settings, most of them a press away from being changed
+- **Scheduled:** the form is shorter: what to do, a name, when as one sentence, and the agent. A new schedule asks for the project only when the list shows all of them, and for permissions only where there is a choice
 - **Scheduled:** every time follows your Mac's 12 or 24 hour clock, in the list, the form, the notifications and the chats
 - **Phone:** a schedule has its two buttons under your thumb, and Save stands at the top of the form, above the keyboard
 

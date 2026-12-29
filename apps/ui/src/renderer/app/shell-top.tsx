@@ -1,6 +1,7 @@
 import { WaitingStatus } from '../chats/waiting-status';
 import { ActivityButton } from '../components/activity-button';
 import { AlertStrip } from '../components/alert-strip';
+import { MenuToggle } from '../components/nav-menu';
 import { TitleBar } from '../components/title-bar';
 import { PracticeOffer } from '../practice/practice-offer';
 import { PracticeTitleChip } from '../practice/practice-panel';
@@ -38,8 +39,13 @@ export function ShellTop({
   shellStatus: ShellStatusPart;
   showStartup: boolean;
 }): React.JSX.Element {
-  const { setSettingsSection, setView, setThreadRequest, setProcessesRequest } =
-    appPages;
+  const {
+    view,
+    setSettingsSection,
+    setView,
+    setThreadRequest,
+    setProcessesRequest,
+  } = appPages;
   const {
     updateEngaged,
     setUpdateEngaged,
@@ -68,12 +74,23 @@ export function ShellTop({
     backgroundJobs,
     backgroundHistory,
     openLessonsReview,
+    menu,
   } = shellActions;
   const { strip } = shellStatus;
   return (
     <>
       {remote ? null : (
         <TitleBar
+          menu={
+            narrowViewport ? null : (
+              <MenuToggle
+                wide={menu.wide}
+                onToggle={menu.toggle}
+                place="title-bar"
+                shortcut={view !== 'chats' && view !== 'settings'}
+              />
+            )
+          }
           onOpenSearch={
             showStartup ? undefined : () => leaveFor(openChatSearch)
           }

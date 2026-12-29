@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 import { RAIL_WIDTH } from '../../shared/contracts';
+import { CountBadge } from './count-badge';
 import { navAnnouncement, NavCount } from './nav-count';
 import { cn } from './ui/utils';
 
@@ -37,7 +38,7 @@ export interface NavItem {
   pageIcon?: LucideIcon;
   /** What lies there can wait: it is marked by a dot, never by a figure. */
   quiet?: boolean;
-  /** The practice tour's data-tour name on the rail. */
+  /** The practice tour's data-tour name in the menu. */
   tour?: string;
 }
 
@@ -94,16 +95,17 @@ const ITEM: Record<AppView, NavItem> = {
   },
 };
 
-const RAIL_TOP: readonly NavItem[] = [
+/** The menu’s sections from the top, and the one at its foot. */
+export const NAV_TOP: readonly NavItem[] = [
   ITEM.chats,
   ITEM.tasks,
   ITEM.projects,
   ITEM.agents,
 ];
-const RAIL_BOTTOM: readonly NavItem[] = [ITEM.settings];
+export const NAV_BOTTOM: readonly NavItem[] = [ITEM.settings];
 
-/** The app's five sections: the rail's items and a phone's tabs, in their order. */
-export const NAV_ITEMS: readonly NavItem[] = [...RAIL_TOP, ...RAIL_BOTTOM];
+/** The app's five sections: the menu's and a phone's tabs, in their order. */
+export const NAV_ITEMS: readonly NavItem[] = [...NAV_TOP, ...NAV_BOTTOM];
 
 /** The pages of the sections that hold several, the section's own first. */
 const SECTION_PAGES: readonly (readonly NavItem[])[] = [
@@ -130,13 +132,12 @@ export function navItem(view: AppView): NavItem {
   return ITEM[view];
 }
 
-/** What waits in a whole section: its pages' counts summed and their words joined. */
-export function sectionWaits(
-  view: AppView,
+/** What waits on several pages together: their counts summed and their words joined. */
+export function pagesWait(
+  pages: readonly NavItem[],
   counts: NavCounts,
   details: NavDetails,
 ): { count: number; detail: string | undefined } {
-  const pages = sectionPages(view);
   return {
     count: pages.reduce((sum, page) => sum + (counts[page.view] ?? 0), 0),
     detail:
@@ -147,10 +148,100 @@ export function sectionWaits(
   };
 }
 
+/** What waits in a whole section. */
+export function sectionWaits(
+  view: AppView,
+  counts: NavCounts,
+  details: NavDetails,
+): { count: number; detail: string | undefined } {
+  return pagesWait(sectionPages(view), counts, details);
+}
+
 /** What waits on the user, by page. */
 export type NavCounts = Partial<Record<AppView, number>>;
 /** What a count is made of, by page: the count's announcement and title. */
 export type NavDetails = Partial<Record<AppView, string>>;
+
+/**
+ * One row of the navigation: a section or a page of one. What waits stands in
+ * a column of its own, before the place of the fold chevron.
+ */
+export function NavRow({
+  item,
+  icon = item.icon,
+  current = false,
+  leads = false,
+  nested = false,
+  aimedAt = null,
+  count = 0,
+  detail,
+  onSelect,
+  fold,
+}: {
+  item: NavItem;
+  icon?: LucideIcon;
+  /** The page on show. */
+  current?: boolean;
+  /** The section the page on show stands in. */
+  leads?: boolean;
+  /** A page under its section. */
+  nested?: boolean;
+  /** The view the mouse points at though it lies elsewhere: its row alone reads as hovered. */
+  aimedAt?: AppView | null;
+  count?: number;
+  detail?: string;
+  onSelect: (view: AppView) => void;
+  fold?: React.ReactNode;
+}): React.JSX.Element {
+  const Icon = icon;
+  return (
+    <div
+      className={cn(
+        'relative flex h-[30px] shrink-0 items-center rounded-control transition-colors duration-fast ease-standard',
+        current
+          ? 'bg-foreground/10'
+          : aimedAt === null
+            ? 'is-hover:bg-foreground/5'
+            : aimedAt === item.view && 'bg-foreground/5',
+      )}>
+      <button
+        type="button"
+        data-slot="nav-row"
+        data-nav={item.view}
+        data-tour={item.tour}
+        aria-current={current ? 'page' : undefined}
+        aria-label={navAnnouncement(item.label, count, detail)}
+        onClick={() => onSelect(item.view)}
+        className={cn(
+          'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-control text-left text-[13px] focus-outline-inset',
+          nested ? 'pl-[20px]' : 'pl-[8px]',
+          fold === undefined ? 'pr-[28px]' : 'pr-[2px]',
+          current || leads
+            ? 'font-medium text-foreground'
+            : 'text-muted-foreground',
+        )}>
+        <Icon
+          aria-hidden="true"
+          className={cn(
+            'size-[16px] shrink-0',
+            nested && !current && 'text-hint',
+          )}
+        />
+        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        {count === 0 ? null : (
+          <span title={detail} className="flex shrink-0 items-center">
+            {item.quiet === true ? (
+              <NavCount count={count} quiet className="static" />
+            ) : (
+              <CountBadge count={count} />
+            )}
+          </span>
+        )}
+      </button>
+      {fold}
+    </div>
+  );
+}
 
 function NavButton({
   item,
@@ -170,9 +261,11 @@ function NavButton({
     <button
       type="button"
       data-slot="nav-item"
+      data-nav={item.view}
       data-tour={item.tour}
       aria-current={active ? 'page' : undefined}
       aria-label={navAnnouncement(item.label, count, detail)}
+      aria-keyshortcuts="ArrowRight"
       title={navAnnouncement(item.label, 0, detail)}
       onClick={() => onSelect(item.view)}
       className={cn(
@@ -195,7 +288,7 @@ function NavButton({
           className={
             item.quiet === true
               ? 'top-[4px] right-[calc(50%-14px)]'
-              : 'top-[2px] left-[calc(50%+4px)]'
+              : cn('top-[2px]', count > 99 ? 'right-0' : 'left-[calc(50%+4px)]')
           }
         />
       ) : null}
@@ -204,14 +297,15 @@ function NavButton({
 }
 
 /**
- * The app's left navigation on the desktop and a tablet: 64px, each section an
- * icon over its name, Settings at the bottom. It always stands at this width.
+ * The app's navigation folded to 64px: each section an icon over its name,
+ * Settings at the bottom. What opens the whole menu from it: `main-menu`.
  */
 export function NavRail({
   view,
   onNavigate,
   counts = {},
   details = {},
+  foot,
 }: {
   view: AppView;
   onNavigate: (view: AppView) => void;
@@ -219,6 +313,8 @@ export function NavRail({
   counts?: NavCounts;
   /** What a count is made of, by destination: the count's announcement and title. */
   details?: NavDetails;
+  /** Under Settings: the menu's own button where no title bar holds it. */
+  foot?: React.ReactNode;
 }): React.JSX.Element {
   const button = (item: NavItem): React.JSX.Element => (
     <NavButton
@@ -235,9 +331,10 @@ export function NavRail({
       data-slot="nav-rail"
       className="flex shrink-0 flex-col items-center gap-[4px] bg-window pt-[2px] pb-[10px]"
       style={{ width: RAIL_WIDTH }}>
-      {RAIL_TOP.map(button)}
+      {NAV_TOP.map(button)}
       <div className="mt-auto flex flex-col items-center gap-[4px]">
-        {RAIL_BOTTOM.map(button)}
+        {NAV_BOTTOM.map(button)}
+        {foot}
       </div>
     </nav>
   );

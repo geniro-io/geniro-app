@@ -22,12 +22,14 @@ import type { SettingsSection } from '../settings/Settings';
 import type { BoardRequest } from '../tasks/Tasks';
 import { viewOf } from './app-shared';
 
-/** What this device kept while the Tasks section showed one project at a time. */
+/** What this device kept while the Tasks section showed one project at a time, and while a section's pages stood in a column of their own. */
 const RETIRED_KEYS = [
   'geniro:board:project',
   'geniro:board:project-folds',
   'geniro:scheduled:project',
   'geniro:column-hidden:tasks',
+  'geniro:column-hidden:tasks-menu',
+  'geniro:column-hidden:agents-menu',
 ];
 
 type Phase = 'loading' | 'onboarding' | 'ready';

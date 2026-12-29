@@ -31,9 +31,9 @@ import { ProjectGroupColorsContext } from './command-center/project-colors';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
 import { AvatarPicturesProvider } from './components/avatar-images';
 import { BottomTabBar } from './components/bottom-tab-bar';
+import { MainMenu } from './components/main-menu';
 import { McpMigrationDialog } from './components/mcp-migration-dialog';
-import { NavRail, sectionOf } from './components/nav-rail';
-import { SectionColumn } from './components/section-column';
+import { sectionOf } from './components/nav-rail';
 import { StartupScreen } from './components/startup-screen';
 import { cn } from './components/ui/utils';
 import { ReconnectContext } from './components/use-retried-read';
@@ -157,14 +157,12 @@ export function App(): React.JSX.Element {
     noteFocus,
     leaveFor,
     openTaskFromTitleBar,
-    menuColumn,
-    menuHidden,
-    setMenuHidden,
+    menu,
     debugPlace,
     setDebugPlace,
     epicAskHost,
   } = shellActions;
-  const { navCounts, navDetails, openPage } = shellStatus;
+  const { navCounts, navDetails, openFromMenu } = shellStatus;
 
   // Both of these render before the shell exists, so neither has a top row of
   // its own to drag the window by — see `WindowDragStrip`.
@@ -256,15 +254,20 @@ export function App(): React.JSX.Element {
                       showStartup={showStartup}
                     />
                     <div className="flex min-h-0 flex-1">
-                      {/* The rail is the navigation at `sm` and wider; below it the
-            bottom tab bar is. `flex` because NavRail carries no `h-full` of
+                      {/* The menu is the navigation at `sm` and wider; below it the
+            bottom tab bar is. `flex` because the menu carries no `h-full` of
             its own and stretches only as a flex row's child. */}
-                      <div className="flex max-sm:hidden">
-                        <NavRail
+                      <div data-slot="main-menu" className="flex max-sm:hidden">
+                        <MainMenu
+                          wide={menu.wide}
                           view={view}
-                          onNavigate={(next) => leaveFor(() => openView(next))}
+                          onNavigate={(next) =>
+                            leaveFor(() => openFromMenu(next))
+                          }
                           counts={navCounts}
                           details={navDetails}
+                          onToggle={menu.toggle}
+                          footToggle={remote}
                         />
                       </div>
                       {/* min-w-0 + overflow-hidden: a flex child's min-width defaults to its
@@ -325,35 +328,20 @@ export function App(): React.JSX.Element {
                           {/* A phone's Back closes a dialog of any screen before it leaves the
                               screen. Only the screens: what the shell opens by itself has no
                               press behind it, and a browser's Back skips an entry pushed so. */}
-                          <div className="flex min-h-0 flex-1">
-                            {menuColumn === null ||
-                            menuHidden ||
-                            narrowViewport ||
-                            showStartup ? null : (
-                              <SectionColumn
-                                view={view}
-                                counts={navCounts}
-                                details={navDetails}
-                                onOpenPage={openPage}
-                                onHide={() => setMenuHidden(true)}
-                              />
-                            )}
-                            {/* Always here: a wrapper that came and went would draw every page afresh. */}
-                            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                              <ShellPages
-                                appPages={appPages}
-                                windowState={windowState}
-                                wayAround={wayAround}
-                                shellData={shellData}
-                                practiceParts={practiceParts}
-                                startParts={startParts}
-                                daemonParts={daemonParts}
-                                shellActions={shellActions}
-                                shellStatus={shellStatus}
-                                showStartup={showStartup}
-                                onboarding={onboarding}
-                              />
-                            </div>
+                          <div className="flex min-h-0 flex-1 flex-col">
+                            <ShellPages
+                              appPages={appPages}
+                              windowState={windowState}
+                              wayAround={wayAround}
+                              shellData={shellData}
+                              practiceParts={practiceParts}
+                              startParts={startParts}
+                              daemonParts={daemonParts}
+                              shellActions={shellActions}
+                              shellStatus={shellStatus}
+                              showStartup={showStartup}
+                              onboarding={onboarding}
+                            />
                           </div>
                           {/* Above the debug drawer and, like it, below every view. */}
                           <div ref={setTerminalFoot} className="shrink-0" />

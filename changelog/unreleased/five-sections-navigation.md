@@ -10,9 +10,8 @@
 - **Phone:** the same five sections stand in the tabs along the bottom, so nothing hides under More any more
 - **Phone:** the button that makes something new says what it makes and stands within reach of the thumb
 - **Phone:** buttons, chips and menu rows are easier to hit, and pages keep clear of the notch and the home bar
-- **Tasks:** one button names the view on show and opens the list of views, instead of a row of tabs
-- Plainer names: Needs you (was Inbox), Connections (MCP servers), Agent apps (CLIs), Usage (Stats), Saved prompts (Fast actions), Initiative (Epic), Later (Backlog) and Phone access (Remote access)
+- Plainer names: Needs you (was Inbox), Connections (MCP servers), Agent apps (Agents in Settings), Usage (Stats), Saved prompts (Fast actions), Later (Backlog) and Phone access (Remote access)
 - Hints and placeholders are easier to read in both themes
-- One project keeps one colour in every list, and every time on screen follows the Mac’s 12- or 24-hour clock
+- One project keeps one colour in every list, and times in chats, tasks and schedules follow the Mac’s 12- or 24-hour clock
 - **Phone:** helpers, commands, monitors and notes open as sheets from the bottom, a day on the usage chart shows its figures to a tap, and a team member’s panel shows the whole role
-- Screens and error messages call them chats, helpers and connections everywhere
+- Screens and most messages now call them chats, helpers and connections

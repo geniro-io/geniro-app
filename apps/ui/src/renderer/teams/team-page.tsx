@@ -10,7 +10,6 @@ import {
 import { LIBRARY_PAGE_COLUMN } from '../components/library-header';
 import { LoadFailed, LoadingState } from '../components/load-state';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
-import { SectionLead } from '../components/side-column';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useSectionFocus } from '../components/use-section-focus';
@@ -99,7 +98,6 @@ export function TeamPage({
     <section data-slot="team-page" className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
         <PageHeader
-          lead={<SectionLead view="teams" />}
           parents={
             inSection
               ? [
@@ -204,7 +202,6 @@ export function TeamOpening({
   return (
     <section data-slot="team-opening" className="flex h-full min-h-0 flex-col">
       <PageHeader
-        lead={<SectionLead view="teams" />}
         parents={[{ label: 'Teams', onPress: onUp }]}
         cameFrom={cameFrom}
         title={title}

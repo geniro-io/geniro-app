@@ -6,7 +6,11 @@ import {
   type CoveredStrip,
   shareCoveredStrip,
 } from '../components/alert-strip';
-import type { AppView, NavDetails } from '../components/nav-rail';
+import {
+  type AppView,
+  type NavDetails,
+  sectionPages,
+} from '../components/nav-rail';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { pushViewOverPage } from '../components/use-phone-back-entry';
 import { plural } from '../plural';
@@ -143,7 +147,7 @@ export function useShellStatus({
           }),
     };
   }, [documentsWaiting, schedulesWaiting, mcpWaiting, settingsDetail]);
-  /** A page's own name in its section's menu or tabs: its list, whatever it has open. */
+  /** A page's own name in a phone's tabs, or in the menu while its section is on show: its list, whatever it has open. */
   const openPage = useLatestCallback(
     (next: AppView): void => {
       if (next === view) {
@@ -155,6 +159,18 @@ export function useShellStatus({
       showFirstPage(next);
     },
     [view, openView, showFirstPage],
+  );
+  /** A press in the menu: its list from its own section, from another one the page with what it keeps. */
+  const openFromMenu = useLatestCallback(
+    (next: AppView): void => {
+      const pages = sectionPages(next);
+      if (pages.length > 1 && pages.some((page) => page.view === view)) {
+        openPage(next);
+      } else {
+        openView(next);
+      }
+    },
+    [view, openView, openPage],
   );
   const sectionNav = useMemo(
     () => ({
@@ -173,7 +189,7 @@ export function useShellStatus({
     suggestedReplies,
     navCounts,
     navDetails,
-    openPage,
+    openFromMenu,
   };
 }
 

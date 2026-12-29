@@ -1,3 +1,3 @@
 ### Improved
 
-- **Suggested replies:** the manager's chat and the Reply of a finished or needs-decision card suggest your next message too
+- **Suggested replies:** the Manager's chat, and Reply in Needs you on a chat that finished or waits for your decision, suggest your next message too

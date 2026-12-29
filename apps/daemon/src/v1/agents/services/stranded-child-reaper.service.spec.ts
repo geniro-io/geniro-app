@@ -5,16 +5,31 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as AtomicFile from '../../../utils/atomic-file';
 import {
   PROCESS_IDENTITY_TOLERANCE_MS,
   readProcessStartTimes,
 } from '../../../utils/process-identity';
-import { ChildJournal, readChildJournal } from '../utils/child-journal';
+import {
+  ChildJournal,
+  type ChildJournalFile,
+  readChildJournal,
+} from '../utils/child-journal';
 import type { RecordedGroup } from '../utils/process-descendants';
 import {
   StrandedChildReaper,
   type StrandedChildReaperOptions,
 } from './stranded-child-reaper.service';
+
+const { atomicWriteSync } = vi.hoisted(() => ({
+  atomicWriteSync: vi.fn<(path: string, content: string | Buffer) => void>(),
+}));
+
+vi.mock('../../../utils/atomic-file', async (importOriginal) => {
+  const actual = await importOriginal<typeof AtomicFile>();
+  atomicWriteSync.mockImplementation(actual.atomicWriteSync);
+  return { ...actual, atomicWriteSync };
+});
 
 let dir: string;
 let path: string;
@@ -76,6 +91,12 @@ function writeJournal(
 
 const LEFT_GROUP = { pgid: 900, members: [{ pid: 901, startedAt: 7_000 }] };
 
+const LEFT_ENTRIES = [1, 2, 3].map((cliPid) => ({
+  cliPid,
+  runId: `run-${cliPid}`,
+  groups: [LEFT_GROUP],
+}));
+
 describe('StrandedChildReaper', () => {
   it('hands each CLI’s journaled command groups to the stop, with its run, after the group kills', () => {
     writeJournal(
@@ -121,6 +142,136 @@ describe('StrandedChildReaper', () => {
 
     expect(handed).toEqual([['run-a', [LEFT_GROUP]]]);
     expect(readChildJournal(path)).toBeNull();
+  });
+
+  it('keeps what a dead CLI left on record until its stop has run, so a daemon that dies first leaves it to the next launch', async () => {
+    const tagged = { cliPid: 1, runId: 'run-a', groups: [LEFT_GROUP] };
+    const untagged = {
+      cliPid: 2,
+      runId: null,
+      groups: [{ pgid: 950, members: [{ pid: 951, startedAt: 8_000 }] }],
+    };
+    writeJournal(
+      [{ pid: 1, startedAt: 1_000, command: 'claude' }],
+      424_242,
+      1,
+      [tagged, untagged],
+    );
+    const finish = new Map<string, (stopped: number[]) => void>();
+    const r = new StrandedChildReaper(
+      path,
+      (runId) =>
+        new Promise((resolve) => {
+          finish.set(runId, resolve);
+        }),
+      {
+        logger: silent,
+        startTimes: () => new Map([[1, 1_000]]),
+        killGroup: () => {},
+        journal: () => new ChildJournal(path),
+      },
+    );
+
+    r.reap();
+
+    const written = readChildJournal(path);
+    expect(written?.ownerPid).toBe(process.pid);
+    expect(written?.children).toEqual([]);
+    expect(written?.commandGroups).toEqual([tagged, untagged]);
+
+    finish.get('run-a')?.([901]);
+    await vi.waitFor(() =>
+      expect(readChildJournal(path)?.commandGroups).toEqual([untagged]),
+    );
+    finish.get('untagged')?.([]);
+    await vi.waitFor(() =>
+      expect(readChildJournal(path)?.commandGroups).toEqual([]),
+    );
+  });
+
+  it('publishes every entry a dead daemon left in one write, before the first stop starts', () => {
+    writeJournal([], 424_242, 1, LEFT_ENTRIES);
+    const journal = new ChildJournal(path);
+    const writesAtStop: number[] = [];
+    atomicWriteSync.mockClear();
+    const r = new StrandedChildReaper(
+      path,
+      () => {
+        writesAtStop.push(atomicWriteSync.mock.calls.length);
+        return new Promise(() => {});
+      },
+      {
+        logger: silent,
+        startTimes: () => new Map(),
+        journal: () => journal,
+      },
+    );
+
+    r.reap();
+
+    expect(
+      atomicWriteSync.mock.calls.map(
+        ([, content]) =>
+          (JSON.parse(String(content)) as ChildJournalFile).commandGroups,
+      ),
+    ).toEqual([LEFT_ENTRIES]);
+    expect(writesAtStop).toEqual([1, 1, 1]);
+  });
+
+  it.each([0, 1])(
+    'leaves every entry to the next launch when the disk fills up after %i journal write(s)',
+    (writesBeforeFull) => {
+      writeJournal([], 424_242, 1, LEFT_ENTRIES);
+      const journal = new ChildJournal(path, silent);
+      const write = atomicWriteSync.getMockImplementation()!;
+      let writes = 0;
+      atomicWriteSync.mockImplementation((target, content) => {
+        writes += 1;
+        if (writes > writesBeforeFull) {
+          throw new Error('ENOSPC: no space left on device');
+        }
+        write(target, content);
+      });
+      try {
+        new StrandedChildReaper(path, () => new Promise(() => {}), {
+          logger: silent,
+          startTimes: () => new Map(),
+          journal: () => journal,
+        }).reap();
+      } finally {
+        atomicWriteSync.mockImplementation(write);
+      }
+
+      const next = reaper({ startTimes: () => new Map() });
+      next.reaper.reap();
+
+      expect(next.handed).toEqual(
+        LEFT_ENTRIES.map(({ runId, groups }) => [runId, groups]),
+      );
+    },
+  );
+
+  it('keeps what a stop could not act on, for the next launch', async () => {
+    const entry = { cliPid: 1, runId: 'run-a', groups: [LEFT_GROUP] };
+    writeJournal([], 424_242, 1, [entry]);
+    let settled = false;
+    const r = new StrandedChildReaper(
+      path,
+      () =>
+        Promise.resolve(null).finally(() => {
+          settled = true;
+        }),
+      {
+        logger: silent,
+        startTimes: () => new Map(),
+        journal: () => new ChildJournal(path),
+      },
+    );
+
+    r.reap();
+    await vi.waitFor(() => expect(settled).toBe(true));
+
+    expect(readChildJournal(path)?.commandGroups).toEqual([entry]);
   });
 
   it('kills a confirmed stray group and clears the journal', () => {

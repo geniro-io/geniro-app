@@ -19,7 +19,7 @@ Switching from Beta back to Stable never installs an older version, since your d
 
 ## What's new
 
-After an update to a stable release, Geniro opens **What's new in \<version\>** once: the release's main news with its picture, **Got it**, and **All N changes**, which opens the whole list in Settings, counted since the version you had before. Releases from before notes existed show their first new feature. A beta update opens nothing.
+After an update to a stable release, Geniro opens **What's new in \<version\>** once, on the Mac or on a paired phone, whichever you open first. It holds the main news of every stable release since the one you had, newest first, each with its picture and its whole text: scroll, there is nothing to unfold. A small release between them does not take their place; when an update brings only small changes, they are listed in short. **Got it** closes the window for good, and **All N changes** opens the whole list in Settings. A beta update opens nothing: the next stable release shows everything since the last one.
 
 ## After a crash
 

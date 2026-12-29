@@ -40,7 +40,7 @@ import type { ShellDataPart } from './use-shell-data';
 import type { WayAroundPart } from './use-way-around';
 import type { WindowStatePart } from './use-window-state';
 
-/** In the order the rail and the tabs name them. */
+/** In the order the menu and the tabs name them. */
 const PAGE_CHUNKS = [
   Tasks,
   AgentsPage,

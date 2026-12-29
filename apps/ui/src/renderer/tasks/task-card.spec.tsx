@@ -56,7 +56,13 @@ describe('TaskCard', () => {
 
   it.each<[RowState, string, string]>([
     [
-      { kind: 'word', word: 'Answer', text: null },
+      {
+        kind: 'word',
+        failed: false,
+        action: null,
+        word: 'Answer',
+        text: null,
+      },
       'Answer',
       'needs you: Answer',
     ],

@@ -117,7 +117,7 @@ export const TOUR_FEATURES: readonly [TourFeature, ...TourFeature[]] = [
     icon: navItem('tasks').icon,
     title: 'Task board',
     oneLiner: 'A queue of tasks your agents work through.',
-    description: `${PROJECT_MEANING} A task runs a chat or a team, by default on a branch and in a separate copy of its own. Autopilot takes the next one; a merged pull request closes it. Scheduled, beside the board, starts work at the time you set.`,
+    description: `${PROJECT_MEANING} A task runs a chat or a team, by default on a branch and in a separate copy of its own. Autopilot takes the next one; a merged pull request closes it. Scheduled, under Tasks, starts work at the time you set.`,
     example: 'Twelve bugs, Autopilot on, and you go make coffee.',
     where: [{ view: 'tasks' }, { view: 'tasks', within: 'Scheduled' }],
     animated: true,

@@ -5,17 +5,14 @@ import type { ChatCommand } from '../chats/Chats';
 import { useNextWaitingShortcut } from '../chats/use-next-waiting-shortcut';
 import { isWindowWatched } from '../chats/use-unseen-runs';
 import { nextWaiting, type WaitReading, waitsOnUser } from '../chats/waiting';
-import {
-  menuColumnOf,
-  passColumnFocus,
-  useSideColumnHidden,
-} from '../components/side-column';
+import { useSideColumnHidden } from '../components/side-column';
 import {
   chordBlockedAt,
   replayChord,
   useGlobalChord,
 } from '../components/use-global-chord';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useMainMenu } from '../components/use-main-menu';
 import type { KnowledgeRequest } from '../knowledge/Knowledge';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
 import { useMcpOverview } from '../mcp/use-mcp-overview';
@@ -211,26 +208,18 @@ export function useShellActions({
     setView('chats');
   }, []);
   useGlobalChord(isChatSearchChord, openChatSearch);
-  // The title bar, the alert strip and the rail stay in reach beside a page on the Mac.
+  // The title bar, the alert strip and the menu stay in reach beside a page on the Mac.
   const {
     leaveFor,
     noteFocus,
     question: leaveQuestion,
   } = useLeaveWindows<() => void>({
-    navSlot: 'nav-rail',
+    navSlot: 'main-menu',
     onLeave: (go) => go(),
   });
   const sendChatCommand = (kind: ChatCommand['kind']): void =>
     setChatCommand((current) => ({ kind, seq: (current?.seq ?? 0) + 1 }));
-  const [tasksMenuHidden, setTasksMenuHidden] =
-    useSideColumnHidden('tasks-menu');
-  const [agentsMenuHidden, setAgentsMenuHidden] =
-    useSideColumnHidden('agents-menu');
-  const menuColumn = menuColumnOf(view);
-  const [menuHidden, setMenuHidden] =
-    menuColumn === 'agents-menu'
-      ? [agentsMenuHidden, setAgentsMenuHidden]
-      : [tasksMenuHidden, setTasksMenuHidden];
+  const menu = useMainMenu();
   const [, setSettingsListHidden] = useSideColumnHidden('settings');
   const runMenuCommand = useLatestCallback(
     (command: MenuCommand): void => {
@@ -252,17 +241,10 @@ export function useShellActions({
         case 'toggle-sidebar':
           if (view === 'chats') {
             sendChatCommand('toggle-sidebar');
-          } else if (menuColumn !== null) {
-            if (
-              document.activeElement?.closest(
-                '[data-slot="section-column"], [data-slot="side-column-toggle"]',
-              )
-            ) {
-              passColumnFocus(menuColumn);
-            }
-            setMenuHidden((hidden) => !hidden);
           } else if (view === 'settings') {
             setSettingsListHidden((hidden) => !hidden);
+          } else {
+            menu.toggle();
           }
           return;
         case 'settings':
@@ -339,9 +321,7 @@ export function useShellActions({
     leaveQuestion,
     noteFocus,
     openTaskFromTitleBar,
-    menuColumn,
-    menuHidden,
-    setMenuHidden,
+    menu,
     debugPlace,
     setDebugPlace,
     epicAskHost,

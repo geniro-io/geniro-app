@@ -15,13 +15,16 @@ export const CHAT_SEARCH_KEYS = primaryKeys('chat-search');
 export const TITLE_BAR_CONTROL =
   'app-no-drag rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline';
 
+/** The menu's button after the window buttons, with the room it takes. */
+const MENU_BUTTON_ROOM = 36;
+
 /**
- * The bar's tracks: the clearance for the window buttons, the search field
+ * The bar's tracks: the clearance for the window buttons and the menu's, the search field
  * (at most 380px and 40% of the bar) and the right cluster. The outer two share
  * what the field leaves, so it stands on the window's centre until the cluster
  * needs more than its share, and then moves aside instead of running under it.
  */
-const TITLEBAR_COLUMNS = `minmax(${TITLEBAR_CONTENT_INSET}px,1fr) minmax(0,min(380px,40%)) minmax(max-content,1fr)`;
+const TITLEBAR_COLUMNS = `minmax(${TITLEBAR_CONTENT_INSET + MENU_BUTTON_ROOM}px,1fr) minmax(0,min(380px,40%)) minmax(max-content,1fr)`;
 
 /**
  * The desktop window's title bar: one 38px band on the window surface above
@@ -34,6 +37,7 @@ const TITLEBAR_COLUMNS = `minmax(${TITLEBAR_CONTENT_INSET}px,1fr) minmax(0,min(3
  * its changing width never moves the glyphs after it.
  */
 export function TitleBar({
+  menu,
   onOpenSearch,
   update,
   countWorking,
@@ -44,6 +48,8 @@ export function TitleBar({
   waiting,
   practice,
 }: {
+  /** Folds the main menu and brings it back (`MenuToggle`), handed in already wired. */
+  menu?: React.ReactNode;
   /** Opens the chat search; absent draws no field (no daemon yet). */
   onOpenSearch?: () => void;
   update: FooterUpdate;
@@ -66,6 +72,10 @@ export function TitleBar({
       // by, and the cluster carries its own spacing.
       className="app-drag relative grid h-titlebar shrink-0 items-center bg-window"
       style={{ gridTemplateColumns: TITLEBAR_COLUMNS }}>
+      {/* Beside the window buttons, which full screen takes away. */}
+      <div className="col-start-1 row-start-1 ml-[max(var(--window-controls-inset,0px),10px)] flex">
+        {menu}
+      </div>
       {onOpenSearch === undefined ? null : (
         <button
           type="button"
@@ -73,7 +83,7 @@ export function TitleBar({
           onClick={onOpenSearch}
           aria-keyshortcuts="Meta+K"
           title={`Search chats (${CHAT_SEARCH_KEYS})`}
-          className="app-no-drag col-start-2 flex h-[24px] min-w-0 items-center gap-[8px] rounded-md bg-card pr-[6px] pl-[9px] text-[12px] text-hint transition-colors duration-fast ease-standard hover:text-muted-foreground focus-outline">
+          className="app-no-drag col-start-2 row-start-1 flex h-[24px] min-w-0 items-center gap-[8px] rounded-md bg-card pr-[6px] pl-[9px] text-[12px] text-hint transition-colors duration-fast ease-standard hover:text-muted-foreground focus-outline">
           <Search aria-hidden="true" className="size-[14px] shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">
             Search chats…
@@ -84,7 +94,7 @@ export function TitleBar({
 
       <div
         data-slot="titlebar-cluster"
-        className="col-start-3 flex shrink-0 items-center justify-self-end gap-[14px] pr-[14px] pl-[12px]">
+        className="col-start-3 row-start-1 flex shrink-0 items-center justify-self-end gap-[14px] pr-[14px] pl-[12px]">
         <UpdateControl
           update={update}
           countWorking={countWorking}

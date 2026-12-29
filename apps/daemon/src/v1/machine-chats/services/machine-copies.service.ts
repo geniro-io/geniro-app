@@ -1,0 +1,392 @@
+import { createWriteStream } from 'node:fs';
+import { mkdir, rename, rm, stat, utimes } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+
+import { Injectable, Logger } from '@nestjs/common';
+
+import { RunWireSchema } from '../../agents/chat.types';
+import { ItemDao } from '../../agents/dao/item.dao';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { ChatService } from '../../agents/services/chat.service';
+import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
+import {
+  MachineClient,
+  MachineRefusal,
+} from '../../machines/services/machine-client.service';
+import {
+  MachineLinks,
+  type OpenLink,
+} from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
+import { machineLocation } from '../../machines/utils/machine-location';
+import {
+  type MachineState,
+  type PlaceSource,
+  readMachineState,
+} from '../../machines/utils/machine-state';
+import { MachineCopyDao, type RawRow } from '../dao/machine-copy.dao';
+import {
+  type CopyFile,
+  type CopyPage,
+  CopyPageSchema,
+  type CopyRequest,
+} from '../machine-chats.types';
+import { copiedPath } from '../utils/chat-files';
+import { copiedRow } from '../utils/copied-run';
+import { digestOf, messageDigests } from '../utils/digest';
+
+/** Files of one chat kept on this Mac; the rest is read from the machine. */
+export const MAX_COPIED_FILE_BYTES = 50 * 1024 * 1024;
+/** Rows are copied at most this often while the agent works; what stands beside them, rarer. */
+const ROWS_EVERY_MS = 2_000;
+const TABLES_EVERY_MS = 30_000;
+const FILE_TIMEOUT_MS = 120_000;
+
+/** Columns of this Mac that a new copy starts with. */
+export type MacColumns = Partial<{
+  project_id: string | null;
+  project_source: string | null;
+  task_id: string | null;
+  task_identifier: string | null;
+  workplace: string | null;
+  schedule_id: string | null;
+  schedule_fire_id: string | null;
+  group_id: string | null;
+}>;
+
+interface Following {
+  running: Promise<void> | null;
+  again: boolean;
+  timer: NodeJS.Timeout | null;
+  tablesAt: number;
+}
+
+/** This Mac's copies of the chats that run on the user's other machines. */
+@Injectable()
+export class MachineCopiesService {
+  private readonly logger = new Logger(MachineCopiesService.name);
+  private readonly following = new Map<string, Following>();
+
+  constructor(
+    private readonly rows: MachineCopyDao,
+    private readonly items: ItemDao,
+    private readonly seqs: ItemSeqAllocator,
+    private readonly bus: AgentEventBus,
+    private readonly chats: ChatService,
+    private readonly links: MachineLinks,
+    private readonly client: MachineClient,
+    private readonly runs: MachineRuns,
+  ) {}
+
+  /** Every copy is known before the first request or event asks about one. */
+  async load(): Promise<void> {
+    for (const { id, machineId } of await this.rows.machineRuns()) {
+      this.runs.add(id, machineId);
+    }
+  }
+
+  /** Files a chat that was just started on a machine. */
+  async adopt(
+    link: OpenLink,
+    page: CopyPage,
+    { mac, source }: { mac: MacColumns; source: PlaceSource },
+  ): Promise<void> {
+    const runId = String(page.run.id);
+    this.runs.add(runId, link.id);
+    try {
+      await this.write(
+        link,
+        runId,
+        page,
+        {
+          ...mac,
+          location: machineLocation(link.id),
+        },
+        source,
+      );
+    } catch (error) {
+      this.runs.remove(runId);
+      throw error;
+    }
+    await this.announce(runId);
+    this.catchUpSoon(runId);
+  }
+
+  /** Copies what is new after a short while, once for however many events ask. */
+  catchUpSoon(runId: string): void {
+    const following = this.followingOf(runId);
+    following.timer ??= setTimeout(() => {
+      following.timer = null;
+      void this.catchUp(runId);
+    }, ROWS_EVERY_MS).unref();
+  }
+
+  /** Brings the copy to where the chat stands now. Never throws: the next event or connection asks again. */
+  async catchUp(runId: string, whole = false): Promise<void> {
+    const following = this.followingOf(runId);
+    if (whole) {
+      following.tablesAt = 0;
+    }
+    if (following.running !== null) {
+      following.again = true;
+      return following.running;
+    }
+    following.running = this.follow(runId, following)
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `the copy of ${runId} is behind: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      })
+      .finally(() => {
+        following.running = null;
+      });
+    return following.running;
+  }
+
+  /** What the machine cut the chat's folder from. */
+  async sourceOf(runId: string): Promise<PlaceSource | null> {
+    const own = await this.rows.runRow(runId);
+    return own === undefined ? null : (stateOf(own)?.source ?? null);
+  }
+
+  /** A page the agent has just shown is asked for before the next round of copying brings it. */
+  async bringFiles(runId: string): Promise<void> {
+    if (this.links.open(this.runs.machineOf(runId) ?? '') !== null) {
+      await this.catchUp(runId, true);
+    }
+  }
+
+  /** Forgets the copy's bookkeeping; its rows go the way any chat's do. */
+  forget(runId: string): void {
+    const following = this.following.get(runId);
+    if (following !== undefined && following.timer !== null) {
+      clearTimeout(following.timer);
+    }
+    this.following.delete(runId);
+    this.runs.remove(runId);
+  }
+
+  stop(): void {
+    for (const { timer } of this.following.values()) {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    }
+    this.following.clear();
+  }
+
+  private async follow(runId: string, following: Following): Promise<void> {
+    do {
+      following.again = false;
+      const machineId = this.runs.machineOf(runId);
+      const link = machineId === null ? null : this.links.open(machineId);
+      if (link === null) {
+        return;
+      }
+      await this.bringUp(link, runId, following);
+    } while (following.again);
+  }
+
+  private async bringUp(
+    link: OpenLink,
+    runId: string,
+    following: Following,
+  ): Promise<void> {
+    let asked: number[] | undefined;
+    for (;;) {
+      const own = await this.rows.runRow(runId);
+      if (own === undefined) {
+        this.forget(runId);
+        return;
+      }
+      const state = stateOf(own);
+      const afterSeq = await this.items.maxSeq(runId, this.rows.fork());
+      const mine = messageDigests(
+        await this.rows.userMessages(runId, afterSeq),
+      );
+      const everything = Date.now() - following.tablesAt >= TABLES_EVERY_MS;
+      let page: CopyPage;
+      try {
+        page = await this.ask(link, runId, {
+          afterSeq,
+          messages: digestOf(mine),
+          rows: asked,
+          tables: everything ? (state?.tables ?? {}) : null,
+        });
+      } catch (error) {
+        if (error instanceof MachineRefusal && error.status === 404) {
+          await this.markGone(runId, own);
+          return;
+        }
+        throw error;
+      }
+      await this.write(link, runId, page, own);
+      if (asked === undefined && page.messages !== null) {
+        const known = new Map(mine.map(({ seq, digest }) => [seq, digest]));
+        asked = page.messages
+          .filter(({ seq, digest }) => known.get(seq) !== digest)
+          .map(({ seq }) => seq)
+          .slice(0, 2_000);
+      } else {
+        asked = undefined;
+      }
+      if (page.tables !== null) {
+        following.tablesAt = Date.now();
+      }
+      if (page.files !== null) {
+        await this.copyFiles(link, runId, page.files);
+      }
+      if (JSON.stringify(state?.wire) !== JSON.stringify(page.wire)) {
+        await this.announce(runId);
+      }
+      if (page.run.status !== 'running' && page.tables === null && !page.more) {
+        following.tablesAt = 0;
+        continue;
+      }
+      if (!page.more && (asked === undefined || asked.length === 0)) {
+        return;
+      }
+    }
+  }
+
+  private async ask(
+    link: OpenLink,
+    runId: string,
+    request: Omit<CopyRequest, 'format'>,
+  ): Promise<CopyPage> {
+    return CopyPageSchema.parse(
+      await this.client.json(link, {
+        method: 'POST',
+        path: `/v1/machine-exchange/chats/${runId}/copy`,
+        body: { format: MACHINE_EXCHANGE_FORMAT, ...request },
+        guest: false,
+      }),
+    );
+  }
+
+  /** One page, whole or not at all: a cut between two leaves a copy the next one goes on from. */
+  private async write(
+    link: OpenLink,
+    runId: string,
+    page: CopyPage,
+    own: RawRow,
+    source?: PlaceSource,
+  ): Promise<void> {
+    const wire = RunWireSchema.safeParse(page.wire);
+    const before = stateOf(own);
+    await this.rows.fork().transactional(async (em) => {
+      // Read again inside: the user may have pinned or renamed a group meanwhile.
+      const now = (await this.rows.runRow(runId, em)) ?? own;
+      await this.rows.addItems(ofRun(runId, page.items), em);
+      await this.rows.rewriteItems(runId, page.rewritten, em);
+      const tables = { ...before?.tables };
+      for (const { name, digest, rows } of page.tables ?? []) {
+        await this.rows.replaceSideTable(runId, name, rows, em);
+        tables[name] = digest;
+      }
+      const state: MachineState = {
+        machine: { id: link.id, name: link.name, geniroId: link.geniroId },
+        wire: wire.success ? wire.data : (before?.wire ?? page.wire),
+        heardAt: new Date().toISOString(),
+        gone: false,
+        source: source ?? before?.source ?? null,
+        tables,
+      };
+      await this.rows.writeRun(
+        runId,
+        {
+          ...copiedRow(page.run, now),
+          id: runId,
+          remote_state: JSON.stringify(state),
+        },
+        em,
+      );
+    });
+    this.seqs.forget(runId);
+  }
+
+  /** The chat was deleted there. What was copied stays readable. */
+  private async markGone(runId: string, own: RawRow): Promise<void> {
+    const state = stateOf(own);
+    if (state === null || state.gone) {
+      return;
+    }
+    await this.rows.writeRun(
+      runId,
+      { ...own, remote_state: JSON.stringify({ ...state, gone: true }) },
+      this.rows.fork(),
+    );
+    await this.announce(runId);
+  }
+
+  private async copyFiles(
+    link: OpenLink,
+    runId: string,
+    files: readonly CopyFile[],
+  ): Promise<void> {
+    let room = MAX_COPIED_FILE_BYTES;
+    for (const { path, size, stamp } of files) {
+      const target = copiedPath(runId, path);
+      room -= size;
+      if (target === null || room < 0) {
+        room = target === null ? room + size : room;
+        continue;
+      }
+      const at = Number(stamp.split('-')[1]) / 1_000;
+      const here = await stat(target).catch(() => null);
+      if (
+        here?.size === size &&
+        Math.round(here.mtimeMs) === Math.round(at * 1_000)
+      ) {
+        continue;
+      }
+      const answer = await this.client.send(link, {
+        method: 'GET',
+        path: `/v1/machine-exchange/chats/${runId}/file?path=${encodeURIComponent(path)}`,
+        guest: false,
+        timeoutMs: FILE_TIMEOUT_MS,
+      });
+      if (answer.statusCode !== 200) {
+        answer.resume();
+        continue;
+      }
+      await mkdir(dirname(target), { recursive: true });
+      const part = `${target}.part`;
+      try {
+        await pipeline(answer, createWriteStream(part));
+        await utimes(part, at, at);
+        await rename(part, target);
+      } catch (error) {
+        await rm(part, { force: true });
+        throw error;
+      }
+    }
+  }
+
+  private async announce(runId: string): Promise<void> {
+    this.bus.publishRunsChanged(await this.chats.runWiresOf([runId]));
+  }
+
+  private followingOf(runId: string): Following {
+    const following = this.following.get(runId) ?? {
+      running: null,
+      again: false,
+      timer: null,
+      tablesAt: 0,
+    };
+    this.following.set(runId, following);
+    return following;
+  }
+}
+
+function stateOf(row: RawRow): MachineState | null {
+  return typeof row.remote_state === 'string'
+    ? readMachineState(row.remote_state)
+    : null;
+}
+
+function ofRun(runId: string, rows: readonly RawRow[]): RawRow[] {
+  return rows.filter((row) => row.run_id === runId);
+}

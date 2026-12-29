@@ -1,0 +1,156 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, request, type Server } from 'node:http';
+import { type AddressInfo, connect, type Socket } from 'node:net';
+
+import { REMOTE_VIA_HEADER } from '../../../auth/remote-marker';
+import type { DaemonInfo } from '../../../utils/handshake';
+import { MACHINE_LOCATION_PREFIX } from '../../machines/machines.types';
+
+export const MACHINE_ID = 'dev-server';
+export const LOCATION = `${MACHINE_LOCATION_PREFIX}${MACHINE_ID}`;
+export const SOURCE = {
+  repositoryUrl: 'https://example.test/acme/shelf.git',
+  ref: 'main',
+  pushed: true,
+  folder: '',
+};
+
+/**
+ * The way from this Mac to a server's daemon as the tunnel and the gateway are:
+ * the owner's session lets a request in, the launch token goes on beyond it,
+ * and the bridge puts a chat in `cwd`. `cut` ends every connection and takes no
+ * new one; `cutAfter` ends one that has carried that many bytes back.
+ */
+export class Gateway {
+  readonly session = randomUUID();
+  readonly seen: { method: string; path: string; via: unknown }[] = [];
+  readonly calls: { channel: string; args: unknown[] }[] = [];
+  cutAfter: number | null = null;
+  private readonly sockets = new Set<Socket>();
+  private port = 0;
+  private open = true;
+  private readonly server: Server;
+
+  constructor(
+    private readonly daemon: () => DaemonInfo,
+    private readonly cwd: string,
+  ) {
+    this.server = createServer((incoming, outgoing) => {
+      const chunks: Buffer[] = [];
+      incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
+      incoming.on('end', () => {
+        const path = incoming.url ?? '/';
+        this.seen.push({
+          method: incoming.method ?? '',
+          path,
+          via: incoming.headers[REMOTE_VIA_HEADER],
+        });
+        if (!(incoming.headers.cookie ?? '').includes(this.session)) {
+          outgoing.writeHead(401).end();
+          return;
+        }
+        if (path === '/__geniro/bridge') {
+          const call = JSON.parse(Buffer.concat(chunks).toString()) as {
+            channel: string;
+            args: unknown[];
+          };
+          this.calls.push(call);
+          outgoing.writeHead(200, { 'content-type': 'application/json' });
+          outgoing.end(
+            JSON.stringify({
+              value: { cwd: this.cwd, projectId: null, startSha: null },
+            }),
+          );
+          return;
+        }
+        const { host, port, token } = this.daemon();
+        const onward = request(
+          {
+            host,
+            port,
+            method: incoming.method,
+            path,
+            headers: { ...incoming.headers, authorization: `Bearer ${token}` },
+          },
+          (answer) => {
+            outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
+            let sent = 0;
+            answer.on('data', (chunk: Buffer) => {
+              sent += chunk.length;
+              if (this.cutAfter !== null && sent > this.cutAfter) {
+                outgoing.destroy();
+                answer.destroy();
+                return;
+              }
+              outgoing.write(chunk);
+            });
+            answer.on('end', () => outgoing.end());
+          },
+        );
+        onward.on('error', () => outgoing.destroy());
+        onward.end(Buffer.concat(chunks));
+      });
+    });
+    this.server.on('connection', (socket) => {
+      this.sockets.add(socket);
+      socket.on('error', () => undefined);
+      socket.on('close', () => this.sockets.delete(socket));
+      if (!this.open) {
+        socket.destroy();
+      }
+    });
+    this.server.on('upgrade', (incoming, socket: Socket, head) => {
+      const { host, port, token } = this.daemon();
+      const onward = connect(port, host, () => {
+        const headers = Object.entries(incoming.headers)
+          .map(([name, value]) => `${name}: ${String(value)}`)
+          .join('\r\n');
+        onward.write(
+          `GET ${incoming.url}&token=${token} HTTP/1.1\r\n${headers}\r\n\r\n`,
+        );
+        onward.write(head);
+        onward.pipe(socket).pipe(onward);
+      });
+      onward.on('error', () => socket.destroy());
+      socket.on('error', () => onward.destroy());
+      socket.on('close', () => onward.destroy());
+    });
+  }
+
+  async listen(): Promise<void> {
+    await new Promise<void>((resolve) => {
+      this.server.listen(0, '127.0.0.1', resolve);
+    });
+    this.port = (this.server.address() as AddressInfo).port;
+  }
+
+  cut(): void {
+    this.open = false;
+    for (const socket of this.sockets) {
+      socket.destroy();
+    }
+  }
+
+  mend(): void {
+    this.open = true;
+  }
+
+  link(state: 'ready' | 'no-answer' | 'needs-update' = 'ready') {
+    return {
+      id: MACHINE_ID,
+      name: 'Dev server',
+      geniroId: 'server-geniro',
+      state,
+      silentSince: state === 'no-answer' ? new Date().toISOString() : null,
+      port: this.port,
+      session: this.session,
+    };
+  }
+
+  async close(): Promise<void> {
+    this.cut();
+    await new Promise<void>((resolve) => {
+      this.server.close(() => resolve());
+    });
+  }
+}

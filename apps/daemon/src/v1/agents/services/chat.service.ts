@@ -103,6 +103,7 @@ import {
   type PressTrace,
   type ProjectChatSource,
   type RecommendationApply,
+  type RepositorySource,
   type RestartContinuationCommand,
   type ReviewPayload,
   type RowOrigin,
@@ -684,6 +685,13 @@ function monitorSinkOf(runId: string, cwd: string): MonitorSink {
     }),
   };
 }
+
+/** A start as it is asked: its place is settled before the chat is made. */
+export type PlacedChatInput = Parameters<ChatService['createChat']>[0] & {
+  /** Where the chat runs; absent and null are this Mac. */
+  location?: string | null;
+  repositorySource?: RepositorySource | null;
+};
 
 /**
  * Orchestrates a single-agent chat: validates the run's cwd, drives the chosen
@@ -3096,13 +3104,25 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /** {@link createChat} for a client's press, which may be repeated under the same `runId`. */
-  startChat(input: Parameters<ChatService['createChat']>[0]): Promise<RunWire> {
+  async startChat(input: PlacedChatInput): Promise<RunWire> {
+    const elsewhere = await this.remoteStart(input);
+    if (elsewhere !== null) {
+      return elsewhere;
+    }
     return this.messageSends.startRun(
       input.runId,
       async (runId) =>
         (await this.listChats('all', { runId }, { includeSystem: true }))[0],
       () => this.createChat(input),
     );
+  }
+
+  /** Who starts a chat on another machine; null from it is a chat of this Mac. */
+  private remoteStart: (input: PlacedChatInput) => Promise<RunWire | null> =
+    () => Promise.resolve(null);
+
+  useRemoteStart(start: typeof this.remoteStart): void {
+    this.remoteStart = start;
   }
 
   async createChat(input: {
@@ -3199,6 +3219,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
      * absent leaves it to the card and the folder (`ProjectScopeService`).
      */
     projectId?: string | null;
+    /** Sent with a chat another Geniro of the user's own starts here: used in place of this project's own instructions. */
+    projectInstructions?: string | null;
     /**
      * The message the client is about to send as this chat's first. Read once,
      * to list the memory entries it matches first in the run's index; never
@@ -3312,7 +3334,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         replyLanguage: input.replyLanguage?.trim() || null,
         projectId: placement.projectId,
         projectSource: placement.source,
-        projectInstructions: placement.instructions,
+        projectInstructions:
+          input.projectInstructions === undefined
+            ? placement.instructions
+            : input.projectInstructions,
         ...memory,
         ...knowledge,
         taskInstructions: input.taskInstructions?.trim() || null,

@@ -40,6 +40,10 @@ const PLACE_WORDS: Record<
     transcript: 'the folder itself,',
     prompt: "the user's own folder, which is in no git repository",
   },
+  machine: {
+    transcript: 'another machine, from',
+    prompt: "another machine of the user's",
+  },
 };
 
 /**

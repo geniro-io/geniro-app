@@ -4,6 +4,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { CallTokenRegistry } from '../../../auth/call-token.registry';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
+import { isMachineRun } from '../../machines/utils/machine-location';
 import { CallContextDao } from '../dao/call-context.dao';
 import { GoalCheckDao } from '../dao/goal-check.dao';
 import { ItemDao } from '../dao/item.dao';
@@ -239,7 +240,9 @@ export class RunTeardownService {
       // deleted at the end, once every process is closed and the run is gone.
       const run = await this.runDao.getById(runId, em);
       const transcripts =
-        run?.archivedAt !== null && run?.archivedAt !== undefined
+        run?.archivedAt !== null &&
+        run?.archivedAt !== undefined &&
+        !isMachineRun(run)
           ? {
               createdAt: run.createdAt,
               targets: await this.transcripts.collect(run, em),

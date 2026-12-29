@@ -1,0 +1,205 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { io, type Socket } from 'socket.io-client';
+
+import type {
+  ItemWire,
+  RunDeltaEvent,
+  RunStatusEvent,
+} from '../../agents/chat.types';
+import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
+import { MachineClient } from '../../machines/services/machine-client.service';
+import {
+  MachineLinks,
+  type OpenLink,
+} from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
+import { isTerminalRunStatus } from '../../runs/runs.types';
+import { MachineFactsSchema } from '../machine-chats.types';
+import { MachineCopiesService } from './machine-copies.service';
+
+interface Line {
+  /** Port and session: another pair is another way in, and the old line is dead. */
+  way: string;
+  socket: Socket;
+}
+
+/**
+ * One connection to each machine a chat of this Mac runs on. What happens in
+ * those chats comes through it and goes on to this Mac's windows as if it had
+ * happened here.
+ */
+@Injectable()
+export class MachineSocketsService {
+  private readonly logger = new Logger(MachineSocketsService.name);
+  private readonly lines = new Map<string, Line>();
+  private readonly watched = new Set<string>();
+  private readonly met = new Set<string>();
+
+  constructor(
+    private readonly links: MachineLinks,
+    private readonly client: MachineClient,
+    private readonly runs: MachineRuns,
+    private readonly bus: AgentEventBus,
+    private readonly copies: MachineCopiesService,
+  ) {}
+
+  /** Opens and drops connections to match the machines there are and the chats on them. */
+  sync(): void {
+    const open = new Map(
+      this.links
+        .all()
+        .flatMap(({ id }) => this.links.open(id) ?? [])
+        .map((link) => [link.id, link]),
+    );
+    for (const [id, line] of this.lines) {
+      const link = open.get(id);
+      if (link === undefined || wayOf(link) !== line.way) {
+        line.socket.disconnect();
+        this.lines.delete(id);
+      }
+    }
+    for (const id of this.met) {
+      if (!open.has(id)) {
+        this.met.delete(id);
+      }
+    }
+    for (const link of open.values()) {
+      if (!this.met.has(link.id)) {
+        this.met.add(link.id);
+        void this.meet(link);
+      }
+      if (!this.lines.has(link.id) && this.runs.on(link.id).length > 0) {
+        this.lines.set(link.id, this.connect(link));
+      }
+    }
+  }
+
+  /** A window opened the chat: its words are asked for as they are written. */
+  watch(runId: string): void {
+    this.watched.add(runId);
+    this.lineOf(runId)?.emit('join', { runId });
+  }
+
+  unwatch(runId: string): void {
+    if (this.watched.delete(runId)) {
+      this.lineOf(runId)?.emit('leave', { runId });
+    }
+  }
+
+  stop(): void {
+    for (const { socket } of this.lines.values()) {
+      socket.disconnect();
+    }
+    this.lines.clear();
+  }
+
+  private lineOf(runId: string): Socket | undefined {
+    const machineId = this.runs.machineOf(runId);
+    return machineId === null ? undefined : this.lines.get(machineId)?.socket;
+  }
+
+  /** Which CLIs the machine has: what may be started there. */
+  private async meet(link: OpenLink): Promise<void> {
+    try {
+      const { format, agents } = MachineFactsSchema.parse(
+        await this.client.json(link, {
+          method: 'GET',
+          path: '/v1/machine-exchange',
+          guest: false,
+        }),
+      );
+      this.links.setAgents(
+        link.id,
+        format === MACHINE_EXCHANGE_FORMAT ? agents : [],
+      );
+    } catch {
+      // An older Geniro there has no such address; a lost answer is asked for again.
+      this.met.delete(link.id);
+    }
+  }
+
+  private connect(link: OpenLink): Line {
+    const socket = io(`http://127.0.0.1:${link.port}`, {
+      path: '/ws',
+      transports: ['websocket'],
+      auth: { token: '' },
+      extraHeaders: this.client.credentials(link),
+    });
+    socket.on('connect', () => {
+      for (const runId of this.runs.on(link.id)) {
+        if (this.watched.has(runId)) {
+          socket.emit('join', { runId });
+        }
+      }
+      void this.catchUpAll(link.id);
+    });
+    const ofCopy = (runId: unknown): runId is string =>
+      typeof runId === 'string' && this.runs.machineOf(runId) === link.id;
+    socket.on('item', (item: ItemWire) => {
+      if (ofCopy(item.runId)) {
+        this.bus.publish({ runId: item.runId, item });
+        this.copies.catchUpSoon(item.runId);
+      }
+    });
+    socket.on('agent_delta', (delta: RunDeltaEvent) => {
+      if (ofCopy(delta.runId)) {
+        this.bus.publishDelta(delta);
+      }
+    });
+    socket.on('run_status', (event: RunStatusEvent) => {
+      if (ofCopy(event.runId)) {
+        void this.passStatus(event);
+      }
+    });
+    socket.on('thread_messages_changed', ({ runId }: { runId: string }) => {
+      if (ofCopy(runId)) {
+        this.bus.publishThreadMessagesChanged(runId);
+      }
+    });
+    socket.on('review_comments_changed', ({ runId }: { runId: string }) => {
+      if (ofCopy(runId)) {
+        this.bus.publishReviewCommentsChanged(runId);
+      }
+    });
+    socket.on('runs_changed', ({ runs }: { runs: { id: string }[] }) => {
+      for (const { id } of runs) {
+        if (ofCopy(id)) {
+          void this.copies.catchUp(id, true);
+        }
+      }
+    });
+    socket.on('run_deleted', ({ runId }: { runId: string }) => {
+      if (ofCopy(runId)) {
+        void this.copies.catchUp(runId, true);
+      }
+    });
+    return { way: wayOf(link), socket };
+  }
+
+  /** How far this Mac read the chat is its own. An ending is told once the copy holds it: a card and a schedule read it there. */
+  private async passStatus({
+    lastReadRootSeq: _theirs,
+    ...event
+  }: RunStatusEvent): Promise<void> {
+    if (event.status !== null && isTerminalRunStatus(event.status)) {
+      await this.copies.catchUp(event.runId, true);
+    } else if (event.status !== null) {
+      void this.copies.catchUp(event.runId);
+    } else {
+      this.copies.catchUpSoon(event.runId);
+    }
+    this.bus.publishRunStatus(event);
+  }
+
+  private async catchUpAll(machineId: string): Promise<void> {
+    for (const runId of this.runs.on(machineId)) {
+      await this.copies.catchUp(runId, true);
+    }
+    this.logger.log(`caught up with the chats of a machine`);
+  }
+}
+
+function wayOf({ port, session }: OpenLink): string {
+  return `${port} ${session}`;
+}

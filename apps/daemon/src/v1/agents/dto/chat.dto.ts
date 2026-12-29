@@ -2,6 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import { AgentKindSchema } from '../../runs/runs.types';
+import { RepositorySourceSchema, RunLocationSchema } from '../chat.types';
 import {
   ActionPressWireSchema,
   ActivityWindowFields,
@@ -198,6 +199,9 @@ export const createChatSchema = z.object({
   replyLanguage: ReplyLanguageSchema.optional(),
   /** The user's per-CLI switches; the run records the copy it was created with, and each turn reads the current switches. */
   agentOptions: AgentOptionsSchema.optional(),
+  location: RunLocationSchema.nullable().optional(),
+  /** The repository of `cwd` as Electron main read it, for a chat on another machine. */
+  repositorySource: RepositorySourceSchema.nullable().optional(),
   /**
    * A conversation this CLI already holds (`GET /v1/agents/sessions`), taken
    * over by the new thread instead of a fresh session being started.

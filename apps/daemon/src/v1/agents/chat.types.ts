@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { InterruptCause } from '../../utils/stop-cause';
 import type { BrowserOutcome } from '../browser/browser.types';
+import { RunMachineSchema } from '../machines/machines.types';
 import type { ProjectInstructionBlock } from '../projects/projects.types';
 import type { Item } from '../runs/entity/item.entity';
 import type { Run } from '../runs/entity/run.entity';
@@ -5559,6 +5560,34 @@ export const DEFAULT_KEPT_SESSION_IDLE_MINUTES = 60;
 export const MIN_KEPT_SESSION_IDLE_MINUTES = 5;
 export const MAX_KEPT_SESSION_IDLE_MINUTES = 180;
 
+/** What Electron main read of the project folder: the daemon runs no git. */
+export const RepositorySourceSchema = z
+  .object({
+    repositoryUrl: z
+      .string()
+      .max(2_000)
+      .nullable()
+      .describe('The folder’s `origin`, with no login in it'),
+    ref: z.string().max(400).nullable().describe('The branch to start from'),
+    pushed: z
+      .boolean()
+      .describe('`origin` has that branch with every commit made here'),
+    folder: z
+      .string()
+      .max(1_000)
+      .default('')
+      .describe('Where in the repository the chat works; empty for its root'),
+  })
+  .meta({ id: 'RepositorySource' });
+export type RepositorySource = z.infer<typeof RepositorySourceSchema>;
+
+export const RunLocationSchema = z
+  .string()
+  .max(200)
+  .describe(
+    '`machine:<id>`: a machine of Settings → Machines. Absent: this Mac',
+  );
+
 /**
  * How many kept processes a user may allow (`Settings.keptSessionLimit`), and
  * the floor of the automatic ceiling too: below two there is no point keeping
@@ -9493,6 +9522,10 @@ export const ChatExportRunSchema = z
     status: RunStatusSchema,
     title: z.string().nullable(),
     agentKind: AgentKindSchema.nullable(),
+    location: z
+      .string()
+      .nullable()
+      .describe('Where it ran: `machine:<id>`; null is this Mac'),
     cwd: z.string().nullable(),
     startSha: z
       .string()
@@ -11865,6 +11898,15 @@ export const RunWireSchema = z.object({
     .describe(
       "That card's own identifier — `GEN-12` — or null for a run no card started, and for a task run made before this was recorded. Denormalized onto the run so the chat list can label a thread with the card it is working without joining two more tables",
     ),
+  location: z
+    .string()
+    .nullable()
+    .describe(
+      'Where the chat runs; null for this Mac, `machine:<id>` for another machine of the user’s own',
+    ),
+  machine: RunMachineSchema.nullable().describe(
+    'The machine the chat runs on, whose own row this is; null for this Mac',
+  ),
   workplace: TaskRunPlaceSchema.nullable().describe(
     "Whether this run works in a git worktree of its card's own, in its folder's current checkout or in a folder in no git repository, as recorded when it was put there; null for a run no card started",
   ),

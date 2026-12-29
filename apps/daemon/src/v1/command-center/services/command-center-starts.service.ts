@@ -316,6 +316,11 @@ export class CommandCenterStartsService
         continue;
       }
       const folder = task.folder ?? project.folder;
+      const elsewhere = await this.workplaces.worksElsewhere(
+        task,
+        project,
+        this.em.fork(),
+      );
       cards.push({
         kind: 'card',
         taskId: task.id,
@@ -323,11 +328,14 @@ export class CommandCenterStartsService
         title: task.title,
         status: task.status,
         folder,
-        checkout: this.workplaces.usesCheckout(
-          task,
-          project,
-          await checkoutStateOf(folder),
-        ),
+        checkout:
+          !elsewhere &&
+          this.workplaces.usesCheckout(
+            task,
+            project,
+            await checkoutStateOf(folder),
+          ),
+        elsewhere,
         startedBy: task.startRequestKind === 'analysis' ? 'user' : 'manager',
       });
     }

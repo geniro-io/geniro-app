@@ -11,6 +11,7 @@ import {
   AgentMcpConfigWireSchema,
   AgentMcpListingWireSchema,
   AgentMcpServerDefinitionsWireSchema,
+  RunLocationSchema,
 } from '../chat.types';
 
 /**
@@ -32,6 +33,7 @@ import {
 export const listMcpServersQuerySchema = z.object({
   agent: AgentKindSchema,
   cwd: z.string().min(1).optional(),
+  location: RunLocationSchema.optional(),
   configDir: z.string().min(1).optional(),
   refresh: z.stringbool().optional(),
 });

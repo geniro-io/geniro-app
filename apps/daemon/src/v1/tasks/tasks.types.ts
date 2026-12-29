@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { RepositorySource } from '../agents/chat.types';
 import {
   type ChatApprovalMode,
   ChatApprovalModeSchema,
@@ -253,10 +254,10 @@ export type WorkingThread = z.infer<typeof WorkingThreadSchema>;
  */
 export const TaskWorkplaceSchema = z.object({
   place: z
-    .enum(['worktree', 'checkout', 'thread'])
+    .enum(['worktree', 'checkout', 'thread', 'machine'])
     .meta({ id: 'TaskWorkplaceKind' })
     .describe(
-      "A git worktree of the card's own; the checkout its folder already is; or, for an attached card, the folder of its thread",
+      "A git worktree of the card's own; the checkout its folder already is; for an attached card, the folder of its thread; or another machine, which cuts one there",
     ),
   folder: z
     .string()
@@ -761,6 +762,7 @@ export interface ProjectRunStart extends Pick<
   | 'agentOptions'
   | 'startSha'
   | 'startDirty'
+  | 'repositorySource'
 > {
   projectId: string;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */
@@ -770,6 +772,8 @@ export interface ProjectRunStart extends Pick<
   /** The agent or team the request named and its settings, read before the project's. */
   target: RunTargetLevel;
   startedBy: TaskRunStarter;
+  /** The work is done on this Mac's board, which an agent on another machine cannot reach. */
+  needsGeniroTools?: true;
   /**
    * A schedule's run: it works in the fire's own worktree when main cut one
    * (`worktree`), is linked to its schedule, and opens with `firstRow`.
@@ -818,6 +822,8 @@ export const TaskViewWireSchema = z.object({
 export type TaskViewWire = z.infer<typeof TaskViewWireSchema>;
 
 export interface StartTaskRun {
+  /** The project's repository as main read it: what an agent on another machine starts from. */
+  repositorySource?: RepositorySource | null;
   branch?: string;
   /** Started with no worktree, in the card's folder as it is checked out. */
   checkout?: boolean;

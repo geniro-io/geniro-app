@@ -1,0 +1,522 @@
+import { randomUUID } from 'node:crypto';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  afterAllDaemon,
+  beforeAllDaemon,
+  bootDaemon,
+  type BootedDaemon,
+  stopDaemon,
+} from './__tests__/boot-daemon';
+import { THREAD_OVERVIEW_PARTS } from './v1/agents/chat.types';
+import { writeScriptedClaude } from './v1/external-api/__tests__/scripted-claude';
+import {
+  Gateway,
+  LOCATION,
+  SOURCE,
+} from './v1/machine-chats/__tests__/two-geniros';
+
+/** A chat of this Mac that runs on the user's server: two real daemons and a way between them. */
+
+let root: string;
+let mac: BootedDaemon;
+let server: BootedDaemon;
+let gateway: Gateway;
+
+interface Reply {
+  status: number;
+  body: any;
+}
+
+async function ask(
+  { info }: BootedDaemon,
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<Reply> {
+  const response = await fetch(`http://${info.host}:${info.port}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${info.token}`,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...headers,
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === '' ? null : JSON.parse(text),
+  };
+}
+
+const boot = (name: 'mac' | 'server'): Promise<BootedDaemon> =>
+  bootDaemon(join(root, name), {
+    GENIRO_CLI_PATHS: JSON.stringify({
+      claude: name === 'server' ? join(root, 'claude') : '/usr/bin/false',
+      codex: '/usr/bin/false',
+      'cursor-agent': '/usr/bin/false',
+      grok: '/usr/bin/false',
+    }),
+  });
+
+const push = (state?: 'ready' | 'no-answer' | 'needs-update') =>
+  ask(mac, 'PUT', '/v1/machines/links', { machines: [gateway.link(state)] });
+
+function rowsOf<Row>(
+  name: 'mac' | 'server',
+  table: string,
+  runId: string,
+): Row[] {
+  const database = new DatabaseSync(join(root, name, 'geniro.db'), {
+    readOnly: true,
+  });
+  try {
+    const key = table === 'runs' ? 'id' : 'run_id';
+    return database
+      .prepare(`select * from ${table} where ${key} = ?`)
+      .all(runId) as Row[];
+  } finally {
+    database.close();
+  }
+}
+
+const itemsOf = (name: 'mac' | 'server', runId: string) =>
+  rowsOf<{ seq: number; payload: string }>(name, 'items', runId)
+    .toSorted((a, b) => a.seq - b.seq)
+    .map(({ seq, payload }) => ({ seq, payload }));
+
+async function row(
+  daemon: BootedDaemon,
+  runId: string,
+): Promise<Record<string, unknown>> {
+  const chats = await ask(daemon, 'GET', `/v1/chats?runId=${runId}`);
+  const teams = await ask(daemon, 'GET', `/v1/teams/runs?runId=${runId}`);
+  return [...chats.body, ...teams.body][0] as Record<string, unknown>;
+}
+
+const settled = (runId: string) =>
+  vi.waitFor(async () => {
+    const wire = await row(mac, runId);
+    expect(['completed', 'failed', 'cancelled']).toContain(wire?.status);
+    return wire;
+  });
+
+const same = (runId: string) =>
+  vi.waitFor(() => {
+    const there = itemsOf('server', runId);
+    expect(there.length).toBeGreaterThan(0);
+    expect(itemsOf('mac', runId)).toEqual(there);
+  });
+
+async function start(message?: string): Promise<string> {
+  const runId = randomUUID();
+  const started = await ask(mac, 'POST', '/v1/chats', {
+    runId,
+    agentKind: 'claude',
+    cwd: join(root, 'shelf'),
+    approvalMode: 'ask',
+    location: LOCATION,
+    repositorySource: SOURCE,
+  });
+  expect(started.status, JSON.stringify(started.body)).toBe(201);
+  expect(started.body.id).toBe(runId);
+  if (message !== undefined) {
+    const sent = await say(runId, message);
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+  }
+  return runId;
+}
+
+const say = (runId: string, text: string, headers = {}) =>
+  ask(
+    mac,
+    'POST',
+    `/v1/chats/${runId}/messages`,
+    { text, clientMessageId: randomUUID() },
+    headers,
+  );
+
+beforeAllDaemon(async () => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-machine-')));
+  for (const folder of ['mac', 'server', 'shelf', 'there']) {
+    mkdirSync(join(root, folder));
+  }
+  writeFileSync(join(root, 'prompts.log'), '');
+  writeScriptedClaude(join(root, 'claude'), join(root, 'prompts.log'));
+  [mac, server] = await Promise.all([boot('mac'), boot('server')]);
+  gateway = new Gateway(() => server.info, join(root, 'there'));
+  await gateway.listen();
+  expect((await push()).status).toBe(200);
+  await vi.waitFor(async () => {
+    const { body } = await ask(mac, 'GET', '/v1/machines');
+    expect(body.machines[0].agents).toContain('claude');
+  });
+});
+
+afterAllDaemon(async () => {
+  await gateway.close();
+  await Promise.all([stopDaemon(mac.child), stopDaemon(server.child)]);
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe('a chat of this Mac on the user’s server', () => {
+  it('starts under one id on both, and belongs to the server', async () => {
+    const runId = await start('Hello');
+    const wire = await settled(runId);
+
+    expect(wire).toMatchObject({
+      location: LOCATION,
+      status: 'completed',
+      machine: { name: 'Dev server', gone: false },
+    });
+    const [copy] = rowsOf<Record<string, unknown>>('mac', 'runs', runId);
+    const [original] = rowsOf<Record<string, unknown>>('server', 'runs', runId);
+    expect(copy).toMatchObject({
+      location: LOCATION,
+      cwd: null,
+      profile_id: original!.profile_id,
+    });
+    expect(original).toMatchObject({
+      location: null,
+      cwd: join(root, 'there'),
+    });
+    expect(gateway.calls.at(-1)).toMatchObject({
+      channel: 'geniro:placeMachineChat',
+      args: [
+        {
+          runId,
+          repositoryUrl: SOURCE.repositoryUrl,
+          ref: 'main',
+          folder: '',
+        },
+      ],
+    });
+    await same(runId);
+    expect(readFileSync(join(root, 'prompts.log'), 'utf8')).toContain('Hello');
+  });
+
+  it('asks and is answered through this Mac, and a phone gets a phone’s rights', async () => {
+    const runId = await start('RUN make');
+    const card = await vi.waitFor(async () => {
+      const { body } = await ask(mac, 'GET', `/v1/chats/${runId}/items`);
+      const items = body.items as { kind: string; payload: { id: string } }[];
+      const asked = items.find(({ kind }) => kind === 'approval_request');
+      expect(asked).toBeDefined();
+      return asked!;
+    });
+    await vi.waitFor(async () =>
+      expect(await row(mac, runId)).toMatchObject({
+        status: 'running',
+        awaiting: 'approval',
+      }),
+    );
+
+    const path = `/v1/chats/${runId}/questions/${encodeURIComponent(card.payload.id)}/verdict`;
+    const answered = await ask(
+      mac,
+      'POST',
+      path,
+      { allow: true },
+      {
+        'x-geniro-via': 'remote',
+      },
+    );
+    expect(answered.status, JSON.stringify(answered.body)).toBe(204);
+    expect(gateway.seen.at(-1)).toMatchObject({ path, via: 'remote' });
+    await settled(runId);
+    await same(runId);
+    expect(JSON.stringify(itemsOf('mac', runId))).toContain('Ran it');
+  });
+
+  it('refuses while the server is silent, writes nothing, and catches up after', async () => {
+    const release = join(root, 'release');
+    const runId = await start(`WORK ${release}`);
+    await same(runId);
+    gateway.cut();
+    await push('no-answer');
+    const before = itemsOf('mac', runId);
+
+    const refused = await say(runId, 'Are you there?');
+    expect(refused).toMatchObject({
+      status: 409,
+      body: { code: 'MACHINE_UNREACHABLE' },
+    });
+    const stopped = await ask(mac, 'POST', `/v1/chats/${runId}/cancel`);
+    expect(stopped.body.code).toBe('MACHINE_UNREACHABLE');
+    expect(itemsOf('mac', runId)).toEqual(before);
+    const read = await ask(mac, 'GET', `/v1/chats/${runId}/items`);
+    expect(read.status).toBe(200);
+    expect(read.body.items).toHaveLength(before.length);
+    for (const part of [
+      'state',
+      `overview?parts=${encodeURIComponent(THREAD_OVERVIEW_PARTS.join())}`,
+      'timeline',
+      'waterfall',
+      'artifacts',
+      'team-notes',
+      'outcomes',
+      'totals',
+      'metrics',
+      'goals',
+      'review-comments',
+      'analysis',
+      'lessons',
+      'export',
+      'search?query=there',
+    ]) {
+      const answer = await ask(mac, 'GET', `/v1/chats/${runId}/${part}`);
+      expect([part, answer.status]).toEqual([part, 200]);
+    }
+
+    writeFileSync(release, '');
+    await vi.waitFor(async () =>
+      expect((await row(server, runId)).status).toBe('completed'),
+    );
+    gateway.mend();
+    await push();
+    expect((await settled(runId)).status).toBe('completed');
+    await same(runId);
+  });
+
+  it('leaves a working chat alone when this Mac starts again', async () => {
+    const release = join(root, 'release-2');
+    const runId = await start(`WORK ${release}`);
+    await same(runId);
+    await stopDaemon(mac.child);
+    mac = await boot('mac');
+    expect(await row(mac, runId)).toMatchObject({ status: 'running' });
+    expect((await ask(mac, 'GET', '/v1/agents/activity')).body).toEqual({
+      working: false,
+    });
+
+    await push();
+    writeFileSync(release, '');
+    expect((await settled(runId)).status).toBe('completed');
+    await same(runId);
+  }, 0);
+
+  it('counts one chat’s work once however often it is copied', async () => {
+    const runId = await start('Count me');
+    await settled(runId);
+    await same(runId);
+    const figures = () => ask(mac, 'GET', `/v1/chats/${runId}/totals`);
+    const there = await ask(server, 'GET', `/v1/chats/${runId}/totals`);
+    gateway.cut();
+    await push('no-answer');
+    expect((await figures()).body).toEqual(there.body);
+    const events = rowsOf('mac', 'usage_events', runId).length;
+    gateway.mend();
+    await push();
+    await push('no-answer');
+    await push();
+    await say(runId, 'Again');
+    await settled(runId);
+    await same(runId);
+    expect(rowsOf('mac', 'usage_events', runId)).toHaveLength(
+      rowsOf('server', 'usage_events', runId).length,
+    );
+    expect(events).toBeLessThanOrEqual(
+      rowsOf('mac', 'usage_events', runId).length,
+    );
+  });
+
+  it('copies thousands of missed rows whole through a connection that keeps breaking', async () => {
+    const runId = await start('Talk a lot');
+    await settled(runId);
+    await same(runId);
+    gateway.cut();
+    await push('no-answer');
+    const before = await row(mac, runId);
+
+    const database = new DatabaseSync(join(root, 'server', 'geniro.db'));
+    const rows = database
+      .prepare('select * from items where run_id = ? order by seq')
+      .all(runId);
+    const last = rows.at(-1)!;
+    const columns = Object.keys(last);
+    const add = database.prepare(
+      `insert into items (${columns.join(', ')}) values (${columns.map(() => '?').join(', ')})`,
+    );
+    database.exec('begin');
+    for (let extra = 1; extra <= 5_000; extra += 1) {
+      const copy = {
+        ...last,
+        id: randomUUID(),
+        seq: Number(last.seq) + extra,
+        payload: JSON.stringify({
+          text: `${extra} ${'word '.repeat(extra % 90)}`,
+        }),
+      };
+      add.run(...columns.map((column) => copy[column as keyof typeof copy]));
+    }
+    // The CLI's own number of a message is written into it later, and moves no date.
+    const said = rows.find(({ role }) => role === 'user')!;
+    database
+      .prepare('update items set payload = ? where id = ?')
+      .run(
+        JSON.stringify({ ...JSON.parse(String(said.payload)), late: 'mark' }),
+        said.id!,
+      );
+    database.exec('commit');
+    database.close();
+
+    gateway.mend();
+    let draw = 7;
+    let grown = 0;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      draw = (draw * 16_807) % 2_147_483_647;
+      gateway.cutAfter = draw % 400_000;
+      const asked = gateway.seen.length;
+      await push();
+      await vi.waitFor(() =>
+        expect(gateway.seen.length).toBeGreaterThan(asked + 1),
+      );
+      await push('no-answer');
+      grown = itemsOf('mac', runId).length;
+    }
+    expect(grown).toBeGreaterThan(rows.length);
+    expect(grown).toBeLessThan(rows.length + 5_000);
+    gateway.cutAfter = null;
+    await push();
+    await vi.waitFor(() =>
+      expect(itemsOf('mac', runId)).toEqual(itemsOf('server', runId)),
+    );
+    expect(itemsOf('mac', runId)).toHaveLength(rows.length + 5_000);
+    const after = await row(mac, runId);
+    for (const field of ['project', 'taskId', 'groupId', 'color', 'notes']) {
+      expect(after[field]).toEqual(before[field]);
+    }
+  }, 0);
+
+  it('sends a saved agent and a team as they stand, with the instructions of this Mac’s project', async () => {
+    const project = await ask(mac, 'POST', '/v1/projects', {
+      name: 'Shelf',
+      folder: join(root, 'shelf'),
+      instructionBlocks: [{ id: 'house', title: 'House', text: 'Say please' }],
+    });
+    expect(project.status, JSON.stringify(project.body)).toBe(201);
+    const save = async (name: string): Promise<string> => {
+      const agent = await ask(mac, 'POST', '/v1/agent-library', {
+        agent: { name, agent: 'claude', approval: 'auto' },
+        projectId: null,
+      });
+      expect(agent.status, JSON.stringify(agent.body)).toBe(201);
+      return agent.body.id as string;
+    };
+    const linus = await save('Linus');
+    const team = await ask(mac, 'POST', '/v1/teams/of-agents', {
+      definition: {
+        name: 'Pair',
+        members: [
+          { id: 'lead', uses: linus },
+          { id: 'second', uses: await save('Grace') },
+        ],
+        lead: 'lead',
+        instructionBlocks: [],
+      },
+    });
+    expect(team.status, JSON.stringify(team.body)).toBe(201);
+    const input = {
+      cwd: join(root, 'shelf'),
+      prompt: 'Hello both',
+      location: LOCATION,
+      repositorySource: SOURCE,
+    };
+    for (const path of [
+      `/v1/agent-library/${linus}/runs`,
+      `/v1/teams/${team.body.slug}/runs`,
+    ]) {
+      const runId = randomUUID();
+      const started = await ask(mac, 'POST', path, { ...input, runId });
+      expect(started.status, JSON.stringify(started.body)).toBe(201);
+      expect(started.body).toMatchObject({
+        id: runId,
+        location: LOCATION,
+        project: { id: project.body.id },
+      });
+      expect((await settled(runId)).status).toBe('completed');
+      await same(runId);
+      const [there] = rowsOf<any>('server', 'runs', runId);
+      expect(there.project_instructions).toContain('Say please');
+    }
+    expect((await ask(server, 'GET', '/v1/teams')).body).toEqual([]);
+  }, 0);
+
+  it('keeps what this Mac says of the chat, and shelves and deletes it on both', async () => {
+    const runId = await start('Shelve me');
+    await settled(runId);
+    await ask(mac, 'PUT', `/v1/chats/${runId}/color`, { color: 'red' });
+    await ask(mac, 'PATCH', `/v1/chats/${runId}/notes`, {
+      notes: 'mine',
+      base: '',
+    });
+    const renamed = await ask(mac, 'PATCH', `/v1/chats/${runId}`, {
+      title: 'Shelf work',
+    });
+    expect(renamed.body).toMatchObject({ title: 'Shelf work', color: 'red' });
+    expect(await row(server, runId)).toMatchObject({
+      title: 'Shelf work',
+      color: null,
+    });
+
+    const archived = await ask(mac, 'POST', `/v1/chats/${runId}/archive`);
+    expect(archived.status, JSON.stringify(archived.body)).toBe(200);
+    expect(archived.body).toMatchObject({ color: 'red', notes: 'mine' });
+    expect(archived.body.archivedAt).not.toBeNull();
+    expect(rowsOf<any>('server', 'runs', runId)[0].archived_at).not.toBeNull();
+    await ask(mac, 'POST', `/v1/chats/${runId}/unarchive`);
+    expect(rowsOf<any>('server', 'runs', runId)[0].archived_at).toBeNull();
+    expect((await row(mac, runId)).archivedAt).toBeNull();
+
+    gateway.cut();
+    await push('no-answer');
+    const refused = await ask(mac, 'DELETE', `/v1/chats/${runId}`);
+    expect(refused.body.code).toBe('MACHINE_UNREACHABLE');
+    const here = await ask(mac, 'DELETE', `/v1/chats/${runId}?copy=only`);
+    expect(here.body).toEqual({ deleted: true });
+    expect(rowsOf('mac', 'runs', runId)).toEqual([]);
+    expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
+    gateway.mend();
+    await push();
+
+    const other = await start('Delete me');
+    await settled(other);
+    expect((await ask(mac, 'DELETE', `/v1/chats/${other}`)).status).toBe(200);
+    expect(rowsOf('server', 'runs', other)).toEqual([]);
+    expect(rowsOf('mac', 'items', other)).toEqual([]);
+  });
+
+  it('refuses before anything is made when the code cannot get there', async () => {
+    const calls = gateway.calls.length;
+    const asked = {
+      agentKind: 'claude',
+      cwd: join(root, 'shelf'),
+      location: LOCATION,
+    };
+    for (const [source, code] of [
+      [{ ...SOURCE, pushed: false }, 'MACHINE_BRANCH_NOT_PUSHED'],
+      [{ ...SOURCE, repositoryUrl: null }, 'MACHINE_NO_REPOSITORY'],
+    ] as const) {
+      const refused = await ask(mac, 'POST', '/v1/chats', {
+        ...asked,
+        repositorySource: source,
+      });
+      expect(refused.body.code).toBe(code);
+    }
+    expect(gateway.calls).toHaveLength(calls);
+  });
+});

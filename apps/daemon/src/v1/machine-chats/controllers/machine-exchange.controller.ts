@@ -1,0 +1,82 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+  StreamableFile,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ZodResponse } from 'nestjs-zod';
+
+import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import {
+  CopyFileQueryDto,
+  CopyPageDto,
+  CopyRequestDto,
+  FinishedChatsDto,
+  FinishedChatsQueryDto,
+  MachineFactsDto,
+  MachineStartDto,
+} from '../dto/machine-chats.dto';
+import type {
+  CopyPage,
+  FinishedChats,
+  MachineFacts,
+} from '../machine-chats.types';
+import { MachineExchangeService } from '../services/machine-exchange.service';
+
+/** What another Geniro of the same owner asks this one. */
+@Controller('v1/machine-exchange')
+@UseGuards(DesktopOnlyGuard)
+@ApiTags('machines')
+@ApiBearerAuth()
+export class MachineExchangeController {
+  constructor(private readonly exchange: MachineExchangeService) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'readMachineFacts' })
+  @ZodResponse({ status: 200, type: MachineFactsDto })
+  facts(): MachineFacts {
+    return this.exchange.facts();
+  }
+
+  @Post('chats')
+  @ApiOperation({ operationId: 'startGivenChat' })
+  @ZodResponse({ status: 201, type: CopyPageDto })
+  start(@Body() body: MachineStartDto): Promise<CopyPage> {
+    return this.exchange.start(body);
+  }
+
+  @Post('chats/:runId/copy')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'readChatCopy' })
+  @ZodResponse({ status: 200, type: CopyPageDto })
+  copy(
+    @Param('runId') runId: string,
+    @Body() body: CopyRequestDto,
+  ): Promise<CopyPage> {
+    return this.exchange.copy(runId, body);
+  }
+
+  /** Whose folder may go. Asked by this machine's own process, which made it. */
+  @Post('chats/finished')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'findFinishedMachineChats' })
+  @ZodResponse({ status: 200, type: FinishedChatsDto })
+  finished(@Body() { runIds }: FinishedChatsQueryDto): Promise<FinishedChats> {
+    return this.exchange.finished(runIds);
+  }
+
+  @Get('chats/:runId/file')
+  @ApiOperation({ operationId: 'readChatCopyFile' })
+  async file(
+    @Param('runId') runId: string,
+    @Query() { path }: CopyFileQueryDto,
+  ): Promise<StreamableFile> {
+    return new StreamableFile(await this.exchange.file(runId, path));
+  }
+}

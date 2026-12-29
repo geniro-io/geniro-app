@@ -70,6 +70,7 @@ import { createPinoSinkStream } from './v1/diagnostics/utils/pino-sink-stream';
 import { registerSecret } from './v1/diagnostics/utils/redact';
 import { SinkLogger } from './v1/diagnostics/utils/sink-logger';
 import { KnowledgeTextIndexService } from './v1/knowledge/services/knowledge-text-index.service';
+import { MachineCopiesService } from './v1/machine-chats/services/machine-copies.service';
 import { MemoryReviewService } from './v1/memory/services/memory-review.service';
 import { MemoryTextIndexService } from './v1/memory/services/memory-text-index.service';
 import { MemoryUsageBackfillService } from './v1/memory/services/memory-usage-backfill.service';
@@ -384,6 +385,7 @@ bootstrapper.addExtension(
       // reconciled, continued or woken here. The boot that creates it stamps
       // every run already in the database as this profile's.
       const profileId = await app.get(ProfileIdentityService).ownId();
+      await app.get(MachineCopiesService).load();
 
       // Reconcile chat runs left `running` by a prior crash / SIGKILL. Runs HERE
       // (after the schema sync, before listen), in this explicit order. Nest's

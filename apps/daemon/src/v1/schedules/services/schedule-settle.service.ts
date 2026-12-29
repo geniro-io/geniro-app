@@ -35,7 +35,7 @@ export class ScheduleSettleService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.bus.allStatuses().subscribe((event) => {
+    this.bus.allStatuses({ copies: true }).subscribe((event) => {
       if (
         event.status === null ||
         event.status === undefined ||

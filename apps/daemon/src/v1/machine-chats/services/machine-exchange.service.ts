@@ -1,0 +1,208 @@
+import { createReadStream, type ReadStream } from 'node:fs';
+import { join } from 'node:path';
+
+import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
+
+import { environment } from '../../../environments';
+import { ItemDao } from '../../agents/dao/item.dao';
+import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { ChatService } from '../../agents/services/chat.service';
+import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import { resolveAgentBinary } from '../../agents/utils/agent-binary';
+import { isExecutableOnPath } from '../../agents/utils/executable-on-path';
+import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
+import type { AgentKind } from '../../runs/runs.types';
+import { TeamExecutorService } from '../../teams/services/team-executor.service';
+import { MachineCopyDao, type RawRow } from '../dao/machine-copy.dao';
+import type {
+  CopyPage,
+  CopyRequest,
+  FinishedChats,
+  MachineFacts,
+  MachineStart,
+} from '../machine-chats.types';
+import { filesOf } from '../utils/chat-files';
+import { digestOf, digestOfRows, messageDigests } from '../utils/digest';
+
+const PAGE_ROWS = 400;
+const PAGE_CHARS = 4_000_000;
+
+/**
+ * The side of the machine a chat runs on: what the owner's other Geniro asks
+ * to start one here and to keep its copy of it.
+ */
+@Injectable()
+export class MachineExchangeService {
+  constructor(
+    private readonly rows: MachineCopyDao,
+    private readonly items: ItemDao,
+    private readonly seqs: ItemSeqAllocator,
+    private readonly chats: ChatService,
+    private readonly teams: TeamExecutorService,
+    private readonly adapters: AgentAdapterRegistry,
+  ) {}
+
+  facts(): MachineFacts {
+    return {
+      format: MACHINE_EXCHANGE_FORMAT,
+      agents: [...this.adapters.all().keys()].filter(isInstalled),
+    };
+  }
+
+  /** Starts the chat as it was put together elsewhere; this library and its projects' instructions take no part. */
+  async start({
+    format,
+    projectInstructions,
+    chat,
+    team,
+  }: MachineStart): Promise<CopyPage> {
+    assertFormat(format);
+    if (chat !== undefined) {
+      this.assertInstalled([{ name: null, agent: chat.agentKind }]);
+      const { id } = await this.chats.startChat({
+        ...chat,
+        projectInstructions,
+      });
+      return this.wholePage(id);
+    }
+    if (team === undefined) {
+      throw new BadRequestException('NOTHING_TO_START');
+    }
+    const { slug, name, agentId, team: members, ...input } = team;
+    this.assertInstalled(members.members);
+    const { id } = await this.teams.startGivenTeam({
+      ...input,
+      slug,
+      team: {
+        ...members,
+        members: members.members.map((member) => ({
+          ...member,
+          ...(member.pool === undefined
+            ? {}
+            : { pool: member.pool.filter(({ agent }) => isInstalled(agent)) }),
+        })),
+      },
+      given: { name, agentId, projectInstructions },
+    });
+    return this.wholePage(id);
+  }
+
+  /** What a copy lacks: rows first, everything beside them with the last of them. */
+  async copy(runId: string, request: CopyRequest): Promise<CopyPage> {
+    assertFormat(request.format);
+    const run = await this.rows.runRow(runId);
+    const [wire] = await this.chats.runWiresOf([runId]);
+    if (run === undefined || wire === undefined) {
+      throw new NotFoundException('RUN_NOT_FOUND', `run ${runId} not found`);
+    }
+    const through = this.seqs.writtenThrough(
+      runId,
+      await this.items.maxSeq(runId, this.rows.fork()),
+    );
+    const read = await this.rows.itemsAfter(
+      runId,
+      request.afterSeq,
+      through,
+      PAGE_ROWS,
+    );
+    const items = fitting(read);
+    const last = Number(items.at(-1)?.seq ?? request.afterSeq);
+    const more = last < through && items.length > 0;
+    const messages = messageDigests(
+      await this.rows.userMessages(runId, request.afterSeq),
+    );
+    return {
+      format: MACHINE_EXCHANGE_FORMAT,
+      items,
+      more,
+      rewritten: await this.rows.itemsAt(runId, request.rows ?? []),
+      messages: digestOf(messages) === request.messages ? null : messages,
+      run,
+      wire: { ...wire },
+      tables:
+        more || request.tables === null
+          ? null
+          : (await this.rows.sideTables(runId))
+              .map((table) => ({ ...table, digest: digestOfRows(table.rows) }))
+              .filter(({ name, digest }) => request.tables?.[name] !== digest),
+      files: more || request.tables === null ? null : await filesOf(runId),
+    };
+  }
+
+  async finished(runIds: readonly string[]): Promise<FinishedChats> {
+    const answer: FinishedChats = { archived: [], unknown: [] };
+    for (const runId of runIds) {
+      const run = await this.rows.runRow(runId);
+      if (run === undefined) {
+        answer.unknown.push(runId);
+      } else if (run.archived_at !== null) {
+        answer.archived.push(runId);
+      }
+    }
+    return answer;
+  }
+
+  async file(runId: string, path: string): Promise<ReadStream> {
+    const files = await filesOf(runId);
+    if (!files.some((file) => file.path === path)) {
+      throw new NotFoundException(
+        'FILE_NOT_FOUND',
+        'the chat has no such file',
+      );
+    }
+    return createReadStream(join(environment.userDataDir, path));
+  }
+
+  private wholePage(runId: string): Promise<CopyPage> {
+    return this.copy(runId, {
+      format: MACHINE_EXCHANGE_FORMAT,
+      afterSeq: -1,
+      messages: '',
+      tables: {},
+    });
+  }
+
+  private assertInstalled(
+    members: readonly { name: string | null; agent: AgentKind }[],
+  ): void {
+    const missing = members.filter(({ agent }) => !isInstalled(agent));
+    if (missing.length > 0) {
+      const words = missing.map(({ name, agent }) => {
+        const { shortName } = this.adapters.for(agent).getConfig().identity;
+        return name === null ? shortName : `${name} (${shortName})`;
+      });
+      throw new ConflictException(
+        'MACHINE_CLI_MISSING',
+        `Not installed there: ${words.join(', ')}`,
+      );
+    }
+  }
+}
+
+function assertFormat(format: number): void {
+  if (format !== MACHINE_EXCHANGE_FORMAT) {
+    throw new ConflictException(
+      'MACHINE_FORMAT',
+      'The two Geniros are of versions too far apart to share a chat',
+    );
+  }
+}
+
+function isInstalled(agent: AgentKind): boolean {
+  return isExecutableOnPath(resolveAgentBinary(agent));
+}
+
+/** As many rows as one answer carries; always at least one. */
+function fitting(rows: readonly RawRow[]): RawRow[] {
+  let chars = 0;
+  const cut = rows.findIndex((row, index) => {
+    chars += String(row.payload).length;
+    return index > 0 && chars > PAGE_CHARS;
+  });
+  return cut === -1 ? [...rows] : rows.slice(0, cut);
+}

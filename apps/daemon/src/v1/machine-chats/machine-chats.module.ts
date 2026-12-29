@@ -1,0 +1,75 @@
+import {
+  Module,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+
+import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
+import { AgentsModule } from '../agents/agents.module';
+import { MachinesModule } from '../machines/machines.module';
+import { MachineLinks } from '../machines/services/machine-links.service';
+import { ProjectsModule } from '../projects/projects.module';
+import { TeamsModule } from '../teams/teams.module';
+import { MachineExchangeController } from './controllers/machine-exchange.controller';
+import { MachinesController } from './controllers/machines.controller';
+import { MachineCopyDao } from './dao/machine-copy.dao';
+import { MachineChatsInterceptor } from './services/machine-chats.interceptor';
+import { MachineCopiesService } from './services/machine-copies.service';
+import { MachineExchangeService } from './services/machine-exchange.service';
+import { MachineForwardService } from './services/machine-forward.service';
+import { MachinePlacementService } from './services/machine-placement.service';
+import { MachineSocketsService } from './services/machine-sockets.service';
+import { MachineStartsService } from './services/machine-starts.service';
+
+/** Chats of this Geniro that run on another machine of the user's, and the side of that machine. */
+@Module({
+  imports: [MachinesModule, AgentsModule, TeamsModule, ProjectsModule],
+  controllers: [MachinesController, MachineExchangeController],
+  providers: [
+    DesktopOnlyGuard,
+    MachineCopyDao,
+    MachineExchangeService,
+    MachineCopiesService,
+    MachineSocketsService,
+    MachinePlacementService,
+    MachineStartsService,
+    MachineForwardService,
+    { provide: APP_INTERCEPTOR, useClass: MachineChatsInterceptor },
+  ],
+  exports: [
+    MachinesModule,
+    MachineCopiesService,
+    MachineSocketsService,
+    MachineForwardService,
+  ],
+})
+export class MachineChatsModule
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
+  private stopListening?: () => void;
+
+  constructor(
+    private readonly links: MachineLinks,
+    private readonly copies: MachineCopiesService,
+    private readonly sockets: MachineSocketsService,
+    private readonly starts: MachineStartsService,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    this.stopListening = this.links.onChanged(() => {
+      this.sockets.sync();
+      for (const { id, state } of this.links.all()) {
+        if (state === 'ready') {
+          void this.starts.findUnheard(id);
+        }
+      }
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.stopListening?.();
+    this.sockets.stop();
+    this.copies.stop();
+  }
+}

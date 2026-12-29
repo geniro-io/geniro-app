@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+import { RepositorySourceSchema } from '../../agents/chat.types';
 import {
   AgentOptionsSchema,
   ChatApprovalModeSchema,
@@ -62,6 +63,7 @@ export const startTaskRunSchema = z.object({
    */
   startSha: commitShaSchema.optional(),
   startDirty: z.boolean().optional(),
+  repositorySource: RepositorySourceSchema.nullable().optional(),
   /**
    * The user's own words for this press — a nudge, a correction, the next
    * thing to do — on top of what the card already says.

@@ -10,6 +10,7 @@ import { BrowserModule } from '../browser/browser.module';
 import { createTeeingSpawn } from '../diagnostics/utils/teeing-spawn';
 import { EmbeddingsModule } from '../embeddings/embeddings.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
+import { MachinesModule } from '../machines/machines.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectDao } from '../projects/dao/project.dao';
 import { ProjectsModule } from '../projects/projects.module';
@@ -279,6 +280,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     KnowledgeModule,
     ProjectsModule,
     EmbeddingsModule,
+    MachinesModule,
   ],
   controllers: [
     AgentActivityController,

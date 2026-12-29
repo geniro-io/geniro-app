@@ -388,6 +388,7 @@ export class ScheduleFiresService {
         folder: project.folder,
         dueAt: fire.dueAt.toISOString(),
         branch: scheduleBranchName(schedule.name, fire.dueAt),
+        elsewhere: await this.taskRuns.worksElsewhere(schedule, project),
       });
     }
     await em.flush();
@@ -418,10 +419,11 @@ export class ScheduleFiresService {
     }
     const em = this.em.fork();
     const schedule = await this.schedules.find(fire.scheduleId, em);
-    if (
-      schedule === null ||
-      (await this.projectDao.getById(schedule.projectId, em)) === null
-    ) {
+    const project =
+      schedule === null
+        ? null
+        : await this.projectDao.getById(schedule.projectId, em);
+    if (schedule === null || project === null) {
       const gone = new ScheduleGoneException();
       await this.fireDao.transition(fireId, 'started', {
         state: 'failed',
@@ -435,7 +437,11 @@ export class ScheduleFiresService {
     }
     const at = scheduleTimeLabel(fire.dueAt, input.twelveHourClock ?? false);
     const place =
-      input.branch === null ? 'project folder' : `branch ${input.branch}`;
+      input.branch !== null
+        ? `branch ${input.branch}`
+        : (await this.taskRuns.worksElsewhere(schedule, project))
+          ? 'another machine'
+          : 'project folder';
     let runId: string;
     try {
       ({ runId } = await this.taskRuns.startProjectRun({
@@ -455,6 +461,7 @@ export class ScheduleFiresService {
         },
         startSha: input.startSha,
         startDirty: input.startDirty,
+        repositorySource: input.repositorySource,
         customInstructions: input.customInstructions,
         replyLanguage: input.replyLanguage,
         agentOptions: input.agentOptions,

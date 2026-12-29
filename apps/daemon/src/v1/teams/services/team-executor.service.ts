@@ -43,6 +43,7 @@ import {
   type UntrustedFolder,
 } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
+import type { RepositorySource } from '../../agents/chat.types';
 import {
   type AttachmentWire,
   type BrowserHostCardInput,
@@ -672,6 +673,27 @@ const NOBODY: Team = {
   instructionBlocks: [],
 };
 
+export type PlacedTeamRunInput = Omit<
+  StartTeamRunInput,
+  'slug' | 'team' | 'agent'
+> & {
+  /** Where the run works; null is this Mac, absent the saved agent's own place. */
+  location?: string | null;
+  repositorySource?: RepositorySource | null;
+};
+
+export type StartAgentRunInput = PlacedTeamRunInput & {
+  settings?: TeamOverlayMemberSettings;
+};
+
+export interface RemoteTeamStarts {
+  agent: (
+    agentId: string,
+    input: StartAgentRunInput,
+  ) => Promise<RunWire | null>;
+  team: (slug: string, input: PlacedTeamRunInput) => Promise<RunWire | null>;
+}
+
 export interface StartTeamRunInput {
   /** The id the run takes; absent, one is generated. */
   runId?: string;
@@ -756,6 +778,16 @@ export interface StartTeamRunInput {
    * none, absent leaves it to the card and the folder (`ProjectScopeService`).
    */
   projectId?: string | null;
+  /**
+   * The team was put together by another Geniro of the user's own: `team` runs
+   * as it stands, under the instructions it came with, and nothing of this
+   * library is read.
+   */
+  given?: {
+    name: string;
+    agentId: string | null;
+    projectInstructions: string | null;
+  };
 }
 
 /**
@@ -2899,8 +2931,12 @@ export class TeamExecutorService
    */
   async startRunBySlug(
     slug: string,
-    input: Omit<StartTeamRunInput, 'slug' | 'team'>,
+    input: PlacedTeamRunInput,
   ): Promise<RunWire> {
+    const elsewhere = await this.remoteStarts.team(slug, input);
+    if (elsewhere !== null) {
+      return elsewhere;
+    }
     return this.messageSends.startRun(
       input.runId,
       async (runId) => (await this.listRuns('all', { runId }))[0],
@@ -2912,12 +2948,14 @@ export class TeamExecutorService
   }
 
   /** A chat with a saved agent: a run of that one agent, which others may join. */
-  startAgentRun(
+  async startAgentRun(
     agentId: string,
-    input: Omit<StartTeamRunInput, 'slug' | 'team' | 'agent'> & {
-      settings?: TeamOverlayMemberSettings;
-    },
+    input: StartAgentRunInput,
   ): Promise<RunWire> {
+    const elsewhere = await this.remoteStarts.agent(agentId, input);
+    if (elsewhere !== null) {
+      return elsewhere;
+    }
     const { settings, ...rest } = input;
     return this.messageSends.startRun(
       input.runId,
@@ -2932,6 +2970,17 @@ export class TeamExecutorService
             ...(settings === undefined ? {} : { settings }),
           },
         }),
+    );
+  }
+
+  /** A team another Geniro of the user's own sent whole, started once however often it is asked. */
+  startGivenTeam(
+    input: StartTeamRunInput & Required<Pick<StartTeamRunInput, 'given'>>,
+  ): Promise<RunWire> {
+    return this.messageSends.startRun(
+      input.runId,
+      async (runId) => (await this.listRuns('all', { runId }))[0],
+      () => this.startRun(input),
     );
   }
 
@@ -2957,18 +3006,26 @@ export class TeamExecutorService
             input.agent.settings,
           );
     const effective =
-      alone === null
-        ? await this.overlays.effective(
-            input.slug,
-            input.team,
-            placement.projectId,
-          )
-        : {
-            slug: agentTeamIdOf(alone.agentId),
-            base: alone.team,
-            team: alone.team,
+      input.given !== undefined
+        ? {
+            slug: input.slug,
+            base: input.team,
+            team: input.team,
             overlay: null,
-          };
+          }
+        : alone === null
+          ? await this.overlays.effective(
+              input.slug,
+              input.team,
+              placement.projectId,
+            )
+          : {
+              slug: agentTeamIdOf(alone.agentId),
+              base: alone.team,
+              team: alone.team,
+              overlay: null,
+            };
+    const agentId = alone?.agentId ?? input.given?.agentId ?? null;
     const runTeam = input.membersInAuto
       ? everyMemberInAuto(effective.team)
       : effective.team;
@@ -3033,12 +3090,11 @@ export class TeamExecutorService
         teamId: effective.slug,
         teamChild: effective.overlay?.child ?? null,
         workerName:
-          alone === null
+          input.given?.name ??
+          (alone === null
             ? (effective.overlay?.name ?? null)
-            : (runTeam.members[0]?.name ?? null),
-        ...(alone === null
-          ? {}
-          : { teamOrigin: AGENT_ORIGIN, agentId: alone.agentId }),
+            : (runTeam.members[0]?.name ?? null)),
+        ...(agentId === null ? {} : { teamOrigin: AGENT_ORIGIN, agentId }),
         startedUnattended: input.startedUnattended === true ? true : null,
         startedBy:
           input.startedBy === undefined
@@ -3065,7 +3121,10 @@ export class TeamExecutorService
         replyLanguage: input.replyLanguage?.trim() || null,
         projectId: placement.projectId,
         projectSource: placement.source,
-        projectInstructions: placement.instructions,
+        projectInstructions:
+          input.given === undefined
+            ? placement.instructions
+            : input.given.projectInstructions,
         ...memory,
         ...knowledge,
         commitIdentity,
@@ -3517,6 +3576,16 @@ export class TeamExecutorService
   ): void {
     this.heldContinuation = continueHeld;
     this.heldDecline = declineHeld;
+  }
+
+  /** Who starts a run on another machine; null from it is a run of this Mac. */
+  private remoteStarts: RemoteTeamStarts = {
+    agent: () => Promise.resolve(null),
+    team: () => Promise.resolve(null),
+  };
+
+  useRemoteStarts(starts: RemoteTeamStarts): void {
+    this.remoteStarts = starts;
   }
 
   /** Installed by the board — see {@link startedByCard}. */

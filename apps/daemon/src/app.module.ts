@@ -21,6 +21,7 @@ import { ExternalApiModule } from './v1/external-api/external-api.module';
 import { HandoffModule } from './v1/handoff/handoff.module';
 import { KnowledgeModule } from './v1/knowledge/knowledge.module';
 import { LessonsModule } from './v1/lessons/lessons.module';
+import { MachineChatsModule } from './v1/machine-chats/machine-chats.module';
 import { McpModule } from './v1/mcp/mcp.module';
 import { McpRegistryModule } from './v1/mcp-registry/mcp-registry.module';
 import { MemoryModule } from './v1/memory/memory.module';
@@ -88,6 +89,7 @@ export class AppModule {
         SystemAnalysisModule,
         SuggestedRepliesModule,
         ExternalApiModule,
+        MachineChatsModule,
       ],
       providers: [
         { provide: APP_GUARD, useClass: LoopbackTokenGuard },

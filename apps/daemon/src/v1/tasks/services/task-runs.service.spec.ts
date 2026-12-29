@@ -243,6 +243,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     outcome: null,
     flag: null,
     pullRequestFix: { on: true, from: 'app' },
+    location: null,
+    machine: null,
   });
 
   const start = (over: Partial<StartTaskRun> = {}): StartTaskRun => ({
@@ -473,6 +475,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         projectDao,
         runDao,
         live.liveWork,
+        new TeamOverlayService(library, projectDao, em),
         worktreesRoot,
       ),
       new TeamOverlayService(library, projectDao, em),

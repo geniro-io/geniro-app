@@ -32,6 +32,8 @@ import {
 import { assertTeamRun, isChatTeamRun } from '../../agents/utils/run-kind';
 import { restartContinuationPrompt } from '../../agents/utils/run-restart-continuation';
 import { checkoutPlaceOf } from '../../agents/utils/run-workplace';
+import { isMachineRun } from '../../machines/utils/machine-location';
+import { MACHINE_PLACE_REFUSALS } from '../../machines/utils/machine-refusals';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
@@ -43,7 +45,10 @@ import {
   type TaskRunPlace,
 } from '../../runs/runs.types';
 import { RunTeamService } from '../../teams/services/run-team.service';
-import { TeamExecutorService } from '../../teams/services/team-executor.service';
+import {
+  type StartAgentRunInput,
+  TeamExecutorService,
+} from '../../teams/services/team-executor.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { triggerMemberId } from '../../teams/utils/team-roster';
 import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
@@ -53,6 +58,7 @@ import {
   type ProjectRunStart,
   type ResolvedAgentTarget,
   type ResolvedRunTarget,
+  type RunTargetLevel,
   type StartTaskRun,
   type TaskRunStarter,
   type TaskWire,
@@ -97,9 +103,14 @@ type PlacedTaskRun = StartTaskRun & {
   cwd: string;
   /** The checkout it works in; null when it has a worktree of its own. */
   inCheckout: CheckoutState | null;
+  /** Its agent works on another machine: `cwd` only names the repository. */
+  elsewhere?: true;
 };
 
-function placeOf({ inCheckout }: PlacedTaskRun): TaskRunPlace {
+function placeOf({ inCheckout, elsewhere }: PlacedTaskRun): TaskRunPlace {
+  if (elsewhere === true) {
+    return 'machine';
+  }
   return inCheckout === null ? 'worktree' : checkoutPlaceOf(inCheckout);
 }
 
@@ -115,6 +126,7 @@ interface NewRunSpec {
     | 'agentOptions'
     | 'startSha'
     | 'startDirty'
+    | 'repositorySource'
   >;
   groupId: string | null;
   taskInstructions: (kind: 'agent' | 'team') => string | undefined;
@@ -329,6 +341,19 @@ export class TaskRunsService implements OnModuleInit {
     await this.assertNotAlreadyRunning(task, em);
     await this.assertAutopilotMayStart(project, task, input, em);
     const folder = task.folder ?? project.folder;
+    if (await this.isElsewhere(target, project.id)) {
+      if (input.checkout === true || input.branch !== undefined) {
+        throw workplaceChanged(task);
+      }
+      return this.startPlaced(
+        task,
+        project,
+        target,
+        { ...input, cwd: folder, inCheckout: null, elsewhere: true },
+        found,
+        em,
+      );
+    }
     const inCheckout = await checkoutStateOf(folder);
     if (!this.workplaces.usesCheckout(task, project, inCheckout)) {
       if (input.checkout === true || input.branch === undefined) {
@@ -435,8 +460,13 @@ export class TaskRunsService implements OnModuleInit {
     // a run of the engine AND the target this press resolved to, so a chat is
     // never sent into a team run, nor the reverse.
     const held = await this.resumableRun(task, target, em);
+    if (held !== null && isMachineRun(held) && placed.elsewhere === true) {
+      return this.resumeElsewhere(task, placed, held, em);
+    }
     if (
       held !== null &&
+      !isMachineRun(held) &&
+      placed.elsewhere !== true &&
       (held.teamId === null ||
         input.startedBy !== 'autopilot' ||
         (await this.teamIsReadable(held, em)))
@@ -520,6 +550,15 @@ export class TaskRunsService implements OnModuleInit {
       throw new BadRequestException(
         RUN_TARGET_PROBLEM_CODE[target.reason],
         `${RUN_TARGET_PROBLEM_REASON[target.reason]} (${project.id})`,
+      );
+    }
+    if (
+      input.needsGeniroTools === true &&
+      (await this.isElsewhere(target, project.id))
+    ) {
+      throw new BadRequestException(
+        'AGENT_ELSEWHERE',
+        'This is done on this Mac’s board, and the project’s agent works on another machine. Pick an agent that works on this Mac',
       );
     }
     const run = await this.newRun(target, {
@@ -651,8 +690,9 @@ export class TaskRunsService implements OnModuleInit {
       });
     }
     if (target.kind === 'saved-agent') {
-      return this.executor.startAgentRun(target.agentId, {
+      return this.startAgent(target.agentId, spec.startedBy, {
         ...common,
+        repositorySource: spec.settings.repositorySource,
         prompt: spec.prompt,
         taskInstructions: spec.taskInstructions('team'),
         membersInAuto: 'taskId' in spec.owner,
@@ -713,6 +753,23 @@ export class TaskRunsService implements OnModuleInit {
    * describes how the card's next turn should run, which a failed send does
    * not change.
    */
+  /** A place an agent cannot work in is told once to who started it unattended, not tried again and again. */
+  private async startAgent(
+    agentId: string,
+    startedBy: TaskRunStarter,
+    input: StartAgentRunInput,
+  ): Promise<{ id: string }> {
+    try {
+      return await this.executor.startAgentRun(agentId, input);
+    } catch (error) {
+      throw startedBy !== 'user' &&
+        error instanceof ConflictException &&
+        MACHINE_PLACE_REFUSALS.has(error.errorCode)
+        ? new BadRequestException(error.errorCode, error.message)
+        : error;
+    }
+  }
+
   private async resume(
     task: Task,
     input: PlacedTaskRun,
@@ -788,6 +845,23 @@ export class TaskRunsService implements OnModuleInit {
    * Put a run that works elsewhere where this press starts it, before the turn
    * reads the row: the worktree just cut for its card, or its folder's checkout.
    */
+  private async resumeElsewhere(
+    task: Task,
+    input: PlacedTaskRun,
+    run: Run,
+    em: EntityManager,
+  ): Promise<TaskWire> {
+    try {
+      const message = await this.continuation(task, input, run, em);
+      const wire = await this.recordRun(task.id, run.id, input);
+      await this.tell(run, message, input);
+      return wire;
+    } catch (error) {
+      await this.returnCard(task, input);
+      throw error;
+    }
+  }
+
   private async moveToWorkplace(run: Run, input: PlacedTaskRun): Promise<void> {
     await this.turnFolders.returnTo(
       run.id,
@@ -986,6 +1060,24 @@ export class TaskRunsService implements OnModuleInit {
     return card?.runId !== run.id || card.runAttachedAt === null;
   }
 
+  /** Whether what `named` asks for, else the project's own choice, works on another machine. */
+  worksElsewhere(named: RunTargetLevel, project: Project): Promise<boolean> {
+    const target = resolveRunTarget([named, projectLevel(project)]);
+    return isRunTargetProblem(target)
+      ? Promise.resolve(false)
+      : this.isElsewhere(target, project.id);
+  }
+
+  private async isElsewhere(
+    target: ResolvedRunTarget,
+    projectId: string,
+  ): Promise<boolean> {
+    return (
+      target.kind === 'saved-agent' &&
+      (await this.libraries.worksElsewhere(target.agentId, projectId))
+    );
+  }
+
   /**
    * The card's own run, when it is one this press can actually continue.
    *
@@ -1119,7 +1211,7 @@ export class TaskRunsService implements OnModuleInit {
         input.inCheckout === null
           ? (input.branch ?? null)
           : input.inCheckout.branch,
-      worktreePath: input.cwd,
+      worktreePath: input.elsewhere === true ? null : input.cwd,
     });
   }
 
@@ -1396,12 +1488,12 @@ function workplaceChanged(task: Task): ConflictException {
 function cardInstructions(
   labelInstructions: string | null,
   kind: 'agent' | 'team',
-  { cwd, inCheckout }: PlacedTaskRun,
+  { cwd, inCheckout, elsewhere }: PlacedTaskRun,
   ofEpic: boolean,
 ): string {
   return composeTaskInstructions(
     labelInstructions,
-    kind,
+    elsewhere === true ? 'machine' : kind,
     null,
     inCheckout === null ? null : checkoutInstructions(cwd, inCheckout),
     ofEpic,

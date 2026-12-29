@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
+import { isMachineRun } from '../../machines/utils/machine-location';
 import type { Run } from '../../runs/entity/run.entity';
 import type { SessionPullRequest } from '../adapters/adapter.types';
 import type {
@@ -384,6 +385,10 @@ export class PullRequestCaptureService implements OnModuleInit {
     em: EntityManager,
     mayRescan: boolean,
   ): Promise<void> {
+    // Read, and followed, where the chat runs.
+    if (isMachineRun(run)) {
+      return Promise.resolve();
+    }
     if (!mayRescan && (this.capturing.get(run.id) ?? 0) > 0) {
       this.restoreWritten(run);
       return Promise.resolve();

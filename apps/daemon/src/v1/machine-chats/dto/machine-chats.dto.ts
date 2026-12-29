@@ -1,0 +1,29 @@
+import { createZodDto } from 'nestjs-zod';
+
+import {
+  MachineLinksConfigSchema,
+  MachinePlacesSchema,
+} from '../../machines/machines.types';
+import {
+  CopyFileQuerySchema,
+  CopyPageSchema,
+  CopyRequestSchema,
+  FinishedChatsQuerySchema,
+  FinishedChatsSchema,
+  MachineFactsSchema,
+  MachineStartSchema,
+} from '../machine-chats.types';
+
+export class MachineLinksConfigDto extends createZodDto(
+  MachineLinksConfigSchema,
+) {}
+export class MachinePlacesDto extends createZodDto(MachinePlacesSchema) {}
+export class MachineFactsDto extends createZodDto(MachineFactsSchema) {}
+export class CopyRequestDto extends createZodDto(CopyRequestSchema) {}
+export class CopyPageDto extends createZodDto(CopyPageSchema) {}
+export class MachineStartDto extends createZodDto(MachineStartSchema) {}
+export class FinishedChatsQueryDto extends createZodDto(
+  FinishedChatsQuerySchema,
+) {}
+export class FinishedChatsDto extends createZodDto(FinishedChatsSchema) {}
+export class CopyFileQueryDto extends createZodDto(CopyFileQuerySchema) {}

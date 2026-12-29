@@ -112,7 +112,7 @@ export class TaskSettleService implements OnModuleInit {
         );
       });
     });
-    this.bus.allStatuses().subscribe((event) => {
+    this.bus.allStatuses({ copies: true }).subscribe((event) => {
       if (event.status === 'running') {
         void this.followRunWorking(event.runId).catch((error: unknown) => {
           this.logger.warn(
@@ -158,7 +158,7 @@ export class TaskSettleService implements OnModuleInit {
       });
     });
 
-    this.bus.allChanged().subscribe((runs) => {
+    this.bus.allChanged({ copies: true }).subscribe((runs) => {
       void this.announceAttachedCards(runs).catch((error: unknown) => {
         this.logger.warn(
           `could not announce the cards attached to re-filed runs: ${

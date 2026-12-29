@@ -1,5 +1,10 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import { isMachineRun } from '../../machines/utils/machine-location';
+import {
+  machineWire,
+  readMachineState,
+} from '../../machines/utils/machine-state';
 import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ItemKind } from '../../runs/runs.types';
@@ -255,7 +260,7 @@ export function runToWire(
   /** Whether geniro fixes the thread's pull requests (`PullRequestNewsService.chatFix`). */
   pullRequestFix: RunPullRequestFix = { on: true, from: 'app' },
 ): RunWire {
-  return {
+  const own: RunWire = {
     id: run.id,
     status: run.status,
     awaiting,
@@ -331,6 +336,8 @@ export function runToWire(
     groupId: run.groupId,
     taskId: run.taskId,
     taskIdentifier: run.taskIdentifier,
+    location: run.location,
+    machine: null,
     workplace: workplaceOf(run),
     scheduleId: run.scheduleId,
     ...startedWithField(run.startedBy),
@@ -379,4 +386,8 @@ export function runToWire(
     flag: readUserFlag(run.userFlag),
     pullRequestFix,
   };
+  const elsewhere = isMachineRun(run)
+    ? readMachineState(run.remoteState)
+    : null;
+  return elsewhere === null ? own : machineWire(own, elsewhere);
 }

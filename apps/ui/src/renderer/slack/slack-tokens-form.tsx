@@ -20,7 +20,7 @@ export function SlackTokensForm({
   onCancel,
 }: {
   api: Pick<SlackApi, 'connectSlack'>;
-  /** Null once the app exists: only its tokens are asked for. */
+  /** Null once the app exists: the list of the user's apps opens instead. */
   createAppUrl: string | null;
   onConnected: (status: SlackStatusDto) => void;
   onCancel?: () => void;
@@ -31,7 +31,6 @@ export function SlackTokensForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const filled = appToken.trim() !== '' && botToken.trim() !== '';
-  const first = createAppUrl === null ? 1 : 2;
 
   const connect = async (): Promise<void> => {
     setBusy(true);
@@ -62,20 +61,30 @@ export function SlackTokensForm({
         }
       }}>
       <NumberedSteps>
-        {createAppUrl === null ? null : (
-          <NumberedStep number={1} action={<OpenSlack url={createAppUrl} />}>
-            <span className={LABEL_CLASS}>Create your own Slack app</span>
-            <span className={HINT_CLASS}>
-              It opens filled in. Pick your workspace, press Create, then
-              Install to workspace.
-            </span>
-          </NumberedStep>
-        )}
         <NumberedStep
-          number={first}
+          number={1}
           action={
-            createAppUrl === null ? <OpenSlack url={APPS_URL} /> : undefined
+            <Button asChild variant="secondary" size="sm">
+              <a
+                href={createAppUrl ?? APPS_URL}
+                target="_blank"
+                rel="noreferrer">
+                Open Slack
+              </a>
+            </Button>
           }>
+          <span className={LABEL_CLASS}>
+            {createAppUrl === null
+              ? 'Open your Slack app'
+              : 'Create your own Slack app'}
+          </span>
+          <span className={HINT_CLASS}>
+            {createAppUrl === null
+              ? 'Pick the app you made for Geniro in the list.'
+              : 'It opens filled in. Pick your workspace, press Create, then Install to workspace.'}
+          </span>
+        </NumberedStep>
+        <NumberedStep number={2}>
           <label htmlFor={`${id}-app`} className={LABEL_CLASS}>
             Make an app token
           </label>
@@ -92,7 +101,7 @@ export function SlackTokensForm({
             onChange={(event) => setAppToken(event.target.value)}
           />
         </NumberedStep>
-        <NumberedStep number={first + 1}>
+        <NumberedStep number={3}>
           <label htmlFor={`${id}-bot`} className={LABEL_CLASS}>
             Copy the bot token
           </label>
@@ -121,15 +130,5 @@ export function SlackTokensForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-function OpenSlack({ url }: { url: string }): React.JSX.Element {
-  return (
-    <Button asChild variant="secondary" size="sm">
-      <a href={url} target="_blank" rel="noreferrer">
-        Open Slack
-      </a>
-    </Button>
   );
 }

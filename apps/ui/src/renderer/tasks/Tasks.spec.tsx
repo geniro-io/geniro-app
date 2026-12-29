@@ -38,7 +38,7 @@ import {
 import type { InboxStore } from '../command-center/inbox-store';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { type CameFrom, CameFromContext } from '../components/came-from';
-import { SectionColumn } from '../components/section-column';
+import { NavMenu } from '../components/nav-menu';
 import { SectionNavContext } from '../components/section-nav';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type * as daemonApiModule from '../daemon-api';
@@ -358,13 +358,7 @@ function Shell({
       <CameFromContext value={cameFrom}>
         <SectionNavContext
           value={{ onNavigate: openPage, counts: {}, details: {} }}>
-          {phone ? null : (
-            <SectionColumn
-              view={page}
-              onOpenPage={openPage}
-              onHide={() => undefined}
-            />
-          )}
+          {phone ? null : <NavMenu view={page} onNavigate={openPage} />}
           <Tasks
             handle={handle}
             client={client}
@@ -439,7 +433,7 @@ const openPage = (
 ): Promise<void> =>
   press(
     el.querySelector<HTMLElement>(
-      `[data-section-page="${page}"], [data-section-tab="${page}"]`,
+      `[data-nav="${page}"], [data-section-tab="${page}"]`,
     )!,
   );
 

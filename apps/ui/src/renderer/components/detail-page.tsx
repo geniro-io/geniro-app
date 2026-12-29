@@ -26,7 +26,6 @@ export function DetailPage({
   title,
   mark,
   menu,
-  headerLead,
   actions,
   lead,
   side,
@@ -50,8 +49,6 @@ export function DetailPage({
   mark?: React.ReactNode;
   /** The page's ⋯, right after its name. */
   menu?: React.ReactNode;
-  /** First of all in the header: the button that brings the section's menu back. */
-  headerLead?: React.ReactNode;
   actions?: React.ReactNode;
   /** The page's one main button: over its details, and over the content where the page is narrow. */
   lead?: React.ReactNode;
@@ -75,7 +72,6 @@ export function DetailPage({
       aria-label={label}
       className="flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHeader
-        lead={headerLead}
         parents={[{ label: back, onPress: onClose }]}
         onBack={onClose}
         cameFrom={cameFrom}

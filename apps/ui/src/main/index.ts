@@ -35,7 +35,7 @@ import {
   renderArtifactPreview,
   renderPluginPicture,
 } from './artifact-preview';
-import { AutopilotConductor } from './autopilot-conductor';
+import { BackgroundWork } from './background-work';
 import { BrowserService } from './browser/browser-service';
 import {
   chatPartitionDir,
@@ -43,10 +43,8 @@ import {
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
-import { readCloudBase } from './cloud-source';
 import { sweepCodeStampLeftovers } from './code-stamp';
 import { installContextMenu } from './context-menu';
-import { DaemonKeepAlive } from './daemon-keepalive';
 import type { DaemonQuitCause } from './daemon-pidfile';
 import {
   notifyDaemonMigrating,
@@ -57,10 +55,7 @@ import {
   DaemonSupervisor,
 } from './daemon-supervisor';
 import { installFetchDispatcher } from './fetch-dispatcher';
-import { readFinishedScheduleFires } from './finished-schedule-fires';
-import { readFinishedTasks } from './finished-tasks';
 import { pushFirstAccountReading } from './first-account-reading';
-import { countChangedFiles, readGitStamp } from './git-info';
 import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
@@ -93,16 +88,11 @@ import { dockBadge } from './notifications/dock-badge';
 import { NotificationService } from './notifications/notifications.service';
 import { daemonAdmitsSite } from './plugin-site-admission';
 import { adoptLoginShellPath } from './process-path';
-import { PullRequestFollowWatcher } from './pull-request-follow-watcher';
-import { PullRequestMerger } from './pull-request-merge';
-import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
-import { PullRequestStateWatcher } from './pull-request-state-watcher';
 import { teardownThenQuit } from './quit-teardown';
 import { AccessKeys } from './remote/access-keys';
 import { AccessKeysService, apiGateOf } from './remote/access-keys.service';
 import { LocalApi } from './remote/local-api';
 import { RemoteAccess } from './remote/remote-access';
-import { ScheduleConductor } from './schedule-conductor';
 import { type SearchConfig, searchConfigOf } from './search-config-push';
 import searchModelManifest from './search-model/search-model.manifest.json';
 import { SearchModelService } from './search-model/search-model.service';
@@ -113,7 +103,6 @@ import {
 import {
   onSettingsWritten,
   readSettings,
-  rememberMergeMethod,
   stampFollowSince,
   updateSettings,
 } from './settings';
@@ -126,10 +115,7 @@ import {
 import { type SpeechConfig, speechConfigOf } from './speech-config-push';
 import speechModelManifest from './speech-model/speech-model.manifest.json';
 import { SpeechModelService } from './speech-model/speech-model.service';
-import { currentTwelveHourClock } from './system-clock';
-import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
-import { ThreadStartConductor } from './thread-start-conductor';
 import { reportUncaughtErrors } from './uncaught-error-report';
 import {
   discardEditsQuestion,
@@ -145,15 +131,6 @@ import {
   shouldReloadAfterRendererGone,
 } from './window-diagnostics';
 import { reloadFocused } from './window-reload';
-import {
-  prepareFireWorktree,
-  prepareWorktree,
-  pruneFireWorktree,
-  pruneWorktreeForTask,
-  readFireRegistry,
-  reapFinishedWorktrees,
-  settleFireWorktree,
-} from './worktree-service';
 
 /**
  * Product display name. Set before anything reads it: it drives
@@ -436,20 +413,13 @@ const updates = createUpdateService(
   },
   () => readSettings().updateChannel,
 );
-/**
- * The autopilot's two halves, both owned by main.
- *
- * The keep-alive holds one authenticated client so the daemon cannot idle out
- * between two tasks; the conductor is the recurring tick that starts them.
- * Neither needs an IPC channel of its own: arming a project is an ordinary
- * PATCH the renderer already has a generated client for, and the tick reads it
- * back from the daemon — so the two windows and the timer all learn the same
- * answer from the same row.
- */
-const keepAlive = new DaemonKeepAlive((message) => {
-  void reportMainLog(supervisor.getHandle(), 'info', message, {
-    source: 'autopilot-keepalive',
-  });
+/** What goes on with every window closed; a Geniro without a window runs the same set. */
+const background = new BackgroundWork({
+  handle: () => supervisor.getHandle(),
+  report: (level, message, source) => {
+    void reportMainLog(supervisor.getHandle(), level, message, { source });
+  },
+  windowless: false,
 });
 
 const keepAwake = new KeepAwake({
@@ -462,183 +432,8 @@ const keepAwake = new KeepAwake({
   },
 });
 
-const runStartDeps: RunStartDeps = {
-  prepareWorktree: (input) =>
-    prepareWorktree(input, {
-      log: (level, message) => {
-        void reportMainLog(supervisor.getHandle(), level, message, {
-          source: 'worktree',
-        });
-      },
-    }),
-  discardWorktree: pruneWorktreeForTask,
-  gitStamp: readGitStamp,
-  cloudBase: async (folder) =>
-    readSettings().remoteWorkEnabled ? readCloudBase(folder) : null,
-  changedFiles: countChangedFiles,
-  agentOptions: () => readSettings().agentOptions,
-  customInstructions: () => readSettings().customInstructions,
-  replyLanguage: () => readSettings().replyLanguage,
-};
-
-const autopilot = new AutopilotConductor({
-  ...runStartDeps,
-  handle: () => supervisor.getHandle(),
-  armedProjects: readArmedProjects,
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'info', message, {
-      source: 'autopilot',
-    });
-  },
-});
-keepAlive.onTaskChanged(() => autopilot.nudge());
-
-/**
- * The drain that starts the threads the command center's manager filed and the
- * user approved. It holds the same keep-alive the armed projects do, for as long
- * as a start waits.
- */
-const threadStarts = new ThreadStartConductor({
-  ...runStartDeps,
-  handle: () => supervisor.getHandle(),
-  holdDaemon: (waiting) => {
-    keepAlive.useDaemon(supervisor.getHandle());
-    keepAlive.hold('thread-start', waiting);
-  },
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'info', message, {
-      source: 'thread-starts',
-    });
-  },
-});
-
-/**
- * The tick that starts the runs of due schedules and collects the worktrees of
- * the ones that are over. It holds the same keep-alive for as long as any
- * schedule is enabled.
- */
-const schedules = new ScheduleConductor({
-  ...runStartDeps,
-  handle: () => supervisor.getHandle(),
-  holdDaemon: (held) => {
-    keepAlive.useDaemon(supervisor.getHandle());
-    keepAlive.hold('schedules', held);
-  },
-  holdForPlugins: (held) => {
-    keepAlive.useDaemon(supervisor.getHandle());
-    keepAlive.hold('plugin-schedules', held);
-  },
-  prepareFireWorktree: (input) =>
-    prepareFireWorktree(input, {
-      log: (level, message) => {
-        void reportMainLog(supervisor.getHandle(), level, message, {
-          source: 'worktree',
-        });
-      },
-    }),
-  discardFireWorktree: pruneFireWorktree,
-  settleFireWorktree,
-  twelveHourClock: currentTwelveHourClock,
-  standingFireIds: () => readFireRegistry().map((row) => row.fireId),
-  finishedFires: readFinishedScheduleFires,
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'info', message, {
-      source: 'schedules',
-    });
-  },
-});
-
-/**
- * The board's OTHER unattended timer, and the counterpart of the conductor
- * above: that one starts the work, this one ends it.
- *
- * It belongs to main for the same reasons and one sharper — `gh` runs here.
- * The daemon knows which pull requests a card's agent opened and cannot ask
- * GitHub what became of them, because it holds no login and shells out to
- * nothing; this process holds both. Like the conductor it needs no IPC channel:
- * it reads its cards from the daemon and reports a merge back to it, so a
- * window being open changes nothing about what it does.
- */
-const mergeWatcher = new PullRequestMergeWatcher({
-  handle: () => supervisor.getHandle(),
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'info', message, {
-      source: 'merge-watcher',
-    });
-  },
-});
-
-const pullRequestMerger = new PullRequestMerger({
-  handle: () => supervisor.getHandle(),
-  onMerged: () => void mergeWatcher.sweepAgain(),
-  lastMethod: (repository) =>
-    readSettings().pullRequests.mergeMethods[repository] ?? null,
-  rememberMethod: rememberMergeMethod,
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'warn', message, {
-      source: 'pull-request-merge',
-    });
-  },
-});
-
-/** Reads where the team threads' pull requests stand, for the daemon's notes. */
-const stateWatcher = new PullRequestStateWatcher({
-  handle: () => supervisor.getHandle(),
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'warn', message, {
-      source: 'pull-request-states',
-    });
-  },
-});
-
-const followWatcher = new PullRequestFollowWatcher({
-  handle: () => supervisor.getHandle(),
-  holdDaemon: (held) => {
-    keepAlive.useDaemon(supervisor.getHandle());
-    keepAlive.hold('pull-requests', held);
-  },
-  log: (message) => {
-    void reportMainLog(supervisor.getHandle(), 'warn', message, {
-      source: 'pull-request-follow',
-    });
-  },
-});
-
 /** The shells behind the terminal panel, across every window. */
 const terminals = new TerminalSessions();
-
-/**
- * Which projects are armed, and — as a side effect the name says out loud —
- * whether the daemon must be held open for them.
- *
- * One read answers both questions, and doing it here rather than on a timer of
- * the keep-alive's own is what keeps them from disagreeing: the socket is
- * released in the same pass that finds nothing armed.
- */
-async function readArmedProjects(): Promise<{ id: string }[]> {
-  const handle = supervisor.getHandle();
-  if (handle === null) {
-    return [];
-  }
-  keepAlive.useDaemon(handle);
-  const res = await fetch(`http://${handle.host}:${handle.port}/v1/projects`, {
-    headers: { authorization: `Bearer ${handle.token}` },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) {
-    throw new Error(`GET /v1/projects answered ${res.status}`);
-  }
-  const projects = (await res.json()) as {
-    id: string;
-    autopilotEnabled?: boolean;
-  }[];
-  const armed = projects.filter((project) => project.autopilotEnabled === true);
-  keepAlive.setArmed(armed.length > 0);
-  // The FOLDER is deliberately not read here: a card may name a checkout of
-  // its own, so where a run is cut from is a per-task answer the queue handout
-  // already carries, resolved against the project's default by the daemon.
-  return armed.map((project) => ({ id: project.id }));
-}
 
 let mainWindow: BrowserWindow | null = null;
 /**
@@ -1047,46 +842,6 @@ function createWindow(): void {
   load();
 }
 
-/**
- * Collect the worktrees whose card's work is finished, once a daemon is there
- * to say which those are — see `reapFinishedWorktrees`.
- *
- * On every daemon start rather than once per launch: it acts only on a card
- * the daemon calls finished, so a second pass costs a registry read and a git
- * call per entry, and a window re-opened after a while is exactly when a run
- * that settled under a Done card with nobody watching is waiting to be
- * collected. One pass at a time, so two quick re-ensures cannot both try to
- * commit and remove the same checkout.
- */
-let reaping = false;
-function reapWorktrees(handle: DaemonHandle): void {
-  if (reaping) {
-    return;
-  }
-  reaping = true;
-  void reapFinishedWorktrees(
-    (taskIds) => readFinishedTasks(handle, taskIds),
-    (fireIds) => readFinishedScheduleFires(handle, fireIds),
-  )
-    .then(({ removed }) => {
-      if (removed.length > 0) {
-        void reportMainLog(
-          handle,
-          'info',
-          `worktree reaper cleared ${removed.length} finished or vanished task worktree(s)`,
-          { source: 'worktrees' },
-        );
-      }
-    })
-    .catch(() => {
-      // A reaper that cannot run costs disk and nothing else; a launch that
-      // fails because of one would cost the user their app.
-    })
-    .finally(() => {
-      reaping = false;
-    });
-}
-
 /** What the daemon searches with right now: the switch, what it indexes, the models on disk and the power source. */
 function searchConfigNow(): SearchConfig {
   const { model, pendingModel } = searchModel.daemonModels();
@@ -1134,10 +889,7 @@ function daemonCameUp(handle: DaemonHandle): void {
   // The window is opened BEFORE the first one, so whatever it already reported
   // about its own load has been waiting for an address to send it to.
   void flushMainLogs(handle);
-  reapWorktrees(handle);
-  void schedules.tick();
-  void stateWatcher.tick();
-  void followWatcher.tick();
+  background.daemonCameUp(handle);
   keepAwake.poke();
 }
 
@@ -1319,9 +1071,9 @@ function main(): void {
         }
         return browser;
       },
-      runStartDeps,
-      () => void schedules.tick(),
-      () => autopilot.nudge(),
+      background.runStart,
+      () => background.nudgeSchedules(),
+      () => background.nudgeAutopilot(),
       {
         model: speechModel,
         askMicrophoneAccess: () =>
@@ -1329,7 +1081,7 @@ function main(): void {
         openMicrophoneSettings: () =>
           shell.openExternal(MICROPHONE_SETTINGS_URL),
       },
-      () => pullRequestMerger,
+      () => background.merger,
       () => machines,
       () => accessKeys,
     );
@@ -1376,16 +1128,7 @@ function main(): void {
     // off still has whatever the last update left on their disk.
     void updates.sweepDebris();
     void sweepCodeStampLeftovers();
-    // Worktrees are collected once a daemon is up to say which cards are
-    // finished — `reapWorktrees`, from `ensureDaemon`. The autopilot never
-    // starts a card whose work is finished, so the two cannot meet over one
-    // worktree and neither has to wait for the other.
-    autopilot.start();
-    threadStarts.start();
-    schedules.start();
-    mergeWatcher.start();
-    stateWatcher.start();
-    followWatcher.start();
+    background.start();
     installMicrophonePermission(
       session.defaultSession,
       () => mainWindow?.webContents ?? null,
@@ -1489,7 +1232,7 @@ function main(): void {
   // been merged somewhere else — the user was just in their browser. The sweep
   // keeps its own five-minute floor, so a burst of focus changes costs one.
   app.on('browser-window-focus', () => {
-    void mergeWatcher.sweepIfStale();
+    background.nudgeMerges();
   });
 
   app.on('window-all-closed', () => {
@@ -1532,15 +1275,7 @@ function main(): void {
         // through exactly this path.
         () => updates.stop(),
         () => machineWindows.shutdown().finally(() => machines.stop()),
-        // Quitting is not an armed state — the daemon goes back to its ordinary
-        // idle window rather than being held open by a process that is ending.
-        () => autopilot.stop(),
-        () => threadStarts.stop(),
-        () => schedules.stop(),
-        () => mergeWatcher.stop(),
-        () => stateWatcher.stop(),
-        () => followWatcher.stop(),
-        () => keepAlive.dispose(),
+        ...background.stops(),
         () => keepAwake.dispose(),
         () => terminals.disposeAll(),
         () => browser?.shutdown(),

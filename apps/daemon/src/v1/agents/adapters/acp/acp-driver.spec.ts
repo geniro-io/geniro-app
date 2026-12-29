@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { tempDir } from '../../__tests__/temp-dir';
 import { HOST_CONTEXT_NOTE, HOST_CONTEXT_TAG } from '../../utils/host-context';
-import type { AgentEvent, AgentTurnInput } from '../adapter.types';
+import type {
+  AgentEvent,
+  AgentTurnInput,
+  FollowUpMessage,
+} from '../adapter.types';
 import type {
   AcpConversationReading,
   AcpDelegateProtocol,
@@ -1185,12 +1189,7 @@ describe('AcpSession — a resume-only turn', () => {
     expect(h.sentAll('session/prompt')).toHaveLength(before);
   });
 
-  it('has no session to write a follow-up into before its load reply', () => {
-    // Not a guard of its own: a follow-up is a second `session/prompt`, and the
-    // existing null-session check already refuses one for the whole life of
-    // this turn — the id arrives with the load reply, which is also what
-    // settles it. Pinned so a later change that sets the id earlier has to come
-    // back here and decide deliberately.
+  it('takes no follow-up, having no prompt of its own to carry it', () => {
     const h = harness(reopening);
     h.feed(initializeReply(1, { loadSession: true }));
 
@@ -6136,6 +6135,20 @@ describe('AcpSession — a message delivered into the running turn', () => {
       expect(textOf(prompts(h)[2])).toBe('use port 8080\n\nand stay off main');
     });
 
+    it('gives the task again with a message that rode in it, once', () => {
+      const h = harness(holding(() => []));
+      h.driver.sendFollowUp({ text: 'use port 8080' });
+      h.feed(initializeReply(1));
+      h.feed({ id: 2, result: { sessionId: 'sess-1' } });
+      h.driver.sendFollowUp({ text: 'and stay off main' });
+
+      h.feed(STOPPED);
+
+      expect(textOf(prompts(h)[1])).toBe(
+        [BASE_INPUT.prompt, 'use port 8080', 'and stay off main'].join('\n'),
+      );
+    });
+
     it('sends the message alone when the conversation holds the task', () => {
       const h = running(holding(() => [BASE_INPUT.prompt]));
       h.driver.sendFollowUp({ text: 'how far are you?' });
@@ -6541,11 +6554,19 @@ describe('AcpSession — a message delivered into the running turn', () => {
     ).toContain('error');
   });
 
-  it('refuses while the turn’s OWN prompt is still held back', () => {
-    // Nothing to interrupt yet — the opening prompt is waiting on a parameter
-    // frame it must not overtake — and a follow-up would race it. False leaves
-    // the message queued, which is safe and is what the chat route turns into
-    // the RUN_BUSY the composer already handles.
+  /** Answer every setting frame the prompt waits on. */
+  function answerSettings(h: Harness): AgentEvent[] {
+    const events: AgentEvent[] = [];
+    let answered: unknown;
+    while (h.sent.at(-1)?.id !== answered && prompts(h).length === 0) {
+      answered = h.sent.at(-1)?.id;
+      events.push(...h.feed({ id: answered, result: { configOptions: [] } }));
+    }
+    return events;
+  }
+
+  /** A turn whose prompt waits on a setting frame the agent has not answered. */
+  function heldBehindConfig(early: FollowUpMessage[] = []): Harness {
     const h = harness({
       promptAwaitsConfig: true,
       input: { ...BASE_INPUT, model: 'claude-opus-5' },
@@ -6554,6 +6575,9 @@ describe('AcpSession — a message delivered into the running turn', () => {
         parameters: [{ id: 'context', value: '1m' }],
       },
     });
+    for (const message of early) {
+      expect(h.driver.sendFollowUp(message)).toBe(true);
+    }
     h.feed(initializeReply(1));
     h.feed({
       id: 2,
@@ -6573,15 +6597,99 @@ describe('AcpSession — a message delivered into the running turn', () => {
       },
     });
     expect(prompts(h)).toHaveLength(0);
+    return h;
+  }
 
-    expect(h.driver.sendFollowUp({ text: 'me first' })).toBe(false);
+  it('sends what the user wrote before the turn’s own prompt went out in that prompt, once, and reports it read', () => {
+    const h = heldBehindConfig([
+      { text: 'before the session', deliveryId: 'delivery-1', fromUser: true },
+    ]);
+    expect(
+      h.driver.sendFollowUp({
+        text: 'before the prompt',
+        deliveryId: 'delivery-2',
+        fromUser: true,
+      }),
+    ).toBe(true);
+
+    const sent = answerSettings(h);
+
+    expect(prompts(h).map((frame) => frame.params)).toEqual([
+      {
+        sessionId: 'sess-1',
+        prompt: [
+          BASE_INPUT.prompt,
+          'before the session',
+          'before the prompt',
+        ].map((text) => ({ type: 'text', text })),
+      },
+    ]);
     expect(h.sentMethod('session/cancel')).toBeUndefined();
+    expect(sent.map((event) => event.type)).not.toContain('follow_up_taken');
+    expect(h.feed(chunk('agent_message_chunk', 'Here is why'))).toEqual(
+      expect.arrayContaining(
+        ['delivery-1', 'delivery-2'].map((deliveryId) => ({
+          type: 'follow_up_taken',
+          deliveryId,
+          fromUser: true,
+        })),
+      ),
+    );
+    h.feed({
+      id: prompts(h)[0]?.id,
+      result: { stopReason: 'end_turn' },
+    });
+    expect(prompts(h)).toHaveLength(1);
   });
 
-  it('refuses before there is a session at all', () => {
-    const h = harness();
-    expect(h.driver.sendFollowUp({ text: 'too early' })).toBe(false);
+  it.each([
+    ['the turn’s own prompt is a slash command', '/review', 'and check this'],
+    ['the message is one', BASE_INPUT.prompt, '/review'],
+  ])(
+    'refuses a message ahead of the turn’s own prompt when %s',
+    (_when, prompt, text) => {
+      const h = harness({ input: { ...BASE_INPUT, prompt } });
+      expect(h.driver.sendFollowUp({ text })).toBe(false);
+    },
+  );
+
+  it('reports a message written ahead of the prompt dropped when a Stop withdraws that prompt', () => {
+    const h = heldBehindConfig([
+      { text: 'too early', deliveryId: 'delivery-1' },
+    ]);
+
+    expect(h.driver.withdrawHeldPrompt()).toBe(true);
+
+    expect(h.emitted).toContainEqual({
+      type: 'follow_up_dropped',
+      deliveryIds: ['delivery-1'],
+    });
+    answerSettings(h);
+    expect(prompts(h)).toHaveLength(0);
   });
+
+  it.each([
+    [
+      'is refused',
+      { id: 2, error: { code: -32603, message: 'Internal error' } },
+    ],
+    ['has no id', { id: 2, result: {} }],
+  ])(
+    'reports a message written ahead of the prompt dropped when the session %s',
+    (_how, reply) => {
+      const h = harness();
+      h.driver.sendFollowUp({ text: 'too early', deliveryId: 'delivery-1' });
+      h.feed(initializeReply(1));
+
+      const events = h.feed(reply);
+
+      expect(events).toContainEqual({
+        type: 'follow_up_dropped',
+        deliveryIds: ['delivery-1'],
+      });
+      dropBeforeTerminal(events);
+    },
+  );
 
   it('hands back the message waiting behind an unconfirmed cancel when the process ends under the turn', () => {
     const h = running();

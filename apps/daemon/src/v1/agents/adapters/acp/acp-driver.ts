@@ -1330,6 +1330,8 @@ export class AcpTurnDriver {
    * window joins the first rather than interrupting a prompt not yet sent.
    */
   private readonly queuedFollowUps: FollowUpMessage[] = [];
+  /** Messages the turn's own prompt carried: part of it wherever it is composed again. */
+  private openingFollowUps: readonly FollowUpMessage[] = [];
   /** Messages whose prompt went out and which no output has followed yet. */
   private readonly unreadFollowUps: FollowUpMessage[] = [];
   /**
@@ -1748,6 +1750,7 @@ export class AcpTurnDriver {
       const refusal = this.session.options.folderRefusal?.(message) ?? null;
       if (refusal !== null) {
         return [
+          ...this.dropped(this.queuedFollowUps.splice(0)),
           {
             type: 'error',
             message: refusal.message,
@@ -1916,7 +1919,10 @@ export class AcpTurnDriver {
       }
       return this.onPromptFailed(message);
     }
-    return [{ type: 'error', message: `acp ${kind} failed: ${message}` }];
+    return [
+      ...this.dropped(this.queuedFollowUps.splice(0)),
+      { type: 'error', message: `acp ${kind} failed: ${message}` },
+    ];
   }
 
   /**
@@ -2110,6 +2116,7 @@ export class AcpTurnDriver {
 
     if (this.session.sessionId === null) {
       return [
+        ...this.dropped(this.queuedFollowUps.splice(0)),
         {
           type: 'error',
           message: 'acp session failed: the agent returned no session id',
@@ -2279,7 +2286,11 @@ export class AcpTurnDriver {
         this.contextReading?.checkpoint ??
         null;
     }
-    const waiting = this.compaction === null ? [] : this.takeCarriedPrompt();
+    const compacting = this.compaction !== null;
+    const waiting = compacting
+      ? this.takeCarriedPrompt()
+      : this.queuedFollowUps.splice(0);
+    this.openingFollowUps = compacting ? [] : waiting;
     const id = this.session.sendRequest(
       ACP_AGENT_METHODS.sessionPrompt,
       {
@@ -2293,6 +2304,9 @@ export class AcpTurnDriver {
       this.latestPromptId = id;
       this.promptOutstanding = true;
       this.options.input.onPromptSent?.();
+      if (!compacting) {
+        this.noteDelivered(waiting);
+      }
       // Recorded on the WRITE, not on composing it: a prompt that never left is
       // a prompt the agent has not been told the instructions by, and marking
       // them delivered there would withhold them from the retry.
@@ -2339,18 +2353,15 @@ export class AcpTurnDriver {
    * owner can mark that row unsent.
    */
   sendFollowUp(message: FollowUpMessage): boolean {
-    // No session yet, or a prompt still held behind a parameter frame: in both
-    // the turn's OWN prompt has not gone out, so there is nothing to interrupt
-    // and a follow-up would race it. False leaves the message queued, which is
-    // the safe answer.
-    //
-    // A resume-only turn needs no clause of its own here: it runs on a process
-    // spawned for it, so its session id is null until the load reply, and that
-    // reply settles the turn. `ChatService.retry` is what keeps that true, by
-    // closing a kept session before it starts one.
+    // No session yet, or a prompt still held behind a parameter frame: the
+    // turn's OWN prompt has not gone out, so the message goes out in it.
     const sessionId = this.session.sessionId;
     if (sessionId === null || this.promptHeld) {
-      return false;
+      if (!this.joinsOpeningPrompt(message)) {
+        return false;
+      }
+      this.queuedFollowUps.push(message);
+      return true;
     }
     // A cancel already in flight: the prompt it stops has not answered yet,
     // and a second interrupt now would stop a prompt this turn has not even
@@ -2692,6 +2703,22 @@ export class AcpTurnDriver {
     return waiting;
   }
 
+  /**
+   * Whether a message can ride in the prompt this turn has yet to send. Not
+   * beside a slash command, which reads the words after it as its arguments,
+   * and not as one, which is read only at the start of a prompt.
+   */
+  private joinsOpeningPrompt(message: FollowUpMessage): boolean {
+    return (
+      this.options.input.resumeOnly !== true &&
+      !this.stopRequested &&
+      !this.withdrawn &&
+      ![this.promptText, message.text].some((text) =>
+        text.trimStart().startsWith('/'),
+      )
+    );
+  }
+
   /** What a later compaction restates: the new session holds none of it. */
   private noteDelivered(messages: readonly FollowUpMessage[]): void {
     for (const message of messages) {
@@ -2892,7 +2919,10 @@ export class AcpTurnDriver {
       !this.promptOutstanding && (interrupted || this.scheduledResume !== null);
     const sending = [
       ...this.unreadFollowUps.filter(
-        (message) => cutOff && this.promptSaved(message.text) === false,
+        (message) =>
+          cutOff &&
+          !this.openingFollowUps.includes(message) &&
+          this.promptSaved(message.text) === false,
       ),
       ...messages,
     ];
@@ -3102,6 +3132,7 @@ export class AcpTurnDriver {
     this.promptHeld = false;
     this.withdrawn = true;
     this.configSteps.length = 0;
+    this.dropWaitingMessages();
     return true;
   }
 
@@ -3148,7 +3179,7 @@ export class AcpTurnDriver {
     // holds no settle signal, so this is what stands in for one — a prompt that
     // still writes is the evidence the turn is there to be told.
     if (released.some((event) => event.type === 'error')) {
-      return [];
+      return released.filter((event) => event.type === 'follow_up_dropped');
     }
     return [
       {
@@ -3565,19 +3596,32 @@ export class AcpTurnDriver {
   private composePromptBlocks(events: AgentEvent[]): AcpContentBlock[] {
     const text: AcpContentBlock = { type: 'text', text: this.composePrompt() };
     // After the text: a CLI reading a slash command from the first block keeps it.
-    const words = [text, ...this.asideBlocks()];
-    if (this.imageBlocks.length === 0) {
+    const words = [
+      text,
+      ...this.openingFollowUps.map((message): AcpContentBlock => ({
+        type: 'text',
+        text: message.text,
+      })),
+      ...this.asideBlocks(),
+    ];
+    const images = [
+      ...this.imageBlocks,
+      ...this.openingFollowUps.flatMap((message) =>
+        buildAcpImageBlocks(message.images),
+      ),
+    ];
+    if (images.length === 0) {
       return words;
     }
     if (!this.session.capabilities.promptImage) {
-      const count = this.imageBlocks.length;
+      const count = images.length;
       events.push({
         type: 'notice',
         message: `agent does not accept image prompts — ${count} attached image${count === 1 ? ' was' : 's were'} not sent with this turn`,
       });
       return words;
     }
-    return [...this.imageBlocks, ...words];
+    return [...images, ...words];
   }
 
   private asideBlocks(): AcpContentBlock[] {

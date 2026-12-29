@@ -6621,6 +6621,25 @@ function richThreadItems(
       allow: true,
       answer: 'Keep it open',
     }),
+    {
+      kind: 'message',
+      role: 'user',
+      payload: {
+        text: 'How far are you?',
+        deliveryId: 'rich-mid-turn',
+        readReported: true,
+      },
+    },
+    {
+      kind: 'message_read',
+      role: null,
+      payload: { deliveryId: 'rich-mid-turn' },
+    },
+    lead(
+      'message',
+      { text: 'The plan is approved; the build starts next.' },
+      'assistant',
+    ),
     lead('approval_request', {
       id: 'rich-question-declined',
       toolName: HOST_QUESTION_TOOL,

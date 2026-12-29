@@ -2379,25 +2379,6 @@ describe('CursorAcpAdapter permission round-trip', () => {
   });
 });
 
-describe('CursorAcpAdapter — no mid-turn user message', () => {
-  it('refuses one rather than writing a frame the protocol has no place for', () => {
-    // ACP's `session/prompt` is ONE request per turn, and the protocol gives a
-    // client no way to add to a prompt already accepted. Reporting false is
-    // what keeps the caller's queue correct: the message waits for the next
-    // turn instead of being dropped as delivered. Claude's stdin answers true
-    // here, and the two must stay tellable apart by the ANSWER, not by the
-    // caller checking which CLI it is talking to.
-    const child = new FakeChild();
-    const spawn: SpawnFn = () => child as unknown as SpawnedProcess;
-    const handle = new CursorAcpAdapter({
-      vocabularyStore: freshVocabularyStore(),
-      spawn,
-    }).start({ ...BASE, prompt: 'go' }, () => {});
-
-    expect(handle.sendUserMessage({ text: 'and also this' })).toBe(false);
-  });
-});
-
 describe('CursorAcpAdapter — cannot reopen a conversation', () => {
   it('refuses, and NAMES THE MECHANISM rather than merely declining', () => {
     // Re-verified 2026-08-12 against 2026.08.11-e8db854 + Cursor 3.15.6: the

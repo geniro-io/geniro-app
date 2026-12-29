@@ -14,6 +14,7 @@ import {
   type NewMessagesMarks,
   NO_NEW_MESSAGES,
 } from './new-messages-divider';
+import { NotSentMessagesContext, readDeliveryIds } from './not-sent-messages';
 import { RetryContext } from './retry-context';
 import { NestedThreadContext } from './subagent-context';
 import { CollapseToolStepsContext } from './tool-group';
@@ -472,6 +473,45 @@ describe('standalone transcript rows', () => {
     expect(frame?.className).toContain('items-end');
     expect(container.textContent).not.toContain('You');
   });
+
+  it.each([
+    ['Sent until its agent has read it', { readReported: true }, false, 'Sent'],
+    ['Read once it has', { readReported: true }, true, 'Read'],
+    ['nothing when the daemon did not report reads', {}, false, null],
+  ])(
+    'says of a message sent into a running turn: %s',
+    (_what, reported, read, word) => {
+      const rows = [
+        item(
+          'message',
+          { text: 'is it on?', deliveryId: 'd-1', ...reported },
+          null,
+          'user',
+        ),
+        ...(read ? [item('message_read', { deliveryId: 'd-1' }, 'fox')] : []),
+      ];
+      const entries = groupTranscript(rows);
+      expect(entries).toHaveLength(1);
+      act(() => {
+        root.render(
+          <NotSentMessagesContext.Provider
+            value={{
+              unsent: new Map(),
+              resend: null,
+              read: readDeliveryIds(rows),
+            }}>
+            <TranscriptEntryView entry={entries[0]!} nodes={NODES} />
+          </NotSentMessagesContext.Provider>,
+        );
+      });
+
+      expect(
+        container
+          .querySelector('[data-slot="delivery-word"]')
+          ?.textContent?.replace(' · ', '') ?? null,
+      ).toBe(word);
+    },
+  );
 
   it.each([true, false])(
     'says a delegate’s words are a helper’s (soloAgent=%s)',

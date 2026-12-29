@@ -11565,6 +11565,32 @@ describe('ChatService', () => {
     await drain();
   });
 
+  it('records when the agent read a mid-turn message, on the id its row carries', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'first');
+
+    const followUp = await service.sendMessage(run.id, 'do X instead');
+    const [sent] = vi.mocked(claude.handles[0]!.sendUserMessage).mock.calls[0]!;
+    claude.emit({
+      type: 'follow_up_taken',
+      deliveryId: sent.deliveryId!,
+      fromUser: sent.fromUser === true,
+    });
+    claude.finish();
+    await drain();
+
+    expect(followUp.payload).toMatchObject({
+      deliveryId: sent.deliveryId,
+      readReported: true,
+    });
+    expect(
+      (await itemDao.getByRun(run.id))
+        .filter((row) => row.kind === 'message_read')
+        .map((row) => JSON.parse(row.payload) as unknown),
+    ).toEqual([{ deliveryId: sent.deliveryId }]);
+  });
+
   it('marks a mid-turn message unsent when its turn reports dropping it', async () => {
     // The row is written as soon as the turn ACCEPTS the message; a Stop
     // landing before the agent takes it is reported afterwards, by the id the

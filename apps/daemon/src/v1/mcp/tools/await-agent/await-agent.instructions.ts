@@ -19,6 +19,7 @@ export function awaitAgentInstructions(): string {
     '{"status":"stalled"} means the callee\'s turn is still open but it has produced nothing for a long time, often inside one hung command: its note says for how long and how to go on with the work. The call stays open until you cancel it or it finishes. ' +
     'A wait (this one, or a sync call_agent) also ends early with {"status":"pending","interrupted":"user_message"} when a message reaches you, from the user or from another thread: ' +
     'answer it first — the message follows the result and says who wrote it — then collect your calls again. ' +
+    'In a script, return as soon as you see it instead of waiting again: the message reaches you only once the script ends. ' +
     'OMIT call_id after fanning out several calls: it waits on ALL of them and returns the FIRST thing any produces — a question or a finished result — ' +
     'with its call_id, leaving the rest collectable; call it again to get the next one. Prefer this over waiting on one call while others run. ' +
     `${CALL_RESULT_PAGES} ` +

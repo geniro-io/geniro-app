@@ -181,6 +181,16 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
           ...(event.reason !== undefined ? { unsentReason: event.reason } : {}),
         },
       };
+    case 'follow_up_taken':
+      // TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts` pairs
+      // `deliveryId` with the user row that carries it.
+      return event.fromUser
+        ? {
+            kind: 'message_read',
+            role: null,
+            payload: { deliveryId: event.deliveryId },
+          }
+        : null;
     case 'user_message_consumed':
       // Turn plumbing too, and for the same reason: `runCliSession` reads it to
       // decide whether the turn is over and never forwards it. The message it
@@ -654,7 +664,8 @@ export function restatesRunAsWorking(event: AgentEvent): boolean {
     event.type === 'notice' ||
     // A record of a message that never reached the agent — a codex steer is
     // refused after its turn ended — not the agent doing anything.
-    event.type === 'follow_up_dropped'
+    event.type === 'follow_up_dropped' ||
+    event.type === 'follow_up_taken'
   );
 }
 

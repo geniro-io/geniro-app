@@ -1959,6 +1959,11 @@ describe('cancelling a session turn', () => {
         const { session, child, events, drops } = failedWithUntaken();
         expect(events).toEqual([
           {
+            type: 'follow_up_taken',
+            deliveryId: 'delivery-1',
+            fromUser: false,
+          },
+          {
             type: 'error',
             message: 'result: is_error',
             untakenFollowUps: ['delivery-2'],
@@ -2004,7 +2009,10 @@ describe('cancelling a session turn', () => {
       handle?.cancel();
       child.emit('close', null, 'SIGTERM');
 
-      expect(events).toEqual([{ type: 'turn_cancelled' }]);
+      expect(events).toEqual([
+        { type: 'follow_up_taken', deliveryId: 'delivery-1', fromUser: false },
+        { type: 'turn_cancelled' },
+      ]);
     });
   });
 

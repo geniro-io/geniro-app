@@ -10029,10 +10029,27 @@ export class TeamExecutorService
             event.type === 'approval_request'
               ? this.approvals.mintCardId(event.id, sessionKey)
               : null;
-          if (event.type === 'user_message_consumed') {
-            // The CLI took a message it was handed mid-turn; a wait started
-            // from here on has nothing to make way for.
+          if (event.type === 'follow_up_taken') {
+            // A wait started from here on has nothing to make way for.
             this.callBroker.forgetUserMessage(runId, caller);
+            const rooted = rootDeliveries.get(event.deliveryId);
+            const read = mapEventToItem(
+              rooted === undefined
+                ? event
+                : { ...event, deliveryId: rooted.delivery.rowDeliveryId },
+            );
+            if (read !== null) {
+              await persistItem(
+                rooted === undefined ? node.id : null,
+                read.kind,
+                read.role,
+                {
+                  ...read.payload,
+                  ...(callContext ? { callId: callContext.callId } : {}),
+                },
+              );
+            }
+            return;
           }
           if (event.type === 'approval_withdrawn') {
             await withdrawCard(event.id);
@@ -10811,7 +10828,10 @@ export class TeamExecutorService
       /** When a live event of this stretch last asked for the member's badge. */
       let offTurnBadgeAskedAt = 0;
       const onOffTurnEvent = (event: AgentEvent): void => {
-        if (event.type === 'follow_up_dropped') {
+        if (
+          event.type === 'follow_up_dropped' ||
+          event.type === 'follow_up_taken'
+        ) {
           // Its ids name deliveries of a turn that is over, not rows.
           return;
         }
@@ -14134,6 +14154,7 @@ export class TeamExecutorService
             text,
             images: turnImages,
             deliveryId: rootDeliveryId,
+            fromUser: true,
             ...(backgroundWork === 'cancel'
               ? { cancelBackgroundWork: true }
               : {}),
@@ -14174,6 +14195,7 @@ export class TeamExecutorService
             extras?.resends,
           ),
           deliveryId,
+          readReported: true,
         });
         persisted = true;
       } finally {
@@ -14266,7 +14288,14 @@ export class TeamExecutorService
       const deliveryId = randomUUID();
       wokenOnlyByMonitors = false;
       // Told FIRST, recorded after, for `deliverFollowUp`'s reason.
-      if (!handle.sendUserMessage({ text, images: turnImages, deliveryId })) {
+      if (
+        !handle.sendUserMessage({
+          text,
+          images: turnImages,
+          deliveryId,
+          fromUser: true,
+        })
+      ) {
         throw new ConflictException(
           'CALL_MESSAGE_REFUSED',
           `${callee.name ?? callee.id} can't take a message while it works — its agent app accepts none mid-turn, or the turn is ending`,
@@ -14285,6 +14314,7 @@ export class TeamExecutorService
         nodeId: callee.id,
         callId,
         deliveryId,
+        readReported: true,
       });
     };
 

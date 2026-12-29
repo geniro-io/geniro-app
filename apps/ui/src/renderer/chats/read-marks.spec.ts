@@ -198,6 +198,16 @@ describe('what is news to a reader who was away', () => {
     expect(isNewToReader(row(5, 'user'), 4)).toBe(false);
     expect(
       isNewToReader(
+        at(5, {
+          kind: 'message_read',
+          role: null,
+          payload: { deliveryId: 'd' },
+        }),
+        4,
+      ),
+    ).toBe(false);
+    expect(
+      isNewToReader(
         at(5, { kind: 'turn_complete', role: null, payload: { usage: null } }),
         4,
       ),

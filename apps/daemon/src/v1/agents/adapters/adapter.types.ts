@@ -1301,6 +1301,18 @@ type AgentEventBody =
     }
   | {
       /**
+       * The agent has read a follow-up written into its running turn: the
+       * twin of `follow_up_dropped`. Said on evidence only: Claude's echo of
+       * the message, codex's `userMessage` item, an ACP agent's first output
+       * under the prompt that carries it.
+       */
+      type: 'follow_up_taken';
+      deliveryId: string;
+      /** See {@link FollowUpMessage.fromUser}. */
+      fromUser: boolean;
+    }
+  | {
+      /**
        * Follow-ups the driver accepted (`sendFollowUp` answered true, so the
        * owner already wrote their rows) that will now never reach the agent —
        * the turn they were addressed to ended first, typically by a Stop.
@@ -2312,6 +2324,8 @@ export interface FollowUpMessage {
    * `MessageDeliveryFailure.deliveryId`, which names a broker failure record.
    */
   deliveryId?: string;
+  /** The user wrote it themselves, rather than Geniro or another agent. */
+  fromUser?: boolean;
   /**
    * The user confirmed giving up the sub-agents this message would cancel
    * ({@link TurnDriver.subagentsAFollowUpCancels}). Absent, a driver refuses
@@ -4516,6 +4530,8 @@ export interface TurnDriver {
    * always safe.
    */
   sendFollowUp?(message: FollowUpMessage): boolean;
+  /** The CLI has taken a message the user sent into this turn. */
+  onUserFollowUpTaken?(): void;
   /**
    * How many running background sub-agents a message delivered now would
    * cancel. Undefined = a message on this CLI cancels none.

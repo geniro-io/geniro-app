@@ -11153,6 +11153,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         mediaType: attachment.mediaType,
       })),
       deliveryId,
+      fromUser: joined === undefined,
       ...(backgroundWork === 'cancel' ? { cancelBackgroundWork: true } : {}),
     });
     if (!delivered) {
@@ -11196,6 +11197,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ...withheldMark(storedText ?? text, withheld),
       ...(resends === undefined ? {} : { resends }),
       deliveryId,
+      readReported: true,
       // NOT stamped with how it was sent. A `midTurn: true` flag used to ride
       // here so the renderer could caption the row ("Sent into the turn already
       // running — the agent picks this up when its current step finishes"),

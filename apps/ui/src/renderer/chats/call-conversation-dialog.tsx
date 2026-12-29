@@ -23,6 +23,7 @@ import {
 import { useDurableTranscript } from './durable-transcript';
 import { mergeAnchorRows } from './history-anchors';
 import { foldsHolding } from './jump-folds';
+import { NotSentMessagesContext, useDeliveriesWith } from './not-sent-messages';
 import { skipOffscreenRows } from './offscreen-rows';
 import { StoppedBillsContext, useStoppedBills } from './stopped-bill';
 import {
@@ -168,6 +169,7 @@ function ConversationBody({
     delegateState,
   });
   const stoppedBills = useStoppedBills(rows);
+  const deliveries = useDeliveriesWith(rows);
   const block = useMemo(
     () => callBlockOfConversation(indexCallBlocks(entries), row.callIds),
     [entries, row.callIds],
@@ -321,12 +323,14 @@ function ConversationBody({
               </>
             ) : (
               <StoppedBillsContext.Provider value={stoppedBills}>
-                <CallConversationBody
-                  block={block}
-                  callee={row.callee}
-                  nodes={nodes}
-                  chatAgentName={chatAgentName}
-                />
+                <NotSentMessagesContext.Provider value={deliveries}>
+                  <CallConversationBody
+                    block={block}
+                    callee={row.callee}
+                    nodes={nodes}
+                    chatAgentName={chatAgentName}
+                  />
+                </NotSentMessagesContext.Provider>
               </StoppedBillsContext.Provider>
             )}
           </CallConversationContext.Provider>

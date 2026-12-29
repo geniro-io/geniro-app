@@ -40,6 +40,7 @@ import {
   readMcpReconnectReply,
 } from './utils/claude-mcp-reconnect.utils';
 import { isClaudeApiErrorLine } from './utils/claude-message.utils';
+import { ClaudeMidTurnAnswer } from './utils/claude-mid-turn-answer.utils';
 import { ClaudeModelMismatchNotice } from './utils/claude-model-mismatch.utils';
 import {
   readSessionCostReply,
@@ -129,6 +130,7 @@ interface OpenPoll {
 export class ClaudeTurnDriver implements TurnDriver {
   private readonly modelMismatch: ClaudeModelMismatchNotice;
   private readonly questionLeadIn: ClaudeQuestionLeadIn;
+  private readonly midTurnAnswer = new ClaudeMidTurnAnswer();
   private polls = 0;
   private openPoll: OpenPoll | null = null;
   /**
@@ -368,12 +370,15 @@ export class ClaudeTurnDriver implements TurnDriver {
     // ahead of the `turn_complete` that records the same money durably — a
     // reader adding the two never sees the turn's cost in both at once.
     const cost = this.trackCost(obj);
-    const mapped = this.questionLeadIn.observe(
+    const mapped = this.midTurnAnswer.observe(
       obj,
-      this.deps
-        .mapMessage(obj)
-        .flatMap((event) => this.trackWindow(event))
-        .map((event) => this.withFailureDetail(event)),
+      this.questionLeadIn.observe(
+        obj,
+        this.deps
+          .mapMessage(obj)
+          .flatMap((event) => this.trackWindow(event))
+          .map((event) => this.withFailureDetail(event)),
+      ),
     );
     return this.modelMismatch.onMessage(obj, [
       ...cost,
@@ -384,6 +389,10 @@ export class ClaudeTurnDriver implements TurnDriver {
       // server came back and, when it did not, why (see `readRepairReply`).
       ...this.repairDeadServer(obj),
     ]);
+  }
+
+  onUserFollowUpTaken(): void {
+    this.midTurnAnswer.expect();
   }
 
   private trackHook(obj: unknown): void {

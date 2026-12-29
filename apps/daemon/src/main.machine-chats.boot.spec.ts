@@ -203,6 +203,7 @@ beforeAllDaemon(async () => {
     'teams',
     'nightly',
     'board',
+    'lost',
   ]) {
     mkdirSync(join(root, folder));
   }
@@ -400,6 +401,68 @@ describe('a chat of this Mac on the user’s server', () => {
       writeFileSync(release, '');
       expect((await settled(runId)).status).toBe('completed');
       await same(runId);
+    }),
+    Infinity,
+  );
+
+  const askToStart = (runId: string) =>
+    ask(mac, 'POST', '/v1/chats', {
+      runId,
+      agentKind: 'claude',
+      cwd: join(root, 'shelf'),
+      location: LOCATION,
+      repositorySource: SOURCE,
+    });
+  const listed = (runId: string) =>
+    vi.waitFor(async () =>
+      expect(await row(mac, runId)).toMatchObject({
+        id: runId,
+        location: LOCATION,
+      }),
+    );
+
+  it('lists a chat the server started though its answer broke off, and starts no second one', async () => {
+    const runId = randomUUID();
+    gateway.loseStart();
+    const lost = await askToStart(runId);
+    expect(lost.body.code).toBe('MACHINE_ANSWER_LOST');
+    await listed(runId);
+
+    const again = await askToStart(runId);
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body.id).toBe(runId);
+  });
+
+  it('lists a chat the server started though this Mac could not write it at first', async () => {
+    const runId = randomUUID();
+    const database = new DatabaseSync(join(root, 'mac', 'geniro.db'));
+    database.exec(
+      "create trigger full_disk before insert on runs begin select raise(abort, 'disk full'); end",
+    );
+    try {
+      expect((await askToStart(runId)).status).toBe(500);
+      expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
+    } finally {
+      database.exec('drop trigger full_disk');
+      database.close();
+    }
+    await listed(runId);
+  });
+
+  it(
+    'lists a chat the server started though this Mac was closed before it heard',
+    withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+      const runId = randomUUID();
+      gateway.loseStart(true);
+      expect((await askToStart(runId)).body.code).toBe('MACHINE_ANSWER_LOST');
+      await push('no-answer');
+      await stopDaemon(mac.child);
+      mac = await boot('mac');
+      expect(await row(mac, runId)).toBeUndefined();
+
+      gateway.mend();
+      await push();
+      await listed(runId);
     }),
     Infinity,
   );
@@ -616,6 +679,30 @@ describe('a chat of this Mac on the user’s server', () => {
     await vi.waitFor(async () =>
       expect((await row(server, runId)).status).toBe('cancelled'),
     );
+  });
+
+  it('goes on in the thread a card’s lost start made there, and makes no second one', async () => {
+    const card = await ask(mac, 'POST', '/v1/tasks', {
+      projectId: await projectAt('lost'),
+      title: 'Tidy up once',
+      description: 'Sweep the floor',
+      agentId: await agentNamed('Mary', { location: LOCATION }),
+      status: 'todo',
+    });
+    const run = () =>
+      ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
+        from: 'todo',
+        repositorySource: SOURCE,
+      });
+    const before = await ask(server, 'GET', '/v1/teams/runs');
+    gateway.loseStart();
+    expect((await run()).body.code).toBe('MACHINE_ANSWER_LOST');
+
+    const started = await run();
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    await settled(started.body.runId);
+    const after = await ask(server, 'GET', '/v1/teams/runs');
+    expect(after.body).toHaveLength(before.body.length + 1);
   });
 
   it('keeps what this Mac says of the chat, and shelves it on both', async () => {

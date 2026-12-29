@@ -13,7 +13,6 @@ import { librarySlugOf } from '../../agents/utils/run-kind';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import {
   asHttp,
-  MachineAnswerLost,
   MachineClient,
   MachineRefusal,
 } from '../../machines/services/machine-client.service';
@@ -34,11 +33,9 @@ import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { Team } from '../../teams/teams.types';
 import { everyMemberInAuto } from '../../teams/utils/unattended';
-import {
-  type CopyPage,
-  CopyPageSchema,
-  type MachineStart,
-} from '../machine-chats.types';
+import { MachineStartDao } from '../dao/machine-start.dao';
+import type { MachineStartRecord } from '../entity/machine-start.entity';
+import { CopyPageSchema, type MachineStart } from '../machine-chats.types';
 import {
   type MacColumns,
   MachineCopiesService,
@@ -50,12 +47,18 @@ import {
 import { MachineSocketsService } from './machine-sockets.service';
 
 const START_TIMEOUT_MS = 60_000;
+/** Within this a machine may still be making a chat it was asked for, so "no such chat" is no answer yet. */
+const STILL_STARTING_MS = 2 * START_TIMEOUT_MS;
+const LOOK_AGAIN_MS = 2_000;
+const MAX_LOOK_AGAIN_MS = 60_000;
 
 type Placement = Awaited<ReturnType<ProjectScopeService['placeNewRun']>>;
 
 interface Start {
   runId: string;
   link: OpenLink;
+  /** Who works it: an agent, a team or a bare CLI. */
+  worker: string;
   source: RepositorySource | null | undefined;
   placement: Placement;
   mac: MacColumns;
@@ -68,11 +71,9 @@ interface Start {
 export class MachineStartsService implements OnModuleInit {
   private readonly logger = new Logger(MachineStartsService.name);
   private readonly starting = new Map<string, Promise<RunWire>>();
-  /** Starts whose answer was lost: the chat may be there. */
-  private readonly unheard = new Map<
-    string,
-    { machineId: string; mac: MacColumns; source: PlaceSource }
-  >();
+  private looking: Promise<void> | null = null;
+  private lookAgain: NodeJS.Timeout | null = null;
+  private looks = 0;
 
   constructor(
     private readonly links: MachineLinks,
@@ -87,6 +88,7 @@ export class MachineStartsService implements OnModuleInit {
     private readonly groups: RunGroupsService,
     private readonly overlays: TeamOverlayService,
     private readonly library: TeamStoreService,
+    private readonly asked: MachineStartDao,
   ) {}
 
   onModuleInit(): void {
@@ -97,14 +99,60 @@ export class MachineStartsService implements OnModuleInit {
     });
   }
 
-  /** Looks for the chats whose start was asked of `machineId` and never answered. */
-  async findUnheard(machineId: string): Promise<void> {
-    for (const [runId, start] of this.unheard) {
-      const link = this.links.open(machineId);
-      if (start.machineId !== machineId || link === null) {
+  /** Looks for the chats whose start was asked and never heard of, while there are any and their machines answer. */
+  findUnheard(): Promise<void> {
+    this.looking ??= this.lookForUnheard()
+      .catch((error: unknown) => {
+        this.logger.warn(`could not look for lost starts: ${String(error)}`);
+      })
+      .finally(() => {
+        this.looking = null;
+      });
+    return this.looking;
+  }
+
+  stop(): void {
+    if (this.lookAgain !== null) {
+      clearTimeout(this.lookAgain);
+    }
+  }
+
+  private async lookForUnheard(): Promise<void> {
+    let left = false;
+    for (const start of await this.asked.unfound()) {
+      if (this.starting.has(start.id)) {
         continue;
       }
-      try {
+      if (this.links.isRemoved(start.machineId)) {
+        await this.asked.forget(start.id);
+        continue;
+      }
+      const link = this.links.open(start.machineId);
+      if (link !== null && !(await this.isSettled(link, start))) {
+        left = true;
+      }
+    }
+    if (!left) {
+      this.looks = 0;
+      return;
+    }
+    this.lookAgain ??= setTimeout(
+      () => {
+        this.lookAgain = null;
+        void this.findUnheard();
+      },
+      Math.min(LOOK_AGAIN_MS * 2 ** this.looks, MAX_LOOK_AGAIN_MS),
+    ).unref();
+    this.looks += 1;
+  }
+
+  /** Whether the start needs no more looking for: its copy is here, or the machine never made the chat. */
+  private async isSettled(
+    link: OpenLink,
+    { id: runId, taskId, mac, source, createdAt }: MachineStartRecord,
+  ): Promise<boolean> {
+    try {
+      if (!this.runs.has(runId)) {
         const page = CopyPageSchema.parse(
           await this.client.json(link, {
             method: 'POST',
@@ -118,14 +166,28 @@ export class MachineStartsService implements OnModuleInit {
             guest: false,
           }),
         );
-        this.unheard.delete(runId);
-        await this.copies.adopt(link, page, start);
+        await this.copies.adopt(link, page, {
+          mac: JSON.parse(mac) as MacColumns,
+          source: JSON.parse(source) as PlaceSource,
+        });
         this.sockets.sync();
-      } catch (error) {
-        if (error instanceof MachineRefusal) {
-          this.unheard.delete(runId);
-        }
       }
+      await (taskId === null
+        ? this.asked.forget(runId)
+        : this.asked.markFound(runId));
+      return true;
+    } catch (error) {
+      if (
+        error instanceof MachineRefusal &&
+        error.status === 404 &&
+        Date.now() - createdAt.getTime() > STILL_STARTING_MS
+      ) {
+        await this.asked.forget(runId);
+        await this.placement.release(link, runId);
+        return true;
+      }
+      this.logger.warn(`${runId} is not found yet: ${String(error)}`);
+      return false;
     }
   }
 
@@ -150,6 +212,7 @@ export class MachineStartsService implements OnModuleInit {
     return this.start({
       runId: input.runId ?? randomUUID(),
       link,
+      worker: input.agentKind,
       source: repositorySource,
       placement,
       mac: await this.macColumns(input, placement, {}),
@@ -251,6 +314,7 @@ export class MachineStartsService implements OnModuleInit {
     return this.start({
       runId: input.runId ?? randomUUID(),
       link,
+      worker: slug,
       source,
       placement,
       mac: await this.macColumns(input, placement, {
@@ -288,51 +352,90 @@ export class MachineStartsService implements OnModuleInit {
     return started;
   }
 
-  private async startOnce({
-    runId,
-    link,
-    source,
-    mac,
-    ask,
-  }: Start): Promise<RunWire> {
-    if (!this.runs.has(runId)) {
-      const from = placeSourceOf(source, link.name);
-      let page: CopyPage;
-      try {
-        const placed = await this.placement.place(link, runId, from);
-        const start = ask(placed);
-        page = CopyPageSchema.parse(
-          await this.client.json(link, {
-            method: 'POST',
-            path: '/v1/machine-exchange/chats',
-            body: {
-              ...start,
-              ...(start.chat && { chat: { ...start.chat, runId } }),
-              ...(start.team && { team: { ...start.team, runId } }),
-            },
-            guest: false,
-            timeoutMs: START_TIMEOUT_MS,
-          }),
-        );
-      } catch (error) {
-        if (error instanceof MachineRefusal) {
-          await this.placement.release(link, runId);
-          throw asHttp(error);
-        }
-        if (error instanceof MachineAnswerLost) {
-          this.unheard.set(runId, { machineId: link.id, mac, source: from });
-        }
-        throw error;
-      }
-      await this.copies.adopt(link, page, { mac, source: from });
-      this.unheard.delete(runId);
-      this.sockets.sync();
+  private async startOnce(start: Start): Promise<RunWire> {
+    const runId = (await this.unheardOfCard(start)) ?? start.runId;
+    if (this.runs.has(runId)) {
+      await this.asked.forget(runId);
+    } else {
+      await this.askFor(runId, start);
     }
     const [wire] = await this.chats.runWiresOf([runId]);
     if (wire === undefined) {
       throw new ConflictException('RUN_NOT_FOUND', 'the chat was not kept');
     }
     return wire;
+  }
+
+  /**
+   * The chat an earlier start of this card may have made with nobody told.
+   * Asked under the id it went out with, the machine answers with the one it has.
+   */
+  private async unheardOfCard({
+    link,
+    worker,
+    mac,
+  }: Start): Promise<string | null> {
+    const earlier =
+      typeof mac.task_id === 'string'
+        ? await this.asked.ofCard(mac.task_id)
+        : null;
+    if (earlier === null) {
+      return null;
+    }
+    const [wire] = await this.chats.runWiresOf([earlier.id]);
+    if (
+      earlier.machineId === link.id &&
+      earlier.worker === worker &&
+      (wire?.archivedAt ?? null) === null
+    ) {
+      return earlier.id;
+    }
+    if (earlier.found) {
+      await this.asked.forget(earlier.id);
+    }
+    return null;
+  }
+
+  private async askFor(
+    runId: string,
+    { link, worker, source, mac, ask }: Start,
+  ): Promise<void> {
+    const from = placeSourceOf(source, link.name);
+    try {
+      const start = ask(await this.placement.place(link, runId, from));
+      await this.asked.save({
+        id: runId,
+        machineId: link.id,
+        taskId: mac.task_id ?? null,
+        worker,
+        mac: JSON.stringify(mac),
+        source: JSON.stringify(from),
+      });
+      const page = CopyPageSchema.parse(
+        await this.client.json(link, {
+          method: 'POST',
+          path: '/v1/machine-exchange/chats',
+          body: {
+            ...start,
+            ...(start.chat && { chat: { ...start.chat, runId } }),
+            ...(start.team && { team: { ...start.team, runId } }),
+          },
+          guest: false,
+          timeoutMs: START_TIMEOUT_MS,
+        }),
+      );
+      await this.copies.adopt(link, page, { mac, source: from });
+    } catch (error) {
+      if (error instanceof MachineRefusal) {
+        await this.asked.forget(runId);
+        await this.placement.release(link, runId);
+        throw asHttp(error);
+      }
+      setImmediate(() => void this.findUnheard());
+      throw error;
+    }
+    await this.asked.forget(runId);
+    this.sockets.sync();
   }
 
   private placementOf(input: {

@@ -127,7 +127,7 @@ export class MachineClient {
 
   async json(link: OpenLink, wanted: MachineRequest): Promise<unknown> {
     const answer = await this.send(link, wanted);
-    const text = (await readWhole(answer, link)).toString('utf8');
+    const text = (await readWhole(answer, link, wanted)).toString('utf8');
     const said = parsed(text);
     if ((answer.statusCode ?? 500) >= 400) {
       throw refusalOf(answer.statusCode ?? 500, said);
@@ -177,6 +177,7 @@ export function asHttp(refusal: MachineRefusal): BaseException {
 async function readWhole(
   answer: IncomingMessage,
   link: OpenLink,
+  { method }: MachineRequest,
 ): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -190,7 +191,9 @@ async function readWhole(
       chunks.push(chunk as Buffer);
     }
   } catch {
-    throw unreachable(link.name);
+    throw method === 'GET'
+      ? unreachable(link.name)
+      : new MachineAnswerLost(link.name);
   }
   return Buffer.concat(chunks);
 }

@@ -22,12 +22,14 @@ export const SOURCE = {
  * new one; `cutAfter` ends every one once they have carried that many bytes
  * back between them; `loseCopies` leaves that many asks for a copy unanswered;
  * `holdCopy` keeps the next copy back until it is let go; `facts` stands in
- * for what the server says it speaks.
+ * for what the server says it speaks; `loseStart` breaks the next answer to a
+ * start off after its headers, and with `cut` takes the way there with it.
  */
 export class Gateway {
   readonly session = randomUUID();
   readonly seen: { method: string; path: string; via: unknown }[] = [];
   readonly calls: { channel: string; args: unknown[] }[] = [];
+  private startLost: { cut: boolean } | null = null;
   facts: { status: number; body: unknown } | null = null;
   private left: number | null = null;
   private lost = 0;
@@ -98,6 +100,21 @@ export class Gateway {
               await released;
             }
             outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
+            if (
+              this.startLost !== null &&
+              path === '/v1/machine-exchange/chats'
+            ) {
+              const { cut } = this.startLost;
+              this.startLost = null;
+              answer.destroy();
+              outgoing.write('{', () => {
+                outgoing.destroy();
+                if (cut) {
+                  this.cut();
+                }
+              });
+              return;
+            }
             answer.on('data', (chunk: Buffer) => {
               if (this.left !== null) {
                 this.left -= chunk.length;
@@ -162,6 +179,10 @@ export class Gateway {
 
   loseCopies(count: number): void {
     this.lost = count;
+  }
+
+  loseStart(cut = false): void {
+    this.startLost = { cut };
   }
 
   holdCopy(): { asked: Promise<void>; release: () => void } {

@@ -14,6 +14,7 @@ import { TeamsModule } from '../teams/teams.module';
 import { MachineExchangeController } from './controllers/machine-exchange.controller';
 import { MachinesController } from './controllers/machines.controller';
 import { MachineCopyDao } from './dao/machine-copy.dao';
+import { MachineStartDao } from './dao/machine-start.dao';
 import { MachineChatsInterceptor } from './services/machine-chats.interceptor';
 import { MachineCopiesService } from './services/machine-copies.service';
 import { MachineExchangeService } from './services/machine-exchange.service';
@@ -29,6 +30,7 @@ import { MachineStartsService } from './services/machine-starts.service';
   providers: [
     DesktopOnlyGuard,
     MachineCopyDao,
+    MachineStartDao,
     MachineExchangeService,
     MachineCopiesService,
     MachineSocketsService,
@@ -59,16 +61,13 @@ export class MachineChatsModule
   onApplicationBootstrap(): void {
     this.stopListening = this.links.onChanged(() => {
       this.sockets.sync();
-      for (const { id, state } of this.links.all()) {
-        if (state === 'ready') {
-          void this.starts.findUnheard(id);
-        }
-      }
+      void this.starts.findUnheard();
     });
   }
 
   onModuleDestroy(): void {
     this.stopListening?.();
+    this.starts.stop();
     this.sockets.stop();
     this.copies.stop();
   }

@@ -50,7 +50,7 @@ function SetupWorker({
   return (
     <span
       data-slot="saved-setup-worker"
-      className="max-w-[45%] shrink-0 truncate text-[14px] text-muted-foreground">
+      className="max-w-[45%] min-w-[64px] shrink-[999999] truncate text-right text-[14px] text-muted-foreground">
       {isCliTarget(config.target) && config.model
         ? nameOf(config.target, config.model)
         : (targetLabel(target, library.teams, identities, library.agents) ??
@@ -143,7 +143,7 @@ export function SavedSetups({
               className={PHONE_ROW_CLASS}
               onClick={() => onApply(config)}>
               {markOf(color)}
-              <span className="my-[8px] line-clamp-3 min-w-0 flex-1 leading-[20px] break-words">
+              <span className="my-[8px] line-clamp-3 min-w-0 grow leading-[20px] break-words">
                 {config.name}
               </span>
               <SetupWorker config={config} library={library} nameOf={nameOf} />

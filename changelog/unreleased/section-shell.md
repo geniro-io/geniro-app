@@ -15,4 +15,6 @@
 - **Needs you:** the number stays known when only the reviews could not be loaded, and a failed turn of the Manager counts in it
 - **Manager:** an agent held to its own list of connections is no longer started on an agent app that cannot keep to such a list
 - **Chats:** the "New messages" line stands above team notes you read only in part, with the time of the first one you have not read
+- **Tasks:** inside an initiative "3 / 12" and its arrows follow the steps as the page draws them
+- **On a phone:** the filter of the chat list opens on its first level again after Done, and the edge of Skip in a question card no longer opens the context
 - **Chats:** the context ring stays in sight while you type an answer in a question card

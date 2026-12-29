@@ -23,7 +23,7 @@ export function DockMessageButton({
   return write === null ? null : (
     <div
       className={cn(
-        'flex items-center justify-center gap-[4px]',
+        'flex items-center justify-center gap-[4px] in-data-answering:max-sm:justify-end in-data-answering:max-sm:has-[>:nth-child(2)]:min-w-[36px]',
         className,
         !meter && 'in-data-answering:hidden',
       )}>

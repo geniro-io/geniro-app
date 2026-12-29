@@ -241,7 +241,8 @@ function PanelRowView({
   open: boolean;
   /** The row whose second level is showing, across the whole panel. */
   openKey: string | null;
-  hover: RowHoverGrace;
+  /** Null in a phone's sheet, where a level opens on a press alone. */
+  hover: RowHoverGrace | null;
   preview: PreviewHover;
   onOpen: () => void;
   onCloseSubmenu: () => void;
@@ -257,7 +258,7 @@ function PanelRowView({
       className="relative"
       onMouseLeave={(event) => {
         if (pointerKind.current === 'mouse') {
-          hover.leaveRow(
+          hover?.leaveRow(
             event.nativeEvent,
             event.currentTarget,
             item.key,
@@ -303,7 +304,7 @@ function PanelRowView({
             if (item.onActiveChange !== undefined) {
               preview.enter(pointOf(event), event.currentTarget, item);
             }
-            hover.enterRow(
+            hover?.enterRow(
               pointOf(event),
               event.currentTarget,
               item.key,
@@ -660,10 +661,13 @@ export function ComposerPanel({
         item={item}
         open={false}
         openKey={null}
-        hover={hover}
+        hover={null}
         preview={preview}
         onOpen={() => {
-          if (item.submenu !== undefined || item.level !== undefined) {
+          if (
+            open &&
+            (item.submenu !== undefined || item.level !== undefined)
+          ) {
             setDrill([...drill.slice(0, levels.length), item.key]);
           }
         }}

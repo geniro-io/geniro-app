@@ -10,7 +10,10 @@ import {
   writeJoinLine,
 } from '../../main/machines/own-server/join-line';
 import { ed25519Line } from '../../main/machines/own-server/ssh-entry';
-import type { SshDoor } from '../../main/machines/own-server/ssh-way';
+import {
+  KeyRefusedError,
+  type SshDoor,
+} from '../../main/machines/own-server/ssh-way';
 import { hostAndPort, parseSshAddress } from '../../shared/machines';
 import type { AllowedMac, AuthorizedKeys } from './authorized-keys';
 import { addressOf, type Door, doorOf, whyRefused } from './front-door';
@@ -252,10 +255,13 @@ function namedDoor(named: string): Door {
 }
 
 function refused(what: string, error: unknown): Error {
-  const said = error instanceof Error ? error.message : String(error);
+  const said =
+    error instanceof KeyRefusedError
+      ? ''
+      : ` It said: ${error instanceof Error ? error.message : String(error)}`;
   return new Error(
     [
-      `The SSH server of this machine does not let ${what} through, so no line was made. It said: ${said}`,
+      `The SSH server of this machine does not let ${what} through, so no line was made.${said}`,
       ...whyRefused().map((reason) => `  ${reason}`),
     ].join('\n'),
   );

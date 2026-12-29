@@ -62,6 +62,7 @@ import { KeepAwake } from './keep-awake';
 import { flushWindowsThen } from './line-measurement-flush';
 import { askDaemon } from './machine-chats/daemon-json';
 import {
+  askMachinePlaces,
   type MachineLinksConfig,
   MachineLinksPush,
 } from './machine-links-push';
@@ -301,6 +302,7 @@ const machines = new MachinesService({
   identity: machineIdentity,
   session: machineWindows,
   windows: machineWindows,
+  places: () => askMachinePlaces(supervisor.getHandle()),
   deviceLabel: DEVICE_LABEL,
   appVersion: app.getVersion(),
   changed: () => {

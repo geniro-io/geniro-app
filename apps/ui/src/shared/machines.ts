@@ -8,6 +8,9 @@
 
 export const MACHINE_PROTOCOL = 1;
 
+/** A chat's `location` on a machine is this and its id. TWIN: `MACHINE_LOCATION_PREFIX` in the daemon's `machines.types.ts`. */
+export const MACHINE_LOCATION_PREFIX = 'machine:';
+
 /** The gateway route that says which Geniro answers here; a server's gateway only. */
 export const MACHINE_ROUTE_IDENTITY = '/__geniro/identity';
 

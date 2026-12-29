@@ -6,6 +6,7 @@ import {
   type AddMachineResult,
   type FolderMethod,
   type Machine,
+  MACHINE_LOCATION_PREFIX,
   type MachineLink,
   type MachineView,
   MAX_MACHINES,
@@ -36,6 +37,8 @@ export interface MachinesDeps extends ConnectionHost {
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
   providers: MachineProviders;
+  /** What the daemon says of each machine now; null when it does not answer. */
+  places: () => Promise<readonly { location: string; state: string }[] | null>;
   windows: {
     open: (
       machine: Machine,
@@ -277,6 +280,20 @@ export class MachinesService {
   private tick(): void {
     for (const machine of this.deps.machines()) {
       this.connectionTo(machine).tick();
+    }
+    if (this.links().some(({ state }) => state === 'ready')) {
+      void this.askShared();
+    }
+  }
+
+  /** Only the daemon speaks the format of shared chats, so whether it can with each machine is its word. */
+  private async askShared(): Promise<void> {
+    for (const { location, state } of (await this.deps.places()) ?? []) {
+      if (state === 'ready' || state === 'needs-update') {
+        this.connections
+          .get(location.slice(MACHINE_LOCATION_PREFIX.length))
+          ?.shares(state === 'ready');
+      }
     }
   }
 

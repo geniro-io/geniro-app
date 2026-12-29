@@ -1,5 +1,8 @@
+import { z } from 'zod';
+
+import type { DaemonHandle } from '../shared/contracts';
 import type { GitIdentity, MachineLink } from '../shared/machines';
-import { DaemonConfigPush } from './daemon-config-push';
+import { DaemonConfigPush, PUSH_TIMEOUT_MS } from './daemon-config-push';
 
 /**
  * Hands the daemon the user's machines that chats can run on
@@ -28,5 +31,37 @@ export class MachineLinksPush extends DaemonConfigPush<MachineLinksConfig> {
       report,
       fetchImpl,
     );
+  }
+}
+
+/** TWIN: `MachinePlacesSchema` in the daemon's `machines.types.ts`, of which only these are read here. */
+const placesSchema = z.object({
+  machines: z.array(z.object({ location: z.string(), state: z.string() })),
+});
+
+/**
+ * What the daemon says of each machine now (`GET /v1/machines`). It learns
+ * whether it can share chats with one a moment after it is told of it, so it
+ * is asked, not answered. Null when it does not answer: the next ask finds out.
+ */
+export async function askMachinePlaces(
+  handle: DaemonHandle | null,
+  fetchImpl: typeof fetch = fetch,
+): Promise<z.infer<typeof placesSchema>['machines'] | null> {
+  if (handle === null) {
+    return null;
+  }
+  try {
+    const answer = await fetchImpl(
+      `http://${handle.host}:${handle.port}/v1/machines`,
+      {
+        headers: { authorization: `Bearer ${handle.token}` },
+        signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+      },
+    );
+    const said = placesSchema.safeParse(answer.ok ? await answer.json() : null);
+    return said.success ? said.data.machines : null;
+  } catch {
+    return null;
   }
 }

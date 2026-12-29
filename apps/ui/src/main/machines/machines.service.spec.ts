@@ -56,6 +56,8 @@ function world(machines: Machine[] = [BOX]) {
     /** The machine was told to forget this Mac's session. */
     signedOut: false,
     linked: 0,
+    /** What the daemon says of the machines. */
+    places: null as { location: string; state: string }[] | null,
     opened: [] as string[],
     closed: [] as string[],
     commands: [] as string[],
@@ -210,6 +212,7 @@ function world(machines: Machine[] = [BOX]) {
       state.linked += 1;
     },
     log: () => undefined,
+    places: async () => state.places,
   };
   return { state, service: new MachinesService(deps) };
 }
@@ -392,6 +395,51 @@ describe('MachinesService', () => {
       version: '0.9.0',
       fix: 'there: curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/v2.0.0/scripts/install.sh | GENIRO_VERSION=v2.0.0 bash',
     });
+  });
+
+  it('says Needs update where the daemon cannot share chats, and closes nothing for it', async () => {
+    const { state, service } = world();
+    const says = async (place: string): Promise<void> => {
+      state.places = [{ location: `machine:${BOX.id}`, state: place }];
+      await vi.advanceTimersByTimeAsync(5_000);
+    };
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    await says('needs-update');
+
+    expect(service.list()[0]).toMatchObject({
+      status: 'needs-update',
+      problem: expect.stringContaining('too old'),
+      fix: 'there: curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/v2.0.0/scripts/install.sh | GENIRO_VERSION=v2.0.0 bash',
+    });
+    expect(service.links()).toMatchObject([{ state: 'ready' }]);
+    expect(state.openTunnels).toBe(1);
+    expect(state.closed).toEqual([]);
+    await service.open(BOX.id);
+    expect(state.opened).toEqual([BOX.id]);
+
+    await says('ready');
+    expect(service.list()[0]).toMatchObject({
+      status: 'ready',
+      problem: null,
+      fix: null,
+    });
+    service.stop();
+  });
+
+  it('tells the user to update this app, not the server, where the server is the newer one', async () => {
+    const { state, service } = world();
+    state.there = { ...state.there!, version: '3.0.0' };
+    state.places = [{ location: `machine:${BOX.id}`, state: 'needs-update' }];
+    service.start();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(service.list()[0]).toMatchObject({
+      status: 'app-needs-update',
+      fix: null,
+    });
+    service.stop();
   });
 
   it('says No answer after half a minute of silence, and Ready again by itself', async () => {

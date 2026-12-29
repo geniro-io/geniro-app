@@ -8,6 +8,7 @@ import {
   serverInstallCommand,
   serverInstallFromSource,
 } from '../../shared/machines';
+import { isNewerVersion } from '../../shared/version';
 import {
   type MachineStatusAnswer,
   readPairing,
@@ -33,6 +34,8 @@ const SIGNED_OUT =
 const NO_GIT_IDENTITY =
   'Set your git name and email on this machine. Until then Geniro cannot commit unfinished work there, and keeps the copy that holds it.';
 const TOO_OLD = 'Geniro there is too old for this app. Your chats stay there.';
+const APP_TOO_OLD =
+  'Geniro there is newer than this app. Update Geniro on this Mac.';
 /** Asks for both, so the command is pasted as it stands. */
 const SET_GIT_IDENTITY =
   'printf "Name: "; read -r name; printf "Email: "; read -r email; git config --global user.name "$name" && git config --global user.email "$email"';
@@ -88,6 +91,8 @@ interface Live {
   session: string | null;
   /** The machine refused the session it once gave: only the user's press asks for another. */
   signedOut: boolean;
+  /** Set while the daemon cannot share chats with it: said in the list, and nothing is closed for it. */
+  apart: Pick<Live, 'status' | 'problem' | 'fix'> | null;
   lastAnswerAt: number | null;
   failures: number;
   nextTryAt: number;
@@ -119,6 +124,7 @@ export class MachineConnection {
     relay: null,
     session: null,
     signedOut: false,
+    apart: null,
     lastAnswerAt: null,
     failures: 0,
     nextTryAt: 0,
@@ -177,6 +183,13 @@ export class MachineConnection {
     const relay = await this.relayOf();
     this.requireReady();
     await show(relay.port, this.live.work.signal);
+  }
+
+  /** The daemon's word on whether chats can be shared, for a machine it is told answers. */
+  shares(chats: boolean): void {
+    if (linkStateOf(this.live) === 'ready') {
+      this.set({ apart: chats ? null : this.tooFarApart() });
+    }
   }
 
   /** The Mac woke up or changed networks: the next tick asks at once. */
@@ -449,12 +462,19 @@ export class MachineConnection {
     if (protocol > MACHINE_PROTOCOL) {
       return {
         status: 'app-needs-update',
-        problem:
-          'Geniro there is newer than this app. Update Geniro on this Mac.',
+        problem: APP_TOO_OLD,
         fix: null,
       };
     }
     return null;
+  }
+
+  /** The command installs this app's version, so a newer Geniro there is never told to take it. */
+  private tooFarApart(): Pick<Live, 'status' | 'problem' | 'fix'> {
+    return this.live.version !== null &&
+      isNewerVersion(this.live.version, this.deps.appVersion)
+      ? { status: 'app-needs-update', problem: APP_TOO_OLD, fix: null }
+      : { status: 'needs-update', ...this.update() };
   }
 
   private update(): Pick<Live, 'problem' | 'fix'> {
@@ -504,8 +524,10 @@ export class MachineConnection {
   }
 }
 
-function publicPart({ status, version, problem, fix, silentSince }: Live) {
-  return { status, version, problem, fix, silentSince };
+function publicPart(live: Live) {
+  const { status, version, problem, fix, silentSince } = live;
+  const apart = linkStateOf(live) === 'ready' ? live.apart : null;
+  return { status, version, problem, fix, silentSince, ...apart };
 }
 
 function linkPart(live: Live) {

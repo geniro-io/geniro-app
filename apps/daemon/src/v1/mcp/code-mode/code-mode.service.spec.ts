@@ -86,6 +86,7 @@ function setup(
     },
     announceAwaiting: () => {},
     openExecuteCall: () => 'tu-exec',
+    awaitExecuteCall: () => Promise.resolve('tu-exec'),
     deliverLater: (_caller, text, tool) => {
       delivered.push(text);
       tools.push(tool);

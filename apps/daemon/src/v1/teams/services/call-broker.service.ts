@@ -6523,6 +6523,21 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
+   * The call whose card a row `caller`'s conversation writes is drawn in: the
+   * one it answers, else the newest it answered, in an earlier pass included.
+   * Null for a member's own conversation.
+   */
+  callOfConversation(runId: string, caller: string): string | null {
+    const named = this.callToNoteOn(runId, caller);
+    const conversationId = callerConversationOf(caller);
+    const state = this.runs.get(runId);
+    if (named !== null || conversationId === null || state === undefined) {
+      return named;
+    }
+    return this.newestCallOfConversation(state, conversationId);
+  }
+
+  /**
    * The ids of the calls recorded on the callee conversation `conversationId`
    * (its first call's id) — the calls whose rows that conversation wrote. A
    * call is recorded once it settles, so the one settling now is not listed.

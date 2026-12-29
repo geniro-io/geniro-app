@@ -5925,7 +5925,8 @@ export class TeamExecutorService
    * `execute` for each member of this pass (`CodeModeSink`): the member's own
    * rule for each call its script makes — an `auto` member's run, the tools a
    * team member calls at every level (`teamApprovesHostTool`), a card for the
-   * rest — and its rows filed under the call its conversation answers.
+   * rest — and its rows filed under the call its conversation answers, or
+   * answered last (`CallBroker.callOfConversation`).
    */
   private registerCodeModeSinks(
     runId: string,
@@ -5991,7 +5992,7 @@ export class TeamExecutorService
             };
           },
           persist: async (caller, kind, role, payload) => {
-            const callId = this.callBroker.callAnsweredBy(runId, caller);
+            const callId = this.callBroker.callOfConversation(runId, caller);
             const row = await persistItem(node.id, kind, role, {
               ...payload,
               nodeId: node.id,
@@ -6002,6 +6003,13 @@ export class TeamExecutorService
           announceAwaiting: () => this.announceAwaiting(runId),
           openExecuteCall: (_caller, code) =>
             this.openExecuteCalls.claim(`${runId}::${node.id}`, code),
+          awaitExecuteCall: (_caller, code) =>
+            this.openExecuteCalls.claimWithin(
+              `${runId}::${node.id}`,
+              code,
+              this.adapterFor(node.agent).getConfig().mcp
+                .callAnnouncedWithinMs ?? 0,
+            ),
           deliverLater: async (caller, text, tool) => {
             const hostWakes = this.hostWakes;
             if (hostWakes !== undefined) {
@@ -10959,6 +10967,7 @@ export class TeamExecutorService
             return;
           }
           this.backgroundWork.record(runId, event, node.id);
+          this.trackExecuteCall(runId, node.id, event);
           // A stretch of late calls has no terminal; this event, which maps to
           // no row, is what ends it.
           if (endsOffTurnStretch(event)) {

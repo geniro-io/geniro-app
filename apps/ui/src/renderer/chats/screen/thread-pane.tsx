@@ -298,7 +298,6 @@ export function ThreadPane({
         threadNotices={threadNotices}
         shelf={shelf}
         threadComposer={threadComposer}
-        chips={chips}
         activeRunId={activeRunId}
       />
 
@@ -324,6 +323,7 @@ export function ThreadPane({
         vocabulary={vocabulary}
         skillMenu={skillMenu}
         teamSnapshot={teamSnapshot}
+        requestCards={requestCards}
         entries={entries}
         processes={processes}
         goalParts={goalParts}

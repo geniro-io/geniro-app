@@ -5749,6 +5749,12 @@ export interface AdapterConfig {
      * not known for this CLI; code mode then uses claude's figure.
      */
     readonly toolOutputLimitChars: number | null;
+    /**
+     * How long after running an MCP call this CLI may still be announcing it,
+     * in milliseconds: a script's first row waits that long for the call it is
+     * filed under. Absent: a call is always announced before it runs.
+     */
+    readonly callAnnouncedWithinMs?: number;
   };
 
   // ── Signing the CLI itself in ───────────────────────────────────────────

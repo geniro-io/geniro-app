@@ -7,7 +7,6 @@ import {
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
-import { DockMessageButton } from './dock-message';
 import { formatClockTime } from './relative-time';
 import { HazardAck, type useHazardGate } from './text-hazard-gate';
 import { useThreadOverride } from './thread-ui-memory';
@@ -20,8 +19,8 @@ export const PHONE_BUTTON_CLASS =
 /**
  * The verdict footer of a card that waits: the hazard tick, the one filled
  * button, what the agent would remember, the quiet refusal beside them, and at
- * the row's far end what is no answer — the details and a message instead —
- * then the verdict line once it is answered. A permission card and a thread
+ * the row's far end what is no answer, the details, then the verdict line once
+ * it is answered. A permission card and a thread
  * message share it, so Allow is gated the same way on both.
  */
 export function VerdictFooter({
@@ -172,7 +171,6 @@ export function VerdictFooter({
           data-slot="verdict-asides"
           className="ml-auto flex flex-wrap items-center gap-[8px] empty:hidden max-sm:order-3 max-sm:ml-0 max-sm:basis-full max-sm:[&>*]:flex-1">
           {detailsButton}
-          <DockMessageButton />
         </div>
       </div>
       {notes}

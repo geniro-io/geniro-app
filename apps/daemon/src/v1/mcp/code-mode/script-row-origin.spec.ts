@@ -108,6 +108,27 @@ describe('a script of Geniro calls stamps the rows its calls write', () => {
     });
   });
 
+  it('files every row under an execute call its CLI announced only after the script had started', async () => {
+    const { server, codeMode, milestone } = build();
+    const { rows, openExecuteCall, awaitExecuteCall } = lendSink(codeMode);
+    openExecuteCall.mockReturnValue(null);
+    awaitExecuteCall.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => resolve(EXECUTE_CALL), 50);
+        }),
+    );
+
+    await executeCall(server, SCRIPT);
+
+    expect(rows.map((row) => row.payload.parentCallId)).toEqual(
+      rows.map(() => EXECUTE_CALL),
+    );
+    expect(originOf(milestone.record)).toEqual({
+      scriptCallId: scriptRowId(EXECUTE_CALL, 1),
+    });
+  });
+
   it('gives no origin to the same tools called directly, outside any script', async () => {
     const { server, milestone, outcomes, actions } = build();
 

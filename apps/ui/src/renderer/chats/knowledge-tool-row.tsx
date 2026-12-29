@@ -25,6 +25,7 @@ import { plural } from '../plural';
 import type { BlockStatus } from './block-shell';
 import { type GeniroKnowledgeTool, geniroKnowledgeToolOf } from './geniro-tool';
 import { formatClockTime } from './relative-time';
+import { RowAuthorContext } from './row-author-context';
 import {
   knowledgeHandleArg,
   recordOf,
@@ -990,11 +991,13 @@ export function KnowledgeToolRow({
     () => ownSearch === 'failed' || [...fresh.values()].includes('failed'),
     () => onOpenChange(true),
   );
+  const author = useContext(RowAuthorContext);
   const words = (
     <>
       <b className={cn(failed ? 'text-destructive' : undefined)}>
         {labelOf(entry, running)}
       </b>
+      {author === null ? null : <> · {author}</>}
       {hasDetail(entry) ? ' — ' : null}
       <Detail entry={entry} />
       {running ? <Spinner className="ml-1.5 inline-block" /> : null}
@@ -1040,7 +1043,7 @@ export function KnowledgeToolRow({
             {words}
           </span>
         }
-        label={`${labelOf(entry, running)}${named}`}
+        label={`${labelOf(entry, running)}${author === null ? '' : ` by ${author}`}${named}`}
         panelLabel={`Knowledge documents${named}`}
         align="start"
         className="min-w-0 max-w-full"

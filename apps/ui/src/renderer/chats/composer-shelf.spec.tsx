@@ -1442,10 +1442,10 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
       if (awaitsAnswer) {
         const chip = trigger(el, 'queue-summary');
         expect(chip.getAttribute('aria-label')).toContain(
-          'after you answer the question',
+          'after you answer the card',
         );
         await click(chip);
-        expect(panel()!.textContent).toContain('after you answer the question');
+        expect(panel()!.textContent).toContain('after you answer the card');
       }
     },
   );

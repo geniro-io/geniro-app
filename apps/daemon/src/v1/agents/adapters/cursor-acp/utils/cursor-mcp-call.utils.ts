@@ -26,6 +26,16 @@ export function readCursorMcpToolCall(
 }
 
 /**
+ * Whether cursor has announced an MCP call without yet saying which: its title
+ * is `<server>: <tool>` with `MCP` and `tool` standing in for what it does not
+ * know. The names come in a later update, right after it asks permission for the
+ * call and before it starts it (raw frames of 2026.12.23-045d656).
+ */
+export function isUnnamedCursorMcpCall(call: AcpToolCall): boolean {
+  return call.name === 'MCP: tool' && call.rawInput === null;
+}
+
+/**
  * What a cursor MCP call's reported output says of its result: cursor reports a
  * call the tool answered as exactly `{success: true}` and forwards none of the
  * answer, so that output is no result and reads as null. A refusal or an error

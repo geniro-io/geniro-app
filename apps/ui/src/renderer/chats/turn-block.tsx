@@ -368,6 +368,7 @@ export const TurnBlock = memo(function TurnBlock({
       <div
         data-role="turn-block"
         data-solo="true"
+        data-turn-block={block.id}
         data-subagent={block.subagentId ?? undefined}
         className={cn(
           'flex w-full flex-col gap-2.5 text-sm leading-relaxed',

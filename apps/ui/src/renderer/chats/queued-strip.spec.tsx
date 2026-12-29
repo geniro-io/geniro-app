@@ -882,10 +882,7 @@ describe('QueuedStrip — held behind an open question', () => {
         [...el.querySelectorAll('[data-slot="queued-when"]')].map(
           (note) => note.textContent,
         ),
-      ).toEqual([
-        'kept — a question card is waiting for you',
-        'after the first',
-      ]);
+      ).toEqual(['kept — a card is waiting for you', 'after the first']);
       expect(el.textContent).not.toContain('turn ends');
       expect(el.textContent).not.toContain('waits for you to send it');
     },

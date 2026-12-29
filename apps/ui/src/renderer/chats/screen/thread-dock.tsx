@@ -32,6 +32,7 @@ import type { FollowUpsPart } from './use-follow-ups';
 import type { NewChatChoicesPart } from './use-new-chat-choices';
 import type { OpenRunPart } from './use-open-run';
 import type { ReaderPlacePart } from './use-reader-place';
+import type { RequestCardsPart } from './use-request-cards';
 import type { RunSettingsPart } from './use-run-settings';
 import type { SkillMenuPart } from './use-skill-menu';
 import type { TeamSnapshotPart } from './use-team-snapshot';
@@ -74,6 +75,7 @@ export function ThreadDock({
   vocabulary,
   skillMenu,
   teamSnapshot,
+  requestCards,
   entries,
   processes,
   goalParts,
@@ -98,6 +100,7 @@ export function ThreadDock({
   vocabulary: ThreadVocabularyPart;
   skillMenu: SkillMenuPart;
   teamSnapshot: TeamSnapshotPart;
+  requestCards: RequestCardsPart;
   entries: TranscriptEntriesPart;
   processes: ThreadProcessesPart;
   goalParts: ThreadGoalsPart;
@@ -150,6 +153,7 @@ export function ThreadDock({
     handleSkillMenuKeys,
   } = skillMenu;
   const { memberSettingsOffer } = teamSnapshot;
+  const { cardWaits } = requestCards;
   const { awaitingRequests } = entries;
   const { composerButton, activeRunHeld } = processes;
   const { runGoals, openGoalsView } = goalParts;
@@ -168,7 +172,7 @@ export function ThreadDock({
     <div
       data-slot="composer-dock"
       style={DOCK_COLUMN_GUTTER}
-      className="flex flex-col gap-2 pb-3 [&[hidden]]:hidden [[data-takes-field]+&]:hidden [[data-slot=pinned-request]+&]:pt-[8px]">
+      className="flex flex-col gap-2 pb-3 [&[hidden]]:hidden [[data-slot=pinned-request]+&]:pt-[8px]">
       {activeRunArchived ? (
         <>
           {queuedRows}
@@ -232,11 +236,10 @@ export function ThreadDock({
               rows: composerLook === 'line' ? 1 : 2,
               'aria-label': hosted?.composerLabel ?? 'Message the agent',
               placeholder:
-                awaitingRequests.length > 0
+                cardWaits && awaitingRequests.length > 0
                   ? questionWaitingPlaceholder(
                       narrowViewport,
                       awaitingKindOf(awaitingRequests) === 'approval',
-                      composerButton?.label === 'Queue',
                     )
                   : hosted !== null && (!streaming || compactComposer)
                     ? hosted.composerPlaceholder

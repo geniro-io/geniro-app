@@ -3,6 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { holdSecond } from '../components/use-second-tick';
 import type { DaemonClient } from '../daemon-client';
 
+/** Stops the clocks while nothing confirms that what they count goes on: the open chat's machine is silent. */
+export function useHeldClock(held: boolean): void {
+  useEffect(() => (held ? holdSecond() : undefined), [held]);
+}
+
 /**
  * Stops the clocks from the moment the connection drops until `current` says
  * the figures on screen were read after it came back. Released at the reconnect

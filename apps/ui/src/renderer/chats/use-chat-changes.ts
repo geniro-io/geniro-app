@@ -233,7 +233,7 @@ export function useChatChanges(
           }
         });
     },
-    [cwd, startSha, foldersKey, pullRequestsKey],
+    [cwd, startSha, foldersKey, pullRequestsKey, host],
   );
   useWhenBack(
     () => unread.current,

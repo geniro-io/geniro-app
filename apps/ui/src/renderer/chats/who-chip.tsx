@@ -525,7 +525,7 @@ export function WhoChip({
           <span className="text-hint max-sm:hidden">·</span>
           <span
             data-slot="who-chip-place"
-            className="min-w-0 truncate max-sm:hidden">
+            className="min-w-0 truncate text-muted-foreground max-sm:hidden">
             {placeText}
           </span>
           <Server

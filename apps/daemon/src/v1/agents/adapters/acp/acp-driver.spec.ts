@@ -6093,6 +6093,75 @@ describe('AcpSession — a message delivered into the running turn', () => {
     });
   });
 
+  describe('when the CLI can say what its saved conversation holds', () => {
+    const holding = (userTexts: () => string[]): Partial<AcpDriverOptions> => ({
+      agentFailure: {
+        read: () => null,
+        resume: {
+          isTransient: () => false,
+          prompt: () => 'continue',
+          delaysMs: [0],
+          maxPerTurn: 1,
+          readConversation: (_sessionId, fromMessage) =>
+            fromMessage === Number.MAX_SAFE_INTEGER
+              ? { messages: 0, userTexts: [] }
+              : { messages: userTexts().length, userTexts: userTexts() },
+        },
+      },
+    });
+    const textOf = (frame: Record<string, unknown> | undefined): string =>
+      (
+        frame?.params as { prompt: { type: string; text?: string }[] }
+      ).prompt
+        .map((block) => block.text ?? '')
+        .join('\n');
+
+    it('gives the task again when a message stopped it before the agent began', () => {
+      const h = running(holding(() => []));
+      h.driver.sendFollowUp({ text: 'how far are you?' });
+
+      h.feed(STOPPED);
+
+      const sent = textOf(prompts(h)[1]);
+      expect(sent).toContain(BASE_INPUT.prompt);
+      expect(sent.endsWith('how far are you?')).toBe(true);
+    });
+
+    it('gives a message again when the next one stopped it before the agent read it', () => {
+      const h = running(holding(() => [BASE_INPUT.prompt]));
+      h.driver.sendFollowUp({ text: 'use port 8080' });
+      h.feed(STOPPED);
+      h.driver.sendFollowUp({ text: 'and stay off main' });
+
+      h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+
+      expect(textOf(prompts(h)[2])).toBe('use port 8080\n\nand stay off main');
+    });
+
+    it('sends the message alone when the conversation holds the task', () => {
+      const h = running(holding(() => [BASE_INPUT.prompt]));
+      h.driver.sendFollowUp({ text: 'how far are you?' });
+
+      h.feed(STOPPED);
+
+      expect(textOf(prompts(h)[1])).toBe('how far are you?');
+    });
+
+    it('sends the message alone beside a task the agent never confirmed it stopped', () => {
+      vi.useFakeTimers();
+      try {
+        const h = running(holding(() => []));
+        h.driver.sendFollowUp({ text: 'how far are you?' });
+
+        vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+
+        expect(textOf(prompts(h)[1])).toBe('how far are you?');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it('does NOT settle the turn on the prompt its message stopped', () => {
     // Emitting a terminal on the `cancelled` reply settles the run while the
     // message the user just pushed through is about to be answered — and

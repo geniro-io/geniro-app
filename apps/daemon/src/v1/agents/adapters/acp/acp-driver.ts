@@ -2881,12 +2881,23 @@ export class AcpTurnDriver {
   private sendFollowUpPrompt(
     messages: readonly FollowUpMessage[],
     events: AgentEvent[],
+    interrupted = false,
   ): boolean {
     const sessionId = this.session.sessionId;
     if (messages.length === 0 || sessionId === null) {
       return false;
     }
-    const images = messages.flatMap((message) =>
+    // Cursor forgets a prompt cut off before the agent's first step.
+    const cutOff =
+      !this.promptOutstanding &&
+      (interrupted || this.scheduledResume !== null);
+    const sending = [
+      ...this.unreadFollowUps.filter(
+        (message) => cutOff && this.promptSaved(message.text) === false,
+      ),
+      ...messages,
+    ];
+    const images = sending.flatMap((message) =>
       buildAcpImageBlocks(message.images),
     );
     // Gated on the agent's OWN advertised capability, the same check the turn's
@@ -2900,11 +2911,13 @@ export class AcpTurnDriver {
         message: `agent does not accept image prompts — ${images.length} attached image${images.length === 1 ? ' was' : 's were'} not sent with this message`,
       });
     }
+    const resendBrief = cutOff && this.promptSaved(this.promptText) === false;
     const blocks: AcpContentBlock[] = [
+      ...(resendBrief ? this.briefAgain(events) : []),
       ...(withImages ? images : []),
       {
         type: 'text',
-        text: messages.map((message) => message.text).join('\n\n'),
+        text: sending.map((message) => message.text).join('\n\n'),
       },
     ];
     const id = this.session.sendRequest(
@@ -2915,6 +2928,9 @@ export class AcpTurnDriver {
     );
     if (id === null) {
       return false;
+    }
+    if (resendBrief && this.promptInstructions !== null) {
+      this.session.deliveredInstructions = this.promptInstructions;
     }
     this.latestPromptId = id;
     this.promptOutstanding = true;
@@ -2940,7 +2956,7 @@ export class AcpTurnDriver {
   private sendQueuedFollowUps(): AgentEvent[] {
     const waiting = this.queuedFollowUps.splice(0);
     const events: AgentEvent[] = [];
-    if (this.sendFollowUpPrompt(waiting, events)) {
+    if (this.sendFollowUpPrompt(waiting, events, true)) {
       this.noteDelivered(waiting);
       return events;
     }
@@ -4268,19 +4284,13 @@ export class AcpTurnDriver {
         ? 'acp: the resume sends the prompt again, ahead of the continuation'
         : 'acp: the resume sends the continuation alone',
     );
-    if (
-      resendBrief &&
-      this.session.deliveredInstructions === this.promptInstructions
-    ) {
-      this.session.deliveredInstructions = null;
-    }
     const id = this.session.sendRequest(
       ACP_AGENT_METHODS.sessionPrompt,
       {
         sessionId: this.session.sessionId,
         prompt: resendBrief
           ? [
-              ...this.composePromptBlocks(events),
+              ...this.briefAgain(events),
               { type: 'text', text: prompt },
             ]
           : [{ type: 'text', text: prompt }],
@@ -4300,6 +4310,14 @@ export class AcpTurnDriver {
     return true;
   }
 
+  /** The turn's prompt composed anew, with the instructions the conversation lost beside it. */
+  private briefAgain(events: AgentEvent[]): AcpContentBlock[] {
+    if (this.session.deliveredInstructions === this.promptInstructions) {
+      this.session.deliveredInstructions = null;
+    }
+    return this.composePromptBlocks(events);
+  }
+
   /**
    * Whether the saved conversation holds this turn's prompt in a message added
    * since it went out — never an earlier turn's identical one, nor the text of
@@ -4307,16 +4325,21 @@ export class AcpTurnDriver {
    * Without a reading, whether the agent produced anything stands in for it.
    */
   private requestSaved(): boolean {
-    const probe = promptProbe(this.promptText);
+    return this.promptSaved(this.promptText) ?? this.requestProgressed;
+  }
+
+  /** Whether the saved conversation holds `text` since this turn's prompt went out; null when that cannot be read. */
+  private promptSaved(text: string): boolean | null {
+    const probe = promptProbe(text);
     if (this.conversationAtPrompt === null || probe === null) {
-      return this.requestProgressed;
+      return null;
     }
     const reading = this.readSavedConversation(this.conversationAtPrompt);
     if (reading === null) {
-      return this.requestProgressed;
+      return null;
     }
-    return reading.userTexts.some((text) => {
-      let rest = collapseWhitespace(text);
+    return reading.userTexts.some((saved) => {
+      let rest = collapseWhitespace(saved);
       for (const resume of this.sentResumes) {
         rest = rest.split(resume).join(' ');
       }

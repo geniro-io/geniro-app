@@ -92,41 +92,44 @@ export class Gateway {
             path,
             headers: { ...incoming.headers, authorization: `Bearer ${token}` },
           },
-          async (answer) => {
+          (answer) => {
+            let released = Promise.resolve();
             if (this.held !== null && path.endsWith('/copy')) {
-              const { asked, released } = this.held;
+              const { asked } = this.held;
+              ({ released } = this.held);
               this.held = null;
               asked();
-              await released;
             }
-            outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
-            if (
-              this.startLost !== null &&
-              path === '/v1/machine-exchange/chats'
-            ) {
-              const { cut } = this.startLost;
-              this.startLost = null;
-              answer.destroy();
-              outgoing.write('{', () => {
-                outgoing.destroy();
-                if (cut) {
-                  this.cut();
-                }
-              });
-              return;
-            }
-            answer.on('data', (chunk: Buffer) => {
-              if (this.left !== null) {
-                this.left -= chunk.length;
-              }
-              if (this.left !== null && this.left < 0) {
-                outgoing.destroy();
+            void released.then(() => {
+              outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
+              if (
+                this.startLost !== null &&
+                path === '/v1/machine-exchange/chats'
+              ) {
+                const { cut } = this.startLost;
+                this.startLost = null;
                 answer.destroy();
+                outgoing.write('{', () => {
+                  outgoing.destroy();
+                  if (cut) {
+                    this.cut();
+                  }
+                });
                 return;
               }
-              outgoing.write(chunk);
+              answer.on('data', (chunk: Buffer) => {
+                if (this.left !== null) {
+                  this.left -= chunk.length;
+                }
+                if (this.left !== null && this.left < 0) {
+                  outgoing.destroy();
+                  answer.destroy();
+                  return;
+                }
+                outgoing.write(chunk);
+              });
+              answer.on('end', () => outgoing.end());
             });
-            answer.on('end', () => outgoing.end());
           },
         );
         onward.on('error', () => outgoing.destroy());

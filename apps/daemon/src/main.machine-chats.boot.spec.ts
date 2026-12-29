@@ -787,8 +787,10 @@ describe('a chat of this Mac on the user’s server', () => {
           JSON.stringify({ id: KEY_ID, name: 'Nightly', right }),
         ).toString('base64url'),
       });
-    const read = async (runId: string) =>
-      (await program('run', 'GET', runId)).body;
+    const read = async (runId: string): Promise<Reply['body']> => {
+      const { body } = await program('run', 'GET', runId);
+      return body as Record<string, unknown>;
+    };
 
     const runId = await start(`WORK ${join(root, 'never-done')}`);
     await same(runId);
@@ -981,8 +983,8 @@ describe('a chat of this Mac on the user’s server', () => {
       const runId = await start('Before the update');
       await settled(runId);
       await same(runId);
-      const stateOf = async () =>
-        (await ask(mac, 'GET', '/v1/machines')).body.machines[0].state;
+      const stateOf = async (): Promise<string> =>
+        String((await ask(mac, 'GET', '/v1/machines')).body.machines[0].state);
 
       gateway.facts = facts;
       await push('no-answer');

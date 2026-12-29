@@ -73,7 +73,7 @@ export class MachineActs {
     if (doer === undefined) {
       throw new Error(`nothing here answers ${ask.kind}`);
     }
-    return doer(runId, ask as ChatAskOf<Kind>);
+    return doer(runId, ask);
   }
 
   /** Done on the machine the chat runs on; false for a chat of this Mac, which the caller does itself. */

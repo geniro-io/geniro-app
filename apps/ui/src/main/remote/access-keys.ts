@@ -85,7 +85,11 @@ export class AccessKeys {
     return true;
   }
 
-  /** The key this secret is, noting that it was used; null for any other. */
+  /**
+   * The key this secret is, noting that it was used; null for any other. The
+   * note is for the list alone: a disk that takes no more must not lock out a
+   * program whose key is good.
+   */
   use(secret: string): AccessKeyInfo | null {
     const hash = fingerprintOf(secret);
     const file = this.read();
@@ -99,7 +103,11 @@ export class AccessKeys {
       now.getTime() - Date.parse(found.lastUsedAt) >= TOUCH_EVERY_MS
     ) {
       found.lastUsedAt = now.toISOString();
-      this.write(file);
+      try {
+        this.write(file);
+      } catch {
+        // Tried again with the next request.
+      }
     }
     const { hash: _hash, ...key } = found;
     return key;

@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -352,6 +353,21 @@ describe('a program with an access key', () => {
     expect(await status({ host: 'evil.example.net' })).toBe(403);
     expect(await status({ origin: 'http://evil.example.net' })).toBe(403);
     expect(await status({ host: 'geniro.example.net' })).toBe(200);
+  });
+
+  it('goes on being let in, and its neighbours too, when the disk takes no note of its use', async () => {
+    const port = await serverPort();
+    const { secret } = keys.create('CI', 'read');
+    chmodSync(dir, 0o500);
+    stops.push(async () => chmodSync(dir, 0o700));
+
+    const answers = await Promise.all(
+      [secret, secret, 'geniro_wrong'].map((key) =>
+        ask(port, '/api/v1/chats', { key }),
+      ),
+    );
+    expect(answers.map(({ status }) => status)).toEqual([200, 200, 401]);
+    expect(keys.list()).toMatchObject([{ name: 'CI', lastUsedAt: null }]);
   });
 
   it('is not let in through the Mac’s phone access, whatever its key', async () => {

@@ -16,6 +16,8 @@ import { parseArgs } from 'node:util';
 
 const LABEL = 'geniro.remote-stand';
 const IMAGE = 'geniro-remote-stand:1';
+/** What the Dockerfile starts from, so asking it about the machine costs nothing the build would not. */
+const BASE_IMAGE = 'ubuntu:24.04';
 /** Left free for every other project on the shared Docker machine. */
 const SPARE_MEMORY_MB = 4096;
 const SPARE_DISK_MB = 10_240;
@@ -50,7 +52,7 @@ function ownContainer(stand) {
 
 function requireRoom(memory) {
   const wanted = Number.parseInt(memory, 10) * (memory.endsWith('g') ? 1024 : 1);
-  const [free, disk] = docker(['run', '--rm', '--label', `${LABEL}=probe`, '--memory', '64m', '--network', 'none', IMAGE,
+  const [free, disk] = docker(['run', '--rm', '--label', `${LABEL}=probe`, '--memory', '64m', '--network', 'none', BASE_IMAGE,
     'sh', '-c', "awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo; df -Pm / | awk 'NR==2 {print $4}'"])
     .split('\n').map(Number);
   if (free < wanted + SPARE_MEMORY_MB) {
@@ -65,8 +67,20 @@ function up(stand) {
   if (ownContainer(stand) !== null) {
     throw new Error(`${stand} is up already; take it down first`);
   }
-  docker(['build', '-q', '--label', `${LABEL}=image`, '-t', IMAGE, here], { stdio: ['ignore', 'ignore', 'inherit'] });
+  if (values.archive !== undefined && !existsSync(values.archive)) {
+    throw new Error(`no archive at ${values.archive}`);
+  }
   requireRoom(values.memory);
+  docker(['build', '-q', '--label', `${LABEL}=image`, '-t', IMAGE, here], { stdio: ['ignore', 'ignore', 'inherit'] });
+  try {
+    prepare(stand);
+  } catch (error) {
+    down(stand);
+    throw error;
+  }
+}
+
+function prepare(stand) {
   const container = containerOf(stand);
   docker(['run', '-d', '--name', container, '--hostname', stand, '--label', `${LABEL}=${stand}`,
     '--memory', values.memory, '--cpus', '2', '--pids-limit', '2000',
@@ -85,9 +99,6 @@ function up(stand) {
   waitFor(() => ssh('true'), 'sshd');
 
   if (values.archive !== undefined) {
-    if (!existsSync(values.archive)) {
-      throw new Error(`no archive at ${values.archive}`);
-    }
     const file = basename(values.archive);
     execFileSync('scp', ['-F', CONFIG, '-P', values.port, values.archive, `geniro@127.0.0.1:${file}`]);
     process.stderr.write(ssh(`tar -xzf ${file} && ./${file.replace(/\.tar\.gz$/, '')}/install.sh`));

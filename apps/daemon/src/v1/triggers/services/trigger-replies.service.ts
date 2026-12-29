@@ -466,7 +466,8 @@ export class TriggerRepliesService {
   /**
    * What the agent answered between two rows, in order. A team closes its pass
    * once, however many messages it took meanwhile, and nothing in the rows says
-   * which words answer which: every one it did not go on working after is told.
+   * which words answer which. Told are all it did not go on working after, and
+   * the first after a message it took at work, which it may answer in passing.
    */
   private async answersBetween(
     runId: string,
@@ -477,6 +478,7 @@ export class TriggerRepliesService {
       await this.everyRow(
         [
           { runId, kind: 'message', role: 'assistant', before },
+          { runId, kind: 'message', role: 'user', before },
           ...(['tool_call', ...TURN_ENDS] as const).map((kind) => ({
             runId,
             kind,
@@ -486,12 +488,20 @@ export class TriggerRepliesService {
         after,
       )
     ).filter((row) => row.kind !== 'message' || wordsIn(row) !== '');
-    return rows
-      .filter(
-        ({ kind }, index) =>
-          kind === 'message' && rows[index + 1]?.kind !== 'tool_call',
-      )
-      .map(wordsIn);
+    const answers: string[] = [];
+    let written = 0;
+    let answered = 1;
+    for (const [index, row] of rows.entries()) {
+      if (row.role === 'user') {
+        written += 1;
+      } else if (row.kind === 'message') {
+        if (rows[index + 1]?.kind !== 'tool_call' || written > answered) {
+          answers.push(wordsIn(row));
+        }
+        answered = Math.max(answered, written);
+      }
+    }
+    return answers;
   }
 
   /** The last thing the agent said between two rows. */

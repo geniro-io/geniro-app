@@ -798,25 +798,30 @@ describe('what is told in Slack', () => {
   });
 
   it.each([
-    ['one after the other', ['say login', 'end', 'say logout', 'end']],
-    ['before the first turn ended', ['say login', 'say logout', 'end', 'end']],
-    ['in one turn', ['say login', 'say logout', 'end']],
+    ['one after the other', 'write, say login, end, say logout, end'],
+    ['before the first turn ended', 'write, say login, say logout, end, end'],
+    ['in one turn', 'write, say login, say logout, end'],
     [
       'with work before each',
-      ['say look', 'work', 'say login', 'end', 'work', 'say logout', 'end'],
+      'say look, work, write, say login, end, work, say logout, end',
+    ],
+    [
+      'with work after the first',
+      'say look, work, write, say login, work, say logout, end',
     ],
   ])(
     'tells both answers of a team that took a second message at work, given %s',
     async (_how, steps) => {
       const built = await ready();
       const { runId, ts } = await chatFromSlack(built);
-      slack.write(OWNER, 'and the logout', { threadTs: ts });
-      await vi.waitFor(async () => {
-        expect(await messagesOf(runId)).toHaveLength(2);
-      });
       const memberId = 'lead';
-      for (const step of steps) {
-        if (step === 'end') {
+      for (const step of steps.split(', ')) {
+        if (step === 'write') {
+          slack.write(OWNER, 'and the logout', { threadTs: ts });
+          await vi.waitFor(async () => {
+            expect(await messagesOf(runId)).toHaveLength(2);
+          });
+        } else if (step === 'end') {
           await row(runId, 'turn_complete', { stopReason: 'end_turn' });
         } else if (step === 'work') {
           await row(runId, 'tool_call', { id: 't', name: 'Bash', memberId });

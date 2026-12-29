@@ -34,6 +34,6 @@ export const SlackStatusSchema = z.object({
 export type SlackStatus = z.infer<typeof SlackStatusSchema>;
 
 export const SlackChannelSchema = z
-  .object({ id: z.string(), name: z.string(), private: z.boolean() })
+  .object({ id: z.string(), name: z.string(), isPrivate: z.boolean() })
   .meta({ id: 'SlackChannel' });
 export type SlackChannel = z.infer<typeof SlackChannelSchema>;

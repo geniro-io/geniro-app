@@ -181,6 +181,7 @@ import {
   type SettingsSection,
 } from './settings-sections';
 import { Sharing } from './sharing';
+import { SlackSettings } from './slack';
 import { Storage } from './storage';
 import { SuggestedRepliesSettingsGroup } from './suggested-replies-settings';
 import { SystemAnalysisPage } from './system-analysis';
@@ -2390,6 +2391,12 @@ export function Settings({
                     />
                   ) : section === 'sharing' ? (
                     <Sharing api={apis?.shares ?? null} />
+                  ) : section === 'slack' ? (
+                    <SlackSettings
+                      apis={apis}
+                      client={client}
+                      projects={projects}
+                    />
                   ) : section === 'storage' ? (
                     <Storage
                       api={apis?.storage ?? null}

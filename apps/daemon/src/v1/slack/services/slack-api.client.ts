@@ -118,7 +118,7 @@ export class SlackApiClient {
         ...answer.channels.map((channel) => ({
           id: channel.id,
           name: channel.name,
-          private: channel.is_private === true,
+          isPrivate: channel.is_private === true,
         })),
       );
       cursor = answer.response_metadata?.next_cursor ?? '';

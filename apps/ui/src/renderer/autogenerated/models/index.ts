@@ -29020,7 +29020,7 @@ export interface SlackChannel {
      * @type {boolean}
      * @memberof SlackChannel
      */
-    _private: boolean;
+    isPrivate: boolean;
 }
 /**
  * 

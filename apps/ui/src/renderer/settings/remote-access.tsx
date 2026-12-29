@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyButton } from '../components/copy-button';
 import { ErrorText } from '../components/error-text';
 import { DataState, LoadingState } from '../components/load-state';
+import { NumberedStep, NumberedSteps } from '../components/numbered-steps';
 import { QrCode } from '../components/qr-code';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import {
@@ -106,30 +107,6 @@ function bareAddress(url: string): string {
   return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 }
 
-function Step({
-  number,
-  children,
-  action,
-}: {
-  number: number;
-  children: React.ReactNode;
-  action: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <li className="flex min-w-0 items-start gap-[10px]">
-      <span
-        aria-hidden="true"
-        className="flex size-[20px] shrink-0 items-center justify-center rounded-full bg-accent text-[12px] font-medium text-muted-foreground tabular-nums">
-        {number}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-[2px] text-[13px] leading-[20px]">
-        {children}
-      </div>
-      <div className="flex shrink-0 items-center">{action}</div>
-    </li>
-  );
-}
-
 /** The Mac's card for pairing one more device: the code to scan with its address, and the number to type. */
 function PairCard({
   state,
@@ -160,8 +137,8 @@ function PairCard({
               />
             </span>
           )}
-          <ol className="m-0 flex min-w-0 flex-1 list-none flex-col gap-[14px] p-0">
-            <Step
+          <NumberedSteps>
+            <NumberedStep
               number={1}
               action={
                 url === null ? null : (
@@ -178,8 +155,8 @@ function PairCard({
                   </span>
                 </>
               )}
-            </Step>
-            <Step
+            </NumberedStep>
+            <NumberedStep
               number={2}
               action={
                 <Button
@@ -206,8 +183,8 @@ function PairCard({
                   Changes at {clockOf(new Date(state.pairingCodeExpiresAt))}
                 </span>
               )}
-            </Step>
-          </ol>
+            </NumberedStep>
+          </NumberedSteps>
         </div>
       </SettingsPanel>
       {other === null ? null : (

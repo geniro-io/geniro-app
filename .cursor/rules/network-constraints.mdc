@@ -106,13 +106,13 @@ User decision 2026-12-26. Mechanics: `plugins.md`.
 
 ## 12. The user's own machine, over the user's own SSH
 
-User decision 2026-12-28. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_.
+User decision 2026-12-28. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_, `machine-chats.md`.
 
 - Only machines the user added in Settings → Machines, at the address they typed, through their own `ssh` command, keys and configuration. Geniro reads, writes and keeps none of them, and never answers a question `ssh` asks (`BatchMode`). Such a connection forwards no agent, screen, ticket or port, whatever that configuration says.
 - With no machine added nothing is run or checked.
 - The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
 - Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.
-- Nothing of this Mac's is sent there: no chat, setting, key or token.
+- What is sent there is what the user started there, and no more (user decision; `machine-chats.md`): a chat's messages with their files, the saved agent or team it runs with, its project's instructions. Never a key, a token, an account folder, memory, knowledge or a setting. The machine clones the repository itself, with its own access.
 
 ## LAN gateway
 

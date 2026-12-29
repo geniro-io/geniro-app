@@ -53,6 +53,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 - `reapFinishedWorktrees` removes only worktrees whose work the daemon calls finished, asked again right before the removal. Never remove every clean worktree at launch, never act off a card's column or off a run settling.
 - `settleWorktreeForTask` is the only path allowed to clear a dirty tree: `git add -A` and a commit onto the task's own branch first, hooks run, never skipped; if the commit fails, keep the worktree. A kept worktree's reason goes out in `kept` and the board shows it. The branch is never removed. The folder goes by a `git worktree remove` that looks once more by itself, so a file written after the commit keeps it, never by a recursive delete. Only while HEAD is the task's branch with no operation half done; a detached HEAD is kept.
 - A worktree holding a repository of its own inside (a checked-out submodule, or one an agent cloned or started there, bare or in a gitignored folder too) is never removed: a commit records only a link to it (`holdsAnotherRepository`). Look for it on disk: git does not show one started in a folder it already tracks. Every one counts, a package manager's clone included, with no exception for one that looks reproducible: a tag may be local, `origin/x` may name a branch the remote deleted, a mirror may have been pushed to. The person removes such a folder.
+- A registry row names whose it is: a task, a schedule fire or a chat of the user's Mac (`owner`). Each owner has its own answer to "is this finished" (`finished-oracles.ts`); without one the reaper keeps its rows.
 - Whatever makes, commits or removes a card's worktree runs in its turn (`inWorktreeTurn`), the daemon asked inside it: every open client asks for the same collection. Never call one such export from inside another's turn: it would wait for itself.
 - `removeWorktreeOnRequest` (the user's Remove press) also removes a clean worktree on any branch, never one on a detached HEAD, half way through an operation, with an open card, or whose repository moved. A directory the registry does not name goes only through `git worktree remove` without `--force`.
 - `prepareWorktree` reuses the task's standing worktree, on whatever branch its agent moved it to when the registry names it; the row keeps the task's own branch. If the start is then refused, a reused one is left alone. Anything else not empty in the slot is refused. A removed worktree is never re-created.
@@ -102,7 +103,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 - Routing order: its own routes, `/v1/*` and `/health` proxied, `/ws` upgraded, then the bundle, all behind one path-traversal guard. A throw in the `request` or `upgrade` listener stops the gateway for every device, so an address is read only through `requestUrl`. The one unpaired `/v1` arm is `artifact-media-request.ts`, a twin of the daemon's shapes.
 - Match the upgrade as `/ws` or `/ws/…`: engine.io requests the trailing slash, so an exact match breaks live streaming while every unit test passes.
-- `daemon-proxy.ts` drops any client `x-geniro-via` and stamps `remote` on everything it forwards (twin of the daemon's `auth/remote-marker.ts`).
+- `daemon-proxy.ts` drops any client `x-geniro-via` and stamps `remote` on everything it forwards for a paired device (twin of the daemon's `auth/remote-marker.ts`). On a server an owner's session goes without it, unless the request itself says it is made for a phone of the owner's: the value `remote` only ever lowers rights.
 - `pairing.ts` compares in constant time; `device-registry.ts` stores only a token hash (0600). Revoking a device, or stopping the gateway, destroys its upgraded sockets and event streams.
 - `remote-routes.ts` answers through the same `ipc-registry.ts` table as IPC. `on*` channels are no-ops remotely except `onSettingsChanged`, `onDaemonStarting`, `onMachinesChanged` and `onKeptWorktreesChanged`, the last three heard on the gateway's event stream.
 - The page is `no-store`, `/assets/*` are immutable. `serveStatic` answers a missing file 404; only a navigation falls back to `index.html`. Bodies go out through `stream.pipeline`, never `pipe`.
@@ -110,7 +111,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 ## Machines
 
-`main/machines/`: other Geniros of the user's, each opened over their own `ssh` (`network-constraints.md`, item 12).
+`main/machines/`: other Geniros of the user's, each opened over their own `ssh` (`network-constraints.md`, item 12). Chats of this Mac that run there: `machine-chats.md`.
 - A machine is known by the `geniroId` it answered with when it was added, never by its address: SSH vouches for the machine, not for the Geniro behind the port. It is compared before a session is asked for and on every check.
 - One tunnel per machine, a child of this app whose far side reads our stdin, so it ends with the app however that ends. `ssh` opens no port of this Mac: it listens on a socket in a 0700 folder.
 - The window's port is the app's own (`machine-relay.ts`), the same every time, because the page's stored data belongs to an origin. Every connection asks who is at the other end before a byte of the window's goes there, and without a tunnel a page gets a waiting note and anything else is cut. So a session never reaches whatever took a port over. The other gateway holds its end: a connection it told of one launch of the daemon is cut, not carried on, once another runs (`toldOf` in `remote/gateway.ts`).
@@ -119,7 +120,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 - What a machine answers goes through `machine-answers.ts`; no word of it becomes part of a command.
 - Main tells and asks its own windows alone, through `ownWindows()` (`own-windows.ts`), never `BrowserWindow.getAllWindows()`.
 - Each window has a partition of its own, no preload and no way to open a window but through the shared guards: it is a page of another computer, never this app's renderer.
-- The window's session is an owner's device of that server, made over SSH when the window has none that still counts. It is kept only as the cookie of the machine's own partition (`persist:machine-<id>`), cleared when the machine is removed.
+- A session is an owner's device of that server, made over SSH when there is none that still counts. The window's is the cookie of the machine's own partition (`persist:machine-<id>`), cleared when the machine is removed; the daemon gets it in memory, for the chats that run there, and only while a machine answers.
 - Only a protocol outside what this app speaks makes a machine `needs-update`; a different version opens.
 
 ## Geniro without a window

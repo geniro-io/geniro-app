@@ -4,7 +4,7 @@
 
 Geniro can live on a Linux machine of yours, without a window, and keep your agents working while the Mac is shut. You open it from **Settings → Machines** over your own SSH. There is no Geniro account and no server of ours in between.
 
-What is on the server stays there: its chats, projects, agents and settings are its own, apart from your Mac's.
+What is on the server stays there: its chats, projects, agents and settings are its own, apart from your Mac's. A chat you start there from the Mac is in both lists.
 
 ## What you need
 
@@ -87,6 +87,10 @@ To show, follow and merge pull requests the server needs `gh`, signed in with `g
 
 In a new chat choose **Folder → Choose folder…** and type the path on the server, for example `~/work/shelf`.
 
+**From the Mac itself.** In a new chat of the Mac open the model menu and choose **Runs on → your server**. Any server whose agent apps the chat needs is there. The server clones the repository your folder has as `origin` into `~/Geniro/<name>`, unless one of its projects has it already, and the chat works in a copy of its own, on the branch `geniro/chat-…`. So the server needs its own access to that repository, and the branch you start from has to be pushed.
+
+The chat runs with the server's agent logins, MCP servers, memory and knowledge. Yours stay on the Mac. Archiving it on the Mac archives it on the server and takes its copy of the repository away, with unfinished work committed to the branch first.
+
 Close the window, the app or the Mac whenever you like. The agents go on, and the window shows everything they did when you come back.
 
 So does the board of the server: autopilot takes its next card, schedules run in the server's own time zone, and failed checks of a pull request go back to its agent. Nothing is merged by itself. A schedule whose time passed while the server was off is marked missed, as on a Mac.
@@ -99,7 +103,7 @@ So does the board of the server: autopilot takes its next card, schedules run in
 | Update this app | The app on this Mac is too old for that Geniro. |
 | Another Geniro | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
 
-**Remove** forgets the machine on this Mac. The machine, its agents and its chats stay as they are.
+**Remove** forgets the machine on this Mac. The machine, its agents and its chats stay as they are. Chats you started there from the Mac stay in your list to read.
 
 ## A phone
 

@@ -8,6 +8,7 @@ import { RunDao } from '../agents/dao/run.dao';
 import { AccountSignIns } from '../agents/services/account-sign-ins.service';
 import { ConfigDirPinService } from '../agents/services/config-dir-pin.service';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
+import { MachinesModule } from '../machines/machines.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { ProjectResourceCards } from '../projects/services/project-resource-cards';
@@ -44,6 +45,7 @@ import { ProjectInstructionSizesService } from './services/project-instruction-s
 import { RestartContinuationService } from './services/restart-continuation.service';
 import { RuleMoveCheckService } from './services/rule-move-check.service';
 import { RunMemberSettingsService } from './services/run-member-settings.service';
+import { RunMessagesService } from './services/run-messages.service';
 import { RunTeamService } from './services/run-team.service';
 import { SaveAgentCard } from './services/saved-agent-card';
 import { StageService } from './services/stage.service';
@@ -90,6 +92,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     AgentsModule,
     MemoryModule,
     KnowledgeModule,
+    MachinesModule,
     ProjectsModule,
   ],
   controllers: [
@@ -140,6 +143,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     MonitorGraphDelivery,
     HostWakeGraphDelivery,
     ThreadDeliveryService,
+    RunMessagesService,
     AnswerImagesService,
     TeamLiveWorkSources,
     {
@@ -197,6 +201,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     AnswerImagesService,
     TeamLibraryEventBus,
     RestartContinuationService,
+    RunMessagesService,
     ThreadDeliveryService,
     TeamStoreService,
     TeamOverlayService,

@@ -16,10 +16,12 @@ import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { resolveAgentBinary } from '../../agents/utils/agent-binary';
 import { isExecutableOnPath } from '../../agents/utils/executable-on-path';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import type { AgentKind } from '../../runs/runs.types';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { MachineCopyDao, type RawRow } from '../dao/machine-copy.dao';
 import type {
+  AskedOfChat,
   CopyPage,
   CopyRequest,
   FinishedChats,
@@ -31,6 +33,8 @@ import { digestOf, digestOfRows, messageDigests } from '../utils/digest';
 
 const PAGE_ROWS = 400;
 const PAGE_CHARS = 4_000_000;
+/** An ask is repeated at once, when its answer was lost. */
+const ANSWERS_KEPT = 200;
 
 /**
  * The side of the machine a chat runs on: what the owner's other Geniro asks
@@ -38,6 +42,8 @@ const PAGE_CHARS = 4_000_000;
  */
 @Injectable()
 export class MachineExchangeService {
+  private readonly said = new Map<string, Promise<unknown>>();
+
   constructor(
     private readonly rows: MachineCopyDao,
     private readonly items: ItemDao,
@@ -45,6 +51,7 @@ export class MachineExchangeService {
     private readonly chats: ChatService,
     private readonly teams: TeamExecutorService,
     private readonly adapters: AgentAdapterRegistry,
+    private readonly acts: MachineActs,
   ) {}
 
   facts(): MachineFacts {
@@ -135,6 +142,23 @@ export class MachineExchangeService {
               .filter(({ name, digest }) => request.tables?.[name] !== digest),
       files: more || request.tables === null ? null : await filesOf(runId),
     };
+  }
+
+  async ask(
+    runId: string,
+    { id, ask }: AskedOfChat,
+  ): Promise<{ said: unknown }> {
+    const known = this.said.get(id);
+    if (known !== undefined) {
+      return { said: await known };
+    }
+    const answer = this.acts.perform(runId, ask);
+    this.said.set(id, answer);
+    const [oldest] = this.said.keys();
+    if (this.said.size > ANSWERS_KEPT && oldest !== undefined) {
+      this.said.delete(oldest);
+    }
+    return { said: await answer };
   }
 
   async finished(runIds: readonly string[]): Promise<FinishedChats> {

@@ -14,6 +14,7 @@ import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
+  AskedOfChatDto,
   CopyFileQueryDto,
   CopyPageDto,
   CopyRequestDto,
@@ -21,6 +22,7 @@ import {
   FinishedChatsQueryDto,
   MachineFactsDto,
   MachineStartDto,
+  SaidOfChatDto,
 } from '../dto/machine-chats.dto';
 import type {
   CopyPage,
@@ -60,6 +62,18 @@ export class MachineExchangeController {
     @Body() body: CopyRequestDto,
   ): Promise<CopyPage> {
     return this.exchange.copy(runId, body);
+  }
+
+  /** What that Geniro does with the chat by itself: no paired device reaches this, so none can say who asks. */
+  @Post('chats/:runId/ask')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'askOfMachineChat' })
+  @ZodResponse({ status: 200, type: SaidOfChatDto })
+  ask(
+    @Param('runId') runId: string,
+    @Body() body: AskedOfChatDto,
+  ): Promise<{ said: unknown }> {
+    return this.exchange.ask(runId, body);
   }
 
   /** Whose folder may go. Asked by this machine's own process, which made it. */

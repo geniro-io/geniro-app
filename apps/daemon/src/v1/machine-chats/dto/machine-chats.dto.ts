@@ -5,6 +5,7 @@ import {
   MachinePlacesSchema,
 } from '../../machines/machines.types';
 import {
+  AskedOfChatSchema,
   CopyFileQuerySchema,
   CopyPageSchema,
   CopyRequestSchema,
@@ -12,6 +13,7 @@ import {
   FinishedChatsSchema,
   MachineFactsSchema,
   MachineStartSchema,
+  SaidOfChatSchema,
 } from '../machine-chats.types';
 
 export class MachineLinksConfigDto extends createZodDto(
@@ -22,6 +24,8 @@ export class MachineFactsDto extends createZodDto(MachineFactsSchema) {}
 export class CopyRequestDto extends createZodDto(CopyRequestSchema) {}
 export class CopyPageDto extends createZodDto(CopyPageSchema) {}
 export class MachineStartDto extends createZodDto(MachineStartSchema) {}
+export class AskedOfChatDto extends createZodDto(AskedOfChatSchema) {}
+export class SaidOfChatDto extends createZodDto(SaidOfChatSchema) {}
 export class FinishedChatsQueryDto extends createZodDto(
   FinishedChatsQuerySchema,
 ) {}

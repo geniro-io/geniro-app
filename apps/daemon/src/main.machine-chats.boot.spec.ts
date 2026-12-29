@@ -40,6 +40,8 @@ const RETRIES_LIMIT_MS = 20_000;
 /** Five thousand rows, page by page, over and over cut. */
 const THOUSANDS_LIMIT_MS = 30_000;
 
+const KEY_ID = randomUUID();
+
 let root: string;
 let mac: BootedDaemon;
 let server: BootedDaemon;
@@ -95,7 +97,12 @@ function rowsOf<Row>(
     readOnly: true,
   });
   try {
-    const key = table === 'runs' ? 'id' : 'run_id';
+    const key =
+      table === 'runs'
+        ? 'id'
+        : table === 'thread_messages'
+          ? 'to_run_id'
+          : 'run_id';
     return database
       .prepare(`select * from ${table} where ${key} = ?`)
       .all(runId) as Row[];
@@ -204,6 +211,7 @@ beforeAllDaemon(async () => {
     'nightly',
     'board',
     'lost',
+    'unattended',
   ]) {
     mkdirSync(join(root, folder));
   }
@@ -679,6 +687,37 @@ describe('a chat of this Mac on the user’s server', () => {
     await vi.waitFor(async () =>
       expect((await row(server, runId)).status).toBe('cancelled'),
     );
+  });
+
+  it('takes what the autopilot says for its own word, and a person’s press for theirs', async () => {
+    const card = await ask(mac, 'POST', '/v1/tasks', {
+      projectId: await projectAt('unattended'),
+      title: 'Tidy up alone',
+      description: 'Sweep the floor',
+      agentId: await agentNamed('Peggy', { location: LOCATION }),
+      status: 'todo',
+    });
+    const run = async (startedBy: 'user' | 'autopilot'): Promise<string> => {
+      const {
+        body: { status },
+      } = await ask(mac, 'GET', `/v1/tasks/${card.body.id}`);
+      const started = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
+        from: status,
+        startedBy,
+        repositorySource: SOURCE,
+      });
+      expect(started.status, JSON.stringify(started.body)).toBe(201);
+      await settled(started.body.runId);
+      return started.body.runId as string;
+    };
+    const attended = (runId: string) =>
+      rowsOf<{ attended: number }>('server', 'runs', runId)[0]!.attended;
+
+    const runId = await run('user');
+    expect(await run('autopilot')).toBe(runId);
+    expect(attended(runId)).toBe(0);
+    expect(await run('user')).toBe(runId);
+    expect(attended(runId)).toBe(1);
   });
 
   it('goes on in the thread a card’s lost start made there, and makes no second one', async () => {

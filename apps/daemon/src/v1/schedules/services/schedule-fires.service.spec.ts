@@ -993,6 +993,7 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
           {} as never,
           new TeamOverlayService(store, db.projectDao, db.em),
           noMachineActs(),
+          {} as never,
         );
         h.startProjectRun.mockImplementation((input) =>
           runs.startProjectRun(input as ProjectRunStart),

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { createChatSchema } from '../agents/dto/chat.dto';
+import { ChatAskSchema } from '../machines/machines.types';
 import { AgentKindSchema } from '../runs/runs.types';
 import { runTeamSchema } from '../teams/dto/teams.dto';
 import { TeamSchema } from '../teams/teams.types';
@@ -99,6 +100,15 @@ export const MachineStartSchema = z.object({
     .optional(),
 });
 export type MachineStart = z.infer<typeof MachineStartSchema>;
+
+export const AskedOfChatSchema = z.object({
+  id: z.uuid().describe('The same id asked again is answered, not done again'),
+  ask: ChatAskSchema,
+});
+export type AskedOfChat = z.infer<typeof AskedOfChatSchema>;
+export const SaidOfChatSchema = z.object({
+  said: z.unknown().describe('The answer of whichever service does it'),
+});
 
 export const FinishedChatsQuerySchema = z.object({
   runIds: z.array(z.string().min(1).max(200)).max(1_000),

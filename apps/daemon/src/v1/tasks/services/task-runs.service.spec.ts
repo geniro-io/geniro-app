@@ -52,6 +52,7 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
+import { RunMessagesService } from '../../teams/services/run-messages.service';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
@@ -445,6 +446,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     library = new TeamStoreService({
       teamsDir: mkdtempSync(join(tmpdir(), 'geniro-task-runs-teams-')),
     });
+    const machineActs = noMachineActs();
     service = new TaskRunsService(
       em,
       taskDao,
@@ -480,7 +482,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         worktreesRoot,
       ),
       new TeamOverlayService(library, projectDao, em),
-      noMachineActs(),
+      machineActs,
+      new RunMessagesService(em, runDao, chats, executor, machineActs),
       worktreesRoot,
     );
     const project = await projectDao.create({

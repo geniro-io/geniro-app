@@ -45,6 +45,7 @@ import {
   isTerminalRunStatus,
   type TaskRunPlace,
 } from '../../runs/runs.types';
+import { RunMessagesService } from '../../teams/services/run-messages.service';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import {
   type StartAgentRunInput,
@@ -191,6 +192,7 @@ export class TaskRunsService implements OnModuleInit {
     private readonly workplaces: TaskWorkplaceService,
     private readonly libraries: TeamOverlayService,
     private readonly machineActs: MachineActs,
+    private readonly messages: RunMessagesService,
     /** Test seam only — nothing in the app passes it. */
     @Optional() worktreesRoot?: string,
   ) {
@@ -965,33 +967,14 @@ export class TaskRunsService implements OnModuleInit {
 
   /** Into a thread the card already has; a start the user pressed counts as their own message there. */
   private async tell(
-    run: Pick<Run, 'id' | 'teamId'>,
+    run: Pick<Run, 'id'>,
     message: string,
     input: Pick<StartTaskRun, 'startedBy'>,
   ): Promise<void> {
-    if (
-      await this.machineActs.done(run.id, { kind: 'message', text: message })
-    ) {
-      return;
-    }
-    const byPerson = (input.startedBy ?? 'user') === 'user';
-    if (run.teamId === null) {
-      await this.chats.sendMessage(run.id, message, [], { byPerson });
-      return;
-    }
-    await this.executor.sendMessage(
-      run.id,
-      message,
-      [],
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      false,
-      undefined,
-      byPerson,
-    );
+    await this.messages.send(run.id, {
+      text: message,
+      byPerson: (input.startedBy ?? 'user') === 'user',
+    });
   }
 
   /**

@@ -1,26 +1,79 @@
 import { Injectable } from '@nestjs/common';
 
+import type { ThreadMessageAnswer } from '../../agents/chat.types';
+import type {
+  ExternalAnswered,
+  ExternalSent,
+  ExternalStopped,
+} from '../../external-api/external-api.types';
+import type { ChatAsk, ChatAskOf } from '../machines.types';
 import { MachineRuns } from './machine-runs.registry';
 
+export interface ChatAnswers {
+  message: { seq: number };
+  programSend: ExternalSent;
+  programAnswer: ExternalAnswered;
+  programStop: ExternalStopped;
+  threadMessage: ThreadMessageAnswer;
+}
+type Kind = keyof ChatAnswers;
+type Doer<Of extends Kind> = (
+  runId: string,
+  ask: ChatAskOf<Of>,
+) => Promise<ChatAnswers[Of]>;
+
 export type MachineAct =
-  | { kind: 'message'; text: string }
-  | { kind: 'stop' }
-  | { kind: 'archive' }
-  | { kind: 'unarchive' };
+  { kind: 'stop' } | { kind: 'archive' } | { kind: 'unarchive' };
+
+interface WayThere {
+  ask: (runId: string, ask: ChatAsk) => Promise<unknown>;
+  act: (runId: string, act: MachineAct) => Promise<void>;
+}
+
+const nothingReaches = (): Promise<never> =>
+  Promise.reject(new Error('nothing reaches the machine of this chat yet'));
 
 /**
  * What this Geniro does with a chat by itself, with no request of a window to
- * pass on: a card run again, a schedule's old chat put away.
+ * pass on, done where the chat runs. The service that owns an ask answers it
+ * through `answers`, alike for a chat of this Geniro and for one another
+ * Geniro keeps a copy of, so no caller asks where a chat runs.
  */
 @Injectable()
 export class MachineActs {
-  private pass: (runId: string, act: MachineAct) => Promise<void> = () =>
-    Promise.reject(new Error('nothing reaches the machine of this chat yet'));
+  private readonly doers = new Map<Kind, Doer<Kind>>();
+  private there: WayThere = { ask: nothingReaches, act: nothingReaches };
 
   constructor(private readonly runs: MachineRuns) {}
 
-  use(pass: typeof this.pass): void {
-    this.pass = pass;
+  use(there: WayThere): void {
+    this.there = there;
+  }
+
+  answers<Of extends Kind>(kind: Of, doer: Doer<Of>): void {
+    this.doers.set(kind, doer as unknown as Doer<Kind>);
+  }
+
+  isElsewhere(runId: string): boolean {
+    return this.runs.has(runId);
+  }
+
+  async ask<Of extends Kind>(
+    runId: string,
+    ask: ChatAskOf<Of>,
+  ): Promise<ChatAnswers[Of]> {
+    return (await (this.runs.has(runId)
+      ? this.there.ask(runId, ask)
+      : this.perform(runId, ask))) as ChatAnswers[Of];
+  }
+
+  /** Done here, for this Geniro or for the one that keeps a copy of the chat. */
+  async perform(runId: string, ask: ChatAsk): Promise<unknown> {
+    const doer = this.doers.get(ask.kind);
+    if (doer === undefined) {
+      throw new Error(`nothing here answers ${ask.kind}`);
+    }
+    return doer(runId, ask as ChatAskOf<Kind>);
   }
 
   /** Done on the machine the chat runs on; false for a chat of this Mac, which the caller does itself. */
@@ -28,7 +81,7 @@ export class MachineActs {
     if (!this.runs.has(runId)) {
       return false;
     }
-    await this.pass(runId, act);
+    await this.there.act(runId, act);
     return true;
   }
 }

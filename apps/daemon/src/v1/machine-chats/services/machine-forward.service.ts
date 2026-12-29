@@ -10,12 +10,14 @@ import { environment } from '../../../environments';
 import type { RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import { CHAT_UPLOADS_DIR_NAME } from '../../agents/services/chat-upload-store.service';
+import type { ChatAsk } from '../../machines/machines.types';
 import {
   type MachineAct,
   MachineActs,
 } from '../../machines/services/machine-acts.service';
 import {
   asHttp,
+  MachineAnswerLost,
   MachineClient,
   MachineRefusal,
 } from '../../machines/services/machine-client.service';
@@ -57,7 +59,10 @@ export class MachineForwardService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.acts.use((runId, act) => this.byItself(runId, act));
+    this.acts.use({
+      ask: (runId, ask) => this.ask(runId, ask),
+      act: (runId, act) => this.byItself(runId, act),
+    });
   }
 
   /** The machine's answer to a read, or null when only the copy can answer. */
@@ -177,27 +182,39 @@ export class MachineForwardService implements OnModuleInit {
     }
   }
 
+  private async ask(runId: string, ask: ChatAsk): Promise<unknown> {
+    const link = await this.linkOf(runId);
+    const request: ChatRequest = {
+      runId,
+      method: 'POST',
+      path: `/v1/machine-exchange/chats/${runId}/ask`,
+      body: { id: randomUUID(), ask: await this.travelling(link, ask) },
+      guest: false,
+    };
+    try {
+      return saidOf(await this.act(request));
+    } catch (error) {
+      if (!(error instanceof MachineAnswerLost)) {
+        throw error;
+      }
+      // Under the id it went out with, the machine answers with what it already did.
+      return saidOf(await this.act(request));
+    }
+  }
+
   private async byItself(runId: string, act: MachineAct): Promise<void> {
     const [wire] = await this.chats.runWiresOf([runId]);
     const chat = `/v1/chats/${runId}`;
     const place =
       (wire?.teamId ?? null) === null ? chat : `/v1/teams/runs/${runId}`;
-    const request = (path: string, body: unknown = null): ChatRequest => ({
+    const request = (path: string): ChatRequest => ({
       runId,
       method: 'POST',
       path,
-      body,
+      body: null,
       guest: false,
     });
     switch (act.kind) {
-      case 'message':
-        await this.act(
-          request(`${place}/messages`, {
-            text: act.text,
-            clientMessageId: randomUUID(),
-          }),
-        );
-        return;
       case 'stop':
         await this.act(request(`${place}/cancel`));
         return;
@@ -311,6 +328,10 @@ function asked({ method, path, body, guest }: ChatRequest) {
       ? {}
       : { body }),
   };
+}
+
+function saidOf(answer: unknown): unknown {
+  return fieldOf(answer, 'said');
 }
 
 function isGone({ status, code }: MachineRefusal): boolean {

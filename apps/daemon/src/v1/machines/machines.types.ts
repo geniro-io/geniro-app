@@ -8,6 +8,52 @@ import { AgentKindSchema } from '../runs/runs.types';
  */
 export const MACHINE_EXCHANGE_FORMAT = 1;
 
+/** What a program or a thread may say at once, and room for the card a person's text rides in. */
+const askedText = z.string().min(1).max(200_000);
+const messageId = z.uuid();
+
+/**
+ * What a Geniro does with a chat by itself, with no request of a window to
+ * pass on. It is done by the Geniro the chat runs on, under the limits of
+ * whoever asked: a program's key, an autopilot nobody watches, another thread.
+ */
+export const ChatAskSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('message'),
+    text: askedText,
+    messageId,
+    byPerson: z.boolean(),
+  }),
+  z.object({ kind: z.literal('programSend'), text: askedText, messageId }),
+  z.object({
+    kind: z.literal('programAnswer'),
+    question: z.string().min(1).max(500),
+    answer: askedText.optional(),
+    allow: z.boolean().optional(),
+  }),
+  z.object({ kind: z.literal('programStop') }),
+  z.object({
+    kind: z.literal('threadMessage'),
+    text: askedText,
+    sender: z.object({
+      target: z.enum(['chat', 'team']),
+      runId: z.string().min(1).max(200),
+      memberId: z.string().min(1).max(200),
+      conversationId: z.string().max(200).nullable(),
+      caller: z.string().min(1).max(500),
+      member: z.string().max(500).nullable(),
+      title: z.string().max(1_000),
+      forUser: z.boolean(),
+    }),
+    replyCreditUntil: z.iso.datetime().nullable(),
+  }),
+]);
+export type ChatAsk = z.infer<typeof ChatAskSchema>;
+export type ChatAskOf<Kind extends ChatAsk['kind']> = Extract<
+  ChatAsk,
+  { kind: Kind }
+>;
+
 export const MACHINE_LOCATION_PREFIX = 'machine:';
 
 /** Whether chats can be started on a machine and followed now, as Electron main last saw it. */

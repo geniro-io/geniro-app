@@ -268,6 +268,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         {} as TaskWorkplaceService,
         {} as TeamOverlayService,
         noMachineActs(),
+        {} as never,
       ),
       new TaskFilesService(em, taskDao, tasks, attachments),
       teams,

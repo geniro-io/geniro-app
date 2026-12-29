@@ -486,7 +486,7 @@ The team's defaults, which the owner was told about and has not decided:
 - **Button:** after the window's buttons, and at the foot of the menu in a browser. It keeps the menu open or folds it at either width.
 - **⌘B** hides the page's own column in Chats and Settings, as before, and folds the menu everywhere else.
 - **Settings** stands at the foot of the menu.
-- **Delays:** the menu opens over the page once the mouse has lain still on the rail for 400 ms, never for one that crosses it or presses a tile, and closes 300 ms after the mouse leaves, on Esc or on a press outside. For its first 300 ms a press with the mouse still where it lay goes to the tile it covered; every other press is for what is seen.
+- **Mouse:** the menu opens over the page once the mouse has lain still on the rail for 400 ms, never for one that crosses it or presses a tile, and closes 300 ms after the mouse leaves, on Esc or on a press outside. Until the mouse moves, a press goes to the tile it lay on, and that section's row is the one highlighted; once it has moved, a press is for what is under it.
 - **Touch and keyboard:** a tap opens it and a tap on a row goes there; → on a tile opens it for the keyboard.
 - **Counts** stand once: on the page's row, and on a folded section for what it hides.
 - **Keyboard:** Tab walks every row, Enter and Space press, → opens a section, ← folds it, and ← on a page goes to its section.

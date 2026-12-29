@@ -487,16 +487,16 @@
 }
 
 /*
- * The main menu grows out of the rail it covers. By a mask, since a clip would
- * let a press on the part not drawn yet through to the page under it.
+ * The main menu grows out of the rail it covers. By a clip, never a mask or a
+ * fade: what is not drawn yet takes no press. The inset past its edge leaves
+ * its shadow in sight.
  */
 @keyframes menu-over-in {
   from {
-    mask: linear-gradient(black, black) 0 0 / 64px 100% repeat-y no-clip;
+    clip-path: inset(0 calc(100% - 64px) 0 0);
   }
   to {
-    mask: linear-gradient(black, black) 0 0 / calc(100% + 64px) 100% repeat-y
-      no-clip;
+    clip-path: inset(0 -64px 0 0);
   }
 }
 
@@ -515,9 +515,12 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-sheet-in-right,
   .animate-sheet-in-up,
-  .animate-menu-over-in,
   .animate-notice-in {
     animation: fade-in var(--motion-fast) var(--motion-ease);
+  }
+
+  .animate-menu-over-in {
+    animation: none;
   }
 
   .animate-sheet-out-right,

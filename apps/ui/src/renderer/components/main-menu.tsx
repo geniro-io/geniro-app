@@ -21,15 +21,13 @@ import { type Point, POINTER_GRACE_MS, pointOf } from './use-pointer-grace';
 export const OPEN_REST_MS = 400;
 /** A hand holding the mouse still moves it by less than this. */
 const STILL_PX = 4;
-/** A press this soon after the menu came up, with the mouse still where it lay, was aimed at the tile it covered. */
-export const TILE_PRESS_MS = 300;
 
 interface Opened {
   by: 'mouse' | 'touch' | 'key';
   /** The section whose tile opened it. */
   tile: AppView | null;
-  /** Where the mouse lay still. */
-  restedAt: Point | null;
+  /** Where the mouse lay still on the tile: until it moves, that tile is what it points at. */
+  aimedFrom: Point | null;
   /** The item that takes the keyboard from the rail under the menu. */
   focus: string | null;
   /** The rail's own place in the window, which the menu covers. */
@@ -102,7 +100,7 @@ function RailMenu({
   /** Set where the mouse pressed a tile or closed the menu: it opens none until it leaves the rail. */
   const quietAt = useRef<Point | null>(null);
   const touched = useRef(false);
-  const shownAt = useRef(0);
+  const aimedPress = useRef(false);
   /** The tile that takes the keyboard back once the menu is gone. */
   const refocus = useRef<string | null>(null);
 
@@ -119,7 +117,7 @@ function RailMenu({
 
   const open = useLatestCallback(
     (by: Opened['by'], tile: AppView | null): void => {
-      const restedAt = rest.current?.at ?? null;
+      const aimedFrom = tile === null ? null : (rest.current?.at ?? null);
       stopRest();
       if (rail.current === null) {
         return;
@@ -130,7 +128,7 @@ function RailMenu({
       setOpened({
         by,
         tile,
-        restedAt,
+        aimedFrom,
         focus: by === 'key' ? tile : (held?.dataset.nav ?? null),
         box: boxOf(rail.current),
       });
@@ -157,6 +155,8 @@ function RailMenu({
   const isOpen = opened !== null;
   const openedBy = opened?.by;
   const openedFocus = opened?.focus ?? null;
+  const aimedFrom = opened?.aimedFrom ?? null;
+  const aimedAt = aimedFrom === null ? null : (opened?.tile ?? null);
   useReportOverlayOpen(isOpen, openedBy === 'mouse' ? 'tip' : 'overlay');
   useLayoutEffect(() => {
     const focusIn = (host: HTMLElement | null, name: string | null): void =>
@@ -170,7 +170,6 @@ function RailMenu({
       refocus.current = null;
     } else if (menu.current !== null) {
       showInTopLayer(menu.current);
-      shownAt.current = Date.now();
       focusIn(menu.current, openedFocus);
     }
   }, [isOpen, openedFocus]);
@@ -211,7 +210,14 @@ function RailMenu({
     if (openedBy !== 'mouse') {
       return;
     }
+    const dropAim = (): void =>
+      setOpened((current) =>
+        current === null || current.aimedFrom === null
+          ? current
+          : { ...current, aimedFrom: null },
+      );
     const leave = (): void => {
+      dropAim();
       mouse.current = null;
       leaving.current ??= setTimeout(close, POINTER_GRACE_MS);
     };
@@ -220,7 +226,11 @@ function RailMenu({
         return;
       }
       if (menu.current?.contains(event.target as Node)) {
-        mouse.current = pointOf(event);
+        const at = pointOf(event);
+        mouse.current = at;
+        if (aimedFrom !== null && movedFrom(aimedFrom, at) >= STILL_PX) {
+          dropAim();
+        }
         stay();
       } else {
         leave();
@@ -239,7 +249,7 @@ function RailMenu({
       document.removeEventListener('pointerover', follow);
       page.removeEventListener('pointerleave', leave);
     };
-  }, [openedBy, close, stay]);
+  }, [openedBy, aimedFrom, close, stay]);
   useEffect(
     () => () => {
       stopRest();
@@ -350,18 +360,17 @@ function RailMenu({
             TOP_LAYER_PANEL,
             'fixed z-50 flex animate-menu-over-in overflow-visible border-0 bg-window shadow-panel-lg',
           )}
+          onPointerDownCapture={(event) => {
+            aimedPress.current =
+              event.pointerType === 'mouse' &&
+              aimedFrom !== null &&
+              movedFrom(aimedFrom, pointOf(event)) < STILL_PX;
+          }}
           onClickCapture={(event) => {
-            const { tile, restedAt } = opened;
-            if (
-              tile !== null &&
-              restedAt !== null &&
-              event.detail !== 0 &&
-              Date.now() - shownAt.current < TILE_PRESS_MS &&
-              movedFrom(restedAt, pointOf(event)) < STILL_PX
-            ) {
+            if (aimedAt !== null && event.detail !== 0 && aimedPress.current) {
               event.preventDefault();
               event.stopPropagation();
-              go(tile);
+              go(aimedAt);
             }
           }}
           onBlur={(event) => {
@@ -375,6 +384,7 @@ function RailMenu({
           <NavMenu
             label="Main menu"
             view={view}
+            aimedAt={aimedAt}
             onNavigate={go}
             counts={counts}
             details={details}

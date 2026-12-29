@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { anyOverlayOpen, dismissTips } from './browser-occlusion';
-import { MainMenu, OPEN_REST_MS, TILE_PRESS_MS } from './main-menu';
+import { MainMenu, OPEN_REST_MS } from './main-menu';
 import type { AppView } from './nav-rail';
 import { POINTER_GRACE_MS } from './use-pointer-grace';
 
@@ -175,31 +175,34 @@ describe('MainMenu folded to the rail', () => {
     expect(menu()).toBeNull();
   });
 
-  it('takes a press as the menu comes up for the tile only where the mouse still lies on it', () => {
+  it('takes a press for the tile the mouse rested on until the mouse moves, then for the row under it', () => {
+    const leaveRail = (): void =>
+      point(tile('projects'), 'pointerout', { relatedTarget: document.body });
     restOn('projects');
+    wait(OPEN_REST_MS * 5);
     press(row('scheduled'));
     expect(visited).toEqual(['projects']);
     expect(menu()).toBeNull();
 
-    point(tile('projects'), 'pointerout', { relatedTarget: document.body });
+    leaveRail();
     restOn('projects');
-    press(row('knowledge'), 'mouse', { clientX: 90, clientY: 270 });
-    expect(visited).toEqual(['projects', 'knowledge']);
+    move(row('knowledge'), 90, 270);
+    move(row('scheduled'), AT_REST.clientX, AT_REST.clientY);
+    press(row('scheduled'));
+    expect(visited).toEqual(['projects', 'scheduled']);
 
-    point(tile('projects'), 'pointerout', { relatedTarget: document.body });
+    leaveRail();
     restOn('projects');
     const fold = menu()!.querySelector('[data-nav-fold="agents"]')!;
     press(fold, 'mouse', { clientX: 190, clientY: 206 });
     expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(visited).toEqual(['projects', 'knowledge']);
-    key('Escape');
+    expect(visited).toEqual(['projects', 'scheduled']);
+  });
 
-    point(tile('projects'), 'pointerout', { relatedTarget: document.body });
+  it('takes a tap on the menu the mouse opened for the row under the finger', () => {
     restOn('projects');
-    wait(TILE_PRESS_MS);
-    press(row('scheduled'));
-    expect(visited).toEqual(['projects', 'knowledge', 'scheduled']);
-    expect(menu()).toBeNull();
+    press(row('scheduled'), 'touch');
+    expect(visited).toEqual(['scheduled']);
   });
 
   it('closes a moment after the mouse leaves, not when it comes back at once', () => {

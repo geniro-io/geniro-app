@@ -798,7 +798,7 @@ export function CallConversationBody({
         nodes={nodes}
         chatAgentName={chatAgentName}
       />
-      {block.result ? (
+      {block.result && block.resultIsReply !== true ? (
         <BlockResult
           label={callResultLabel(callee)}
           text={block.result}

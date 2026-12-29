@@ -1685,6 +1685,68 @@ describe('CallBlock', () => {
     expect(container.textContent).toContain('Result from Poet');
   });
 
+  it('keeps the answer to the user’s message under it when it is also the call’s result', () => {
+    const entries = groupTranscript([
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
+        'orch',
+      ),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item('message', { text: 'Drafting', callId: 'call-1' }, 'poet'),
+      {
+        ...item(
+          'message',
+          { text: 'Is it about rain?', callId: 'call-1' },
+          'poet',
+        ),
+        role: 'user' as const,
+      },
+      item(
+        'message',
+        { text: 'Yes, rain on a roof', callId: 'call-1' },
+        'poet',
+      ),
+      item(
+        'status',
+        { status: 'completed', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+    ]);
+    const block = entries[0];
+    if (block?.type !== 'call-block') {
+      throw new Error('expected a call block');
+    }
+
+    act(() =>
+      root.render(
+        <CallConversationBody block={block} callee="Poet" nodes={NODES} />,
+      ),
+    );
+    expect(container.textContent).toMatch(
+      /Drafting.*Is it about rain\?.*Yes, rain on a roof/s,
+    );
+    expect(container.querySelector('[data-slot="block-result"]')).toBeNull();
+
+    act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+    expand();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="call-steps-toggle"]')!
+        .click(),
+    );
+    expect(
+      container.querySelector('[data-slot="call-steps-list"]')?.textContent,
+    ).toMatch(/Is it about rain\?.*Yes, rain on a roof/s);
+    expect(
+      container.querySelector('[data-slot="block-result"]')?.textContent,
+    ).toContain('Yes, rain on a roof');
+  });
+
   describe('the callee’s working time', () => {
     const NOW = Date.parse('2026-10-31T12:00:00.000Z');
 

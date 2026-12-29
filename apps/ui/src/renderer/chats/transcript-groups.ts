@@ -396,6 +396,11 @@ export interface CallBlockEntry {
    */
   result: string | null;
   /**
+   * That message is also the callee's answer to one the user sent it, so it
+   * stays in {@link entries} under the user's.
+   */
+  resultIsReply?: true;
+  /**
    * The error the LATEST call ended with, as its caller was handed it, code and
    * all; absent unless it failed or was stopped and a loaded row says why.
    */
@@ -4776,6 +4781,14 @@ function sameCallInputs(a: CallBlockInputs, b: CallBlockInputs): boolean {
   );
 }
 
+/** Whether these are the callee's first words since the user wrote to it. */
+function answersUser(rows: readonly ChatItem[], index: number): boolean {
+  const before = rows
+    .slice(0, index)
+    .findLast((row) => row.kind === 'message' && subagentIdOf(row) === null);
+  return before?.role === 'user';
+}
+
 /**
  * TWIN PARSER: `CARD_READS` / `cardRowsFor` in
  * apps/daemon/src/v1/agents/services/chat-history.service.ts pick the rows a
@@ -4930,6 +4943,7 @@ function foldCallBlock(
   // of the flow so the block can frame it (request at the top, result at
   // the bottom). While running the tail message is just the latest stream.
   let result: string | null = null;
+  let resultIsReply = false;
   if (pullResult && status === 'completed') {
     if (endedByEnvelope) {
       result = callEnvelopeText(settle?.payload);
@@ -4947,7 +4961,8 @@ function foldCallBlock(
         subagentIdOf(inner[i]!) === null
       ) {
         result = payloadString(inner[i]!.payload, 'text');
-        if (result !== null) {
+        resultIsReply = result !== null && answersUser(inner, i);
+        if (result !== null && !resultIsReply) {
           inner.splice(i, 1);
         }
         break;
@@ -4997,6 +5012,7 @@ function foldCallBlock(
     ...(folder !== null ? { folder } : {}),
     status,
     result,
+    ...(resultIsReply ? { resultIsReply: true as const } : {}),
     ...(failure !== null ? { failure } : {}),
     stalled:
       stall === null

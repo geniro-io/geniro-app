@@ -3,6 +3,12 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ChangelogRelease } from '../../shared/changelog';
 import { WhatsNewDialog } from './whats-new-dialog';
 
+const picture = (width: number, height: number): string =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><circle cx="50%" cy="50%" r="80" fill="gray"/></svg>`)}`;
+
+const PICTURE = picture(1600, 1000);
+const NARROW_PICTURE = picture(780, 1120);
+
 const RELEASES: ChangelogRelease[] = [
   {
     version: '1.350.1',
@@ -74,20 +80,19 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Releases without a note: the newest one's first change stands for the update. */
-export const WithoutANote: Story = {};
+/** No release has a highlight: the small changes are listed. */
+export const OnlySmallChanges: Story = {};
 
-/** A stable release with its note: the note's first highlight. */
-export const WithReleaseNote: Story = {
+/** Every highlight of every missed release, the patch without one left out. */
+export const EveryMissedRelease: Story = {
   args: {
     current: '1.351.0',
     releases: [
       {
         version: '1.351.0',
         date: '2026-12-18',
-        notes:
-          'Pick how soon you get changes: stable releases, or a beta after every merge.\n\n## Highlights\n\n### Update channel\nSettings → General → Updates now offers **Stable** and **Beta**.\n\n## Fixed\n- An update never picks a beta on Stable',
-        noteImages: [],
+        notes: `Pick how soon you get changes.\n\n## Highlights\n\n### Update channel\nSettings → General → Updates now offers **Stable** and **Beta**.\n\n![A picture 16:10](${PICTURE})\n\n### A release note for every release\nAfter a stable update, What’s new opens with a note.\n\n![A narrow picture](${NARROW_PICTURE})\n\n## Fixed\n- An update never picks a beta on Stable`,
+        noteImages: [PICTURE, NARROW_PICTURE],
         sections: [
           {
             kind: 'new',
@@ -105,6 +110,14 @@ export const WithReleaseNote: Story = {
         ],
       },
       ...RELEASES,
+      {
+        version: '1.349.0',
+        date: '2026-11-20',
+        notes:
+          '## Highlights\n\n### Linked files open inside Geniro\nClick a linked file and read it without leaving the chat.',
+        noteImages: [],
+        sections: [],
+      },
     ],
   },
 };

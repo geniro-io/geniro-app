@@ -9,6 +9,7 @@ import { registerSecret } from '../../diagnostics/utils/redact';
 import {
   type LoginBlock,
   type LoginOffer,
+  type LoginReading,
   MachineLogin,
   type MachineLoginTools,
   markOfSecret,
@@ -23,13 +24,17 @@ const grantSchema = z.object({
   /** Null once `gh` has it: this Geniro keeps no second copy. */
   token: z.string().min(10).nullable(),
   mark: z.string(),
+  /** Whose it is, so that it is taken back from that account of `gh` and no other. */
+  user: z.string().regex(/^[\w-]{1,100}$/),
+  /** `gh` may have it and git may not go by it yet. */
+  half: z.boolean().default(false),
+  /** What Geniro gave before, while `gh` may still hold that. */
+  before: z.string().nullable().default(null),
 });
 export type GithubGrant = z.infer<typeof grantSchema>;
 
-export type GhRunner = (
-  args: string[],
-  stdin?: string,
-) => Promise<Pick<ManagedCommandResult, 'code' | 'stdout' | 'spawnError'>>;
+type GhAnswer = Pick<ManagedCommandResult, 'code' | 'stdout' | 'spawnError'>;
+export type GhRunner = (args: string[], stdin?: string) => Promise<GhAnswer>;
 
 /** Whatever `gh` of this Mac is signed in with, handed to `gh` on a machine: one token, so taking it back ends both. */
 export class GithubMachineLogin extends MachineLogin<GithubGrant> {
@@ -77,7 +82,39 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
     if (typeof token !== 'string') {
       throw new Error(token.reason);
     }
-    return { token, mark: markOfSecret(token) };
+    const answer = await this.gh?.(['api', ...HOST, 'user', '--jq', '.login']);
+    if (answer?.code !== 0) {
+      throw new Error(
+        'GitHub did not say whose sign-in this Mac has. Try again, or run gh auth status.',
+      );
+    }
+    return {
+      token,
+      mark: markOfSecret(token),
+      user: answer.stdout.trim(),
+      half: false,
+      before: null,
+    };
+  }
+
+  /** The account `gh` works by there is one Geniro did not sign in to. */
+  protected override async ownSignIn(): Promise<boolean> {
+    const mark = await this.markThere();
+    return mark !== null && !isGiven(mark, this.trace());
+  }
+
+  /** What stopped halfway is brought to its end, with nothing given anew. */
+  override async read(): Promise<LoginReading> {
+    await this.inOrder(async () => {
+      const grant = this.grantHeld();
+      if (grant?.half === true && (await this.markThere()) === grant.mark) {
+        await this.useForGit(grant);
+      }
+    }).catch(() => undefined);
+    const reading = await super.read();
+    return reading.standing === 'held' && this.grantHeld()?.half === true
+      ? { ...reading, standing: 'refused' }
+      : reading;
   }
 
   protected markOf({ mark }: GithubGrant): string {
@@ -97,29 +134,73 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
 
   protected override async settle({
     token,
-    mark,
+    ...given
   }: GithubGrant): Promise<GithubGrant> {
     if (token === null) {
       throw new Error('nothing was given');
     }
     registerSecret(token, 'GitHub token');
+    const before = this.trace();
+    if (before !== null && before.user !== given.user) {
+      await this.erase(before);
+    }
+    const grant = {
+      ...given,
+      token: null,
+      half: true,
+      before: before?.user === given.user ? before.mark : null,
+    };
+    // Before `gh` has it: whatever breaks off from here on, it is known whose it is.
+    await this.keep(grant);
     await this.must(
       ['auth', 'login', ...HOST, '--git-protocol', 'https', '--with-token'],
       token,
     );
-    await this.must(['auth', 'setup-git', ...HOST]);
-    this.askAgain();
-    return { token: null, mark };
+    return this.useForGit(grant);
   }
 
-  protected override async revoke(): Promise<void> {
-    await this.must(['auth', 'logout', ...HOST]);
+  /** Out of the account it was given for; what the owner signed in with there stays. */
+  protected override async erase(grant: GithubGrant): Promise<void> {
+    const named = ['--user', grant.user];
+    const ofUser = await this.ask(['auth', 'token', ...HOST, ...named]);
+    if (ofUser.code === 0) {
+      if (isGiven(markOfSecret(ofUser.stdout.trim()), grant)) {
+        await this.must(['auth', 'logout', ...HOST, ...named]);
+      }
+    } else if (isGiven(await this.markThere(), grant)) {
+      // A `gh` that keeps one account knows no `--user`.
+      await this.must(['auth', 'logout', ...HOST]);
+    }
     this.askAgain();
+  }
+
+  private async useForGit(grant: GithubGrant): Promise<GithubGrant> {
+    await this.must(['auth', 'setup-git', ...HOST]);
+    this.askAgain();
+    const whole = { ...grant, half: false, before: null };
+    await this.keep(whole);
+    return whole;
+  }
+
+  /** Names the token `gh` works by there, or null when nobody signed in. */
+  private async markThere(): Promise<string | null> {
+    const { code, stdout } = await this.ask(['auth', 'token', ...HOST]);
+    return code === 0 && stdout.trim() !== ''
+      ? markOfSecret(stdout.trim())
+      : null;
+  }
+
+  /** An answer of `gh`, a refusal too. Its silence says nothing of what it holds, so it is a failure. */
+  private async ask(args: string[], stdin?: string): Promise<GhAnswer> {
+    const answer = await this.gh?.(args, stdin);
+    if (answer === undefined || answer.code === null) {
+      throw new Error('GitHub CLI did not answer there');
+    }
+    return answer;
   }
 
   private async must(args: string[], stdin?: string): Promise<void> {
-    const answer = await this.gh?.(args, stdin);
-    if (answer?.code !== 0) {
+    if ((await this.ask(args, stdin)).code !== 0) {
       throw new Error(`gh ${args.slice(0, 2).join(' ')} did not work there`);
     }
   }
@@ -142,6 +223,10 @@ export class GithubMachineLogin extends MachineLogin<GithubGrant> {
           fix: 'gh auth login',
         };
   }
+}
+
+function isGiven(mark: string | null, grant: GithubGrant | null): boolean {
+  return mark !== null && (mark === grant?.mark || mark === grant?.before);
 }
 
 export function ghRunner(

@@ -8,7 +8,7 @@
  *   gh pr merge <n> -R <owner>/<repo> --<method> --match-head-commit <sha>
  *   gh api graphql …                        one shape for every query, richer than any asks
  *   gh api repos/…                          no rules and no protection
- *   gh auth login --with-token | status | setup-git | logout   the token goes to ~/.config/gh/hosts.yml
+ *   gh auth login --with-token | status | token | setup-git | logout   the token goes to ~/.config/gh/hosts.yml
  *
  * What the checks of a branch's last commit say is the word in
  * `~/github/checks/<branch>`: SUCCESS (when there is no file), FAILURE or IN_PROGRESS.
@@ -236,6 +236,19 @@ function auth() {
         refuse('You are not logged into any GitHub hosts.');
       }
       break;
+    case 'token': {
+      if (rest.includes('--user')) {
+        refuse('unknown flag: --user');
+      }
+      const token = existsSync(hosts)
+        ? /oauth_token: (\S+)/.exec(readFileSync(hosts, 'utf8'))?.[1]
+        : undefined;
+      if (token === undefined) {
+        refuse('no oauth token found for github.com');
+      }
+      process.stdout.write(`${token}\n`);
+      break;
+    }
     case 'setup-git':
       execFileSync('git', [
         'config',

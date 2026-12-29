@@ -1,0 +1,87 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, expect, it } from 'vitest';
+
+import { environment } from '../../../environments';
+import type { AccountChanges } from '../../agents/services/account-changes.service';
+import type { AccountSignIns } from '../../agents/services/account-sign-ins.service';
+import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { CliAuthService } from '../../auth/services/cli-auth.service';
+import { markOfSecret } from '../../machines/adapters/machine-login';
+import { FakeGh } from '../__tests__/fake-gh';
+import { GithubMachineLogin } from '../adapters/github-login';
+import { MachineLogins } from './machine-logins.service';
+
+const TOKEN = 'gho_ann_token_of_the_mac';
+const grant = { token: TOKEN, mark: markOfSecret(TOKEN), user: 'ann' };
+const was = environment.windowless;
+let gh: FakeGh;
+let server: MachineLogins;
+
+beforeEach(() => {
+  Object.assign(environment, { windowless: true });
+  gh = new FakeGh();
+  server = new MachineLogins(
+    { all: () => new Map() } as unknown as AgentAdapterRegistry,
+    {} as AccountSignIns,
+    {} as AccountChanges,
+    {} as CliAuthService,
+    new GithubMachineLogin(
+      {
+        place: {
+          secretsFile: join(
+            mkdtempSync(join(tmpdir(), 'machine-logins-')),
+            'secrets.json',
+          ),
+        },
+        windowless: true,
+      },
+      gh.run,
+    ),
+  );
+});
+afterEach(() => {
+  Object.assign(environment, { windowless: was });
+});
+
+it('refuses what was on its way when everything was taken back, and takes what is given anew', async () => {
+  const { term } = await server.here();
+  await server.accept('github', { term, grant });
+  expect(await server.forgetAll()).toEqual({ unconfirmed: [], left: [] });
+  await expect(server.accept('github', { term, grant })).rejects.toMatchObject({
+    code: 'LOGIN_NOT_ASKED_FOR',
+  });
+  expect(gh.accounts).toEqual([]);
+
+  const next = await server.here();
+  await server.accept('github', { term: next.term, grant });
+  expect(gh.accounts).toHaveLength(1);
+});
+
+it('waits for a sign-in it is taking in the moment it is told to forget all', async () => {
+  const { term } = await server.here();
+  let forgotten: Promise<unknown> | null = null;
+  gh.after = async (command) => {
+    if (command === 'login') {
+      forgotten = server.forgetAll();
+    }
+  };
+  await server.accept('github', { term, grant });
+  await forgotten;
+  expect(gh.accounts).toEqual([]);
+});
+
+it('names what it could not erase', async () => {
+  const { term } = await server.here();
+  await server.accept('github', { term, grant });
+  gh.broken.add('logout');
+  expect(await server.forgetAll()).toEqual({
+    unconfirmed: [],
+    left: ['GitHub'],
+  });
+  gh.broken.clear();
+  expect(await server.forgetAll()).toEqual({ unconfirmed: [], left: [] });
+  expect(gh.accounts).toEqual([]);
+});

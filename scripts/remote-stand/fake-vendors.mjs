@@ -5,10 +5,17 @@
  * their browser.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
-export const markOf = (secret) => createHash('sha256').update(secret).digest('hex');
+export const markOf = (secret) =>
+  createHash('sha256').update(secret).digest('hex');
 
 function program(path, text) {
   writeFileSync(path, text);
@@ -40,21 +47,29 @@ export function playMac(folder, openAi) {
     claude: () => readFileSync(at('claude-token'), 'utf8'),
   };
   const newClaudeToken = () =>
-    writeFileSync(at('claude-token'), `sk-ant-oat01-${randomBytes(48).toString('hex')}`);
+    writeFileSync(
+      at('claude-token'),
+      `sk-ant-oat01-${randomBytes(48).toString('hex')}`,
+    );
   newClaudeToken();
   writeFileSync(at('openai'), openAi);
   writeFileSync(at('github-token'), tokens.github);
   writeFileSync(at('open.mjs'), OPEN(at('pages')));
-  program(at('open'), `#!/bin/sh\nexec '${process.execPath}' '${at('open.mjs')}' "$1"\n`);
+  program(
+    at('open'),
+    `#!/bin/sh\nexec '${process.execPath}' '${at('open.mjs')}' "$1"\n`,
+  );
   program(
     at('gh'),
     `#!/bin/sh
+[ "$1 $4" != "api user" ] || { echo stand; exit 0; }
 [ "$1 $2" = "auth token" ] || { echo "the stand's gh knows no $1 $2" >&2; exit 1; }
 [ ! -e '${at('gh-signed-out')}' ] || { echo "no oauth token found" >&2; exit 1; }
 cat '${at('github-token')}'
 `,
   );
-  const off = 'echo "Geniro stand: this agent never answers on the Mac." >&2; exit 1';
+  const off =
+    'echo "Geniro stand: this agent never answers on the Mac." >&2; exit 1';
   const cliPaths = {
     claude: program(
       at('claude'),
@@ -101,7 +116,9 @@ esac
     ),
   };
   const lines = (name) =>
-    existsSync(at(name)) ? readFileSync(at(name), 'utf8').trim().split('\n') : [];
+    existsSync(at(name))
+      ? readFileSync(at(name), 'utf8').trim().split('\n')
+      : [];
   return {
     cliPaths,
     tokens,
@@ -152,7 +169,10 @@ const server = createServer((req, res) => {
  */
 export async function playServer(there, modelOrigin) {
   const put = (path, text, mode = '755') =>
-    there(`sudo tee '${path}' > /dev/null && sudo chmod ${mode} '${path}'`, text);
+    there(
+      `sudo tee '${path}' > /dev/null && sudo chmod ${mode} '${path}'`,
+      text,
+    );
   await put('/opt/stand/claude-login.mjs', CLAUDE_LOGIN, '644');
   await there('sudo mv /usr/local/bin/claude /usr/local/bin/claude-real');
   await put(
@@ -175,12 +195,30 @@ exec /usr/local/bin/claude-real "$@"
     `mkdir -p ~/.local/bin\ncat > ~/.local/bin/${name} <<'STUB'\n${stub}STUB\nchmod 755 ~/.local/bin/${name}\necho installed ${name} >> ~/installs\n`;
   await put(
     '/srv/installers/cursor-agent',
-    installer('cursor-agent', WAITING_CLI('cursor-agent', '2026.12.01-stand', 'status', '{"isAuthenticated":true}', 'echo \'{"isAuthenticated":false}\'')),
+    installer(
+      'cursor-agent',
+      WAITING_CLI(
+        'cursor-agent',
+        '2026.12.01-stand',
+        'status',
+        '{"isAuthenticated":true}',
+        'echo \'{"isAuthenticated":false}\'',
+      ),
+    ),
     '644',
   );
   await put(
     '/srv/installers/grok',
-    installer('grok', WAITING_CLI('grok', 'grok 0.9.0', 'whoami', '{"isAuthenticated":true}', 'echo "Not logged in" >&2; exit 1')),
+    installer(
+      'grok',
+      WAITING_CLI(
+        'grok',
+        'grok 0.9.0',
+        'whoami',
+        '{"isAuthenticated":true}',
+        'echo "Not logged in" >&2; exit 1',
+      ),
+    ),
     '644',
   );
   await put(

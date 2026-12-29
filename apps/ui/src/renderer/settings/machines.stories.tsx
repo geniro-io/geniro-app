@@ -14,6 +14,7 @@ const MACHINES: MachineView[] = [
     version: '1.4.0',
     problem: null,
     fix: null,
+    silentSince: null,
   },
   {
     id: 'm-2',
@@ -23,6 +24,7 @@ const MACHINES: MachineView[] = [
     status: 'no-answer',
     version: null,
     problem: 'The machine did not accept your SSH key.',
+    silentSince: new Date(Date.now() - 40 * 60_000).toISOString(),
     fix: 'ssh-copy-id -p 2222 deploy@build-machine-with-a-long-name.example.net',
   },
 ];

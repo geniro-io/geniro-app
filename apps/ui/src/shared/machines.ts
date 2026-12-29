@@ -81,6 +81,8 @@ export interface MachineView extends Machine {
   version: string | null;
   /** One sentence for the user when the machine cannot be opened; null while it can. */
   problem: string | null;
+  /** While it does not answer: its last answer, or when it was first tried without one. */
+  silentSince: string | null;
   /** A command for the user's terminal that fixes {@link problem}, when there is one. */
   fix: string | null;
 }

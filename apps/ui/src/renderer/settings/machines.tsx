@@ -8,6 +8,7 @@ import {
   type MachineView,
   MAX_MACHINES,
 } from '../../shared/machines';
+import { formatDayAndClock } from '../chats/relative-time';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyButton } from '../components/copy-button';
 import { EmptyState } from '../components/empty-state';
@@ -182,56 +183,70 @@ function MachineRow({
   onOpen: () => void;
   onRemove: () => void;
 }): React.JSX.Element {
-  const { tone, word } = STATUS[machine.status];
+  const { tone, word } = STATUS[opening ? 'connecting' : machine.status];
+  const silent = machine.status === 'no-answer';
   return (
     <li data-slot="machine-row" data-status={machine.status}>
       <Row gap={3} className="min-h-row px-[14px] py-[10px]">
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <span className="flex min-w-0 items-center gap-[10px]">
-            <RowText title={machine.name} className="text-[13px] font-medium">
-              {machine.name}
-            </RowText>
-            <span className="flex shrink-0">
-              <StatusDot tone={tone} word={word} />
-            </span>
-          </span>
-          <RowText title={machine.address} className="type-mono text-hint">
+          <RowText
+            wrapOnPhone
+            title={machine.name}
+            className="text-[13px] font-medium">
+            {machine.name}
+          </RowText>
+          <RowText
+            wrapOnPhone
+            title={machine.address}
+            className="type-mono text-hint max-sm:break-all">
             {machine.address}
           </RowText>
         </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="shrink-0"
-          busy={opening}
-          disabled={remote}
-          title={
-            remote ? ON_YOUR_MAC : `Open ${machine.name} in its own window`
-          }
-          onClick={onOpen}>
-          Open
-        </Button>
-        <RowActionsMenu
-          label={`Actions for ${machine.name}`}
-          disabled={remote}
-          items={[
-            {
-              value: 'version',
-              label:
-                machine.version === null
-                  ? 'Version not known yet'
-                  : `Geniro ${machine.version}`,
-              disabled: true,
-            },
-            { value: 'remove', label: 'Remove…', tone: 'destructive' },
-          ]}
-          onSelect={(value) => {
-            if (value === 'remove') {
-              onRemove();
-            }
-          }}
-        />
+        <span className="flex shrink-0 flex-col items-end text-[12px]/[16px] text-muted-foreground sm:flex-row sm:gap-[4px]">
+          <StatusDot tone={tone} word={word} />
+          {machine.silentSince === null || opening ? null : (
+            <span className="whitespace-nowrap">
+              since {formatDayAndClock(machine.silentSince)}
+            </span>
+          )}
+        </span>
+        {remote ? null : (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-w-[76px] shrink-0"
+              busy={opening}
+              title={
+                silent
+                  ? `Reach ${machine.name} again and open it`
+                  : `Open ${machine.name} in its own window`
+              }
+              onClick={onOpen}>
+              {silent ? 'Try again' : 'Open'}
+            </Button>
+            <RowActionsMenu
+              label={`Actions for ${machine.name}`}
+              items={[
+                {
+                  value: 'version',
+                  label:
+                    machine.version === null
+                      ? 'Version not known yet'
+                      : `Geniro ${machine.version}`,
+                  disabled: true,
+                },
+                { value: 'remove', label: 'Remove…', tone: 'destructive' },
+              ]}
+              onSelect={(value) => {
+                if (value === 'remove') {
+                  onRemove();
+                }
+              }}
+            />
+          </>
+        )}
       </Row>
       {machine.problem === null ? null : (
         <Problem problem={machine.problem} fix={machine.fix} />
@@ -377,7 +392,12 @@ function AddMachineDialog({
           <Button type="button" variant="ghost" onClick={close} disabled={busy}>
             Cancel
           </Button>
-          <Button type="submit" disabled={!ready} busy={busy}>
+          <Button
+            type="submit"
+            className="min-w-[124px]"
+            disabled={!ready}
+            busy={busy}
+            busyLabel="Connecting…">
             Add machine
           </Button>
         </div>

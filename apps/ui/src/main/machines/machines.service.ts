@@ -72,6 +72,7 @@ interface Live {
   version: string | null;
   problem: string | null;
   fix: string | null;
+  silentSince: string | null;
   arch: MachineArchive | null;
   tunnel: Tunnel | null;
   relay: MachineRelay | null;
@@ -419,7 +420,11 @@ export class MachinesService {
       this.deps.windows.close(machine.id);
       live.tunnel?.close();
       live.tunnel = null;
-      this.set(live, { ...refusal, version: identity.version });
+      this.set(live, {
+        ...refusal,
+        version: identity.version,
+        silentSince: null,
+      });
       return false;
     }
     if (answered) {
@@ -429,6 +434,7 @@ export class MachinesService {
         version: identity.version,
         problem: null,
         fix: null,
+        silentSince: null,
       });
     }
     return true;
@@ -485,6 +491,9 @@ export class MachinesService {
       status: 'no-answer',
       problem: failure.message,
       fix: failure.fix,
+      silentSince:
+        live.silentSince ??
+        new Date(live.lastAnswerAt ?? this.now()).toISOString(),
     });
   }
 
@@ -513,6 +522,7 @@ export class MachinesService {
       version: null,
       problem: null,
       fix: null,
+      silentSince: null,
       arch: null,
       tunnel: null,
       relay: null,
@@ -532,8 +542,8 @@ export class MachinesService {
   }
 }
 
-function publicPart({ status, version, problem, fix }: Live) {
-  return { status, version, problem, fix };
+function publicPart({ status, version, problem, fix, silentSince }: Live) {
+  return { status, version, problem, fix, silentSince };
 }
 
 function failureOf(error: unknown): SshError {

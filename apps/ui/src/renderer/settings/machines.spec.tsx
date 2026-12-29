@@ -15,6 +15,7 @@ const BOX: MachineView = {
   version: '1.0.0',
   problem: null,
   fix: null,
+  silentSince: null,
 };
 
 let root: Root;
@@ -100,9 +101,30 @@ describe('Settings → Machines', () => {
     expect(removeMachine).toHaveBeenCalledWith('m-1');
   });
 
+  it('offers to try again a machine that does not answer, and says since when', async () => {
+    list = [
+      {
+        ...BOX,
+        status: 'no-answer',
+        problem: 'Nothing answers at me@box.',
+        silentSince: new Date(2020, 0, 2, 14, 2).toISOString(),
+      },
+    ];
+    await show();
+    expect(host.textContent).toContain('No answer');
+    expect(host.textContent).toContain('since Jan 2, 2020, 14:02');
+    expect(button('Open')).toBeUndefined();
+
+    await press('Try again');
+    expect(openMachine).toHaveBeenCalledWith('m-1');
+  });
+
   it('is read-only on a paired phone', async () => {
     await show(true);
     expect(host.textContent).toContain('Home server');
-    expect(button('Open')?.disabled).toBe(true);
+    expect(button('Open')).toBeUndefined();
+    expect(
+      document.querySelector('[aria-label="Actions for Home server"]'),
+    ).toBeNull();
   });
 });

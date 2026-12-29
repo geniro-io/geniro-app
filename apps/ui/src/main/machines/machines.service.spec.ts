@@ -267,6 +267,7 @@ describe('MachinesService', () => {
     service.sync();
     await vi.advanceTimersByTimeAsync(0);
     expect(service.list()[0]?.status).toBe('ready');
+    const lastAnswer = new Date().toISOString();
 
     state.there = null;
     state.dropTunnel();
@@ -276,6 +277,7 @@ describe('MachinesService', () => {
     expect(service.list()[0]).toMatchObject({
       status: 'no-answer',
       problem: 'Nothing answers at me@box.',
+      silentSince: lastAnswer,
     });
 
     state.there = {
@@ -284,7 +286,10 @@ describe('MachinesService', () => {
       version: '1.0.0',
     };
     await vi.advanceTimersByTimeAsync(65_000);
-    expect(service.list()[0]?.status).toBe('ready');
+    expect(service.list()[0]).toMatchObject({
+      status: 'ready',
+      silentSince: null,
+    });
     service.stop();
   });
 

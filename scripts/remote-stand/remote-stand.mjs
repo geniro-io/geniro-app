@@ -37,7 +37,8 @@ const { values, positionals } = parseArgs({
 });
 const [command, name] = positionals;
 
-const docker = (args, options = {}) => (execFileSync('docker', args, { encoding: 'utf8', ...options }) ?? '').trim();
+const docker = (args, options = {}) =>
+  (execFileSync('docker', args, { encoding: 'utf8', ...options }) ?? '').trim();
 const containerOf = (stand) => `geniro-stand-${stand}`;
 const kind = () => (values.bare ? 'bare' : 'full');
 const image = () => `${IMAGE}-${kind()}`;
@@ -52,20 +53,45 @@ function ownContainer(stand) {
   if (!/^[a-z0-9-]{1,30}$/.test(stand ?? '')) {
     throw new Error('name the stand: letters, digits and dashes');
   }
-  const found = docker(['ps', '-a', '--filter', `label=${LABEL}=${stand}`, '--format', '{{.Names}}']);
+  const found = docker([
+    'ps',
+    '-a',
+    '--filter',
+    `label=${LABEL}=${stand}`,
+    '--format',
+    '{{.Names}}',
+  ]);
   return found === containerOf(stand) ? found : null;
 }
 
 function requireRoom(memory) {
-  const wanted = Number.parseInt(memory, 10) * (memory.endsWith('g') ? 1024 : 1);
-  const [free, disk] = docker(['run', '--rm', '--label', `${LABEL}=probe`, '--memory', '64m', '--network', 'none', BASE_IMAGE,
-    'sh', '-c', "awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo; df -Pm / | awk 'NR==2 {print $4}'"])
-    .split('\n').map(Number);
+  const wanted =
+    Number.parseInt(memory, 10) * (memory.endsWith('g') ? 1024 : 1);
+  const [free, disk] = docker([
+    'run',
+    '--rm',
+    '--label',
+    `${LABEL}=probe`,
+    '--memory',
+    '64m',
+    '--network',
+    'none',
+    BASE_IMAGE,
+    'sh',
+    '-c',
+    "awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo; df -Pm / | awk 'NR==2 {print $4}'",
+  ])
+    .split('\n')
+    .map(Number);
   if (free < wanted + SPARE_MEMORY_MB) {
-    throw new Error(`not started: ${free} MB of memory free on the Docker machine, ${wanted + SPARE_MEMORY_MB} needed`);
+    throw new Error(
+      `not started: ${free} MB of memory free on the Docker machine, ${wanted + SPARE_MEMORY_MB} needed`,
+    );
   }
   if (disk < SPARE_DISK_MB) {
-    throw new Error(`not started: ${disk} MB of disk free on the Docker machine, ${SPARE_DISK_MB} needed`);
+    throw new Error(
+      `not started: ${disk} MB of disk free on the Docker machine, ${SPARE_DISK_MB} needed`,
+    );
   }
 }
 
@@ -77,11 +103,26 @@ function up(stand) {
     throw new Error(`no archive at ${values.archive}`);
   }
   requireRoom(values.memory);
-  docker(['build', '-q', '--label', `${LABEL}=image`, '--target', kind(), '-t', image(), here], { stdio: ['ignore', 'ignore', 'inherit'] });
+  docker(
+    [
+      'build',
+      '-q',
+      '--label',
+      `${LABEL}=image`,
+      '--target',
+      kind(),
+      '-t',
+      image(),
+      here,
+    ],
+    { stdio: ['ignore', 'ignore', 'inherit'] },
+  );
   try {
     prepare(stand);
   } catch (error) {
-    for (const id of docker(['ps', '-aq', '--filter', `label=${MADE_BY}`]).split('\n').filter(Boolean)) {
+    for (const id of docker(['ps', '-aq', '--filter', `label=${MADE_BY}`])
+      .split('\n')
+      .filter(Boolean)) {
       docker(['rm', '-f', '-v', id]);
     }
     throw error;
@@ -90,42 +131,116 @@ function up(stand) {
 
 function prepare(stand) {
   const container = containerOf(stand);
-  docker(['run', '-d', '--name', container, '--hostname', stand, '--label', `${LABEL}=${stand}`, '--label', MADE_BY,
-    '--memory', values.memory, '--cpus', '2', '--pids-limit', '2000',
-    '--cgroupns', 'private', '--security-opt', 'writable-cgroups=true',
-    '--tmpfs', '/run', '--tmpfs', '/run/lock',
-    '-p', `127.0.0.1:${values.port}:22`, image()]);
+  docker([
+    'run',
+    '-d',
+    '--name',
+    container,
+    '--hostname',
+    stand,
+    '--label',
+    `${LABEL}=${stand}`,
+    '--label',
+    MADE_BY,
+    '--memory',
+    values.memory,
+    '--cpus',
+    '2',
+    '--pids-limit',
+    '2000',
+    '--cgroupns',
+    'private',
+    '--security-opt',
+    'writable-cgroups=true',
+    '--tmpfs',
+    '/run',
+    '--tmpfs',
+    '/run/lock',
+    '-p',
+    `127.0.0.1:${values.port}:22`,
+    image(),
+  ]);
 
   prepareSsh();
   const user = values.bare ? 'root' : 'geniro';
-  docker(['exec', '-i', '-u', user, container, 'sh', '-c',
-    'umask 077; mkdir -p ~/.ssh; cat > ~/.ssh/authorized_keys'], { input: readFileSync(`${KEY}.pub`) });
+  docker(
+    [
+      'exec',
+      '-i',
+      '-u',
+      user,
+      container,
+      'sh',
+      '-c',
+      'umask 077; mkdir -p ~/.ssh; cat > ~/.ssh/authorized_keys',
+    ],
+    { input: readFileSync(`${KEY}.pub`) },
+  );
   if (existsSync(KNOWN_HOSTS)) {
-    execFileSync('ssh-keygen', ['-q', '-R', `[127.0.0.1]:${values.port}`, '-f', KNOWN_HOSTS], { stdio: 'ignore' });
+    execFileSync(
+      'ssh-keygen',
+      ['-q', '-R', `[127.0.0.1]:${values.port}`, '-f', KNOWN_HOSTS],
+      { stdio: 'ignore' },
+    );
   }
   const address = `ssh://${user}@127.0.0.1:${values.port}`;
-  const ssh = (script) => execFileSync(join(BIN, 'ssh'), ['-o', 'ConnectTimeout=5', address, script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  const ssh = (script) =>
+    execFileSync(
+      join(BIN, 'ssh'),
+      ['-o', 'ConnectTimeout=5', address, script],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+    );
   let line = null;
   waitFor(() => ssh('true'), 'sshd');
 
   if (values.archive !== undefined) {
-    execFileSync(process.execPath, [join(here, '..', 'server-install.mjs'), address, '--archive', resolve(values.archive)], {
-      env: { ...process.env, PATH: `${BIN}${delimiter}${process.env.PATH}` },
-      stdio: ['ignore', process.stderr, 'inherit'],
-    });
-    ({ line } = JSON.parse(ssh(`geniro connect --json --address 127.0.0.1:${values.port}`)));
+    execFileSync(
+      process.execPath,
+      [
+        join(here, '..', 'server-install.mjs'),
+        address,
+        '--archive',
+        resolve(values.archive),
+      ],
+      {
+        env: { ...process.env, PATH: `${BIN}${delimiter}${process.env.PATH}` },
+        stdio: ['ignore', process.stderr, 'inherit'],
+      },
+    );
+    ({ line } = JSON.parse(
+      ssh(`geniro connect --json --address 127.0.0.1:${values.port}`),
+    ));
   }
-  process.stdout.write(`${JSON.stringify({ container, address, path: BIN, line })}\n`);
+  process.stdout.write(
+    `${JSON.stringify({ container, address, path: BIN, line })}\n`,
+  );
 }
 
 /** The user's own ~/.ssh is never read or written: this `ssh` first on PATH brings the stands' own. */
 function prepareSsh() {
   mkdirSync(BIN, { recursive: true, mode: 0o700 });
   if (!existsSync(KEY)) {
-    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'geniro-remote-stand', '-f', KEY]);
+    execFileSync('ssh-keygen', [
+      '-q',
+      '-t',
+      'ed25519',
+      '-N',
+      '',
+      '-C',
+      'geniro-remote-stand',
+      '-f',
+      KEY,
+    ]);
   }
-  writeFileSync(CONFIG, `Host *\n  IdentityFile "${KEY}"\n  IdentitiesOnly yes\n  UserKnownHostsFile "${KNOWN_HOSTS}"\n  StrictHostKeyChecking accept-new\n  LogLevel ERROR\n`);
-  writeFileSync(join(BIN, 'ssh'), `#!/bin/sh\nexec /usr/bin/ssh -F '${CONFIG}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(
+    CONFIG,
+    `Host *\n  IdentityFile "${KEY}"\n  IdentitiesOnly yes\n  UserKnownHostsFile "${KNOWN_HOSTS}"\n  StrictHostKeyChecking accept-new\n  LogLevel ERROR\n`,
+  );
+  writeFileSync(
+    join(BIN, 'ssh'),
+    `#!/bin/sh\nexec /usr/bin/ssh -F '${CONFIG}' "$@"\n`,
+    { mode: 0o755 },
+  );
 }
 
 function waitFor(attempt, what) {
@@ -157,8 +272,12 @@ switch (command) {
     down(name);
     break;
   case 'list':
-    process.stdout.write(`${docker(['ps', '-a', '--filter', `label=${LABEL}`, '--format', '{{.Names}}\t{{.Status}}\t{{.Ports}}'])}\n`);
+    process.stdout.write(
+      `${docker(['ps', '-a', '--filter', `label=${LABEL}`, '--format', '{{.Names}}\t{{.Status}}\t{{.Ports}}'])}\n`,
+    );
     break;
   default:
-    throw new Error('use: up <name> [--archive <tar.gz>] [--bare] | down <name> | list');
+    throw new Error(
+      'use: up <name> [--archive <tar.gz>] [--bare] | down <name> | list',
+    );
 }

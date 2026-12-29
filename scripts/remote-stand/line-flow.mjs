@@ -74,7 +74,10 @@ function macApp() {
     add: (line, address = null) =>
       page(`window.geniro.addMachine(${JSON.stringify({ line, address })})`),
     list: () => page('window.geniro.listMachines()'),
-    remove: (id) => page(`window.geniro.removeMachine(${JSON.stringify(id)}).then(() => true)`),
+    remove: (id) =>
+      page(
+        `window.geniro.removeMachine(${JSON.stringify(id)}).then(() => true)`,
+      ),
   };
 }
 
@@ -100,7 +103,9 @@ async function scenario([server]) {
     there('cat /home/geniro/.ssh/authorized_keys 2>/dev/null || true');
   const entered = async () =>
     Number(
-      await there("journalctl -u ssh --no-pager | grep -c 'Accepted publickey for geniro' || true"),
+      await there(
+        "journalctl -u ssh --no-pager | grep -c 'Accepted publickey for geniro' || true",
+      ),
     );
 
   step('one command puts Geniro there and prints the line');
@@ -110,17 +115,23 @@ async function scenario([server]) {
     'bash 2>&1',
     readFileSync(join(WORKTREE, 'scripts', 'install.sh')),
   );
-  console.log(said.replace(/^/gm, '    ').replace(/\.[\w-]{43}(?=\s|$)/g, '.…'));
+  console.log(
+    said.replace(/^/gm, '    ').replace(/\.[\w-]{43}(?=\s|$)/g, '.…'),
+  );
   const [printed] = /geniro:\/\/geniro@\S+/.exec(said) ?? [];
   assert.ok(printed, 'no line was printed');
   assert.equal(await there('id -nG geniro'), 'geniro');
   assert.equal(
-    await there("ss -Hltn | awk '{print $4}' | grep -v ':22$' | grep -cv '^127\\.' || true"),
+    await there(
+      "ss -Hltn | awk '{print $4}' | grep -v ':22$' | grep -cv '^127\\.' || true",
+    ),
     '0',
     'something but sshd listens beyond the loopback',
   );
 
-  step('the line adds the server to the Mac, by the address the Mac knows it under');
+  step(
+    'the line adds the server to the Mac, by the address the Mac knows it under',
+  );
   const mac = macApp();
   launchId = mac.launchId;
   if (values.keep) {
@@ -133,17 +144,27 @@ async function scenario([server]) {
   assert.match(address, /^geniro@127\.0\.0\.1:/);
   assert.equal(access.by, 'geniro-key');
   assert.ok(mac.holds(access.keyId));
-  assert.ok(!inKeychain(homedir(), access.keyId), 'it went into the real Keychain');
+  assert.ok(
+    !inKeychain(homedir(), access.keyId),
+    'it went into the real Keychain',
+  );
   await until('the server to be ready', () => mac.list()[0].status === 'ready');
   const allowed = await keys();
-  assert.equal(allowed.split('\n').length, 1, 'more than the key of the Mac is let in');
-  assert.match(allowed, /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617",permitlisten="127\.0\.0\.1:1" ssh-ed25519 /);
+  assert.equal(
+    allowed.split('\n').length,
+    1,
+    'more than the key of the Mac is let in',
+  );
+  assert.match(
+    allowed,
+    /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617",permitlisten="127\.0\.0\.1:1" ssh-ed25519 /,
+  );
   assert.match(await there('geniro devices'), new RegExp(access.keyId));
 
   step('the same line a second time lets nobody in');
   const again = mac.add(printed);
   assert.equal(again.ok, false);
-  assert.match(again.problem, /used already/);
+  assert.match(again.problem, /not valid any more/);
   assert.equal(await keys(), allowed);
 
   step('nor does one past its time');
@@ -154,16 +175,23 @@ async function scenario([server]) {
   const refusedLate = mac.add(late);
   assert.equal(refusedLate.ok, false);
   console.log(`    ${refusedLate.problem}`);
-  const expired = mac.add(altered(late, ([, host, secret]) => ['tqtetw', host, secret]));
+  const expired = mac.add(
+    altered(late, ([, host, secret]) => ['tqtetw', host, secret]),
+  );
   assert.equal(expired.ok, false);
   assert.match(expired.problem, /has expired/);
   console.log(`    ${expired.problem}`);
-  assert.match(await there('geniro devices'), new RegExp(`^${access.keyId}[^\n]*$`));
+  assert.match(
+    await there('geniro devices'),
+    new RegExp(`^${access.keyId}[^\n]*$`),
+  );
 
   step('another computer behind the address gets nothing');
   const fresh = await server.line();
   const before = await entered();
-  const other = mac.add(altered(fresh, ([end, , secret]) => [end, 'A'.repeat(43), secret]));
+  const other = mac.add(
+    altered(fresh, ([end, , secret]) => [end, 'A'.repeat(43), secret]),
+  );
   assert.equal(other.ok, false);
   assert.match(other.problem, /Another computer answers/);
   assert.equal(await entered(), before);
@@ -174,7 +202,10 @@ async function scenario([server]) {
   assert.equal(renewed.machine.id, id);
   assert.equal(mac.list().length, 1);
   assert.notEqual(renewed.machine.access.keyId, access.keyId);
-  await until('the key before to go', async () => !(await keys()).includes(access.keyId));
+  await until(
+    'the key before to go',
+    async () => !(await keys()).includes(access.keyId),
+  );
   await until('it to leave the Keychain', () => !mac.holds(access.keyId));
 
   await until('the Mac to be signed in by the new key', () => {
@@ -183,7 +214,9 @@ async function scenario([server]) {
   });
 
   step('where sshd lets no key in, no line is made and the reason is told');
-  await there("echo 'AllowUsers root' > /etc/ssh/sshd_config.d/only-root.conf; systemctl reload ssh");
+  await there(
+    "echo 'AllowUsers root' > /etc/ssh/sshd_config.d/only-root.conf; systemctl reload ssh",
+  );
   const refused = await there('geniro connect 2>&1 || true');
   assert.doesNotMatch(refused, /geniro:\/\//);
   assert.match(refused, /AllowUsers root/);
@@ -198,7 +231,10 @@ async function scenario([server]) {
   step('removed on the Mac, it is shut out there');
   mac.remove(id);
   await until('the key to go', async () => (await keys()) === '');
-  await until('the Keychain to be empty', () => !mac.holds(renewed.machine.access.keyId));
+  await until(
+    'the Keychain to be empty',
+    () => !mac.holds(renewed.machine.access.keyId),
+  );
   assert.match(await there('geniro devices'), /No Mac is let in/);
 }
 

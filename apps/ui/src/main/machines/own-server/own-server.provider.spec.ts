@@ -163,7 +163,7 @@ describe('OwnServerProvider', () => {
     const { state, add } = world();
     state.open = false;
     await expect(add(lineTo('203.0.113.7'))).rejects.toMatchObject({
-      message: expect.stringContaining('used already'),
+      message: 'This line is not valid any more. Make a new one.',
       fix: 'geniro connect',
     });
     state.now = NOW + 16 * 60_000;

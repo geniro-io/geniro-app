@@ -143,14 +143,14 @@ describe('a line of this server', () => {
       { keyId: keyIdOf(MACS_KEY), label: 'Geniro on Ann', lastSeenAt: null },
     ]);
     expect(allowed()).toHaveLength(1);
-    expect(() => handIn('Someone else')).toThrow('used already');
+    expect(() => handIn('Someone else')).toThrow('not valid');
     expect(joining.macs()).toHaveLength(1);
   });
 
   it('works for fifteen minutes, by this server’s own clock too, and gives way to the next one', async () => {
     await joining.connect(CAME_IN, '');
     vi.setSystemTime(new Date('2026-12-29T10:15:00Z'));
-    expect(() => handIn()).toThrow('expired');
+    expect(() => handIn()).toThrow('not valid');
     await joining.connect(CAME_IN, '');
     await joining.connect(CAME_IN, '');
     expect(allowed()).toHaveLength(1);
@@ -162,7 +162,7 @@ describe('a line of this server', () => {
     await joining.connect(CAME_IN, '');
     const leaked = openLine();
     await joining.connect(CAME_IN, '');
-    expect(() => handIn('Someone else', leaked)).toThrow('used already');
+    expect(() => handIn('Someone else', leaked)).toThrow('not valid');
     expect(joining.macs()).toEqual([]);
     expect(handIn()).toEqual({ accepted: true });
   });

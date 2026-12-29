@@ -53,11 +53,18 @@ export async function withStands(wanted, keep, use) {
       const { address, path } = JSON.parse(
         execFileSync(
           process.execPath,
-          [STAND, 'up', name, '--port', String(port), '--memory', memory]
-            .concat(
-              archive === undefined ? [] : ['--archive', resolve(archive)],
-              bare ? ['--bare'] : [],
-            ),
+          [
+            STAND,
+            'up',
+            name,
+            '--port',
+            String(port),
+            '--memory',
+            memory,
+          ].concat(
+            archive === undefined ? [] : ['--archive', resolve(archive)],
+            bare ? ['--bare'] : [],
+          ),
           { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
         ),
       );
@@ -86,9 +93,9 @@ export async function withStands(wanted, keep, use) {
     } catch (error) {
       for (const { there } of machines) {
         console.log(
-          await there("sudo journalctl -u geniro -n 2000 --no-pager 2>&1 | grep -v '\"msg\":\"Request ' | tail -40").catch(
-            String,
-          ),
+          await there(
+            'sudo journalctl -u geniro -n 2000 --no-pager 2>&1 | grep -v \'"msg":"Request \' | tail -40',
+          ).catch(String),
         );
       }
       throw error;
@@ -99,7 +106,9 @@ export async function withStands(wanted, keep, use) {
       if (keep) {
         console.log(`kept: ${name} on port ${port}`);
       } else {
-        execFileSync(process.execPath, [STAND, 'down', name], { stdio: 'inherit' });
+        execFileSync(process.execPath, [STAND, 'down', name], {
+          stdio: 'inherit',
+        });
       }
     }
   }

@@ -97,7 +97,9 @@ function launch() {
           : {
               token,
               accepted: (
-                await (await ask(REMOTE_ROUTE_SESSION, { session: token })).json()
+                await (
+                  await ask(REMOTE_ROUTE_SESSION, { session: token })
+                ).json()
               ).paired,
             };
       },

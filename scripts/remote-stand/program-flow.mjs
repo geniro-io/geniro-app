@@ -75,14 +75,18 @@ async function scenario([server, client]) {
   step('a machine without Geniro, with its own ssh key and the command alone');
   const host = await server.there("hostname -I | cut -d' ' -f1");
   assert.equal(
-    await client.there('command -v geniro; ls ~/.config/geniro 2>/dev/null; true'),
+    await client.there(
+      'command -v geniro; ls ~/.config/geniro 2>/dev/null; true',
+    ),
     '',
   );
   const login = await client.there(
     "ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519; cat ~/.ssh/id_ed25519.pub",
   );
   await server.there(`echo ${quoted(login)} >> ~/.ssh/authorized_keys`);
-  await client.there(`ssh -o StrictHostKeyChecking=accept-new geniro@${host} true`);
+  await client.there(
+    `ssh -o StrictHostKeyChecking=accept-new geniro@${host} true`,
+  );
   await client.there(
     `tar -xzf - && mv ${basename(archive, '.tar.gz')} unpacked`,
     readFileSync(archive),
@@ -101,15 +105,23 @@ async function scenario([server, client]) {
 
   step('it signs in with a key read from stdin, kept in a file of its own');
   const key = await geniroThere('keys create Flow --right run');
-  assert.equal((await geniro(`login --ssh geniro@${host}`, { stdin: 'geniro_other' })).code, 4);
+  assert.equal(
+    (await geniro(`login --ssh geniro@${host}`, { stdin: 'geniro_other' }))
+      .code,
+    4,
+  );
   const signedIn = await geniro(`login --ssh geniro@${host}`, { stdin: key });
   assert.equal(signedIn.code, 0, signedIn.note);
-  assert.equal(await client.there('stat -c %a ~/.config/geniro/credentials.json'), '600');
+  assert.equal(
+    await client.there('stat -c %a ~/.config/geniro/credentials.json'),
+    '600',
+  );
 
   step('it starts a chat and answers what the agent asks');
   const started = await geniro(`chat ${quoted(ASKED)} --agent claude`);
   assert.equal(started.code, 3, started.note);
-  const [, chat, question] = /geniro answer (\S+) (\S+) "…"/.exec(started.note) ?? [];
+  const [, chat, question] =
+    /geniro answer (\S+) (\S+) "…"/.exec(started.note) ?? [];
   assert.ok(chat !== undefined, started.note);
   assert.equal((await geniro(`answer ${chat} ${question} UTC`)).code, 0);
   const wanted = await geniro(`watch ${chat} --json`);
@@ -118,7 +130,8 @@ async function scenario([server, client]) {
   assert.equal((await geniro(`answer ${chat} ${command} --allow`)).code, 0);
   await until(
     'the command to begin',
-    async () => (await server.there('cat ~/began 2>/dev/null || true')) === 'ran',
+    async () =>
+      (await server.there('cat ~/began 2>/dev/null || true')) === 'ran',
   );
 
   step('it is left, watches again, and its ssh is cut on the way');
@@ -130,9 +143,7 @@ async function scenario([server, client]) {
   const between = lines(left.out);
   const last = [...seen, ...between].at(-1).seq;
   const watching = geniro(`watch ${chat} --json --after ${last}`);
-  await until('its ssh', () =>
-    client.there("pgrep -f '^ssh .*-W' || true"),
-  );
+  await until('its ssh', () => client.there("pgrep -f '^ssh .*-W' || true"));
   await client.there("pkill -f '^ssh .*-W'");
   await server.there('touch ~/go');
   const ended = await watching;
@@ -140,7 +151,12 @@ async function scenario([server, client]) {
 
   step('it was told every row of the journal once, and nothing ran twice');
   const told = [...seen, ...between, ...lines(ended.out)];
-  assert.deepEqual(told, lines((await geniro(`read ${chat} --json`)).out).map(({ at: _at, ...event }) => event));
+  assert.deepEqual(
+    told,
+    lines((await geniro(`read ${chat} --json`)).out).map(
+      ({ at: _at, ...event }) => event,
+    ),
+  );
   const kept = JSON.parse(
     await server.there(
       `sqlite3 -readonly -json ~/.local/share/geniro/geniro.db "select seq, role, json_extract(payload, '$.text') as text from items where run_id = '${chat}' and kind = 'message' order by seq"`,

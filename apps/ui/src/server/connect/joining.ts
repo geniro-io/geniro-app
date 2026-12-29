@@ -163,7 +163,7 @@ export class Joining {
     const given = handedInSchema.parse(JSON.parse(handedIn));
     const { open } = this;
     if (open?.id !== lineId || Date.now() >= open.expiresAt) {
-      throw new Error('This line was used already or has expired.');
+      throw new Error('This line is not valid any more.');
     }
     if ('check' in given) {
       return { accepted: true };

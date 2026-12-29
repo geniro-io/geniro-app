@@ -14,7 +14,16 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -51,14 +60,21 @@ function background(command, args, env = {}) {
   const file = join(said, String(started.length));
   const out = openSync(file, 'w');
   started.push(
-    spawn(command, args, { detached: true, stdio: ['ignore', out, 'inherit'], env: { ...process.env, ...env } }),
+    spawn(command, args, {
+      detached: true,
+      stdio: ['ignore', out, 'inherit'],
+      env: { ...process.env, ...env },
+    }),
   );
   closeSync(out);
   return file;
 }
 
 const lineOf = (file) =>
-  until('a program to speak', () => /^(.*)\n/.exec(readFileSync(file, 'utf8'))?.[1]);
+  until(
+    'a program to speak',
+    () => /^(.*)\n/.exec(readFileSync(file, 'utf8'))?.[1],
+  );
 
 async function freePort() {
   const probe = createServer().listen(0, '127.0.0.1');
@@ -72,21 +88,32 @@ async function freePort() {
 async function openAi() {
   const port = await freePort();
   await lineOf(
-    background(process.execPath, [join(import.meta.dirname, 'fake-model.mjs')], { FAKE_MODEL_PORT: String(port) }),
+    background(
+      process.execPath,
+      [join(import.meta.dirname, 'fake-model.mjs')],
+      { FAKE_MODEL_PORT: String(port) },
+    ),
   );
   const origin = await lineOf(
-    background(process.execPath, [join(import.meta.dirname, 'fake-openai.mjs'), `http://127.0.0.1:${port}`]),
+    background(process.execPath, [
+      join(import.meta.dirname, 'fake-openai.mjs'),
+      `http://127.0.0.1:${port}`,
+    ]),
   );
   return {
     origin,
-    played: async (change = '') => (await fetch(`${origin}/played?${change}`)).json(),
+    played: async (change = '') =>
+      (await fetch(`${origin}/played?${change}`)).json(),
   };
 }
 
 let launchId = null;
 
 function newProfile({ cliPaths }) {
-  const profile = join(STANDS_ROOT, `setup-flow-${randomBytes(4).toString('hex')}`);
+  const profile = join(
+    STANDS_ROOT,
+    `setup-flow-${randomBytes(4).toString('hex')}`,
+  );
   mkdirSync(profile, { recursive: true });
   writeFileSync(join(profile, 'settings.json'), JSON.stringify({ cliPaths }));
   return profile;
@@ -95,7 +122,14 @@ function newProfile({ cliPaths }) {
 function macApp(mac, profile) {
   process.env.GENIRO_STAND_VENDORS = mac.folder;
   ({ launchId } = JSON.parse(
-    script('boot.mjs', WORKTREE, '--built', '--remote-access', '--profile', profile),
+    script(
+      'boot.mjs',
+      WORKTREE,
+      '--built',
+      '--remote-access',
+      '--profile',
+      profile,
+    ),
   ));
   const page = (code) => JSON.parse(script('cdp.mjs', launchId, 'eval', code));
   const { host, port, token } = page('window.geniro.getDaemonHandle()');
@@ -109,12 +143,18 @@ function macApp(mac, profile) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();
-    return { status: response.status, body: text === '' ? null : JSON.parse(text) };
+    return {
+      status: response.status,
+      body: text === '' ? null : JSON.parse(text),
+    };
   };
   const rows = async (machine) => {
     const { machines } = (await ask('GET', '/v1/machine-setup')).body;
     const found = machines.find(({ machineId }) => machineId === machine);
-    return { running: found?.running ?? true, ...Object.fromEntries((found?.rows ?? []).map((row) => [row.id, row])) };
+    return {
+      running: found?.running ?? true,
+      ...Object.fromEntries((found?.rows ?? []).map((row) => [row.id, row])),
+    };
   };
   return {
     profile,
@@ -122,7 +162,11 @@ function macApp(mac, profile) {
     ask,
     rows,
     press: async (machine, row, kind) => {
-      const { status, body } = await ask('POST', `/v1/machine-setup/${machine}/press`, { row, kind });
+      const { status, body } = await ask(
+        'POST',
+        `/v1/machine-setup/${machine}/press`,
+        { row, kind },
+      );
       assert.equal(status, 204, JSON.stringify(body));
     },
     /** Waits for the rows to stand as `wanted` names them. */
@@ -131,7 +175,11 @@ function macApp(mac, profile) {
       try {
         return await until(JSON.stringify(wanted), async () => {
           last = await rows(machine);
-          return Object.entries(wanted).every(([id, state]) => last[id]?.state === state) && last;
+          return (
+            Object.entries(wanted).every(
+              ([id, state]) => last[id]?.state === state,
+            ) && last
+          );
         });
       } catch (error) {
         console.log(JSON.stringify(last, null, 2));
@@ -139,7 +187,9 @@ function macApp(mac, profile) {
       }
     },
     add: async (server) => {
-      const added = page(`window.geniro.addMachine(${JSON.stringify({ line: await server.line(), address: null })})`);
+      const added = page(
+        `window.geniro.addMachine(${JSON.stringify({ line: await server.line(), address: null })})`,
+      );
       assert.ok(added.ok, added.problem);
       return added.machine.id;
     },
@@ -149,16 +199,31 @@ function macApp(mac, profile) {
 
 async function scenario(servers) {
   const vendor = await openAi();
-  const folder = join(realpathSync(mkdtempSync(join(tmpdir(), 'geniro-vendors-'))), 'vendors');
+  const folder = join(
+    realpathSync(mkdtempSync(join(tmpdir(), 'geniro-vendors-'))),
+    'vendors',
+  );
   const mac = { folder, ...playMac(folder, vendor.origin) };
   const { port } = new URL(vendor.origin);
   const { folder: shelf, serveTo } = repository();
   for (const { there, address, path } of servers) {
     await serveTo(there);
     await playServer(there, 'http://127.0.0.1:8099');
-    background(join(path, 'ssh'), ['-N', '-o', 'ExitOnForwardFailure=yes', '-R', `${port}:127.0.0.1:${port}`, address]);
-    await until('OpenAI to be reached from there', async () =>
-      (await there(`node -e "fetch('${vendor.origin}/played').then(() => console.log('yes'), () => console.log('no'))"`)) === 'yes');
+    background(join(path, 'ssh'), [
+      '-N',
+      '-o',
+      'ExitOnForwardFailure=yes',
+      '-R',
+      `${port}:127.0.0.1:${port}`,
+      address,
+    ]);
+    await until(
+      'OpenAI to be reached from there',
+      async () =>
+        (await there(
+          `node -e "fetch('${vendor.origin}/played').then(() => console.log('yes'), () => console.log('no'))"`,
+        )) === 'yes',
+    );
   }
   const [first, second] = servers;
   const profile = newProfile(mac);
@@ -175,30 +240,52 @@ async function scenario(servers) {
       cwd: shelf,
       approval: 'auto',
       location: `machine:${machine}`,
-      repositorySource: app.page(`window.geniro.getRepositorySource(${JSON.stringify(shelf)})`),
+      repositorySource: app.page(
+        `window.geniro.getRepositorySource(${JSON.stringify(shelf)})`,
+      ),
     });
     assert.equal(made.status, 201, JSON.stringify(made.body));
-    const said = await app.ask('POST', `/v1/chats/${made.body.id}/messages`, { text, clientMessageId: randomUUID() });
+    const said = await app.ask('POST', `/v1/chats/${made.body.id}/messages`, {
+      text,
+      clientMessageId: randomUUID(),
+    });
     assert.equal(said.status, 201, JSON.stringify(said.body));
     const ended = await until('the turn to end', async () => {
-      const [row] = (await app.ask('GET', `/v1/chats?runId=${made.body.id}`)).body;
+      const [row] = (await app.ask('GET', `/v1/chats?runId=${made.body.id}`))
+        .body;
       return ['completed', 'failed'].includes(row?.status) && row;
     });
-    const items = JSON.stringify((await app.ask('GET', `/v1/chats/${made.body.id}/items`)).body.items);
+    const items = JSON.stringify(
+      (await app.ask('GET', `/v1/chats/${made.body.id}/items`)).body.items,
+    );
     assert.equal(ended.status, 'completed', items.slice(-1500));
     return items;
   };
   /** Which tokens Claude started with there since this was last asked, each once. */
-  const turnsThere = async ({ there }) => (await there('cat ~/claude-turns; rm ~/claude-turns')).split('\n').filter((mark, at, all) => all.indexOf(mark) === at);
+  const turnsThere = async ({ there }) =>
+    (await there('cat ~/claude-turns; rm ~/claude-turns'))
+      .split('\n')
+      .filter((mark, at, all) => all.indexOf(mark) === at);
 
   // Shorter than Geniro renews ahead, so every ask of codex is a renewal.
   await vendor.played('lifetime=300');
 
   step('the first server: two sign-ins in the browser, asked for by name');
   const one = await app.add(first);
-  const asked = await app.stands(one, { agents: 'done', github: 'done', claude: 'needs-you', codex: 'needs-you' });
-  assert.deepEqual(asked.claude.actions.map(({ label }) => label), ['Sign in to Claude', 'This server only']);
-  assert.deepEqual(asked.codex.actions.map(({ label }) => label), ['Continue with ChatGPT', 'This server only']);
+  const asked = await app.stands(one, {
+    agents: 'done',
+    github: 'done',
+    claude: 'needs-you',
+    codex: 'needs-you',
+  });
+  assert.deepEqual(
+    asked.claude.actions.map(({ label }) => label),
+    ['Sign in to Claude', 'This server only'],
+  );
+  assert.deepEqual(
+    asked.codex.actions.map(({ label }) => label),
+    ['Continue with ChatGPT', 'This server only'],
+  );
   assert.match(await first.there('cat ~/installs'), /cursor-agent/);
   assert.match(await first.there('cat ~/installs'), /grok/);
   assert.equal(asked['cursor-agent'].state, 'needs-you');
@@ -206,10 +293,24 @@ async function scenario(servers) {
   assert.equal(asked.grok.state, 'optional', JSON.stringify(asked.grok));
   assert.equal(mac.askedClaude(), 0);
 
-  step('no git name on the Mac either: it says so, and takes it once it is there');
+  step(
+    'no git name on the Mac either: it says so, and takes it once it is there',
+  );
   assert.equal(asked.owner.state, 'needs-you');
-  execFileSync('git', ['config', '--file', join(app.profile, 'home', '.gitconfig'), 'user.name', 'Stand Owner']);
-  execFileSync('git', ['config', '--file', join(app.profile, 'home', '.gitconfig'), 'user.email', 'owner@example.test']);
+  execFileSync('git', [
+    'config',
+    '--file',
+    join(app.profile, 'home', '.gitconfig'),
+    'user.name',
+    'Stand Owner',
+  ]);
+  execFileSync('git', [
+    'config',
+    '--file',
+    join(app.profile, 'home', '.gitconfig'),
+    'user.email',
+    'owner@example.test',
+  ]);
   await until('the name to arrive', async () => {
     if ((await app.rows(one)).owner.state === 'needs-you') {
       await app.press(one, 'owner', 'retry');
@@ -217,14 +318,19 @@ async function scenario(servers) {
     }
     return (await app.rows(one)).owner.state === 'done';
   });
-  assert.equal(await first.there('git config --global user.email'), 'owner@example.test');
+  assert.equal(
+    await first.there('git config --global user.email'),
+    'owner@example.test',
+  );
 
   step('a sign-in given up says so and is asked again');
   writeFileSync(join(folder, 'claude-declines'), '');
   await app.press(one, 'claude', 'grant');
   const declined = await until('the refusal', async () => {
     const { claude } = await app.rows(one);
-    return claude.state !== 'working' && /not finished/.test(claude.note) && claude;
+    return (
+      claude.state !== 'working' && /not finished/.test(claude.note) && claude
+    );
   });
   console.log(`    ${declined.note}`);
   rmSync(join(folder, 'claude-declines'));
@@ -232,28 +338,66 @@ async function scenario(servers) {
   step('two presses, and every agent signed in on the Mac works there');
   await app.press(one, 'claude', 'grant');
   await app.press(one, 'codex', 'grant');
-  await app.stands(one, { agents: 'done', owner: 'done', github: 'done', claude: 'done', codex: 'done' });
-  const spoken = { claude: mac.askedClaude(), pages: (await vendor.played()).pages };
+  await app.stands(one, {
+    agents: 'done',
+    owner: 'done',
+    github: 'done',
+    claude: 'done',
+    codex: 'done',
+  });
+  const spoken = {
+    claude: mac.askedClaude(),
+    pages: (await vendor.played()).pages,
+  };
   assert.equal((await vendor.played()).registered, 1);
-  assert.match(await turn(one, 'claude', '@@ say Claude is here.'), /Claude is here/);
+  assert.match(
+    await turn(one, 'claude', '@@ say Claude is here.'),
+    /Claude is here/,
+  );
   assert.deepEqual(await turnsThere(first), [markOf(mac.tokens.claude())]);
-  assert.match(await turn(one, 'codex', '@@ say Codex is here.'), /Codex is here/);
-  assert.ok((await vendor.played()).answers > 0, 'codex answered past the plan');
-  assert.equal(await first.there('cat ~/.config/gh/hosts.yml | grep -c stand-github'), '1');
+  assert.match(
+    await turn(one, 'codex', '@@ say Codex is here.'),
+    /Codex is here/,
+  );
+  assert.ok(
+    (await vendor.played()).answers > 0,
+    'codex answered past the plan',
+  );
+  assert.equal(
+    await first.there('cat ~/.config/gh/hosts.yml | grep -c stand-github'),
+    '1',
+  );
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   assert.match(
-    await turn(one, 'claude', `@@ Bash ${JSON.stringify({ command: 'echo zone=$TZ' })}`),
+    await turn(
+      one,
+      'claude',
+      `@@ Bash ${JSON.stringify({ command: 'echo zone=$TZ' })}`,
+    ),
     new RegExp(`zone=${zone.replace('/', '.')}`),
   );
 
-  step('the second server: nothing is asked, and an installer that failed stops no other step');
+  step(
+    'the second server: nothing is asked, and an installer that failed stops no other step',
+  );
   await second.there('touch ~/installers-down');
   const two = await app.add(second);
-  const failed = await app.stands(two, { agents: 'failed', github: 'done', claude: 'done', codex: 'done' });
+  const failed = await app.stands(two, {
+    agents: 'failed',
+    github: 'done',
+    claude: 'done',
+    codex: 'done',
+  });
   console.log(`    ${failed.agents.note}`);
   await second.there('rm ~/installers-down');
   await app.press(two, 'agents', 'retry');
-  await app.stands(two, { agents: 'done', owner: 'done', github: 'done', claude: 'done', codex: 'done' });
+  await app.stands(two, {
+    agents: 'done',
+    owner: 'done',
+    github: 'done',
+    claude: 'done',
+    codex: 'done',
+  });
   assert.equal(mac.askedClaude(), spoken.claude);
   const both = await vendor.played();
   assert.equal(both.registered, 1, 'Geniro was registered a second time');
@@ -263,7 +407,12 @@ async function scenario(servers) {
   assert.match(await turn(two, 'codex', '@@ say And Codex.'), /And Codex/);
 
   step('no token stands where it should not');
-  const secrets = [mac.tokens.github, mac.tokens.claude(), 'stand-openai-access-', 'stand-openai-refresh-'];
+  const secrets = [
+    mac.tokens.github,
+    mac.tokens.claude(),
+    'stand-openai-access-',
+    'stand-openai-refresh-',
+  ];
   for (const { there } of servers) {
     // By stdin: sudo writes the command it runs into the journal.
     const where = await there(
@@ -274,27 +423,50 @@ cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' ' | sed 's/grep -[a-zA-Z]* [^ 
 true`,
     );
     console.log(where.replace(/^/gm, '    '));
-    const [files, counts] = [where.split('\n').slice(0, -2), where.split('\n').slice(-2)];
+    const [files, counts] = [
+      where.split('\n').slice(0, -2),
+      where.split('\n').slice(-2),
+    ];
     assert.deepEqual(files, ['/home/geniro/.config/gh/hosts.yml']);
     assert.deepEqual(counts, ['0', '0']);
-    assert.equal(await there('stat -c %a ~/.local/share/geniro/secrets.json ~/.config/gh/hosts.yml | sort -u'), '600');
+    assert.equal(
+      await there(
+        'stat -c %a ~/.local/share/geniro/secrets.json ~/.config/gh/hosts.yml | sort -u',
+      ),
+      '600',
+    );
   }
-  const onMac = execFileSync('/bin/sh', ['-c', `grep -rlE '${secrets.join('|')}' '${app.profile}' || true`], { encoding: 'utf8' }).trim();
+  const onMac = execFileSync(
+    '/bin/sh',
+    ['-c', `grep -rlE '${secrets.join('|')}' '${app.profile}' || true`],
+    { encoding: 'utf8' },
+  ).trim();
   assert.equal(onMac, '', `a token stands in the Mac's profile: ${onMac}`);
-  const taken = await app.ask('PUT', '/v1/machine-intake/logins/claude', { grant: {} });
+  const taken = await app.ask('PUT', '/v1/machine-intake/logins/claude', {
+    grant: {},
+  });
   assert.ok(taken.status >= 400, 'a Mac takes a sign-in');
 
-  step('a sign-in of its own, through the browser of this Mac: the token leaves that server alone');
+  step(
+    'a sign-in of its own, through the browser of this Mac: the token leaves that server alone',
+  );
   await app.press(two, 'claude', 'sign-in');
-  await until('its own sign-in', async () => /Signed in on this server/.test((await app.rows(two)).claude.note ?? ''));
+  await until('its own sign-in', async () =>
+    /Signed in on this server/.test((await app.rows(two)).claude.note ?? ''),
+  );
   assert.match(await turn(two, 'claude', '@@ say By myself.'), /By myself/);
   assert.deepEqual(await turnsThere(second), ['none']);
-  assert.match(await turn(one, 'claude', '@@ say Still by the token.'), /Still by the token/);
+  assert.match(
+    await turn(one, 'claude', '@@ say Still by the token.'),
+    /Still by the token/,
+  );
   assert.deepEqual(await turnsThere(first), [markOf(mac.tokens.claude())]);
 
   step('a page with no way back is finished in the browser alone');
   await app.press(two, 'cursor-agent', 'sign-in');
-  await until('its page to be opened', () => mac.pages().some((page) => page.endsWith('/cursor-agent')));
+  await until('its page to be opened', () =>
+    mac.pages().some((page) => page.endsWith('/cursor-agent')),
+  );
   await second.there('touch ~/cursor-agent-approved');
   await app.stands(two, { 'cursor-agent': 'done' });
 
@@ -307,11 +479,21 @@ true`,
   );
   assert.equal(helper, '200');
   assert.equal((await vendor.played()).renewals, renewals + 1);
-  assert.equal((await vendor.played()).refused, 0, 'a token was used twice or after its end');
+  assert.equal(
+    (await vendor.played()).refused,
+    0,
+    'a token was used twice or after its end',
+  );
 
   step('the Mac is back: nothing is asked again');
   app = macApp(mac, profile);
-  await app.stands(one, { agents: 'done', owner: 'done', github: 'done', claude: 'done', codex: 'done' });
+  await app.stands(one, {
+    agents: 'done',
+    owner: 'done',
+    github: 'done',
+    claude: 'done',
+    codex: 'done',
+  });
   assert.equal(mac.askedClaude(), spoken.claude);
   assert.equal((await vendor.played()).sessions, 2);
 
@@ -320,8 +502,16 @@ true`,
   }
   step('Remove takes back what was given, and the ChatGPT session with it');
   console.log(`    ${JSON.stringify(app.remove(one))}`);
-  assert.equal(await first.there('cat ~/.config/gh/hosts.yml 2>/dev/null || echo gone'), 'gone');
-  assert.deepEqual(JSON.parse(await first.there('cat ~/.local/share/geniro/secrets.json'))['geniro.held-login'], {});
+  assert.equal(
+    await first.there('cat ~/.config/gh/hosts.yml 2>/dev/null || echo gone'),
+    'gone',
+  );
+  assert.deepEqual(
+    JSON.parse(await first.there('cat ~/.local/share/geniro/secrets.json'))[
+      'geniro.held-login'
+    ],
+    {},
+  );
   assert.equal((await vendor.played()).revoked, 1);
   await app.stands(two, { claude: 'done', codex: 'done' });
 }
@@ -348,6 +538,8 @@ try {
     }
   }
   if (values.keep) {
-    console.log(`the Mac stand: ${launchId}, what plays the vendors: ${started.map(({ pid }) => pid).join(' ')}`);
+    console.log(
+      `the Mac stand: ${launchId}, what plays the vendors: ${started.map(({ pid }) => pid).join(' ')}`,
+    );
   }
 }

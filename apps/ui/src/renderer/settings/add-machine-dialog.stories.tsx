@@ -30,8 +30,7 @@ function Asked({
 
 const USED: AddMachineResult = {
   ok: false,
-  problem:
-    'This line was used already. Make a new one. Not you? geniro devices there shows who came in.',
+  problem: 'This line is not valid any more. Make a new one.',
   fix: 'geniro connect',
   needsAddress: false,
 };

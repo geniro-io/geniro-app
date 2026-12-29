@@ -1,0 +1,58 @@
+import { z } from 'zod';
+
+/** Where a chat runs when it is not this Mac; null on the run is this Mac. */
+export const CLOUD_LOCATION = 'cloud';
+
+/**
+ * How a turn in a vendor's cloud ended when nobody here can say. `not-confirmed`:
+ * a request to the vendor may or may not have been taken. `unknown`: the agent
+ * went on without us. `asked`: it waits for an answer on the vendor's site.
+ */
+export const CloudOutcomeSchema = z
+  .enum(['not-confirmed', 'unknown', 'asked'])
+  .meta({ id: 'CloudOutcome' });
+export type CloudOutcome = z.infer<typeof CloudOutcomeSchema>;
+
+/** The vendor's side of a chat (`Run.remoteState`): what finds the agent again after a restart. No secrets. */
+const CloudStateSchema = z.object({
+  /** The project folder here, which names the repository. The agent never sees it. */
+  folder: z.string().nullable().default(null),
+  repositoryUrl: z.string().nullable().default(null),
+  ref: z.string().nullable().default(null),
+  agentId: z.string().nullable().default(null),
+  runId: z.string().nullable().default(null),
+  /** The newest event of `runId` whose row is written. */
+  lastEventId: z.string().nullable().default(null),
+  url: z.string().nullable().default(null),
+  branch: z.string().nullable().default(null),
+  /** Calls of `runId` with a row and no result yet. */
+  openCalls: z.array(z.string()).default([]),
+  /** A digest of the last words written, so a result that repeats them is not. */
+  lastText: z.string().nullable().default(null),
+  /** A message was being sent when this was written. */
+  sending: z.boolean().default(false),
+  /** The vendor put a message behind `runId`: a run of its own follows. */
+  queued: z.boolean().default(false),
+  /** The user's Stop has yet to be confirmed. */
+  stopping: z.boolean().default(false),
+  outcome: CloudOutcomeSchema.nullable().catch(null).default(null),
+});
+export type CloudState = z.infer<typeof CloudStateSchema>;
+
+export function newCloudState(
+  place: Pick<CloudState, 'folder' | 'repositoryUrl' | 'ref'>,
+): CloudState {
+  return CloudStateSchema.parse(place);
+}
+
+/** Null for a chat on this Mac, and for a column that cannot be read. */
+export function readCloudState(stored: string | null): CloudState | null {
+  if (stored === null) {
+    return null;
+  }
+  try {
+    return CloudStateSchema.parse(JSON.parse(stored));
+  } catch {
+    return null;
+  }
+}

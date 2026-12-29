@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { cssZoomOf } from '../../components/ui/css-zoom';
 import { focusOnNothing } from '../../components/ui/return-focus';
 import { useLatestCallback } from '../../components/use-latest-callback';
-import { followTail } from '../../scroll-to-bottom';
+import { followTail, setScrollTop } from '../../scroll-to-bottom';
+import { withCleanup } from '../../with-cleanup';
 import { isChatApprovalMode } from '../composer-values';
 import { skipOffscreenRows } from '../offscreen-rows';
 import { awaitsOlderRows, holdReadingPlace } from '../reading-anchor';
@@ -362,11 +363,14 @@ export function useTranscriptScroll({
       const hold = holdReadingPlace(scroller, undefined, () =>
         touchGuardRef.current.active(Date.now()),
       );
-      try {
-        return await load();
-      } finally {
-        hold.release();
-      }
+      return withCleanup(
+        async () => {
+          return await load();
+        },
+        () => {
+          hold.release();
+        },
+      );
     },
     [],
   );
@@ -806,11 +810,14 @@ export function useTranscriptScroll({
     followingRef.current = false;
     // A margin above the card so it does not land flush against the top edge,
     // where a header would otherwise read as the card's own first line.
-    scroller.scrollTop +=
-      (card.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top) /
-        cssZoomOf(scroller) -
-      24;
+    setScrollTop(
+      scroller,
+      scroller.scrollTop +
+        (card.getBoundingClientRect().top -
+          scroller.getBoundingClientRect().top) /
+          cssZoomOf(scroller) -
+        24,
+    );
     setAboveTail(!isScrolledToBottom(scroller));
   }, []);
   const revealWorkflow = useLatestCallback(

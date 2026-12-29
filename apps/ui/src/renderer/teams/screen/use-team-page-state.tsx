@@ -6,6 +6,7 @@ import { useFollowedChat } from '../../chats/use-followed-chat';
 import { useNotice } from '../../components/action-notice';
 import { useOwnLiveValue } from '../../components/live-value';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { useRefValue } from '../../components/use-ref-value';
 import { useTeamDelete } from '../team-delete';
 import type { OpenTeam } from '../team-file';
 import type { TeamSection } from '../team-page';
@@ -88,7 +89,7 @@ export function useTeamPageState({
       live = false;
     };
   }, [analyzeOpen, cliDetections]);
-  const opened = openFileRef.current;
+  const opened = useRefValue(openFileRef);
   const basedOn = opened?.basedOn ?? null;
   const baseName =
     opened === null || basedOn === null ? null : (opened.under.name ?? basedOn);

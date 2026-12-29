@@ -571,6 +571,11 @@ export function useRunGroups({
     [groupApi],
   );
 
+  /** The group queued for deletion (null = no confirm open). */
+  const [deletingGroup, setDeletingGroup] = useState<RunGroupDto | null>(null);
+  const [deleteGroupBusy, setDeleteGroupBusy] = useState(false);
+  const [deleteGroupError, setDeleteGroupError] = useState<string | null>(null);
+
   const handleGroupCommand = useLatestCallback(
     (groupId: string, command: GroupCommand): void => {
       const fail = (err: unknown): void =>
@@ -650,10 +655,6 @@ export function useRunGroups({
     [groupApi],
   );
 
-  /** The group queued for deletion (null = no confirm open). */
-  const [deletingGroup, setDeletingGroup] = useState<RunGroupDto | null>(null);
-  const [deleteGroupBusy, setDeleteGroupBusy] = useState(false);
-  const [deleteGroupError, setDeleteGroupError] = useState<string | null>(null);
   const [releasedChats, setReleasedChats] = useState<number | null>(null);
   useEffect(() => {
     if (deletingGroup === null) {
@@ -690,9 +691,9 @@ export function useRunGroups({
       // Kept open carrying the reason, like every other confirm here: closing
       // would report a delete that did not happen.
       setDeleteGroupError(String(err));
-    } finally {
-      setDeleteGroupBusy(false);
     }
+
+    setDeleteGroupBusy(false);
   }, [deletingGroup, groupApi]);
 
   const handleSetRunGroup = useLatestCallback(

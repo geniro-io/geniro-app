@@ -10,6 +10,7 @@ import { useLatestCallback } from '../../components/use-latest-callback';
 import { usePhoneBackEntry } from '../../components/use-phone-back-entry';
 import { useWrittenRef } from '../../components/use-written-ref';
 import { isRemoteRuntime } from '../../remote/remote-session';
+import { setScrollTop } from '../../scroll-to-bottom';
 import { inWindow } from '../activity-window';
 import { BROWSER_PANE_OPEN_KEY } from '../browser/browser-pane-store';
 import { inspectorItemFlag } from '../panel-flags';
@@ -316,7 +317,7 @@ export function useChatCommands({
           return false;
         }
         followingRef.current = false;
-        scroller.scrollTop = 0;
+        setScrollTop(scroller, 0);
       },
       'transcript-bottom': (event) => {
         if (typingAt(event.target) || activeRunId === null) {

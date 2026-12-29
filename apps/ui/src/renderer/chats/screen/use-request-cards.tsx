@@ -323,6 +323,7 @@ export function useRequestCards({
       pressGuarded,
       hostedSurfacePress,
       hostedSurfaceSettled,
+      knownSurfaceOf,
     ],
   );
   const pressHooks: PressHooks = pressGuarded

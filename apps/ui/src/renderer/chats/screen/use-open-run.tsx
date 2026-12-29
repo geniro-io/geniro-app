@@ -296,9 +296,12 @@ export function useOpenRun({
    * A copy of the message stamped with its id is the daemon's word that it took
    * it, wherever it came from; the row is drawn with the box's release.
    */
+  const readBackLostSendRef = useRef<(runId: string) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
   useWrittenRef(onHeldRowRef, (row: ChatItem): void => {
     void confirmedByTranscript(row.runId).then((confirmed) =>
-      confirmed ? undefined : readBackLostSend(row.runId),
+      confirmed ? undefined : readBackLostSendRef.current(row.runId),
     );
   });
 
@@ -375,17 +378,18 @@ export function useOpenRun({
         }
       } catch {
         reReadRowsRef.current.delete(asked);
-      } finally {
-        readingLostRef.current.delete(runId);
-        if (reading.again) {
-          void readBackLostSend(runId);
-        } else {
-          lostReadDone(runId);
-        }
+      }
+
+      readingLostRef.current.delete(runId);
+      if (reading.again) {
+        void readBackLostSendRef.current(runId);
+      } else {
+        lostReadDone(runId);
       }
     },
     [chatApi],
   );
+  useWrittenRef(readBackLostSendRef, readBackLostSend);
   useEffect(() => {
     if (activeRunId !== null) {
       void confirmedByTranscript(activeRunId).then((confirmed) =>

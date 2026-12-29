@@ -9,6 +9,7 @@ import { daemonErrorCode } from '../../daemon-api';
 import { randomId } from '../../random-id';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { stripFailureOf } from '../../strip-failure';
+import { withCleanup } from '../../with-cleanup';
 import type { AnalysisSubject } from '../analyze-thread-dialog';
 import { chatExportBaseName } from '../chat-export-name';
 import { chatToMarkdown } from '../chat-markdown';
@@ -102,38 +103,43 @@ export function useRunActions({
       exportingRunIdsRef.current.add(runId);
       setError(null);
       void (async () => {
-        try {
-          const doc = await chatApi.exportChat(
-            { runId },
-            { signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS) },
-          );
-          notice.dismiss(noticeId);
-          if (isRemoteRuntime()) {
-            downloadInBrowser(
-              `${chatExportBaseName(label)}.md`,
-              chatToMarkdown(doc),
-              'text/markdown',
-            );
-            return;
-          }
-          await window.geniro.saveChatExport({
-            suggestedName: chatExportBaseName(label),
-            // Indented rather than compact: this file exists to be read and
-            // pasted into a bug report, and two spaces is the difference
-            // between a diffable document and one very long line.
-            json: JSON.stringify(doc, null, 2),
-            // Rendered up front rather than after the pick, because the format
-            // is chosen inside a native panel main owns — see
-            // `main/save-chat-export.ts`. Both are strings over a document
-            // already in memory.
-            markdown: chatToMarkdown(doc),
-          });
-        } catch (err) {
-          setError(stripFailureOf(err, { action: `export “${label}”` }));
-        } finally {
-          notice.dismiss(noticeId);
-          exportingRunIdsRef.current.delete(runId);
-        }
+        await withCleanup(
+          async () => {
+            try {
+              const doc = await chatApi.exportChat(
+                { runId },
+                { signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS) },
+              );
+              notice.dismiss(noticeId);
+              if (isRemoteRuntime()) {
+                downloadInBrowser(
+                  `${chatExportBaseName(label)}.md`,
+                  chatToMarkdown(doc),
+                  'text/markdown',
+                );
+                return;
+              }
+              await window.geniro.saveChatExport({
+                suggestedName: chatExportBaseName(label),
+                // Indented rather than compact: this file exists to be read and
+                // pasted into a bug report, and two spaces is the difference
+                // between a diffable document and one very long line.
+                json: JSON.stringify(doc, null, 2),
+                // Rendered up front rather than after the pick, because the format
+                // is chosen inside a native panel main owns — see
+                // `main/save-chat-export.ts`. Both are strings over a document
+                // already in memory.
+                markdown: chatToMarkdown(doc),
+              });
+            } catch (err) {
+              setError(stripFailureOf(err, { action: `export “${label}”` }));
+            }
+          },
+          () => {
+            notice.dismiss(noticeId);
+            exportingRunIdsRef.current.delete(runId);
+          },
+        );
       })();
     },
     [chatApi, teamNames, runRowOf, notice],

@@ -24,11 +24,11 @@ export function useAppPractice({
   shellData: ShellDataPart;
 }) {
   const { setManagerOpen, setView, setManagerMessage, phase } = appPages;
-  const { remote, apis, clientRef, capabilities } = shellData;
+  const { remote, apis, client, capabilities } = shellData;
 
   const practice = usePractice(
     remote ? null : apis,
-    remote ? null : clientRef.current,
+    remote ? null : client,
     capabilities.capabilities?.agents[0]?.agent ?? null,
   );
   const [coachStep, setCoachStep] = useState<PracticeStepId | null>(null);

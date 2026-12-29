@@ -132,13 +132,16 @@ export function useComposerShelf({
 
   // A chat page's own back, the way a messenger's thread has one — asked for
   // beside the tab bar, which stays on screen under it.
+  const teamId = activeRun?.teamId ?? null;
+  const runSettled = activeRun !== null && isSettledRunStatus(activeRun.status);
+  const departedMembers = activeRun?.departedMembers;
   /**
    * The team run's agents, one row per conversation, for the agents chip on
    * the shelf. Which calls ever ran is the daemon's, over the whole run; the
    * window only says what has moved since it read them.
    */
   const startedAgents = useMemo((): WorkingAgentRow[] => {
-    if (activeRun?.teamId === null || activeRun?.teamId === undefined) {
+    if (teamId === null) {
       return [];
     }
     // A card open on a page that holds its start and not its end is over by
@@ -151,21 +154,22 @@ export function useComposerShelf({
       calls: runState.calls,
       chains: callChains,
       blocks: { open, drawn: new Set(callBlockIndex.keys()) },
-      runSettled: isSettledRunStatus(activeRun.status),
+      runSettled,
       nodes: nodeMeta,
       clocks: callClocks,
       shells: runState.shells,
-      departedMembers: activeRun.departedMembers,
+      departedMembers,
     });
   }, [
-    activeRun?.teamId,
-    activeRun?.status,
-    activeRun?.departedMembers,
+    teamId,
+    runSettled,
+    departedMembers,
     durableEntries,
     callBlockIndex,
     callChains,
     nodeMeta,
     runState,
+    stateCalls,
     callClocks,
   ]);
   /** The open popup's conversation as it stands now, its state included. */
@@ -211,6 +215,7 @@ export function useComposerShelf({
     handleKillShell,
     handleStopMonitor,
     openSubagentById,
+    setOpenShell,
   ]);
   // The shelf of what this thread has produced — its own row directly above
   // the composer, or, while messages are queued, the leading half of the

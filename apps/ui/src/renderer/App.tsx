@@ -126,7 +126,7 @@ export function App(): React.JSX.Element {
     whatsNew,
     guideOpen,
     capabilities,
-    clientRef,
+    client,
     agentIdentities,
     loadAvatarImage,
     uploadAvatarCrop,
@@ -214,7 +214,7 @@ export function App(): React.JSX.Element {
         <CapabilitiesContext.Provider value={capabilities}>
           <Onboarding
             onDone={handleOnboardingDone}
-            client={clientRef.current}
+            client={client}
             identities={agentIdentities}
             rerun={onboardingRerun}
             onClose={onboardingRerun ? closeOnboardingRerun : undefined}
@@ -305,7 +305,7 @@ export function App(): React.JSX.Element {
                               api={apis?.mcpRegistry ?? null}
                               projects={apis?.projects ?? null}
                               teams={apis?.teams ?? null}
-                              client={clientRef.current}
+                              client={client}
                             />
                           ) : null}
                           {libraryMovedDue ? (
@@ -379,10 +379,10 @@ export function App(): React.JSX.Element {
             keep the daemon streaming every agent-stdio line to a panel nobody
             is looking at. */}
                           <div ref={setDebugPlace} className="shrink-0">
-                            {debugOpen && apis && clientRef.current ? (
+                            {debugOpen && apis && client ? (
                               <DebugPanel
                                 apis={apis}
-                                client={clientRef.current}
+                                client={client}
                                 onClose={() => setDebugOpen(false)}
                               />
                             ) : null}
@@ -443,7 +443,7 @@ export function App(): React.JSX.Element {
   );
 
   return (
-    <ReconnectContext.Provider value={clientRef.current}>
+    <ReconnectContext.Provider value={client}>
       <ProjectGroupColorsContext value={groupColors}>
         <HeldRunIdsContext.Provider value={heldRuns.runIds}>
           <PluginPageUrlContext.Provider value={pluginPageUrl}>

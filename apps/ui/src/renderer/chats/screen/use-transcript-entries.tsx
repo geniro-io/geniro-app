@@ -141,6 +141,9 @@ export function useTranscriptEntries({
     answeredFromDock.runId === activeRunId
       ? answeredFromDock.rows
       : NO_OPEN_REQUESTS;
+  /** The window's rows settle only a card drawn from off it: without one, a new row lays nothing out again. */
+  const settlingRows =
+    answeredOffWindow.length === 0 ? NO_OPEN_REQUESTS : items;
   const laidOutEntries = useMemo(
     () =>
       // Nothing over a thread whose first page has not landed: rows and live
@@ -148,7 +151,7 @@ export function useTranscriptEntries({
       threadOpening
         ? NO_ENTRIES
         : withLiveText(
-            withCardsOffWindow(durableEntries, answeredOffWindow, items),
+            withCardsOffWindow(durableEntries, answeredOffWindow, settlingRows),
             liveText,
             workingAgents,
             activeRun?.id ?? null,
@@ -163,6 +166,7 @@ export function useTranscriptEntries({
       threadOpening,
       durableEntries,
       answeredOffWindow,
+      settlingRows,
       liveText,
       workingAgents,
       activeRun?.id,

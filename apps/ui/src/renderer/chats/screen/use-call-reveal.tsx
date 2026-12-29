@@ -208,7 +208,7 @@ export function useCallReveal({
           client,
           openConversation: (row) => setCallPopup({ row, target: null }),
         };
-  }, [activeRunId, activeTeamId, chatApi, client]);
+  }, [activeRunId, activeTeamId, chatApi, client, setCallPopup]);
   const closeCallPopup = useLatestCallback((): void => setCallPopup(null), []);
   const showCallPopupInChat = useLatestCallback(
     (callId: string): void => {
@@ -226,16 +226,20 @@ export function useCallReveal({
    * since every `turn_complete` in the transcript needs its own entry and the
    * shells between are memoized.
    */
+  const { throughSeq } = runState;
   const turnScan = useMemo(
     // A TEAM's work belongs to its nodes — several of which run at once —
     // and the run itself has no turn at all; a chat is the other way round.
     // The two transcripts are scanned as the different things they are.
     () =>
-      scanTurns(withDaemonCallEndings(transcriptRows, stateCalls, runState), {
-        nodeScoped:
-          activeRun?.teamId !== null && activeRun?.teamId !== undefined,
-      }),
-    [transcriptRows, activeRun?.teamId, stateCalls, runState.throughSeq],
+      scanTurns(
+        withDaemonCallEndings(transcriptRows, stateCalls, { throughSeq }),
+        {
+          nodeScoped:
+            activeRun?.teamId !== null && activeRun?.teamId !== undefined,
+        },
+      ),
+    [transcriptRows, activeRun?.teamId, stateCalls, throughSeq],
   );
   const turnDurations = useKeptUnchanged(turnScan.durations);
   /** What this whole thread has worked, for the header. */

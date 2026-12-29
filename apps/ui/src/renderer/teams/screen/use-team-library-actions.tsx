@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { describeDaemonError } from '../../daemon-api';
 import { starterTeam } from '../../onboarding/first-launch';
+import { withCleanup } from '../../with-cleanup';
 import type { FirstTeamWay } from '../first-team-dialog';
 import { teamFromMeta } from '../team-doc';
 import type { TeamSection } from '../team-page';
@@ -16,6 +17,13 @@ import type { TeamPageStatePart } from './use-team-page-state';
 import type { TeamSavingPart } from './use-team-saving';
 
 const NOT_SAVED_FIRST = 'The team’s latest edits could not be saved first.';
+
+/** Writes the team's latest edits, or throws: what follows reads the file. */
+async function savedFirst(flushTeam: () => Promise<boolean>): Promise<void> {
+  if (!(await flushTeam())) {
+    throw new Error(NOT_SAVED_FIRST);
+  }
+}
 
 /** New, imported, copied and moved teams. */
 export function useTeamLibraryActions({
@@ -183,18 +191,21 @@ export function useTeamLibraryActions({
     openClaimedRef.current = openRequest;
     const slug = openRequest;
     void (async () => {
-      try {
-        // An open team is left the way Back leaves it; when that cannot write
-        // it, the request waits on the leave dialog's answer.
-        returningRef.current = false;
-        if (started && !(await leaveToLibrary())) {
-          openAfterLeaveRef.current = slug;
-          return;
-        }
-        await openRequested(slug);
-      } finally {
-        onOpenRequestHandled?.();
-      }
+      await withCleanup(
+        async () => {
+          // An open team is left the way Back leaves it; when that cannot write
+          // it, the request waits on the leave dialog's answer.
+          returningRef.current = false;
+          if (started && !(await leaveToLibrary())) {
+            openAfterLeaveRef.current = slug;
+            return;
+          }
+          await openRequested(slug);
+        },
+        () => {
+          onOpenRequestHandled?.();
+        },
+      );
     })();
   }, [
     openRequest,
@@ -222,9 +233,7 @@ export function useTeamLibraryActions({
       setBasing(true);
       setError(null);
       try {
-        if (!(await flushTeam())) {
-          throw new Error(NOT_SAVED_FIRST);
-        }
+        await savedFirst(flushTeam);
         const made = await api.createBasedTeam({
           slug: activeSlug,
           createBasedTeamDto: { name, projectId },
@@ -235,9 +244,9 @@ export function useTeamLibraryActions({
         await openTeam(made.slug);
       } catch (err) {
         setError(describeDaemonError(err));
-      } finally {
-        setBasing(false);
       }
+
+      setBasing(false);
     },
     [api, activeSlug, flushTeam, openTeam],
   );
@@ -249,18 +258,16 @@ export function useTeamLibraryActions({
     setBasing(true);
     setError(null);
     try {
-      if (!(await flushTeam())) {
-        throw new Error(NOT_SAVED_FIRST);
-      }
+      await savedFirst(flushTeam);
       await api.makeTeamIndependent({ slug: activeSlug });
       announceTeamsChanged();
       setIndependentAsked(false);
       await openTeam(activeSlug);
     } catch (err) {
       setError(describeDaemonError(err));
-    } finally {
-      setBasing(false);
     }
+
+    setBasing(false);
   }, [api, activeSlug, flushTeam, openTeam]);
 
   /** Moves the team to one project, or out of it. */
@@ -271,9 +278,7 @@ export function useTeamLibraryActions({
       }
       setError(null);
       try {
-        if (!(await flushTeam())) {
-          throw new Error(NOT_SAVED_FIRST);
-        }
+        await savedFirst(flushTeam);
         await api.placeTeam({
           slug: activeSlug,
           placeTeamDto: { projectId },

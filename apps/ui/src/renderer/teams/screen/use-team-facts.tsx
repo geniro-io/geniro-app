@@ -80,14 +80,16 @@ export function useTeamFacts({
   const [removing, setRemoving] = useState<string | null>(null);
   const [leadAsked, setLeadAsked] = useState<string | null>(null);
   const memberSelection = selection?.kind === 'member' ? selection : null;
+  const backupIndex = memberSelection?.backup?.index;
+  const toolsOpen = memberSelection?.mcpOpen === true;
   const sheetView = useMemo(
     (): MemberView | null =>
-      memberSelection?.backup !== undefined
-        ? { name: 'backup', index: memberSelection.backup.index }
-        : memberSelection?.mcpOpen === true
+      backupIndex !== undefined
+        ? { name: 'backup', index: backupIndex }
+        : toolsOpen
           ? { name: 'tools' }
           : null,
-    [memberSelection?.backup?.index, memberSelection?.mcpOpen],
+    [backupIndex, toolsOpen],
   );
 
   return {

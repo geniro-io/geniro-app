@@ -13,6 +13,7 @@ import {
   daemonErrorStatus,
   describeDaemonError,
 } from '../../daemon-api';
+import { withCleanup } from '../../with-cleanup';
 import { stagesOver } from '../stage-doc';
 import { type OpenTeam, openTeamOf, rebased, sameBelow } from '../team-file';
 import { teamLibraryWrites } from '../team-write-signals';
@@ -276,32 +277,37 @@ export function useTeamReadBack({
     savingAsNewRef.current = generation;
     setNewTeamSave(generation);
     setError(null);
-    try {
-      const saved = await writeAsNewTeam(api, current);
-      if (openGenerationRef.current !== generation) {
-        return;
-      }
-      openGenerationRef.current += 1;
-      setError(null);
-      metaBeforeRenameRef.current = null;
-      const stored = openTeamOf(saved);
-      loadedHashRef.current = saved.hash;
-      savedNameRef.current = saved.team.name;
-      setActiveSlug(saved.slug);
-      holdStale(false);
-      loadTeam(stored);
-      markSaved(saved.slug, snapshotOf(stored));
-      await refreshList();
-    } catch (err) {
-      if (openGenerationRef.current === generation) {
-        setError(describeDaemonError(err));
-      }
-    } finally {
-      if (savingAsNewRef.current === generation) {
-        savingAsNewRef.current = null;
-        setNewTeamSave(null);
-      }
-    }
+    await withCleanup(
+      async () => {
+        try {
+          const saved = await writeAsNewTeam(api, current);
+          if (openGenerationRef.current !== generation) {
+            return;
+          }
+          openGenerationRef.current += 1;
+          setError(null);
+          metaBeforeRenameRef.current = null;
+          const stored = openTeamOf(saved);
+          loadedHashRef.current = saved.hash;
+          savedNameRef.current = saved.team.name;
+          setActiveSlug(saved.slug);
+          holdStale(false);
+          loadTeam(stored);
+          markSaved(saved.slug, snapshotOf(stored));
+          await refreshList();
+        } catch (err) {
+          if (openGenerationRef.current === generation) {
+            setError(describeDaemonError(err));
+          }
+        }
+      },
+      () => {
+        if (savingAsNewRef.current === generation) {
+          savingAsNewRef.current = null;
+          setNewTeamSave(null);
+        }
+      },
+    );
   }, [api, refreshList, pendingTexts]);
 
   /**

@@ -54,8 +54,9 @@ export function useRunSettings({
         modelParameters?: Record<string, string>;
         configDir?: string | null;
       },
-      runId: string | null = activeRunIdRef.current,
+      forRunId?: string | null,
     ): Promise<void> => {
+      const runId = forRunId === undefined ? activeRunIdRef.current : forRunId;
       if (!runId) {
         return;
       }
@@ -101,10 +102,8 @@ export function useRunSettings({
    * thread the user is looking at.
    */
   const changeRunConfigDir = useLatestCallback(
-    (
-      chosen: string | null,
-      runId: string | null = activeRunIdRef.current,
-    ): void => {
+    (chosen: string | null, forRunId?: string | null): void => {
+      const runId = forRunId === undefined ? activeRunIdRef.current : forRunId;
       // The run's OWN agent: the profile chip belongs to whichever CLI this chat
       // is already running.
       const agent = runRowOf(runId)?.agentKind;

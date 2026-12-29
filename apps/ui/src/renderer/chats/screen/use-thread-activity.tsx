@@ -70,13 +70,14 @@ export function useThreadActivity({
     () => new Map(runState.calls.map((call) => [call.callId, call] as const)),
     [runState.calls],
   );
+  const { throughSeq } = runState;
   const windowActivity = useMemo(
     () =>
       computeAgentActivity(
-        withDaemonCallEndings(foldItems, stateCalls, runState),
+        withDaemonCallEndings(foldItems, stateCalls, { throughSeq }),
         callStarts,
       ),
-    [foldItems, callStarts, stateCalls, runState.throughSeq],
+    [foldItems, callStarts, stateCalls, throughSeq],
   );
   // A node whose status rows are above the loaded page takes its status from
   // the daemon's own `node_state` — see `withDurableNodeStatus`. The run ROW

@@ -5,6 +5,7 @@ import { useLatestCallback } from '../../components/use-latest-callback';
 import { reportRendererIssue } from '../../debug/report-ui-errors';
 import { rewriteSetting } from '../../rewrite-setting';
 import { stripFailureOf, stripMessageOf } from '../../strip-failure';
+import { withCleanup } from '../../with-cleanup';
 import { PROJECT_TARGET, savedAgentIdOf, teamSlugOf } from '../composer-values';
 import type { SavedConfigurationActions } from '../new-chat-button';
 import {
@@ -125,7 +126,7 @@ export function useNewChatSetups({
   const { setError, error, listShowsItsFailure } = openRun;
   const {
     projectWorker,
-    listedNamesRef,
+    listedNames,
     defaultDueRef,
     changeTarget,
     changeApprovalMode,
@@ -199,11 +200,11 @@ export function useNewChatSetups({
   }, [offeredPrompt, composerMemory]);
 
   const goneProjectName = (id: string | null): string | null =>
-    id === null ? null : (listedNamesRef.current.get(id) ?? null);
+    id === null ? null : (listedNames.get(id) ?? null);
   const listedTeamName = (slug: string): string =>
-    listedNamesRef.current.get(`team:${slug}`) ?? slug;
+    listedNames.get(`team:${slug}`) ?? slug;
   const listedAgentName = (id: string): string =>
-    listedNamesRef.current.get(`agent:${id}`) ?? id;
+    listedNames.get(`agent:${id}`) ?? id;
   /** The new chat as its page stands. */
   const newChatPlace = useLatestCallback((): NewChatPlace => {
     const { projectId, source } = composerProject;
@@ -405,46 +406,53 @@ export function useNewChatSetups({
     async (asked: string, cwd: string, branch: string): Promise<boolean> => {
       const tell = (message: string): void =>
         setRunConfigBranchNotice({ cwd, message });
-      try {
-        const info = await window.geniro.getGitInfo(cwd);
-        if (!info.isRepo) {
-          tell(
-            `${asked} the branch ${branch}, but that folder is not a git repository.`,
-          );
-          return false;
-        }
-        if (info.branch === branch) {
-          return true;
-        }
-        const result = await window.geniro.switchBranch(cwd, branch);
-        // `?? null`, never a bare read: this crosses the IPC boundary, and a
-        // reply without the field would otherwise take the worktree arm and
-        // name the folder `undefined` to the user.
-        const heldBy = result.worktree ?? null;
-        if (result.ok) {
-          if (result.error !== null) {
-            tell(result.error);
+      return withCleanup(
+        async () => {
+          try {
+            const info = await window.geniro.getGitInfo(cwd);
+            if (!info.isRepo) {
+              tell(
+                `${asked} the branch ${branch}, but that folder is not a git repository.`,
+              );
+              return false;
+            }
+            if (info.branch === branch) {
+              return true;
+            }
+            const result = await window.geniro.switchBranch(cwd, branch);
+            // `?? null`, never a bare read: this crosses the IPC boundary, and a
+            // reply without the field would otherwise take the worktree arm and
+            // name the folder `undefined` to the user.
+            const heldBy = result.worktree ?? null;
+            if (result.ok) {
+              if (result.error !== null) {
+                tell(result.error);
+              }
+            } else {
+              tell(
+                // The worktree refusal states the PATH, which the generic wrapping
+                // would not: git's own refusal is not something the user can act on
+                // without knowing where the branch actually is, and this is the one
+                // surface that cannot offer to go there (see `composerNotice`).
+                heldBy === null
+                  ? `Still on ${info.branch ?? 'a detached HEAD'} — could not switch to ${branch}: ${result.error}`
+                  : `${asked} ${branch}, which is checked out in the separate copy at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
+              );
+            }
+            return result.ok;
+          } catch (err) {
+            tell(
+              stripFailureOf(err, { action: `switch to ${branch}` }).message,
+            );
+            return false;
           }
-        } else {
-          tell(
-            // The worktree refusal states the PATH, which the generic wrapping
-            // would not: git's own refusal is not something the user can act on
-            // without knowing where the branch actually is, and this is the one
-            // surface that cannot offer to go there (see `composerNotice`).
-            heldBy === null
-              ? `Still on ${info.branch ?? 'a detached HEAD'} — could not switch to ${branch}: ${result.error}`
-              : `${asked} ${branch}, which is checked out in the separate copy at ${heldBy} — this folder stays on ${info.branch ?? 'a detached HEAD'}.`,
-          );
-        }
-        return result.ok;
-      } catch (err) {
-        tell(stripFailureOf(err, { action: `switch to ${branch}` }).message);
-        return false;
-      } finally {
-        // Re-read whatever came of it: the chip must show the branch the folder
-        // is ACTUALLY on, and one already selected is read for nothing else.
-        await git.refresh(cwd);
-      }
+        },
+        async () => {
+          // Re-read whatever came of it: the chip must show the branch the folder
+          // is ACTUALLY on, and one already selected is read for nothing else.
+          await git.refresh(cwd);
+        },
+      );
     },
     [git, setRunConfigBranchNotice],
   );

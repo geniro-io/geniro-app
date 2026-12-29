@@ -9,6 +9,7 @@ import type { BoardWait } from '../command-center/board-attention';
 import { createInboxStore, useNeedsYou } from '../command-center/inbox-store';
 import type { ActivityPage } from '../components/activity-button';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useRefValue } from '../components/use-ref-value';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useHeldRuns } from '../held-runs/use-held-runs';
@@ -52,7 +53,8 @@ export function useShellData({
     () => (handle ? pluginPageUrlOf(handle) : null),
     [handle],
   );
-  const heldRuns = useHeldRuns(apis, clientRef.current, readDaemonLaunch);
+  const client = useRefValue(clientRef);
+  const heldRuns = useHeldRuns(apis, client, readDaemonLaunch);
   const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
   // What waits on the user is read once, for every screen, by InboxHost into
   // this store: only the places that draw it redraw with it, never the shell.
@@ -97,7 +99,7 @@ export function useShellData({
   const appProcesses = useAppProcesses(apis, activityOpen);
   const agentSlots = useAgentSlots(
     narrowViewport ? null : apis,
-    narrowViewport ? null : clientRef.current,
+    narrowViewport ? null : client,
   );
   const agentIdentities = useAgentIdentities(capabilities.capabilities);
   const remote = isRemoteRuntime();
@@ -106,6 +108,7 @@ export function useShellData({
     remote,
     apis,
     clientRef,
+    client,
     capabilities,
     setGuideOpen,
     guideCheckedRef,

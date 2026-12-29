@@ -298,18 +298,20 @@ export function useTeamSnapshot({
     },
     [apis],
   );
+  const settableRunId =
+    activeRun?.teamId && activeRun.archivedAt === null ? activeRun.id : null;
   const memberSettingsOffer = useMemo(
     (): MemberSettingsOffer | null =>
-      activeRun?.teamId && activeRun.archivedAt === null
+      settableRunId !== null
         ? {
-            runId: activeRun.id,
+            runId: settableRunId,
             targetOf: memberTargetOf,
             apply: applyMemberSettings,
             applyAutoCompact: applyMemberAutoCompact,
             failureOf: (memberId) =>
               error !== null &&
               typeof error !== 'string' &&
-              error.source === memberSettingsSource(activeRun.id, memberId)
+              error.source === memberSettingsSource(settableRunId, memberId)
                 ? error.message
                 : null,
             agentsApi: apis.agents,
@@ -328,9 +330,7 @@ export function useTeamSnapshot({
           }
         : null,
     [
-      activeRun?.id,
-      activeRun?.teamId,
-      activeRun?.archivedAt,
+      settableRunId,
       wfNodes.leadTakesApproval,
       memberTargetOf,
       applyMemberSettings,

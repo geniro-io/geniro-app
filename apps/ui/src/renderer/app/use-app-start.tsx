@@ -42,7 +42,7 @@ export function useAppStart({
     apis,
     guideSettled,
     guideOpen,
-    clientRef,
+    client,
   } = shellData;
   const {
     clearAgentCaches,
@@ -175,7 +175,7 @@ export function useAppStart({
   }, []);
   const pluginHost = useMemo(
     () => ({
-      client: clientRef.current,
+      client,
       onOpenMcpServers: () => openView('mcp'),
       onOpenSettings: (section: SettingsSection) => {
         noteJump('settings', section);
@@ -184,7 +184,14 @@ export function useAppStart({
         setView('settings');
       },
     }),
-    [apis, openView],
+    [
+      client,
+      openView,
+      noteJump,
+      setSettingsSection,
+      setSettingsSectionOpen,
+      setView,
+    ],
   );
   const closeMigration = useLatestCallback((): void => {
     setMigrationOpen(false);

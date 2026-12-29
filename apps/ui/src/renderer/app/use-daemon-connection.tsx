@@ -260,9 +260,9 @@ export function useDaemonConnection({
         } else {
           setConnectionError(connectFailureReason(err, isRemoteRuntime()));
         }
-      } finally {
-        setReconnecting(false);
       }
+
+      setReconnecting(false);
     },
     [attachDaemon],
   );

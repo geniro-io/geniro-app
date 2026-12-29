@@ -78,7 +78,7 @@ export function useShellActions({
     remote,
     inbox,
     apis,
-    clientRef,
+    client,
     activityOpen,
     activityPage,
   } = shellData;
@@ -145,14 +145,14 @@ export function useShellActions({
       lastJumpRef.current = null;
     }
   }, [openRunId]);
-  const knowledgeCounts = useKnowledgeCounts(apis, clientRef.current);
+  const knowledgeCounts = useKnowledgeCounts(apis, client);
   const mcpOverview = useMcpOverview(
     apis?.mcpRegistry ?? null,
-    clientRef.current,
+    client,
     view === 'mcp',
   );
   const mcpWaiting = (mcpOverview.servers ?? []).filter(serverNeedsYou).length;
-  const schedules = useSchedules(apis, clientRef.current);
+  const schedules = useSchedules(apis, client);
   const ackScheduleNotice = useLatestCallback(
     (scheduleId: string, kind: 'missed' | 'paused'): Promise<unknown> =>
       apis === null
@@ -168,13 +168,13 @@ export function useShellActions({
     ack: ackScheduleNotice,
   });
   usePluginNotifications({
-    client: isRemoteRuntime() ? null : clientRef.current,
+    client: isRemoteRuntime() ? null : client,
     watching: () => view === 'chats' && managerOpen && isWindowWatched(),
   });
-  const backgroundJobs = useBackgroundJobs(apis, clientRef.current);
+  const backgroundJobs = useBackgroundJobs(apis, client);
   const backgroundHistory = useBackgroundJobHistory(
     apis,
-    clientRef.current,
+    client,
     activityOpen && activityPage === 'finished',
   );
   // Both writes, in this order, on `Tasks`' reason: the request is what
@@ -195,13 +195,13 @@ export function useShellActions({
   const epicAskHost = useMemo(
     () => ({
       apis,
-      client: clientRef.current,
+      client,
       onOpenEpic: (projectId: string, epicId: string) => {
         inbox.opening.set(null);
         openTaskFromTitleBar(projectId, epicId);
       },
     }),
-    [apis, inbox, openTaskFromTitleBar],
+    [apis, client, inbox, openTaskFromTitleBar],
   );
   const openChatSearch = useLatestCallback((): void => {
     if (handle === null) {

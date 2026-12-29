@@ -165,18 +165,18 @@ export function useThreadChanges({
       }),
     [chatChanges.folders, activeRun?.pullRequests, resolvedThreadPullRequests],
   );
+  const hasFolder = Boolean(activeRun?.cwd && activeRun.startSha);
   const changesReading = useMemo(
     () =>
       changesReadingOf({
         plan: changesPlan,
-        hasFolder: Boolean(activeRun?.cwd && activeRun.startSha),
+        hasFolder,
         folderSettled: chatChanges.settled && workFolders.settled,
         truncated: chatChanges.truncated,
       }),
     [
       changesPlan,
-      activeRun?.cwd,
-      activeRun?.startSha,
+      hasFolder,
       chatChanges.settled,
       chatChanges.truncated,
       workFolders.settled,

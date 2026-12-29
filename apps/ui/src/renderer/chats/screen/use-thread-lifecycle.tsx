@@ -59,6 +59,34 @@ import type { UnsentMessagesPart } from './use-unsent-messages';
  */
 const SESSION_LIST_LIMIT = 400;
 
+/** Deletes a run for good. One already gone counts as deleted. */
+async function deleteRun(
+  run: ChatRun,
+  { chatApi, teamApi }: Pick<ChatsShellPart, 'chatApi' | 'teamApi'>,
+): Promise<void> {
+  // The sidebar lists both kinds of run, and each owns its own teardown:
+  // the chat route REFUSES a team run (its graph executor has state
+  // the chat path knows nothing about), so routing every row through it
+  // left the team rows permanently undeletable.
+  try {
+    await (run.teamId
+      ? teamApi.deleteTeamRun({ runId: run.id })
+      : chatApi.deleteChat({ runId: run.id }));
+  } catch (err) {
+    // The run is ALREADY gone, which is what was asked for — so this falls
+    // through to the success path rather than being reported. It is the
+    // routine outcome of pressing Delete on a row another client destroyed:
+    // until `run_deleted` existed nothing could correct such a row, and it
+    // answered every press with `404 RUN_NOT_FOUND` and stayed put, which
+    // is how a user came to have a row they could neither open nor delete.
+    // Even with the broadcast this stays, for the window between the delete
+    // landing and the announce arriving.
+    if (daemonErrorCode(err) !== 'RUN_NOT_FOUND') {
+      throw err;
+    }
+  }
+}
+
 /** Opening, resuming, leaving, archiving and deleting chats. */
 export function useThreadLifecycle({
   screen,
@@ -345,9 +373,9 @@ export function useThreadLifecycle({
         }
       } catch (err) {
         setSessionsError(daemonErrorDetail(err));
-      } finally {
-        setResumingSessionId(null);
       }
+
+      setResumingSessionId(null);
     },
     // Every value the body reads, for `createChatRun`'s reason: `modelParameters`
     // and `contextWindows` were missing, so a pick made after the last change to
@@ -642,27 +670,7 @@ export function useThreadLifecycle({
     setDeleteBusy(true);
     setDeleteError(null);
     try {
-      // The sidebar lists both kinds of run, and each owns its own teardown:
-      // the chat route REFUSES a team run (its graph executor has state
-      // the chat path knows nothing about), so routing every row through it
-      // left the team rows permanently undeletable.
-      try {
-        await (deleting.teamId
-          ? teamApi.deleteTeamRun({ runId: deleting.id })
-          : chatApi.deleteChat({ runId: deleting.id }));
-      } catch (err) {
-        // The run is ALREADY gone, which is what was asked for — so this falls
-        // through to the success path rather than being reported. It is the
-        // routine outcome of pressing Delete on a row another client destroyed:
-        // until `run_deleted` existed nothing could correct such a row, and it
-        // answered every press with `404 RUN_NOT_FOUND` and stayed put, which
-        // is how a user came to have a row they could neither open nor delete.
-        // Even with the broadcast this stays, for the window between the delete
-        // landing and the announce arriving.
-        if (daemonErrorCode(err) !== 'RUN_NOT_FOUND') {
-          throw err;
-        }
-      }
+      await deleteRun(deleting, { chatApi, teamApi });
       // Nothing can ever show it again, so it must not be kept — the same rule
       // the daemon's own per-run maps follow, announced there on the bus.
       forgetContextReading(deleting.id);
@@ -678,9 +686,9 @@ export function useThreadLifecycle({
       dropRun(deleting.id, closeOpenThread);
     } catch (err) {
       setDeleteError(String(err));
-    } finally {
-      setDeleteBusy(false);
     }
+
+    setDeleteBusy(false);
   }, [
     deleting,
     chatApi,

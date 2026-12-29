@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useRef } from 'react';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { describeDaemonError } from '../../daemon-api';
 import { renamedNotice } from '../../knowledge/knowledge-text';
+import { withCleanup } from '../../with-cleanup';
 import type { TeamDeleteQuestion } from '../team-delete';
 import type { TeamMeta } from '../team-doc';
 import type { TeamsLater } from './teams-later';
@@ -135,15 +136,18 @@ export function useTeamLeaving({
         description: current.description,
       };
       setRenaming(true);
-      try {
-        setMeta(meta);
-        if (await writeEdits()) {
-          metaBeforeRenameRef.current = null;
-          setRenameOpen(false);
-        }
-      } finally {
-        setRenaming(false);
-      }
+      await withCleanup(
+        async () => {
+          setMeta(meta);
+          if (await writeEdits()) {
+            metaBeforeRenameRef.current = null;
+            setRenameOpen(false);
+          }
+        },
+        () => {
+          setRenaming(false);
+        },
+      );
     },
     [writeEdits],
   );
@@ -201,17 +205,20 @@ export function useTeamLeaving({
     const onItsPage = (activeSlug ?? opening?.slug) === question.slug;
     const generation = openGenerationRef.current;
     setDeleting(true);
-    try {
-      if (!(await deleteTeam(question))) {
-        return;
-      }
-      teamDelete.close();
-      if (onItsPage && openGenerationRef.current === generation) {
-        backToLibrary();
-      }
-    } finally {
-      setDeleting(false);
-    }
+    await withCleanup(
+      async () => {
+        if (!(await deleteTeam(question))) {
+          return;
+        }
+        teamDelete.close();
+        if (onItsPage && openGenerationRef.current === generation) {
+          backToLibrary();
+        }
+      },
+      () => {
+        setDeleting(false);
+      },
+    );
   }, [activeSlug, opening, deleteTeam, backToLibrary]);
 
   return {

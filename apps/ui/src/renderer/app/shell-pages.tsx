@@ -85,7 +85,7 @@ export function ShellPages({
     teamLaunch,
     setTeamLaunch,
     teamRequest,
-    tasksPageRef,
+    tasksPage,
     tasksMounted,
     taskProject,
     chooseTaskProject,
@@ -134,7 +134,7 @@ export function ShellPages({
     settingsBack,
   } = wayAround;
   const {
-    clientRef,
+    client,
     boardWaits,
     awaitingReply,
     inbox,
@@ -180,9 +180,9 @@ export function ShellPages({
               'min-h-0 flex-1',
               (view !== 'chats' || showStartup) && 'hidden',
             )}>
-            {handle && clientRef.current ? (
+            {handle && client ? (
               <Chats
-                client={clientRef.current}
+                client={client}
                 handle={handle}
                 active={view === 'chats'}
                 transcriptPageCap={
@@ -266,7 +266,7 @@ export function ShellPages({
               <AgentsPage
                 homeSignal={homeSignals.agents ?? 0}
                 handle={handle}
-                client={clientRef.current}
+                client={client}
                 active={view === 'agents'}
                 openRequest={agentRequest}
                 onOpenRequestHandled={() => setAgentRequest(null)}
@@ -291,7 +291,7 @@ export function ShellPages({
               <Teams
                 homeSignal={homeSignals.teams ?? 0}
                 handle={handle}
-                client={clientRef.current}
+                client={client}
                 active={view === 'teams'}
                 firstLaunch={teamLaunch}
                 onFirstLaunchHandled={() => setTeamLaunch(null)}
@@ -321,7 +321,7 @@ export function ShellPages({
             ) : null}
           </SectionPage>
           <SectionPage
-            view={tasksPageRef.current}
+            view={tasksPage}
             slot="tasks-view"
             hidden={
               (view !== 'tasks' && view !== 'initiatives') || showStartup
@@ -329,8 +329,8 @@ export function ShellPages({
             {tasksMounted ? (
               <Tasks
                 handle={handle}
-                client={clientRef.current}
-                page={tasksPageRef.current}
+                client={client}
+                page={tasksPage}
                 active={view === 'tasks' || view === 'initiatives'}
                 homeSignal={
                   (homeSignals.tasks ?? 0) + (homeSignals.initiatives ?? 0)
@@ -363,7 +363,7 @@ export function ShellPages({
             <SectionPage view="scheduled">
               <Scheduled
                 apis={apis}
-                client={clientRef.current}
+                client={client}
                 list={schedules}
                 listScroll={scheduledScrollRef}
                 request={scheduleRequest}
@@ -385,7 +385,7 @@ export function ShellPages({
             <SectionPage view="projects">
               <Projects
                 handle={handle}
-                client={clientRef.current}
+                client={client}
                 request={projectRequest}
                 onRequestHandled={() => setProjectRequest(null)}
                 onProjectShown={setShownProjectId}
@@ -418,11 +418,11 @@ export function ShellPages({
               />
             </SectionPage>
           ) : null}
-          {handle !== null && apis !== null && clientRef.current !== null ? (
+          {handle !== null && apis !== null && client !== null ? (
             <InboxHost
               apis={apis}
               handle={handle}
-              client={clientRef.current}
+              client={client}
               store={inbox}
               slot={managerSlot}
               active={view === 'chats' && !showStartup}
@@ -443,7 +443,7 @@ export function ShellPages({
             <SectionPage view="knowledge">
               <Knowledge
                 handle={handle}
-                client={clientRef.current}
+                client={client}
                 place={knowledgePlace}
                 onPlaceChange={setKnowledgePlace}
                 request={knowledgeRequest}
@@ -461,7 +461,7 @@ export function ShellPages({
                 api={apis?.mcpRegistry ?? null}
                 projects={apis?.projects ?? null}
                 teams={apis?.teams ?? null}
-                client={clientRef.current}
+                client={client}
                 store={mcpOverview}
                 place={mcpPlace}
                 onPlaceChange={setMcpPlace}
@@ -476,7 +476,7 @@ export function ShellPages({
             <SectionPage view="settings">
               <Settings
                 handle={handle}
-                client={clientRef.current}
+                client={client}
                 memoryFocus={settingsSection === 'memory' ? memoryFocus : null}
                 onMemoryFocusDone={() => setMemoryFocus(null)}
                 memoryConflicts={

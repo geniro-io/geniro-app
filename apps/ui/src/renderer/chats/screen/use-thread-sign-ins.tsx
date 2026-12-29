@@ -555,6 +555,7 @@ export function useThreadSignIns({
     teamApi,
     startHostedTurn,
     refuseHostedTurn,
+    setError,
   ]);
   const triedKey = useMemo(
     () =>

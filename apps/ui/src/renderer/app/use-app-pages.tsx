@@ -55,9 +55,9 @@ export function useAppPages() {
     viewOf(initialRoute?.view ?? 'chats'),
   );
   /** Which of the two pages of the board was shown last: off screen it stays that one, with what stood open on it. */
-  const tasksPageRef = useRef<'tasks' | 'initiatives'>('tasks');
-  if (view === 'tasks' || view === 'initiatives') {
-    tasksPageRef.current = view;
+  const [tasksPage, setTasksPage] = useState<'tasks' | 'initiatives'>('tasks');
+  if ((view === 'tasks' || view === 'initiatives') && view !== tasksPage) {
+    setTasksPage(view);
   }
   /** An agent a link asked the Agents page to open, and the one it shows. */
   const [newAgentRequest, setNewAgentRequest] = useState<string | null>(null);
@@ -260,7 +260,7 @@ export function useAppPages() {
     teamsMounted,
     teamLaunch,
     teamRequest,
-    tasksPageRef,
+    tasksPage,
     tasksMounted,
     taskProject,
     chooseTaskProject,

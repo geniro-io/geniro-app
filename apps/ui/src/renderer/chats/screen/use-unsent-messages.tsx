@@ -129,37 +129,6 @@ export function useUnsentMessages({
   );
 
   /**
-   * Park the composer's contents under `from`, and put `to`'s back.
-   *
-   * One helper for both directions (thread → thread and thread → landing card)
-   * so the two cannot drift into saving different things. Called BEFORE the
-   * switch commits, since it reads what is still on screen. `null` is the
-   * landing card, which has no run id to key its draft by.
-   */
-  const swapDraft = useLatestCallback(
-    (from: string | null, to: string | null): void => {
-      const text = composerText.get();
-      const images = attachmentsRef.current;
-      const fromKey = from ?? NEW_CHAT_DRAFT;
-      if (text.length > 0 || images.length > 0) {
-        draftsRef.current.set(fromKey, { text, images });
-      } else {
-        // An emptied composer is not a draft — keeping one would restore text
-        // the user had deliberately cleared.
-        draftsRef.current.delete(fromKey);
-      }
-      const incoming = draftsRef.current.get(to ?? NEW_CHAT_DRAFT);
-      // The owner first: writing the text stores the box.
-      composerOwnerRef.current = to ?? NEW_CHAT_DRAFT;
-      showDraft(incoming);
-      if (from === null) {
-        leaveNewChat();
-      }
-    },
-    [showDraft],
-  );
-
-  /**
    * Put a message the daemon took and dropped back where the user wrote it: the
    * composer if its thread is still the one on screen, else that thread's
    * parked draft.
@@ -451,6 +420,37 @@ export function useUnsentMessages({
       keepUnsent({ box, place, reason: refused.reason });
     }
   }, []);
+  /**
+   * Park the composer's contents under `from`, and put `to`'s back.
+   *
+   * One helper for both directions (thread → thread and thread → landing card)
+   * so the two cannot drift into saving different things. Called BEFORE the
+   * switch commits, since it reads what is still on screen. `null` is the
+   * landing card, which has no run id to key its draft by.
+   */
+  const swapDraft = useLatestCallback(
+    (from: string | null, to: string | null): void => {
+      const text = composerText.get();
+      const images = attachmentsRef.current;
+      const fromKey = from ?? NEW_CHAT_DRAFT;
+      if (text.length > 0 || images.length > 0) {
+        draftsRef.current.set(fromKey, { text, images });
+      } else {
+        // An emptied composer is not a draft — keeping one would restore text
+        // the user had deliberately cleared.
+        draftsRef.current.delete(fromKey);
+      }
+      const incoming = draftsRef.current.get(to ?? NEW_CHAT_DRAFT);
+      // The owner first: writing the text stores the box.
+      composerOwnerRef.current = to ?? NEW_CHAT_DRAFT;
+      showDraft(incoming);
+      if (from === null) {
+        leaveNewChat();
+      }
+    },
+    [showDraft],
+  );
+
   /** The new chat turned to another place under a message on its way: what is written next is another chat's. */
   const leaveSending = useLatestCallback((): void => {
     if (newChatSendRef.current !== null) {

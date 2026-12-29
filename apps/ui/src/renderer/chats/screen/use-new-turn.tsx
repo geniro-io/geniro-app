@@ -13,6 +13,7 @@ import { randomId } from '../../random-id';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { currentRunSettings } from '../../run-settings';
 import { stripFailureOf } from '../../strip-failure';
+import { withCleanup } from '../../with-cleanup';
 import { readRunById } from '../read-run';
 import { isSentAs, newestSeqOf, transcriptHolds } from '../send-attempts';
 import { sendFailureOf } from '../send-failure';
@@ -419,133 +420,140 @@ export function useNewTurn({
       pendingSends.handOver(sent.box, runId);
       sent.box = runId;
     };
-    try {
-      // A team or saved-agent target ALWAYS seeds a fresh run — never routes
-      // the task into whatever run happens to be open (activateRun leaves the
-      // old room).
-      if (teamSlug || savedAgentId !== null) {
-        const answer = await ensureFolder('run');
-        if ('missing' in answer) {
-          sent.refusal = noFolderRefusal(answer.missing);
-          return;
-        }
-        const cwd = answer.cwd;
-        const project = projectFieldOf(composerProject);
-        if (!(await branchSettled(cwd))) {
-          return;
-        }
-        const settings = {
-          ...(ownPicks?.model ? { model: ownPicks.model } : {}),
-          ...(ownPicks?.approval
-            ? { approval: ownPicks.approval as ApprovalMode }
-            : {}),
-        };
-        const body = {
-          runId: sendAttempts.next(
-            sent.box,
-            draft,
-            teamSlug
-              ? ['team', teamSlug, cwd, project]
-              : ['agent', savedAgentId, cwd, project, settings],
-          ).id,
-          cwd,
-          prompt: text,
-          ...(images.length > 0 ? { images } : {}),
-          // The run snapshots the instructions exactly as a chat does; every
-          // agent then composes them behind its own role.
-          ...(await currentRunSettings()),
-          // The folder's commit, as a chat is stamped with it — what the run's
-          // line totals are measured against.
-          ...(await chatGitStamp(cwd)),
-          ...project,
-        };
-        const run = teamSlug
-          ? await teamApi.startTeamRun({ slug: teamSlug, runTeamDto: body })
-          : await apis.agentLibrary.startSavedAgentRun({
-              id: savedAgentId!,
-              startSavedAgentRunDto: {
-                ...body,
-                ...(Object.keys(settings).length > 0 ? { settings } : {}),
-              },
-            });
-        sendAttempts.settle(sent.box);
-        setAgentPicks(null);
-        const stayed = sent.box === shownBox();
-        made(run.id);
-        addRun(run);
-        if (stayed) {
-          await activateRun(run.id);
-          // A run can fail-fast within the activation window (missing CLI →
-          // instant terminal item in the replayed history); re-arming Stop then
-          // would wedge the composer on a run that will emit nothing more.
-          if (!sawTerminalRef.current) {
-            setStreaming(true);
+    await withCleanup(
+      async () => {
+        try {
+          // A team or saved-agent target ALWAYS seeds a fresh run — never routes
+          // the task into whatever run happens to be open (activateRun leaves the
+          // old room).
+          if (teamSlug || savedAgentId !== null) {
+            const answer = await ensureFolder('run');
+            if ('missing' in answer) {
+              sent.refusal = noFolderRefusal(answer.missing);
+              return;
+            }
+            const cwd = answer.cwd;
+            const project = projectFieldOf(composerProject);
+            if (!(await branchSettled(cwd))) {
+              return;
+            }
+            const settings = {
+              ...(ownPicks?.model ? { model: ownPicks.model } : {}),
+              ...(ownPicks?.approval
+                ? { approval: ownPicks.approval as ApprovalMode }
+                : {}),
+            };
+            const body = {
+              runId: sendAttempts.next(
+                sent.box,
+                draft,
+                teamSlug
+                  ? ['team', teamSlug, cwd, project]
+                  : ['agent', savedAgentId, cwd, project, settings],
+              ).id,
+              cwd,
+              prompt: text,
+              ...(images.length > 0 ? { images } : {}),
+              // The run snapshots the instructions exactly as a chat does; every
+              // agent then composes them behind its own role.
+              ...(await currentRunSettings()),
+              // The folder's commit, as a chat is stamped with it — what the run's
+              // line totals are measured against.
+              ...(await chatGitStamp(cwd)),
+              ...project,
+            };
+            const run = teamSlug
+              ? await teamApi.startTeamRun({ slug: teamSlug, runTeamDto: body })
+              : await apis.agentLibrary.startSavedAgentRun({
+                  id: savedAgentId!,
+                  startSavedAgentRunDto: {
+                    ...body,
+                    ...(Object.keys(settings).length > 0 ? { settings } : {}),
+                  },
+                });
+            sendAttempts.settle(sent.box);
+            setAgentPicks(null);
+            const stayed = sent.box === shownBox();
+            made(run.id);
+            addRun(run);
+            if (stayed) {
+              await activateRun(run.id);
+              // A run can fail-fast within the activation window (missing CLI →
+              // instant terminal item in the replayed history); re-arming Stop then
+              // would wedge the composer on a run that will emit nothing more.
+              if (!sawTerminalRef.current) {
+                setStreaming(true);
+              }
+            }
+            await later.current.whenDrawn(run.id);
+            clearSent(run.id, draft);
+            return;
           }
+          // The message moves to the new thread's own box before that thread opens,
+          // and waits there until the daemon confirms it.
+          const target = await ensureRun(text, sent, (run) => made(run.id));
+          if (!target) {
+            return;
+          }
+          const attempt = sendAttempts.next(target.runId, draft);
+          const pressTrace = pressTraceOf(attempt.pressedAt, {
+            action: 'send',
+          });
+          tracePress(target.runId, attempt.id, pressTrace);
+          // Renders the user message even if join raced the publish; addItem
+          // de-dupes when the WS copy arrives.
+          await startTurn(
+            target.runId,
+            text,
+            images,
+            target.created?.status,
+            attempt.id,
+            undefined,
+            pressTrace,
+          );
+          await whenShown(target.runId);
+          confirmSend(target.runId, attempt.id);
+        } catch (err) {
+          const { box } = sent;
+          const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
+          const refused = stripFailureOf(err, { action: 'start the chat' });
+          const { message, detail } = lost ?? refused;
+          if (!started) {
+            sendAttempts.failed(box, daemonErrorDetail(err) !== null);
+            sent.refusal = {
+              reason: { said: refused.reason, detail, lost: lost !== null },
+              strip: lost === null ? refused : message,
+              failure: { message, detail },
+            };
+            return;
+          }
+          if (await confirmedByTranscript(box)) {
+            return;
+          }
+          if (lost !== null) {
+            answerLost(box);
+          }
+          setSendFailure({ box, message, detail, retry: true });
+          if (shownBox() !== box) {
+            // The user is reading another thread: its strip and its Stop are its
+            // own, so this thread says it once it opens.
+            lateFailuresRef.current.set(box, { ...refused, message });
+            return;
+          }
+          setError(lost === null ? refused : message);
+          setStreaming(false);
         }
-        await later.current.whenDrawn(run.id);
-        clearSent(run.id, draft);
-        return;
-      }
-      // The message moves to the new thread's own box before that thread opens,
-      // and waits there until the daemon confirms it.
-      const target = await ensureRun(text, sent, (run) => made(run.id));
-      if (!target) {
-        return;
-      }
-      const attempt = sendAttempts.next(target.runId, draft);
-      const pressTrace = pressTraceOf(attempt.pressedAt, { action: 'send' });
-      tracePress(target.runId, attempt.id, pressTrace);
-      // Renders the user message even if join raced the publish; addItem
-      // de-dupes when the WS copy arrives.
-      await startTurn(
-        target.runId,
-        text,
-        images,
-        target.created?.status,
-        attempt.id,
-        undefined,
-        pressTrace,
-      );
-      await whenShown(target.runId);
-      confirmSend(target.runId, attempt.id);
-    } catch (err) {
-      const { box } = sent;
-      const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
-      const refused = stripFailureOf(err, { action: 'start the chat' });
-      const { message, detail } = lost ?? refused;
-      if (!started) {
-        sendAttempts.failed(box, daemonErrorDetail(err) !== null);
-        sent.refusal = {
-          reason: { said: refused.reason, detail, lost: lost !== null },
-          strip: lost === null ? refused : message,
-          failure: { message, detail },
-        };
-        return;
-      }
-      if (await confirmedByTranscript(box)) {
-        return;
-      }
-      if (lost !== null) {
-        answerLost(box);
-      }
-      setSendFailure({ box, message, detail, retry: true });
-      if (shownBox() !== box) {
-        // The user is reading another thread: its strip and its Stop are its
-        // own, so this thread says it once it opens.
-        lateFailuresRef.current.set(box, { ...refused, message });
-        return;
-      }
-      setError(lost === null ? refused : message);
-      setStreaming(false);
-    } finally {
-      if (newChatSendRef.current === sent) {
-        newChatSendRef.current = null;
-      }
-      pendingSends.end(sent.box, pending);
-      if (!started) {
-        newChatNotMade(sent, draft, staged);
-      }
-    }
+      },
+      () => {
+        if (newChatSendRef.current === sent) {
+          newChatSendRef.current = null;
+        }
+        pendingSends.end(sent.box, pending);
+        if (!started) {
+          newChatNotMade(sent, draft, staged);
+        }
+      },
+    );
   }, [
     streaming,
     teamSlug,

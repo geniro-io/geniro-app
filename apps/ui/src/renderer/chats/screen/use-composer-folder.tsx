@@ -74,7 +74,7 @@ export function useComposerFolder({
   const { setError, activeRunId, activeRunIdRef } = openRun;
   const {
     pickedHereRef,
-    listedNamesRef,
+    listedNames,
     targetGone,
     defaultDueRef,
     applyProjectDefault,
@@ -112,13 +112,6 @@ export function useComposerFolder({
     },
     [recentFolders, setError, readFolderSettings],
   );
-
-  const pickFolder = useLatestCallback(async (): Promise<void> => {
-    const chosen = await window.geniro.pickProjectFolder();
-    if (chosen) {
-      pickChatFolder(chosen);
-    }
-  }, []);
 
   const projectFolder =
     projects.find((project) => project.id === composerProject.projectId)
@@ -364,7 +357,7 @@ export function useComposerFolder({
     projectRefs !== null &&
     composerProject.projectId !== null &&
     (composerProject.source !== 'folder' ||
-      listedNamesRef.current.has(composerProject.projectId)) &&
+      listedNames.has(composerProject.projectId)) &&
     !projectRefs.some((project) => project.id === composerProject.projectId);
   /**
    * The new chat's team or project was deleted. An empty box falls back to the
@@ -408,6 +401,13 @@ export function useComposerFolder({
       setAppliedConfig(null);
     }
     chooseFolder(chosen);
+  }, []);
+
+  const pickFolder = useLatestCallback(async (): Promise<void> => {
+    const chosen = await window.geniro.pickProjectFolder();
+    if (chosen) {
+      pickChatFolder(chosen);
+    }
   }, []);
 
   const folderProjectFor = composerProject.source === 'folder' ? folder : null;

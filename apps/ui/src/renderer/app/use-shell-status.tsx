@@ -49,18 +49,18 @@ export function useShellStatus({
   const { view, taskWaits } = appPages;
   const { showFirstPage } = windowState;
   const { forgetJumps } = wayAround;
-  const { apis, clientRef, agentIdentities, remote, needsYou } = shellData;
+  const { apis, client, agentIdentities, remote, needsYou } = shellData;
   const { openView } = startParts;
   const { daemonConnection } = daemonParts;
   const { knowledgeCounts, schedules, mcpWaiting } = shellActions;
 
-  const memoryWaiting = useMemoryWaitingCount(apis, clientRef.current);
-  const suggestedReplies = useSuggestedRepliesStatus(apis, clientRef.current);
+  const memoryWaiting = useMemoryWaitingCount(apis, client);
+  const suggestedReplies = useSuggestedRepliesStatus(apis, client);
   const suggestedRepliesNeedUser = suggestedReplies?.needsUser === true;
-  const cliAttention = useCliAttention(clientRef.current);
+  const cliAttention = useCliAttention(client);
   useNoticeReadingsReport({
     apis,
-    client: clientRef.current,
+    client,
     detections: cliAttention.detections,
     remote: isRemoteRuntime(),
   });
@@ -70,7 +70,7 @@ export function useShellStatus({
   );
   const resourceAlerts = useResourceAlerts({
     apis,
-    client: clientRef.current,
+    client,
     agentName,
   });
   const {
@@ -113,6 +113,8 @@ export function useShellStatus({
     memoryWaiting,
     suggestedRepliesNeedUser,
   };
+  const settingsWaiting = settingsWaitingCounts(settingsWaitingInput).total;
+  const settingsDetail = settingsWaitingTitles(settingsWaitingInput).total;
   const documentsWaiting = knowledgeCounts?.waiting ?? 0;
   const schedulesWaiting = attentionCount(schedules.schedules);
   const navCounts = useMemo(
@@ -121,21 +123,11 @@ export function useShellStatus({
       knowledge: documentsWaiting,
       mcp: mcpWaiting,
       scheduled: schedulesWaiting,
-      settings: settingsWaitingCounts(settingsWaitingInput).total,
+      settings: settingsWaiting,
     }),
-    [
-      needsYou,
-      documentsWaiting,
-      mcpWaiting,
-      schedulesWaiting,
-      memoryWaiting,
-      suggestedRepliesNeedUser,
-      cliAttention.updatesAvailable,
-      cliAttention.signInsNeeded,
-    ],
+    [needsYou, documentsWaiting, mcpWaiting, schedulesWaiting, settingsWaiting],
   );
   const navDetails = useMemo<NavDetails>(() => {
-    const total = settingsWaitingTitles(settingsWaitingInput).total;
     return {
       ...(documentsWaiting === 0
         ? {}
@@ -143,22 +135,14 @@ export function useShellStatus({
       ...(schedulesWaiting === 0
         ? {}
         : { scheduled: `${plural(schedulesWaiting, 'schedule')} to look at` }),
-      ...(total === '' ? {} : { settings: total }),
+      ...(settingsDetail === '' ? {} : { settings: settingsDetail }),
       ...(mcpWaiting === 0
         ? {}
         : {
             mcp: `${plural(mcpWaiting, 'connection')} ${mcpWaiting === 1 ? 'needs' : 'need'} you`,
           }),
     };
-  }, [
-    documentsWaiting,
-    schedulesWaiting,
-    mcpWaiting,
-    memoryWaiting,
-    suggestedRepliesNeedUser,
-    cliAttention.updatesAvailable,
-    cliAttention.signInsNeeded,
-  ]);
+  }, [documentsWaiting, schedulesWaiting, mcpWaiting, settingsDetail]);
   /** A page's own name in its section's menu or tabs: its list, whatever it has open. */
   const openPage = useLatestCallback(
     (next: AppView): void => {

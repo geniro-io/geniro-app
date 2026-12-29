@@ -2,6 +2,7 @@ import { ErrorText } from '../../components/error-text';
 import { FloatingStatusCard } from '../../components/floating-status';
 import { SaveState } from '../../components/save-state';
 import { Select } from '../../components/ui/select';
+import { useRefValue } from '../../components/use-ref-value';
 import { ChangedElsewhereNotice } from '../changed-elsewhere-notice';
 import { HeldProblems } from '../held-problems';
 import { memberLabels } from '../member-pick';
@@ -85,11 +86,12 @@ export function useTeamBanner({
     void readBack(CHANGED_ELSEWHERE);
   };
   /** What Edit team compares its fields with: never the values its own refused Save left in the editor. */
-  const savedMeta = metaBeforeRenameRef.current ?? team;
+  const metaBeforeRename = useRefValue(metaBeforeRenameRef);
+  const savedMeta = metaBeforeRename ?? team;
   const stagesConflict =
     stagesAsked === null || unsavedBesideStages() ? null : stagesAsked;
-  const savingNewTeam =
-    deletedCopy && newTeamSave === openGenerationRef.current;
+  const openGeneration = useRefValue(openGenerationRef);
+  const savingNewTeam = deletedCopy && newTeamSave === openGeneration;
   const teamSaveStateProps: React.ComponentProps<typeof TeamSaveState> = {
     status: autosave.status,
     held:

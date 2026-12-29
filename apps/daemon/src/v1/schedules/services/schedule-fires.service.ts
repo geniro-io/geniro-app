@@ -461,7 +461,6 @@ export class ScheduleFiresService {
         },
         startSha: input.startSha,
         startDirty: input.startDirty,
-        repositorySource: input.repositorySource,
         customInstructions: input.customInstructions,
         replyLanguage: input.replyLanguage,
         agentOptions: input.agentOptions,

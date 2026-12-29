@@ -662,6 +662,7 @@ export const settingsPatchSchema = z.strictObject({
     .max(MAX_CONFIG_PROFILES)
     .optional(),
   machines: z.array(machineSchema).max(MAX_MACHINES).optional(),
+  machineFiles: z.record(absolutePath, z.boolean()).optional(),
   lastChatTarget: chatTarget.nullable().optional(),
   // The daemon's ChatApprovalMode, kept OPAQUE here: its vocabulary belongs to
   // the daemon, and the main process holds no daemon shapes. Bounded so a

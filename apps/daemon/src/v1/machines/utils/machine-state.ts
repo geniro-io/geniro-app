@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
-import type { RunMachine } from '../machines.types';
+import { BroughtCodeSchema, type RunMachine } from '../machines.types';
 
-const placeSourceSchema = z.object({
-  repositoryUrl: z.string(),
-  ref: z.string(),
+/** Where a chat's code came from. */
+const codeSourceSchema = z.object({
+  /** The folder of this Mac it was started in. */
   folder: z.string(),
+  /** What its folder there was cut from, in the words of the process that runs git. */
+  place: z.record(z.string(), z.unknown()),
 });
-export type PlaceSource = z.infer<typeof placeSourceSchema>;
+export type CodeSource = z.infer<typeof codeSourceSchema>;
 
 /**
  * What this Geniro holds beside its copy of a chat of another machine
@@ -20,8 +22,9 @@ const MachineStateSchema = z.object({
   wire: z.record(z.string(), z.unknown()),
   heardAt: z.string(),
   gone: z.boolean().default(false),
-  /** What the machine cut the chat's folder from, to cut it again after an archive. */
-  source: placeSourceSchema.nullable().default(null),
+  /** Kept to cut the chat's folder again after an archive, and to bring its work back. */
+  source: codeSourceSchema.nullable().default(null),
+  brought: BroughtCodeSchema.nullable().default(null),
   /** A digest of each table besides the rows, as last copied. */
   tables: z.record(z.string(), z.string()).default({}),
 });
@@ -45,6 +48,8 @@ export function machineOf(state: MachineState): RunMachine {
     name: state.machine.name,
     heardAt: state.heardAt,
     gone: state.gone,
+    folder: state.source?.folder ?? null,
+    brought: state.brought,
   };
 }
 

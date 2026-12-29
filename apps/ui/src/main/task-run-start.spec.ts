@@ -85,7 +85,6 @@ function deps(over: Partial<RunStartDeps> = {}): RunStartDeps {
       reused: false,
     })),
     discardWorktree: vi.fn(async () => true),
-    repositoryBase: vi.fn(async () => null),
     gitStamp: vi.fn(async () => ({ sha: START_SHA, dirty: false })),
     changedFiles: vi.fn(async () => 0),
     agentOptions: () => ({ claude: { browserTools: true } }),
@@ -450,20 +449,14 @@ describe('startCardPress', () => {
     });
   });
 
-  it('makes no worktree for a card whose agent works on another machine, and sends what it starts from', async () => {
+  it('makes no worktree for a card whose agent works on another machine', async () => {
     const { starts } = daemon({
       card: card(),
       projectFolder: '/repo',
       workplace: { place: 'machine' },
       start: { status: 201 },
     });
-    const repositorySource = {
-      repositoryUrl: 'https://github.com/acme/shelf',
-      ref: 'main',
-      pushed: true,
-      folder: '',
-    };
-    const d = deps({ repositoryBase: vi.fn(async () => repositorySource) });
+    const d = deps();
 
     const result = await startCardPress(
       d,
@@ -474,7 +467,7 @@ describe('startCardPress', () => {
 
     expect(result).toEqual({ ok: true });
     expect(d.prepareWorktree).not.toHaveBeenCalled();
-    expect(starts[0]).toMatchObject({ repositorySource });
+    expect(starts).toHaveLength(1);
     expect(starts[0]).not.toHaveProperty('branch');
   });
 

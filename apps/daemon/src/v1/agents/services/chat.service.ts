@@ -103,7 +103,6 @@ import {
   type PressTrace,
   type ProjectChatSource,
   type RecommendationApply,
-  type RepositorySource,
   type RestartContinuationCommand,
   type ReviewPayload,
   type RowOrigin,
@@ -690,7 +689,6 @@ function monitorSinkOf(runId: string, cwd: string): MonitorSink {
 export type PlacedChatInput = Parameters<ChatService['createChat']>[0] & {
   /** Where the chat runs; absent and null are this Mac. */
   location?: string | null;
-  repositorySource?: RepositorySource | null;
 };
 
 /**

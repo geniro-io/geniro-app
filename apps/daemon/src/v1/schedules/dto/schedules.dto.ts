@@ -79,7 +79,6 @@ export const startScheduleFireSchema = startTaskRunSchema
   .pick({
     startSha: true,
     startDirty: true,
-    repositorySource: true,
     customInstructions: true,
     replyLanguage: true,
     agentOptions: true,

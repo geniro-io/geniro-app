@@ -3718,6 +3718,67 @@ export type BlockedTaskKind = typeof BlockedTaskKind[keyof typeof BlockedTaskKin
 /**
  * 
  * @export
+ * @interface BroughtCode
+ */
+export interface BroughtCode {
+    /**
+     * 
+     * @type {string}
+     * @memberof BroughtCode
+     */
+    branch: string | null;
+    /**
+     * Files written, changed or removed in the folder
+     * @type {number}
+     * @memberof BroughtCode
+     */
+    files: number;
+    /**
+     * Paths left as they are here or that could not come
+     * @type {Array<string>}
+     * @memberof BroughtCode
+     */
+    left: Array<string>;
+    /**
+     * 
+     * @type {number}
+     * @memberof BroughtCode
+     */
+    leftCount: number;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof BroughtCode
+     */
+    nothingNew: boolean;
+    /**
+     * git here is too old to put it into the folder
+     * @type {boolean}
+     * @memberof BroughtCode
+     */
+    branchOnly: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof BroughtCode
+     */
+    canUndo: boolean;
+    /**
+     * It was taken out of the folder again
+     * @type {boolean}
+     * @memberof BroughtCode
+     */
+    undone: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof BroughtCode
+     */
+    at: string;
+}
+/**
+ * 
+ * @export
  * @interface CallActivity
  */
 export interface CallActivity {
@@ -7063,12 +7124,6 @@ export interface CreateChatDto {
     location?: string | null;
     /**
      * 
-     * @type {CreateChatDtoRepositorySource}
-     * @memberof CreateChatDto
-     */
-    repositorySource?: CreateChatDtoRepositorySource | null;
-    /**
-     * 
      * @type {string}
      * @memberof CreateChatDto
      */
@@ -7088,37 +7143,6 @@ export interface CreateChatDto {
 }
 
 
-/**
- * 
- * @export
- * @interface CreateChatDtoRepositorySource
- */
-export interface CreateChatDtoRepositorySource {
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateChatDtoRepositorySource
-     */
-    repositoryUrl: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateChatDtoRepositorySource
-     */
-    ref: string | null;
-    /**
-     * `origin` has that branch with every commit made here
-     * @type {boolean}
-     * @memberof CreateChatDtoRepositorySource
-     */
-    pushed: boolean;
-    /**
-     * Where in the repository the chat works; empty for its root
-     * @type {string}
-     * @memberof CreateChatDtoRepositorySource
-     */
-    folder?: string;
-}
 /**
  * 
  * @export
@@ -15292,6 +15316,12 @@ export interface MachineLinksConfigDto {
      * @memberof MachineLinksConfigDto
      */
     gitIdentity?: MachineLinksConfigDtoGitIdentity | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineLinksConfigDto
+     */
+    codeDoor?: number | null;
 }
 /**
  * 
@@ -15594,12 +15624,6 @@ export interface MachineStartDtoChat {
     location?: string | null;
     /**
      * 
-     * @type {MachineStartDtoRepositorySource}
-     * @memberof MachineStartDtoChat
-     */
-    repositorySource?: MachineStartDtoRepositorySource | null;
-    /**
-     * 
      * @type {string}
      * @memberof MachineStartDtoChat
      */
@@ -15637,37 +15661,6 @@ export interface MachineStartDtoChat {
 }
 
 
-/**
- * 
- * @export
- * @interface MachineStartDtoRepositorySource
- */
-export interface MachineStartDtoRepositorySource {
-    /**
-     * 
-     * @type {string}
-     * @memberof MachineStartDtoRepositorySource
-     */
-    repositoryUrl: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof MachineStartDtoRepositorySource
-     */
-    ref: string | null;
-    /**
-     * `origin` has that branch with every commit made here
-     * @type {boolean}
-     * @memberof MachineStartDtoRepositorySource
-     */
-    pushed: boolean;
-    /**
-     * Where in the repository the chat works; empty for its root
-     * @type {string}
-     * @memberof MachineStartDtoRepositorySource
-     */
-    folder?: string;
-}
 /**
  * 
  * @export
@@ -15740,12 +15733,6 @@ export interface MachineStartDtoTeam {
      * @memberof MachineStartDtoTeam
      */
     location?: string | null;
-    /**
-     * 
-     * @type {MachineStartDtoRepositorySource}
-     * @memberof MachineStartDtoTeam
-     */
-    repositorySource?: MachineStartDtoRepositorySource | null;
     /**
      * 
      * @type {string}
@@ -26230,6 +26217,18 @@ export interface RunMachine {
      * @memberof RunMachine
      */
     gone: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunMachine
+     */
+    folder: string | null;
+    /**
+     * 
+     * @type {BroughtCode}
+     * @memberof RunMachine
+     */
+    brought: BroughtCode | null;
 }
 /**
  * 
@@ -27150,43 +27149,6 @@ export interface RunTeamDto {
      * @memberof RunTeamDto
      */
     location?: string | null;
-    /**
-     * 
-     * @type {RunTeamDtoRepositorySource}
-     * @memberof RunTeamDto
-     */
-    repositorySource?: RunTeamDtoRepositorySource | null;
-}
-/**
- * 
- * @export
- * @interface RunTeamDtoRepositorySource
- */
-export interface RunTeamDtoRepositorySource {
-    /**
-     * 
-     * @type {string}
-     * @memberof RunTeamDtoRepositorySource
-     */
-    repositoryUrl: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof RunTeamDtoRepositorySource
-     */
-    ref: string | null;
-    /**
-     * `origin` has that branch with every commit made here
-     * @type {boolean}
-     * @memberof RunTeamDtoRepositorySource
-     */
-    pushed: boolean;
-    /**
-     * Where in the repository the chat works; empty for its root
-     * @type {string}
-     * @memberof RunTeamDtoRepositorySource
-     */
-    folder?: string;
 }
 /**
  * 
@@ -31298,47 +31260,10 @@ export interface StartSavedAgentRunDto {
     location?: string | null;
     /**
      * 
-     * @type {StartSavedAgentRunDtoRepositorySource}
-     * @memberof StartSavedAgentRunDto
-     */
-    repositorySource?: StartSavedAgentRunDtoRepositorySource | null;
-    /**
-     * 
      * @type {TeamOverlayMemberSettings}
      * @memberof StartSavedAgentRunDto
      */
     settings?: TeamOverlayMemberSettings;
-}
-/**
- * 
- * @export
- * @interface StartSavedAgentRunDtoRepositorySource
- */
-export interface StartSavedAgentRunDtoRepositorySource {
-    /**
-     * 
-     * @type {string}
-     * @memberof StartSavedAgentRunDtoRepositorySource
-     */
-    repositoryUrl: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof StartSavedAgentRunDtoRepositorySource
-     */
-    ref: string | null;
-    /**
-     * `origin` has that branch with every commit made here
-     * @type {boolean}
-     * @memberof StartSavedAgentRunDtoRepositorySource
-     */
-    pushed: boolean;
-    /**
-     * Where in the repository the chat works; empty for its root
-     * @type {string}
-     * @memberof StartSavedAgentRunDtoRepositorySource
-     */
-    folder?: string;
 }
 /**
  * 
@@ -31358,12 +31283,6 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     startDirty?: boolean;
-    /**
-     * 
-     * @type {StartScheduleFireDtoRepositorySource}
-     * @memberof StartScheduleFireDto
-     */
-    repositorySource?: StartScheduleFireDtoRepositorySource | null;
     /**
      * 
      * @type {string}
@@ -31394,37 +31313,6 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     twelveHourClock?: boolean;
-}
-/**
- * 
- * @export
- * @interface StartScheduleFireDtoRepositorySource
- */
-export interface StartScheduleFireDtoRepositorySource {
-    /**
-     * 
-     * @type {string}
-     * @memberof StartScheduleFireDtoRepositorySource
-     */
-    repositoryUrl: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof StartScheduleFireDtoRepositorySource
-     */
-    ref: string | null;
-    /**
-     * `origin` has that branch with every commit made here
-     * @type {boolean}
-     * @memberof StartScheduleFireDtoRepositorySource
-     */
-    pushed: boolean;
-    /**
-     * Where in the repository the chat works; empty for its root
-     * @type {string}
-     * @memberof StartScheduleFireDtoRepositorySource
-     */
-    folder?: string;
 }
 /**
  * 
@@ -31575,12 +31463,6 @@ export interface StartTaskRunDto {
      */
     startDirty?: boolean;
     /**
-     * 
-     * @type {StartTaskRunDtoRepositorySource}
-     * @memberof StartTaskRunDto
-     */
-    repositorySource?: StartTaskRunDtoRepositorySource | null;
-    /**
      * Extra instructions for this one press, on top of the card
      * @type {string}
      * @memberof StartTaskRunDto
@@ -31665,37 +31547,6 @@ export const StartTaskRunDtoStartedByEnum = {
 } as const;
 export type StartTaskRunDtoStartedByEnum = typeof StartTaskRunDtoStartedByEnum[keyof typeof StartTaskRunDtoStartedByEnum];
 
-/**
- * 
- * @export
- * @interface StartTaskRunDtoRepositorySource
- */
-export interface StartTaskRunDtoRepositorySource {
-    /**
-     * 
-     * @type {string}
-     * @memberof StartTaskRunDtoRepositorySource
-     */
-    repositoryUrl: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof StartTaskRunDtoRepositorySource
-     */
-    ref: string | null;
-    /**
-     * `origin` has that branch with every commit made here
-     * @type {boolean}
-     * @memberof StartTaskRunDtoRepositorySource
-     */
-    pushed: boolean;
-    /**
-     * Where in the repository the chat works; empty for its root
-     * @type {string}
-     * @memberof StartTaskRunDtoRepositorySource
-     */
-    folder?: string;
-}
 /**
  * 
  * @export
@@ -31791,12 +31642,6 @@ export interface StartThreadRunDto {
     startDirty?: boolean;
     /**
      * 
-     * @type {StartThreadRunDtoRepositorySource}
-     * @memberof StartThreadRunDto
-     */
-    repositorySource?: StartThreadRunDtoRepositorySource | null;
-    /**
-     * 
      * @type {string}
      * @memberof StartThreadRunDto
      */
@@ -31813,37 +31658,6 @@ export interface StartThreadRunDto {
      * @memberof StartThreadRunDto
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
-}
-/**
- * 
- * @export
- * @interface StartThreadRunDtoRepositorySource
- */
-export interface StartThreadRunDtoRepositorySource {
-    /**
-     * 
-     * @type {string}
-     * @memberof StartThreadRunDtoRepositorySource
-     */
-    repositoryUrl: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof StartThreadRunDtoRepositorySource
-     */
-    ref: string | null;
-    /**
-     * `origin` has that branch with every commit made here
-     * @type {boolean}
-     * @memberof StartThreadRunDtoRepositorySource
-     */
-    pushed: boolean;
-    /**
-     * Where in the repository the chat works; empty for its root
-     * @type {string}
-     * @memberof StartThreadRunDtoRepositorySource
-     */
-    folder?: string;
 }
 /**
  * 

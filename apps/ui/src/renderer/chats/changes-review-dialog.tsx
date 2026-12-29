@@ -45,6 +45,7 @@ import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { textHash } from '../text-hash';
+import { BringButton, type BringCode, BroughtLine } from './bring-code';
 import {
   buildChangesTree,
   type ChangeTreeNode,
@@ -459,6 +460,7 @@ function ReviewScreen({
   archived = false,
   threadName = null,
   chatTitle = null,
+  code = null,
   onRefresh,
   onClose,
 }: {
@@ -486,6 +488,8 @@ function ReviewScreen({
   threadName?: string | null;
   /** The chat the changes are of, named in the header where the page covers it. */
   chatTitle?: string | null;
+  /** The way of this work into the Mac's own folder, for a chat of another machine. */
+  code?: BringCode | null;
   onRefresh: () => void;
   onClose: () => void;
 }): React.JSX.Element {
@@ -1040,6 +1044,11 @@ function ReviewScreen({
           : `Send review · ${sendCount}`}
     </Button>
   );
+  const footReview = waitingToSend
+    ? waitingLine
+    : drafts.length > 0 && !archived
+      ? sendButton
+      : null;
   const finishShown =
     finishing && !archived && drafts.length > 0 && review.sending === 'idle';
   const lonePullRequest =
@@ -1158,6 +1167,7 @@ function ReviewScreen({
         items={menu}
         onSelect={onMenu}
       />
+      {narrow || code === null ? null : <BringButton code={code} />}
       {narrow
         ? null
         : waitingToSend
@@ -1194,6 +1204,7 @@ function ReviewScreen({
               : baseLine({ startSha, movedOffStart, upstreamBase })}
           </p>
         ) : null}
+        {code === null ? null : <BroughtLine code={code} />}
         {archived ? (
           <p className="shrink-0 border-b border-border px-5 py-2 text-[12.5px] text-muted-foreground max-sm:px-[16px] max-sm:text-[13px]">
             This chat is archived — unarchive it to comment on its changes.
@@ -1374,13 +1385,14 @@ function ReviewScreen({
             retry: review.retryRead,
           })}
         />
-        {narrow &&
-        (waitingToSend || (drafts.length > 0 && !archived)) &&
-        !finishShown ? (
+        {narrow && (footReview !== null || code !== null) && !finishShown ? (
           <div
             data-slot="review-foot"
             className="flex shrink-0 items-center gap-[8px] border-t border-border px-[16px] py-[8px]">
-            {waitingToSend ? waitingLine : sendButton}
+            {code === null || waitingToSend ? null : (
+              <BringButton code={code} touch />
+            )}
+            {footReview}
           </div>
         ) : null}
       </div>

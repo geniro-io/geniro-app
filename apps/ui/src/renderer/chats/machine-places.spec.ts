@@ -24,6 +24,8 @@ const machine: RunMachine = {
   name: 'Dev server',
   heardAt: HEARD,
   gone: false,
+  folder: '/proj',
+  brought: null,
 };
 const chat = { location: DEV.location, machine };
 

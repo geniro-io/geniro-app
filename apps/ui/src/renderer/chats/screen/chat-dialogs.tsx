@@ -5,6 +5,7 @@ import { isRemoteRuntime } from '../../remote/remote-session';
 import { currentRunSettings } from '../../run-settings';
 import { RunPopups } from '../agents-panel';
 import { AnalyzeThreadDialog } from '../analyze-thread-dialog';
+import { useBringCode } from '../bring-code';
 import { CallConversationDialog } from '../call-conversation-dialog';
 import { ChangesReviewDialog } from '../changes-review-dialog';
 import { GlobalChatSearchDialog } from '../global-chat-search-dialog';
@@ -230,6 +231,7 @@ export function ChatDialogs({
   const { renamedRun } = chatSections;
   const { callPopupRow } = shelf;
   const { openThreadLabel } = threadComposer;
+  const bringCode = useBringCode(apis.machines, activeRun ?? null);
   return (
     <>
       {threadPlugins.readers}
@@ -532,6 +534,7 @@ export function ChatDialogs({
           folder={activeRun.cwd ?? ''}
           threadId={activeRun.id}
           chatTitle={openThreadLabel(activeRun)}
+          code={bringCode}
           startSha={activeRun.startSha}
           baseSha={chatChanges.baseSha}
           review={review}

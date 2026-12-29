@@ -4,13 +4,17 @@ import { dirname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import { Injectable, Logger } from '@nestjs/common';
+import { NotFoundException } from '@packages/common';
 
 import { RunWireSchema } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
-import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
+import {
+  type BroughtCode,
+  MACHINE_EXCHANGE_FORMAT,
+} from '../../machines/machines.types';
 import {
   MachineClient,
   MachineRefusal,
@@ -22,8 +26,8 @@ import {
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { machineLocation } from '../../machines/utils/machine-location';
 import {
+  type CodeSource,
   type MachineState,
-  type PlaceSource,
   readMachineState,
 } from '../../machines/utils/machine-state';
 import { isTerminalRunStatus, type RunStatus } from '../../runs/runs.types';
@@ -96,7 +100,7 @@ export class MachineCopiesService {
   async adopt(
     link: OpenLink,
     page: CopyPage,
-    { mac, source }: { mac: MacColumns; source: PlaceSource },
+    { mac, source }: { mac: MacColumns; source: CodeSource },
   ): Promise<void> {
     const runId = String(page.run.id);
     this.runs.add(runId, link.id);
@@ -157,10 +161,27 @@ export class MachineCopiesService {
     return following.running;
   }
 
-  /** What the machine cut the chat's folder from. */
-  async sourceOf(runId: string): Promise<PlaceSource | null> {
+  /** Where the chat's code came from. */
+  async sourceOf(runId: string): Promise<CodeSource | null> {
     const own = await this.rows.runRow(runId);
     return own === undefined ? null : (stateOf(own)?.source ?? null);
+  }
+
+  /** The machine the chat runs on, or the refusal that says why it cannot be asked. */
+  async linkOf(runId: string): Promise<OpenLink> {
+    const own = await this.rows.runRow(runId);
+    const state = own === undefined ? null : stateOf(own);
+    if (state === null) {
+      throw new NotFoundException(
+        'RUN_NOT_FOUND',
+        `no chat ${runId} of another machine`,
+      );
+    }
+    return this.links.require(state.machine.id, state.machine.name);
+  }
+
+  async setBrought(runId: string, brought: BroughtCode): Promise<void> {
+    await this.rewriteState(runId, (state) => ({ ...state, brought }));
   }
 
   /** A page the agent has just shown is asked for before the next round of copying brings it. */
@@ -311,7 +332,7 @@ export class MachineCopiesService {
     link: OpenLink,
     runId: string,
     page: CopyPage,
-    first?: { own: RawRow; source: PlaceSource },
+    first?: { own: RawRow; source: CodeSource },
   ): Promise<boolean> {
     const wire = RunWireSchema.safeParse(page.wire);
     const written = await this.rows.fork().transactional(async (em) => {
@@ -334,6 +355,7 @@ export class MachineCopiesService {
         heardAt: new Date().toISOString(),
         gone: false,
         source: first?.source ?? before?.source ?? null,
+        brought: before?.brought ?? null,
         tables,
       };
       const row = {
@@ -352,20 +374,30 @@ export class MachineCopiesService {
 
   /** The chat was deleted there. What was copied stays readable. */
   private async markGone(runId: string): Promise<void> {
-    const marked = await this.rows.fork().transactional(async (em) => {
+    await this.rewriteState(runId, (state) =>
+      state.gone ? null : { ...state, gone: true },
+    );
+  }
+
+  /** Tells the windows when `change` answered a new state. */
+  private async rewriteState(
+    runId: string,
+    change: (state: MachineState) => MachineState | null,
+  ): Promise<void> {
+    const written = await this.rows.fork().transactional(async (em) => {
       const own = await this.rows.runRow(runId, em);
       const state = own === undefined ? null : stateOf(own);
+      const next = state === null ? null : change(state);
       return (
-        state !== null &&
-        !state.gone &&
+        next !== null &&
         (await this.rows.updateRun(
           runId,
-          { remote_state: JSON.stringify({ ...state, gone: true }) },
+          { remote_state: JSON.stringify(next) },
           em,
         ))
       );
     });
-    if (marked) {
+    if (written) {
       await this.announce(runId);
     }
   }

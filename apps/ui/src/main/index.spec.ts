@@ -196,6 +196,13 @@ vi.mock('./line-measurement-flush', () => ({
 vi.mock('./machine-links-push', () => ({
   MachineLinksPush: seen.classOf('machine links', { push: undefined }),
 }));
+vi.mock('./machine-code/code-door', () => ({
+  CodeDoor: seen.classOf('code door', {
+    open: () => new Promise(() => {}),
+    close: undefined,
+    port: null,
+  }),
+}));
 vi.mock('./machines/machine-windows', () => ({
   MachineWindows: seen.classOf('machineWindows', {
     shutdown: async () => undefined,
@@ -441,6 +448,7 @@ describe('the app’s start', () => {
       'ipc',
       'gateway.sync',
       'machines.start',
+      'code door.open',
       'localApi.sync',
       'updates.restoreLastAttempt',
       `updates.start(${DEFAULT_SETTINGS.checkForUpdates})`,
@@ -489,6 +497,7 @@ describe('a daemon that came up', () => {
       'browser jars swept',
       'settings pushed',
       'machines.links',
+      'code door.port',
       'machine links.push',
       'accounts pushed',
       'log flushed',
@@ -538,6 +547,7 @@ describe('a quit', () => {
       'daemon.stop(quit)',
       'gateway.stop',
       'localApi.stop',
+      'code door.close',
       'machines.stop',
       'app.quit',
     ]);

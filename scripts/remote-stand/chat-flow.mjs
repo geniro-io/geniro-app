@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * A chat of the Mac on a server of the user's own, with the real app on both
- * ends: it starts there from the folder's branch, is followed, answered and
- * read here, is only read while the server is away, catches up, and is put away
+ * ends: it starts there with the code this folder holds, is followed, answered
+ * and read here, its work is brought back, is only read while the server is away, catches up, and is put away
  * on both. Only the model is played (`fake-model.mjs`); the Mac's own agent
  * apps are stubs that fail every turn, so an answer can only be the server's.
  *
@@ -13,6 +13,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -115,16 +117,13 @@ async function scenario([{ line, there }]) {
       const row = await rowOf(runId);
       return row?.status === 'completed' && row;
     });
-  const source = () =>
-    mac.page(`window.geniro.getRepositorySource(${JSON.stringify(folder)})`);
-  const start = () =>
+  const start = (cwd = folder) =>
     mac.ask('POST', '/v1/chats', {
       runId: randomUUID(),
       agentKind: 'claude',
-      cwd: folder,
+      cwd,
       approval: 'auto',
       location: place.location,
-      repositorySource: source(),
     });
   const say = (runId, text) =>
     mac.ask('POST', `/v1/chats/${runId}/messages`, {
@@ -192,13 +191,65 @@ async function scenario([{ line, there }]) {
   await settled(id);
   await same();
 
-  step('a branch origin does not have is refused before anything is made');
+  step('work not pushed and not committed goes along; .env only once allowed');
   git('commit', '-q', '--allow-empty', '-m', 'feat: not pushed');
-  const unpushed = await start();
-  assert.equal(unpushed.body.code, 'MACHINE_BRANCH_NOT_PUSHED');
-  git('reset', '-q', '--hard', 'HEAD~1');
+  writeFileSync(join(folder, 'draft.txt'), 'draft\n');
+  writeFileSync(join(folder, '.env'), 'KEY=synthetic\n');
+  const head = git('rev-parse', 'HEAD');
+  const files = () =>
+    mac.page(`window.geniro.getMachineFiles(${JSON.stringify(folder)})`);
+  assert.deepEqual(files().files, ['.env']);
+  const without = await start();
+  assert.equal(without.status, 201, JSON.stringify(without.body));
+  assert.equal(
+    await there(`git -C '${without.body.cwd}' rev-parse HEAD`),
+    head,
+  );
+  assert.equal(await there(`cat '${without.body.cwd}/draft.txt'`), 'draft');
+  assert.equal(await exists(`${without.body.cwd}/.env`), false);
+  mac.page(
+    `window.geniro.allowMachineFiles(${JSON.stringify(files().project)}, true)`,
+  );
+  const whole = await start();
+  assert.equal(whole.status, 201, JSON.stringify(whole.body));
+  assert.equal(await there(`cat '${whole.body.cwd}/.env'`), 'KEY=synthetic');
 
-  step('a task whose agent works there starts from main at origin');
+  step('the work comes back into the folder and onto a branch, and out again');
+  const work = whole.body.id;
+  await say(
+    work,
+    `@@ Bash ${JSON.stringify({ command: 'echo agent > agent.txt; git add agent.txt; git commit -qm "feat: agent"; echo more >> draft.txt; echo both > README.md' })}\n@@ say Done.`,
+  );
+  await settled(work);
+  writeFileSync(join(folder, 'README.md'), 'mine\n');
+  const status = git('status', '--porcelain');
+  const bring = (path = '') =>
+    mac.ask('POST', `/v1/machines/chats/${work}/bring${path}`);
+  const brought = await bring();
+  assert.equal(brought.status, 200, JSON.stringify(brought.body));
+  assert.deepEqual(brought.body.left, ['README.md']);
+  assert.equal(readFileSync(join(folder, 'agent.txt'), 'utf8'), 'agent\n');
+  assert.equal(
+    readFileSync(join(folder, 'draft.txt'), 'utf8'),
+    'draft\nmore\n',
+  );
+  assert.equal(readFileSync(join(folder, 'README.md'), 'utf8'), 'mine\n');
+  assert.equal(git('rev-parse', 'HEAD'), head);
+  assert.equal(git('show', `${brought.body.branch}:README.md`), 'both');
+  assert.equal((await bring('/undo')).body.undone, true);
+  assert.equal(git('status', '--porcelain'), status);
+
+  step('a folder that is no repository works there too');
+  const notes = join(mkdtempSync(join(tmpdir(), 'geniro-notes-')), 'notes');
+  mkdirSync(notes);
+  writeFileSync(join(notes, 'plan.md'), 'plan\n');
+  const plain = await start(notes);
+  assert.equal(plain.status, 201, JSON.stringify(plain.body));
+  assert.equal(await there(`cat '${plain.body.cwd}/plan.md'`), 'plan');
+
+  step(
+    'a task whose agent works there starts from the commit here, without what is not committed',
+  );
   const project = await mac.ask('POST', '/v1/projects', {
     name: 'Shelf',
     folder,
@@ -224,6 +275,8 @@ async function scenario([{ line, there }]) {
   assert.equal(card.status, 'in_progress');
   const run = await settled(card.runId);
   assert.equal(run.location, place.location);
+  assert.equal(await there(`git -C '${run.cwd}' rev-parse HEAD`), head);
+  assert.equal(await exists(`${run.cwd}/draft.txt`), false);
   assert.match(
     JSON.stringify(await rowsHere(card.runId)),
     /The guide is written/u,

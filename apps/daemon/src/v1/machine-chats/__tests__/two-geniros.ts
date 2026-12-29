@@ -8,17 +8,79 @@ import { MACHINE_LOCATION_PREFIX } from '../../machines/machines.types';
 
 export const MACHINE_ID = 'dev-server';
 export const LOCATION = `${MACHINE_LOCATION_PREFIX}${MACHINE_ID}`;
-export const SOURCE = {
-  repositoryUrl: 'https://example.test/acme/shelf.git',
-  ref: 'main',
-  pushed: true,
-  folder: '',
+
+/** What the process that runs git on this Mac is asked, and what it answers: it sends a chat's code to `cwd` there and brings it back. */
+export class CodeDoor {
+  readonly asked: { path: string; body: Record<string, unknown> }[] = [];
+  /** The next ask is refused with these words. */
+  refusal: string | null = null;
+  left: string[] = [];
+  private readonly server = createServer((incoming, outgoing) => {
+    const chunks: Buffer[] = [];
+    incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
+    incoming.on('end', () => {
+      const reply = (status: number, body: unknown): void => {
+        outgoing.writeHead(status).end(JSON.stringify(body));
+      };
+      if (incoming.headers['x-geniro-main'] !== this.token()) {
+        reply(403, { message: 'not for you' });
+        return;
+      }
+      const path = incoming.url ?? '';
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as Record<
+        string,
+        unknown
+      >;
+      this.asked.push({ path, body });
+      if (this.refusal !== null) {
+        reply(409, { message: this.refusal });
+        this.refusal = null;
+        return;
+      }
+      reply(200, path === '/place' ? this.placed(body) : BROUGHT);
+    });
+  });
+
+  constructor(
+    private readonly cwd: string,
+    private readonly token: () => string,
+  ) {}
+
+  private placed({ again }: Record<string, unknown>) {
+    return {
+      cwd: this.cwd,
+      projectId: null,
+      place: again ?? { head: 'a'.repeat(40), work: 'b'.repeat(40), more: 1 },
+      left: this.left,
+    };
+  }
+
+  async listen(): Promise<number> {
+    await new Promise<void>((resolve) => {
+      this.server.listen(0, '127.0.0.1', resolve);
+    });
+    return (this.server.address() as AddressInfo).port;
+  }
+
+  close(): void {
+    this.server.close();
+  }
+}
+
+export const BROUGHT = {
+  branch: 'geniro/chat-12345678',
+  files: 2,
+  left: ['notes.md'],
+  leftCount: 1,
+  nothingNew: false,
+  branchOnly: false,
+  canUndo: true,
 };
 
 /**
  * The way from this Mac to a server's daemon as the tunnel and the gateway are:
- * the owner's session lets a request in, the launch token goes on beyond it,
- * and the bridge puts a chat in `cwd`. `cut` ends every connection and takes no
+ * the owner's session lets a request in and the launch token goes on beyond
+ * it. `cut` ends every connection and takes no
  * new one; `cutAfter` ends every one once they have carried that many bytes
  * back between them; `loseCopies` leaves that many asks for a copy unanswered;
  * `holdCopy` keeps the next copy back until it is let go; `facts` stands in
@@ -41,10 +103,7 @@ export class Gateway {
   private open = true;
   private readonly server: Server;
 
-  constructor(
-    private readonly daemon: () => DaemonInfo,
-    private readonly cwd: string,
-  ) {
+  constructor(private readonly daemon: () => DaemonInfo) {
     this.server = createServer((incoming, outgoing) => {
       const chunks: Buffer[] = [];
       incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -66,11 +125,7 @@ export class Gateway {
           };
           this.calls.push(call);
           outgoing.writeHead(200, { 'content-type': 'application/json' });
-          outgoing.end(
-            JSON.stringify({
-              value: { cwd: this.cwd, projectId: null, startSha: null },
-            }),
-          );
+          outgoing.end(JSON.stringify({}));
           return;
         }
         if (this.facts !== null && path === '/v1/machine-exchange') {

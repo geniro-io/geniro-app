@@ -240,9 +240,6 @@ async function scenario(servers) {
       cwd: shelf,
       approval: 'auto',
       location: `machine:${machine}`,
-      repositorySource: app.page(
-        `window.geniro.getRepositorySource(${JSON.stringify(shelf)})`,
-      ),
     });
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const said = await app.ask('POST', `/v1/chats/${made.body.id}/messages`, {

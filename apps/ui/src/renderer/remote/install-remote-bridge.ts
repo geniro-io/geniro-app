@@ -782,9 +782,13 @@ export function installRemoteBridge(): void {
       invoke(IPC.callMachine, [id, method, args]) as ReturnType<
         GeniroApi[typeof method]
       >,
-    getRepositorySource: (dir) =>
-      invoke(IPC.getRepositorySource, [dir]) as ReturnType<
-        GeniroApi['getRepositorySource']
+    getMachineFiles: (dir) =>
+      invoke(IPC.getMachineFiles, [dir]) as ReturnType<
+        GeniroApi['getMachineFiles']
+      >,
+    allowMachineFiles: (project, allowed) =>
+      invoke(IPC.allowMachineFiles, [project, allowed]) as ReturnType<
+        GeniroApi['allowMachineFiles']
       >,
     getAccessKeys: () =>
       invoke(IPC.getAccessKeys) as ReturnType<GeniroApi['getAccessKeys']>,

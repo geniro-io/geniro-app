@@ -747,14 +747,13 @@ export function createPreloadStub(
       note('callMachine');
       return Promise.reject(new Error('No machine in this fixture.'));
     }) as GeniroApi['callMachine'],
-    getRepositorySource: () => {
-      note('getRepositorySource');
-      return Promise.resolve({
-        repositoryUrl: null,
-        ref: null,
-        pushed: false,
-        folder: '',
-      });
+    getMachineFiles: (dir) => {
+      note('getMachineFiles');
+      return Promise.resolve({ project: dir, files: [], allowed: null });
+    },
+    allowMachineFiles: () => {
+      note('allowMachineFiles');
+      return Promise.resolve();
     },
     getAccessKeys: () => {
       note('getAccessKeys');

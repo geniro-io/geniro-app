@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   HttpCode,
+  Param,
+  Post,
   Put,
   UseGuards,
 } from '@nestjs/common';
@@ -10,19 +12,27 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
 import { MainOnlyGuard } from '../../../auth/main-only.guard';
-import type { MachinePlaces } from '../../machines/machines.types';
+import type { BroughtCode, MachinePlaces } from '../../machines/machines.types';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import {
+  BroughtCodeDto,
   MachineLinksConfigDto,
   MachinePlacesDto,
 } from '../dto/machine-chats.dto';
+import {
+  MachineCodeService,
+  refusalAsHttp,
+} from '../services/machine-code.service';
 
 /** The user's other machines a chat can be started on. */
 @Controller('v1/machines')
 @ApiTags('machines')
 @ApiBearerAuth()
 export class MachinesController {
-  constructor(private readonly links: MachineLinks) {}
+  constructor(
+    private readonly links: MachineLinks,
+    private readonly code: MachineCodeService,
+  ) {}
 
   @Get()
   @ApiOperation({ operationId: 'listMachinePlaces' })
@@ -40,5 +50,22 @@ export class MachinesController {
   set(@Body() body: MachineLinksConfigDto): MachinePlaces {
     this.links.set(body);
     return this.links.places();
+  }
+
+  /** What the agent did there, onto a branch of this Mac and into the folder the chat was started in. */
+  @Post('chats/:runId/bring')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'bringMachineChat' })
+  @ZodResponse({ status: 200, type: BroughtCodeDto })
+  bring(@Param('runId') runId: string): Promise<BroughtCode> {
+    return refusalAsHttp(this.code.bring(runId));
+  }
+
+  @Post('chats/:runId/bring/undo')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'undoMachineChatBring' })
+  @ZodResponse({ status: 200, type: BroughtCodeDto })
+  undoBring(@Param('runId') runId: string): Promise<BroughtCode> {
+    return refusalAsHttp(this.code.undo(runId));
   }
 }

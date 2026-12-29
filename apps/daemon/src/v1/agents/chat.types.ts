@@ -5562,27 +5562,6 @@ export const DEFAULT_KEPT_SESSION_IDLE_MINUTES = 60;
 export const MIN_KEPT_SESSION_IDLE_MINUTES = 5;
 export const MAX_KEPT_SESSION_IDLE_MINUTES = 180;
 
-/** What Electron main read of the project folder: the daemon runs no git. */
-export const RepositorySourceSchema = z
-  .object({
-    repositoryUrl: z
-      .string()
-      .max(2_000)
-      .nullable()
-      .describe('The folder’s `origin`, with no login in it'),
-    ref: z.string().max(400).nullable().describe('The branch to start from'),
-    pushed: z
-      .boolean()
-      .describe('`origin` has that branch with every commit made here'),
-    folder: z
-      .string()
-      .max(1_000)
-      .default('')
-      .describe('Where in the repository the chat works; empty for its root'),
-  })
-  .meta({ id: 'RepositorySource' });
-export type RepositorySource = z.infer<typeof RepositorySourceSchema>;
-
 export const RunLocationSchema = z
   .string()
   .max(200)

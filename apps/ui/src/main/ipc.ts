@@ -22,6 +22,7 @@ import {
   type SettingsChangeResult,
   type TaskStartPlaceResult,
 } from '../shared/contracts';
+import { MAX_MACHINE_FILE_ANSWERS } from '../shared/machines';
 import type { RemoteAccessState } from '../shared/remote';
 import { SEARCH_MODEL_FAILURE_SENTENCES } from '../shared/search-model';
 import { SERVICE_UNREACHABLE } from '../shared/service-words';
@@ -143,10 +144,13 @@ import {
   lineMeasurementFlush,
 } from './line-measurement-flush';
 import {
-  chatPlaceSchema,
   placeChat,
+  prepareChatPlace,
   releaseChat,
 } from './machine-chats/chat-place';
+import { packChat, putChatCode, readChatCode } from './machine-code/chat-code';
+import { codeFolderOf, projectRootOf } from './machine-code/code-store';
+import { localFilesOf } from './machine-code/local-files';
 import type { MachinesService } from './machines/machines.service';
 import { ownWindows } from './machines/own-windows';
 import { applyTheme } from './native-appearance';
@@ -175,7 +179,6 @@ import type { AccessKeysService } from './remote/access-keys.service';
 import { afterRemoteAnswer } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
 import { isGuestAsking } from './remote/remote-caller';
-import { readRepositorySource } from './repository-source';
 import { isExecutable } from './resolve-binary';
 import { resolveFolder } from './resolve-folder';
 import { revealPath } from './reveal-path';
@@ -1551,25 +1554,61 @@ export function registerIpc({
         isGuestAsking(),
       ),
   );
-  handle(IPC.getRepositorySource, ALLOW_REMOTELY, (_event, dir: unknown) =>
-    readRepositorySource(gitDirSchema.parse(dir)),
+  handle(IPC.getMachineFiles, ALLOW_REMOTELY, async (_event, dir: unknown) => {
+    const folder = await codeFolderOf(gitDirSchema.parse(dir));
+    const project = projectRootOf(folder);
+    return {
+      project,
+      files: await localFilesOf(folder),
+      allowed: readSettings().machineFiles[project] ?? null,
+    };
+  });
+  handle(
+    IPC.allowMachineFiles,
+    ALLOW_REMOTELY,
+    (_event, project: unknown, allowed: unknown) => {
+      const named = gitDirSchema.parse(project);
+      const answer = z.boolean().nullable().parse(allowed);
+      const answers = Object.entries(readSettings().machineFiles).filter(
+        ([known]) => known !== named,
+      );
+      if (answer !== null) {
+        answers.push([named, answer]);
+      }
+      updateSettings({
+        machineFiles: Object.fromEntries(
+          answers.slice(-MAX_MACHINE_FILE_ANSWERS),
+        ),
+      });
+    },
   );
   const forAnotherGeniro = denyGuests(
     'prepares a folder for a chat of the owner’s other Geniro',
   );
+  const runningDaemon = async () =>
+    supervisor.getHandle() ?? (await supervisor.start());
+  handle(
+    MACHINE_IPC.prepareChat,
+    forAnotherGeniro,
+    async (_event, input: unknown) =>
+      prepareChatPlace(input, await runningDaemon()),
+  );
+  handle(MACHINE_IPC.putCode, forAnotherGeniro, (_event, input: unknown) =>
+    putChatCode(input),
+  );
   handle(
     MACHINE_IPC.placeChat,
     forAnotherGeniro,
-    async (_event, input: unknown) =>
-      placeChat(
-        chatPlaceSchema.parse(input),
-        supervisor.getHandle() ?? (await supervisor.start()),
-      ),
+    async (_event, input: unknown) => placeChat(input, await runningDaemon()),
+  );
+  handle(MACHINE_IPC.packChat, forAnotherGeniro, (_event, input: unknown) =>
+    packChat(input),
+  );
+  handle(MACHINE_IPC.readCode, forAnotherGeniro, (_event, input: unknown) =>
+    readChatCode(input),
   );
   handle(MACHINE_IPC.releaseChat, forAnotherGeniro, (_event, runId: unknown) =>
-    releaseChat(chatPlaceSchema.shape.runId.parse(runId), () =>
-      supervisor.getHandle(),
-    ),
+    releaseChat(z.uuid().parse(runId), () => supervisor.getHandle()),
   );
 
   const getAccessKeys = (): AccessKeysService => {

@@ -107,6 +107,8 @@ type PlacedTaskRun = StartTaskRun & {
   inCheckout: CheckoutState | null;
   /** Its agent works on another machine: `cwd` only names the repository. */
   elsewhere?: true;
+  /** There, a copy cut for the card alone; else the folder as it stands. */
+  freshCopy?: boolean;
 };
 
 function placeOf({ inCheckout, elsewhere }: PlacedTaskRun): TaskRunPlace {
@@ -119,8 +121,9 @@ function placeOf({ inCheckout, elsewhere }: PlacedTaskRun): TaskRunPlace {
 /** What a new run is made with, whichever start makes it. */
 interface NewRunSpec {
   cwd: string;
-  /** See `PlacedTeamRunInput.openingNote`. */
+  /** See `PlacedTeamRunInput`. */
   openingNote?: string;
+  freshCopy?: boolean;
   title: string;
   prompt: string;
   settings: Pick<
@@ -130,7 +133,6 @@ interface NewRunSpec {
     | 'agentOptions'
     | 'startSha'
     | 'startDirty'
-    | 'repositorySource'
   >;
   groupId: string | null;
   taskInstructions: (kind: 'agent' | 'team') => string | undefined;
@@ -349,21 +351,29 @@ export class TaskRunsService implements OnModuleInit {
     await this.assertNotAlreadyRunning(task, em);
     await this.assertAutopilotMayStart(project, task, input, em);
     const folder = task.folder ?? project.folder;
-    if (await this.isElsewhere(target, project.id)) {
-      if (input.checkout === true || input.branch !== undefined) {
-        throw workplaceChanged(task);
-      }
+    const elsewhere = await this.isElsewhere(target, project.id);
+    if (elsewhere && (input.checkout === true || input.branch !== undefined)) {
+      throw workplaceChanged(task);
+    }
+    const inCheckout = await checkoutStateOf(folder);
+    const ownCopy = !this.workplaces.usesCheckout(task, project, inCheckout);
+    if (elsewhere) {
       return this.startPlaced(
         task,
         project,
         target,
-        { ...input, cwd: folder, inCheckout: null, elsewhere: true },
+        {
+          ...input,
+          cwd: folder,
+          inCheckout: null,
+          elsewhere,
+          freshCopy: ownCopy,
+        },
         found,
         em,
       );
     }
-    const inCheckout = await checkoutStateOf(folder);
-    if (!this.workplaces.usesCheckout(task, project, inCheckout)) {
+    if (ownCopy) {
       if (input.checkout === true || input.branch === undefined) {
         throw workplaceChanged(task);
       }
@@ -509,6 +519,7 @@ export class TaskRunsService implements OnModuleInit {
       const brief = this.brief(task, input);
       const run = await this.newRun(target, {
         cwd: placed.cwd,
+        freshCopy: placed.freshCopy,
         title: task.title,
         prompt: brief,
         settings: input,
@@ -570,6 +581,7 @@ export class TaskRunsService implements OnModuleInit {
     const run = await this.newRun(target, {
       cwd,
       openingNote: elsewhere ? input.schedule?.firstRow : undefined,
+      freshCopy: input.schedule !== undefined,
       title: input.title,
       prompt: input.prompt,
       settings: input,
@@ -701,7 +713,7 @@ export class TaskRunsService implements OnModuleInit {
     if (target.kind === 'saved-agent') {
       return this.startAgent(target.agentId, spec.startedBy, {
         ...common,
-        repositorySource: spec.settings.repositorySource,
+        freshCopy: spec.freshCopy,
         openingNote: spec.openingNote,
         prompt: spec.prompt,
         taskInstructions: spec.taskInstructions('team'),

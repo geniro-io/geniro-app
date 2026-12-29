@@ -89,7 +89,6 @@ function deps(
     settleFireWorktree: vi.fn(async () => ({ removed: true })),
     standingFireIds: () => [],
     finishedFires: vi.fn(async () => new Set<string>()),
-    repositoryBase: vi.fn(async () => null),
     gitStamp: vi.fn(async (): Promise<GitStamp> => ({
       sha: START_SHA,
       dirty: false,
@@ -169,29 +168,22 @@ describe('ScheduleConductor', () => {
     expect(starts[0]?.body.branch).toBeNull();
   });
 
-  it('starts a fire of an agent on another machine from its folder’s repository, with no worktree to make or give back', async () => {
+  it('starts a fire of an agent on another machine with no worktree to make or give back', async () => {
     const { fetchMock, starts, failures, refuseWith } = daemon([
       dueFire('f1', { elsewhere: true }),
       dueFire('f2', { elsewhere: true }),
     ]);
     refuseWith.set('f2', { status: 400, body: '{"description":"No key"}' });
     vi.stubGlobal('fetch', fetchMock);
-    const repositorySource = {
-      repositoryUrl: 'https://github.com/acme/shelf',
-      ref: 'main',
-      pushed: true,
-      folder: '',
-    };
-    const d = deps({ repositoryBase: vi.fn(async () => repositorySource) });
+    const d = deps();
 
     await new ScheduleConductor(d).tick();
 
-    expect(d.repositoryBase).toHaveBeenCalledWith('/repo');
     expect(d.prepareFireWorktree).not.toHaveBeenCalled();
     expect(starts).toEqual([
       {
         fireId: 'f1',
-        body: expect.objectContaining({ branch: null, repositorySource }),
+        body: expect.objectContaining({ branch: null }),
       },
     ]);
     expect(failures).toMatchObject([

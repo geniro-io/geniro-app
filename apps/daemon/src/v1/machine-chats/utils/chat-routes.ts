@@ -76,6 +76,7 @@ const MARKS: Marks = {
       'handleGateway getGatewayNotAllowed deleteGatewayNotAllowed handle handleConversation getNotAllowed deleteNotAllowed getConversationNotAllowed deleteConversationNotAllowed',
     ],
   ],
+  MachinesController: [['here', 'bring undoBring']],
   MachineExchangeController: [['here', 'start copy ask finished file']],
   ThreadLessonsController: [['here', 'state reflect']],
   LessonSegmentsController: [['here', 'list']],

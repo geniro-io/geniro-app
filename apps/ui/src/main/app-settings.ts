@@ -40,6 +40,7 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'cliPaths',
   'daemonInspect',
   'lessons',
+  'machineFiles',
   'machines',
   'mcpMigrationDismissed',
   'mcpMigrationOffered',

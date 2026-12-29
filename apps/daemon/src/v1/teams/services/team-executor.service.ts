@@ -43,7 +43,6 @@ import {
   type UntrustedFolder,
 } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
-import type { RepositorySource } from '../../agents/chat.types';
 import {
   type AttachmentWire,
   type BrowserHostCardInput,
@@ -679,7 +678,8 @@ export type PlacedTeamRunInput = Omit<
 > & {
   /** Where the run works; null is this Mac, absent the saved agent's own place. */
   location?: string | null;
-  repositorySource?: RepositorySource | null;
+  /** On another machine: a copy from the project's base, not the folder as it stands with what is uncommitted. */
+  freshCopy?: boolean;
   /** The first row of a run on another machine: that machine alone writes them. */
   openingNote?: string;
 };

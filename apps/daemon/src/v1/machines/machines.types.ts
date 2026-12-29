@@ -91,6 +91,16 @@ export const MachineLinksConfigSchema = z.object({
     .describe(
       'What git signs commits with on this Mac, for a machine that has none',
     ),
+  codeDoor: z
+    .number()
+    .int()
+    .min(1)
+    .max(65_535)
+    .nullable()
+    .default(null)
+    .describe(
+      'The port of this Mac where Electron main sends and fetches a chat’s code; null while it does not listen',
+    ),
 });
 export type MachineLinksConfig = z.input<typeof MachineLinksConfigSchema>;
 
@@ -117,6 +127,35 @@ export const MachinePlacesSchema = z.object({
 });
 export type MachinePlaces = z.infer<typeof MachinePlacesSchema>;
 
+/**
+ * What Bring to this Mac did last with the work of a chat on another machine.
+ * TWIN: `BroughtCode` in `apps/ui/src/main/machine-code/code-bring.ts`, but for the last two.
+ */
+export const BroughtCodeSchema = z
+  .object({
+    branch: z
+      .string()
+      .nullable()
+      .describe('The branch of this Mac it is on; null outside a repository'),
+    files: z
+      .number()
+      .int()
+      .describe('Files written, changed or removed in the folder'),
+    left: z
+      .array(z.string())
+      .describe('Paths left as they are here or that could not come'),
+    leftCount: z.number().int(),
+    nothingNew: z.boolean(),
+    branchOnly: z
+      .boolean()
+      .describe('git here is too old to put it into the folder'),
+    canUndo: z.boolean(),
+    undone: z.boolean().describe('It was taken out of the folder again'),
+    at: z.string(),
+  })
+  .meta({ id: 'BroughtCode' });
+export type BroughtCode = z.infer<typeof BroughtCodeSchema>;
+
 /** The machine a chat runs on, on the chat's own row: it names one that was removed since. */
 export const RunMachineSchema = z
   .object({
@@ -128,6 +167,11 @@ export const RunMachineSchema = z
     gone: z
       .boolean()
       .describe('The chat was deleted there; this copy can only be read'),
+    folder: z
+      .string()
+      .nullable()
+      .describe('The folder of this Mac it was started in'),
+    brought: BroughtCodeSchema.nullable(),
   })
   .meta({ id: 'RunMachine' });
 export type RunMachine = z.infer<typeof RunMachineSchema>;

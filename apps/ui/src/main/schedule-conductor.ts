@@ -35,7 +35,6 @@ interface DueFire {
 export interface ScheduleConductorDeps extends Pick<
   RunStartDeps,
   | 'gitStamp'
-  | 'repositoryBase'
   | 'agentOptions'
   | 'customInstructions'
   | 'replyLanguage'

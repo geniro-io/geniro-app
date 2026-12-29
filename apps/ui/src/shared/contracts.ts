@@ -27,9 +27,9 @@ import type {
   AddMachineResult,
   FolderMethod,
   Machine,
+  MachineFiles,
   MachineView,
   RemovedMachine,
-  RepositorySource,
 } from './machines';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
@@ -787,6 +787,8 @@ export interface Settings {
   configProfiles: ConfigProfile[];
   /** The user's own machines, each running Geniro without a window. Changed through `addMachine` and `removeMachine`. */
   machines: Machine[];
+  /** Whether a project's settings files may go to those machines, by the project's folder. Changed through `allowMachineFiles`. */
+  machineFiles: Record<string, boolean>;
   /** The chat composer's last target — a CLI kind or `team:<slug>`. */
   lastChatTarget: string | null;
   /**
@@ -1318,6 +1320,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fastActions: [],
   configProfiles: [],
   machines: [],
+  machineFiles: {},
   lastChatTarget: null,
   lastApprovalMode: null,
   lastModels: {},
@@ -3363,8 +3366,10 @@ export interface GeniroApi {
     method: Method,
     args: Parameters<GeniroApi[Method]>,
   ): ReturnType<GeniroApi[Method]>;
-  /** Where another machine would get this folder's code: its branch and where that is published. */
-  getRepositorySource(dir: string): Promise<RepositorySource>;
+  /** The settings files a chat on another machine would start without, and what the user said of them. */
+  getMachineFiles(dir: string): Promise<MachineFiles>;
+  /** Keep the user's answer for a project; null forgets it, so the next start asks. */
+  allowMachineFiles(project: string, allowed: boolean | null): Promise<void>;
   /** The keys programs reach this Geniro's chats with, and where. */
   getAccessKeys(): Promise<AccessKeysState>;
   /** Make a key; its secret is in this answer and nowhere else. Refused to a paired device. */
@@ -3548,7 +3553,13 @@ export interface WorktreeRemoval {
  * TWIN: `apps/daemon/src/v1/machine-chats/services/machine-placement.service.ts`.
  */
 export const MACHINE_IPC = {
+  /** The project of the chat's code, and what of it is there already. */
+  prepareChat: 'geniro:prepareMachineChat',
+  putCode: 'geniro:putMachineCode',
   placeChat: 'geniro:placeMachineChat',
+  /** What the chat's folder holds now, on its way back. */
+  packChat: 'geniro:packMachineChat',
+  readCode: 'geniro:readMachineCode',
   releaseChat: 'geniro:releaseMachineChat',
 } as const;
 
@@ -3675,7 +3686,8 @@ export const IPC = {
   renameMachine: 'geniro:renameMachine',
   openMachine: 'geniro:openMachine',
   callMachine: 'geniro:callMachine',
-  getRepositorySource: 'geniro:getRepositorySource',
+  getMachineFiles: 'geniro:getMachineFiles',
+  allowMachineFiles: 'geniro:allowMachineFiles',
   getAccessKeys: 'geniro:getAccessKeys',
   createAccessKey: 'geniro:createAccessKey',
   revokeAccessKey: 'geniro:revokeAccessKey',

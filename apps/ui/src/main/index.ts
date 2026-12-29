@@ -62,6 +62,7 @@ import { KeepAwake } from './keep-awake';
 import { hideDataFolder } from './key-files';
 import { flushWindowsThen } from './line-measurement-flush';
 import { askDaemon } from './machine-chats/daemon-json';
+import { CodeDoor } from './machine-code/code-door';
 import {
   askMachinePlaces,
   type MachineLinksConfig,
@@ -336,6 +337,20 @@ const machines = new MachinesService({
   },
 });
 
+const codeDoor = new CodeDoor({
+  token: () => supervisor.mainToken(),
+  machine: (id) => (channel, args, timeoutMs) =>
+    machines.ask(id, channel, args, {
+      guest: false,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    }),
+  mayTake: (project) => readSettings().machineFiles[project] === true,
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'info', message, {
+      source: 'machines',
+    });
+  },
+});
 const ownGitIdentity = new OwnGitIdentity(
   () => readSettings().machines.length > 0,
   () => pushMachineLinks(),
@@ -344,6 +359,7 @@ function machineLinks(): MachineLinksConfig {
   return {
     machines: machines.links(),
     gitIdentity: ownGitIdentity.current(),
+    codeDoor: codeDoor.port(),
   };
 }
 function pushMachineLinks(): void {
@@ -1165,6 +1181,17 @@ function main(): void {
     // reason to delay the window — see `RemoteAccess.sync`'s own doc block.
     void access.sync();
     machines.start();
+    void codeDoor.open().then(
+      () => pushMachineLinks(),
+      (error: unknown) => {
+        void reportMainLog(
+          supervisor.getHandle(),
+          'error',
+          `no chat can be started on a machine: ${String(error)}`,
+          { source: 'machines' },
+        );
+      },
+    );
     ownGitIdentity.start();
     void localApi.sync();
     powerMonitor.on('resume', () => machines.checkNow());
@@ -1345,6 +1372,7 @@ function main(): void {
         () =>
           machineWindows.shutdown().finally(() => {
             ownGitIdentity.stop();
+            codeDoor.close();
             machines.stop();
           }),
         ...background.stops(),

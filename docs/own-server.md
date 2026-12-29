@@ -86,7 +86,11 @@ For GitLab install `glab` there and sign it in.
 
 In a new chat choose **Folder → Choose folder…** and type the path on the server, for example `~/work/shelf`.
 
-**From the Mac itself.** In a new chat of the Mac open the model menu and choose **Runs on → your server**. Any server whose agent apps the chat needs is there. The server clones the repository your folder has as `origin` into `~/Geniro/<name>`, unless one of its projects has it already, and the chat works in a copy of its own, on the branch `geniro/chat-…`. So the server needs access to that repository, which the GitHub step gives it, and the branch you start from has to be pushed.
+**From the Mac itself.** In a new chat of the Mac open the model menu and choose **Runs on → your server**. Any server whose agent apps the chat needs is there. The server clones the repository your folder has as `origin` into `~/Geniro/<name>`, unless one of its projects has it already, and gets from the Mac what `origin` does not have: commits you did not push and changes you did not commit. A folder it cannot clone comes from the Mac whole. The chat works in a copy of its own, on the branch `geniro/chat-…`.
+
+**`.env` and other settings files** stay on the Mac until you say otherwise: Geniro asks before the first chat of a project, and **Settings → Machines** keeps the answer. The agent is told which files stayed. Uncommitted files over 500 MB in all, large files kept with Git LFS that were committed and not pushed, and repositories inside the folder do not travel.
+
+**The work comes back** with **Changes → Bring to this Mac**: onto the branch `geniro/chat-…` of your repository and into the folder the chat was started in. What you changed there in the meantime is merged or, where the two do not fit, left as it is and named. Your current branch and what you have staged are not touched, and Undo takes the work out of the folder. Putting it into the folder needs git 2.38 or newer on the Mac; with an older one you get the branch.
 
 The chat runs with the server's agent logins, MCP servers, memory and knowledge. Yours stay on the Mac. Archiving it on the Mac archives it on the server and takes its copy of the repository away, with unfinished work committed to the branch first.
 

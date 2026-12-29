@@ -1,0 +1,308 @@
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({
+  app: { getPath: vi.fn(() => mocks.userData) },
+}));
+
+import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
+import { placeSchema } from './code-wire';
+
+/** Dozens of git processes on both sides. */
+const TIMEOUT_MS = 30_000;
+
+let two: MacAndServer;
+beforeEach(async () => {
+  two = new MacAndServer();
+  await two.open();
+  mocks.userData = two.data;
+  vi.stubEnv('HOME', two.home);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  two.close();
+});
+
+const read = (...path: string[]) => readFileSync(join(...path), 'utf8');
+
+describe(
+  'the code of a chat started on a server',
+  { timeout: TIMEOUT_MS },
+  () => {
+    it('is the folder as it stands here, unpushed commits and uncommitted changes with it', async () => {
+      two.clone();
+      two.write('unpushed.txt', 'unpushed');
+      const head = two.commit('not pushed');
+      two.write('a.txt', 'changed');
+      two.write('staged.txt', 'staged');
+      git(two.mac, 'add', 'staged.txt');
+      two.write('new/naïve file.txt', 'new');
+      git(two.mac, 'rm', '-q', '--cached', 'gone.txt');
+      execRemove(join(two.mac, 'gone.txt'));
+      const before = two.standing();
+      const objects = git(two.mac, 'count-objects', '-v');
+
+      const placed = await two.send();
+
+      expect(placed.cwd).toBe(join(two.data, 'worktrees', `chat-${RUN}`));
+      expect(placed.left).toEqual([]);
+      expect(git(placed.cwd, 'rev-parse', 'HEAD')).toBe(head);
+      expect(git(placed.cwd, 'branch', '--show-current')).toBe(
+        `geniro/chat-${RUN}`,
+      );
+      expect(read(placed.cwd, 'a.txt')).toBe('changed');
+      expect(read(placed.cwd, 'unpushed.txt')).toBe('unpushed');
+      expect(
+        git(
+          placed.cwd,
+          '-c',
+          'core.quotePath=false',
+          'status',
+          '--porcelain',
+          '-uall',
+        )
+          .split('\n')
+          .toSorted(),
+      ).toEqual([
+        ' D gone.txt',
+        ' M a.txt',
+        '?? "new/naïve file.txt"',
+        '?? staged.txt',
+      ]);
+      expect(two.standing()).toEqual(before);
+      expect(git(two.mac, 'count-objects', '-v')).toBe(objects);
+    });
+
+    it('comes from where the server can clone it, and only what is missing there from here', async () => {
+      two.clone();
+      two.write('apps/ui/page.txt', 'mine');
+
+      const placed = await two.send({ folder: join(two.mac, 'apps', 'ui') });
+
+      expect(placed.cwd.endsWith(`chat-${RUN}/apps/ui`)).toBe(true);
+      expect(read(placed.cwd, 'page.txt')).toBe('mine');
+      expect(two.projects).toEqual([
+        { id: 'p1', name: 'shelf', folder: join(two.home, 'Geniro', 'shelf') },
+      ]);
+      expect(git(two.projects[0]!.folder, 'remote', 'get-url', 'origin')).toBe(
+        two.shelfUrl,
+      );
+      expect(git(two.projects[0]!.folder, 'status', '--porcelain')).toBe('');
+    });
+
+    it('comes from here whole when the server is not let in at its address', async () => {
+      two.clone();
+      two.isShut = true;
+
+      const placed = await two.send();
+
+      expect(read(placed.cwd, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+      expect(git(placed.cwd, 'log', '--format=%s')).toBe('first');
+    });
+
+    it('comes from here when the clone here is shallow and the server is not let in', async () => {
+      two.clone();
+      two.write('b.txt', 'b');
+      two.commit('second');
+      git(two.root, 'clone', '-q', '--depth', '1', `file://${two.mac}`, 'thin');
+      git(join(two.root, 'thin'), 'remote', 'set-url', 'origin', two.shelfUrl);
+      two.isShut = true;
+
+      const placed = await two.send({ folder: join(two.root, 'thin') });
+
+      expect(git(placed.cwd, 'log', '--format=%s')).toBe('second');
+      expect(read(placed.cwd, 'b.txt')).toBe('b');
+    });
+
+    it('needs no address: a repository made here is made there once, and the next chat sends only what is new', async () => {
+      two.clone();
+      git(two.mac, 'remote', 'remove', 'origin');
+      writeFileSync(
+        join(two.mac, 'large.bin'),
+        Buffer.alloc(300_000, 'geniro-'),
+      );
+      two.write(
+        'noise.txt',
+        Array.from({ length: 40_000 }, (_, at) => `${at * 7919}`).join(' '),
+      );
+      two.commit('large');
+      await two.send();
+      const first = two.sent;
+
+      two.write('small.txt', 'small');
+      const placed = await two.send({ runId: OTHER_RUN });
+
+      expect(read(placed.cwd, 'small.txt')).toBe('small');
+      expect(two.projects).toHaveLength(1);
+      expect(first).toBeGreaterThan(50_000);
+      expect(two.sent - first).toBeLessThan(5_000);
+    });
+
+    it('is never mixed with another project of that name there', async () => {
+      two.clone();
+      git(two.mac, 'remote', 'remove', 'origin');
+      const theirs = join(two.home, 'Geniro', 'shelf');
+      mkdirSync(theirs, { recursive: true });
+      writeFileSync(join(theirs, 'theirs.txt'), 'theirs');
+
+      await two.send();
+
+      expect(two.projects[0]?.folder).toBe(`${theirs}-2`);
+      expect(read(theirs, 'theirs.txt')).toBe('theirs');
+      expect(existsSync(join(theirs, '.git'))).toBe(false);
+    });
+
+    it('needs no repository either', async () => {
+      const notes = join(two.root, 'notes');
+      two.write('plan.md', 'plan', notes);
+      two.write('.env', 'KEY=1', notes);
+
+      const placed = await two.send({ folder: notes });
+
+      expect(read(placed.cwd, 'plan.md')).toBe('plan');
+      expect(git(placed.cwd, 'status', '--porcelain')).toBe('');
+      expect(placed.left).toEqual(['.env']);
+      expect(existsSync(join(placed.cwd, '.env'))).toBe(false);
+      expect(existsSync(join(notes, '.git'))).toBe(false);
+    });
+
+    it('is the base as its server holds it for a card with a copy of its own', async () => {
+      two.clone();
+      const other = join(two.root, 'other');
+      git(two.root, 'clone', '-q', 'shelf.git', other);
+      two.write('newest.txt', 'newest', other);
+      const newest = two.commit('newest', other);
+      two.publish(other);
+      two.write('a.txt', 'half done');
+
+      const placed = await two.send({ freshCopy: true });
+
+      expect(git(placed.cwd, 'rev-parse', 'HEAD')).toBe(newest);
+      expect(git(placed.cwd, 'status', '--porcelain')).toBe('');
+      expect(read(two.mac, 'a.txt')).toBe('half done');
+    });
+
+    it('leaves settings files here until the user lets them go, and says which', async () => {
+      two.clone();
+      two.write('.gitignore', '.env*\n!.env.example\nlocal/\n');
+      two.write('.worktreeinclude', 'local/tool.json\n');
+      two.commit('ignore');
+      two.write('.env', 'KEY=1');
+      two.write('apps/ui/.env.local', 'KEY=2');
+      two.write('.env.example', 'KEY=');
+      two.write('local/tool.json', '{}');
+      two.write('local/cache.bin', 'cache');
+
+      const without = await two.send();
+      expect(without.left).toEqual([
+        '.env',
+        'apps/ui/.env.local',
+        'local/tool.json',
+      ]);
+      expect(existsSync(join(without.cwd, '.env'))).toBe(false);
+      expect(read(without.cwd, '.env.example')).toBe('KEY=');
+
+      two.mayTake = true;
+      const placed = await two.send({ runId: OTHER_RUN });
+      expect(placed.left).toEqual([]);
+      expect(read(placed.cwd, 'apps/ui/.env.local')).toBe('KEY=2');
+      expect(read(placed.cwd, 'local/tool.json')).toBe('{}');
+      expect(existsSync(join(placed.cwd, 'local/cache.bin'))).toBe(false);
+      expect(git(placed.cwd, 'log', '--all', '--format=%s', '--', '.env')).toBe(
+        '',
+      );
+      expect(existsSync(join(two.data, 'machine-code', OTHER_RUN))).toBe(false);
+    });
+
+    it('names a repository inside the folder, which git keeps apart', async () => {
+      two.clone();
+      const inner = join(two.mac, 'inner');
+      git(two.root, 'init', '-q', inner);
+      two.write('b.txt', 'b', inner);
+      two.commit('inner', inner);
+
+      const placed = await two.send();
+
+      expect(placed.left).toEqual(['inner/']);
+    });
+
+    it('does not start with more than a chat can take along, and names the largest file', async () => {
+      two.clone();
+      two.write('build.img', '');
+      truncateSync(join(two.mac, 'build.img'), 501 * 1024 * 1024);
+
+      await expect(two.send()).rejects.toThrow(
+        'The largest file is build.img, 501 MB',
+      );
+      expect(two.projects).toEqual([]);
+    });
+
+    it('keeps its folder while the chat is open, and has it again after an archive with what was unfinished', async () => {
+      two.clone();
+      two.write('.gitignore', '.env\n');
+      two.write('.env', 'KEY=1');
+      two.mayTake = true;
+      const { cwd, place } = await two.send();
+      writeFileSync(join(cwd, 'unfinished'), 'half');
+
+      await two.release();
+      expect(existsSync(cwd)).toBe(true);
+      two.archived = [RUN];
+      await two.release();
+      expect(existsSync(cwd)).toBe(false);
+
+      const again = await two.send({ again: place });
+      expect(again.cwd).toBe(cwd);
+      expect(read(cwd, 'unfinished')).toBe('half');
+      expect(read(cwd, '.env')).toBe('KEY=1');
+      expect(statSync(join(cwd, '.env')).mode & 0o777).toBe(0o644);
+    });
+  },
+);
+
+function execRemove(path: string): void {
+  git(join(path, '..'), 'clean', '-fdq', '--', path);
+}
+
+const PLACE = {
+  project: {
+    url: 'https://github.com/acme/shelf.git',
+    id: 'a'.repeat(64),
+    name: 'shelf',
+  },
+  folder: '',
+  head: 'b'.repeat(40),
+  work: null,
+};
+
+it.each([
+  [
+    'a program for an address',
+    { project: { ...PLACE.project, url: 'ext::sh -c id' } },
+  ],
+  [
+    'a folder of the machine for an address',
+    { project: { ...PLACE.project, url: '/etc' } },
+  ],
+  [
+    'a login in the address',
+    { project: { ...PLACE.project, url: 'https://a:b@x.example/c' } },
+  ],
+  ['a name that is a path', { project: { ...PLACE.project, name: '../etc' } }],
+  ['a name that is an option', { project: { ...PLACE.project, name: '-x' } }],
+  ['an option for a commit', { head: '--upload-pack=id' }],
+  ['a folder outside the project', { folder: '../../etc' }],
+])('a server is never asked for %s', (_what, over) => {
+  expect(placeSchema.safeParse(PLACE).success).toBe(true);
+  expect(placeSchema.safeParse({ ...PLACE, ...over }).success).toBe(false);
+});

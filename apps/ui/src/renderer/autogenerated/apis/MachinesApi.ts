@@ -16,6 +16,7 @@
 import * as runtime from '../runtime';
 import type {
   AskedOfChatDto,
+  BroughtCode,
   CopyPageDto,
   CopyRequestDto,
   FinishedChatsDto,
@@ -33,6 +34,10 @@ import type {
 export interface MachinesApiAskOfMachineChatRequest {
     runId: string;
     askedOfChatDto: AskedOfChatDto;
+}
+
+export interface MachinesApiBringMachineChatRequest {
+    runId: string;
 }
 
 export interface MachinesApiDeleteMachineKeyRequest {
@@ -67,6 +72,10 @@ export interface MachinesApiStartGivenChatRequest {
 
 export interface MachinesApiStartMachineKeyAgentRequest {
     machineKeyLoadDto: MachineKeyLoadDto;
+}
+
+export interface MachinesApiUndoMachineChatBringRequest {
+    runId: string;
 }
 
 /**
@@ -126,6 +135,51 @@ export class MachinesApi extends runtime.BaseAPI {
      */
     async askOfMachineChat(requestParameters: MachinesApiAskOfMachineChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SaidOfChatDto> {
         const response = await this.askOfMachineChatRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async bringMachineChatRaw(requestParameters: MachinesApiBringMachineChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<BroughtCode>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling bringMachineChat().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machines/chats/{runId}/bring`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async bringMachineChat(requestParameters: MachinesApiBringMachineChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<BroughtCode> {
+        const response = await this.bringMachineChatRaw(requestParameters, initOverrides);
         return await response.value();
     }
 
@@ -623,6 +677,51 @@ export class MachinesApi extends runtime.BaseAPI {
      */
     async startMachineKeyAgent(requestParameters: MachinesApiStartMachineKeyAgentRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MachineKeyAgentDto> {
         const response = await this.startMachineKeyAgentRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async undoMachineChatBringRaw(requestParameters: MachinesApiUndoMachineChatBringRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<BroughtCode>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling undoMachineChatBring().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machines/chats/{runId}/bring/undo`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async undoMachineChatBring(requestParameters: MachinesApiUndoMachineChatBringRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<BroughtCode> {
+        const response = await this.undoMachineChatBringRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

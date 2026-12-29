@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import type { RepositorySource } from '../agents/chat.types';
 import {
   type ChatApprovalMode,
   ChatApprovalModeSchema,
@@ -762,7 +761,6 @@ export interface ProjectRunStart extends Pick<
   | 'agentOptions'
   | 'startSha'
   | 'startDirty'
-  | 'repositorySource'
 > {
   projectId: string;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */
@@ -822,8 +820,6 @@ export const TaskViewWireSchema = z.object({
 export type TaskViewWire = z.infer<typeof TaskViewWireSchema>;
 
 export interface StartTaskRun {
-  /** The project's repository as main read it: what an agent on another machine starts from. */
-  repositorySource?: RepositorySource | null;
   branch?: string;
   /** Started with no worktree, in the card's folder as it is checked out. */
   checkout?: boolean;

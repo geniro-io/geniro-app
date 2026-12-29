@@ -17,10 +17,10 @@ import { MachinesController } from './controllers/machines.controller';
 import { MachineCopyDao } from './dao/machine-copy.dao';
 import { MachineStartDao } from './dao/machine-start.dao';
 import { MachineChatsInterceptor } from './services/machine-chats.interceptor';
+import { MachineCodeService } from './services/machine-code.service';
 import { MachineCopiesService } from './services/machine-copies.service';
 import { MachineExchangeService } from './services/machine-exchange.service';
 import { MachineForwardService } from './services/machine-forward.service';
-import { MachinePlacementService } from './services/machine-placement.service';
 import { MachineSocketsService } from './services/machine-sockets.service';
 import { MachineStartsService } from './services/machine-starts.service';
 
@@ -36,7 +36,7 @@ import { MachineStartsService } from './services/machine-starts.service';
     MachineExchangeService,
     MachineCopiesService,
     MachineSocketsService,
-    MachinePlacementService,
+    MachineCodeService,
     MachineStartsService,
     MachineForwardService,
     { provide: APP_INTERCEPTOR, useClass: MachineChatsInterceptor },

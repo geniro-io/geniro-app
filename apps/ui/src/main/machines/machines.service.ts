@@ -13,7 +13,7 @@ import {
   type RemovedMachine,
 } from '../../shared/machines';
 import type { SignInsForgotten } from './machine-answers';
-import { callBridge } from './machine-bridge';
+import { callBridge, MachineSilentError } from './machine-bridge';
 import {
   type ConnectionHost,
   failureOf,
@@ -101,11 +101,21 @@ export class MachinesService {
   }
 
   /** Asks the machine about a folder it holds; `guest` when a device paired with this Mac asked. */
-  async call(
+  call(
     id: string,
     method: FolderMethod,
     args: readonly unknown[],
     guest: boolean,
+  ): Promise<unknown> {
+    return this.ask(id, IPC[method], args, { guest });
+  }
+
+  /** A channel of the machine's own process; rejects with its words after its name. */
+  async ask(
+    id: string,
+    channel: string,
+    args: readonly unknown[],
+    options: { guest: boolean; timeoutMs?: number },
   ): Promise<unknown> {
     const machine = this.links().find((known) => known.id === id);
     if (machine === undefined) {
@@ -113,13 +123,14 @@ export class MachinesService {
     }
     const { name, port, session } = machine;
     if (port === null || session === null) {
-      throw new Error(`${name} does not answer.`);
+      throw new MachineSilentError(`${name} does not answer.`);
     }
-    return callBridge({ port, session }, IPC[method], args, guest).catch(
+    return callBridge({ port, session }, channel, args, options).catch(
       (error: unknown) => {
-        throw new Error(`${name}: ${failureOf(error).message}`, {
-          cause: error,
-        });
+        const { message } = failureOf(error);
+        throw error instanceof MachineSilentError
+          ? new MachineSilentError(`${name}: ${message}`, { cause: error })
+          : new Error(`${name}: ${message}`, { cause: error });
       },
     );
   }

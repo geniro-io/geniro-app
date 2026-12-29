@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -29,9 +30,11 @@ import {
 import { THREAD_OVERVIEW_PARTS } from './v1/agents/chat.types';
 import { writeScriptedClaude } from './v1/external-api/__tests__/scripted-claude';
 import {
+  BROUGHT,
+  CodeDoor,
   Gateway,
   LOCATION,
-  SOURCE,
+  MACHINE_ID,
 } from './v1/machine-chats/__tests__/two-geniros';
 
 /** A chat of this Mac that runs on the user's server: two real daemons and a way between them. */
@@ -48,6 +51,8 @@ let root: string;
 let mac: BootedDaemon;
 let server: BootedDaemon;
 let gateway: Gateway;
+let door: CodeDoor;
+let doorPort: number;
 
 interface Reply {
   status: number;
@@ -92,7 +97,7 @@ const setLinks = (machines: unknown[], headers = {}) =>
     mac,
     'PUT',
     '/v1/machines/links',
-    { machines },
+    { machines, codeDoor: doorPort },
     { 'x-geniro-main': mac.info.mainToken, ...headers },
   );
 const push = (state?: 'ready' | 'no-answer' | 'needs-update') =>
@@ -169,7 +174,6 @@ async function start(message?: string): Promise<string> {
     cwd: join(root, 'shelf'),
     approvalMode: 'ask',
     location: LOCATION,
-    repositorySource: SOURCE,
   });
   expect(started.status, JSON.stringify(started.body)).toBe(201);
   expect(started.body.id).toBe(runId);
@@ -222,14 +226,17 @@ beforeAllDaemon(async () => {
     'board',
     'lost',
     'unattended',
+    'copies',
   ]) {
     mkdirSync(join(root, folder));
   }
   writeFileSync(join(root, 'prompts.log'), '');
   writeScriptedClaude(join(root, 'claude'), join(root, 'prompts.log'));
   [mac, server] = await Promise.all([boot('mac'), boot('server')]);
-  gateway = new Gateway(() => server.info, join(root, 'there'));
+  gateway = new Gateway(() => server.info);
   await gateway.listen();
+  door = new CodeDoor(join(root, 'there'), () => mac.info.mainToken);
+  doorPort = await door.listen();
   expect((await push()).status).toBe(200);
   await vi.waitFor(async () => {
     const { body } = await ask(mac, 'GET', '/v1/machines');
@@ -239,6 +246,7 @@ beforeAllDaemon(async () => {
 
 afterAllDaemon(async () => {
   await gateway.close();
+  door.close();
   await Promise.all([stopDaemon(mac.child), stopDaemon(server.child)]);
   rmSync(root, { recursive: true, force: true });
 });
@@ -265,7 +273,12 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(wire).toMatchObject({
       location: LOCATION,
       status: 'completed',
-      machine: { name: 'Dev server', gone: false },
+      machine: {
+        name: 'Dev server',
+        gone: false,
+        folder: join(root, 'shelf'),
+        brought: null,
+      },
     });
     const [copy] = rowsOf<Record<string, unknown>>('mac', 'runs', runId);
     const [original] = rowsOf<Record<string, unknown>>('server', 'runs', runId);
@@ -277,17 +290,18 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(original).toMatchObject({
       location: null,
       cwd: join(root, 'there'),
+      start_sha: 'a'.repeat(40),
+      start_dirty: 1,
     });
-    expect(gateway.calls.at(-1)).toMatchObject({
-      channel: 'geniro:placeMachineChat',
-      args: [
-        {
-          runId,
-          repositoryUrl: SOURCE.repositoryUrl,
-          ref: 'main',
-          folder: '',
-        },
-      ],
+    expect(door.asked.at(-1)).toEqual({
+      path: '/place',
+      body: {
+        machineId: MACHINE_ID,
+        runId,
+        folder: join(root, 'shelf'),
+        freshCopy: false,
+        again: null,
+      },
     });
     await same(runId);
     expect(readFileSync(join(root, 'prompts.log'), 'utf8')).toContain('Hello');
@@ -494,7 +508,6 @@ describe('a chat of this Mac on the user’s server', () => {
       agentKind: 'claude',
       cwd: join(root, 'shelf'),
       location: LOCATION,
-      repositorySource: SOURCE,
     });
   const listed = (runId: string) =>
     vi.waitFor(async () =>
@@ -661,7 +674,6 @@ describe('a chat of this Mac on the user’s server', () => {
       cwd: join(root, 'shelf'),
       prompt: 'Hello both',
       location: LOCATION,
-      repositorySource: SOURCE,
     });
     expect(started.status, JSON.stringify(started.body)).toBe(201);
     expect(started.body).toMatchObject({
@@ -727,9 +739,10 @@ describe('a chat of this Mac on the user’s server', () => {
       mac,
       'POST',
       `/v1/schedules/fires/${due.fireId}/runs`,
-      { branch: null, repositorySource: SOURCE },
+      { branch: null },
     );
     expect(fired.status, JSON.stringify(fired.body)).toBe(201);
+    expect(door.asked.at(-1)?.body).toMatchObject({ freshCopy: true });
     await settled(fired.body.runId);
     await same(fired.body.runId);
     expect(JSON.stringify(itemsOf('mac', fired.body.runId))).toContain(
@@ -754,7 +767,6 @@ describe('a chat of this Mac on the user’s server', () => {
       const started = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
         from,
         prompt,
-        repositorySource: SOURCE,
       });
       expect(started.status, JSON.stringify(started.body)).toBe(201);
       return started.body.runId as string;
@@ -791,7 +803,6 @@ describe('a chat of this Mac on the user’s server', () => {
       const started = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
         from: status,
         startedBy,
-        repositorySource: SOURCE,
       });
       expect(started.status, JSON.stringify(started.body)).toBe(201);
       await settled(started.body.runId);
@@ -926,7 +937,6 @@ describe('a chat of this Mac on the user’s server', () => {
     const run = () =>
       ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
         from: 'todo',
-        repositorySource: SOURCE,
       });
     const before = await ask(server, 'GET', '/v1/teams/runs');
     gateway.loseStart();
@@ -962,6 +972,10 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(archived.body.archivedAt).not.toBeNull();
     expect(rowsOf<any>('server', 'runs', runId)[0].archived_at).not.toBeNull();
     await ask(mac, 'POST', `/v1/chats/${runId}/unarchive`);
+    expect(door.asked.at(-1)).toMatchObject({
+      path: '/place',
+      body: { runId, again: { head: 'a'.repeat(40), more: 1 } },
+    });
     expect(rowsOf<any>('server', 'runs', runId)[0].archived_at).toBeNull();
     expect((await row(mac, runId)).archivedAt).toBeNull();
   });
@@ -1049,24 +1063,95 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(rowsOf('mac', 'items', runId)).toEqual([]);
   });
 
-  it('refuses before anything is made when the code cannot get there', async () => {
-    const calls = gateway.calls.length;
-    const asked = {
+  it('makes no chat when its code cannot get there, and says why', async () => {
+    const before = (await ask(server, 'GET', '/v1/chats')).body.length;
+    door.refusal = 'Dev server: 612 MB here are not committed';
+
+    const refused = await ask(mac, 'POST', '/v1/chats', {
       agentKind: 'claude',
       cwd: join(root, 'shelf'),
       location: LOCATION,
-    };
-    for (const [source, code] of [
-      [{ ...SOURCE, pushed: false }, 'MACHINE_BRANCH_NOT_PUSHED'],
-      [{ ...SOURCE, repositoryUrl: null }, 'MACHINE_NO_REPOSITORY'],
-      [{ ...SOURCE, ref: null }, 'MACHINE_NO_BRANCH'],
-    ] as const) {
-      const refused = await ask(mac, 'POST', '/v1/chats', {
-        ...asked,
-        repositorySource: source,
+    });
+
+    expect(refused).toMatchObject({
+      status: 409,
+      body: { message: 'Dev server: 612 MB here are not committed' },
+    });
+    expect((await ask(server, 'GET', '/v1/chats')).body).toHaveLength(before);
+  });
+
+  it('tells the agent there which files stayed on this Mac', async () => {
+    door.left = ['.env', 'apps/ui/.env.local'];
+    const runId = await start('Look around');
+    door.left = [];
+
+    const [there] = rowsOf<any>('server', 'runs', runId);
+    expect(there.project_instructions).toContain('.env, apps/ui/.env.local');
+  });
+
+  it('gives a card and a schedule a copy of their own, and a card that works in the checkout the folder as it stands', async () => {
+    const projectId = await projectAt('copies');
+    execFileSync('git', ['init', '-q', join(root, 'copies')]);
+    execFileSync('git', [
+      ...['-C', join(root, 'copies'), '-c', 'user.name=S'],
+      ...['-c', 'user.email=s@example.invalid', 'commit', '-q'],
+      ...['--no-verify', '--allow-empty', '-m', 'first'],
+    ]);
+    const agentId = await agentNamed('Edsger', { location: LOCATION });
+    const freshCopyOf = async (createWorktree: boolean): Promise<unknown> => {
+      const card = await ask(mac, 'POST', '/v1/tasks', {
+        projectId,
+        title: 'Tidy up',
+        description: 'Sweep the floor',
+        agentId,
+        status: 'todo',
+        createWorktree,
       });
-      expect(refused.body.code).toBe(code);
-    }
-    expect(gateway.calls).toHaveLength(calls);
+      expect(card.status, JSON.stringify(card.body)).toBe(201);
+      const run = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
+        from: 'todo',
+      });
+      expect(run.status, JSON.stringify(run.body)).toBe(201);
+      return door.asked.findLast(({ path }) => path === '/place')?.body
+        .freshCopy;
+    };
+
+    expect(await freshCopyOf(true)).toBe(true);
+    expect(await freshCopyOf(false)).toBe(false);
+  });
+
+  it('brings the work back into the folder the chat was started in, and takes it out again', async () => {
+    const runId = await start('Work');
+    await settled(runId);
+
+    const brought = await ask(mac, 'POST', `/v1/machines/chats/${runId}/bring`);
+
+    expect(brought.body).toMatchObject({ ...BROUGHT, undone: false });
+    expect(door.asked.at(-1)).toMatchObject({
+      path: '/bring',
+      body: {
+        machineId: MACHINE_ID,
+        folder: join(root, 'shelf'),
+        place: { head: 'a'.repeat(40), work: 'b'.repeat(40), more: 1 },
+      },
+    });
+    expect((await row(mac, runId)).machine).toMatchObject({
+      brought: brought.body,
+    });
+    await say(runId, 'Go on');
+    await settled(runId);
+    await same(runId);
+
+    await push('no-answer');
+    const undone = await ask(
+      mac,
+      'POST',
+      `/v1/machines/chats/${runId}/bring/undo`,
+    );
+    expect(undone.body).toMatchObject({ undone: true });
+    expect((await row(mac, runId)).machine).toMatchObject({
+      brought: { undone: true },
+    });
+    await push();
   });
 });

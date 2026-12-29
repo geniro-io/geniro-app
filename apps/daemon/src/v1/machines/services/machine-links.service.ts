@@ -23,13 +23,15 @@ export class MachineLinks {
   private links: readonly MachineLink[] = [];
   private told = false;
   private git: GitIdentity | null = null;
+  private door: number | null = null;
   private readonly agents = new Map<string, readonly AgentKind[]>();
   /** Machines that answer, in a language about chats this daemon does not speak. */
   private readonly apart = new Set<string>();
   private readonly listeners = new Set<() => void>();
 
-  set({ machines, gitIdentity }: MachineLinksConfig): void {
+  set({ machines, gitIdentity, codeDoor }: MachineLinksConfig): void {
     this.git = gitIdentity ?? null;
+    this.door = codeDoor ?? null;
     for (const { session } of machines) {
       if (session !== null) {
         registerSecret(session, 'machine session');
@@ -44,6 +46,10 @@ export class MachineLinks {
 
   gitIdentity(): GitIdentity | null {
     return this.git;
+  }
+
+  codeDoor(): number | null {
+    return this.door;
   }
 
   onChanged(listener: () => void): () => void {

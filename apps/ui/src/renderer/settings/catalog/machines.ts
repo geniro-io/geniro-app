@@ -13,4 +13,9 @@ export const MACHINES_SETTINGS = defineSettings('machines', {
       'machine remote work server linux ssh add open rename line connect sign in setup',
     help: MACHINES_HELP.join('\n\n'),
   },
+  files: {
+    label: 'Settings files that go along',
+    words: 'env secrets keys files project copy machine worktreeinclude',
+    help: 'A chat on a machine works on a copy of the project’s folder. Files git does not hold, such as .env and what .worktreeinclude names, are copied only for the projects switched on here. Geniro asks before the first chat of a project.',
+  },
 });

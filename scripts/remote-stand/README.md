@@ -36,7 +36,7 @@ It puts up a stand of its own and goes from the installer to a turn that outlive
 node scripts/remote-stand/chat-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
 ```
 
-The same for a chat of the Mac that runs there, with the whole app on both ends: a stand of this worktree adds the server, starts a chat in a repository the server clones, compares its rows with the server's own database, reads it while the server is away, goes on after, is refused a branch that is not pushed, and archives and deletes it on both. The Mac's agent apps are stubs, so only the server can answer. Run it after a change to the daemon's `machine-chats/` or `machines/`, or to `main/machine-chats/`.
+The same for a chat of the Mac that runs there, with the whole app on both ends: a stand of this worktree adds the server, starts a chat in a repository the server clones, compares its rows with the server's own database, reads it while the server is away, goes on after, sends work that is neither pushed nor committed and a folder that is no repository, brings the agent's work back into the folder and takes it out again, and archives and deletes it on both. The Mac's agent apps are stubs, so only the server can answer. Run it after a change to the daemon's `machine-chats/` or `machines/`, to `main/machine-chats/` or to `main/machine-code/`.
 
 ```bash
 node scripts/remote-stand/setup-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz

@@ -16,6 +16,8 @@ import { MAIN_TOKEN_HEADER } from './machine-chats/daemon-json';
 export interface MachineLinksConfig {
   machines: MachineLink[];
   gitIdentity: GitIdentity | null;
+  /** The port of this Mac its daemon asks for a chat's code at. */
+  codeDoor: number | null;
 }
 
 export class MachineLinksPush extends DaemonConfigPush<MachineLinksConfig> {

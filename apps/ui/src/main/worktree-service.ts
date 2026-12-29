@@ -26,7 +26,7 @@ import {
   readSafeConfig,
   SAFE_CONFIG,
 } from './git-safe-config';
-import { fetchBranch, serverBaseOf } from './worktree-base';
+import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
 import { readWorktreeEntries } from './worktree-list';
 
@@ -901,7 +901,7 @@ export async function prepareFireWorktree(
   return { path, branch, reused: false };
 }
 
-function chatWorktreePath(runId: string): string {
+export function chatWorktreePath(runId: string): string {
   return join(worktreesRoot(), `chat-${runId}`);
 }
 
@@ -914,12 +914,12 @@ function chatRecordOf(runId: string): ChatWorktreeRecord | undefined {
 
 /**
  * The folder a chat another Geniro of the user's starts here works in, cut from
- * the branch as `origin` has it, fetched just now. The project's own checkout
- * is not touched. The same chat gets the same folder, and after an archive took
- * it, the same branch with what was left on it.
+ * the commit it names, with `work` in it as changes not committed. The
+ * project's own checkout is not touched. The same chat gets the same folder,
+ * and after an archive took it, the same branch with what was left on it.
  */
 export async function prepareChatWorktree(
-  input: { runId: string; folder: string; ref: string },
+  input: { runId: string; folder: string; head: string; work: string | null },
   options: PrepareWorktreeOptions = {},
 ): Promise<PreparedWorktree> {
   const path = chatWorktreePath(input.runId);
@@ -941,15 +941,6 @@ export async function prepareChatWorktree(
       await releaseBranchFromMissingWorktree(input.folder, branch);
       await git(input.folder, ['worktree', 'add', path, branch]);
     } else {
-      const tracking = `refs/remotes/origin/${input.ref}`;
-      const failure = await fetchBranch(
-        input.folder,
-        input.ref,
-        GIT_TIMEOUT_MS,
-      );
-      if (failure !== null) {
-        throw new Error(failure);
-      }
       await git(input.folder, [
         'worktree',
         'add',
@@ -957,8 +948,18 @@ export async function prepareChatWorktree(
         '-b',
         branch,
         path,
-        tracking,
+        input.head,
       ]);
+      if (input.work !== null) {
+        try {
+          await git(path, ['read-tree', '-m', '-u', input.head, input.work]);
+          await git(path, ['reset', '--quiet']);
+        } catch (error) {
+          await git(input.folder, ['worktree', 'remove', '--force', path]);
+          await git(input.folder, ['branch', '-D', branch]);
+          throw error;
+        }
+      }
     }
     remember({
       owner: 'chat',

@@ -12,6 +12,7 @@ import { ARTIFACT_RESPONSE_HEADERS } from '../../agents/utils/artifact-page';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { machineIdOf } from '../../machines/utils/machine-location';
 import { chatRouteOf } from '../utils/chat-routes';
+import { MachineCodeService } from './machine-code.service';
 import { MachineCopiesService } from './machine-copies.service';
 import {
   type ChatRequest,
@@ -40,6 +41,7 @@ export class MachineChatsInterceptor implements NestInterceptor {
     private readonly runs: MachineRuns,
     private readonly forward: MachineForwardService,
     private readonly copies: MachineCopiesService,
+    private readonly code: MachineCodeService,
   ) {}
 
   intercept(
@@ -114,6 +116,9 @@ export class MachineChatsInterceptor implements NestInterceptor {
       if (asked.method !== 'DELETE') {
         await this.copies.catchUp(asked.runId, true);
       }
+    }
+    if (asked.method === 'DELETE') {
+      void this.code.forget(asked.runId);
     }
     return next.handle();
   }

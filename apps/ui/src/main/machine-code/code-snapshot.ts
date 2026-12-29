@@ -1,0 +1,139 @@
+import { existsSync } from 'node:fs';
+import { copyFile, lstat, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { READ_CONFIG, readSafeConfig } from '../git-safe-config';
+import { runGit, splitZ } from './code-git';
+import type { CodeFolder, CodeStore } from './code-store';
+import { isLocalFile } from './local-files';
+
+/** More than this is a build nobody told git to ignore, not work. */
+export const MAX_UNCOMMITTED_BYTES = 500 * 1024 * 1024;
+
+/** The other machine may not have a file git-lfs only points at, so the file itself is taken. */
+const WHOLE_LFS_FILES: readonly string[] = [
+  '-c',
+  'filter.lfs.clean=',
+  '-c',
+  'filter.lfs.process=',
+  '-c',
+  'filter.lfs.required=false',
+];
+const GITLINK = '160000';
+
+export interface Snapshot {
+  /** The commit the folder stands on; null before the first one and outside a repository. */
+  head: string | null;
+  /** The folder as it is, new files included. */
+  tree: string;
+  /** {@link tree} as a commit on `head`; null when nothing is uncommitted. */
+  work: string | null;
+  /** Repositories inside the folder: git keeps them apart, so they are not in it. */
+  nested: string[];
+  /** Files of settings and keys nobody gave to git, which are not in it either. */
+  local: string[];
+}
+
+/** How git is run in the folder with `store`'s own index, writing nothing into the user's repository. */
+export function inFolder(folder: CodeFolder, store: CodeStore) {
+  return {
+    cwd: folder.root,
+    env: {
+      GIT_INDEX_FILE: join(store.dir, 'folder.index'),
+      GIT_OBJECT_DIRECTORY: join(store.dir, 'objects'),
+      GIT_OPTIONAL_LOCKS: '0',
+      ...(folder.repository === null
+        ? { GIT_DIR: store.dir, GIT_WORK_TREE: folder.root }
+        : {}),
+    },
+  };
+}
+
+/**
+ * The folder with everything not committed in it, as a commit in `store`. The
+ * user's index and files are only read.
+ */
+export async function snapshotOf(
+  folder: CodeFolder,
+  store: CodeStore,
+  message = 'Work not committed yet',
+): Promise<Snapshot> {
+  const safe =
+    folder.repository === null
+      ? READ_CONFIG
+      : await readSafeConfig(folder.root);
+  if (safe === null) {
+    throw new Error(`git could not read ${folder.root}`);
+  }
+  const { cwd, env } = inFolder(folder, store);
+  const git = (args: string[], input?: string) =>
+    runGit(args, {
+      cwd,
+      env,
+      config: [...safe, '-c', 'core.splitIndex=false', ...WHOLE_LFS_FILES],
+      ...(input === undefined ? {} : { input }),
+    });
+
+  await rm(env.GIT_INDEX_FILE, { force: true });
+  if (folder.repository !== null && existsSync(folder.repository.index)) {
+    await copyFile(folder.repository.index, env.GIT_INDEX_FILE);
+  }
+  const [changed, untracked, staged] = await Promise.all([
+    git(['ls-files', '-z', '--modified', '--deleted']).then(splitZ),
+    git(['ls-files', '-z', '--others', '--exclude-standard']).then(splitZ),
+    git(['ls-files', '-z', '--stage']).then(splitZ),
+  ]);
+  const links = new Set(
+    staged
+      .filter((entry) => entry.startsWith(GITLINK))
+      .map((entry) => entry.slice(entry.indexOf('\t') + 1)),
+  );
+  const nested = untracked.filter((path) => path.endsWith('/'));
+  const local = untracked.filter(isLocalFile);
+  const taken = [
+    ...new Set([
+      ...changed.filter((path) => !links.has(path)),
+      ...untracked.filter((path) => !path.endsWith('/') && !isLocalFile(path)),
+    ]),
+  ];
+  await refuseTooMuch(cwd, taken);
+  if (taken.length > 0) {
+    await git(
+      ['update-index', '--add', '--remove', '--replace', '-z', '--stdin'],
+      `${taken.join('\0')}\0`,
+    );
+  }
+  const tree = (await git(['write-tree'])).trim();
+  const head = folder.repository?.head ?? null;
+  return {
+    head,
+    tree,
+    work:
+      head !== null && (await store.treeOf(head)) === tree
+        ? null
+        : await store.commit(tree, head, message),
+    nested: nested.map((path) => path.slice(0, -1)),
+    local,
+  };
+}
+
+async function refuseTooMuch(
+  root: string,
+  paths: readonly string[],
+): Promise<void> {
+  let all = 0;
+  let largest = { path: '', size: 0 };
+  for (const path of paths) {
+    const size = (await lstat(join(root, path)).catch(() => null))?.size ?? 0;
+    all += size;
+    if (size > largest.size) {
+      largest = { path, size };
+    }
+  }
+  if (all > MAX_UNCOMMITTED_BYTES) {
+    const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024);
+    throw new Error(
+      `${megabytes(all)} MB here are not committed, more than the ${megabytes(MAX_UNCOMMITTED_BYTES)} MB a chat can take along. The largest file is ${largest.path}, ${megabytes(largest.size)} MB. Commit it, or have git ignore it`,
+    );
+  }
+}

@@ -157,7 +157,7 @@ User decisions 2026-12-28 and 2026-12-29. Mechanics: `apps/ui/src/main/AGENTS.md
 - With no machine added nothing is run or checked.
 - The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
 - Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.
-- What is sent there is what the user started there, and no more (user decision; `machine-chats.md`): a chat's messages with their files, the saved agent or team it runs with, its project's instructions. Never an account folder, a file a CLI keeps its sign-in in, memory, knowledge or a setting. The machine clones the repository itself.
+- What is sent there is what the user started there, and no more (user decision; `machine-chats.md`): a chat's messages with their files, the saved agent or team it runs with, its project's instructions, and the code of the folder it was started in (user decision 2026-12-29), its `.env` files only for a project the user said so for. Never an account folder, a file a CLI keeps its sign-in in, memory, knowledge or a setting. The machine clones what it can from the repository itself.
 - What setting it up sends (user decision 2026-12-29; `machine-chats.md` → _Setting a machine up_): the sign-ins that stand in the user's list there, the name and email of their git, the time zone and the language. They go through the tunnel in a body, never in an address, an argument or a log. The page of a sign-in made on the machine is opened in the browser of this Mac, and what the browser brings back to this Mac's loopback goes to the CLI there.
 
 ## LAN gateway

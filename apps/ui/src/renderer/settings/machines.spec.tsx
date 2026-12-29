@@ -50,7 +50,11 @@ const openMachine = vi.fn(async () => undefined);
 const addMachine = vi.fn();
 const renameMachine = vi.fn(async () => undefined);
 
+let machineFiles: Record<string, boolean>;
+const allowMachineFiles = vi.fn(async () => undefined);
+
 beforeEach(() => {
+  machineFiles = {};
   list = [BOX];
   setups = [];
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -63,6 +67,8 @@ beforeEach(() => {
       getStatus: async () => ({ appVersion: '1.4.0' }),
       removeMachine,
       openMachine,
+      getSettings: async () => ({ machineFiles }),
+      allowMachineFiles,
     },
   });
   host = document.createElement('div');
@@ -319,6 +325,24 @@ describe('Settings → Machines', () => {
       line: 'geniro://me@10.0.0.4:22/abc',
       address: 'me@box',
     });
+  });
+
+  it('keeps the word on a project’s settings files, and shows the old one when it could not be kept', async () => {
+    machineFiles = { '/work/shelf': false };
+    await show();
+    const files = () =>
+      document.querySelector<HTMLElement>(
+        '[role="switch"][aria-label*="shelf"]',
+      )!;
+
+    allowMachineFiles.mockRejectedValueOnce(new Error('The disk is full'));
+    await act(async () => files().click());
+    expect(files().getAttribute('aria-checked')).toBe('false');
+    expect(host.textContent).toContain('The disk is full');
+
+    await act(async () => files().click());
+    expect(allowMachineFiles).toHaveBeenLastCalledWith('/work/shelf', true);
+    expect(files().getAttribute('aria-checked')).toBe('true');
   });
 
   it('is read-only on a paired phone', async () => {

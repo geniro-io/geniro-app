@@ -8,7 +8,6 @@ import { PullRequestFollowWatcher } from './pull-request-follow-watcher';
 import { PullRequestMerger } from './pull-request-merge';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { PullRequestStateWatcher } from './pull-request-state-watcher';
-import { readRepositoryBase } from './repository-source';
 import { ScheduleConductor } from './schedule-conductor';
 import { readSettings, rememberMergeMethod } from './settings';
 import { currentTwelveHourClock } from './system-clock';
@@ -80,8 +79,6 @@ export class BackgroundWork {
       prepareWorktree: (input) => prepareWorktree(input, worktreeLog),
       discardWorktree: pruneWorktreeForTask,
       gitStamp: readGitStamp,
-      repositoryBase: async (folder) =>
-        readSettings().machines.length > 0 ? readRepositoryBase(folder) : null,
       changedFiles: countChangedFiles,
       agentOptions: () => readSettings().agentOptions,
       customInstructions: () => readSettings().customInstructions,

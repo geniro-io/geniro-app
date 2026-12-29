@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { BadRequestException, ConflictException } from '@packages/common';
 
-import type { RepositorySource, RunWire } from '../../agents/chat.types';
+import type { RunWire } from '../../agents/chat.types';
 import {
   ChatService,
   type PlacedChatInput,
@@ -22,7 +22,7 @@ import {
 } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { machineIdOf } from '../../machines/utils/machine-location';
-import type { PlaceSource } from '../../machines/utils/machine-state';
+import type { CodeSource } from '../../machines/utils/machine-state';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import {
   type PlacedTeamRunInput,
@@ -36,14 +36,11 @@ import { everyMemberInAuto } from '../../teams/utils/unattended';
 import { MachineStartDao } from '../dao/machine-start.dao';
 import type { MachineStartRecord } from '../entity/machine-start.entity';
 import { CopyPageSchema, type MachineStart } from '../machine-chats.types';
+import { MachineCodeService, type PlacedChat } from './machine-code.service';
 import {
   type MacColumns,
   MachineCopiesService,
 } from './machine-copies.service';
-import {
-  MachinePlacementService,
-  type PlacedChat,
-} from './machine-placement.service';
 import { MachineSocketsService } from './machine-sockets.service';
 
 const START_TIMEOUT_MS = 60_000;
@@ -59,8 +56,9 @@ interface Start {
   link: OpenLink;
   /** Who works it: an agent, a team or a bare CLI. */
   worker: string;
-  source: RepositorySource | null | undefined;
-  placement: Placement;
+  /** The folder of this Mac its code comes from. */
+  folder: string;
+  freshCopy: boolean;
   mac: MacColumns;
   /** The start itself, once the machine said where the chat works. */
   ask: (placed: PlacedChat) => MachineStart;
@@ -81,7 +79,7 @@ export class MachineStartsService implements OnModuleInit {
     private readonly runs: MachineRuns,
     private readonly copies: MachineCopiesService,
     private readonly sockets: MachineSocketsService,
-    private readonly placement: MachinePlacementService,
+    private readonly code: MachineCodeService,
     private readonly chats: ChatService,
     private readonly teams: TeamExecutorService,
     private readonly scope: ProjectScopeService,
@@ -168,7 +166,7 @@ export class MachineStartsService implements OnModuleInit {
         );
         await this.copies.adopt(link, page, {
           mac: JSON.parse(mac) as MacColumns,
-          source: JSON.parse(source) as PlaceSource,
+          source: JSON.parse(source) as CodeSource,
         });
         this.sockets.sync();
       }
@@ -183,7 +181,7 @@ export class MachineStartsService implements OnModuleInit {
         Date.now() - createdAt.getTime() > STILL_STARTING_MS
       ) {
         await this.asked.forget(runId);
-        await this.placement.release(link, runId);
+        await this.code.release(link, runId);
         return true;
       }
       this.logger.warn(`${runId} is not found yet: ${String(error)}`);
@@ -193,7 +191,6 @@ export class MachineStartsService implements OnModuleInit {
 
   private async chat({
     location,
-    repositorySource,
     configDir: _configDir,
     ...input
   }: PlacedChatInput): Promise<RunWire | null> {
@@ -213,12 +210,12 @@ export class MachineStartsService implements OnModuleInit {
       runId: input.runId ?? randomUUID(),
       link,
       worker: input.agentKind,
-      source: repositorySource,
-      placement,
+      folder: input.cwd,
+      freshCopy: false,
       mac: await this.macColumns(input, placement, {}),
       ask: (placed) => ({
         format: MACHINE_EXCHANGE_FORMAT,
-        projectInstructions: placement.instructions,
+        projectInstructions: instructionsThere(placement, placed),
         chat: {
           ...input,
           ...placedFields(placed),
@@ -230,7 +227,7 @@ export class MachineStartsService implements OnModuleInit {
 
   private async agent(
     agentId: string,
-    { settings, location, repositorySource, ...input }: StartAgentRunInput,
+    { settings, location, ...input }: StartAgentRunInput,
   ): Promise<RunWire | null> {
     if (location === null) {
       return null;
@@ -246,7 +243,7 @@ export class MachineStartsService implements OnModuleInit {
       return null;
     }
     const [member] = alone.team.members;
-    return this.startTeam(input, repositorySource, machineId, placement, {
+    return this.startTeam(input, machineId, placement, {
       slug: `agent:${alone.agentId}`,
       name: member?.name ?? alone.team.name,
       agentId: alone.agentId,
@@ -257,7 +254,7 @@ export class MachineStartsService implements OnModuleInit {
 
   private async team(
     slug: string,
-    { location, repositorySource, ...input }: PlacedTeamRunInput,
+    { location, ...input }: PlacedTeamRunInput,
   ): Promise<RunWire | null> {
     const machineId = placeOf(location);
     if (machineId === null) {
@@ -270,7 +267,7 @@ export class MachineStartsService implements OnModuleInit {
       team,
       placement.projectId,
     );
-    return this.startTeam(input, repositorySource, machineId, placement, {
+    return this.startTeam(input, machineId, placement, {
       slug: effective.slug,
       name: effective.overlay?.name ?? effective.team.name,
       agentId: null,
@@ -282,9 +279,9 @@ export class MachineStartsService implements OnModuleInit {
   private async startTeam(
     {
       membersInAuto,
+      freshCopy = false,
       ...input
-    }: Omit<PlacedTeamRunInput, 'location' | 'repositorySource'>,
-    source: RepositorySource | null | undefined,
+    }: Omit<PlacedTeamRunInput, 'location'>,
     machineId: string,
     placement: Placement,
     {
@@ -315,15 +312,15 @@ export class MachineStartsService implements OnModuleInit {
       runId: input.runId ?? randomUUID(),
       link,
       worker: slug,
-      source,
-      placement,
+      folder: input.cwd,
+      freshCopy,
       mac: await this.macColumns(input, placement, {
         teamId: librarySlugOf(slug),
         teamChild: child,
       }),
       ask: (placed) => ({
         format: MACHINE_EXCHANGE_FORMAT,
-        projectInstructions: placement.instructions,
+        projectInstructions: instructionsThere(placement, placed),
         team: {
           ...asked,
           ...placedFields(placed),
@@ -398,19 +395,19 @@ export class MachineStartsService implements OnModuleInit {
 
   private async askFor(
     runId: string,
-    { link, worker, source, mac, ask }: Start,
+    { link, worker, folder, freshCopy, mac, ask }: Start,
   ): Promise<void> {
-    const from = placeSourceOf(source, link.name);
     let reached: 'placing' | 'asking' | 'copying' = 'placing';
     try {
-      const start = ask(await this.placement.place(link, runId, from));
+      const placed = await this.code.place(link, runId, { folder, freshCopy });
+      const start = ask(placed);
       await this.asked.save({
         id: runId,
         machineId: link.id,
         taskId: mac.task_id ?? null,
         worker,
         mac: JSON.stringify(mac),
-        source: JSON.stringify(from),
+        source: JSON.stringify(placed.source),
       });
       reached = 'asking';
       const page = CopyPageSchema.parse(
@@ -427,7 +424,7 @@ export class MachineStartsService implements OnModuleInit {
         }),
       );
       reached = 'copying';
-      await this.copies.adopt(link, page, { mac, source: from });
+      await this.copies.adopt(link, page, { mac, source: placed.source });
     } catch (error) {
       // The start is dropped only where no chat can have been made of it: a 5xx may follow the making.
       if (
@@ -435,7 +432,7 @@ export class MachineStartsService implements OnModuleInit {
         (reached === 'placing' || (reached === 'asking' && error.status < 500))
       ) {
         await this.asked.forget(runId);
-        await this.placement.release(link, runId);
+        await this.code.release(link, runId);
       } else {
         setImmediate(() => void this.findUnheard());
       }
@@ -500,42 +497,31 @@ function placeOf(location: string | null | undefined): string | null {
   return machineId;
 }
 
-function placedFields({ cwd, startSha }: PlacedChat) {
-  return {
-    cwd,
-    startSha: startSha ?? undefined,
-    startDirty: startSha === null ? undefined : false,
-  };
+function placedFields({ cwd, startSha, startDirty }: PlacedChat) {
+  return { cwd, startSha, startDirty };
 }
 
-/** What the machine clones, or why it cannot get this folder's code. */
-function placeSourceOf(
-  source: RepositorySource | null | undefined,
-  machine: string,
-): PlaceSource {
-  if (!source?.repositoryUrl) {
-    throw new BadRequestException(
-      'MACHINE_NO_REPOSITORY',
-      `${machine} takes the code from the repository this folder calls origin, and there is none`,
-    );
-  }
-  if (source.ref === null) {
-    throw new BadRequestException(
-      'MACHINE_NO_BRANCH',
-      `${machine} starts from a branch at origin, and this folder names none. Check a branch out, then start again`,
-    );
-  }
-  if (!source.pushed) {
-    throw new BadRequestException(
-      'MACHINE_BRANCH_NOT_PUSHED',
-      `${machine} takes the code from origin, and origin does not have all of ${source.ref} yet. Push the branch, then start again`,
-    );
-  }
-  return {
-    repositoryUrl: source.repositoryUrl,
-    ref: source.ref,
-    folder: source.folder,
-  };
+/** What the agent there is told of the project, with what of the folder stayed on this Mac. */
+function instructionsThere(
+  { instructions }: Placement,
+  { left }: PlacedChat,
+): string | null {
+  const stayed =
+    left.length === 0
+      ? null
+      : `This chat works on a copy of a folder on the user’s Mac. These files of it were not copied: ${named(left)}. If the work needs one, say so. The user can let settings files travel in Geniro on the Mac, in Settings → Machines.`;
+  const said = [instructions, stayed].filter((part) => part !== null);
+  return said.length === 0 ? null : said.join('\n\n');
+}
+
+const NAMED_FILES = 20;
+
+function named(paths: readonly string[]): string {
+  const more = paths.length - NAMED_FILES;
+  return (
+    paths.slice(0, NAMED_FILES).join(', ') +
+    (more > 0 ? ` and ${more} more` : '')
+  );
 }
 
 /** The team without what only this Mac has: account folders and the switches of its own MCP servers. */

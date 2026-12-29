@@ -31,7 +31,7 @@ export class MachineStartRecord extends TimestampsEntity {
   @Property({ type: 'text' })
   mac!: string;
 
-  /** What the machine cuts the chat's folder from, as JSON (`PlaceSource`). */
+  /** Where its code came from, as JSON (`CodeSource`). */
   @Property({ type: 'text' })
   source!: string;
 }

@@ -38728,6 +38728,8 @@ describe('Chats — a chat on a server of the user’s own', () => {
       name: 'Dev server',
       heardAt: '2026-12-29T10:02:00.000Z',
       gone: false,
+      folder: '/proj',
+      brought: null,
     },
   };
   const amid = (place: MachinePlace) =>
@@ -38741,14 +38743,7 @@ describe('Chats — a chat on a server of the user’s own', () => {
   const mountAmid = (place: MachinePlace): Promise<HTMLElement> =>
     mount(makeClient().client, undefined, {}, amid(place));
 
-  it('starts the chat there with where its code comes from, and the next one on this Mac', async () => {
-    const source = {
-      repositoryUrl: 'https://example.test/acme/shelf.git',
-      ref: 'main',
-      pushed: true,
-      folder: '',
-    };
-    window.geniro.getRepositorySource = vi.fn().mockResolvedValue(source);
+  it('starts the chat there, and the next one on this Mac', async () => {
     api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
     api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
     const container = await mountAmid(dev);
@@ -38761,11 +38756,9 @@ describe('Chats — a chat on a server of the user’s own', () => {
     });
     await clickEl(composerButton(container, 'Send')!);
 
-    expect(window.geniro.getRepositorySource).toHaveBeenCalledWith('/proj');
     expect(api.createChat.mock.calls[0]![0]).toEqual({
       createChatDto: expect.objectContaining({
         location: dev.location,
-        repositorySource: source,
       }),
     });
     await clickEl(container.querySelector('button[aria-label="New chat"]')!);

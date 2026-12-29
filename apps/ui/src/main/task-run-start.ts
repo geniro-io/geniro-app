@@ -10,10 +10,7 @@ import {
   type TaskStartPlace,
 } from '../shared/contracts';
 import { detailOfFields } from '../shared/error-detail';
-import {
-  MACHINE_START_TIMEOUT_MS,
-  type RepositorySource,
-} from '../shared/machines';
+import { MACHINE_START_TIMEOUT_MS } from '../shared/machines';
 import {
   SERVICE_SLOW,
   SERVICE_SLOW_AFTER_WRITE,
@@ -110,8 +107,6 @@ export interface RunStartDeps {
    * changes nobody watched being made.
    */
   gitStamp: (dir: string) => Promise<GitStamp>;
-  /** What an agent on another machine would start from in a project's folder; null while there is no other machine. */
-  repositoryBase: (folder: string) => Promise<RepositorySource | null>;
   /** How many files of a checkout hold uncommitted changes, untracked ones included; null when git could not say. */
   changedFiles: (dir: string) => Promise<number | null>;
   /**
@@ -166,18 +161,12 @@ export async function prepareRunWorktree(
 export interface RunSnapshot extends RunSettings {
   startSha?: string;
   startDirty?: boolean;
-  /** Sent with every start: only the daemon knows whose agent it wakes. */
-  repositorySource?: RepositorySource | null;
 }
 
 export async function runSnapshotOf(
   deps: Pick<
     RunStartDeps,
-    | 'customInstructions'
-    | 'replyLanguage'
-    | 'agentOptions'
-    | 'gitStamp'
-    | 'repositoryBase'
+    'customInstructions' | 'replyLanguage' | 'agentOptions' | 'gitStamp'
   >,
   dir: string,
 ): Promise<RunSnapshot> {
@@ -186,13 +175,9 @@ export async function runSnapshotOf(
     replyLanguage: deps.replyLanguage(),
     agentOptions: deps.agentOptions(),
   });
-  const [stamp, repositorySource] = await Promise.all([
-    deps.gitStamp(dir).catch(() => null),
-    deps.repositoryBase(dir).catch(() => null),
-  ]);
+  const stamp = await deps.gitStamp(dir).catch(() => null);
   return {
     ...runSettings,
-    ...(repositorySource === null ? {} : { repositorySource }),
     startSha: stamp?.sha ?? undefined,
     startDirty: stamp?.dirty ?? undefined,
   };

@@ -16,6 +16,7 @@ import { useWayAround } from './app/use-way-around';
 import { useWindowState } from './app/use-window-state';
 import { AgentsApiContext } from './chats/agents-api-context';
 import { BeforeSendGuardsContext } from './chats/before-send-guards';
+import { MachineFilesQuestionProvider } from './chats/machine-files-question';
 import { MachinePlacesContext } from './chats/machine-places';
 import { PluginHostContext } from './chats/plugin-host-context';
 import {
@@ -446,7 +447,9 @@ export function App(): React.JSX.Element {
                     <SavedAgentsContext.Provider value={savedAgents.agents}>
                       <SavedAgentsUnreadContext.Provider
                         value={savedAgentsUnreadOf(savedAgents)}>
-                        {shell}
+                        <MachineFilesQuestionProvider>
+                          {shell}
+                        </MachineFilesQuestionProvider>
                       </SavedAgentsUnreadContext.Provider>
                     </SavedAgentsContext.Provider>
                   </MachinePlacesContext.Provider>

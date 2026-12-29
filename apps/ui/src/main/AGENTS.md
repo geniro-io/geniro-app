@@ -112,7 +112,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 ## Machines
 
-`main/machines/`: other Geniros of the user's, each reached over SSH (`network-constraints.md`, item 12). Chats of this Mac that run there: `machine-chats.md`.
+`main/machines/`: other Geniros of the user's, each reached over SSH (`network-constraints.md`, item 12). Chats of this Mac that run there, and the code that goes with them (`main/machine-code/`): `machine-chats.md`.
 
 - A kind of machine is one `MachineProvider` (add, wayTo, remove) in a folder of its own and one line of `machine-providers.ts`. Nothing outside that folder knows how the machine is reached (`machine-boundaries.spec.ts`): the life of a connection (`MachineConnection`) sees a `MachineWay` alone.
 - `own-server/` has two ways in: a line of `geniro connect` and an address of the user's. A key of ours never enters main: the daemon puts it into an `ssh-agent` of its own for the start of one connection (`ssh-entry.ts`), and lends that to main alone. A key made for an add that then failed is deleted.

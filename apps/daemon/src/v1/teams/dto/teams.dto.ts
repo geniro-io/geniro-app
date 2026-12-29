@@ -7,7 +7,6 @@ import {
   commitShaSchema,
   CustomInstructionsSchema,
   ReplyLanguageSchema,
-  RepositorySourceSchema,
   RunLocationSchema,
 } from '../../agents/chat.types';
 import { messageImagesSchema } from '../../agents/dto/chat.dto';
@@ -212,7 +211,6 @@ export const runTeamSchema = z
     location: RunLocationSchema.nullable()
       .optional()
       .describe('Omitted: the place a saved agent names; null: this Mac'),
-    repositorySource: RepositorySourceSchema.nullable().optional(),
   })
   .refine(
     (dto) => dto.prompt.trim().length > 0 || (dto.images?.length ?? 0) > 0,

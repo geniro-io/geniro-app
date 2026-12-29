@@ -2,7 +2,7 @@
 
 - **Your own machines (experimental):** keep Geniro and its agents on a Linux server of yours, working while your Mac is shut
 
-  Run one command on the server and paste the line it prints into Settings → Machines. The server then sets itself up: the agent apps of your Mac, your git name and time zone, and the sign-ins to GitHub, Claude and Codex, which you give once for all your servers. Pick it under Runs on, in a new chat, for an agent or in a saved setup, and the chat works there while it stays in your list, on your phone too. The server takes the code from the repository itself, and a chat can be read while the server is away. Open window shows the server's own Geniro, over the server's SSH. Its board works on without you: autopilot, schedules and the fixing of failed checks.
+  Run one command on the server and paste the line it prints into Settings → Machines. The server then sets itself up: the agent apps of your Mac, your git name and time zone, and the sign-ins to GitHub, Claude and Codex, which you give once for all your servers. Pick it under Runs on, in a new chat, for an agent or in a saved setup, and the chat works there while it stays in your list, on your phone too. The chat works on the code as it stands on your Mac, unpushed and uncommitted work included, and Bring to this Mac in its Changes puts the agent's work into your folder and onto a branch. Files such as .env go along only for the projects you allow. A chat can be read while the server is away. Open window shows the server's own Geniro, over the server's SSH. Its board works on without you: autopilot, schedules and the fixing of failed checks.
 
 - **Chats from a program (experimental):** start a chat, follow it and answer the agent from a console, a script or JavaScript
 

@@ -27,8 +27,8 @@ import {
 } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { overMachine } from '../../machines/utils/machine-state';
+import { MachineCodeService } from './machine-code.service';
 import { MachineCopiesService } from './machine-copies.service';
-import { MachinePlacementService } from './machine-placement.service';
 
 /** A read that takes longer is answered from the copy. */
 const READ_TIMEOUT_MS = 8_000;
@@ -56,7 +56,7 @@ export class MachineForwardService implements OnModuleInit {
     private readonly runs: MachineRuns,
     private readonly copies: MachineCopiesService,
     private readonly chats: ChatService,
-    private readonly placement: MachinePlacementService,
+    private readonly code: MachineCodeService,
     private readonly acts: MachineActs,
   ) {}
 
@@ -170,14 +170,11 @@ export class MachineForwardService implements OnModuleInit {
     const isOver = !request.path.endsWith('/unarchive');
     try {
       if (!isOver) {
-        const source = await this.copies.sourceOf(runId);
-        if (source !== null) {
-          await this.placement.place(link, runId, source);
-        }
+        await this.code.placeAgain(link, runId);
       }
       await this.client.json(link, asked(request));
       if (isOver) {
-        await this.placement.release(link, runId);
+        await this.code.release(link, runId);
       }
     } catch (error) {
       if (!(error instanceof MachineRefusal)) {

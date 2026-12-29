@@ -58,6 +58,7 @@ A new kind of data goes to the home its kind has here, and says whether a run's 
   - **UI freezes → `logs/ui-freezes.jsonl`** (0600, moved to `.1` at 1 MB). At most six a minute are kept from the Mac's window and six from the paired devices together; the gateway's mark says which, never the body. It holds sizes, screen names, request paths without query or ids, and timings, never a title or any text.
   - `logs/update.log` (0600) and `updates/` are the app updater's: versions, steps and paths, never a secret.
 - **Settings → Storage** lists what the folder holds and cleans it (`v1/storage`, main's `app-storage.ts`). Every delete is a press with a confirm; chats go only through the archive sweep's teardown.
+- **`machine-code/`**: code of chats on its way to or from another machine (`main/machine-code/`). A folder of a start or a bringing goes with it. `<run id>.git` on a Mac remembers what of a chat was brought into the user's folder, so it can be taken out again, and goes when the chat is deleted. No file of settings or keys stands there longer than its start.
 
 ## Outside the data folder
 

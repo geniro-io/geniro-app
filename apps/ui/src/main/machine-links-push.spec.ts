@@ -13,9 +13,13 @@ it('tells the daemon with the word of main alone, and waits for it', async () =>
   const fetchImpl = vi.fn<typeof fetch>(async () => new Response('{}'));
   const push = new MachineLinksPush(() => token, vi.fn(), fetchImpl);
 
-  expect(await push.push(HANDLE, { machines: [], gitIdentity: null })).toBe(
-    false,
-  );
+  expect(
+    await push.push(HANDLE, {
+      machines: [],
+      gitIdentity: null,
+      codeDoor: null,
+    }),
+  ).toBe(false);
   expect(fetchImpl).not.toHaveBeenCalled();
   token = 'main-tok';
   await vi.advanceTimersByTimeAsync(1_000);

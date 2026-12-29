@@ -133,20 +133,18 @@ export interface MachineLink {
   session: string | null;
 }
 
-/**
- * Where another machine gets a folder's code.
- *
- * TWIN: `RepositorySourceSchema` in `apps/daemon/src/v1/agents/chat.types.ts`.
- */
-export interface RepositorySource {
-  /** The folder's `origin`, with no login in it. */
-  repositoryUrl: string | null;
-  ref: string | null;
-  /** `origin` has that branch with every commit made here. */
-  pushed: boolean;
-  /** Where in the repository the folder is; empty for its root. */
-  folder: string;
+/** The files of settings and keys of a folder that git does not hold: a chat on a machine gets them when the user said so for the project. */
+export interface MachineFiles {
+  /** The project's own folder, which the answer is kept for. */
+  project: string;
+  /** Paths of the files there are now. */
+  files: string[];
+  /** Null until the user was asked. */
+  allowed: boolean | null;
 }
+
+/** Projects whose answer about {@link MachineFiles} is kept. */
+export const MAX_MACHINE_FILE_ANSWERS = 500;
 
 /** What is asked about a chat's folder and its pull requests, each of the machine the chat runs on: the folder is there, and so is the login the pull request was opened with. */
 export const FOLDER_METHODS = [

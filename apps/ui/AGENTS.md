@@ -79,6 +79,7 @@ Rules: `renderer-design-system.md`, `renderer-components.md`. Not covered there:
 - `semanticSearch` is off by default; turning it on downloads the model, turning it off keeps the files. Word search is untouched.
 - `onboardingProgress` names its step, never numbers it. A re-run of onboarding writes nothing while stepping through but a path the user pins, and is drawn over the shell: unmounting the shell ends every open terminal.
 - `machines` holds a name, an address, a `geniroId` and how it is entered (the name of its key and the server's public host key), never a key or a session. It is refused from a paired device, and a Geniro without a window does not read it.
+- `machineFiles` holds, per project folder, whether its settings files may go to a machine of the user's; no answer means ask before a start. It is written through `allowMachineFiles` alone, by the owner's phone too.
 - `practice`: a step is done only from what the daemon reports about a sample item, never from a press. Removal deletes only the recorded sample ids, and only while they are still the practice's own (`sample-items.ts`).
 - `lastSeenChangelogVersion` is written only by the renderer in a packaged build (`changelog.md`).
 

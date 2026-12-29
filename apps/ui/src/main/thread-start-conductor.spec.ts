@@ -148,7 +148,6 @@ function deps(over: Partial<ThreadStartDeps> = {}): ThreadStartDeps {
       reused: false,
     })),
     discardWorktree: vi.fn(async () => true),
-    repositoryBase: vi.fn(async () => null),
     gitStamp: vi.fn(async (): Promise<GitStamp> => ({
       sha: START_SHA,
       dirty: false,
@@ -418,21 +417,15 @@ describe('ThreadStartConductor', () => {
     expect(d.log).toHaveBeenCalledTimes(1);
   });
 
-  it('starts a card of an agent on another machine with the repository it starts from, and no worktree', async () => {
+  it('starts a card of an agent on another machine with no worktree', async () => {
     const { fetchMock, starts } = daemon([row('t1', { elsewhere: true })]);
     vi.stubGlobal('fetch', fetchMock);
-    const repositorySource = {
-      repositoryUrl: 'https://github.com/acme/shelf',
-      ref: 'main',
-      pushed: true,
-      folder: '',
-    };
-    const d = deps({ repositoryBase: vi.fn(async () => repositorySource) });
+    const d = deps();
 
     await new ThreadStartConductor(d).tick();
 
     expect(d.prepareWorktree).not.toHaveBeenCalled();
-    expect(starts[0]?.body).toMatchObject({ repositorySource });
+    expect(starts).toHaveLength(1);
     expect(starts[0]?.body).not.toHaveProperty('branch');
     expect(starts[0]?.body).not.toHaveProperty('checkout');
   });

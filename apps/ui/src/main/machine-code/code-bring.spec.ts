@@ -1,4 +1,10 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -208,5 +214,29 @@ describe('the work of a chat on a server', { timeout: TIMEOUT_MS }, () => {
 
     await expect(two.bring(place)).rejects.toThrow('put away there');
     expect(existsSync(join(two.mac, 'first.txt'))).toBe(false);
+  });
+
+  it('writes neither a file nor a branch into another folder at the same path', async () => {
+    two.clone();
+    const { cwd, place } = await two.send();
+    two.write('first.txt', '1', cwd);
+    await two.bring(place);
+    two.write('second.txt', '2', cwd);
+    const moved = join(two.root, 'moved');
+    renameSync(two.mac, moved);
+    git(two.root, 'clone', '-q', 'shelf.git', two.mac);
+    two.write('first.txt', '1');
+    const before = two.standing();
+
+    await expect(two.bring(place)).rejects.toThrow('another one stands there');
+    await expect(two.undo()).rejects.toThrow('another one stands there');
+
+    expect(two.standing()).toEqual(before);
+    expect(git(two.mac, 'branch', '--list', 'geniro/*')).toBe('');
+    expect(git(two.mac, 'status', '--porcelain')).toBe('?? first.txt');
+    rmSync(two.mac, { recursive: true });
+    symlinkSync(moved, two.mac);
+    expect(await two.bring(place)).toMatchObject({ files: 1, left: [] });
+    expect(read(moved, 'second.txt')).toBe('2');
   });
 });

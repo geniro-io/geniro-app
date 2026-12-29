@@ -31,6 +31,7 @@ const sentSchema = z.object({
   cwd: z.string().min(1),
   projectId: z.string().nullable(),
   place: z.looseObject({ head: z.string(), work: z.string().nullable() }),
+  checkout: z.string().nullable(),
   left: z.array(z.string()),
 });
 const broughtSchema = BroughtCodeSchema.omit({ undone: true, at: true });
@@ -67,7 +68,7 @@ export class MachineCodeService {
     runId: string,
     { folder, freshCopy }: { folder: string; freshCopy: boolean },
   ): Promise<PlacedChat> {
-    const { cwd, projectId, place, left } = sentSchema.parse(
+    const { cwd, projectId, place, checkout, left } = sentSchema.parse(
       await this.ask(link, '/place', {
         machineId: link.id,
         runId,
@@ -81,7 +82,7 @@ export class MachineCodeService {
       projectId,
       startSha: place.head,
       startDirty: place.work !== null,
-      source: { folder, place },
+      source: { folder, checkout, place },
       left,
     };
   }
@@ -125,8 +126,8 @@ export class MachineCodeService {
 
   /** What the last bringing put into the folder, out of it again. Nothing is asked of the machine. */
   async undo(runId: string): Promise<BroughtCode> {
-    const { folder } = await this.sourceOf(runId);
-    const said = await this.ask(null, '/undo', { runId, folder });
+    const { folder, checkout } = await this.sourceOf(runId);
+    const said = await this.ask(null, '/undo', { runId, folder, checkout });
     return this.remember(runId, said, true);
   }
 

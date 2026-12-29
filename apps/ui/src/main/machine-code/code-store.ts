@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
@@ -50,6 +50,13 @@ export async function codeFolderOf(folder: string): Promise<CodeFolder> {
     inside: (inside ?? '').replace(/\/+$/u, ''),
     repository: { commonDir, objects, index, head },
   };
+}
+
+/** Tells the very folder and repository from others that come to stand at the same path. */
+export function checkoutIdOf({ root, repository }: CodeFolder): string {
+  return [root, ...(repository === null ? [] : [repository.commonDir])]
+    .map((path) => statSync(path, { bigint: true }).ino)
+    .join(':');
 }
 
 /** The project's own folder, whichever of its worktrees was named: one answer about its files serves them all. */

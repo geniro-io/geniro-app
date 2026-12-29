@@ -22,6 +22,8 @@ const MAX_BODY_BYTES = 64 * 1024;
 
 const runId = z.uuid();
 const folder = z.string().min(1).max(4_000);
+/** What a start answered; null for a chat whose start did not say. */
+const checkout = z.string().max(200).nullable();
 
 /** TWIN: `MachineCodeService` in `apps/daemon/src/v1/machine-chats/services/machine-code.service.ts` asks by these. */
 const placeBody = z.strictObject({
@@ -35,9 +37,10 @@ const bringBody = z.strictObject({
   machineId: z.string().min(1).max(200),
   runId,
   folder,
+  checkout,
   place: placeSchema,
 });
-const undoBody = z.strictObject({ runId, folder });
+const undoBody = z.strictObject({ runId, folder, checkout });
 const forgetBody = z.strictObject({ runId });
 
 export interface CodeDoorDeps {

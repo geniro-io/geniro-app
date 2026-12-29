@@ -6,6 +6,8 @@ import { BroughtCodeSchema, type RunMachine } from '../machines.types';
 const codeSourceSchema = z.object({
   /** The folder of this Mac it was started in. */
   folder: z.string(),
+  /** Which folder stood there then, in the words of that process: another at the same path is not written to. */
+  checkout: z.string().nullable().default(null),
   /** What its folder there was cut from, in the words of the process that runs git. */
   place: z.record(z.string(), z.unknown()),
 });

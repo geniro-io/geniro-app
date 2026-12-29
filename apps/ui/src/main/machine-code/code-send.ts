@@ -10,6 +10,7 @@ import { serverBaseOf } from '../worktree-base';
 import { askGit } from './code-git';
 import { snapshotOf } from './code-snapshot';
 import {
+  checkoutIdOf,
   type CodeFolder,
   codeFolderOf,
   CodeStore,
@@ -60,6 +61,8 @@ export interface SentChat {
   cwd: string;
   projectId: string | null;
   place: CodePlace;
+  /** Which folder the code came from ({@link checkoutIdOf}); null when it was not needed. */
+  checkout: string | null;
   /** Files of the folder the machine does not have. */
   left: string[];
 }
@@ -116,7 +119,12 @@ export async function sendChat(
     const placed = placedSchema.parse(
       await deps.ask(MACHINE_IPC.placeChat, [input], PLACE_TIMEOUT_MS),
     );
-    return { ...placed, place, left: left.toSorted() };
+    return {
+      ...placed,
+      place,
+      checkout: from === null ? null : checkoutIdOf(from),
+      left: left.toSorted(),
+    };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

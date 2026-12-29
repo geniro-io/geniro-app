@@ -51,6 +51,8 @@ export class MacAndServer {
   got = 0;
   projects: { id: string; name: string; folder: string }[] = [];
   archived: string[] = [];
+  /** Which folder the last start took its code from. */
+  checkout: string | null = null;
   mayTake = false;
   isShut = false;
   shelfUrl = '';
@@ -162,8 +164,8 @@ export class MacAndServer {
       : (JSON.parse(JSON.stringify(said)) as unknown);
   };
 
-  send(request: Partial<SendRequest> = {}): ReturnType<typeof sendChat> {
-    return sendChat(
+  async send(request: Partial<SendRequest> = {}): ReturnType<typeof sendChat> {
+    const sent = await sendChat(
       {
         runId: RUN,
         folder: this.mac,
@@ -178,17 +180,23 @@ export class MacAndServer {
         log: (message) => this.log.push(message),
       },
     );
+    this.checkout = sent.checkout;
+    return sent;
   }
 
   bring(
     place: Parameters<typeof bringChat>[0]['place'],
     folder = this.mac,
+    runId = RUN,
   ): ReturnType<typeof bringChat> {
-    return bringChat({ runId: RUN, folder, place }, this.ask);
+    return bringChat(
+      { runId, folder, checkout: this.checkout, place },
+      this.ask,
+    );
   }
 
   undo(folder = this.mac): ReturnType<typeof undoBring> {
-    return undoBring({ runId: RUN, folder });
+    return undoBring({ runId: RUN, folder, checkout: this.checkout });
   }
 
   release(runId = RUN): Promise<void> {

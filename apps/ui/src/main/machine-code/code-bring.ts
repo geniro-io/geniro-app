@@ -11,6 +11,7 @@ import { askGit, GitError, runGit, splitZ } from './code-git';
 import type { AskMachine } from './code-send';
 import { inFolder, snapshotOf } from './code-snapshot';
 import {
+  checkoutIdOf,
   type CodeFolder,
   codeFolderOf,
   CodeStore,
@@ -53,6 +54,8 @@ export interface BringRequest {
   runId: string;
   /** The user's folder the chat was started in. */
   folder: string;
+  /** Which folder stood there then ({@link checkoutIdOf}). */
+  checkout: string | null;
   place: CodePlace;
 }
 
@@ -87,10 +90,10 @@ export async function forgetBrought(runId: string): Promise<void> {
  * together with it, or stays the user's and is named.
  */
 export async function bringChat(
-  { runId, folder, place }: BringRequest,
+  { runId, folder, checkout, place }: BringRequest,
   ask: AskMachine,
 ): Promise<BroughtCode> {
-  const { target, store, kept } = await openStore(runId, folder);
+  const { target, store, kept } = await openStore(runId, folder, checkout);
   const have = [
     ...(kept.brought === null ? [] : [kept.brought.tip, kept.brought.head]),
     ...(place.work === null ? [] : [place.work]),
@@ -139,8 +142,9 @@ export async function bringChat(
 export async function undoBring({
   runId,
   folder,
-}: Pick<BringRequest, 'runId' | 'folder'>): Promise<BroughtCode> {
-  const { target, store, kept } = await openStore(runId, folder);
+  checkout,
+}: Omit<BringRequest, 'place'>): Promise<BroughtCode> {
+  const { target, store, kept } = await openStore(runId, folder, checkout);
   if (kept.undo === null) {
     throw new Error('There is nothing left to take back');
   }
@@ -170,8 +174,14 @@ function said({ branch, undo }: Kept, files: number, left: string[]) {
 async function openStore(
   runId: string,
   folder: string,
+  checkout: string | null,
 ): Promise<{ target: CodeFolder; store: CodeStore; kept: Kept }> {
   const target = await codeFolderOf(folder);
+  if (checkoutIdOf(target) !== checkout) {
+    throw new Error(
+      `${folder} is not the folder this chat was started in: another one stands there now`,
+    );
+  }
   await mkdir(codeRoot(), { recursive: true, mode: 0o700 });
   const store = await CodeStore.open(storeDir(runId), target);
   const stored = await readFile(join(store.dir, 'geniro.json'), 'utf8').catch(

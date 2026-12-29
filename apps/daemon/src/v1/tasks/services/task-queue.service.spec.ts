@@ -150,6 +150,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         projectDao,
         runDao,
         live.liveWork,
+        new TeamOverlayService(teams, projectDao, em),
         worktreesRoot,
       ),
       refusedStarts,

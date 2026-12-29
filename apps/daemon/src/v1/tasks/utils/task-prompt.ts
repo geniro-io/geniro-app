@@ -119,6 +119,10 @@ export const TASK_REPORT_INSTRUCTIONS_TEAM = [
   REPORT_FALLBACK,
 ].join('\n');
 
+/** The same ask of an agent in a vendor's cloud, which none of Geniro's tools reach. */
+const TASK_REPORT_INSTRUCTIONS_CLOUD =
+  'You work in a cloud, on a copy of the repository, and none of the task board’s tools are there. Open a pull request with your work, and end with a short report as your last message: what changed, how you checked it, and what is left.';
+
 /** Last of all, since the ask above shows the call without the note and would be followed as it stands. */
 const EPIC_FINISH_ASK = `This card is a task of an initiative, so the \`update_task\` call that moves it to \`in_review\` or \`done\` carries \`handoff\` as well, or it is refused and nothing is saved. Send the whole call at once: \`${EPIC_TASK_FINISH_EXAMPLE}\`.`;
 
@@ -196,19 +200,22 @@ export function checkoutInstructions(
  */
 export function composeTaskInstructions(
   labelInstructions: string | null,
-  kind: 'agent' | 'team',
+  kind: 'agent' | 'team' | 'cloud',
   attached: AttachedCardRef | null = null,
   checkout: string | null = null,
   ofEpic = false,
 ): string {
-  const ask =
-    kind === 'team' ? TASK_REPORT_INSTRUCTIONS_TEAM : TASK_REPORT_INSTRUCTIONS;
+  const ask = {
+    agent: TASK_REPORT_INSTRUCTIONS,
+    team: TASK_REPORT_INSTRUCTIONS_TEAM,
+    cloud: TASK_REPORT_INSTRUCTIONS_CLOUD,
+  }[kind];
   return [
     attached === null ? null : attachedTaskLine(attached),
     labelInstructions,
     checkout,
     ask,
-    ofEpic ? EPIC_FINISH_ASK : null,
+    ofEpic && kind !== 'cloud' ? EPIC_FINISH_ASK : null,
   ]
     .filter((part): part is string => part !== null)
     .join('\n\n');

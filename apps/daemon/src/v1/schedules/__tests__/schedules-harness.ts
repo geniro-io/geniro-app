@@ -36,7 +36,10 @@ export function buildSchedules(db: Awaited<ReturnType<typeof schedulesDb>>) {
   const startProjectRun = vi.fn(async (_input: unknown) => ({
     runId: `started-run-${(started += 1)}`,
   }));
-  const taskRuns = { startProjectRun } as unknown as TaskRunsService;
+  const taskRuns = {
+    startProjectRun,
+    worksInCloud: async () => false,
+  } as unknown as TaskRunsService;
   const adapters = {
     for: () => adapterReadingLimits,
     all: () => new Map([['claude', adapterReadingLimits]]),

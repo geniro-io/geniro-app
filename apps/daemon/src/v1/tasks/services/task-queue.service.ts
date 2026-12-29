@@ -234,6 +234,7 @@ export class TaskQueueService {
       return overlayRefusals.get(slug) ?? null;
     };
 
+    const cloudCards = new Set<string>();
     const checkouts = new Map<string, CheckoutState>();
     const threadsAtWork = new Map<string, WorkingThread[]>();
     const checkoutOf = async (folder: string): Promise<CheckoutState> => {
@@ -400,8 +401,15 @@ export class TaskQueueService {
           continue;
         }
       }
+      const inCloud =
+        attachedRun === undefined &&
+        target.kind === 'saved-agent' &&
+        (await this.overlays.worksInCloud(target.agentId, projectId));
+      if (inCloud) {
+        cloudCards.add(task.id);
+      }
       const checkout =
-        attachedRun === undefined
+        attachedRun === undefined && !inCloud
           ? await checkoutOf(task.folder ?? raw.folder)
           : null;
       const inCheckout =
@@ -491,6 +499,7 @@ export class TaskQueueService {
           raw.taskKey,
           raw.attachedRuns.has(task.id),
           checkoutRoots.has(task.id),
+          cloudCards.has(task.id),
         ),
       );
     // One card per checkout at a time: the next one is held until it is free.
@@ -582,6 +591,7 @@ function toQueued(
   taskKey: string | null,
   runAttached: boolean,
   checkout: boolean,
+  inCloud: boolean,
 ): QueuedTask {
   return {
     id: task.id,
@@ -596,5 +606,6 @@ function toQueued(
     folder: task.folder ?? projectFolder,
     runAttached,
     checkout,
+    inCloud,
   };
 }

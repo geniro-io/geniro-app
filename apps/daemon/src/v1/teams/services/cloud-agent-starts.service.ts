@@ -39,7 +39,6 @@ export class CloudAgentStartsService implements OnModuleInit {
       prompt,
       images,
       membersInAuto: _membersInAuto,
-      workplace: _workplace,
       ...input
     }: StartAgentRunInput & { cloudSource?: CloudSource | null },
   ): Promise<RunWire | null> {

@@ -304,6 +304,70 @@ it('starts a saved agent where its file says, with its instructions, and nobody 
   expect(refused.body.code).toBe('CLOUD_BRANCH_NOT_PUSHED');
 });
 
+it('works a card and a schedule of a cloud agent with no worktree, and leaves the card in its column', async () => {
+  const project = (
+    await call('POST', '/v1/projects', { name: 'Shelf', folder: shelf })
+  ).body;
+  const card = (
+    await call('POST', '/v1/tasks', {
+      projectId: project.id,
+      title: 'Sort the shelf',
+      description: '@@ say Sorted.',
+      agentId: 'ada',
+    })
+  ).body;
+  expect((await call('GET', `/v1/tasks/${card.id}/workplace`)).body.place).toBe(
+    'cloud',
+  );
+  const start = { from: card.status, startedBy: 'user' };
+  expect(
+    (await call('POST', `/v1/tasks/${card.id}/runs`, start)).body.code,
+  ).toBe('CLOUD_NO_REPOSITORY');
+  const started = await call('POST', `/v1/tasks/${card.id}/runs`, {
+    ...start,
+    cloudSource: SOURCE,
+  });
+  const run = await settled(started.body.runId, 'completed');
+  expect(run).toMatchObject({ taskId: card.id, workplace: 'cloud' });
+  expect((await call('GET', `/v1/tasks/${card.id}`)).body).toMatchObject({
+    status: 'in_progress',
+    worktreePath: null,
+    workplace: 'cloud',
+  });
+
+  const schedule = (
+    await call('POST', '/v1/schedules', {
+      projectId: project.id,
+      name: 'Morning sort',
+      prompt: '@@ say Sorted again.',
+      target: {
+        agentKind: null,
+        teamSlug: null,
+        agentId: 'ada',
+        model: null,
+        effort: null,
+        modelParameters: {},
+        configDir: null,
+      },
+      repeat: {
+        kind: 'manual',
+        time: null,
+        date: null,
+        weekday: null,
+        everyHours: null,
+      },
+    })
+  ).body;
+  await call('POST', `/v1/schedules/${schedule.id}/run-now`);
+  const [fire] = (await call('POST', '/v1/schedules/due')).body.fires;
+  expect(fire.inCloud).toBe(true);
+  const fired = await call('POST', `/v1/schedules/fires/${fire.fireId}/runs`, {
+    branch: null,
+    cloudSource: SOURCE,
+  });
+  await settled(fired.body.runId, 'completed');
+});
+
 it(
   'says of a Codex turn cut by a restart that nobody knows its end, and never sends it again',
   withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {

@@ -603,6 +603,7 @@ export class EpicsService
         asked: latest?.state === 'declined' ? latest.answer : null,
       }),
       target: epic,
+      needsGeniroTools: true,
       startedBy: 'user',
     });
     return this.tasks.update(epicId, { runId });
@@ -660,6 +661,7 @@ export class EpicsService
         ownWorktree: input.worktree !== undefined,
       }),
       target: epic,
+      needsGeniroTools: true,
       startedBy: input.startedBy ?? 'user',
     });
     check.runId = runId;

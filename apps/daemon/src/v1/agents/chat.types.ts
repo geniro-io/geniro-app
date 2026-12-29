@@ -5625,6 +5625,9 @@ export const RunLocationSchema = z
 export const RunCloudSchema = z
   .object({
     label: z.string(),
+    takesMessages: z
+      .boolean()
+      .describe('A message reaches the agent while it works'),
     site: z.string(),
     url: z.string().nullable().describe('The agent on the vendor’s site'),
     repositoryUrl: z.string().nullable(),

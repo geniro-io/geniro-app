@@ -1096,7 +1096,7 @@ export class ClaudeAdapter extends AgentAdapter {
       },
       cloud: {
         kind: 'unavailable',
-        reason: 'Geniro does not use Claude’s cloud',
+        reason: 'Geniro starts nothing in its cloud',
       },
       handoff: {
         kind: 'resume-command',

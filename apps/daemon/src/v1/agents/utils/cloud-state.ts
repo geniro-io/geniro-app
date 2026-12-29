@@ -43,6 +43,15 @@ const CloudStateSchema = z.object({
 });
 export type CloudState = z.infer<typeof CloudStateSchema>;
 
+/** The refusals of a start that waits for the user: a key, a push, a sign-in, a setting. */
+export const CLOUD_REFUSALS: ReadonlySet<string> = new Set([
+  'CLOUD_KEY_MISSING',
+  'CLOUD_NO_REPOSITORY',
+  'CLOUD_BRANCH_NOT_PUSHED',
+  'CLOUD_UNAVAILABLE',
+  'REMOTE_WORK_OFF',
+]);
+
 /** Whether the run works in a vendor's cloud, where nothing of this Mac reaches it. */
 export function isCloudRun(run: { location?: string | null }): boolean {
   return run.location === CLOUD_LOCATION;

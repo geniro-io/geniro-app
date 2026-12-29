@@ -214,6 +214,9 @@ export const CommandCenterStartSchema = z
         .describe(
           "Whether the run works in that folder's current checkout, with no worktree cut for it",
         ),
+      inCloud: z
+        .boolean()
+        .describe('Whether its agent works in a cloud, so no worktree is cut'),
       startedBy: StartedBySchema,
     }),
     z.object({

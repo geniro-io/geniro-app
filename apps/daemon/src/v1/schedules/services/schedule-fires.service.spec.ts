@@ -95,6 +95,7 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
           folder: project.folder,
           dueAt: at(11, 58).toISOString(),
           branch: 'geniro/sched-nightly-20300115-1158',
+          inCloud: false,
         },
       ]);
       expect(anyEnabled).toBe(true);

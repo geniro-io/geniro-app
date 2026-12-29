@@ -475,6 +475,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         projectDao,
         runDao,
         live.liveWork,
+        new TeamOverlayService(library, projectDao, em),
         worktreesRoot,
       ),
       new TeamOverlayService(library, projectDao, em),

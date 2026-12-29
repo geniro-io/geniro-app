@@ -48,6 +48,8 @@ export class CloudChatsService {
   /** `Settings.remoteWorkEnabled`, as Electron main last pushed it. */
   private enabled = false;
   private readonly reconnecting = new Set<string>();
+  /** What the windows last heard of each chat's place: most rows change nothing they show. */
+  private readonly told = new Map<string, string>();
   /** Chats with a turn in a cloud, which needs this Mac awake for nothing. */
   private readonly working = new Set<string>();
 
@@ -65,6 +67,9 @@ export class CloudChatsService {
   }
 
   async places(): Promise<CloudPlaces> {
+    if (!this.enabled) {
+      return { enabled: false, places: [] };
+    }
     const hasKey = (await this.keys.read().catch(() => null)) !== null;
     const places = await Promise.all(
       [...this.adapters.all()].map(
@@ -85,7 +90,7 @@ export class CloudChatsService {
         },
       ),
     );
-    return { enabled: this.enabled, places: places.flat() };
+    return { enabled: true, places: places.flat() };
   }
 
   /** Keeps a key the vendor takes; one it refuses is not kept. */
@@ -251,7 +256,10 @@ export class CloudChatsService {
   /** Counts a turn as the cloud's until it is over. */
   holdWhile(runId: string, turn: Promise<void>): void {
     this.working.add(runId);
-    void turn.finally(() => this.working.delete(runId));
+    void turn.finally(() => {
+      this.working.delete(runId);
+      this.told.delete(runId);
+    });
   }
 
   isWorkingInCloud(runId: string): boolean {
@@ -266,7 +274,9 @@ export class CloudChatsService {
   /** Tells the windows what the state just written says of the chat's place. */
   announce(runId: string, state: CloudState): void {
     const cloud = this.wire(runId, state);
-    if (cloud !== null) {
+    const told = JSON.stringify(cloud);
+    if (cloud !== null && this.told.get(runId) !== told) {
+      this.told.set(runId, told);
       this.bus.publishRunStatus({ runId, status: null, cloud });
     }
   }
@@ -288,6 +298,7 @@ export class CloudChatsService {
       ? null
       : {
           label: cloud.label,
+          takesMessages: cloud.kind === 'agents-api',
           site: cloud.site,
           url,
           repositoryUrl,

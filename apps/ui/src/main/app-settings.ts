@@ -46,7 +46,6 @@ export const REMOTE_REFUSED_SETTINGS_KEYS = [
   'memoryAutoForgetAfterDays',
   'memoryRemoveNotUseful',
   'practice',
-  'remoteWorkEnabled',
   'resourceAlerts',
   'semanticSearch',
   'sharing',

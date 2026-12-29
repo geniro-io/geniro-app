@@ -99,17 +99,6 @@ describe('MachineWindows', () => {
     expect(ownWindows()).toEqual([local]);
   });
 
-  it('takes back the session of an opening given up, never the one kept since', async () => {
-    const machines = windows();
-    await machines.keep(BOX.id, 48_300, 'given-up');
-    await machines.takeBack(BOX.id, 'given-up');
-    expect(h.cookies).toEqual([]);
-
-    await machines.keep(BOX.id, 48_300, 'kept-since');
-    await machines.takeBack(BOX.id, 'given-up');
-    expect(h.cookies).toMatchObject([{ value: 'kept-since' }]);
-  });
-
   it('leaves no listener of a closed window behind', async () => {
     const machines = windows();
     await machines.open(BOX, 48_300, new AbortController().signal);

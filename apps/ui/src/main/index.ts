@@ -264,7 +264,6 @@ const machineWindows = new MachineWindows({
 });
 
 const machines = new MachinesService({
-  enabled: () => readSettings().remoteWorkEnabled,
   machines: () => readSettings().machines,
   save: (list) => {
     updateSettings({ machines: list });
@@ -297,7 +296,6 @@ const apiGate = apiGateOf(apiKeys, supervisor, readSettings);
 const localApi = new LocalApi({
   keys: apiKeys,
   gate: apiGate,
-  enabled: () => readSettings().remoteWorkEnabled,
 });
 const accessKeys = new AccessKeysService(
   apiKeys,
@@ -307,8 +305,6 @@ const accessKeys = new AccessKeysService(
 );
 
 onSettingsWritten((settings) => {
-  machines.sync();
-  void localApi.sync();
   settingsWritten(settings, {
     windows: ownWindows,
     handle: () => supervisor.getHandle(),
@@ -1097,7 +1093,7 @@ function main(): void {
     // Never awaited: a listener that cannot bind is a degraded feature, not a
     // reason to delay the window — see `RemoteAccess.sync`'s own doc block.
     void access.sync();
-    machines.sync();
+    machines.start();
     void localApi.sync();
     powerMonitor.on('resume', () => machines.checkNow());
     updates.restoreLastAttempt();

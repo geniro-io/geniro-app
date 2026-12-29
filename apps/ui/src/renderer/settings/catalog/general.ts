@@ -66,13 +66,6 @@ export const GENERAL_SETTINGS = defineSettings('general', {
     words: 'practice with sample items tour chip remove sample items help',
     desktopOnly: true,
   },
-  remoteWork: {
-    label: 'Remote work (experimental)',
-    description: 'Open Geniro on machines of your own, and use chats by key.',
-    words: 'machines server linux ssh access keys api experimental beta',
-    help: 'On, Settings gets two pages. Machines: add a Linux machine that runs Geniro as a service, and open its chats in a window of their own over your own ssh. Access keys: let your own programs use the chats of this Mac.\n\nOff, neither shows, nothing connects and no key works. The machines and keys you added stay for when you turn it on again.',
-    desktopOnly: true,
-  },
   daemonInspect: {
     label: 'Let a debugger attach to Geniro',
     words: 'attach a debugger to the daemon diagnostics inspector chrome',

@@ -74,7 +74,7 @@ export const PortTaken: Story = {
         ...LISTENING,
         url: null,
         problem:
-          'Another program took port 52814, which your programs know. Close it and turn Remote work off and on again.',
+          'Another program took port 52814, which your programs know. Close it and restart Geniro.',
       }),
   },
 };

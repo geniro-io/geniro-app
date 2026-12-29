@@ -36,7 +36,6 @@ const BOX: Machine = {
 
 function world(machines: Machine[] = [BOX]) {
   const state = {
-    enabled: true,
     machines,
     /** The Geniro behind the address, or null while nothing answers. */
     there: {
@@ -76,7 +75,6 @@ function world(machines: Machine[] = [BOX]) {
     return state.there;
   };
   const deps: MachinesDeps = {
-    enabled: () => state.enabled,
     machines: () => state.machines,
     save: (list) => {
       state.machines = list;
@@ -149,11 +147,6 @@ function world(machines: Machine[] = [BOX]) {
       keep: async (id, _port, token) => {
         await at('keep');
         state.paired.set(id, token);
-      },
-      takeBack: async (id, token) => {
-        if (state.paired.get(id) === token) {
-          state.paired.delete(id);
-        }
       },
       forget: async (id) => {
         state.paired.delete(id);
@@ -241,7 +234,7 @@ describe('MachinesService', () => {
       protocol: MACHINE_PROTOCOL,
       version: '1.0.0',
     };
-    service.sync();
+    service.start();
     state.there = { ...box, needsGitIdentity: true };
     state.behindTunnel = state.there;
 
@@ -264,7 +257,7 @@ describe('MachinesService', () => {
 
   it('closes the window once another Geniro answers behind it', async () => {
     const { state, service } = world();
-    service.sync();
+    service.start();
     await service.open(BOX.id);
 
     state.behindTunnel = {
@@ -301,7 +294,7 @@ describe('MachinesService', () => {
 
   it('says No answer after half a minute of silence, and Ready again by itself', async () => {
     const { state, service } = world();
-    service.sync();
+    service.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(service.list()[0]?.status).toBe('ready');
     const lastAnswer = new Date().toISOString();
@@ -370,50 +363,6 @@ describe('MachinesService', () => {
     expect(state.commands).toHaveLength(said);
   });
 
-  it('reaches nothing while remote work is off, and cuts everything when it is turned off', async () => {
-    const { state, service } = world();
-    state.enabled = false;
-    service.sync();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(state.commands).toEqual([]);
-    expect(service.list()).toEqual([]);
-    await expect(service.open(BOX.id)).rejects.toThrow('off');
-
-    state.enabled = true;
-    service.sync();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(state.tunnels).toBe(1);
-    state.enabled = false;
-    service.sync();
-    const said = state.commands.length;
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(state.commands).toHaveLength(said);
-    expect(state.closed).toContain(BOX.id);
-    expect(state.machines).toHaveLength(1);
-  });
-
-  it.each(STEPS)(
-    'opens nothing and keeps no new session once remote work is turned off while it waits for %s',
-    async (step) => {
-      const { state, service, opening, release } = await openedUpTo(step);
-
-      state.enabled = false;
-      service.sync();
-      state.enabled = true;
-      state.held = null;
-      release();
-
-      await expect(opening).rejects.toThrow('Remote work is off');
-      expect(state.opened).toEqual([]);
-      expect(state.paired.size).toBe(0);
-      expect(state).toMatchObject({ openTunnels: 0, openRelays: 0 });
-      service.sync();
-      await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS);
-      expect(state.opened).toEqual([]);
-      service.stop();
-    },
-  );
-
   it.each(STEPS)(
     'keeps no session of a machine removed while its opening waits for %s',
     async (step) => {
@@ -430,29 +379,9 @@ describe('MachinesService', () => {
     },
   );
 
-  it('adds nothing once remote work is turned off while the machine is asked', async () => {
-    const { state, service } = world([]);
-    let release = (): void => undefined;
-    state.held = 'status';
-    state.released = new Promise((resolve) => {
-      release = resolve;
-    });
-    const adding = service.add({ name: 'Box', address: 'me@box' });
-
-    state.enabled = false;
-    service.sync();
-    state.enabled = true;
-    service.sync();
-    release();
-
-    await expect(adding).rejects.toThrow('Remote work is off');
-    expect(state.machines).toEqual([]);
-    service.stop();
-  });
-
   it('gives the window no way to the machine from the loss of the tunnel until the same Geniro answers again', async () => {
     const { state, service } = world();
-    service.sync();
+    service.start();
     await service.open(BOX.id);
     const way = (): Tunnel | null | undefined => state.relay?.tunnel();
     expect(way()).not.toBeNull();

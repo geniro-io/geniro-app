@@ -1,6 +1,6 @@
 # 🔑 Chats from a program
 
-> Experimental, and off until you turn it on in **Settings → General → Remote work (experimental)**.
+> Experimental.
 
 Let a script, a scheduled job or another program of yours start a chat, follow it and answer the agent. The chat is an ordinary one: you see it in Geniro, marked with the key that started it, and can take it over at any moment.
 

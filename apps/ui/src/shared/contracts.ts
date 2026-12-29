@@ -780,8 +780,6 @@ export interface Settings {
    * mean a name and a colour the app was free to evict.
    */
   configProfiles: ConfigProfile[];
-  /** `Remote work (experimental)`: nothing of it shows or runs while this is off. */
-  remoteWorkEnabled: boolean;
   /** The user's own machines, each running Geniro without a window. Changed through `addMachine` and `removeMachine`. */
   machines: Machine[];
   /** The chat composer's last target — a CLI kind or `team:<slug>`. */
@@ -1314,7 +1312,6 @@ export const DEFAULT_SETTINGS: Settings = {
   runConfigs: [],
   fastActions: [],
   configProfiles: [],
-  remoteWorkEnabled: false,
   machines: [],
   lastChatTarget: null,
   lastApprovalMode: null,
@@ -3342,7 +3339,7 @@ export interface GeniroApi {
   getRemoteAccess(): Promise<RemoteAccessState>;
   /** The folder a typed path names on the computer running geniro; rejects with why it cannot be used. */
   resolveFolder(path: string): Promise<string>;
-  /** The user's own machines and whether each answers; none while remote work is off. */
+  /** The user's own machines and whether each answers. */
   listMachines(): Promise<MachineView[]>;
   onMachinesChanged(listener: () => void): () => void;
   /** Ask the address over SSH which Geniro is there, and keep it. */

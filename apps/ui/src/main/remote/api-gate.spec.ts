@@ -361,7 +361,7 @@ describe('a program with an access key', () => {
   });
 
   it('is refused in one form by a server and by the Mac, before its key is looked at', async () => {
-    const api = new LocalApi({ keys, gate, enabled: () => true });
+    const api = new LocalApi({ keys, gate });
     stops.push(() => api.stop());
     keys.create('CI', 'read');
     await api.sync();
@@ -375,7 +375,8 @@ describe('a program with an access key', () => {
             const { status, type, body } = await ask(port, '/api/v1/chats', {
               headers: Object.fromEntries([header]),
             });
-            return [status, type, JSON.parse(body).error.code];
+            const { error } = JSON.parse(body) as { error: { code: string } };
+            return [status, type, error.code];
           }),
         ),
       ),
@@ -404,7 +405,7 @@ describe('a program with an access key', () => {
   });
 
   it('tells a monitor without a key whether Geniro is ready, on a server and on the Mac', async () => {
-    const api = new LocalApi({ keys, gate, enabled: () => true });
+    const api = new LocalApi({ keys, gate });
     stops.push(() => api.stop());
     keys.create('CI', 'read');
     await api.sync();
@@ -437,16 +438,11 @@ describe('a program with an access key', () => {
 });
 
 describe('the Mac’s own door for programs', () => {
-  let enabled: boolean;
   const doorOf = (): { api: LocalApi; service: AccessKeysService } => {
-    const api = new LocalApi({ keys, gate, enabled: () => enabled });
+    const api = new LocalApi({ keys, gate });
     stops.push(() => api.stop());
     return { api, service: new AccessKeysService(keys, gate, api) };
   };
-  beforeEach(() => {
-    enabled = true;
-  });
-
   it('opens with the first key, closes with the last, and comes back on the same port', async () => {
     const { api, service } = doorOf();
     await api.sync();
@@ -476,17 +472,6 @@ describe('the Mac’s own door for programs', () => {
     expect((await service.revoke(id)).url).toBeNull();
     await expect(ask(port, '/api/v1/chats', { key: secret })).rejects.toThrow();
     expect((await service.create('Again', 'read')).state.url).toBe(state.url);
-  });
-
-  it('is shut while remote work is off, and keeps the keys', async () => {
-    const { api, service } = doorOf();
-    await service.create('CI', 'read');
-    enabled = false;
-    await api.sync();
-    expect(service.state()).toMatchObject({
-      url: null,
-      keys: [{ name: 'CI' }],
-    });
   });
 
   it('says so when another program took its port, instead of moving to another', async () => {

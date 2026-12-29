@@ -43,7 +43,6 @@ const mocks = vi.hoisted(() => {
     runConfigs: [],
     fastActions: [],
     configProfiles: [],
-    remoteWorkEnabled: false,
     machines: [],
     lastChatTarget: null,
     lastApprovalMode: null,

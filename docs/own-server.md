@@ -1,6 +1,6 @@
 # Geniro on your own server
 
-> Experimental. Turn on **Settings → General → Remote work (experimental)** in Geniro on your Mac first.
+> Experimental.
 
 Geniro can live on a Linux machine of yours, without a window, and keep your agents working while the Mac is shut. You open it from **Settings → Machines** over your own SSH. There is no Geniro account and no server of ours in between.
 

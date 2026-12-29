@@ -110,8 +110,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 ## Machines
 
-`main/machines/`: other Geniros of the user's, each opened over their own `ssh` (`network-constraints.md`, item 12). All of it waits on `Settings.remoteWorkEnabled`; turning it off closes the tunnels and the windows.
-
+`main/machines/`: other Geniros of the user's, each opened over their own `ssh` (`network-constraints.md`, item 12).
 - A machine is known by the `geniroId` it answered with when it was added, never by its address: SSH vouches for the machine, not for the Geniro behind the port. It is compared before a session is asked for and on every check.
 - One tunnel per machine, a child of this app whose far side reads our stdin, so it ends with the app however that ends. `ssh` opens no port of this Mac: it listens on a socket in a 0700 folder.
 - The window's port is the app's own (`machine-relay.ts`), the same every time, because the page's stored data belongs to an origin. Every connection asks who is at the other end before a byte of the window's goes there, and without a tunnel a page gets a waiting note and anything else is cut. So a session never reaches whatever took a port over. The other gateway holds its end: a connection it told of one launch of the daemon is cut, not carried on, once another runs (`toldOf` in `remote/gateway.ts`).

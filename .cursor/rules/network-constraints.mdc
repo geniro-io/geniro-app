@@ -109,7 +109,7 @@ User decision 2026-12-26. Mechanics: `plugins.md`.
 User decision 2026-12-28. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_.
 
 - Only machines the user added in Settings → Machines, at the address they typed, through their own `ssh` command, keys and configuration. Geniro reads, writes and keeps none of them, and never answers a question `ssh` asks (`BatchMode`). Such a connection forwards no agent, screen, ticket or port, whatever that configuration says.
-- Only while `Settings.remoteWorkEnabled` is on (off by default): off, no tunnel stands and nothing is checked.
+- With no machine added nothing is run or checked.
 - The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
 - Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.
 - Nothing of this Mac's is sent there: no chat, setting, key or token.
@@ -137,7 +137,7 @@ User decision 2026-12-28. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_
 User decision 2026-12-28. `main/remote/api-gate.ts`, the daemon's `v1/external-api/`.
 
 - A key opens `/api/v1` and nothing else: seven actions on chats, never the daemon's other routes, `/ws` or the gateway's own. A missing, unknown and revoked key get one 401. The right `read` starts and answers nothing.
-- On a Mac it is a loopback listener of its own (`local-api.ts`), there only while `Settings.remoteWorkEnabled` is on and a key exists. The LAN gateway and the tunnel answer 404 on `/api`. On a server the gateway, itself on loopback, answers it.
+- On a Mac it is a loopback listener of its own (`local-api.ts`), there only while a key exists. The LAN gateway and the tunnel answer 404 on `/api`. On a server the gateway, itself on loopback, answers it.
 - `GET /health/check` answers there too, without a key: whether the daemon is ready, and nothing else.
 - `Host` and `Origin` are checked as on the gateway. The daemon gets the key's id, name and right in `x-geniro-key`, never the key; whatever a client sent under that name is dropped, and no answer carries the daemon's token.
 - A program names a saved agent or a CLI and a project, never a folder, a permission mode or a team. It may answer a question without a secret field and allow a CLI's own shell command once. Every other card is the user's, the CLI's own ask to read or change a file included: where a card is put up it names its origin, and a new kind is closed until that is decided (`ANSWER_IN_GENIRO`).

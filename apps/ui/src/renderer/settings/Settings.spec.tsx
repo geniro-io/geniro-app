@@ -2574,7 +2574,7 @@ describe('Settings — sections', () => {
       ),
     ].map((button) => button.dataset.section);
 
-  it('lists the sixteen sections in the nav’s order', async () => {
+  it('lists the eighteen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
       'general',
@@ -2592,6 +2592,8 @@ describe('Settings — sections', () => {
       'memory',
       'knowledge',
       'remote-access',
+      'machines',
+      'access-keys',
       'sharing',
     ]);
   });
@@ -3704,12 +3706,6 @@ describe('Settings — every catalog row is drawn on its screen', () => {
     'memory.lessonsHistory': openLessonsPage,
   };
 
-  /** The Settings values a row is drawn from only once they hold a value. */
-  const NEEDS_VALUE: Readonly<Record<string, Partial<SettingsShape>>> = {
-    'machines.machines': { remoteWorkEnabled: true },
-    'access-keys.keys': { remoteWorkEnabled: true },
-  };
-
   const LISTENING_REMOTE: RemoteAccessState = {
     enabled: true,
     listening: true,
@@ -3748,10 +3744,6 @@ describe('Settings — every catalog row is drawn on its screen', () => {
   it.each(rows.map((entry) => [entry.id, entry] as const))(
     'draws %s on its screen',
     async (_id, entry) => {
-      geniro.getSettings.mockResolvedValue({
-        ...settings,
-        ...NEEDS_VALUE[entry.id],
-      });
       // A found account or program path needs an agent on this Mac; the search switches, a model.
       geniro.detectClis.mockResolvedValue([det('claude')]);
       capabilitiesApi.getCapabilities.mockResolvedValue({
@@ -3777,22 +3769,6 @@ describe('Settings — every catalog row is drawn on its screen', () => {
       ).not.toBeNull();
     },
   );
-});
-
-describe('Settings — remote work', () => {
-  it('shows nothing of machines until it is switched on', async () => {
-    geniro.getSettings.mockResolvedValue(settings);
-    await mount('general');
-    expect(container.querySelector('[data-section="machines"]')).toBeNull();
-
-    await act(async () =>
-      container.querySelector<HTMLElement>('#settings-remote-work')?.click(),
-    );
-    expect(geniro.updateSettings).toHaveBeenCalledWith({
-      remoteWorkEnabled: true,
-    });
-    expect(container.querySelector('[data-section="machines"]')).not.toBeNull();
-  });
 });
 
 describe('Settings — section list values', () => {

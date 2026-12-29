@@ -200,7 +200,7 @@ vi.mock('./machines/machine-windows', () => ({
 }));
 vi.mock('./machines/machines.service', () => ({
   MachinesService: seen.classOf('machines', {
-    sync: undefined,
+    start: undefined,
     stop: undefined,
     checkNow: undefined,
   }),
@@ -435,7 +435,7 @@ describe('the app’s start', () => {
       'menu',
       'ipc',
       'gateway.sync',
-      'machines.sync',
+      'machines.start',
       'localApi.sync',
       'updates.restoreLastAttempt',
       `updates.start(${DEFAULT_SETTINGS.checkForUpdates})`,

@@ -627,7 +627,6 @@ export const settingsPatchSchema = z.strictObject({
     .array(configProfileSchema)
     .max(MAX_CONFIG_PROFILES)
     .optional(),
-  remoteWorkEnabled: z.boolean().optional(),
   machines: z.array(machineSchema).max(MAX_MACHINES).optional(),
   lastChatTarget: chatTarget.nullable().optional(),
   // The daemon's ChatApprovalMode, kept OPAQUE here: its vocabulary belongs to

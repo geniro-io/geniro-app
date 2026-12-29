@@ -564,12 +564,10 @@ export function Settings({
             !cli.unreadableProfiles?.length,
         ).length;
   const [listed, setListed] = useState<ListedValues | null>(null);
-  const [remoteWork, setRemoteWork] = useState(false);
   const onServer = serverName() !== null;
   const hiddenSections: readonly SettingsSection[] = [
     // A machine of the user's own keeps no list of others.
-    ...(remoteWork && !onServer ? [] : (['machines'] as const)),
-    ...(remoteWork || onServer ? [] : (['access-keys'] as const)),
+    ...(onServer ? (['machines'] as const) : []),
     ...(remote ? (['voice'] as const) : []),
   ];
   const saveState = useSettingsSaveState();
@@ -901,9 +899,6 @@ export function Settings({
       if (!settingsRead) {
         setSeenChangelog(s.lastSeenChangelogVersion);
         binaryPaths.load(s.cliPaths ?? {});
-      }
-      if (free('remoteWorkEnabled')) {
-        setRemoteWork(s.remoteWorkEnabled);
       }
       setListed((held) =>
         keepIfSame(held, {
@@ -1423,13 +1418,6 @@ export function Settings({
     [saveState.save, showError],
   );
 
-  const onToggleRemoteWork = useLatestCallback(
-    (next: boolean): void => {
-      setRemoteWork(next);
-      void persist({ remoteWorkEnabled: next });
-    },
-    [persist],
-  );
   const onToggleDockBadge = useLatestCallback(
     (next: boolean): void => {
       setDockBadge(next);
@@ -2326,21 +2314,6 @@ export function Settings({
                         />
                       </SettingsGroup>
                       {remote ? null : (
-                        <SettingsGroup title="Beyond this Mac">
-                          <SettingsPanel>
-                            <SettingsPanelRow
-                              {...settingRow(GENERAL_SETTINGS.remoteWork)}
-                              htmlFor="settings-remote-work">
-                              <Switch
-                                id="settings-remote-work"
-                                checked={remoteWork}
-                                onCheckedChange={onToggleRemoteWork}
-                              />
-                            </SettingsPanelRow>
-                          </SettingsPanel>
-                        </SettingsGroup>
-                      )}
-                      {remote ? null : (
                         <SettingsGroup title="For developers">
                           <SettingsPanel>
                             <SettingsPanelRow
@@ -2438,9 +2411,7 @@ export function Settings({
                     />
                   ) : hiddenSections.includes(section) ? (
                     <EmptyState>
-                      {onServer
-                        ? 'Machines are kept in Geniro on a Mac.'
-                        : 'Turn on Remote work (experimental) in General on your Mac to use this page.'}
+                      Machines are kept in Geniro on a Mac.
                     </EmptyState>
                   ) : section === 'machines' ? (
                     <Machines />

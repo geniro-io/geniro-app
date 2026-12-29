@@ -34,7 +34,7 @@ export const SILENCE_MS = 30_000;
 const MAX_RETRY_MS = 60_000;
 const TICK_MS = 5_000;
 
-const OFF = 'Remote work is off in Settings → General.';
+const CLOSING = 'Geniro is closing.';
 const REMOVED = 'This machine is not in the list any more.';
 const NO_GIT_IDENTITY =
   'Set your git name and email on this machine. Until then Geniro cannot commit unfinished work there, and keeps the copy that holds it.';
@@ -43,8 +43,6 @@ const SET_GIT_IDENTITY =
   'printf "Name: "; read -r name; printf "Email: "; read -r email; git config --global user.name "$name" && git config --global user.email "$email"';
 
 export interface MachinesDeps {
-  /** Whether `Remote work (experimental)` is on. */
-  enabled: () => boolean;
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
   ssh: MachineSsh;
@@ -60,8 +58,6 @@ export interface MachinesDeps {
       localPort: number,
       token: string,
     ) => Promise<void>;
-    /** Removes the session of this token, and no other that took its place. */
-    takeBack: (machineId: string, token: string) => Promise<void>;
     forget: (machineId: string) => Promise<void>;
   };
   windows: {
@@ -94,7 +90,7 @@ interface Live {
   nextTryAt: number;
   connecting: Promise<void> | null;
   opening: Promise<void> | null;
-  /** Ends every step still under way when the machine is removed or remote work is turned off. */
+  /** Ends every step still under way when the machine is removed or the app closes. */
   readonly work: AbortController;
 }
 
@@ -103,23 +99,16 @@ export class MachinesService {
   private readonly live = new Map<string, Live>();
   private readonly now: () => number;
   private timer: NodeJS.Timeout | null = null;
-  private adding = new AbortController();
+  private readonly closing = new AbortController();
 
   constructor(private readonly deps: MachinesDeps) {
     this.now = deps.now ?? Date.now;
   }
 
-  /** Follows the switch: checks run only while it is on, and turning it off cuts every tunnel. */
-  sync(): void {
-    if (this.deps.enabled()) {
-      if (this.timer === null) {
-        this.timer = setInterval(() => this.tick(), TICK_MS);
-        this.timer.unref();
-        this.tick();
-      }
-      return;
-    }
-    this.stop();
+  start(): void {
+    this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.timer.unref();
+    this.tick();
   }
 
   stop(): void {
@@ -127,10 +116,9 @@ export class MachinesService {
       clearInterval(this.timer);
       this.timer = null;
     }
-    this.adding.abort(new Error(OFF));
-    this.adding = new AbortController();
+    this.closing.abort(new Error(CLOSING));
     for (const id of [...this.live.keys()]) {
-      this.drop(id, OFF);
+      this.drop(id, CLOSING);
     }
   }
 
@@ -145,14 +133,11 @@ export class MachinesService {
   }
 
   list(): MachineView[] {
-    return this.deps.enabled()
-      ? this.deps.machines().map((machine) => this.view(machine))
-      : [];
+    return this.deps.machines().map((machine) => this.view(machine));
   }
 
   async add(input: AddMachineInput): Promise<AddMachineResult> {
-    this.requireEnabled();
-    const { signal } = this.adding;
+    const { signal } = this.closing;
     const refuse = (problem: string, fix: string | null = null) =>
       ({ ok: false, problem, fix }) as const;
     if (parseSshAddress(input.address) === null) {
@@ -207,7 +192,6 @@ export class MachinesService {
 
   /** Opens the machine's window, or throws the sentence that says why it cannot. */
   async open(id: string): Promise<void> {
-    this.requireEnabled();
     const machine = this.deps.machines().find((known) => known.id === id);
     if (machine === undefined) {
       throw new Error(REMOVED);
@@ -247,17 +231,9 @@ export class MachinesService {
     );
     this.accept(machine, live, pairing);
     this.requireReady(live);
-    const { sessionToken } = pairing;
-    try {
-      await this.deps.session.keep(machine.id, relay.port, sessionToken);
-      this.requireReady(live);
-      await this.deps.windows.open(machine, relay.port, signal);
-    } catch (error) {
-      if (signal.aborted) {
-        await this.deps.session.takeBack(machine.id, sessionToken);
-      }
-      throw error;
-    }
+    await this.deps.session.keep(machine.id, relay.port, pairing.sessionToken);
+    this.requireReady(live);
+    await this.deps.windows.open(machine, relay.port, signal);
   }
 
   private async relayOf(machine: Machine, live: Live): Promise<MachineRelay> {
@@ -294,12 +270,6 @@ export class MachinesService {
       live.work.abort(new Error(reason));
       live.relay?.close();
       live.tunnel?.close();
-    }
-  }
-
-  private requireEnabled(): void {
-    if (!this.deps.enabled()) {
-      throw new Error(OFF);
     }
   }
 

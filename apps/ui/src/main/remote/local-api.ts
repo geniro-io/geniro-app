@@ -8,14 +8,12 @@ import { isServerHost, sameOriginAsHost } from './host-guard';
 export interface LocalApiOptions {
   keys: AccessKeys;
   gate: ApiGate;
-  /** `Settings.remoteWorkEnabled`, read at each {@link LocalApi.sync}. */
-  enabled: () => boolean;
 }
 
 /**
  * The Mac's own door for programs: a loopback port apart from phone access,
- * which listens on the whole network. It is there only while remote work is on
- * and there is a key, and keeps the port it was first given.
+ * which listens on the whole network. It is there only while there is a key, and
+ * keeps the port it was first given.
  */
 export class LocalApi implements ApiDoor {
   private server: Server | null = null;
@@ -27,8 +25,7 @@ export class LocalApi implements ApiDoor {
 
   sync(): Promise<void> {
     this.changing = this.changing.then(async () => {
-      const wanted =
-        this.options.enabled() && this.options.keys.list().length > 0;
+      const wanted = this.options.keys.list().length > 0;
       this.failure = null;
       if (!wanted) {
         await this.close();
@@ -89,7 +86,7 @@ export class LocalApi implements ApiDoor {
         reject(
           error.code === 'EADDRINUSE'
             ? new Error(
-                `Another program took port ${kept}, which your programs know. Close it and turn Remote work off and on again.`,
+                `Another program took port ${kept}, which your programs know. Close it and restart Geniro.`,
               )
             : error,
         );

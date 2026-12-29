@@ -622,6 +622,13 @@ export interface AcpSessionOptions {
    */
   mcpToolCall?: (call: AcpToolCall) => AcpMcpToolCall | null;
   /**
+   * Whether this agent announced a call without saying which tool it is. Such a
+   * call is not written until it is named, whatever the agent asks or starts
+   * meanwhile, since the rows of the script it runs are filed by its name.
+   * Absent: a call is always announced under its own name.
+   */
+  unnamedToolCall?: (call: AcpToolCall) => boolean;
+  /**
    * The result to write for a call {@link mcpToolCall} named, given the output
    * the agent reported for it. Absent: the reported output.
    */
@@ -1564,8 +1571,10 @@ export class AcpTurnDriver {
    * input (see {@link refineToolCall}). A held call is written when the agent
    * starts it (`in_progress`), settles it, asks permission for it, sends any
    * other request, says anything, or ends the turn — so nothing it announced
-   * is ever lost, only written a moment later. A call that opens WITH its
-   * arguments is written at once, as before.
+   * is ever lost, only written a moment later. One the agent has not named yet
+   * (`AcpSessionOptions.unnamedToolCall`) is written only by its own start, its
+   * own result or the end of the turn. A call that opens WITH its arguments is
+   * written at once, as before.
    */
   private readonly heldToolCalls = new Map<string, AcpToolCall>();
   /** One notice per turn for unimplemented agent→client requests. */
@@ -4421,13 +4430,16 @@ export class AcpTurnDriver {
   }
 
   /**
-   * Close everything still open as durable events: the tool calls held for
-   * their arguments, then the open text block. The two never both hold
-   * something — a chunk releases the held calls before it opens a block — so
-   * the order cannot reverse anything. Idempotent.
+   * Close everything still open as durable events: every tool call held, the
+   * unnamed ones too, then the open text block. Only an unnamed call can be held
+   * beside an open block, and it was announced before it. Idempotent.
    */
   private flushPending(): AgentEvent[] {
-    return [...this.releaseHeldToolCalls(), ...this.flushTextBlock()];
+    const held = [...this.heldToolCalls.keys()];
+    return [
+      ...held.flatMap((id) => this.releaseHeldToolCalls(id)),
+      ...this.flushTextBlock(),
+    ];
   }
 
   /**
@@ -4551,16 +4563,20 @@ export class AcpTurnDriver {
   /**
    * Write the held tool calls, oldest first — every one of them, or only as
    * far as `upTo` when one call has started and the ones after it may still be
-   * receiving their arguments.
+   * receiving their arguments. One the agent has not named stays held unless it
+   * is `upTo` itself.
    */
   private releaseHeldToolCalls(upTo?: string): AgentEvent[] {
     if (upTo !== undefined && !this.heldToolCalls.has(upTo)) {
       return [];
     }
     const events: AgentEvent[] = [];
+    const unnamed = this.session.options.unnamedToolCall;
     for (const [id, toolCall] of this.heldToolCalls) {
-      this.heldToolCalls.delete(id);
-      events.push(...this.toolCallEvents(toolCall));
+      if (id === upTo || unnamed?.(toolCall) !== true) {
+        this.heldToolCalls.delete(id);
+        events.push(...this.toolCallEvents(toolCall));
+      }
       if (id === upTo) {
         break;
       }
@@ -4650,7 +4666,9 @@ export class AcpTurnDriver {
 
   onAgentRequest(id: JsonRpcId, method: string, params: unknown): AgentEvent[] {
     // A request is the agent acting on what it announced — a permission card,
-    // a question or a delegate names a call that must already be on screen.
+    // a question or a delegate names a call that must already be on screen. Not
+    // one still unnamed: cursor asks permission for a call just before it says
+    // which one it is, with every tool allowed too.
     return [
       ...this.releaseHeldToolCalls(),
       ...this.handleAgentRequest(id, method, params),

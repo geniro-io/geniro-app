@@ -202,6 +202,7 @@ import {
 import { cursorDelegateWakePrompt } from './utils/cursor-delegate-wake.utils';
 import { cursorFolderRefusal } from './utils/cursor-folder-trust.utils';
 import {
+  isUnnamedCursorMcpCall,
   readCursorMcpToolCall,
   readCursorMcpToolResult,
 } from './utils/cursor-mcp-call.utils';
@@ -3668,6 +3669,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         // per conversation process — see CURSOR_ALWAYS_ANSWER_SCOPE.
         alwaysAnswerScope: CURSOR_ALWAYS_ANSWER_SCOPE,
         mcpToolCall: readCursorMcpToolCall,
+        unnamedToolCall: isUnnamedCursorMcpCall,
         // Read even when cursor reported an outcome of its own, so the result
         // this call was served is never handed to a later identical call.
         mcpToolResult: (call, reported) => {

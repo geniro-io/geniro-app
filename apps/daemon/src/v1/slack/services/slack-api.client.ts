@@ -6,6 +6,15 @@ import { SLACK_API_URL, type SlackChannel } from '../slack.types';
 const TIMEOUT_MS = 10_000;
 const CHANNEL_PAGES = 10;
 
+/** Refusals that end the connection: the tokens themselves are no good any more. */
+export const TOKEN_GONE: ReadonlySet<string> = new Set([
+  'invalid_auth',
+  'not_authed',
+  'account_inactive',
+  'token_revoked',
+  'token_expired',
+]);
+
 /** Refusals that say nothing about the request itself. */
 const PASSING: ReadonlySet<string> = new Set([
   'ratelimited',
@@ -168,7 +177,7 @@ export class SlackApiClient {
     fields: Record<string, string>,
   ): Promise<{ body: unknown; scopes: string[] | null }> {
     let response: Response;
-    let body: unknown;
+    let text: string;
     try {
       response = await fetch(`${this.baseUrl}/${method}`, {
         method: 'POST',
@@ -177,7 +186,7 @@ export class SlackApiClient {
         redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      body = await response.json();
+      text = await response.text();
     } catch {
       throw new SlackApiError('unreachable', true);
     }
@@ -192,6 +201,7 @@ export class SlackApiClient {
     if (response.status >= 500) {
       throw new SlackApiError('service_unavailable', true);
     }
+    const body = parsed(text);
     const { ok, error = 'unknown_error' } = read(AnswerSchema, body);
     if (!ok) {
       throw new SlackApiError(error, PASSING.has(error));
@@ -212,6 +222,14 @@ export class SlackApiClient {
     return own.protocol === 'https:'
       ? url?.protocol === 'wss:' && url.hostname.endsWith('.slack.com')
       : url?.hostname === own.hostname;
+  }
+}
+
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
 

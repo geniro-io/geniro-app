@@ -20,8 +20,9 @@ export class TriggerThread extends TimestampsEntity {
   @Property({ type: 'string' })
   source!: TriggerSource;
 
-  @Property({ type: 'string', index: true })
-  triggerId!: string;
+  /** Which place's trigger it lives by: a channel, or `direct`. */
+  @Property({ type: 'string' })
+  place!: string;
 
   @Property({ type: 'string' })
   placeId!: string;
@@ -32,18 +33,22 @@ export class TriggerThread extends TimestampsEntity {
   @Property({ type: 'string', nullable: true, index: true })
   runId: string | null = null;
 
+  /** The folder its chat was started in: a reply never runs in another one. */
+  @Property({ type: 'text', nullable: true })
+  cwd: string | null = null;
+
   /** The message that says how the start went, rewritten as it goes. */
   @Property({ type: 'string', nullable: true })
   statusMessageId: string | null = null;
 
   /**
-   * Whether the chat was last written to from here. What the user goes on with
-   * in Geniro is never sent to the source, where others may read it.
+   * Whether the turn that ended at `repliedSeq` was asked for here alone. A
+   * turn nobody wrote for, such as a finished command's, goes by the one before it.
    */
-  @Property({ type: 'boolean', default: false })
-  following: boolean = false;
+  @Property({ type: 'boolean', default: true })
+  askedHere: boolean = true;
 
-  /** The turn end last told here. */
+  /** The turn end last dealt with, told here or not. */
   @Property({ type: 'integer', default: -1 })
   repliedSeq: number = -1;
 }

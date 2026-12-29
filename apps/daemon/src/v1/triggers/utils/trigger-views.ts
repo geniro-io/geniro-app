@@ -42,13 +42,45 @@ export function requestView(
     : ANSWER_IN_GENIRO;
 }
 
+/** The view with every registered secret in it masked. */
+export function maskedView(view: TriggerView): TriggerView {
+  switch (view.kind) {
+    case 'permission':
+      return {
+        ...view,
+        toolName: redactSecrets(view.toolName),
+        request: redactSecrets(view.request),
+      };
+    case 'question':
+      return {
+        ...view,
+        questions: view.questions.map((question) => ({
+          ...question,
+          question: redactSecrets(question.question),
+          options: question.options.map((option) => ({
+            ...option,
+            label: redactSecrets(option.label),
+            description:
+              option.description === null
+                ? null
+                : redactSecrets(option.description),
+          })),
+        })),
+      };
+    default:
+      return { ...view, text: redactSecrets(view.text) };
+  }
+}
+
 /** The request in one line, for when it is no longer open; nothing for one only Geniro shows. */
 export function aboutView(view: TriggerView): string {
   switch (view.kind) {
     case 'permission':
       return shorten(`${view.toolName}: ${view.request.split('\n', 1)[0]}`);
     case 'question':
-      return shorten(view.questions.map(({ question }) => question).join(' '));
+      return shorten(
+        redactSecrets(view.questions.map(({ question }) => question).join(' ')),
+      );
     default:
       return '';
   }

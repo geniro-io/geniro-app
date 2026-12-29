@@ -19,9 +19,7 @@ export class TriggerOwnerDao extends BaseDao<TriggerOwner> {
   }
 
   async bind(owner: TriggerOwner): Promise<void> {
-    const em = this.em.fork();
-    em.persist(owner);
-    await em.flush();
+    await this.em.fork().upsert(owner);
   }
 
   async remove(source: TriggerSource): Promise<void> {

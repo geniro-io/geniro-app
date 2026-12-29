@@ -3184,6 +3184,34 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       });
     });
 
+    it('makes no run once the project was given another folder than the one its copy was cut from', async () => {
+      await expect(
+        service.startProjectRun(cardless({ folder: '/tmp/geniro-before' })),
+      ).rejects.toMatchObject({ errorCode: 'RUN_PROJECT_MOVED' });
+      expect(createChat).not.toHaveBeenCalled();
+      await service.startProjectRun(
+        cardless({ folder: '/tmp/geniro-task-runs-spec' }),
+      );
+      expect(createChat).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes the run, and its first message, under the ids its caller kept', async () => {
+      await service.startProjectRun(
+        cardless({ runId: 'kept', clientMessageId: 'msg-1' }),
+      );
+      expect(createChat.mock.calls[0]![0]).toMatchObject({ runId: 'kept' });
+      expect(sendMessage.mock.calls[0]![3]).toMatchObject({
+        clientMessageId: 'msg-1',
+      });
+      await service.startProjectRun(
+        cardless({ runId: 'kept-team', target: { teamSlug: 'dev-team' } }),
+      );
+      expect(startTeamRun).toHaveBeenCalledWith(
+        'dev-team',
+        expect.objectContaining({ runId: 'kept-team' }),
+      );
+    });
+
     it('refuses a start that names no agent or team, and makes no run', async () => {
       const bare = await projectDao.create({
         name: 'No agent',

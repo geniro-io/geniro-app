@@ -19,7 +19,11 @@ const FrameSchema = z.object({
 });
 
 export type SocketNews =
-  | { state: 'connected'; connections: number }
+  | {
+      state: 'connected';
+      /** Connections of the same app that are not this one's: during a renewal it holds two. */
+      others: number;
+    }
   | { state: 'offline' | 'failed'; problem: string };
 
 export interface SlackSocketOptions {
@@ -129,7 +133,7 @@ export class SlackSocket {
         this.failures = 0;
         this.options.news({
           state: 'connected',
-          connections: frame.num_connections ?? 1,
+          others: (frame.num_connections ?? 1) - this.open.size,
         });
         return;
       case 'disconnect':

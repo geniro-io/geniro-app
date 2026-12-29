@@ -95,8 +95,11 @@ export class TriggerPostError extends Error {
     message: string,
     /** Whether the same post may go through later. */
     readonly passing: boolean,
+    /** How long the source asked to wait first. */
+    readonly retryAfterMs: number | null = null,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 

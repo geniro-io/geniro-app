@@ -25,8 +25,9 @@ export class TriggerCard extends TimestampsEntity {
   @Property({ type: 'string' })
   requestId!: string;
 
-  @Property({ type: 'string' })
-  messageId!: string;
+  /** Null until the source said it has it: the card is then written again, under the same id. */
+  @Property({ type: 'string', nullable: true })
+  messageId: string | null = null;
 
   /** What was asked, in short: it stays above the outcome once the request is closed. */
   @Property({ type: 'text', default: '' })

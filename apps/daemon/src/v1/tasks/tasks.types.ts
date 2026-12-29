@@ -763,8 +763,13 @@ export interface ProjectRunStart extends Pick<
   | 'startDirty'
 > {
   projectId: string;
+  /** The project's folder as the caller read it: refused once the project was pointed elsewhere. */
+  folder?: string;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */
   worktree?: string;
+  /** The id the run takes, and the one its first message is kept under; absent, the run gets one of its own. */
+  runId?: string;
+  clientMessageId?: string;
   title: string;
   prompt: string;
   /** The agent or team the request named and its settings, read before the project's. */

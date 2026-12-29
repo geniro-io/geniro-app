@@ -36,6 +36,11 @@ export class FakeSlack {
   readonly unacknowledged = new Set<string>();
   /** Answers by method, taken before the ordinary one: an error code. */
   readonly refusals = new Map<string, string>();
+  /** What goes wrong once with a method: `lost` does what was asked and never answers, `busy` is a 429 of the proxy in front. */
+  readonly mishaps = new Map<string, 'lost' | 'busy'>();
+  botUser = BOT_USER;
+  /** Connections of the same app from elsewhere. */
+  strangers = 0;
   scopes: readonly string[] = SLACK_BOT_SCOPES;
   teamId = TEAM;
   channels = [{ id: 'C1', name: 'dev', is_private: false }];
@@ -43,6 +48,18 @@ export class FakeSlack {
   private clock = 0;
   private readonly http = createServer((request, response) => {
     void this.answer(request).then(({ status, headers, body }) => {
+      const method = methodOf(request);
+      const mishap = this.mishaps.get(method);
+      this.mishaps.delete(method);
+      if (mishap === 'lost') {
+        response.destroy();
+        return;
+      }
+      if (mishap === 'busy') {
+        response.writeHead(429, { 'retry-after': '7' });
+        response.end('Slow down');
+        return;
+      }
       response.writeHead(status, {
         'content-type': 'application/json',
         ...headers,
@@ -64,7 +81,7 @@ export class FakeSlack {
       socket.send(
         JSON.stringify({
           type: 'hello',
-          num_connections: this.sockets.clients.size,
+          num_connections: this.sockets.clients.size + this.strangers,
           connection_info: { app_id: 'A1' },
         }),
       );
@@ -137,7 +154,11 @@ export class FakeSlack {
         team_id: TEAM,
         api_app_id: 'A1',
         authorizations: [
-          { team_id: TEAM, user_id: where.botUser ?? BOT_USER, is_bot: true },
+          {
+            team_id: TEAM,
+            user_id: where.botUser ?? this.botUser,
+            is_bot: true,
+          },
         ],
         event: {
           type: direct ? 'message' : 'app_mention',
@@ -169,9 +190,11 @@ export class FakeSlack {
     if (pressed === undefined) {
       throw new Error(`no button ${actionId} on "${message.text}"`);
     }
+    const envelopeId = `i-${this.ts()}`;
+    this.unacknowledged.add(envelopeId);
     this.send({
       type: 'interactive',
-      envelope_id: `i-${this.ts()}`,
+      envelope_id: envelopeId,
       payload: {
         type: 'block_actions',
         api_app_id: 'A1',
@@ -200,7 +223,7 @@ export class FakeSlack {
     const fields = Object.fromEntries(
       new URLSearchParams(Buffer.concat(chunks).toString()),
     );
-    const method = request.url!.replace('/api/', '');
+    const method = methodOf(request);
     const refusal =
       this.refusals.get(method) ??
       (request.headers.authorization ===
@@ -220,7 +243,7 @@ export class FakeSlack {
             team: 'Acme',
             team_id: this.teamId,
             user: 'geniro',
-            user_id: BOT_USER,
+            user_id: this.botUser,
           },
         };
       case 'apps.connections.open':
@@ -249,6 +272,10 @@ export class FakeSlack {
         return { status: 200, body: { ok: false, error: 'unknown_method' } };
     }
   }
+}
+
+function methodOf(request: IncomingMessage): string {
+  return request.url!.replace('/api/', '');
 }
 
 function drawn(

@@ -18,4 +18,8 @@ export class TriggerOwner extends TimestampsEntity {
 
   @Property({ type: DateTimeType })
   boundAt!: Date;
+
+  /** The event that carried the code; sent again, it is still no instruction. */
+  @Property({ type: 'string' })
+  claimedBy!: string;
 }

@@ -16,7 +16,7 @@ import {
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
 import { io, type Socket } from 'socket.io-client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   HEARTBEAT_MS,
@@ -122,6 +122,23 @@ describe('the daemon boots and serves', () => {
       new RegExp(`${BOOTING_LINE_PREFIX} ([a-z-]+)`, 'g'),
     );
     expect([...reported].map((match) => match[1])).toEqual([...BOOT_STEPS]);
+  });
+
+  it('repeats a pasted Slack token neither in its refusal nor in its log', async () => {
+    const pasted = 'xoxb-boot-spec-marker';
+    const res = await request(`${base()}/v1/slack/tokens`, {
+      method: 'PUT',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify({ appToken: [pasted], botToken: { pasted } }),
+    });
+    const refusal = await res.text();
+    expect(refusal).toContain('VALIDATION_ERROR');
+    expect(refusal).toContain('botToken');
+    expect(refusal).not.toContain(pasted);
+    await vi.waitFor(() => {
+      expect(output()).toContain('VALIDATION_ERROR');
+    });
+    expect(output()).not.toContain(pasted);
   });
 
   it('answers its readiness probe', async () => {

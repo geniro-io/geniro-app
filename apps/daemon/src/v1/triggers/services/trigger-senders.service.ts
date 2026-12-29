@@ -67,11 +67,15 @@ export class TriggerSendersService {
     return code;
   }
 
-  /** Make the sender of the standing code the owner; the code is spent by it. */
+  /**
+   * Make the sender of the standing code the owner; the code is spent by it.
+   * `handOver` runs first when somebody else was the owner.
+   */
   async claim(
     source: TriggerSource,
     sender: TriggerSender,
-    text: string,
+    { text, externalId }: { text: string; externalId: string },
+    handOver: () => Promise<void>,
   ): Promise<boolean> {
     const code = this.codeOf(source);
     if (
@@ -81,14 +85,25 @@ export class TriggerSendersService {
       return false;
     }
     this.codes.delete(source);
-    await this.owners.remove(source);
-    await this.owners.bind(
-      Object.assign(new TriggerOwner(), {
-        source,
-        ...sender,
-        boundAt: new Date(),
-      }),
-    );
+    try {
+      const before = await this.owners.of(source);
+      if (before !== null && !(await this.admits(source, sender))) {
+        await handOver();
+      }
+      await this.owners.bind(
+        Object.assign(new TriggerOwner(), {
+          source,
+          ...sender,
+          boundAt: new Date(),
+          claimedBy: externalId,
+        }),
+      );
+    } catch (error) {
+      if (!this.codes.has(source)) {
+        this.codes.set(source, code);
+      }
+      throw error;
+    }
     this.events.publish();
     return true;
   }

@@ -105,6 +105,7 @@ function placeOf({ inCheckout }: PlacedTaskRun): TaskRunPlace {
 
 /** What a new run is made with, whichever start makes it. */
 interface NewRunSpec {
+  runId?: string;
   cwd: string;
   title: string;
   prompt: string;
@@ -511,6 +512,12 @@ export class TaskRunsService implements OnModuleInit {
   async startProjectRun(input: ProjectRunStart): Promise<{ runId: string }> {
     const em = this.em.fork();
     const project = await this.requireProject(input.projectId, em);
+    if (input.folder !== undefined && input.folder !== project.folder) {
+      throw new BadRequestException(
+        'RUN_PROJECT_MOVED',
+        'the project was given another folder meanwhile',
+      );
+    }
     const cwd = this.projectRunFolder(project, input);
     const target = resolveRunTarget(
       [input.target, projectLevel(project)],
@@ -523,6 +530,7 @@ export class TaskRunsService implements OnModuleInit {
       );
     }
     const run = await this.newRun(target, {
+      runId: input.runId,
       cwd,
       title: input.title,
       prompt: input.prompt,
@@ -548,7 +556,11 @@ export class TaskRunsService implements OnModuleInit {
     }
     if (target.kind === 'agent') {
       try {
-        await this.chats.sendMessage(run.id, input.prompt);
+        await (input.clientMessageId === undefined
+          ? this.chats.sendMessage(run.id, input.prompt)
+          : this.chats.sendMessage(run.id, input.prompt, [], {
+              clientMessageId: input.clientMessageId,
+            }));
       } catch (error) {
         await this.discardRun(run.id, target.kind);
         throw error;
@@ -632,6 +644,7 @@ export class TaskRunsService implements OnModuleInit {
     spec: NewRunSpec,
   ): Promise<{ id: string }> {
     const common = {
+      ...(spec.runId === undefined ? {} : { runId: spec.runId }),
       cwd: spec.cwd,
       title: spec.title,
       startSha: spec.settings.startSha,

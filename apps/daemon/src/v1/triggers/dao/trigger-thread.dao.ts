@@ -34,9 +34,9 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
     );
   }
 
-  linked(): Promise<TriggerThread[]> {
+  linked(source?: TriggerSource): Promise<TriggerThread[]> {
     return this.getRepo(this.em.fork()).find(
-      { runId: { $ne: null } },
+      { runId: { $ne: null }, ...(source === undefined ? {} : { source }) },
       { disableIdentityMap: true },
     );
   }
@@ -46,7 +46,7 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
     fields: Partial<
       Pick<
         TriggerThread,
-        'runId' | 'statusMessageId' | 'following' | 'repliedSeq'
+        'runId' | 'cwd' | 'statusMessageId' | 'askedHere' | 'repliedSeq'
       >
     >,
   ): Promise<void> {
@@ -92,7 +92,9 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
     id: string,
     from: TriggerMessageState,
     state: TriggerMessageState,
-    reason: string | null = null,
+    fields: Partial<
+      Pick<TriggerMessage, 'reason' | 'approvedAt' | 'runId'>
+    > = {},
   ): Promise<boolean> {
     return (
       (await this.em
@@ -100,9 +102,17 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
         .nativeUpdate(
           TriggerMessage,
           { id, state: from },
-          { state, reason, updatedAt: new Date() },
+          { ...fields, state, updatedAt: new Date() },
         )) === 1
     );
+  }
+
+  /** What its start is handed out with, once. */
+  async handOut(
+    id: string,
+    place: Pick<TriggerMessage, 'projectId' | 'folder'>,
+  ): Promise<void> {
+    await this.em.fork().nativeUpdate(TriggerMessage, { id }, place);
   }
 
   async markAsked(id: string): Promise<void> {
@@ -131,8 +141,17 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
       );
   }
 
-  async closeCard(id: string): Promise<void> {
-    await this.em.fork().nativeUpdate(TriggerCard, { id }, { open: false });
+  async cardWritten(id: string, messageId: string): Promise<void> {
+    await this.em.fork().nativeUpdate(TriggerCard, { id }, { messageId });
+  }
+
+  /** False when it was closed before: whoever closes it says how it ended. */
+  async closeCard(id: string): Promise<boolean> {
+    return (
+      (await this.em
+        .fork()
+        .nativeUpdate(TriggerCard, { id, open: true }, { open: false })) === 1
+    );
   }
 
   async forgetRun(runId: string): Promise<void> {

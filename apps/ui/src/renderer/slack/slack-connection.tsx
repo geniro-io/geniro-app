@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
   type SlackApi,
@@ -36,8 +36,11 @@ function trouble(status: SlackStatusDto): string | null {
     const why = status.problem ?? 'Slack closed the connection';
     return `${why.charAt(0).toUpperCase()}${why.slice(1)}. Enter the tokens again.`;
   }
+  if (status.state === SlackState.Connected && status.problem !== null) {
+    return `Slack did not take the last message: ${status.problem}.`;
+  }
   return status.sharedWithAnother
-    ? 'Another Mac is connected with this app, so each message reaches only one of them. Give every Mac an app of its own.'
+    ? 'Something else is connected with this app too, and each message reaches only one of the two. If it is another Mac, give it an app of its own.'
     : null;
 }
 
@@ -130,7 +133,21 @@ function OwnerRow({
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { owner, code } = status;
+  const { owner } = status;
+  const [ranOut, setRanOut] = useState<string | null>(null);
+  const issued = status.code;
+  const code = issued?.value === ranOut ? null : issued;
+
+  useEffect(() => {
+    if (issued === null) {
+      return;
+    }
+    const timer = setTimeout(
+      () => setRanOut(issued.value),
+      Math.max(0, new Date(issued.expiresAt).getTime() - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [issued]);
 
   const issue = async (): Promise<void> => {
     setBusy(true);
@@ -154,9 +171,11 @@ function OwnerRow({
       description={
         code !== null
           ? `Send this code to ${botOf(status)} in a direct message. It works until ${clockOf(new Date(code.expiresAt))}.`
-          : owner === null
-            ? 'Nobody can start an agent yet. Get a code and send it to the bot.'
-            : 'Only you can start and answer agents. Everyone else is ignored.'
+          : issued !== null
+            ? 'The code ran out before anybody sent it. Get another one.'
+            : owner === null
+              ? 'Nobody can start an agent yet. Get a code and send it to the bot.'
+              : 'Only you can start and answer agents. Everyone else is ignored.'
       }>
       {code !== null ? (
         <>

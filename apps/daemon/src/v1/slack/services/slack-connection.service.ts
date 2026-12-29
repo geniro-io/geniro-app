@@ -32,6 +32,7 @@ import {
   SlackApiClient,
   SlackApiError,
   type SlackIdentity,
+  TOKEN_GONE,
 } from './slack-api.client';
 import { registerTokens, SlackSecretsService } from './slack-secrets.service';
 import { SlackSocket } from './slack-socket';
@@ -59,6 +60,8 @@ export class SlackConnectionService
   private live: Live | null = null;
   private state: SlackState = 'none';
   private problem: string | null = null;
+  /** Why Slack took no message lately, while the connection itself stands. */
+  private unsent: string | null = null;
   private sharedWithAnother = false;
   private destroyed = false;
 
@@ -92,7 +95,7 @@ export class SlackConnectionService
     const code = this.senders.codeOf(SOURCE);
     return {
       state: row === null ? 'none' : this.state,
-      problem: row === null ? null : this.problem,
+      problem: row === null ? null : (this.problem ?? this.unsent),
       sharedWithAnother: this.sharedWithAnother,
       workspace: row === null ? null : { id: row.teamId, name: row.teamName },
       botName: row?.botName ?? null,
@@ -122,18 +125,32 @@ export class SlackConnectionService
       if (standing !== null && standing.teamId !== identity.teamId) {
         throw new ConflictException(
           'SLACK_OTHER_WORKSPACE',
-          `these tokens are for ${identity.teamName}; disconnect ${standing.teamName} first`,
+          `These tokens are for ${identity.teamName}; disconnect ${standing.teamName} first`,
         );
       }
-      const row = Object.assign(standing ?? new SlackConnection(), {
+      if (standing === null) {
+        // Rows of a database copied here belong to another profile's app.
+        await this.chats.forgetSource(SOURCE);
+      }
+      const row = Object.assign(new SlackConnection(), standing, {
         profileId: await this.profiles.ownId(),
         teamId: identity.teamId,
         teamName: identity.teamName,
         botUserId: identity.botUserId,
         botName: identity.botName,
       });
-      await this.secrets.write(row.id, tokens);
       await this.dao.save(row);
+      try {
+        await this.secrets.write(row.id, tokens);
+      } catch (error) {
+        await (standing === null
+          ? this.dao.remove(row.id)
+          : this.dao.save(standing));
+        throw error;
+      }
+      if (standing !== null && standing.botUserId !== identity.botUserId) {
+        await this.chats.forgetConversations(SOURCE);
+      }
       this.open(row, tokens);
       if ((await this.senders.ownerOf(SOURCE)) === null) {
         this.senders.issueCode(SOURCE);
@@ -149,10 +166,15 @@ export class SlackConnectionService
       if (row === null) {
         return;
       }
-      await this.secrets.delete(row.id);
       this.close();
-      await this.chats.forgetSource(SOURCE);
-      await this.dao.remove(row.id);
+      try {
+        await this.secrets.delete(row.id);
+        await this.chats.forgetSource(SOURCE);
+        await this.dao.remove(row.id);
+      } catch (error) {
+        this.tell('failed', 'Slack was not disconnected to the end, try again');
+        throw error;
+      }
       this.tell('none', null);
     });
   }
@@ -196,10 +218,17 @@ export class SlackConnectionService
     if (this.destroyed) {
       return;
     }
-    const port = new SlackPort(this.api, tokens.botToken);
+    const port = new SlackPort(this.api, tokens.botToken, (refusal) => {
+      if (this.live?.port === port) {
+        this.noteDelivery(refusal);
+      }
+    });
     const socket = new SlackSocket({
       address: () => this.api.socketUrl(tokens.appToken),
       deliver: (type, payload, taken) => {
+        if (this.live?.socket !== socket) {
+          return;
+        }
         void this.deliver(row, type, payload, taken).catch((error: unknown) => {
           this.logger.warn(`a Slack event was not taken: ${wordsOf(error)}`);
         });
@@ -209,7 +238,7 @@ export class SlackConnectionService
           return;
         }
         if (news.state === 'connected') {
-          this.sharedWithAnother = news.connections > 1;
+          this.sharedWithAnother = news.others > 0;
           this.tell('connected', null);
           this.ports.cameBack(SOURCE);
           return;
@@ -230,7 +259,22 @@ export class SlackConnectionService
     this.live?.socket.stop();
     this.live = null;
     this.sharedWithAnother = false;
+    this.unsent = null;
     this.ports.close(SOURCE);
+  }
+
+  /** The socket lives by the app token and the messages by the bot token, so one can work without the other. */
+  private noteDelivery(refusal: SlackApiError | null): void {
+    if (refusal !== null && TOKEN_GONE.has(refusal.code)) {
+      this.close();
+      this.tell('failed', refusal.message);
+      return;
+    }
+    const unsent = refusal?.message ?? null;
+    if (this.unsent !== unsent) {
+      this.unsent = unsent;
+      this.events.publish();
+    }
   }
 
   private async deliver(
@@ -240,12 +284,12 @@ export class SlackConnectionService
     taken: () => void,
   ): Promise<void> {
     if (type !== 'events_api') {
-      // A press is told to have arrived at once: Slack never sends it again.
-      taken();
       const press = type === 'interactive' ? buttonPressOf(payload) : null;
       if (press !== null) {
         await this.chats.press(press);
       }
+      // Slack never sends a press again: one never told to have arrived shows its sender a warning there.
+      taken();
       return;
     }
     if (isForAnotherBot(payload, row.botUserId)) {
@@ -254,17 +298,27 @@ export class SlackConnectionService
       return;
     }
     const message = messageOf(payload, row.botUserId);
-    if (message !== null && !(await this.claimed(message))) {
+    if (message !== null && !(await this.claimed(row, message))) {
       await this.chats.receive(message);
     }
     taken();
   }
 
   /** Whether the message was the code that makes its sender the owner. */
-  private async claimed(message: InboundMessage): Promise<boolean> {
+  private async claimed(
+    row: SlackConnection,
+    message: InboundMessage,
+  ): Promise<boolean> {
+    const owner = await this.senders.ownerOf(SOURCE);
+    if (owner?.claimedBy === message.externalId) {
+      return true;
+    }
     if (
       !message.direct ||
-      !(await this.senders.claim(SOURCE, message.sender, message.text))
+      message.sender.workspaceId !== row.teamId ||
+      !(await this.senders.claim(SOURCE, message.sender, message, () =>
+        this.chats.forgetConversations(SOURCE),
+      ))
     ) {
       return false;
     }
@@ -280,7 +334,7 @@ export class SlackConnectionService
   }
 
   private async checked(tokens: SlackTokens): Promise<SlackIdentity> {
-    const identity = await this.asked('the bot token (xoxb-)', () =>
+    const identity = await this.asked('The bot token (xoxb-)', () =>
       this.api.identity(tokens.botToken),
     );
     const missing = SLACK_BOT_SCOPES.filter(
@@ -289,10 +343,10 @@ export class SlackConnectionService
     if (missing.length > 0) {
       throw new BadRequestException(
         'SLACK_SCOPES_MISSING',
-        `the Slack app lacks ${missing.join(', ')}: create it from the link above, or add them and reinstall it`,
+        `The Slack app lacks ${missing.join(', ')}: create it from the link above, or add them and reinstall it`,
       );
     }
-    await this.asked('the app token (xapp-)', () =>
+    await this.asked('The app token (xapp-)', () =>
       this.api.socketUrl(tokens.appToken),
     );
     return identity;

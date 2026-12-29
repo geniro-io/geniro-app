@@ -1,10 +1,16 @@
+import { redactSecrets } from '../../diagnostics/utils/redact';
 import type {
   TriggerPort,
   TriggerThreadRef,
   TriggerView,
 } from '../../triggers/triggers.types';
 import { TriggerPostError } from '../../triggers/triggers.types';
-import { fitsSlack, slackMessage } from '../utils/slack-blocks';
+import { maskedView } from '../../triggers/utils/trigger-views';
+import {
+  fitsSlack,
+  type SlackMessage,
+  slackMessage,
+} from '../utils/slack-blocks';
 import { type SlackApiClient, SlackApiError } from './slack-api.client';
 
 /** Where a chat's answers go: always the thread they were asked for in. */
@@ -14,20 +20,45 @@ export class SlackPort implements TriggerPort {
   constructor(
     private readonly api: SlackApiClient,
     private readonly botToken: string,
+    /** Told of every message written, and of each one Slack refused for good. */
+    private readonly onPost: (refusal: SlackApiError | null) => void,
   ) {}
 
+  /** A choice whose name holds a secret would be shown under another one, so it is made in Geniro. */
   fits(view: TriggerView): boolean {
-    return fitsSlack(view);
+    const masked = maskedView(view);
+    return (
+      fitsSlack(masked) &&
+      !(
+        view.kind === 'question' &&
+        view.questions
+          .flatMap(({ options }) => options)
+          .some(({ label }) => redactSecrets(label) !== label)
+      )
+    );
   }
 
-  post(thread: TriggerThreadRef, view: TriggerView): Promise<string> {
-    return this.told(() =>
-      this.api.post(this.botToken, {
-        channel: thread.placeId,
-        threadTs: thread.rootId,
-        ...slackMessage(view, isDirect(thread)),
-      }),
-    );
+  async post(thread: TriggerThreadRef, view: TriggerView): Promise<string> {
+    try {
+      const messageId = await this.told(() =>
+        this.api.post(this.botToken, {
+          channel: thread.placeId,
+          threadTs: thread.rootId,
+          ...drawn(thread, view),
+        }),
+      );
+      this.onPost(null);
+      return messageId;
+    } catch (error) {
+      if (
+        error instanceof TriggerPostError &&
+        error.cause instanceof SlackApiError &&
+        !error.passing
+      ) {
+        this.onPost(error.cause);
+      }
+      throw error;
+    }
   }
 
   update(
@@ -39,7 +70,7 @@ export class SlackPort implements TriggerPort {
       this.api.update(this.botToken, {
         channel: thread.placeId,
         ts: messageId,
-        ...slackMessage(view, isDirect(thread)),
+        ...drawn(thread, view),
       }),
     );
   }
@@ -49,10 +80,20 @@ export class SlackPort implements TriggerPort {
       return await call();
     } catch (error) {
       throw error instanceof SlackApiError
-        ? new TriggerPostError(error.message, error.passing)
+        ? new TriggerPostError(
+            error.message,
+            error.passing,
+            error.retryAfterMs,
+            { cause: error },
+          )
         : error;
     }
   }
+}
+
+/** The one way out to Slack: whatever is said there passes the mask first, before any of it is cut. */
+function drawn(thread: TriggerThreadRef, view: TriggerView): SlackMessage {
+  return slackMessage(maskedView(view), isDirect(thread));
 }
 
 function isDirect({ placeId }: TriggerThreadRef): boolean {

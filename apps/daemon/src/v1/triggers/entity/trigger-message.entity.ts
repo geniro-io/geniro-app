@@ -36,6 +36,25 @@ export class TriggerMessage extends TimestampsEntity {
   @Property({ type: 'string', index: true })
   state!: TriggerMessageState;
 
+  /** The question that stood open when it was written, which it answers; null for an instruction. */
+  @Property({ type: 'string', nullable: true })
+  cardId: string | null = null;
+
+  /** When its sender said to run it although it was late. */
+  @Property({ type: DateTimeType, nullable: true })
+  approvedAt: Date | null = null;
+
+  /** The project and folder its start was handed out with: it starts there or not at all. */
+  @Property({ type: 'string', nullable: true })
+  projectId: string | null = null;
+
+  @Property({ type: 'text', nullable: true })
+  folder: string | null = null;
+
+  /** The id its chat takes, kept before the chat is made, so a stop between the two never makes a second one. */
+  @Property({ type: 'string', nullable: true })
+  runId: string | null = null;
+
   /** Whether its sender was asked, once it is `stale`. */
   @Property({ type: 'boolean', default: false })
   asked: boolean = false;

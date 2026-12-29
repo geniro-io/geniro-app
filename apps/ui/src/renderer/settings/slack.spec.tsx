@@ -157,11 +157,39 @@ describe('Settings → Slack', () => {
     expect(document.body.querySelector('input')).toBeNull();
   });
 
+  it('offers another code once the one on screen ran out', async () => {
+    slack.slackStatus.mockResolvedValue({
+      ...CONNECTED,
+      owner: null,
+      code: {
+        value: 'ABCDEFGHJK',
+        expiresAt: new Date(Date.now() - 1_000).toISOString(),
+      },
+    });
+    await mount();
+    expect(shown()).not.toContain('ABCDEFGHJK');
+    slack.issueSlackOwnerCode.mockResolvedValue(CONNECTED);
+    await press('Get a code');
+    expect(slack.issueSlackOwnerCode).toHaveBeenCalledOnce();
+  });
+
+  it('says so while Slack is connected but takes no messages', async () => {
+    slack.slackStatus.mockResolvedValue({
+      ...CONNECTED,
+      problem: 'the bot is not in this channel',
+    });
+    await mount();
+    expect(shown()).toContain('the bot is not in this channel');
+  });
+
   it('shows the code until somebody sent it, then who Geniro listens to', async () => {
     slack.slackStatus.mockResolvedValue({
       ...CONNECTED,
       owner: null,
-      code: { value: 'ABCDEFGHJK', expiresAt: '2026-12-01T00:10:00.000Z' },
+      code: {
+        value: 'ABCDEFGHJK',
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      },
     });
     await mount();
     expect(shown()).toContain('ABCDEFGHJK');

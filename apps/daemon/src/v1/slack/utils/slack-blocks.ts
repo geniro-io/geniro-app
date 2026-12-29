@@ -54,9 +54,9 @@ export function slackMessage(view: TriggerView, direct: boolean): SlackMessage {
         ]),
       ]);
     case 'stale':
-      return message('A message waited while Geniro was away', [
+      return message('A message waited more than ten minutes', [
         section(
-          `This came while Geniro was away, so it was not run: “${clip(view.text, 300)}”\nRun it now?`,
+          `This is more than ten minutes old, so it was not run: “${clip(view.text, 300)}”\nRun it now?`,
         ),
         actions([
           button('Run', 'geniro:run', view.cardId, 'primary'),

@@ -25,6 +25,7 @@ import type {
   UpdateTriggerInput,
 } from '../dto/triggers.dto';
 import { MessageTrigger } from '../entity/message-trigger.entity';
+import type { TriggerThread } from '../entity/trigger-thread.entity';
 import type { TriggerSource, TriggerWire } from '../triggers.types';
 import { TriggerEventBus } from './trigger-events.bus';
 
@@ -89,6 +90,14 @@ export class TriggersService implements OnModuleInit {
   ): Promise<MessageTrigger | null> {
     const row = await this.dao.forPlace(source, place);
     return row?.enabled === true ? row : null;
+  }
+
+  /** The trigger of the place a conversation is held in; null once it is off or gone, and nothing from there counts any more. */
+  ofThread({
+    source,
+    place,
+  }: Pick<TriggerThread, 'source' | 'place'>): Promise<MessageTrigger | null> {
+    return this.startedIn(source, place);
   }
 
   async create(input: CreateTriggerInput): Promise<TriggerWire> {

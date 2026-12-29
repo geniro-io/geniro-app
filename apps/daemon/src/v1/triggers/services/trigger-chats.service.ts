@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 
 import { EntityManager } from '@mikro-orm/sqlite';
@@ -8,18 +9,24 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { ConflictException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 import type { Subscription } from 'rxjs';
 
-import type { RunItemEvent } from '../../agents/chat.types';
+import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { combinedAnswer } from '../../agents/utils/card-questions';
-import { asArray, asRecord } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
+import { isFolderGone } from '../../agents/utils/turn-folder';
 import { ProjectDao } from '../../projects/dao/project.dao';
+import type { Project } from '../../projects/entity/project.entity';
+import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
 import {
@@ -28,7 +35,6 @@ import {
 } from '../../tasks/utils/task-worktree';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
-import { MessageTriggerDao } from '../dao/message-trigger.dao';
 import { TriggerThreadDao } from '../dao/trigger-thread.dao';
 import type { StartTriggerRunInput } from '../dto/triggers.dto';
 import type { MessageTrigger } from '../entity/message-trigger.entity';
@@ -46,7 +52,10 @@ import {
 } from '../triggers.types';
 import { triggerBranchName, triggerTitle } from '../utils/trigger-start';
 import { TriggerPorts } from './trigger-ports.registry';
-import { TriggerRepliesService } from './trigger-replies.service';
+import {
+  NO_LONGER_NEEDED,
+  TriggerRepliesService,
+} from './trigger-replies.service';
 import { TriggerSendersService } from './trigger-senders.service';
 import { TriggersService, triggerTargetOf } from './triggers.service';
 
@@ -59,6 +68,9 @@ const WAITS: ReadonlySet<string> = new Set([
   'RUN_AWAITS_ANSWER',
   'RUN_AWAITS_SIGN_IN',
 ]);
+
+const SWITCHED_OFF =
+  'This place is switched off in Geniro, so nothing from here reaches the agent. Go on with the chat in Geniro.';
 
 const SOURCE_NAME: Record<TriggerSource, string> = { slack: 'Slack' };
 
@@ -76,8 +88,6 @@ export class TriggerChatsService
   private readonly work = new KeyedChain();
   /** The conversation of each chat started from one. */
   private readonly threadOf = new Map<string, string>();
-  /** Chats a message of this service is on its way into. */
-  private readonly writing = new Set<string>();
   private readonly again = new Map<string, NodeJS.Timeout>();
   private readonly subscriptions: Subscription[] = [];
   private loaded: Promise<void> | null = null;
@@ -85,13 +95,13 @@ export class TriggerChatsService
   constructor(
     private readonly em: EntityManager,
     private readonly dao: TriggerThreadDao,
-    private readonly triggerDao: MessageTriggerDao,
     private readonly triggers: TriggersService,
     private readonly senders: TriggerSendersService,
     private readonly ports: TriggerPorts,
     private readonly replies: TriggerRepliesService,
     private readonly projects: ProjectDao,
     private readonly runs: RunDao,
+    private readonly items: ItemDao,
     private readonly taskRuns: TaskRunsService,
     private readonly chats: ChatService,
     private readonly executor: TeamExecutorService,
@@ -114,7 +124,6 @@ export class TriggerChatsService
           this.attend(threadId);
         }
       }),
-      this.bus.all().subscribe((event) => this.noticeUser(event)),
       this.bus.allDeleted().subscribe((runId) => {
         if (this.threadOf.delete(runId)) {
           void this.dao.forgetRun(runId).catch(this.report('forget a chat'));
@@ -150,30 +159,41 @@ export class TriggerChatsService
     );
   }
 
-  /** Take a button press. A stranger's, or one on a card that is not open there, changes nothing. */
+  /** Take a button press. Settles once it counts; a stranger's, or one on a card that is not open there, changes nothing. */
   async press(press: InboundPress): Promise<void> {
     if (!(await this.senders.admits(press.source, press.sender))) {
       return;
     }
-    if (press.action.kind === 'run' || press.action.kind === 'skip') {
-      await this.settleStale(press, press.action.kind === 'run');
-      return;
-    }
-    const card = await this.dao.card(press.cardId);
-    const thread = card === null ? null : await this.dao.read(card.threadId);
+    const { action } = press;
+    const card =
+      action.kind === 'run' || action.kind === 'skip'
+        ? null
+        : await this.dao.card(press.cardId);
+    const message =
+      action.kind === 'run' || action.kind === 'skip'
+        ? await this.dao.message(press.cardId)
+        : null;
+    const threadId = card?.threadId ?? message?.threadId ?? null;
+    const thread = threadId === null ? null : await this.dao.read(threadId);
     if (
-      card === null ||
       thread === null ||
-      !card.open ||
-      !card.answerable ||
       thread.source !== press.source ||
       thread.placeId !== press.placeId ||
-      card.messageId !== press.messageId
+      card?.open === false ||
+      card?.answerable === false
     ) {
       return;
     }
-    await this.work.run(thread.id, () => this.settleCard(thread, card, press));
-    this.attend(thread.id);
+    if ((await this.triggers.ofThread(thread)) === null) {
+      void this.replies.say(thread, { kind: 'note', text: SWITCHED_OFF });
+      return;
+    }
+    if (card !== null) {
+      await this.settleCard(thread, card, press);
+      this.attend(thread.id);
+    } else if (message !== null) {
+      await this.settleStale(thread, message, press);
+    }
   }
 
   /** The chats waiting for main to cut a worktree: the oldest message of each conversation that has none yet. */
@@ -186,34 +206,31 @@ export class TriggerChatsService
       }
       seen.add(message.threadId);
       const thread = await this.dao.read(message.threadId);
-      if (thread === null || thread.runId !== null) {
+      if (
+        thread === null ||
+        thread.runId !== null ||
+        this.ports.of(thread.source) === null
+      ) {
         continue;
       }
-      if (now.getTime() - message.updatedAt.getTime() > TRIGGER_STALE_MS) {
-        if (await this.dao.move(message.id, 'queued', 'stale')) {
-          void this.askWhetherToRun(message, thread);
-        }
+      if (isLate(message, now)) {
+        await this.askFirst(message, thread);
         continue;
       }
-      const trigger = await this.triggerOf(thread);
-      const project =
-        trigger === null
-          ? null
-          : await this.projects.getById(trigger.projectId, this.em.fork());
-      if (trigger === null || project === null) {
-        await this.giveUp(
-          message,
-          thread,
-          'this place no longer starts work in Geniro',
-          'queued',
-        );
+      const place = await this.placeOf(message, thread);
+      if (typeof place === 'string') {
+        await this.giveUp(message, thread, place, 'queued');
         continue;
       }
+      await this.dao.handOut(message.id, {
+        projectId: place.project.id,
+        folder: place.project.folder,
+      });
       starts.push({
         startId: message.id,
-        triggerId: trigger.id,
+        triggerId: place.trigger.id,
         name: triggerTitle(message.text),
-        folder: project.folder,
+        folder: place.project.folder,
         branch: triggerBranchName(thread.source, message.text, message.sentAt),
       });
     }
@@ -225,16 +242,37 @@ export class TriggerChatsService
     startId: string,
     { branch, ...settings }: StartTriggerRunInput,
   ): Promise<{ runId: string }> {
+    await this.load();
     const message = await this.requireStart(startId);
     const thread = await this.dao.read(message.threadId);
-    const trigger = thread === null ? null : await this.triggerOf(thread);
-    if (thread === null || trigger === null) {
+    if (thread === null || message.projectId === null) {
       throw new NotFoundException(
         'TRIGGER_NOT_FOUND',
-        'the place this message came from no longer starts work',
+        'this message was not handed out to be started',
       );
     }
-    if (!(await this.dao.move(startId, 'queued', 'starting'))) {
+    if (this.ports.of(thread.source) === null) {
+      throw new ConflictException(
+        'TRIGGER_SOURCE_AWAY',
+        `${SOURCE_NAME[thread.source]} is not connected`,
+      );
+    }
+    const place = await this.placeOf(message, thread);
+    if (typeof place === 'string') {
+      throw new BadRequestException('TRIGGER_CHANGED', place);
+    }
+    if (isLate(message, new Date())) {
+      await this.askFirst(message, thread);
+      throw new ConflictException(
+        'TRIGGER_START_LATE',
+        `${startId} waits for its sender's word`,
+      );
+    }
+    const { trigger } = place;
+    const kept = randomUUID();
+    if (
+      !(await this.dao.move(startId, 'queued', 'starting', { runId: kept }))
+    ) {
       throw new ConflictException(
         'TRIGGER_START_TAKEN',
         `${startId} is not waiting to be started`,
@@ -245,7 +283,10 @@ export class TriggerChatsService
       const target = triggerTargetOf(trigger);
       ({ runId } = await this.taskRuns.startProjectRun({
         ...settings,
+        runId: kept,
+        clientMessageId: startId,
         projectId: trigger.projectId,
+        folder: message.folder ?? undefined,
         title: triggerTitle(message.text),
         prompt: message.text,
         target: {
@@ -259,9 +300,8 @@ export class TriggerChatsService
       await this.giveUp(message, thread, messageOf(error), 'starting');
       throw error;
     }
-    await this.dao.change(thread.id, { runId, following: true });
+    await this.link(thread, runId);
     await this.dao.move(startId, 'starting', 'delivered');
-    this.threadOf.set(runId, thread.id);
     void this.noteStart(runId, thread, trigger);
     this.attend(thread.id);
     return { runId };
@@ -303,74 +343,110 @@ export class TriggerChatsService
 
   /** The source is gone: its places, its conversations and its owner go, the chats stay. */
   async forgetSource(source: TriggerSource): Promise<void> {
-    for (const thread of await this.dao.linked()) {
-      if (thread.source === source && thread.runId !== null) {
-        this.threadOf.delete(thread.runId);
-      }
-    }
     await this.senders.forget(source);
     await this.triggers.removeOfSource(source);
+    await this.forgetConversations(source);
+  }
+
+  /** Nothing said at the source so far counts any more: another person or another app speaks there now. The chats stay. */
+  async forgetConversations(source: TriggerSource): Promise<void> {
+    for (const thread of await this.dao.linked(source)) {
+      this.threadOf.delete(thread.runId!);
+      for (const card of await this.dao.openCards(thread.id)) {
+        this.replies.sayClosed(thread, card, 'Answer this one in Geniro.');
+      }
+    }
     await this.dao.forgetSource(source);
   }
 
   private async keep(message: InboundMessage): Promise<void> {
-    const { source, placeId, rootId, direct } = message;
+    const { source, placeId, rootId, direct, hasFiles } = message;
     const text = message.text.trim();
-    if (text === '') {
-      void this.replies.say(message, {
-        kind: 'note',
-        text: 'Write what the agent should do.',
-      });
+    const place = direct ? DIRECT_PLACE : placeId;
+    const standing = await this.dao.at(source, { placeId, rootId });
+    const say = (words: string): void => {
+      void this.replies.say(message, { kind: 'note', text: words });
+    };
+    if ((await this.triggers.startedIn(source, place)) === null) {
+      say(
+        standing !== null
+          ? SWITCHED_OFF
+          : direct
+            ? 'Direct messages do not start work yet. Choose a project for them in Geniro.'
+            : 'This channel does not start work yet. Add it in Geniro.',
+      );
       return;
     }
-    const standing = await this.dao.at(source, { placeId, rootId });
-    const running = (standing?.runId ?? null) !== null;
-    const trigger = running
-      ? null
-      : await this.triggers.startedIn(source, direct ? DIRECT_PLACE : placeId);
-    if (!running && trigger === null) {
-      void this.replies.say(message, {
-        kind: 'note',
-        text: direct
-          ? 'Direct messages do not start work yet. Choose a project for them in Geniro.'
-          : 'This channel does not start work yet. Add it in Geniro.',
-      });
+    if (text === '') {
+      say(
+        hasFiles
+          ? 'Files are not passed on. Write what the agent should do, and add the file in Geniro.'
+          : 'Write what the agent should do.',
+      );
       return;
     }
     const opened =
       standing === null
-        ? Object.assign(new TriggerThread(), {
-            source,
-            placeId,
-            rootId,
-            triggerId: trigger!.id,
-          })
+        ? Object.assign(new TriggerThread(), { source, placeId, rootId, place })
         : null;
     const thread = standing ?? opened!;
-    const stale = Date.now() - message.sentAt.getTime() > TRIGGER_STALE_MS;
+    const question = await this.openQuestion(thread);
+    const late = isLate(
+      { sentAt: message.sentAt, approvedAt: null },
+      new Date(),
+    );
     const kept = Object.assign(new TriggerMessage(), {
       threadId: thread.id,
       externalId: message.externalId,
       text,
       sentAt: message.sentAt,
-      state: stale ? 'stale' : 'queued',
+      cardId: question?.card?.id ?? null,
+      state: late ? 'stale' : 'queued',
     } as const);
     if (!(await this.dao.keep(kept, opened))) {
       return;
     }
-    if (message.hasFiles) {
-      void this.replies.say(message, {
-        kind: 'note',
-        text: 'Files are not passed on, the agent gets your words alone.',
-      });
+    if (hasFiles) {
+      say('Files are not passed on, the agent gets your words alone.');
     }
-    if (stale) {
+    if (late) {
       void this.askWhetherToRun(kept, thread);
     } else if (thread.runId === null) {
       void this.acknowledge(thread);
     } else {
+      if (question !== null && question.card === null) {
+        say(
+          'The agent waits for an answer first: use the buttons, or answer in Geniro. What you wrote goes to it after that.',
+        );
+      }
       this.attend(thread.id);
     }
+  }
+
+  /** The question a chat waits on, with its card when a reply in words can answer it. */
+  private async openQuestion({
+    id,
+    runId,
+  }: TriggerThread): Promise<{ card: TriggerCard | null } | null> {
+    const asked =
+      runId === null
+        ? []
+        : this.approvals.listByRun(runId).filter(({ question }) => question);
+    if (runId === null || asked.length === 0) {
+      return null;
+    }
+    const card =
+      (await this.dao.openCards(id)).find(
+        ({ requestId, answerable, messageId }) =>
+          answerable && messageId !== null && requestId === asked[0]!.requestId,
+      ) ?? null;
+    const questions =
+      card === null
+        ? []
+        : await this.replies.questionsOf(runId, card.requestId);
+    return {
+      card: asked.length === 1 && questions.length === 1 ? card : null,
+    };
   }
 
   private async acknowledge(thread: TriggerThread): Promise<void> {
@@ -426,10 +502,20 @@ export class TriggerChatsService
     reason: string,
     from: 'queued' | 'starting',
   ): Promise<void> {
-    if (await this.dao.move(message.id, from, 'failed', reason)) {
+    if (await this.dao.move(message.id, from, 'failed', { reason })) {
       void this.tellStatus(thread, `Could not start: ${reason}`).catch(
         this.report('tell a failed start'),
       );
+    }
+  }
+
+  /** A late message waits for its sender's word, and hears so. */
+  private async askFirst(
+    message: TriggerMessage,
+    thread: TriggerThread,
+  ): Promise<void> {
+    if (await this.dao.move(message.id, 'queued', 'stale')) {
+      void this.askWhetherToRun(message, thread);
     }
   }
 
@@ -447,85 +533,86 @@ export class TriggerChatsService
     }
   }
 
-  private async settleStale(press: InboundPress, run: boolean): Promise<void> {
-    const message = await this.dao.message(press.cardId);
-    const thread =
-      message === null ? null : await this.dao.read(message.threadId);
+  private async settleStale(
+    thread: TriggerThread,
+    message: TriggerMessage,
+    { action, messageId }: InboundPress,
+  ): Promise<void> {
+    const run = action.kind === 'run';
     if (
-      message === null ||
-      thread === null ||
-      thread.source !== press.source ||
-      thread.placeId !== press.placeId ||
-      !(await this.dao.move(message.id, 'stale', run ? 'queued' : 'skipped'))
+      !(await this.dao.move(message.id, 'stale', run ? 'queued' : 'skipped', {
+        ...(run ? { approvedAt: new Date() } : {}),
+      }))
     ) {
       return;
     }
-    await this.replies.rewrite(thread, press.messageId, {
+    void this.replies.rewrite(thread, messageId, {
       kind: 'note',
-      text: run ? 'Got it, starting.' : 'Skipped.',
+      text: !run
+        ? 'Skipped.'
+        : thread.runId === null
+          ? 'Got it, starting.'
+          : 'Got it, passing it on.',
     });
     if (run && thread.runId === null) {
-      await this.dao.change(thread.id, { statusMessageId: press.messageId });
+      await this.dao.change(thread.id, { statusMessageId: messageId });
     } else if (run) {
       this.attend(thread.id);
     }
   }
 
+  /** The card is closed first, so one press counts once; what the source shows follows by itself. */
   private async settleCard(
     thread: TriggerThread,
     card: TriggerCard,
-    { action }: InboundPress,
+    { action, messageId }: InboundPress,
   ): Promise<void> {
-    try {
-      if (action.kind === 'answer') {
-        const questions = await this.replies.questionsOf(
-          card.runId,
-          card.requestId,
-        );
-        const values = questions.map(({ options, multiSelect }, index) => {
-          const picks = action.picks[index] ?? [];
-          return (multiSelect ? picks : picks.slice(0, 1))
-            .flatMap((pick) => options[pick]?.label ?? [])
-            .join(', ');
+    let answer: string | null = null;
+    let outcome = action.kind === 'allow' ? 'Allowed.' : 'Denied.';
+    if (action.kind === 'answer') {
+      const questions = await this.replies.questionsOf(
+        card.runId,
+        card.requestId,
+      );
+      const values = questions.map(({ options, multiSelect }, index) => {
+        const picks = action.picks[index] ?? [];
+        return (multiSelect ? picks : picks.slice(0, 1))
+          .flatMap((pick) => options[pick]?.label ?? [])
+          .join(', ');
+      });
+      if (values.length === 0 || values.includes('')) {
+        void this.replies.say(thread, {
+          kind: 'note',
+          text: 'Answer every question first.',
         });
-        if (values.length === 0 || values.includes('')) {
-          void this.replies.say(thread, {
-            kind: 'note',
-            text: 'Answer every question first.',
-          });
-          return;
-        }
-        this.give(card, combinedAnswer(values, questions));
-        await this.dao.change(thread.id, { following: true });
-        await this.replies.closeCard(
-          thread,
-          card,
-          `Answered: ${values.join(' · ')}`,
-        );
         return;
       }
-      const allow = action.kind === 'allow';
-      this.answers.verdict(card.runId, card.requestId, { allow }, 'remote');
-      await this.dao.change(thread.id, { following: true });
-      await this.replies.closeCard(
-        thread,
-        card,
-        allow ? 'Allowed.' : 'Denied.',
-      );
-      await this.chats.noteInfo(
-        card.runId,
-        `${allow ? 'Allowed' : 'Denied'} from ${SOURCE_NAME[thread.source]}`,
-      );
+      answer = combinedAnswer(values, questions);
+      outcome = `Answered: ${values.join(' · ')}`;
+    }
+    if (!(await this.dao.closeCard(card.id))) {
+      return;
+    }
+    try {
+      if (answer !== null) {
+        this.give(card, answer);
+      } else {
+        const allow = action.kind === 'allow';
+        this.answers.verdict(card.runId, card.requestId, { allow }, 'remote');
+        void this.chats
+          .noteInfo(
+            card.runId,
+            `${allow ? 'Allowed' : 'Denied'} from ${SOURCE_NAME[thread.source]}`,
+          )
+          .catch(this.report('note a permission'));
+      }
     } catch (error) {
       if (!(error instanceof ConflictException)) {
         throw error;
       }
-      await this.replies.closeCard(
-        thread,
-        card,
-        'Answered in Geniro, or no longer needed.',
-      );
+      outcome = NO_LONGER_NEEDED;
     }
+    this.replies.sayClosed(thread, card, outcome, messageId);
   }
 
   private give(
@@ -540,28 +627,34 @@ export class TriggerChatsService
     );
   }
 
-  /** Tell what the chat has to say, then hand it what was written to it meanwhile. */
+  /** Tell what the chat has to say, then hand it what was written to it meanwhile; neither waits for the other to work. */
   private attend(threadId: string): void {
     void this.work
       .run(threadId, async () => {
-        await this.replies.bringUpToDate(threadId);
+        await this.replies
+          .bringUpToDate(threadId)
+          .catch(this.tryAgain(threadId));
         await this.handOver(threadId);
       })
-      .catch((error: unknown) => {
-        if (error instanceof TriggerPostError && error.passing) {
-          this.attendLater(threadId);
-          return;
-        }
-        this.report('attend to a conversation')(error);
-      });
+      .catch(this.tryAgain(threadId));
   }
 
-  private attendLater(threadId: string): void {
+  private tryAgain(threadId: string): (error: unknown) => void {
+    return (error) => {
+      if (error instanceof TriggerPostError && error.passing) {
+        this.attendLater(threadId, error.retryAfterMs ?? AGAIN_MS);
+        return;
+      }
+      this.report('attend to a conversation')(error);
+    };
+  }
+
+  private attendLater(threadId: string, waitMs = AGAIN_MS): void {
     clearTimeout(this.again.get(threadId));
     const timer = setTimeout(() => {
       this.again.delete(threadId);
       this.attend(threadId);
-    }, AGAIN_MS);
+    }, waitMs);
     timer.unref();
     this.again.set(threadId, timer);
   }
@@ -569,107 +662,127 @@ export class TriggerChatsService
   private async handOver(threadId: string): Promise<void> {
     for (const message of await this.dao.messagesIn('queued', threadId)) {
       const thread = await this.dao.read(threadId);
-      if (thread === null || thread.runId === null) {
+      if (
+        thread === null ||
+        thread.runId === null ||
+        this.ports.of(thread.source) === null
+      ) {
         return;
       }
       try {
-        if (!(await this.answeredWith(thread, thread.runId, message.text))) {
-          await this.write(thread.runId, message);
+        const run = await this.requireRun(thread);
+        const answers = await this.answered(thread, message);
+        if (!answers) {
+          const working = !isTerminalRunStatus(run.status);
+          const elsewhere =
+            working && (await this.replies.isElsewhere(thread, run.id));
+          if (
+            this.approvals.awaitingFor(run.id) === 'question' ||
+            (working && (elsewhere || isLate(message, new Date())))
+          ) {
+            return;
+          }
+          if (isLate(message, new Date())) {
+            await this.askFirst(message, thread);
+            continue;
+          }
+          await this.write(run, message, !working);
         }
       } catch (error) {
         if (error instanceof ConflictException && WAITS.has(error.errorCode)) {
           this.attendLater(threadId);
           return;
         }
-        await this.dao.move(message.id, 'queued', 'failed', messageOf(error));
-        void this.replies.say(thread, {
-          kind: 'note',
-          text: `Not sent to the agent: ${messageOf(error)}`,
-        });
+        if (
+          await this.dao.move(message.id, 'queued', 'failed', {
+            reason: messageOf(error),
+          })
+        ) {
+          void this.replies.say(thread, {
+            kind: 'note',
+            text: `Not sent to the agent: ${messageOf(error)}`,
+          });
+        }
         continue;
       }
       await this.dao.move(message.id, 'queued', 'delivered');
-      await this.dao.change(threadId, { following: true });
     }
   }
 
-  /** Whether the message was the answer to the one question the chat waits on; throws where it can be neither an answer nor a message. */
-  private async answeredWith(
-    thread: TriggerThread,
-    runId: string,
-    text: string,
-  ): Promise<boolean> {
-    const asked = this.approvals
-      .listByRun(runId)
-      .filter(({ question }) => question);
-    if (asked.length === 0) {
-      return false;
+  /** The chat a message may still go to: its place is on, and it works where it was started. */
+  private async requireRun(thread: TriggerThread): Promise<Run> {
+    if ((await this.triggers.ofThread(thread)) === null) {
+      throw new Error('this place is switched off in Geniro');
     }
-    const card = (await this.dao.openCards(thread.id)).find(
-      ({ requestId, answerable }) =>
-        answerable && requestId === asked[0]!.requestId,
-    );
-    const questions =
-      card === undefined
-        ? []
-        : await this.replies.questionsOf(runId, card.requestId);
-    if (asked.length > 1 || card === undefined || questions.length !== 1) {
-      throw new Error(
-        card === undefined
-          ? 'the agent waits for an answer in Geniro'
-          : 'the agent asks several things, answer them with the buttons',
-      );
-    }
-    this.give(card, text);
-    await this.replies.closeCard(thread, card, 'Answered.');
-    return true;
-  }
-
-  private async write(runId: string, message: TriggerMessage): Promise<void> {
-    const run = await this.runs.getById(runId, this.em.fork());
+    const run = await this.runs.getById(thread.runId!, this.em.fork());
     if (run === null) {
       throw new NotFoundException('RUN_NOT_FOUND', 'the chat was deleted');
     }
-    this.writing.add(runId);
-    try {
-      await (run.teamId === null
-        ? this.chats.sendMessage(runId, message.text, [], {
-            clientMessageId: message.id,
-            byPerson: true,
-          })
-        : this.executor.sendMessage(
-            runId,
-            message.text,
-            [],
-            message.id,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            false,
-            undefined,
-            true,
-          ));
-    } finally {
-      this.writing.delete(runId);
+    if (run.cwd !== thread.cwd || (run.cwd !== null && isFolderGone(run.cwd))) {
+      throw new Error(
+        'this chat no longer has the folder it worked in. Go on with it in Geniro',
+      );
     }
+    return run;
   }
 
-  /** The user went on with the chat in Geniro: from here on it is told there alone. */
-  private noticeUser({ runId, item }: RunItemEvent): void {
-    const threadId = this.threadOf.get(runId);
-    if (
-      threadId !== undefined &&
-      item.kind === 'message' &&
-      item.role === 'user' &&
-      item.memberId === null &&
-      !this.writing.has(runId) &&
-      asArray(asRecord(item.payload)?.cardIds).length === 0
-    ) {
-      void this.dao
-        .change(threadId, { following: false })
-        .catch(this.report('leave a conversation'));
+  /** Give a reply to the question it was written under; one closed meanwhile leaves it an ordinary message. */
+  private async answered(
+    thread: TriggerThread,
+    message: TriggerMessage,
+  ): Promise<boolean> {
+    const card =
+      message.cardId === null || isLate(message, new Date())
+        ? null
+        : await this.dao.card(message.cardId);
+    if (card === null || !(await this.dao.closeCard(card.id))) {
+      return false;
     }
+    try {
+      this.give(card, message.text);
+    } catch (error) {
+      if (!(error instanceof ConflictException)) {
+        throw error;
+      }
+      this.replies.sayClosed(thread, card, NO_LONGER_NEEDED);
+      return false;
+    }
+    this.replies.sayClosed(thread, card, 'Answered.');
+    return true;
+  }
+
+  /** `ownTurn`: a turn of its own or none, so it never joins one the user began in Geniro meanwhile. */
+  private async write(
+    run: Run,
+    message: TriggerMessage,
+    ownTurn: boolean,
+  ): Promise<void> {
+    await (run.teamId === null
+      ? this.chats.sendMessage(run.id, message.text, [], {
+          clientMessageId: message.id,
+          byPerson: true,
+          waitForAnswer: true,
+          ownTurn,
+        })
+      : this.executor.sendMessage(
+          run.id,
+          message.text,
+          [],
+          message.id,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          true,
+          undefined,
+          true,
+        ));
+  }
+
+  private async link(thread: TriggerThread, runId: string): Promise<void> {
+    const run = await this.runs.getById(runId, this.em.fork());
+    await this.dao.change(thread.id, { runId, cwd: run?.cwd ?? null });
+    this.threadOf.set(runId, thread.id);
   }
 
   private load(): Promise<void> {
@@ -678,13 +791,31 @@ export class TriggerChatsService
         this.threadOf.set(runId!, id);
       }
       for (const message of await this.dao.messagesIn('starting')) {
-        const thread = await this.dao.read(message.threadId);
-        await (thread === null || thread.runId === null
-          ? this.dao.move(message.id, 'starting', 'stale')
-          : this.dao.move(message.id, 'starting', 'delivered'));
+        await this.recover(message);
       }
     })();
     return this.loaded;
+  }
+
+  /** Geniro stopped while it started this one: go on with the chat when it was made, ask when it was not. */
+  private async recover(message: TriggerMessage): Promise<void> {
+    const thread = await this.dao.read(message.threadId);
+    const run =
+      message.runId === null
+        ? null
+        : await this.runs.getById(message.runId, this.em.fork());
+    if (thread === null || run === null) {
+      await this.dao.move(message.id, 'starting', 'stale');
+      return;
+    }
+    await this.link(thread, run.id);
+    await this.dao.move(
+      message.id,
+      'starting',
+      (await this.items.firstUserMessage(run.id)) === null
+        ? 'queued'
+        : 'delivered',
+    );
   }
 
   /** A source is back: ask about each old message nobody was asked about, and bring every conversation up to date. */
@@ -703,14 +834,23 @@ export class TriggerChatsService
     }
   }
 
-  private async triggerOf(
+  /** Where a message starts, or why it cannot: a place pointed elsewhere since the hand-out has a worktree of the wrong project. */
+  private async placeOf(
+    message: TriggerMessage,
     thread: TriggerThread,
-  ): Promise<MessageTrigger | null> {
-    const trigger = await this.triggerDao.load(
-      thread.triggerId,
-      this.em.fork(),
-    );
-    return trigger?.enabled === true ? trigger : null;
+  ): Promise<{ trigger: MessageTrigger; project: Project } | string> {
+    const trigger = await this.triggers.ofThread(thread);
+    const project =
+      trigger === null
+        ? null
+        : await this.projects.getById(trigger.projectId, this.em.fork());
+    if (trigger === null || project === null) {
+      return 'this place no longer starts work in Geniro';
+    }
+    return message.projectId === null ||
+      (message.projectId === project.id && message.folder === project.folder)
+      ? { trigger, project }
+      : 'its project was changed in Geniro meanwhile. Write it again';
   }
 
   private async requireStart(startId: string): Promise<TriggerMessage> {
@@ -733,4 +873,15 @@ export class TriggerChatsService
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Whether a message waited too long since it was written, or since its sender said to run it. */
+function isLate(
+  { sentAt, approvedAt }: Pick<TriggerMessage, 'sentAt' | 'approvedAt'>,
+  now: Date,
+): boolean {
+  return (
+    now.getTime() - Math.max(sentAt.getTime(), approvedAt?.getTime() ?? 0) >
+    TRIGGER_STALE_MS
+  );
 }

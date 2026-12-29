@@ -122,6 +122,43 @@ it.each([
   expect(withoutLogin(remote)).toBe(address);
 });
 
+it.each([
+  [
+    'another port of one host',
+    'https://git.example.test:8443/acme/shelf.git',
+    'https://git.example.test:9443/acme/shelf.git',
+  ],
+  [
+    'SSH on a port of its own',
+    'https://git.example.test/acme/shelf.git',
+    'ssh://git@git.example.test:2222/acme/shelf.git',
+  ],
+  [
+    'another scheme on a host nobody vouches for',
+    'https://git.example.test/acme/shelf.git',
+    'git@git.example.test:acme/shelf.git',
+  ],
+  [
+    'a name that differs in case there',
+    'https://git.example.test/acme/Shelf.git',
+    'https://git.example.test/acme/shelf.git',
+  ],
+  [
+    'the folders of another user',
+    'ann@git.example.test:shelf.git',
+    'bob@git.example.test:shelf.git',
+  ],
+])('never takes %s for the same repository', (_what, one, other) => {
+  expect(repositoryKeyOf(one)).not.toBe(repositoryKeyOf(other));
+  expect(addressesOf(one)).toEqual([one]);
+});
+
+it('knows an address of a host of the user’s own by its default port and its ending', () => {
+  expect(repositoryKeyOf('https://Git.example.test:443/acme/shelf/')).toBe(
+    repositoryKeyOf('https://git.example.test/acme/shelf.git'),
+  );
+});
+
 it('knows one repository by any of its addresses', () => {
   const [first, ...rest] = [
     'git@github.com:Acme/shelf.git',

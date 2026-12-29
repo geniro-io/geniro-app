@@ -79,35 +79,86 @@ export function withoutLogin(remote: string | null): string | null {
   return SCP_LIKE.test(remote ?? '') ? remote : null;
 }
 
-/** One name for a repository, whichever of its addresses is given. */
+/** The hosts known to serve one repository over HTTPS and SSH alike, whatever the case of its name. */
+const ONE_REPOSITORY_HOSTS = new Set([
+  'github.com',
+  'gitlab.com',
+  'bitbucket.org',
+]);
+const DEFAULT_PORTS: Readonly<Record<string, string>> = {
+  https: ':443',
+  http: ':80',
+  ssh: ':22',
+  git: ':9418',
+};
+
+/**
+ * One name for a repository. On a host of the user's own another port, scheme
+ * or login may be another service with a repository of the same name, so there
+ * only the same address is the same repository.
+ */
 export function repositoryKeyOf(remote: string | null): string | null {
-  const parts = partsOf(remote);
-  return parts === null ? null : `${parts.host}/${parts.path}`.toLowerCase();
+  const address = addressOf(remote);
+  if (address === null) {
+    return null;
+  }
+  const { scheme, login, host, port, path } = address;
+  return isOneRepositoryHost(address)
+    ? `${host}/${path.replace(/^\/+/u, '')}`.toLowerCase()
+    : `${scheme}://${login}${host}${port}/${path}`;
 }
 
 /** The addresses the same repository answers at: a machine may be let in by one and not by the other. */
 export function addressesOf(remote: string): string[] {
-  const parts = partsOf(remote);
-  return parts === null
-    ? [remote]
-    : [
-        ...new Set([
-          remote,
-          `https://${parts.host}/${parts.path}.git`,
-          `git@${parts.host}:${parts.path}.git`,
-        ]),
-      ];
+  const address = addressOf(remote);
+  if (address === null || !isOneRepositoryHost(address)) {
+    return [remote];
+  }
+  const path = address.path.replace(/^\/+/u, '');
+  return [
+    ...new Set([
+      remote,
+      `https://${address.host}/${path}.git`,
+      `git@${address.host}:${path}.git`,
+    ]),
+  ];
 }
 
-function partsOf(remote: string | null): { host: string; path: string } | null {
+interface Address {
+  scheme: string;
+  /** With its `@`; SSH alone tells one user's folders from another's by it. */
+  login: string;
+  host: string;
+  /** With its colon; empty for the scheme's own. */
+  port: string;
+  path: string;
+}
+
+function isOneRepositoryHost({ host, port }: Address): boolean {
+  return port === '' && ONE_REPOSITORY_HOSTS.has(host);
+}
+
+function addressOf(remote: string | null): Address | null {
   const byScheme = BY_SCHEME.exec(remote ?? '');
   const scpLike = SCP_LIKE.exec(remote ?? '');
-  const host = byScheme?.[3] ?? scpLike?.[2];
-  const path = (byScheme?.[5] ?? scpLike?.[3])
+  const scheme = byScheme?.[1]?.toLowerCase() ?? 'ssh';
+  const login = byScheme === null ? scpLike?.[1] : byScheme[2];
+  const host = (byScheme?.[3] ?? scpLike?.[2])?.toLowerCase();
+  const port = byScheme?.[4] ?? '';
+  const named = (byScheme?.[5] ?? scpLike?.[3])
     ?.replace(/[?#].*$/u, '')
-    .replace(/(?:\.git)?\/*$/u, '')
-    .replace(/^\/+/u, '');
-  return host === undefined || path === undefined || path === ''
-    ? null
-    : { host, path };
+    .replace(/(?:\.git)?\/*$/u, '');
+  if (host === undefined || named === undefined || named === '') {
+    return null;
+  }
+  return {
+    scheme,
+    login:
+      scheme === 'ssh' && login !== undefined
+        ? `${login.replace(/:.*$/u, '')}@`
+        : '',
+    host,
+    port: port === DEFAULT_PORTS[scheme] ? '' : port,
+    path: named,
+  };
 }

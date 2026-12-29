@@ -40,6 +40,7 @@ import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import type { RunGroupsService } from '../../agents/services/run-groups.service';
 import type { TurnFolderService } from '../../agents/services/turn-folder.service';
 import type * as LocalMediaRoots from '../../agents/utils/local-media-roots';
+import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import {
@@ -266,6 +267,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         {} as AgentEventBus,
         {} as TaskWorkplaceService,
         {} as TeamOverlayService,
+        noMachineActs(),
       ),
       new TaskFilesService(em, taskDao, tasks, attachments),
       teams,

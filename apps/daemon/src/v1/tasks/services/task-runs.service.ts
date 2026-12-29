@@ -32,6 +32,7 @@ import {
 import { assertTeamRun, isChatTeamRun } from '../../agents/utils/run-kind';
 import { restartContinuationPrompt } from '../../agents/utils/run-restart-continuation';
 import { checkoutPlaceOf } from '../../agents/utils/run-workplace';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { isMachineRun } from '../../machines/utils/machine-location';
 import { MACHINE_PLACE_REFUSALS } from '../../machines/utils/machine-refusals';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -117,6 +118,8 @@ function placeOf({ inCheckout, elsewhere }: PlacedTaskRun): TaskRunPlace {
 /** What a new run is made with, whichever start makes it. */
 interface NewRunSpec {
   cwd: string;
+  /** See `PlacedTeamRunInput.openingNote`. */
+  openingNote?: string;
   title: string;
   prompt: string;
   settings: Pick<
@@ -187,6 +190,7 @@ export class TaskRunsService implements OnModuleInit {
     private readonly bus: AgentEventBus,
     private readonly workplaces: TaskWorkplaceService,
     private readonly libraries: TeamOverlayService,
+    private readonly machineActs: MachineActs,
     /** Test seam only — nothing in the app passes it. */
     @Optional() worktreesRoot?: string,
   ) {
@@ -253,9 +257,11 @@ export class TaskRunsService implements OnModuleInit {
           'an agent is working this task, so it was not deleted — stop the agent first, or delete the task on the board, which stops it',
         );
       }
-      await (run.teamId === null
-        ? this.chats.cancel(run.id)
-        : this.executor.cancel(run.id));
+      if (!(await this.machineActs.done(run.id, { kind: 'stop' }))) {
+        await (run.teamId === null
+          ? this.chats.cancel(run.id)
+          : this.executor.cancel(run.id));
+      }
     }
     return this.tasks.remove(taskId);
   }
@@ -552,10 +558,8 @@ export class TaskRunsService implements OnModuleInit {
         `${RUN_TARGET_PROBLEM_REASON[target.reason]} (${project.id})`,
       );
     }
-    if (
-      input.needsGeniroTools === true &&
-      (await this.isElsewhere(target, project.id))
-    ) {
+    const elsewhere = await this.isElsewhere(target, project.id);
+    if (input.needsGeniroTools === true && elsewhere) {
       throw new BadRequestException(
         'AGENT_ELSEWHERE',
         'This is done on this Mac’s board, and the project’s agent works on another machine. Pick an agent that works on this Mac',
@@ -563,6 +567,7 @@ export class TaskRunsService implements OnModuleInit {
     }
     const run = await this.newRun(target, {
       cwd,
+      openingNote: elsewhere ? input.schedule?.firstRow : undefined,
       title: input.title,
       prompt: input.prompt,
       settings: input,
@@ -579,7 +584,9 @@ export class TaskRunsService implements OnModuleInit {
           input.schedule.fireId,
           em,
         );
-        await this.chats.noteInfo(run.id, input.schedule.firstRow);
+        if (!elsewhere) {
+          await this.chats.noteInfo(run.id, input.schedule.firstRow);
+        }
       } catch (error) {
         await this.discardRun(run.id, target.kind);
         throw error;
@@ -693,6 +700,7 @@ export class TaskRunsService implements OnModuleInit {
       return this.startAgent(target.agentId, spec.startedBy, {
         ...common,
         repositorySource: spec.settings.repositorySource,
+        openingNote: spec.openingNote,
         prompt: spec.prompt,
         taskInstructions: spec.taskInstructions('team'),
         membersInAuto: 'taskId' in spec.owner,
@@ -961,6 +969,11 @@ export class TaskRunsService implements OnModuleInit {
     message: string,
     input: Pick<StartTaskRun, 'startedBy'>,
   ): Promise<void> {
+    if (
+      await this.machineActs.done(run.id, { kind: 'message', text: message })
+    ) {
+      return;
+    }
     const byPerson = (input.startedBy ?? 'user') === 'user';
     if (run.teamId === null) {
       await this.chats.sendMessage(run.id, message, [], { byPerson });

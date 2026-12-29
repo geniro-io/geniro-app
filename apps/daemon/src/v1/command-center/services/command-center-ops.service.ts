@@ -33,6 +33,7 @@ import { isCommandCenterChat } from '../../agents/utils/host-command-center';
 import { isProjectChat } from '../../agents/utils/project-chat';
 import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
 import { isMessageableThread } from '../../agents/utils/thread-runs';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import {
   type CommandCenterCard,
@@ -122,6 +123,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     private readonly board: CommandCenterService,
     private readonly userItems: UserItemsService,
     private readonly answers: AnswerForUserService,
+    private readonly machineActs: MachineActs,
   ) {}
 
   onModuleInit(): void {
@@ -417,6 +419,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       try {
+        await this.machineActs.done(thread.runId, { kind: 'archive' });
         await this.chats.archive(thread.runId);
         left.push(thread.runId);
         archived.push({ ...row, outcome: 'archived', code: null });
@@ -505,6 +508,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       try {
+        await this.machineActs.done(thread.runId, { kind: 'unarchive' });
         await this.chats.unarchive(thread.runId);
         back.push(thread.runId);
         restored.push({ ...row, outcome: 'restored', code: null });

@@ -3,6 +3,7 @@ import { Module, type OnModuleInit } from '@nestjs/common';
 import { AgentLibraryModule } from '../agent-library/agent-library.module';
 import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import { AgentsModule } from '../agents/agents.module';
+import { MachinesModule } from '../machines/machines.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { TasksModule } from '../tasks/tasks.module';
 import { TeamsModule } from '../teams/teams.module';
@@ -25,6 +26,7 @@ import { SchedulesService } from './services/schedules.service';
  */
 @Module({
   imports: [
+    MachinesModule,
     AgentLibraryModule,
     AgentsModule,
     TasksModule,

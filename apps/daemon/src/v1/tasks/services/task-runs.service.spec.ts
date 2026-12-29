@@ -40,6 +40,7 @@ import { ItemCallIndexService } from '../../agents/services/item-call-index.serv
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { RunGroupsService } from '../../agents/services/run-groups.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
+import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../projects/projects.types';
@@ -479,6 +480,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         worktreesRoot,
       ),
       new TeamOverlayService(library, projectDao, em),
+      noMachineActs(),
       worktreesRoot,
     );
     const project = await projectDao.create({

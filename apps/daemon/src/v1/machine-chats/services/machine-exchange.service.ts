@@ -73,7 +73,7 @@ export class MachineExchangeService {
     if (team === undefined) {
       throw new BadRequestException('NOTHING_TO_START');
     }
-    const { slug, name, agentId, team: members, ...input } = team;
+    const { slug, name, agentId, team: members, openingNote, ...input } = team;
     this.assertInstalled(members.members);
     const { id } = await this.teams.startGivenTeam({
       ...input,
@@ -89,6 +89,9 @@ export class MachineExchangeService {
       },
       given: { name, agentId, projectInstructions },
     });
+    if (openingNote !== undefined) {
+      await this.chats.noteInfo(id, openingNote);
+    }
     return this.wholePage(id);
   }
 

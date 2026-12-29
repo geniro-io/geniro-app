@@ -1,14 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { join, sep } from 'node:path';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
 import { environment } from '../../../environments';
 import type { RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import { CHAT_UPLOADS_DIR_NAME } from '../../agents/services/chat-upload-store.service';
+import {
+  type MachineAct,
+  MachineActs,
+} from '../../machines/services/machine-acts.service';
 import {
   asHttp,
   MachineClient,
@@ -40,7 +45,7 @@ export interface ChatRequest {
 
 /** Passes what the user does with a chat of another machine to that machine. */
 @Injectable()
-export class MachineForwardService {
+export class MachineForwardService implements OnModuleInit {
   constructor(
     private readonly links: MachineLinks,
     private readonly client: MachineClient,
@@ -48,7 +53,12 @@ export class MachineForwardService {
     private readonly copies: MachineCopiesService,
     private readonly chats: ChatService,
     private readonly placement: MachinePlacementService,
+    private readonly acts: MachineActs,
   ) {}
+
+  onModuleInit(): void {
+    this.acts.use((runId, act) => this.byItself(runId, act));
+  }
 
   /** The machine's answer to a read, or null when only the copy can answer. */
   async read(request: ChatRequest): Promise<{ value: unknown } | null> {
@@ -164,6 +174,37 @@ export class MachineForwardService {
       if (!isGone(error)) {
         throw asHttp(error);
       }
+    }
+  }
+
+  private async byItself(runId: string, act: MachineAct): Promise<void> {
+    const [wire] = await this.chats.runWiresOf([runId]);
+    const chat = `/v1/chats/${runId}`;
+    const place =
+      (wire?.teamId ?? null) === null ? chat : `/v1/teams/runs/${runId}`;
+    const request = (path: string, body: unknown = null): ChatRequest => ({
+      runId,
+      method: 'POST',
+      path,
+      body,
+      guest: false,
+    });
+    switch (act.kind) {
+      case 'message':
+        await this.act(
+          request(`${place}/messages`, {
+            text: act.text,
+            clientMessageId: randomUUID(),
+          }),
+        );
+        return;
+      case 'stop':
+        await this.act(request(`${place}/cancel`));
+        return;
+      case 'archive':
+      case 'unarchive':
+        await this.file(request(`${chat}/${act.kind}`));
+        await this.copies.catchUp(runId, true);
     }
   }
 

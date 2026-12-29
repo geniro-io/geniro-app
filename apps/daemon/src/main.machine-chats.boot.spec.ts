@@ -172,7 +172,7 @@ const say = (runId: string, text: string, headers = {}) =>
 
 beforeAllDaemon(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-machine-')));
-  for (const folder of ['mac', 'server', 'shelf', 'there']) {
+  for (const folder of ['mac', 'server', 'shelf', 'works', 'there']) {
     mkdirSync(join(root, folder));
   }
   writeFileSync(join(root, 'prompts.log'), '');
@@ -509,6 +509,88 @@ describe('a chat of this Mac on the user’s server', () => {
       expect(there.project_instructions).toContain('Say please');
     }
     expect((await ask(server, 'GET', '/v1/teams')).body).toEqual([]);
+  });
+
+  it('does there what this Mac does with a chat by itself: a schedule’s run, a card run again, stopped and deleted', async () => {
+    const works = join(root, 'works');
+    const project = await ask(mac, 'POST', '/v1/projects', {
+      name: 'Works',
+      folder: works,
+    });
+    expect(project.status, JSON.stringify(project.body)).toBe(201);
+    const agent = await ask(mac, 'POST', '/v1/agent-library', {
+      location: LOCATION,
+      agent: { name: 'Ada', agent: 'claude', approval: 'auto' },
+    });
+    expect(agent.status, JSON.stringify(agent.body)).toBe(201);
+
+    const schedule = await ask(mac, 'POST', '/v1/schedules', {
+      projectId: project.body.id,
+      name: 'Nightly',
+      prompt: 'Look around',
+      target: { agentId: agent.body.id },
+      repeat: {
+        kind: 'manual',
+        time: null,
+        date: null,
+        weekday: null,
+        everyHours: null,
+      },
+    });
+    expect(schedule.status, JSON.stringify(schedule.body)).toBe(201);
+    const path = `/v1/schedules/${schedule.body.id}`;
+    await ask(mac, 'POST', `${path}/run-now`);
+    const [due] = (await ask(mac, 'POST', '/v1/schedules/due')).body.fires;
+    expect(due).toMatchObject({ elsewhere: true });
+    const fired = await ask(
+      mac,
+      'POST',
+      `/v1/schedules/fires/${due.fireId}/runs`,
+      { branch: null, repositorySource: SOURCE },
+    );
+    expect(fired.status, JSON.stringify(fired.body)).toBe(201);
+    await settled(fired.body.runId);
+    await same(fired.body.runId);
+    expect(JSON.stringify(itemsOf('mac', fired.body.runId))).toContain(
+      'Scheduled run of',
+    );
+    await vi.waitFor(async () =>
+      expect((await ask(mac, 'GET', `${path}/fires`)).body.fires).toMatchObject(
+        [{ state: 'done' }],
+      ),
+    );
+
+    const card = await ask(mac, 'POST', '/v1/tasks', {
+      projectId: project.body.id,
+      title: 'Tidy up',
+      description: 'Sweep the floor',
+      agentId: agent.body.id,
+      status: 'todo',
+    });
+    const run = async (from: string, prompt?: string): Promise<string> => {
+      const started = await ask(mac, 'POST', `/v1/tasks/${card.body.id}/runs`, {
+        from,
+        prompt,
+        repositorySource: SOURCE,
+      });
+      expect(started.status, JSON.stringify(started.body)).toBe(201);
+      return started.body.runId as string;
+    };
+    const runId = await run('todo');
+    await settled(runId);
+    expect(await run('in_progress', `WORK ${join(root, 'never')}`)).toBe(runId);
+    await vi.waitFor(async () =>
+      expect((await row(mac, runId)).status).toBe('running'),
+    );
+    const deleted = await ask(
+      mac,
+      'DELETE',
+      `/v1/tasks/${card.body.id}?stopAgent=true`,
+    );
+    expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+    await vi.waitFor(async () =>
+      expect((await row(server, runId)).status).toBe('cancelled'),
+    );
   });
 
   it('keeps what this Mac says of the chat, and shelves and deletes it on both', async () => {

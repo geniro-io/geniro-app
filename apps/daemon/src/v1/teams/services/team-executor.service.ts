@@ -680,6 +680,8 @@ export type PlacedTeamRunInput = Omit<
   /** Where the run works; null is this Mac, absent the saved agent's own place. */
   location?: string | null;
   repositorySource?: RepositorySource | null;
+  /** The first row of a run on another machine: that machine alone writes them. */
+  openingNote?: string;
 };
 
 export type StartAgentRunInput = PlacedTeamRunInput & {

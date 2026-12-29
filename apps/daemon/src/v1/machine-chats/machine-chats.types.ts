@@ -76,6 +76,7 @@ const extrasSchema = z.object({
   title: z.string().max(500).optional(),
   taskInstructions: z.string().optional(),
   startedUnattended: z.boolean().optional(),
+  openingNote: z.string().optional(),
 });
 
 export const MachineStartSchema = z.object({

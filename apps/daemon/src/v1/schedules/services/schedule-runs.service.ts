@@ -6,6 +6,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { RunLiveWork } from '../../agents/services/run-live-work.service';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import type { Run } from '../../runs/entity/run.entity';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { ScheduleFireDao } from '../dao/schedule-fire.dao';
@@ -45,6 +46,7 @@ export class ScheduleRunsService implements OnModuleInit {
     private readonly chats: ChatService,
     private readonly bus: AgentEventBus,
     private readonly events: ScheduleEventBus,
+    private readonly machineActs: MachineActs,
   ) {}
 
   onModuleInit(): void {
@@ -206,6 +208,7 @@ export class ScheduleRunsService implements OnModuleInit {
         continue;
       }
       try {
+        await this.machineActs.done(run.id, { kind: 'archive' });
         await this.chats.archive(run.id);
       } catch (error) {
         this.logger.warn(

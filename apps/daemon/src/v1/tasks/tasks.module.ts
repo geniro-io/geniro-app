@@ -4,6 +4,7 @@ import { AgentLibraryModule } from '../agent-library/agent-library.module';
 import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import { AgentsModule } from '../agents/agents.module';
 import { RunGroupDao } from '../agents/dao/run-group.dao';
+import { MachinesModule } from '../machines/machines.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { TeamsModule } from '../teams/teams.module';
 import { EpicsController } from './controllers/epics.controller';
@@ -74,7 +75,13 @@ import { TasksService } from './services/tasks.service';
  * URL it has always answered on; see its own doc for why it lives here.
  */
 @Module({
-  imports: [ProjectsModule, AgentsModule, TeamsModule, AgentLibraryModule],
+  imports: [
+    MachinesModule,
+    ProjectsModule,
+    AgentsModule,
+    TeamsModule,
+    AgentLibraryModule,
+  ],
   controllers: [
     TasksController,
     TaskQueueController,

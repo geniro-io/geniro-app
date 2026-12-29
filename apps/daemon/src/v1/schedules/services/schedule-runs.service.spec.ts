@@ -256,6 +256,25 @@ describe('ScheduleRunsService.archiveBeyondKept (in-memory sqlite)', () => {
     expect(h.archive).not.toHaveBeenCalled();
   });
 
+  it('puts an old chat of a machine away there first, and leaves the copy when it cannot', async () => {
+    for (const id of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7']) {
+      await chat(id);
+    }
+    h.machineRuns.add('r1', 'dev');
+    h.machineRuns.add('r2', 'dev');
+    const there = vi.fn(async (runId: string) => {
+      if (runId === 'r2') {
+        throw new Error('not answering');
+      }
+    });
+    h.machineActs.use(there);
+
+    await h.runs.archiveBeyondKept(scheduleId);
+
+    expect(there).toHaveBeenCalledWith('r1', { kind: 'archive' });
+    expect(h.archive.mock.calls.map(([id]) => id)).toEqual(['r1']);
+  });
+
   it('keeps going when one archive fails', async () => {
     for (const id of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7']) {
       await chat(id);

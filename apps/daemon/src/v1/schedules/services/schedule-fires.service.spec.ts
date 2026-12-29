@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as environments from '../../../environments';
 import type { SavedAgent } from '../../agent-library/agent-library.types';
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
+import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
 import type { ProjectRunStart } from '../../tasks/tasks.types';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
@@ -991,6 +992,7 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
           { publishUsageSignal: () => undefined } as never,
           {} as never,
           new TeamOverlayService(store, db.projectDao, db.em),
+          noMachineActs(),
         );
         h.startProjectRun.mockImplementation((input) =>
           runs.startProjectRun(input as ProjectRunStart),

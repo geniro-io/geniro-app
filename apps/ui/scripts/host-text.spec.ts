@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { hostText } from '../src/renderer/remote/host-name';
 import { throughHostText } from './host-text';
 
 /** What the module's default export returns, once built the way the renderer is. */
@@ -53,6 +56,17 @@ describe('throughHostText', () => {
     expect(
       page.children.map((child) => (typeof child === 'object' ? '<b>' : child)),
     ).toEqual(['Change it ', '<b>', ' on box, then come & see Geniro’s ', 1, ' here']);
+  });
+
+  it('says on which machine an access key runs commands, a Mac or a server', () => {
+    const path = 'src/renderer/settings/access-keys.tsx';
+    const warning = /run: (hostText\((['"])(It can run commands.*?)\2\))/.exec(
+      throughHostText(readFileSync(path, 'utf8'), `/${path}`) ?? '',
+    )?.[3];
+    expect(hostText(warning!, null)).toContain('run commands on this Mac');
+    expect(hostText(warning!, 'build-box')).toContain(
+      'run commands on build-box',
+    );
   });
 
   it('leaves types, keys and modules without such copy alone', () => {

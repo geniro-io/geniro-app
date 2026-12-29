@@ -97,6 +97,9 @@ import { PullRequestMerger } from './pull-request-merge';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { PullRequestStateWatcher } from './pull-request-state-watcher';
 import { teardownThenQuit } from './quit-teardown';
+import { AccessKeys } from './remote/access-keys';
+import { AccessKeysService, apiGateOf } from './remote/access-keys.service';
+import { LocalApi } from './remote/local-api';
 import { RemoteAccess } from './remote/remote-access';
 import { ScheduleConductor } from './schedule-conductor';
 import { type SearchConfig, searchConfigOf } from './search-config-push';
@@ -307,8 +310,21 @@ const machines = new MachinesService({
   },
 });
 
+/** Programs' own door on this Mac: its keys, the check at it and the loopback port it stands on. */
+const apiKeys = new AccessKeys(
+  join(app.getPath('userData'), 'access-keys.json'),
+);
+const apiGate = apiGateOf(apiKeys, supervisor, readSettings);
+const localApi = new LocalApi({
+  keys: apiKeys,
+  gate: apiGate,
+  enabled: () => readSettings().remoteWorkEnabled,
+});
+const accessKeys = new AccessKeysService(apiKeys, apiGate, localApi);
+
 onSettingsWritten((settings) => {
   machines.sync();
+  void localApi.sync();
   settingsWritten(settings, {
     windows: ownWindows,
     handle: () => supervisor.getHandle(),
@@ -1305,6 +1321,7 @@ function main(): void {
       },
       () => pullRequestMerger,
       () => machines,
+      () => accessKeys,
     );
     const access = new RemoteAccess({
       ipcRegistry,
@@ -1319,6 +1336,7 @@ function main(): void {
     // reason to delay the window — see `RemoteAccess.sync`'s own doc block.
     void access.sync();
     machines.sync();
+    void localApi.sync();
     powerMonitor.on('resume', () => machines.checkNow());
     updates.restoreLastAttempt();
     // Armed here, but the first check is deliberately delayed inside the
@@ -1529,6 +1547,7 @@ function main(): void {
             () => supervisor.stop(quitCause),
           ),
         () => remoteAccess?.stop(),
+        () => localApi.stop(),
       ],
       () => {
         teardownDone = true;

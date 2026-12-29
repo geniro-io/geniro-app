@@ -2,6 +2,12 @@ import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import { dirname, join } from 'node:path';
 
+import {
+  accessKeyIdSchema,
+  accessKeyNameSchema,
+  accessKeyRightSchema,
+} from '../main/ipc-schemas';
+import type { AccessKeysService } from '../main/remote/access-keys.service';
 import type { MachinePairing, MachineServiceStatus } from '../shared/machines';
 
 /** What the running service answers its own `geniro` command. */
@@ -11,6 +17,7 @@ export interface ServerControl {
   code: () => { code: string; expiresAt: string | null };
   /** A session for the app that asked over SSH. */
   pair: (label: string) => MachinePairing;
+  keys: Pick<AccessKeysService, 'state' | 'create' | 'revoke'>;
 }
 
 /** The service is not running, or another user runs it. */
@@ -47,8 +54,30 @@ export async function serveControl(
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
     };
+    const fail = (error: unknown): void =>
+      answer(503, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    const settle = (made: Promise<unknown>): void => {
+      made.then((body) => answer(200, body), fail);
+    };
     try {
-      if (req.method === 'GET' && url.pathname === '/status') {
+      if (req.method === 'GET' && url.pathname === '/keys') {
+        answer(200, control.keys.state());
+      } else if (req.method === 'POST' && url.pathname === '/keys') {
+        settle(
+          control.keys.create(
+            accessKeyNameSchema.parse(url.searchParams.get('name')),
+            accessKeyRightSchema.parse(url.searchParams.get('right')),
+          ),
+        );
+      } else if (req.method === 'POST' && url.pathname === '/keys/revoke') {
+        settle(
+          control.keys.revoke(
+            accessKeyIdSchema.parse(url.searchParams.get('id')),
+          ),
+        );
+      } else if (req.method === 'GET' && url.pathname === '/status') {
         answer(200, control.status());
       } else if (req.method === 'POST' && url.pathname === '/code') {
         answer(200, control.code());
@@ -58,9 +87,7 @@ export async function serveControl(
         answer(404, { error: 'not found' });
       }
     } catch (error) {
-      answer(503, {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      fail(error);
     }
   });
   await new Promise<void>((resolve, reject) => {

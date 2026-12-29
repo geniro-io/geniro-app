@@ -11,6 +11,11 @@
  * instead of silently drifting from a hand-written copy.
  */
 
+import type {
+  AccessKeyRight,
+  AccessKeysState,
+  CreatedAccessKey,
+} from './access-keys';
 import {
   type CommitAttributionSettings,
   DEFAULT_COMMIT_ATTRIBUTION,
@@ -3373,6 +3378,15 @@ export interface GeniroApi {
   removeMachine(id: string): Promise<void>;
   /** Open its window; rejects with the sentence that says why it cannot. */
   openMachine(id: string): Promise<void>;
+  /** The keys programs reach this Geniro's chats with, and where. */
+  getAccessKeys(): Promise<AccessKeysState>;
+  /** Make a key; its secret is in this answer and nowhere else. Refused to a paired device. */
+  createAccessKey(
+    name: string,
+    right: AccessKeyRight,
+  ): Promise<CreatedAccessKey>;
+  /** Refuse a key from now on, and end what it holds open. */
+  revokeAccessKey(id: string): Promise<AccessKeysState>;
   /**
    * Force a new pairing code, invalidating the current one. Answers the whole
    * state, like every remote-access channel, so the caller redraws from one
@@ -3659,6 +3673,9 @@ export const IPC = {
   addMachine: 'geniro:addMachine',
   removeMachine: 'geniro:removeMachine',
   openMachine: 'geniro:openMachine',
+  getAccessKeys: 'geniro:getAccessKeys',
+  createAccessKey: 'geniro:createAccessKey',
+  revokeAccessKey: 'geniro:revokeAccessKey',
   regenerateRemotePairingCode: 'geniro:regenerateRemotePairingCode',
   revokeRemoteDevice: 'geniro:revokeRemoteDevice',
   startRemoteTunnel: 'geniro:startRemoteTunnel',

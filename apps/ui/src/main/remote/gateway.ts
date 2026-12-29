@@ -25,6 +25,7 @@ import {
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
 import { answerRemotely } from './after-answer';
+import { API_PREFIX, type ApiGate, refuse } from './api-gate';
 import {
   isArtifactMediaRequest,
   isPluginPageRequest,
@@ -197,6 +198,8 @@ export interface ServerGateway {
   proxyHosts: readonly string[];
   /** Which Geniro answers here; null until its daemon has said. */
   identity: () => MachineIdentity | null;
+  /** Lets in programs with an access key. The Mac has a door of its own for them (`local-api.ts`), never this one. */
+  api?: ApiGate;
 }
 
 /**
@@ -587,13 +590,23 @@ export class RemoteGateway {
     // request with no Origin is the page's own same-origin GET and passes as
     // it always has; a same-origin POST names this gateway (or the tunnel's
     // public origin), which the check admits exactly as it does for `/ws`.
-    if ((own || proxied) && !this.originAllowed(req)) {
+    const api = url.pathname.startsWith(API_PREFIX);
+    if ((own || proxied || api) && !this.originAllowed(req)) {
       res.writeHead(403, { 'content-type': 'text/plain' });
       res.end('forbidden origin');
       return;
     }
     if (own) {
       await this.routeOwn(req, res, url);
+      return;
+    }
+    if (api) {
+      const gate = this.options.server?.api;
+      if (gate === undefined) {
+        refuse(res, 404, 'NOT_FOUND', 'There is no such address');
+      } else {
+        await gate.handle(req, res, url);
+      }
       return;
     }
     // `/ws` over plain HTTP is engine.io's POLLING transport, which it falls

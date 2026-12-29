@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import { z } from 'zod';
 
+import { ACCESS_KEY_NAME_MAX, ACCESS_KEY_RIGHTS } from '../shared/access-keys';
 import {
   COMMIT_ADDRESS_MAX_LENGTH,
   COMMIT_ATTRIBUTION_MODES,
@@ -265,6 +266,15 @@ const machineSchema = z.strictObject({
 export const typedPathSchema = z.string().trim().min(1).max(4096);
 
 export const machineIdSchema = machineSchema.shape.id;
+
+export const accessKeyNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ACCESS_KEY_NAME_MAX)
+  .refine((name) => !/\p{Cc}/u.test(name), 'must be one line');
+export const accessKeyRightSchema = z.enum(ACCESS_KEY_RIGHTS);
+export const accessKeyIdSchema = z.uuid();
 
 /** The address is judged by the service, which has a sentence for a wrong one. */
 export const addMachineSchema = z.strictObject({

@@ -95,21 +95,30 @@ const DAEMON_CONNECT_TIMEOUT_MS = 10_000;
 export const REMOTE_VIA_HEADER = 'x-geniro-via';
 const REMOTE_VIA_VALUE = 'remote';
 
+/**
+ * Names the access key of a request `api-gate.ts` let in.
+ *
+ * TWIN PARSER: `ACCESS_KEY_HEADER` in
+ * `apps/daemon/src/v1/external-api/utils/access-key.ts`, which reads it.
+ */
+export const ACCESS_KEY_HEADER = 'x-geniro-key';
+
 const STRIPPED_REQUEST_HEADERS = new Set([
   'authorization',
   'cookie',
   'host',
   REMOTE_VIA_HEADER,
+  ACCESS_KEY_HEADER,
 ]);
 
 /**
- * Copies every header from a browser's request EXCEPT the four that must
+ * Copies every header from a browser's request EXCEPT the five that must
  * never reach the daemon as the phone sent them: `authorization` and
  * `cookie` (the phone never holds the daemon's bearer token, and the
  * gateway's own pairing cookie is a fact about pairing with THIS gateway,
  * not with the daemon behind it), `host` (restated below for the
  * upstream address rather than forwarded as the phone addressed it), and
- * the remote marker, which only this gateway may set.
+ * the remote marker and the access key's name, which only this gateway may set.
  */
 function forwardableHeaders(
   source: IncomingMessage['headers'],
@@ -143,13 +152,27 @@ export function proxyHttp(
     withToken = true,
     responseTimeoutMs = DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
     owner = false,
+    path = req.url,
+    headers: added = {},
+    body,
+    failure,
   }: {
     withToken?: boolean;
     responseTimeoutMs?: number;
     owner?: boolean;
+    path?: string;
+    headers?: Record<string, string>;
+    /** Sent instead of the request's own body, which was read already. */
+    body?: string;
+    /** The JSON a client is answered when the daemon does not answer. */
+    failure?: string;
   } = {},
 ): void {
-  const headers = forwardableHeaders(req.headers);
+  const headers = { ...forwardableHeaders(req.headers), ...added };
+  if (body !== undefined) {
+    headers['content-length'] = String(Buffer.byteLength(body));
+    delete headers['transfer-encoding'];
+  }
   if (withToken) {
     headers.authorization = `Bearer ${handle.token}`;
   }
@@ -162,7 +185,7 @@ export function proxyHttp(
     host: handle.host,
     port: handle.port,
     method: req.method,
-    path: req.url,
+    path,
     headers,
     timeout: responseTimeoutMs,
   });
@@ -174,8 +197,10 @@ export function proxyHttp(
       res.destroy();
       return;
     }
-    res.writeHead(502, { 'content-type': 'text/plain' });
-    res.end('daemon unreachable');
+    res.writeHead(502, {
+      'content-type': failure === undefined ? 'text/plain' : 'application/json',
+    });
+    res.end(failure ?? 'daemon unreachable');
   };
 
   // The socket-level timeout above only starts the clock; it fires as a
@@ -214,7 +239,11 @@ export function proxyHttp(
     }
   });
 
-  req.pipe(upstream);
+  if (body === undefined) {
+    req.pipe(upstream);
+  } else {
+    upstream.end(body);
+  }
 }
 
 /**

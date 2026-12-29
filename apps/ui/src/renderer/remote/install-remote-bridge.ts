@@ -774,6 +774,16 @@ export function installRemoteBridge(): void {
       invoke(IPC.removeMachine, [id]) as ReturnType<GeniroApi['removeMachine']>,
     openMachine: (id) =>
       invoke(IPC.openMachine, [id]) as ReturnType<GeniroApi['openMachine']>,
+    getAccessKeys: () =>
+      invoke(IPC.getAccessKeys) as ReturnType<GeniroApi['getAccessKeys']>,
+    createAccessKey: (name, right) =>
+      invoke(IPC.createAccessKey, [name, right]) as ReturnType<
+        GeniroApi['createAccessKey']
+      >,
+    revokeAccessKey: (id) =>
+      invoke(IPC.revokeAccessKey, [id]) as ReturnType<
+        GeniroApi['revokeAccessKey']
+      >,
     getRemoteAccess: () =>
       invoke(IPC.getRemoteAccess) as ReturnType<GeniroApi['getRemoteAccess']>,
     regenerateRemotePairingCode: () =>

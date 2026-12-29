@@ -1,3 +1,4 @@
+import type { AccessKeysState } from '../../shared/access-keys';
 import type {
   SearchModelState,
   SpeechModelState,
@@ -116,6 +117,8 @@ const NO_GIT: GitInfo = {
 };
 
 /** The switch-off zero state: nothing listening, nothing to show. */
+const NO_ACCESS_KEYS: AccessKeysState = { keys: [], url: null, problem: null };
+
 const REMOTE_ACCESS_OFF: RemoteAccessState = {
   enabled: false,
   listening: false,
@@ -717,6 +720,21 @@ export function createPreloadStub(
     openMachine: () => {
       note('openMachine');
       return Promise.resolve();
+    },
+    getAccessKeys: () => {
+      note('getAccessKeys');
+      return Promise.resolve(NO_ACCESS_KEYS);
+    },
+    createAccessKey: () => {
+      note('createAccessKey');
+      return Promise.resolve({
+        secret: 'geniro_sample',
+        state: NO_ACCESS_KEYS,
+      });
+    },
+    revokeAccessKey: () => {
+      note('revokeAccessKey');
+      return Promise.resolve(NO_ACCESS_KEYS);
     },
     getRemoteAccess: (): Promise<RemoteAccessState> => {
       note('getRemoteAccess');

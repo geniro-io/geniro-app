@@ -537,6 +537,18 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.openMachine, id) as ReturnType<
       GeniroApi['openMachine']
     >,
+  getAccessKeys: () =>
+    ipcRenderer.invoke(IPC.getAccessKeys) as ReturnType<
+      GeniroApi['getAccessKeys']
+    >,
+  createAccessKey: (name, right) =>
+    ipcRenderer.invoke(IPC.createAccessKey, name, right) as ReturnType<
+      GeniroApi['createAccessKey']
+    >,
+  revokeAccessKey: (id) =>
+    ipcRenderer.invoke(IPC.revokeAccessKey, id) as ReturnType<
+      GeniroApi['revokeAccessKey']
+    >,
   getRemoteAccess: () =>
     ipcRenderer.invoke(IPC.getRemoteAccess) as ReturnType<
       GeniroApi['getRemoteAccess']

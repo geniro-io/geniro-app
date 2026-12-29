@@ -73,6 +73,9 @@ import {
   type RemotePolicy,
 } from './ipc-registry';
 import {
+  accessKeyIdSchema,
+  accessKeyNameSchema,
+  accessKeyRightSchema,
   addMachineSchema,
   artifactSaveSchema,
   branchNameSchema,
@@ -161,6 +164,7 @@ import {
   readPullRequestsByRef,
 } from './pull-requests';
 import { readFileLines } from './read-file-lines';
+import type { AccessKeysService } from './remote/access-keys.service';
 import { afterRemoteAnswer } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
 import { isExecutable } from './resolve-binary';
@@ -353,6 +357,7 @@ export function registerIpc(
   voiceInput?: VoiceInputDeps,
   merger?: () => PullRequestMerger,
   machines?: () => MachinesService,
+  accessKeys?: () => AccessKeysService,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
@@ -1522,6 +1527,26 @@ export function registerIpc(
     IPC.openMachine,
     denyRemotely('opens a window on the computer running geniro'),
     (_event, id: unknown) => getMachines().open(machineIdSchema.parse(id)),
+  );
+
+  const getAccessKeys = (): AccessKeysService => {
+    if (!accessKeys) {
+      throw new Error('access keys are not set up yet');
+    }
+    return accessKeys();
+  };
+  handle(IPC.getAccessKeys, ALLOW_REMOTELY, () => getAccessKeys().state());
+  handle(
+    IPC.createAccessKey,
+    denyGuests('makes a key that runs agents on the computer running geniro'),
+    (_event, name: unknown, right: unknown) =>
+      getAccessKeys().create(
+        accessKeyNameSchema.parse(name),
+        accessKeyRightSchema.parse(right),
+      ),
+  );
+  handle(IPC.revokeAccessKey, ALLOW_REMOTELY, (_event, id: unknown) =>
+    getAccessKeys().revoke(accessKeyIdSchema.parse(id)),
   );
 
   // DENIED REMOTELY, unlike the three above, and the difference is the point.

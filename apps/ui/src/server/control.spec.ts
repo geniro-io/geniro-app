@@ -29,6 +29,14 @@ const control: ServerControl = {
     port: 47617,
     sessionToken: `for ${label}`,
   }),
+  keys: {
+    state: () => ({ keys: [], url: 'http://127.0.0.1:47617', problem: null }),
+    create: async (name, right) => ({
+      secret: `${right} key of ${name}`,
+      state: { keys: [], url: null, problem: null },
+    }),
+    revoke: async () => ({ keys: [], url: null, problem: null }),
+  },
 };
 
 const servers: Server[] = [];
@@ -75,6 +83,23 @@ describe('the control socket', () => {
     await expect(
       askControl(path, 'POST', `/pair?label=${encodeURIComponent('Mac & co')}`),
     ).resolves.toMatchObject({ sessionToken: 'for Mac & co', port: 47617 });
+  });
+
+  it('makes a key with a name and a right, and nothing with anything else', async () => {
+    const path = controlSocketPath(dataDir());
+    servers.push(await serveControl(path, control));
+    const make = (name: string, right: string) =>
+      askControl(
+        path,
+        'POST',
+        `/keys?name=${encodeURIComponent(name)}&right=${right}`,
+      );
+
+    await expect(make('CI & co', 'read')).resolves.toMatchObject({
+      secret: 'read key of CI & co',
+    });
+    await expect(make('CI', 'everything')).rejects.toThrow();
+    await expect(make('', 'read')).rejects.toThrow();
   });
 
   it('says the service is not running, and passes on why it cannot answer', async () => {

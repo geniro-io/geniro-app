@@ -240,6 +240,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'resolveFolder',
   'pickAgentBinary',
   'pickTaskFiles',
+  'createAccessKey',
   'createConfigProfileDir',
   'pickTeamImport',
   'pickTeamExport',
@@ -309,6 +310,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
 
 /** Refused to a paired phone, answered to a session handed out over SSH. */
 const OWNER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
+  'createAccessKey',
   'createConfigProfileDir',
   'readFileLines',
   'switchBranch',

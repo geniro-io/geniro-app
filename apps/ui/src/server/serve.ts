@@ -8,6 +8,11 @@ import {
 import { installFetchDispatcher } from '../main/fetch-dispatcher';
 import { pushFirstAccountReading } from '../main/first-account-reading';
 import { registerIpc } from '../main/ipc';
+import { AccessKeys } from '../main/remote/access-keys';
+import {
+  AccessKeysService,
+  apiGateOf,
+} from '../main/remote/access-keys.service';
 import { RemoteAccess } from '../main/remote/remote-access';
 import { searchConfigOf } from '../main/search-config-push';
 import searchModelManifest from '../main/search-model/search-model.manifest.json';
@@ -120,6 +125,8 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     });
   });
 
+  const apiKeys = new AccessKeys(join(dataDir, 'access-keys.json'));
+  const apiGate = apiGateOf(apiKeys, supervisor, readSettings);
   let access: RemoteAccess | null = null;
   const registry = registerIpc(
     supervisor,
@@ -148,8 +155,22 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
         daemonCameUp(handle);
       }
     },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => accessKeys,
   );
   registerServerChannels(registry, updateState);
+
+  const accessKeys = new AccessKeysService(apiKeys, apiGate, {
+    url: () => `http://127.0.0.1:${config.port}`,
+    problem: () => null,
+    sync: async () => undefined,
+  });
 
   const identity = (): MachineIdentity | null => {
     const geniroId = own.current();
@@ -169,6 +190,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
         hostName: config.hostName,
         proxyHosts: config.proxyHosts,
         identity,
+        api: apiGate,
       },
     },
   });
@@ -202,6 +224,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
         sessionToken: gateway.pairOverSsh(label.slice(0, 120) || 'Geniro app'),
       };
     },
+    keys: accessKeys,
   });
 
   const stopAll = async (): Promise<void> => {

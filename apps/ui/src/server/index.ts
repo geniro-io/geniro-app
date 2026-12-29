@@ -105,7 +105,10 @@ async function main(argv: readonly string[]): Promise<void> {
       await printLine(socket, values);
       return;
     case 'accept': {
-      const given = new URLSearchParams({ given: await firstLineOfInput() });
+      const given = new URLSearchParams({
+        line: words[0] ?? '',
+        given: await firstLineOfInput(),
+      });
       const taken = await askControl(socket, 'POST', `/accept?${given}`);
       process.stdout.write(`${JSON.stringify(taken)}\n`);
       return;

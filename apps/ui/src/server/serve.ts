@@ -235,7 +235,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     keys: new AuthorizedKeys(),
     sshd: { hostKeyAt, way: (door) => new SshWay(door, keyring) },
     port: config.port,
-    acceptCommand: `${GENIRO_COMMAND} accept`,
+    acceptCommand: (lineId) => `${GENIRO_COMMAND} accept ${lineId}`,
     requireReady: () => {
       if (identity() === null) {
         throw new Error(

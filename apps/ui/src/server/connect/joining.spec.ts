@@ -46,14 +46,15 @@ const way = ({ address }: SshDoor) => {
     accessId: null,
     asks: (problem: string) => new MachineError(problem),
     run: async (_command: string, { input = '' }: { input?: string }) => {
+      const [, lineId] = /command="\/geniro accept ([\w-]+)"/.exec(line) ?? [];
       if (
         refuses === 'keys' ||
-        !line.includes('command="/geniro accept"') ||
+        lineId === undefined ||
         (refuses === 'utc' && /expiry-time="\d+Z"/.test(line))
       ) {
         return refuse();
       }
-      return JSON.stringify(joining.accept(input));
+      return JSON.stringify(joining.accept(lineId, input));
     },
     tunnel: async (port: number) => {
       if (!line.includes(`permitopen="127.0.0.1:${port}"`)) {
@@ -98,7 +99,7 @@ beforeEach(async () => {
     keys: new AuthorizedKeys(file),
     sshd: { hostKeyAt: async () => HOST_KEY, way },
     port: (geniro.address() as AddressInfo).port,
-    acceptCommand: '/geniro accept',
+    acceptCommand: (lineId) => `/geniro accept ${lineId}`,
     requireReady: () => undefined,
     signOut: (id) => signedOut.push(id),
     lastSeen: () => null,
@@ -113,8 +114,11 @@ afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const handIn = (label = 'Geniro on Ann') =>
-  joining.accept(JSON.stringify({ publicKey: MACS_KEY, label }));
+/** What the key of the line that stands open now runs its command with. */
+const openLine = (): string =>
+  /accept ([\w-]+)"/.exec(allowed().join('\n'))?.[1] ?? 'none';
+const handIn = (label = 'Geniro on Ann', lineId = openLine()) =>
+  joining.accept(lineId, JSON.stringify({ publicKey: MACS_KEY, label }));
 
 describe('a line of this server', () => {
   it('names the way the owner came in, is tried before it is given out, and lets one Mac in', async () => {
@@ -147,6 +151,33 @@ describe('a line of this server', () => {
     expect(allowed()).toHaveLength(1);
     vi.advanceTimersByTime(15 * 60_000);
     expect(allowed()).toEqual([]);
+  });
+
+  it('lets nobody in who came by the line before, and stays good for its own Mac', async () => {
+    await joining.connect(CAME_IN, '');
+    const leaked = openLine();
+    await joining.connect(CAME_IN, '');
+    expect(() => handIn('Someone else', leaked)).toThrow('used already');
+    expect(joining.macs()).toEqual([]);
+    expect(handIn()).toEqual({ accepted: true });
+  });
+
+  it('is made one at a time, so that nobody is given one that is dead already', async () => {
+    const first = joining.connect(CAME_IN, '');
+    await expect(joining.connect(CAME_IN, '')).rejects.toThrow('being made');
+    await first;
+    expect(handIn()).toEqual({ accepted: true });
+  });
+
+  it('ends for sshd, for the Mac and for this service at one moment', async () => {
+    vi.setSystemTime(new Date('2026-12-29T10:00:00.700Z'));
+    const { line } = await joining.connect(CAME_IN, '');
+    expect(readJoinLine(line)!.expiresAt).toEqual(
+      new Date('2026-12-29T10:15:00Z'),
+    );
+    expect(allowed()[0]).toContain('expiry-time="20261229101500Z"');
+    vi.setSystemTime(new Date('2026-12-29T10:15:00Z'));
+    expect(() => handIn()).toThrow('expired');
   });
 
   it('names the address it is told to, and tries the way in at its own', async () => {
@@ -192,7 +223,7 @@ describe('a line of this server', () => {
       { publicKey: `command="x" ${MACS_KEY}`, label: 'x' },
       { publicKey: MACS_KEY },
     ]) {
-      expect(() => joining.accept(JSON.stringify(given))).toThrow();
+      expect(() => joining.accept(openLine(), JSON.stringify(given))).toThrow();
     }
     expect(joining.macs()).toEqual([]);
     expect(handIn('two\nlines')).toEqual({ accepted: true });

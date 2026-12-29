@@ -52,7 +52,7 @@ const ROUTES: Record<string, ControlRoute> = {
       asked.get('address') ?? '',
     ),
   'POST /accept': (control, asked) =>
-    control.joining.accept(asked.get('given') ?? ''),
+    control.joining.accept(asked.get('line') ?? '', asked.get('given') ?? ''),
   'GET /macs': (control) => control.joining.macs(),
   'POST /macs/remove': (control, asked) =>
     control.joining.remove(asked.get('id') ?? ''),

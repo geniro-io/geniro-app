@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { userInfo } from 'node:os';
 
 import { z } from 'zod';
@@ -60,17 +60,26 @@ export interface JoiningDeps {
   };
   /** The gateway's port: the one a Mac may open a way to. */
   port: number;
-  /** The command a one-time key runs, whatever its holder asks for. */
-  acceptCommand: string;
+  /** The command the one-time key of a line runs, whatever its holder asks for. */
+  acceptCommand: (lineId: string) => string;
   /** Throws while Geniro here cannot say who it is. */
   requireReady: () => void;
   signOut: (accessId: string) => void;
   lastSeen: (accessId: string) => string | null;
 }
 
+interface OpenLine {
+  id: string;
+  /** The one end of it: for sshd, for the line and for this service alike. */
+  expiresAt: number;
+  timer: NodeJS.Timeout;
+}
+
 /** Lets a Mac of the user's in: a line that works once, the key handed in by it, and the list of those let in. */
 export class Joining {
-  private open: { expiresAt: number; timer: NodeJS.Timeout } | null = null;
+  /** The one line that lets a Mac in now, known by its id to the command its key runs. */
+  private open: OpenLine | null = null;
+  private making = false;
 
   constructor(private readonly deps: JoiningDeps) {}
 
@@ -88,6 +97,21 @@ export class Joining {
    * one-time key, and a key as a Mac's with its tunnel to Geniro.
    */
   async connect(sshConnection: string, named: string): Promise<IssuedLine> {
+    if (this.making) {
+      throw new Error('Another line is being made now. Try again in a moment.');
+    }
+    this.making = true;
+    try {
+      return await this.issue(sshConnection, named);
+    } finally {
+      this.making = false;
+    }
+  }
+
+  private async issue(
+    sshConnection: string,
+    named: string,
+  ): Promise<IssuedLine> {
     this.deps.requireReady();
     const told = named === '' ? addressOf(sshConnection) : namedDoor(named);
     const door = doorOf(sshConnection);
@@ -100,18 +124,21 @@ export class Joining {
     const once = newKey();
     const user = userInfo().username;
     const address = `${user}@${hostAndPort(at.host, at.port)}`;
-    await this.allowOnce(once, { address, hostKey });
+    // sshd reads whole seconds.
+    const expiresAt = Math.floor((Date.now() + LINE_MS) / 1000) * 1000;
+    const issued: OpenLine = {
+      id: randomUUID(),
+      expiresAt,
+      timer: setTimeout(() => this.close(), expiresAt - Date.now()).unref(),
+    };
+    this.open = issued;
     try {
+      await this.allowOnce(once, issued, { address, hostKey });
       await this.tryMacWay(address, hostKey);
     } catch (error) {
       this.close();
       throw error;
     }
-    const expiresAt = Date.now() + LINE_MS;
-    this.open = {
-      expiresAt,
-      timer: setTimeout(() => this.close(), LINE_MS).unref(),
-    };
     const line: JoinLine = {
       user,
       ...told,
@@ -125,18 +152,21 @@ export class Joining {
     };
   }
 
-  /** What the one-time key's command was given. The first Mac to hand a key in is let in, and the line is spent. */
-  accept(handedIn: string): { accepted: true } {
+  /**
+   * What the one-time key's command was given. The first Mac to hand a key in
+   * is let in, and the line is spent. A connection that came in by a line
+   * before this one stays shut out, and does this one no harm.
+   */
+  accept(lineId: string, handedIn: string): { accepted: true } {
     const given = handedInSchema.parse(JSON.parse(handedIn));
+    const { open } = this;
+    if (open?.id !== lineId || Date.now() >= open.expiresAt) {
+      throw new Error('This line was used already or has expired.');
+    }
     if ('check' in given) {
       return { accepted: true };
     }
-    const { open } = this;
-    const good = open !== null && Date.now() < open.expiresAt;
     this.close();
-    if (!good) {
-      throw new Error('This line was used already or has expired.');
-    }
     const { publicKey, label } = given;
     this.deps.keys.allowMac({
       publicKey,
@@ -170,9 +200,10 @@ export class Joining {
   /** An sshd older than the `Z` of a time in UTC refuses the key for it, and takes one in its own time. */
   private async allowOnce(
     { publicKey, secret }: NewKey,
+    { id, expiresAt }: OpenLine,
     { address, hostKey }: { address: string; hostKey: string },
   ): Promise<void> {
-    const until = new Date(Date.now() + LINE_MS);
+    const until = new Date(expiresAt);
     const written = [
       `${stampOf(until.toISOString())}Z`,
       stampOf(localIso(until)),
@@ -180,7 +211,7 @@ export class Joining {
     let refusal: unknown = null;
     for (const time of written) {
       this.deps.keys.allowOnce(publicKey, {
-        command: this.deps.acceptCommand,
+        command: this.deps.acceptCommand(id),
         until: time,
       });
       try {
@@ -198,7 +229,6 @@ export class Joining {
         refusal = error;
       }
     }
-    this.close();
     throw refused('a key of Geniro', refusal);
   }
 

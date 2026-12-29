@@ -24,7 +24,7 @@ import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { shortenPath } from './directory-select';
-import { formatRelativeTime } from './relative-time';
+import { RelativeAge } from './relative-age';
 import type { MergedSessions, ProfiledSession } from './session-search';
 
 /**
@@ -295,7 +295,7 @@ function SessionRow({
           </span>
           {session.updatedAt === null ? null : (
             <span className="shrink-0 text-xs text-hint tabular-nums">
-              {formatRelativeTime(new Date(session.updatedAt).toISOString())}
+              <RelativeAge at={new Date(session.updatedAt).toISOString()} />
             </span>
           )}
         </span>

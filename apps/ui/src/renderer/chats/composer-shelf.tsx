@@ -356,7 +356,7 @@ export function ResetWakeChip({
   wakes,
   onCancel,
   cancelling = false,
-  now = Date.now(),
+  now: given,
 }: {
   wakes: readonly RunResetWake[];
   onCancel: () => void;
@@ -364,6 +364,8 @@ export function ResetWakeChip({
   now?: number;
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
+  const minute = useMinuteNow();
+  const now = given ?? minute;
   if (wakes.length === 0) {
     return null;
   }

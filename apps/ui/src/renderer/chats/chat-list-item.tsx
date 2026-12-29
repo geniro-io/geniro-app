@@ -52,6 +52,7 @@ import {
 import { ComposerPanel, menuGroupsToSections } from './composer-panel';
 import { openSchedule } from './open-schedule';
 import { PullRequestBadge } from './pull-request-row';
+import { RelativeAge } from './relative-age';
 import { runDatesTitle } from './relative-time';
 import { GROUP_ROW_TINT_CLASS } from './run-group';
 import {
@@ -105,7 +106,6 @@ export const ChatListItem = memo(function ChatListItem({
   awaitingReply = false,
   lastMessage,
   lastActivityAt,
-  age,
   createdAt,
   archivedAt = null,
   activity = null,
@@ -173,8 +173,6 @@ export const ChatListItem = memo(function ChatListItem({
   lastMessage: string | null;
   /** ISO time of the run's last activity — see `lastActivityOf`. */
   lastActivityAt: string;
-  /** How long ago that was, in words: a prop, so the row redraws as it changes. */
-  age: string;
   /** ISO time the run was created — stated on the time's hover. */
   createdAt: string;
   /**
@@ -713,7 +711,7 @@ export const ChatListItem = memo(function ChatListItem({
                     archivedAt,
                   })}
                   className={CHAT_ROW_TIME_CLASS}>
-                  {age}
+                  <RelativeAge at={lastActivityAt} />
                 </time>
               </span>
             </Row>

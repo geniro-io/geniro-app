@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { aCoveredStrip } from '../__fixtures__/covered-strip';
+import { MinuteScreen } from '../__tests__/minute-screen';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import type {
@@ -176,6 +177,46 @@ describe('GlobalChatSearchDialog', () => {
     expect(
       card.querySelector('[data-slot="search-hit-labels"]')?.textContent,
     ).toBe('reply');
+  });
+
+  it('keeps the age of a hit moving while the list stays open', async () => {
+    const createdAt = new Date().toISOString();
+    const second = { ...HIT, itemId: 'item-2', seq: 13, createdAt };
+    const chatApi = {
+      searchAllChats: vi.fn().mockResolvedValue({
+        hits: [{ ...HIT, createdAt }, second],
+        partialReason: null,
+        runs: [THREAD],
+      }),
+    } as unknown as ChatsApi;
+    const { root } = openRoot();
+    act(() =>
+      root.render(
+        <MinuteScreen>
+          <GlobalChatSearchDialog
+            open
+            chatApi={chatApi}
+            embeddingsApi={null}
+            teamNames={new Map()}
+            statusOf={() => 'completed'}
+            onClose={() => undefined}
+            onJump={() => undefined}
+          />
+        </MinuteScreen>,
+      ),
+    );
+    await type('платеж');
+    const ages = (): (string | null)[] =>
+      [...document.querySelectorAll('[data-slot="search-hit"] time')].map(
+        (time) => time.textContent,
+      );
+    expect(ages()).toEqual(['just now', expect.stringMatching(/just now$/)]);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(ages()).toEqual(['1m', expect.stringMatching(/1m$/)]);
   });
 
   it('jumps to the hit that is pressed', async () => {

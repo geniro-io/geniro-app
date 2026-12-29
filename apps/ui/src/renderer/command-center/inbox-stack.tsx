@@ -2,7 +2,7 @@ import { cva } from 'class-variance-authority';
 import { CircleCheck, CircleX } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { formatRelativeTime } from '../chats/relative-time';
+import { RelativeAge } from '../chats/relative-age';
 import { AttentionBar } from '../components/attention-bar';
 import { CountBadge } from '../components/count-badge';
 import { useLiveValue, useLiveValueFact } from '../components/live-value';
@@ -303,7 +303,7 @@ function CardStack({
               </span>
               {stack.at === null ? null : (
                 <span className="whitespace-nowrap tabular-nums">
-                  {formatRelativeTime(stack.at)}
+                  <RelativeAge at={stack.at} />
                 </span>
               )}
             </span>

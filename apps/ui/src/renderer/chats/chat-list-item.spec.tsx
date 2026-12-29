@@ -43,7 +43,6 @@ function props(
     status: 'completed' as const,
     lastMessage: 'All checks passed on the auth module.',
     lastActivityAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-    age: '5m',
     createdAt: '2026-01-01T00:00:00.000Z',
     active: false,
     onActivate: vi.fn(),

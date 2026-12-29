@@ -11,7 +11,6 @@ import {
   type ChatListShow,
 } from '../chat-list-menu';
 import type { ChatPlace } from '../chat-place-menu';
-import { formatRelativeTime } from '../relative-time';
 import {
   previewSectionRuns,
   runGroupSections,
@@ -72,7 +71,6 @@ export function useChatSections({
   } = openRun;
   const { teamNames } = recipient;
   const {
-    minuteNow,
     groups,
     expandedSections,
     handleSetRunPinned,
@@ -298,7 +296,6 @@ export function useChatSections({
       status={sidebarRunStatus(run)}
       lastMessage={run.lastMessage}
       lastActivityAt={lastActivityOf(run)}
-      age={formatRelativeTime(lastActivityOf(run), minuteNow)}
       createdAt={run.createdAt}
       archivedAt={run.archivedAt ?? null}
       activity={

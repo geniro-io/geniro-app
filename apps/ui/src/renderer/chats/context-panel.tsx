@@ -41,11 +41,8 @@ import {
   type ContextRingReading,
 } from './context-headline';
 import { shortenPath } from './directory-select';
-import {
-  formatAgo,
-  formatClockTime,
-  formatRelativeTime,
-} from './relative-time';
+import { RelativeAge } from './relative-age';
+import { formatAgo, formatClockTime } from './relative-time';
 import { formatDuration } from './turn-duration';
 import { useMinuteNow } from './use-minute-clock';
 
@@ -370,8 +367,8 @@ function Breakdown({
         ) : (
           <>
             The last reading this chat&rsquo;s agent gave before its process was
-            closed ({formatRelativeTime(takenAt)}). Send a message to take a
-            fresh one.
+            closed (<RelativeAge at={takenAt} />
+            ). Send a message to take a fresh one.
           </>
         )}
       </p>
@@ -655,11 +652,11 @@ function planReadingIsDated(takenMs: number, now: number): boolean {
 function pressOutcomeText(
   outcome: PressOutcome,
   takenAt: string | null,
+  now: number,
 ): string {
   switch (outcome) {
     case 'updated':
-      return takenAt !== null &&
-        planReadingIsDated(Date.parse(takenAt), Date.now())
+      return takenAt !== null && planReadingIsDated(Date.parse(takenAt), now)
         ? 'Updated'
         : 'Updated just now';
     case 'unchanged':
@@ -728,6 +725,7 @@ function PlanHeader({
   /** The CLI's word for the subscription, or null. */
   plan: string | null;
 }): React.JSX.Element {
+  const now = useMinuteNow();
   return (
     <>
       <div className="flex items-center gap-1.5">
@@ -754,7 +752,7 @@ function PlanHeader({
                 ? 'text-destructive'
                 : 'text-muted-foreground',
             )}>
-            {pressOutcomeText(outcome, takenAt)}
+            {pressOutcomeText(outcome, takenAt, now)}
           </span>
         )}
         {plan ? (

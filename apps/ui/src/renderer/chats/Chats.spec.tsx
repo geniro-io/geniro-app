@@ -35249,6 +35249,65 @@ describe('Chats — what the list on show leaves out', () => {
     expect(age()).not.toBe(before);
   });
 
+  it('keeps the age of the Needs you card over the list moving with its rows', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-24T12:00:00.000Z'));
+    const container = await mount(makeClient().client, undefined, {
+      inbox: inboxStoreOf({
+        stack: {
+          key: 'request:r1:q-1',
+          kind: 'question',
+          face: null,
+          who: 'Claude',
+          verb: 'asks',
+          at: '2026-12-24T12:00:00.000Z',
+          line: 'Which colour?',
+          title: 'My chat',
+          projectColor: null,
+          options: [],
+          urgent: true,
+          behind: [],
+        },
+        counts: { needsYou: 1, questions: 1 },
+      }),
+    });
+    const did = (): string | null | undefined =>
+      container.querySelector('[data-slot="inbox-stack-did"]')?.textContent;
+    expect(did()).toBe('asks ·just now');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(did()).toBe('asks ·1m');
+  });
+
+  it('ages a row by the time it is drawn, not by the last minute that passed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-24T12:00:00.000Z'));
+    groupApi.listRunGroups.mockResolvedValue([{ ...work, collapsed: true }]);
+    groupApi.updateRunGroup.mockResolvedValue({ ...work, collapsed: false });
+    api.listChats.mockResolvedValue([
+      {
+        ...done,
+        groupId: 'g1',
+        lastMessageAt: null,
+        updatedAt: '2026-12-24T11:59:05.000Z',
+      },
+    ]);
+    const container = await mount(makeClient().client);
+    const age = (): string | null | undefined =>
+      container.querySelector('[data-slot="chat-row"] time')?.textContent;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(age()).toBeUndefined();
+
+    await clickEl(container.querySelector('[data-group-id="g1"]')!);
+
+    expect(age()).toBe('1m');
+  });
+
   it('leaves the groups with nothing archived out of the archive', async () => {
     groupApi.listRunGroups.mockResolvedValue([{ ...work, collapsed: false }]);
     api.listChats.mockImplementation((query?: { scope?: string }) =>

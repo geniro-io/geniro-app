@@ -30,7 +30,7 @@ import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type SearchApi, useEmbeddingStatus } from '../settings/search';
 import { plainPreview } from './brief-text';
 import { PullRequestBadge } from './pull-request-row';
-import { formatRelativeTime } from './relative-time';
+import { RelativeAge } from './relative-age';
 import type { RunStatusKind } from './run-status';
 import {
   ArchivedMark,
@@ -374,7 +374,7 @@ function SearchHitLine({
         dateTime={hit.createdAt}
         title={new Date(hit.createdAt).toLocaleString()}
         className="shrink-0 text-[11.5px] whitespace-nowrap text-hint tabular-nums max-sm:text-[13px]">
-        {speakerOf(hit)} · {formatRelativeTime(hit.createdAt)}
+        {speakerOf(hit)} · <RelativeAge at={hit.createdAt} />
       </time>
     </button>
   );
@@ -445,7 +445,7 @@ function SearchHitCard({
           dateTime={hit.createdAt}
           title={new Date(hit.createdAt).toLocaleString()}
           className="shrink-0 text-[11.5px] whitespace-nowrap text-hint tabular-nums max-sm:text-[13px]">
-          {formatRelativeTime(hit.createdAt)}
+          <RelativeAge at={hit.createdAt} />
         </time>
       </Row>
       <SearchSnippet className={cn('ml-[22px] w-auto', SNIPPET_CLASS)}>

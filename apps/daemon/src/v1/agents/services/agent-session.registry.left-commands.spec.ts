@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withHeartbeatLimit } from '../../../../../../vitest.test-limit';
 import { liveProcesses } from '../../../__tests__/live-processes';
+import { readProcessStartTimes } from '../../../utils/process-identity';
 import type { AgentEvent } from '../adapters/adapter.types';
 import {
   type ChildJournalFile,
@@ -225,6 +226,13 @@ describe('the command groups a CLI recorded, in the child journal', () => {
             rows.some((row) => row.pid === member.pid),
           ),
         ),
+      );
+    });
+    await waitFor(() => {
+      const children = read(path).children;
+      const started = readProcessStartTimes(children.map(({ pid }) => pid));
+      return children.every(
+        ({ pid, startedAt }) => started.get(pid) === startedAt,
       );
     });
     const entry = read(path).commandGroups?.[0];

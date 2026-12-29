@@ -42,6 +42,8 @@ export type DeliverMessage = (
   text: string,
   clientMessageId: string,
   action: LiveAction,
+  /** The press itself, not geniro telling the agent how its command ended. */
+  byPerson: boolean,
 ) => Promise<unknown>;
 
 /**
@@ -85,6 +87,7 @@ const EXECUTORS: Partial<Record<ActionSpec['kind'], ActionExecutor>> = {
       action.spec.text ?? '',
       input.clientMessageId,
       action,
+      true,
     );
     return { state: 'succeeded' };
   },
@@ -133,8 +136,11 @@ export class ActionPressService {
       run: 'chat',
       clientMessageId,
       via,
-      deliverMessage: (text, id) =>
-        this.chats.sendMessage(runId, text, [], { clientMessageId: id }),
+      deliverMessage: (text, id, _action, byPerson) =>
+        this.chats.sendMessage(runId, text, [], {
+          clientMessageId: id,
+          byPerson,
+        }),
     });
   }
 
@@ -304,7 +310,7 @@ export class ActionPressService {
     const clientMessageId = randomUUID();
     for (;;) {
       try {
-        await deliver(text, clientMessageId, action);
+        await deliver(text, clientMessageId, action, false);
         return;
       } catch (err) {
         if (!(

@@ -19,7 +19,12 @@ export type McpToolListing = {
 };
 
 /** What a tool adds to its line of `execute`'s catalog: `input` stands in for the keys its schema needs, `note` follows the line. */
-export type McpToolIndexHint = { input?: string; note?: string };
+export type McpToolIndexHint = {
+  input?: string;
+  /** Keys whose allowed values the generated input prints. */
+  inlineEnums?: readonly string[];
+  note?: string;
+};
 
 /** One picture a tool hands back beside its text: base64 png, as the MCP `image` part carries it. */
 export type McpToolImage = { data: string; mimeType: 'image/png' };
@@ -83,6 +88,11 @@ export interface McpCallContext extends McpListContext {
    * built outside a request (a test).
    */
   gone?: AbortSignal;
+  /**
+   * When a code-mode script must hand back (ms since the epoch). A tool that
+   * may wait for its own work answers before it; absent on a direct call.
+   */
+  answerBy?: number;
   /**
    * True when the LAN gateway proxied this request from a paired device
    * (`auth/remote-marker.ts`). A tool that acts with the Mac user's own

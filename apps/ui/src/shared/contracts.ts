@@ -19,7 +19,7 @@ import type { CommitPerson } from './commit-trailers';
 import type { VoiceInputLanguage, VoiceInputMode } from './dictation';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
-import type { MenuCommand } from './shortcuts';
+import type { Chord, MenuCommand } from './shortcuts';
 import { DEFAULT_THEME_PREFERENCE, type ThemePreference } from './themes';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -91,6 +91,7 @@ export interface DaemonStatus {
  */
 export const MAX_RUN_CONFIGS = 50;
 export const MAX_RUN_CONFIG_NAME = 80;
+export const MAX_RUN_CONFIG_PROMPT = 4000;
 
 /**
  * A saved new-chat setup the user named — a bundle of COMPOSER state and
@@ -122,7 +123,7 @@ export interface RunConfig {
    * applies.
    */
   branch: string | null;
-  /** The composer target — a CLI kind or `team:<slug>`, exactly as `lastChatTarget`. */
+  /** The composer target — a CLI kind, `team:<slug>` or `agent:<id>`, or `project`: whoever works in its project by default. */
   target: string;
   model: string | null;
   effort: string | null;
@@ -143,6 +144,8 @@ export interface RunConfig {
    * null leaves it to the folder; an id naming a deleted project reads as null.
    */
   projectId?: string | null;
+  /** Put into an empty message box when the configuration is picked; never sent by itself. */
+  prompt?: string;
 }
 
 /**
@@ -299,14 +302,7 @@ export const MIN_KEPT_SESSION_LIMIT = 2;
 export const MAX_KEPT_SESSION_LIMIT = 64;
 
 /** The onboarding steps, in the order they are walked. */
-export const ONBOARDING_STEP_IDS = [
-  'intro',
-  'tour',
-  'agents',
-  'profiles',
-  'settings',
-  'start',
-] as const;
+export const ONBOARDING_STEP_IDS = ['agents', 'settings', 'start'] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
 
 export const ONBOARDING_ROUTES = [
@@ -359,12 +355,14 @@ export interface MemoryTriageConfig {
 }
 
 /**
- * The command center manager's start settings: the model choice, the tool-approval
- * mode and the auto-compact threshold. Approval and auto-compact are the values the
+ * The command center manager's start settings: the model choice or the saved agent
+ * it works as, the tool-approval mode and the auto-compact threshold. Approval and auto-compact are the values the
  * composer keeps (`lastApprovalMode`, `lastAutoCompactPercent`), so both are opaque
  * here and checked where they are used.
  */
 export interface ManagerConfig extends MemoryTriageConfig {
+  /** The saved agent it works as, whose own model settings are used; null = the CLI above on its own. */
+  savedAgentId: string | null;
   /** The tool-approval mode; null = the new-chat default. */
   approval: string | null;
   /** The auto-compact threshold; null = the app's default. */
@@ -518,6 +516,10 @@ export interface VoiceInputSettings {
   microphoneName: string | null;
   /** Names and terms to spell this way. */
   words: string[];
+  /** The names around the field are given to the model too, after `words`. */
+  projectWords: boolean;
+  /** A message dictated with a short press goes out after a pause. */
+  sendAfterPause: boolean;
 }
 
 export const DEFAULT_VOICE_INPUT: VoiceInputSettings = {
@@ -526,6 +528,8 @@ export const DEFAULT_VOICE_INPUT: VoiceInputSettings = {
   microphoneId: null,
   microphoneName: null,
   words: [],
+  projectWords: true,
+  sendAfterPause: false,
 };
 
 /** Whether a thread is reflected on when it is archived: never, or automatically. */
@@ -551,6 +555,35 @@ export const DEFAULT_LESSONS: LessonsSettings = {
   checker: null,
 };
 
+/** Whose model writes a suggested reply: one named for every thread, the thread's own, or the light one of the thread's agent. */
+export type SuggestedReplyWriter = 'chosen' | 'thread' | 'light';
+
+/**
+ * Suggested replies. A null `enabled` is "as Geniro decides", so a default
+ * that changes later never overrides a choice; a null `writer`, or a chosen
+ * one with no model, writes nothing until the user picks.
+ */
+export interface SuggestedRepliesSettings {
+  enabled: boolean | null;
+  writer: SuggestedReplyWriter | null;
+  chosen: {
+    agent: CliKind;
+    model: string | null;
+    /** What the agent's list called the model when it was picked, for when the list drops it; null when it had no name but its id. */
+    modelName: string | null;
+    configDir: string | null;
+  } | null;
+}
+
+export const DEFAULT_SUGGESTED_REPLIES: SuggestedRepliesSettings = {
+  enabled: null,
+  writer: null,
+  chosen: null,
+};
+
+/** What a null {@link SuggestedRepliesSettings.enabled} means. */
+export const SUGGESTED_REPLIES_ON_BY_DEFAULT = true;
+
 /** What an agent's document save does: used at once, held for the user's review, or refused. */
 export type KnowledgeAgentWrites = 'review' | 'direct' | 'off';
 
@@ -563,6 +596,30 @@ export interface KnowledgeSettings {
 export const DEFAULT_KNOWLEDGE: KnowledgeSettings = {
   enabled: true,
   agentWrites: 'direct',
+};
+
+/** What a system notification can tell the user, each with its own switch: what happened in a thread, and a plugin's message. */
+export const NOTIFICATION_EVENTS = [
+  'question',
+  'approval',
+  'decision',
+  'finished',
+  'failed',
+  'monitor',
+  'plugin',
+] as const;
+export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
+export type NotificationEventSwitches = Record<NotificationEvent, boolean>;
+
+export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventSwitches = {
+  question: true,
+  approval: true,
+  decision: true,
+  finished: true,
+  failed: true,
+  // A monitor can report every few seconds.
+  monitor: false,
+  plugin: true,
 };
 
 export interface ResourceAlertSettings {
@@ -654,7 +711,7 @@ export interface Settings {
   /** Resumable setup choices; contains no credentials. */
   onboardingProgress: OnboardingProgress | null;
   /**
-   * The Geniro guide has been seen: set when onboarding finishes and when the
+   * The feature tour (Look around Geniro) has been seen: set when onboarding finishes and when the
    * guide closes. A profile that finished onboarding before the guide existed
    * reads false, which is what opens the guide once after that update.
    */
@@ -809,17 +866,15 @@ export interface Settings {
    */
   sidebarCollapsed: boolean;
   /**
-   * Post system notifications — a banner outside the app when an agent stops to
-   * ask something, and when a thread's turn ends.
-   *
-   * ONE switch for both, not one per kind: they are the same interruption seen
-   * from two sides of the same turn, and a user who does not want the app
-   * talking to them outside its window does not want half of it. Defaults ON —
-   * a thread parked on a question nobody sees is the failure this exists to
-   * fix, so the useful state is the default and the switch is there to quiet
-   * it.
+   * Post system notifications at all: off silences every one, whatever
+   * {@link Settings.notificationEvents} says. Defaults ON — a thread parked on
+   * a question nobody sees is the failure this exists to fix.
    */
   notificationsEnabled: boolean;
+  /** Which thread events post one, while {@link Settings.notificationsEnabled} is on. */
+  notificationEvents: NotificationEventSwitches;
+  /** Draw how many cards wait on the user on the Dock icon. */
+  dockBadge: boolean;
   /**
    * Whether this machine serves the app's own interface to the local network,
    * so a phone on the same Wi-Fi can open the same live sessions.
@@ -853,6 +908,11 @@ export interface Settings {
    * effort one runs as. Owned here and pushed to every daemon this app starts.
    */
   lessons: LessonsSettings;
+  /**
+   * Whether the likely next message is suggested in a thread, and which model
+   * writes it. Owned here and pushed to every daemon this app starts.
+   */
+  suggestedReplies: SuggestedRepliesSettings;
   /**
    * Whether agents get knowledge tools and an index, and what happens to a
    * document an agent saves. Owned here (settings.json) and pushed to every
@@ -952,6 +1012,14 @@ export interface Settings {
    * number it picks from this Mac's memory. Pushed with the idle window.
    */
   keptSessionLimit: number | null;
+  /**
+   * Whether geniro sends failed checks and conflicts of the pull requests its
+   * threads open back to their agents. `offSince` is when it was last switched
+   * off and `followSince` when this Geniro first ran; both are main's alone.
+   *
+   * TWIN PARSER: `PullRequestFixConfigSchema` in the daemon's `v1/agents/chat.types.ts`.
+   */
+  pullRequests: PullRequestFixSettings;
   /**
    * Keep the Mac from idle sleep while any agent works, and only then
    * (`main/keep-awake.ts`). The display still sleeps, and so does a closed lid.
@@ -1162,14 +1230,18 @@ export function runSettingsOf(
 
 /** The setting objects {@link GeniroApi.patchSettings} merges one level deep. */
 export const NESTED_SETTINGS_KEYS = [
+  'agentOptions',
   'codeModeBridges',
   'commitAttribution',
   'memory',
   'knowledge',
   'lessons',
+  'suggestedReplies',
   'resourceAlerts',
+  'notificationEvents',
   'sharing',
   'practice',
+  'pullRequests',
 ] as const;
 export type NestedSettingsKey = (typeof NESTED_SETTINGS_KEYS)[number];
 
@@ -1192,6 +1264,24 @@ export function applySettingsDeepPatch(
   }
   return { ...current, ...patch, ...merged } as Settings;
 }
+
+/** What the new chat remembers per CLI, edited one CLI's entry at a time. */
+export const REMEMBERED_PICK_KEYS = [
+  'configDirs',
+  'recentConfigDirs',
+  'lastModels',
+  'lastEfforts',
+  'lastContextWindows',
+  'lastModelParameters',
+] as const satisfies readonly (keyof Settings)[];
+export type RememberedPickKey = (typeof REMEMBERED_PICK_KEYS)[number];
+
+export const DEFAULT_PULL_REQUEST_FIXES: PullRequestFixSettings = {
+  autoFix: true,
+  offSince: null,
+  followSince: null,
+  mergeMethods: {},
+};
 
 /** Default settings written on first launch when no settings file exists. */
 export const DEFAULT_SETTINGS: Settings = {
@@ -1225,10 +1315,13 @@ export const DEFAULT_SETTINGS: Settings = {
   updateChannel: 'stable',
   sidebarCollapsed: false,
   notificationsEnabled: true,
+  notificationEvents: DEFAULT_NOTIFICATION_EVENTS,
+  dockBadge: true,
   remoteAccessEnabled: false,
   sharing: DEFAULT_SHARING,
   memory: DEFAULT_MEMORY,
   lessons: DEFAULT_LESSONS,
+  suggestedReplies: DEFAULT_SUGGESTED_REPLIES,
   knowledge: DEFAULT_KNOWLEDGE,
   semanticSearch: DEFAULT_SEMANTIC_SEARCH,
   voiceInput: DEFAULT_VOICE_INPUT,
@@ -1242,6 +1335,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastSeenChangelogVersion: null,
   keptSessionIdleMinutes: DEFAULT_KEPT_SESSION_IDLE_MINUTES,
   keptSessionLimit: null,
+  pullRequests: DEFAULT_PULL_REQUEST_FIXES,
   preventSleepWhileWorking: true,
   agentOptions: {},
   geniroTools: 'code',
@@ -1562,10 +1656,11 @@ export const CHAT_LIST_WIDTH = 280;
  * place it shares to. `resource-alert` is the daemon's resource watch finding a
  * thread eating memory, or the machine short of memory or disk. `lessons` is
  * a reflection's card landing with lessons saved or waiting on the user.
+ * `plugin` is a plugin's message in the manager's chat; it names no thread, and
+ * its click opens that chat.
  */
 export type RunNotificationKind =
-  | 'question'
-  | 'turn-end'
+  | NotificationEvent
   | 'share-sign-in'
   | 'resource-alert'
   | 'lessons'
@@ -1574,12 +1669,13 @@ export type RunNotificationKind =
 
 /**
  * Where a clicked notification leads. A run opens its chat; the search-model
- * banner opens Settings → Search; a schedule's banner opens that schedule.
+ * banner opens Settings → Knowledge and search; a schedule's banner opens that schedule.
  */
 export type NotificationActivation =
   | { kind: 'run'; runId: string }
-  | { kind: 'settings'; section: 'search' }
-  | { kind: 'schedule'; scheduleId: string };
+  | { kind: 'settings'; section: 'knowledge' }
+  | { kind: 'schedule'; scheduleId: string }
+  | { kind: 'manager' };
 
 /** One notification the renderer asks main to post. */
 export interface RunNotification {
@@ -1598,6 +1694,20 @@ export interface RunNotification {
    * waiting on it. Absent on every banner that is final.
    */
   retractable?: boolean;
+  /** The user was looking at this very thread: never posted. */
+  watched?: true;
+}
+
+/** What is known of the macOS permission since this launch. */
+export interface NotificationPermissionState {
+  /** Whether this Mac has a notification service at all. */
+  supported: boolean;
+  /**
+   * macOS's answer to the last notification it answered for. Electron cannot
+   * read the permission itself, so this is all that is known of it; null while
+   * nothing was posted since launch.
+   */
+  verdict: { shown: boolean; error: string | null; at: string } | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1903,6 +2013,7 @@ export interface GitChange {
    */
   added: number | null;
   removed: number | null;
+  stamp?: string;
 }
 
 /**
@@ -2105,6 +2216,7 @@ export interface TaskWorktreeSettleResult {
   removed: boolean;
   /** Whether a rescue commit was made first. False on an already-clean tree. */
   committed: boolean;
+  kept: string | null;
 }
 
 /** Outcome of a guarded branch switch. `branch` is the branch now checked out. */
@@ -2238,6 +2350,111 @@ export interface PullRequestInfo {
    * the same. A surface draws the row without the checks mark for a null.
    */
   checks?: PullRequestChecks | null;
+  /**
+   * What stands between an open pull request and its merge. Null or absent when
+   * the host refused these fields: the row then keeps the `checks` mark alone.
+   */
+  landing?: PullRequestLanding | null;
+}
+
+export interface PullRequestFixSettings {
+  autoFix: boolean;
+  offSince: string | null;
+  followSince: string | null;
+  /** How the user last merged in each GitHub repository, by `pullRequestRepositoryKey`; main's alone. */
+  mergeMethods: Record<string, PullRequestMergeMethod>;
+}
+
+export const PULL_REQUEST_MERGE_METHODS = [
+  'squash',
+  'merge',
+  'rebase',
+] as const;
+export type PullRequestMergeMethod =
+  (typeof PULL_REQUEST_MERGE_METHODS)[number];
+
+/** What the merge dialog states and asks, read afresh as it opens. */
+export interface PullRequestMergeFacts {
+  /** The commit the dialog is about: nothing newer is ever merged from it. */
+  headSha: string;
+  title: string;
+  head: string;
+  base: string;
+  /** What CI said, as one sentence. */
+  checks: string;
+  /** An optional check failed, so {@link checks} is a warning. */
+  optionalFailed: boolean;
+  approvedBy: string[];
+  /** The base asks for a review that is missing, and this account may merge past it; GitHub only. */
+  skipReview: boolean;
+  /** Chosen in the dialog on GitHub; empty on GitLab, whose project decides. */
+  methods: PullRequestMergeMethod[];
+  method: PullRequestMergeMethod | null;
+  project: {
+    method: 'merge' | 'rebase_merge' | 'ff';
+    /** The merge request squashes already; only GitLab can turn that off. */
+    squash: boolean;
+    mayTurnSquashOn: boolean;
+  } | null;
+}
+
+export type PullRequestMergeReading =
+  PullRequestMergeFacts | { unavailable: string };
+
+export interface PullRequestMergeRequest {
+  ref: PullRequestRef;
+  /** The thread whose row was pressed: the merge is written into it. */
+  runId: string;
+  /** The commit and the target branch the dialog showed: a host may change either on its own. */
+  headSha: string;
+  base: string;
+  /** How the dialog said it will be merged; `squash` also when the merge request itself sets it. */
+  choice: { method: PullRequestMergeMethod } | { squash: boolean };
+  /** Pressed as Merge without review. */
+  skipReview: boolean;
+}
+
+export type PullRequestMergeResult =
+  | { status: 'merged' }
+  /** The host has not confirmed it yet; main keeps looking for a minute. */
+  | { status: 'unknown' }
+  | {
+      status: 'refused';
+      reason:
+        | 'head-changed'
+        | 'blocked'
+        | 'conflict'
+        | 'no-access'
+        | 'signed-out'
+        | 'failed';
+      /** A clause that follows "GitHub refused:". */
+      text: string;
+    };
+
+export type PullRequestLandingChecks =
+  | 'none'
+  | 'skipped'
+  | 'running'
+  | 'passed'
+  | 'failed'
+  | 'optional-failed'
+  | 'cancelled'
+  | 'waits-for-press';
+
+export interface PullRequestLanding {
+  checks: PullRequestLandingChecks;
+  /** Null while the host does not know. */
+  conflict: boolean | null;
+  review: 'approved' | 'required' | 'changes-requested' | 'none';
+  /** `queue`: it merges through the host's own queue. `blocked`: by a rule no other field names. */
+  rule: 'clear' | 'behind' | 'queue' | 'blocked' | 'unknown';
+  /** Its author is the signed-in account. */
+  mine: boolean;
+  /** Unresolved review threads, counted by the host; null when it cannot say. */
+  openThreads: number | null;
+  mayMerge: boolean;
+  /** The host lets this account merge past a missing review, as far as the pull request itself tells; always false on GitLab. */
+  maySkipReview: boolean;
 }
 
 /** The checks of a pull request's head commit, folded from GitHub's own states. */
@@ -2311,7 +2528,8 @@ export interface PullRequestRefResult {
   /**
    * Set when the host was asked and gave no answer: its request limit was spent
    * (`rate-limit`), the query failed (`failed`) or the host answered that no such
-   * pull request exists (`not-found`, never beside a `pullRequest`); `pending` is
+   * pull request exists (`not-found`, never beside a `pullRequest`). `too-many` is
+   * one past the repositories one read asks about; `pending` is
    * the renderer's own mark for one not asked about yet. Beside a `pullRequest`
    * it is the last state read, which the latest read could not refresh.
    */
@@ -2319,9 +2537,18 @@ export interface PullRequestRefResult {
 }
 
 export type PullRequestUnread =
-  'pending' | 'rate-limit' | 'failed' | 'not-found';
+  'pending' | 'rate-limit' | 'failed' | 'not-found' | 'too-many';
 
 export const MAX_PULL_REQUEST_CHANGES = 20;
+
+/**
+ * How many distinct REPOSITORIES one read of pull request states asks about.
+ *
+ * Each is a round trip to its host, so the bound is on repositories rather than
+ * on pull requests: thirty-one pull requests across six repositories cost six
+ * queries.
+ */
+export const MAX_PULL_REQUEST_REPOSITORIES = 24;
 
 /**
  * How many pull requests one resolve may be asked about. The renderer asks
@@ -2469,10 +2696,10 @@ export type TextEditorOutcome =
  * never touches Node or Electron directly — every privileged action is one of
  * these channels.
  */
-/** An agent's settings card's change, as its Apply hands it to main. */
+/** A change of settings that holds only while they are what its author read: an agent's settings card's Apply, or the app's own edit of a list or of a remembered pick. */
 export interface SettingsChange {
   patch: Partial<Settings>;
-  /** The value each patched key held on the card's "was" column. */
+  /** The value each patched key held when the change was drawn up. */
   expected: Partial<Settings>;
 }
 
@@ -2504,6 +2731,8 @@ export interface GeniroApi {
     appVersion: string;
     /** The launch id a stand script gave this app (`main/stand-launch.ts`); null in a user's app. */
     standLaunch: string | null;
+    /** This Mac shows a 12-hour clock; a paired phone takes it too. */
+    twelveHourClock: boolean;
   }>;
   /** Daemon connection handle (host + port + token) for opening an authed WS. */
   getDaemonHandle(): Promise<DaemonHandle | null>;
@@ -2541,12 +2770,13 @@ export interface GeniroApi {
    * daemon cannot reach.
    */
   onClearAgentCaches(listener: () => void): () => void;
-  /** Subscribe to the menu bar's Help → Geniro guide, pushed to the main window. */
+  /** Subscribe to the menu bar's Help → Look around Geniro, pushed to the main window. */
   onOpenGuide(listener: () => void): () => void;
   /** Subscribe to the menu bar's Help → Practice with sample items, pushed to the main window. */
   onOpenPractice(listener: () => void): () => void;
   /** Subscribe to the menu bar's commands that act inside this window, each pressed or reached by its accelerator. */
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+  onMenuChord(listener: (chord: Chord) => void): () => void;
   /**
    * The quit is about to stop the daemon: post the line measurements this window is still holding, then
    * answer {@link lineMeasurementsFlushed} with the id it was asked under (`main/line-measurement-flush.ts`).
@@ -2594,8 +2824,9 @@ export interface GeniroApi {
    */
   patchSettings(patch: SettingsDeepPatch): Promise<Settings>;
   /**
-   * An agent's settings card's Apply: write `patch` only while every key it
-   * touches still holds what the card showed (`expected`), in one write.
+   * Write `patch` only while every key it touches still holds what the change
+   * was made from (`expected`), in one write: an agent's settings card's Apply,
+   * and the app's own edits of the lists and picks several devices write.
    * Answers the settings revision after the write, or why nothing was written.
    */
   applySettingsChange(change: SettingsChange): Promise<SettingsChangeResult>;
@@ -2884,6 +3115,11 @@ export interface GeniroApi {
     /** The presser was shown what {@link getTaskStartPlace} warns of and starts it anyway. */
     confirmed?: boolean;
   }): Promise<TaskRunStartResult>;
+  /** Plan an epic, or check it as a whole. */
+  startEpicRun(press: {
+    epicId: string;
+    kind: 'plan' | 'check';
+  }): Promise<TaskRunStartResult>;
   /** Where a Run press would start the card now, and whether its checkout is free. */
   getTaskStartPlace(taskId: string): Promise<TaskStartPlaceResult>;
   /**
@@ -2968,6 +3204,12 @@ export interface GeniroApi {
   getPullRequestCommits(
     refs: readonly PullRequestRef[],
   ): Promise<PullRequestCommits[]>;
+  /** What merging a pull request would do now, or why it cannot be merged. */
+  readPullRequestMerge(ref: PullRequestRef): Promise<PullRequestMergeReading>;
+  /** Merges it on its host: only ever called from the user's press in the merge dialog. */
+  mergePullRequest(
+    request: PullRequestMergeRequest,
+  ): Promise<PullRequestMergeResult>;
   /**
    * Show one of the daemon's own files in Finder — the debug log.
    *
@@ -3011,9 +3253,10 @@ export interface GeniroApi {
   /** Close the calling window, as the menu's Close Window does. */
   closeWindow(): Promise<void>;
   /**
-   * Post a system notification about a run, if the user has that kind switched
+   * Post a system notification about a run, if the user has its event switched
    * on. Resolves either way — a notification the settings suppressed is not a
-   * failure, and the caller has nothing to do about one that was.
+   * failure, and the caller has nothing to do about one that was: the log says
+   * what became of it.
    */
   notify(notification: RunNotification): Promise<void>;
   /**
@@ -3052,6 +3295,12 @@ export interface GeniroApi {
    * of its choosing.
    */
   openNotificationSettings(): Promise<void>;
+  /** What macOS last answered to a notification. Desktop only. */
+  getNotificationPermission(): Promise<NotificationPermissionState>;
+  /** That answer moved: read it again. */
+  onNotificationPermission(listener: () => void): () => void;
+  /** How many cards wait on the user, for the Dock icon; 0 clears it. Desktop only. */
+  setDockBadge(count: number): Promise<void>;
   /**
    * A notification the user CLICKED, carrying the run it was about.
    *
@@ -3250,6 +3499,7 @@ export const IPC = {
   onOpenGuide: 'geniro:onOpenGuide',
   onOpenPractice: 'geniro:onOpenPractice',
   onMenuCommand: 'geniro:onMenuCommand',
+  onMenuChord: 'geniro:onMenuChord',
   onFlushLineMeasurements: 'geniro:onFlushLineMeasurements',
   onSaveEdits: 'geniro:onSaveEdits',
   onSettingsChanged: 'geniro:onSettingsChanged',
@@ -3306,6 +3556,7 @@ export const IPC = {
   lineMeasurementsFlushed: 'geniro:lineMeasurementsFlushed',
   editsSaved: 'geniro:editsSaved',
   startTaskRun: 'geniro:startTaskRun',
+  startEpicRun: 'geniro:startEpicRun',
   getTaskStartPlace: 'geniro:getTaskStartPlace',
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',
@@ -3330,6 +3581,8 @@ export const IPC = {
   getPullRequestChanges: 'geniro:getPullRequestChanges',
   listCommits: 'geniro:listCommits',
   getPullRequestCommits: 'geniro:getPullRequestCommits',
+  readPullRequestMerge: 'geniro:readPullRequestMerge',
+  mergePullRequest: 'geniro:mergePullRequest',
   revealPath: 'geniro:revealPath',
   showInFinder: 'geniro:showInFinder',
   openInTextEditor: 'geniro:openInTextEditor',
@@ -3343,6 +3596,9 @@ export const IPC = {
   retractNotification: 'geniro:retractNotification',
   testNotification: 'geniro:testNotification',
   openNotificationSettings: 'geniro:openNotificationSettings',
+  getNotificationPermission: 'geniro:getNotificationPermission',
+  onNotificationPermission: 'geniro:onNotificationPermission',
+  setDockBadge: 'geniro:setDockBadge',
   onNotificationActivated: 'geniro:onNotificationActivated',
   getRemoteAccess: 'geniro:getRemoteAccess',
   regenerateRemotePairingCode: 'geniro:regenerateRemotePairingCode',

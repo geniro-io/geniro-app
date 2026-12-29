@@ -1,14 +1,24 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 
+import { AgentLibraryModule } from '../agent-library/agent-library.module';
+import { LibraryPlacesService } from '../agent-library/services/library-places.service';
 import { AgentsModule } from '../agents/agents.module';
 import { RunGroupDao } from '../agents/dao/run-group.dao';
 import { ProjectsModule } from '../projects/projects.module';
 import { TeamsModule } from '../teams/teams.module';
+import { EpicsController } from './controllers/epics.controller';
 import { LabelInstructionsController } from './controllers/label-instructions.controller';
 import { TaskQueueController } from './controllers/task-queue.controller';
+import { TaskViewsController } from './controllers/task-views.controller';
 import { TasksController } from './controllers/tasks.controller';
+import { EpicCheckDao } from './dao/epic-check.dao';
+import { EpicPlanDao } from './dao/epic-plan.dao';
 import { LabelInstructionDao } from './dao/label-instruction.dao';
 import { TaskDao } from './dao/task.dao';
+import { TaskViewDao } from './dao/task-view.dao';
+import { BoardProjectRemovalService } from './services/board-project-removal.service';
+import { EpicReaderService } from './services/epic-reader.service';
+import { EpicsService } from './services/epics.service';
 import { LabelInstructionsService } from './services/label-instructions.service';
 import {
   DeleteLabelInstructionsCard,
@@ -27,6 +37,7 @@ import { TaskMergeService } from './services/task-merge.service';
 import { TaskQueueService } from './services/task-queue.service';
 import { TaskRunsService } from './services/task-runs.service';
 import { TaskSettleService } from './services/task-settle.service';
+import { TaskViewsService } from './services/task-views.service';
 import { TaskWorkplaceService } from './services/task-workplace.service';
 import { TasksService } from './services/tasks.service';
 
@@ -63,21 +74,30 @@ import { TasksService } from './services/tasks.service';
  * URL it has always answered on; see its own doc for why it lives here.
  */
 @Module({
-  imports: [ProjectsModule, AgentsModule, TeamsModule],
+  imports: [ProjectsModule, AgentsModule, TeamsModule, AgentLibraryModule],
   controllers: [
     TasksController,
     TaskQueueController,
     LabelInstructionsController,
+    TaskViewsController,
+    EpicsController,
   ],
   providers: [
     TaskDao,
     LabelInstructionDao,
+    EpicPlanDao,
+    EpicCheckDao,
+    TaskViewDao,
     RunGroupDao,
     TaskEventBus,
     TaskAttachmentService,
     TaskFilesService,
     TaskImageService,
+    EpicReaderService,
     TasksService,
+    EpicsService,
+    BoardProjectRemovalService,
+    TaskViewsService,
     LabelInstructionsService,
     SaveLabelInstructionsCard,
     DeleteLabelInstructionsCard,
@@ -100,4 +120,20 @@ import { TasksService } from './services/tasks.service';
     TaskWorkplaceService,
   ],
 })
-export class TasksModule {}
+export class TasksModule implements OnModuleInit {
+  constructor(
+    private readonly places: LibraryPlacesService,
+    private readonly tasks: TaskDao,
+  ) {}
+
+  onModuleInit(): void {
+    this.places.addSource(async ({ kind, id }) =>
+      (await this.tasks.openNaming(kind, id)).map((task) => ({
+        kind: 'task',
+        id: task.id,
+        name: task.title,
+        projectId: task.projectId,
+      })),
+    );
+  }
+}

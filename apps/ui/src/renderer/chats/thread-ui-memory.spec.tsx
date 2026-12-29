@@ -163,6 +163,14 @@ describe('thread UI memory', () => {
     );
   });
 
+  it('remembers every file viewed in a review of five hundred files', () => {
+    for (let at = 0; at < 500; at += 1) {
+      writeThreadFlag('a', `viewed:${at}`, true);
+      writeThreadFlag('a', `viewed:${at}:hash`, true);
+    }
+    expect(readThreadFlag('a', 'viewed:0')).toBe(true);
+  });
+
   it('reads a corrupt entry as nothing remembered rather than throwing', () => {
     localStorage.setItem('geniro.threadUi.a', '{not json');
     expect(readThreadFlag('a', 'block')).toBeNull();

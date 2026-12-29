@@ -1,7 +1,12 @@
 import { realpath } from 'node:fs/promises';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -10,6 +15,7 @@ import {
 
 import type {
   ChatApprovalMode,
+  GoalProofCount,
   RunPullRequest,
   TaskStageLine,
 } from '../../agents/chat.types';
@@ -33,11 +39,14 @@ import {
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import {
+  isClosedStatus,
+  type TaskHandoff,
   type TaskPrepareCause,
   type TaskPriority,
   type TaskSource,
   type TaskStatus,
   type TaskStatusMove,
+  type TaskType,
   type TaskWire,
 } from '../tasks.types';
 import { releaseTaskRuns } from '../utils/release-task-runs';
@@ -45,9 +54,16 @@ import { isRunAttached } from '../utils/run-attached';
 import { blockersRefusal, parseBlockedBy } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
 import { resolveTaskFolder } from '../utils/task-folder';
+import { readHandoff } from '../utils/task-handoff';
 import { parseLabels } from '../utils/task-labels';
 import { taskRunFolder, taskWorktreesRoot } from '../utils/task-worktree';
 import { isWorkFinished } from '../utils/work-finished';
+import { namedWorker, settleWorker, type WorkerFields } from '../utils/worker';
+import {
+  EpicReaderService,
+  type EpicWireFacts,
+  NO_EPIC_FACTS,
+} from './epic-reader.service';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 
@@ -60,6 +76,10 @@ export interface HeldSettle {
 
 /** What {@link TasksService.update} may change on a card. */
 export type TaskUpdatePatch = {
+  type?: TaskType;
+  /** The epic to move the card into; `null` takes it out of its epic. */
+  parentId?: string | null;
+  handoff?: TaskHandoff;
   title?: string;
   description?: string | null;
   /** The description the writer started from; one that moved on refuses the patch. */
@@ -73,10 +93,12 @@ export type TaskUpdatePatch = {
   agentKind?: AgentKind | null;
   model?: string | null;
   effort?: string | null;
+  contextWindow?: string | null;
   modelParameters?: Record<string, string> | null;
   approval?: ChatApprovalMode | null;
   configDir?: string | null;
   teamSlug?: string | null;
+  agentId?: string | null;
   createWorktree?: boolean | null;
   branch?: string | null;
   worktreePath?: string | null;
@@ -84,6 +106,39 @@ export type TaskUpdatePatch = {
   /** The agent's report; `null` clears it. Stamps `reportedAt` either way. */
   report?: string | null;
 };
+
+/** What a new card is made from. */
+export interface NewTask {
+  /** Chosen by a caller whose cards name each other; made here otherwise. */
+  id?: string;
+  projectId: string;
+  type?: TaskType;
+  /** The epic it belongs to. */
+  parentId?: string | null;
+  title: string;
+  description?: string;
+  status?: TaskStatus;
+  labels?: string[];
+  /** Ids of cards of the same project this card waits on. */
+  blockedBy?: string[];
+  priority?: TaskPriority;
+  dueDate?: string;
+  /** Absent = run in the project's folder. See {@link Task.folder}. */
+  folder?: string;
+  /** The run configuration; absent throughout = inherit the project's. */
+  agentKind?: AgentKind;
+  model?: string;
+  effort?: string;
+  contextWindow?: string;
+  modelParameters?: Record<string, string>;
+  approval?: ChatApprovalMode;
+  configDir?: string;
+  teamSlug?: string;
+  agentId?: string;
+  createWorktree?: boolean;
+  source?: TaskSource;
+  sourceRef?: string;
+}
 
 /**
  * Tasks: the cards on a project's board.
@@ -149,7 +204,23 @@ export class TasksService implements OnModuleInit {
     private readonly attachments: TaskAttachmentService,
     private readonly runDao: RunDao,
     private readonly liveWork: RunLiveWork,
+    @Optional() private readonly epics?: EpicReaderService,
   ) {}
+
+  /** What to do once a task of an epic came, went or changed its column; `EpicsService` owns it and depends on this service. */
+  private epicTouched: (epicId: string) => void = () => undefined;
+
+  useEpicTouched(touched: (epicId: string) => void): void {
+    this.epicTouched = touched;
+  }
+
+  private touchEpics(...epicIds: (string | null)[]): void {
+    for (const id of new Set(epicIds)) {
+      if (id !== null) {
+        this.epicTouched(id);
+      }
+    }
+  }
 
   onModuleInit(): void {
     this.liveWork.changes().subscribe((runId) => {
@@ -331,7 +402,7 @@ export class TasksService implements OnModuleInit {
         }
         return;
       }
-      if (task.runId !== runId || task.status !== 'done') {
+      if (task.runId !== runId || !isClosedStatus(task.status)) {
         this.finishWithheld.delete(runId);
         return;
       }
@@ -366,7 +437,7 @@ export class TasksService implements OnModuleInit {
       return true;
     }
     if (
-      task.status === 'done' &&
+      isClosedStatus(task.status) &&
       task.runId !== null &&
       heldBy !== null &&
       (status === null || isTerminalRunStatus(status))
@@ -378,7 +449,7 @@ export class TasksService implements OnModuleInit {
       });
       if (!wasWithheld) {
         this.logger.log(
-          `card ${task.id} is done but its run ${task.runId} still holds ${heldBy}: its worktree is kept until that ends`,
+          `card ${task.id} is closed but its run ${task.runId} still holds ${heldBy}: its worktree is kept until that ends`,
         );
       }
     }
@@ -425,7 +496,7 @@ export class TasksService implements OnModuleInit {
   async listForProject(projectId: string): Promise<TaskWire[]> {
     const em = this.em.fork();
     await this.requireProject(projectId, em);
-    return this.wiresOf(await this.taskDao.listForProject(projectId, em), em);
+    return this.wiresOf(await this.taskDao.listBoard(projectId, em), em);
   }
 
   /** Every project's cards, for the board with no project picked. */
@@ -438,10 +509,9 @@ export class TasksService implements OnModuleInit {
    * Put one column's cards in the order a drag left them.
    *
    * Positions are rewritten `0..n-1` over the named cards alone. A card of the
-   * same column the client did not name — another project's, on a board scoped
-   * to one — keeps its own, which leaves every project's internal order intact.
-   * On the every-project board the client names the whole mixed column, so
-   * every project's cards in it are renumbered together.
+   * same column the client did not name — another project's — keeps its
+   * own, which leaves every project's internal order intact. The board writes an
+   * order only while it shows one project.
    * A named card that has left `status` since the drag began is skipped rather
    * than pulled back into a column someone else moved it out of — decided by
    * the database per card, so a move landing mid-reorder keeps its position.
@@ -504,18 +574,28 @@ export class TasksService implements OnModuleInit {
       .filter((runId): runId is string => runId !== null);
     const facts = await this.runDao.boardFactsOf(runIds, em);
     const blockers = await this.blockersOf(tasks, em);
+    const epics = await this.epicFacts(tasks, em);
     return tasks.map((task) =>
       task.runId === null
-        ? toWire(task, [], null, blockers, false, null)
+        ? toWire(task, [], null, null, blockers, false, null, epics)
         : toWire(
             task,
             facts.pullRequests.get(task.runId) ?? [],
             facts.stages.get(task.runId) ?? null,
+            facts.proofs.get(task.runId) ?? null,
             blockers,
             facts.archived.has(task.runId),
             facts.workplaces.get(task.runId) ?? null,
+            epics,
           ),
     );
+  }
+
+  private epicFacts(
+    tasks: readonly Task[],
+    em: EntityManager,
+  ): Promise<EpicWireFacts> {
+    return this.epics?.factsFor(tasks, em) ?? Promise.resolve(NO_EPIC_FACTS);
   }
 
   /** The live cards the given cards wait on, by id — one query for all of them. */
@@ -548,7 +628,16 @@ export class TasksService implements OnModuleInit {
     if (blockerIds.length === 0) {
       return;
     }
-    const board = await this.taskDao.listForProject(project.id, em);
+    const board = await this.taskDao.listBoard(project.id, em);
+    if (
+      board.some(
+        (card) =>
+          card.type === 'epic' &&
+          (blockerIds.includes(card.id) || card.id === taskId),
+      )
+    ) {
+      throw epicCannotWait();
+    }
     const byId = new Map(board.map((card) => [card.id, card]));
     const outside = blockerIds.filter((id) => !byId.has(id));
     const elsewhere = new Map<string, string>();
@@ -637,112 +726,166 @@ export class TasksService implements OnModuleInit {
    */
   private async wireOf(task: Task, em: EntityManager): Promise<TaskWire> {
     const blockers = await this.blockersOf([task], em);
+    const epics = await this.epicFacts([task], em);
     if (task.runId === null) {
-      return toWire(task, [], null, blockers, false, null);
+      return toWire(task, [], null, null, blockers, false, null, epics);
     }
     const facts = await this.runDao.boardFactsOf([task.runId], em);
     return toWire(
       task,
       facts.pullRequests.get(task.runId) ?? [],
       facts.stages.get(task.runId) ?? null,
+      facts.proofs.get(task.runId) ?? null,
       blockers,
       facts.archived.has(task.runId),
       facts.workplaces.get(task.runId) ?? null,
+      epics,
     );
   }
 
-  async create(input: {
-    projectId: string;
-    title: string;
-    description?: string;
-    status?: TaskStatus;
-    labels?: string[];
-    /** Ids of cards of the same project this card waits on. */
-    blockedBy?: string[];
-    priority?: TaskPriority;
-    dueDate?: string;
-    /** Absent = run in the project's folder. See {@link Task.folder}. */
-    folder?: string;
-    /**
-     * The run configuration for this card. Absent throughout = inherit the
-     * project's, on `folder`'s own rule.
-     */
-    agentKind?: AgentKind;
-    model?: string;
-    effort?: string;
-    modelParameters?: Record<string, string>;
-    approval?: ChatApprovalMode;
-    configDir?: string;
-    teamSlug?: string;
-    createWorktree?: boolean;
-    source?: TaskSource;
-    sourceRef?: string;
-  }): Promise<TaskWire> {
+  async create(input: NewTask): Promise<TaskWire> {
     const em = this.em.fork();
-    const status = input.status ?? 'backlog';
-    // ONE transaction around the counter and the insert, because both are
-    // read-modify-writes over a value that must not repeat. The bump is
-    // separated from the row it numbers by an await (`nextPositionIn`), and
-    // each request runs on its own fork, so without this two creates read the
-    // same counter and write the same absolute value — two cards holding one
-    // user-visible number, which is exactly what taking the number from the
-    // counter rather than from `max(number)` exists to prevent. `position` is
-    // inside for the same reason: it is `max + 1` over the same column.
-    const created = await em.transactional(async (tx) => {
-      // The card's number, from the PROJECT's own counter — never from
-      // `max(number)`, which would reuse the number of a deleted card and let
-      // two commits name different work by one identifier.
-      const project = await this.requireProject(input.projectId, tx);
-      const blockedBy = [...new Set(input.blockedBy ?? [])];
-      await this.refuseBadBlockers(null, project, blockedBy, tx);
-      project.taskCounter += 1;
-      const number = project.taskCounter;
-      return this.taskDao.create(
-        {
-          projectId: input.projectId,
-          title: input.title,
-          number,
-          description: input.description ?? null,
-          status,
-          labels: JSON.stringify(input.labels ?? []),
-          blockedBy: JSON.stringify(blockedBy),
-          priority: input.priority ?? 'none',
-          dueDate: input.dueDate ?? null,
-          folder:
-            input.folder === undefined ? null : resolveTaskFolder(input.folder),
-          agentKind: input.agentKind ?? null,
-          model: input.model ?? null,
-          effort: input.effort ?? null,
-          modelParameters: writeModelParameters(input.modelParameters),
-          approval: input.approval ?? null,
-          // Checked to exist for `Project.configDir`'s reason: a card pointing
-          // at a profile that is not there starts a brand-new signed-out one,
-          // since the CLI creates whatever directory it is handed.
-          configDir:
-            input.configDir === undefined
-              ? null
-              : resolveTaskConfigDir(input.configDir),
-          teamSlug: input.teamSlug ?? null,
-          createWorktree: input.createWorktree ?? null,
-          source: input.source ?? 'geniro',
-          sourceRef: input.sourceRef ?? null,
-          // Appended to the end of its column, never inserted: a new card is
-          // the user's newest thought and moving it is one drag away.
-          position: await this.taskDao.nextPositionIn(
-            input.projectId,
-            status,
-            tx,
-          ),
-        },
-        tx,
-      );
-    });
+    const created = await em.transactional((tx) => this.insertCard(input, tx));
+    this.touchEpics(created.parentId);
     this.events.publishTaskChanged({
       taskId: created.id,
       projectId: created.projectId,
       status: created.status,
     });
     return this.wireOf(created, em);
+  }
+
+  /**
+   * File one card inside the caller's transaction, announcing nothing. The
+   * counter and the position are read-modify-writes over values that must not
+   * repeat, so a card is never filed outside one.
+   */
+  async insertCard(input: NewTask, tx: EntityManager): Promise<Task> {
+    const status = input.status ?? 'backlog';
+    // The card's number, from the PROJECT's own counter — never from
+    // `max(number)`, which would reuse the number of a deleted card and let
+    // two commits name different work by one identifier.
+    const project = await this.requireProject(input.projectId, tx);
+    const blockedBy = [...new Set(input.blockedBy ?? [])];
+    const type = input.type ?? 'task';
+    if (type === 'epic' && blockedBy.length > 0) {
+      throw epicCannotWait();
+    }
+    await this.refuseBadEpic(type, input.parentId ?? null, project.id, tx);
+    await this.refuseBadBlockers(null, project, blockedBy, tx);
+    project.taskCounter += 1;
+    const number = project.taskCounter;
+    return this.taskDao.create(
+      {
+        ...(input.id === undefined ? {} : { id: input.id }),
+        projectId: input.projectId,
+        type,
+        parentId: input.parentId ?? null,
+        title: input.title,
+        number,
+        description: input.description ?? null,
+        status,
+        labels: JSON.stringify(input.labels ?? []),
+        blockedBy: JSON.stringify(blockedBy),
+        priority: input.priority ?? 'none',
+        dueDate: input.dueDate ?? null,
+        folder:
+          input.folder === undefined ? null : resolveTaskFolder(input.folder),
+        ...workerFieldsOf(input),
+        createWorktree: input.createWorktree ?? null,
+        source: input.source ?? 'geniro',
+        sourceRef: input.sourceRef ?? null,
+        // Appended to the end of its column, never inserted: a new card is
+        // the user's newest thought and moving it is one drag away.
+        position: await this.taskDao.nextPositionIn(
+          input.projectId,
+          status,
+          tx,
+        ),
+      },
+      tx,
+    );
+  }
+
+  /** Replace what a card waits for inside the caller's transaction, refusing a list it cannot wait on. */
+  async writeBlockers(
+    task: Task,
+    blockerIds: readonly string[],
+    tx: EntityManager,
+  ): Promise<void> {
+    const project = await this.requireProject(task.projectId, tx);
+    await this.refuseBadBlockers(task.id, project, blockerIds, tx);
+    task.blockedBy = JSON.stringify([...new Set(blockerIds)]);
+    await tx.flush();
+  }
+
+  /** Refuse an epic a card cannot belong to. */
+  private async refuseBadEpic(
+    type: TaskType,
+    epicId: string | null,
+    projectId: string,
+    em: EntityManager,
+  ): Promise<void> {
+    if (epicId === null) {
+      return;
+    }
+    if (type === 'epic') {
+      throw new BadRequestException(
+        'EPIC_NO_PARENT',
+        'an initiative holds tasks, never another initiative',
+      );
+    }
+    const epic = await this.taskDao.getById(epicId, em);
+    if (
+      epic === null ||
+      epic.type !== 'epic' ||
+      epic.projectId !== projectId ||
+      isClosedStatus(epic.status)
+    ) {
+      throw new BadRequestException(
+        'EPIC_INVALID',
+        `there is no open initiative ${epicId} on this project's board`,
+      );
+    }
+  }
+
+  /** Refuse a change of a card's type its work or its place does not allow. */
+  private async refuseBadType(
+    task: Task,
+    type: TaskType,
+    em: EntityManager,
+  ): Promise<void> {
+    if (type === 'epic') {
+      const { status, heldBy } = await this.workOf(task.runId, em);
+      if (
+        this.starting.has(task.id) ||
+        heldBy !== null ||
+        (status !== null && !isTerminalRunStatus(status))
+      ) {
+        throw new ConflictException(
+          'EPIC_CONVERT_BUSY',
+          'an agent works this task: stop it before making the task an initiative',
+        );
+      }
+      const board = await this.taskDao.listBoard(task.projectId, em);
+      if (
+        parseBlockedBy(task.blockedBy).length > 0 ||
+        board.some((card) => parseBlockedBy(card.blockedBy).includes(task.id))
+      ) {
+        throw epicCannotWait();
+      }
+      return;
+    }
+    const plans = await this.epics?.hasPlan(task.id, em);
+    if (
+      plans === true ||
+      (await this.taskDao.listOfEpics([task.id], em)).length > 0
+    ) {
+      throw new BadRequestException(
+        'EPIC_HOLDS_TASKS',
+        'an initiative with tasks or an approved plan stays an initiative',
+      );
+    }
   }
 
   /**
@@ -760,9 +903,14 @@ export class TasksService implements OnModuleInit {
     // lands after it, so two edits crossing (A blocked by B, B by A) would each
     // pass against a board without the other and save a loop.
     const { projectId } = await this.require(taskId, this.em.fork());
+    return this.serialized(projectId, () => this.applyUpdate(taskId, patch));
+  }
+
+  /** Run a write that settles what a project's cards wait for after the ones before it. */
+  async serialized<T>(projectId: string, work: () => Promise<T>): Promise<T> {
     const write = (this.blockerWrites.get(projectId) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => this.applyUpdate(taskId, patch));
+      .then(work);
     this.blockerWrites.set(projectId, write);
     try {
       return await write;
@@ -792,6 +940,29 @@ export class TasksService implements OnModuleInit {
       );
     }
 
+    const type = patch.type ?? task.type;
+    const left = task.parentId;
+    const parentId =
+      patch.parentId === undefined ? task.parentId : patch.parentId;
+    if (patch.type !== undefined && patch.type !== task.type) {
+      if (type === 'epic' || task.type === 'epic') {
+        await this.refuseBadType(task, type, em);
+      }
+    }
+    if (parentId !== null && (parentId !== task.parentId || type === 'epic')) {
+      await this.refuseBadEpic(type, parentId, task.projectId, em);
+    }
+
+    if (type === 'epic' && task.type !== 'epic') {
+      task.runId = null;
+      task.runAttachedAt = null;
+      task.attachedRunEnding = null;
+    }
+    task.type = type;
+    task.parentId = parentId;
+    if (patch.handoff !== undefined) {
+      task.handoff = JSON.stringify(patch.handoff);
+    }
     if (patch.title !== undefined) {
       task.title = patch.title;
     }
@@ -825,15 +996,20 @@ export class TasksService implements OnModuleInit {
     }
     // The run configuration, each on `folder`'s contract above: `null` hands
     // the field back to the project's default, absent leaves it alone.
-    if (patch.modelParameters !== undefined) {
-      task.modelParameters = writeModelParameters(patch.modelParameters);
-    } else if (
+    // A parameter and a window are only valid for the CLI and model they were picked under.
+    const repointed =
       (patch.agentKind !== undefined && patch.agentKind !== task.agentKind) ||
       (patch.teamSlug !== undefined && patch.teamSlug !== task.teamSlug) ||
-      (patch.model !== undefined && patch.model !== task.model)
-    ) {
-      // A parameter is only valid for the CLI and model it was picked under.
+      (patch.model !== undefined && patch.model !== task.model);
+    if (patch.modelParameters !== undefined) {
+      task.modelParameters = writeModelParameters(patch.modelParameters);
+    } else if (repointed) {
       task.modelParameters = null;
+    }
+    if (patch.contextWindow !== undefined) {
+      task.contextWindow = patch.contextWindow;
+    } else if (repointed) {
+      task.contextWindow = null;
     }
     if (patch.agentKind !== undefined) {
       task.agentKind = patch.agentKind;
@@ -853,6 +1029,13 @@ export class TasksService implements OnModuleInit {
     }
     if (patch.teamSlug !== undefined) {
       task.teamSlug = patch.teamSlug;
+    }
+    if (patch.agentId !== undefined) {
+      task.agentId = patch.agentId;
+    }
+    const named = namedWorker(patch);
+    if (named !== null) {
+      settleWorker(task, named);
     }
     if (patch.createWorktree !== undefined) {
       task.createWorktree = patch.createWorktree;
@@ -911,6 +1094,9 @@ export class TasksService implements OnModuleInit {
     } else {
       await em.flush();
     }
+    if (left !== task.parentId) {
+      this.touchEpics(left, task.parentId);
+    }
     this.events.publishTaskChanged({
       taskId: task.id,
       projectId: task.projectId,
@@ -949,8 +1135,10 @@ export class TasksService implements OnModuleInit {
      * re-opened card was ended again by that same merge.
      */
     doneNoEarlierThan?: Date,
+    /** The note the task leaves, written by the move or not at all. */
+    handoff?: TaskHandoff,
   ): Promise<TaskWire> {
-    return this.applyMove(taskId, move, null, doneNoEarlierThan);
+    return this.applyMove(taskId, move, null, doneNoEarlierThan, handoff);
   }
 
   /** Conditional on `move.from`, as {@link moveStatus} is. */
@@ -967,6 +1155,7 @@ export class TasksService implements OnModuleInit {
     move: TaskStatusMove,
     position: number | null,
     doneNoEarlierThan?: Date,
+    handoff?: TaskHandoff,
   ): Promise<TaskWire> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
@@ -989,6 +1178,7 @@ export class TasksService implements OnModuleInit {
       doneNoEarlierThan !== undefined && doneNoEarlierThan > at
         ? doneNoEarlierThan
         : at;
+    const note = handoff === undefined ? undefined : JSON.stringify(handoff);
     const moved = await this.taskDao.compareAndSetStatus(
       taskId,
       move.from,
@@ -997,6 +1187,7 @@ export class TasksService implements OnModuleInit {
       at,
       em,
       doneAt,
+      note,
     );
     if (!moved) {
       throw new BadRequestException(
@@ -1014,11 +1205,17 @@ export class TasksService implements OnModuleInit {
     if (move.to === 'done') {
       task.lastDoneAt = doneAt;
     }
+    task.handoff = note ?? task.handoff;
     // A card called Done whose run has already stopped is FINISHED now, and
     // the board may collect its worktree. One called Done while its agent is
     // still working finishes when that run settles, and `TaskSettleService`
     // says so then — the column alone is written the moment a card is dragged.
-    const finished = move.to === 'done' && (await this.judgeFinish(task, em));
+    const finished =
+      isClosedStatus(move.to) && (await this.judgeFinish(task, em));
+    this.touchEpics(task.parentId);
+    if (task.type === 'epic') {
+      this.touchEpics(task.id);
+    }
     this.events.publishTaskChanged({
       taskId: task.id,
       projectId: task.projectId,
@@ -1054,6 +1251,7 @@ export class TasksService implements OnModuleInit {
     // see `releaseTaskRuns`.
     await em.transactional(async (tx) => {
       await this.taskDao.deleteById(taskId, tx);
+      await this.taskDao.releaseFromEpic(taskId, tx);
       await releaseTaskRuns(this.runDao, [taskId], tx);
     });
     // The pasted images go with the card. Nothing else can reach them once the
@@ -1070,6 +1268,7 @@ export class TasksService implements OnModuleInit {
         `could not drop attachments for task ${taskId}: ${String(error)}`,
       );
     }
+    this.touchEpics(task.parentId);
     // Captured off the row BEFORE the delete rather than re-read after: a
     // soft-deleted task is invisible to `getById` (the `softDelete` filter),
     // so there is nothing left here to read `status`/`projectId` off of.
@@ -1124,6 +1323,13 @@ export class TasksService implements OnModuleInit {
   }
 }
 
+function epicCannotWait(): BadRequestException {
+  return new BadRequestException(
+    'EPIC_CANNOT_WAIT',
+    'an initiative waits for nothing and nothing waits for a whole initiative: name its tasks. Nothing was saved.',
+  );
+}
+
 function toWire(
   task: Task,
   /**
@@ -1134,15 +1340,25 @@ function toWire(
    */
   pullRequests: readonly RunPullRequest[],
   stage: TaskStageLine | null,
+  proof: GoalProofCount | null,
   /** The live cards this card's blockers name; an id missing here is a deleted card. */
   blockers: ReadonlyMap<string, Task>,
   runArchived: boolean,
   /** What its run records of where it works (`workplaceOf`). */
   runPlace: TaskRunPlace | null,
+  epics: EpicWireFacts,
 ): TaskWire {
   return {
     id: task.id,
     projectId: task.projectId,
+    type: task.type,
+    parent:
+      task.parentId === null
+        ? null
+        : (epics.parents.get(task.parentId) ?? null),
+    step: epics.steps.get(task.id) ?? null,
+    handoff: readHandoff(task.handoff),
+    epic: epics.summaries.get(task.id) ?? null,
     title: task.title,
     number: task.number,
     description: task.description,
@@ -1168,10 +1384,12 @@ function toWire(
     agentKind: task.agentKind,
     model: task.model,
     effort: task.effort,
+    contextWindow: task.contextWindow,
     modelParameters: readModelParameters(task.modelParameters),
     approval: task.approval,
     configDir: task.configDir,
     teamSlug: task.teamSlug,
+    agentId: task.agentId,
     createWorktree: task.createWorktree,
     branch: task.branch,
     worktreePath: task.worktreePath,
@@ -1190,6 +1408,7 @@ function toWire(
     reportedAt: task.reportedAt?.toISOString() ?? null,
     pullRequests: [...pullRequests],
     stage,
+    proof,
     position: task.position,
     priority: task.priority,
     dueDate: task.dueDate,
@@ -1234,4 +1453,37 @@ function resolveTaskConfigDir(configDir: string): string {
     errorCode: 'INVALID_CONFIG_DIR',
     noun: 'config directory',
   });
+}
+
+/** Who a new card names, with the settings only a bare CLI takes. */
+function workerFieldsOf(input: {
+  teamSlug?: string;
+  agentId?: string;
+  agentKind?: AgentKind;
+  model?: string;
+  effort?: string;
+  contextWindow?: string;
+  modelParameters?: Record<string, string>;
+  approval?: ChatApprovalMode;
+  configDir?: string;
+}): WorkerFields {
+  const fields: WorkerFields = {
+    teamSlug: input.teamSlug ?? null,
+    agentId: input.agentId ?? null,
+    agentKind: input.agentKind ?? null,
+    model: input.model ?? null,
+    effort: input.effort ?? null,
+    contextWindow: input.contextWindow ?? null,
+    modelParameters: writeModelParameters(input.modelParameters),
+    approval: input.approval ?? null,
+    configDir:
+      input.configDir === undefined
+        ? null
+        : resolveTaskConfigDir(input.configDir),
+  };
+  const named = namedWorker(input);
+  if (named !== null) {
+    settleWorker(fields, named);
+  }
+  return fields;
 }

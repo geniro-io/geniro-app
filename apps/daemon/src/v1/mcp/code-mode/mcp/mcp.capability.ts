@@ -282,6 +282,11 @@ export class McpCapability implements ScriptCapability {
       name,
       { signature, summary, description: '', prepare },
     ];
+    const answered = async <T>(made: Promise<T>): Promise<T> => {
+      const value = await made;
+      calls.answered(server);
+      return value;
+    };
     return [
       fn(
         'prompts.list',
@@ -310,8 +315,10 @@ export class McpCapability implements ScriptCapability {
             'prompts.get',
             { name, arguments: values },
             (client) =>
-              askOne(() =>
-                client.getPrompt({ name, arguments: stringValues(values) }),
+              answered(
+                askOne(() =>
+                  client.getPrompt({ name, arguments: stringValues(values) }),
+                ),
               ),
             calls,
           );
@@ -342,7 +349,7 @@ export class McpCapability implements ScriptCapability {
             server,
             'resources.read',
             { uri },
-            (client) => askOne(() => client.readResource({ uri })),
+            (client) => answered(askOne(() => client.readResource({ uri }))),
             calls,
           );
         },
@@ -413,8 +420,8 @@ export class McpCapability implements ScriptCapability {
             () => this.send(call, false),
             () => this.send(call, true),
             () => call.repeatable,
-            (answered) =>
-              answered.result.isError === true ? textOf(answered.result) : null,
+            (answered) => failureText(answered.result),
+            () => calls.answeredCount(server),
           ).catch(failed);
           chargeAnswer(scope, result);
           try {
@@ -435,6 +442,7 @@ export class McpCapability implements ScriptCapability {
   private send(call: ToolCall, again: true): Promise<Answered | null>;
   private async send(call: ToolCall, again: boolean): Promise<Answered | null> {
     const { caller, server, scope, calls, tool, args, sent } = call;
+    let accepted = false;
     let mayHaveRun = false;
     let unsettled = false;
     let result: CallToolResult | null;
@@ -459,6 +467,8 @@ export class McpCapability implements ScriptCapability {
             onSend: sent,
             onAccepted: () => {
               call.repeatable = false;
+              accepted = true;
+              calls.answered(server);
             },
             onUnsettled: () => {
               mayHaveRun = true;
@@ -467,6 +477,9 @@ export class McpCapability implements ScriptCapability {
           },
         );
         mayHaveRun = true;
+        if (!accepted && limitSaid(failureText(answer)) === null) {
+          calls.answered(server);
+        }
         return answer;
       });
     } catch (err) {
@@ -488,7 +501,9 @@ export class McpCapability implements ScriptCapability {
    * Make a request, and make it again after a wait while a rate limit refuses
    * it and `mayRepeat` allows it. `again` answering null made none, so the
    * refusal before it stands. `refusalOf` reads a failure the server answered
-   * as a value.
+   * as a value. A refusal uses up a wait only when `answeredCount` has not
+   * grown since the one before, so a call that only lost its place to the
+   * script's other calls is not given up.
    */
   private async againOnRateLimit<T>(
     scope: ScriptCallScope,
@@ -496,6 +511,7 @@ export class McpCapability implements ScriptCapability {
     again: () => Promise<T | null>,
     mayRepeat: () => boolean,
     refusalOf: (value: T) => string | null = () => null,
+    answeredCount: () => number = () => 0,
   ): Promise<T> {
     const attempt = <V>(made: Promise<V>): Promise<Attempt<V>> =>
       made.then(
@@ -503,12 +519,21 @@ export class McpCapability implements ScriptCapability {
         (error: unknown) => ({ error }),
       );
     let last = await attempt(first());
-    for (const planned of this.rateLimitWaitsMs) {
+    let answeredBefore = -1;
+    let used = 0;
+    for (;;) {
       const limit =
         'error' in last
           ? limitRaised(last.error)
           : limitSaid(refusalOf(last.value));
       if (limit === null || !mayRepeat()) {
+        break;
+      }
+      const answered = answeredCount();
+      used = answered > answeredBefore ? 0 : used + 1;
+      answeredBefore = answered;
+      const planned = this.rateLimitWaitsMs[used];
+      if (planned === undefined) {
         break;
       }
       const wait = limit.retryAfterMs ?? planned;
@@ -710,6 +735,10 @@ function chargeAnswer(scope: ScriptCallScope, result: CallToolResult): void {
     }
     throw err;
   }
+}
+
+function failureText(result: CallToolResult): string | null {
+  return result.isError === true ? textOf(result) : null;
 }
 
 function textOf(result: CallToolResult): string {

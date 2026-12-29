@@ -38,6 +38,7 @@ import {
 } from '../agents/dto/chat.dto';
 import { TURN_INSTRUCTION_SOURCES } from '../agents/utils/agent-instructions';
 import { COMMIT_ADDRESS_MAX_LENGTH } from '../agents/utils/commit-identity';
+import type { AskedQuestions } from '../agents/utils/standing-questions';
 import {
   CommitAttributionModeSchema,
   LessonOverrideSchema,
@@ -697,21 +698,34 @@ export const TeamYamlSchema = TeamSchema.extend({
     .default([]),
 });
 
+/** A setting a layer of differences may also put back to what the CLI itself does, over a value below it. */
+function orCliDefault<T extends z.ZodType>(
+  setting: z.ZodOptional<T>,
+): z.ZodOptional<z.ZodNullable<T>> {
+  return setting
+    .unwrap()
+    .nullable()
+    .optional()
+    .describe(
+      `${setting.description}; null = the CLI's own default over a value below; omitted = the value below`,
+    );
+}
+
 /**
  * What a project may set for every member of one agent kind: the Model group
  * of {@link memberSettingsShape} without `agent`, the MCP switches and `pool`.
  */
 export const TeamOverlayAgentDefaultsSchema = z
   .object({
-    model: memberSettingsShape.model,
-    effort: memberSettingsShape.effort,
-    contextWindow: memberSettingsShape.contextWindow,
-    modelParameters: memberSettingsShape.modelParameters,
-    autoCompactPercent: memberSettingsShape.autoCompactPercent,
+    model: orCliDefault(memberSettingsShape.model),
+    effort: orCliDefault(memberSettingsShape.effort),
+    contextWindow: orCliDefault(memberSettingsShape.contextWindow),
+    modelParameters: orCliDefault(memberSettingsShape.modelParameters),
+    autoCompactPercent: orCliDefault(memberSettingsShape.autoCompactPercent),
     approval: ApprovalModeSchema.optional().describe(
       'Tool-approval mode; omitted = the team’s',
     ),
-    configDir: memberSettingsShape.configDir,
+    configDir: orCliDefault(memberSettingsShape.configDir),
   })
   .meta({ id: 'TeamOverlayAgentDefaults' });
 export type TeamOverlayAgentDefaults = z.infer<
@@ -737,6 +751,9 @@ export const MAX_OVERLAY_EXTRA_INSTRUCTIONS_LENGTH = 20_000;
 
 export const TeamOverlayMemberSchema = z
   .object({
+    forAgent: AgentKindSchema.optional().describe(
+      'The CLI the settings were written for when they name none: once the member runs another, they do not apply',
+    ),
     settings: TeamOverlayMemberSettingsSchema.optional(),
     extraInstructions: z
       .string()
@@ -790,79 +807,96 @@ export const TeamOverlaySchema = z
   .meta({ id: 'TeamOverlay' });
 export type TeamOverlay = z.infer<typeof TeamOverlaySchema>;
 
-/** `Run.teamOverlaySnapshot`: the overlay a run started with, when its project's default team was its team. */
+const TeamAgentIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-_]*$/i);
+
+/** One agent's place in a team: which saved agent it is and what differs about it here. */
+export const TeamMemberRefSchema = z
+  .object({
+    id: TeamMemberSchema.shape.id,
+    uses: TeamAgentIdSchema.describe('Id of the saved agent it is'),
+    changes: TeamOverlayMemberSchema.optional().describe(
+      'What differs about it in this team; omitted = the agent as it is',
+    ),
+  })
+  .meta({ id: 'TeamMemberRef' });
+export type TeamMemberRef = z.infer<typeof TeamMemberRefSchema>;
+
+/** Everything a team based on another keeps of its own; whatever is not named here is the base team's. */
+export const TeamChangesSchema = TeamOverlaySchema.extend({
+  lead: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Member that takes the first message; omitted = the base team's"),
+  without: z
+    .array(z.string().min(1))
+    .optional()
+    .describe("Ids of the base team's members this team does not have"),
+  add: z
+    .array(TeamMemberRefSchema.omit({ changes: true }))
+    .optional()
+    .describe('Agents only this team has; their differences go in members'),
+  blockTexts: z
+    .record(z.string().min(1), InstructionBlockSchema.omit({ id: true }))
+    .optional()
+    .describe("This team's own version of a base block, keyed by its id"),
+  blocksOff: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Ids of the base blocks this team does not have'),
+}).meta({ id: 'TeamChanges' });
+export type TeamChanges = z.infer<typeof TeamChangesSchema>;
+
+const teamPlaceShape = {
+  project: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('The one project it lives in; omitted = every project'),
+  insteadOf: TeamAgentIdSchema.optional().describe(
+    'The team it was based on before it was made independent: in its project it still stands instead of it',
+  ),
+};
+
+/** A team file: which agents, how they differ here, and the rules they share. */
+export const OwnTeamDefinitionSchema = TeamSchema.omit({
+  members: true,
+  triggers: true,
+})
+  .extend({
+    ...teamPlaceShape,
+    lead: z.string().min(1).describe('Member that takes the first message'),
+    members: z.array(TeamMemberRefSchema),
+  })
+  .meta({ id: 'OwnTeamDefinition' });
+export type OwnTeamDefinition = z.infer<typeof OwnTeamDefinitionSchema>;
+
+/** The file of a team based on another. */
+export const BasedTeamDefinitionSchema = z
+  .object({
+    name: TeamSchema.shape.name,
+    project: teamPlaceShape.project,
+    basedOn: TeamAgentIdSchema,
+    changes: TeamChangesSchema,
+    unread: z
+      .string()
+      .optional()
+      .describe(
+        'Why its earlier differences could not be read; while set, it refuses to run',
+      ),
+  })
+  .meta({ id: 'BasedTeamDefinition' });
+export type BasedTeamDefinition = z.infer<typeof BasedTeamDefinitionSchema>;
+
+/** `Run.teamOverlaySnapshot`: what the team a run started from changes over its base; `projectId` '' = a shared team. */
 export const TeamOverlaySnapshotSchema = z.object({
   projectId: z.string(),
   hash: z.string(),
-  overlay: TeamOverlaySchema,
+  overlay: TeamChangesSchema,
+  child: z.string().optional().describe('Slug of the team based on the base'),
+  name: z.string().optional(),
 });
 export type TeamOverlaySnapshot = z.infer<typeof TeamOverlaySnapshotSchema>;
-
-/** One project's overlay of one team, as stored. */
-export const TeamOverlayWireSchema = z.object({
-  slug: z.string(),
-  projectId: z.string(),
-  overlay: TeamOverlaySchema,
-  hash: z
-    .string()
-    .nullable()
-    .describe(
-      "The file's version as stored, sent back as a save's `baseHash`; null when the project has no overlay file yet",
-    ),
-  orphans: z
-    .array(z.string())
-    .describe(
-      'Overlay entries naming a member or stage the team no longer has, e.g. `members.reviewer`',
-    ),
-});
-export type TeamOverlayWire = z.infer<typeof TeamOverlayWireSchema>;
-
-/** A project in a team's scope list: it defaults to the team, or still holds an overlay of it. */
-export const TeamOverlayScopeSchema = z
-  .object({
-    projectId: z.string(),
-    projectName: z.string(),
-    active: z
-      .boolean()
-      .describe(
-        "True while the project's default team is this team — only then does a run apply the overlay",
-      ),
-    defaultTeamSlug: z
-      .string()
-      .nullable()
-      .describe('The team the project defaults to now; null for an agent'),
-    defaultTeamName: z.string().nullable(),
-    hasOverlay: z.boolean(),
-    hash: z.string().nullable(),
-    overrides: z
-      .number()
-      .int()
-      .describe('Model-group fields and pools the overlay overrides'),
-    blocks: z.number().int().describe('Overlay instruction blocks'),
-    notes: z.number().int().describe('Members with extra instructions'),
-    orphans: z.array(z.string()),
-    unreadable: z
-      .string()
-      .nullable()
-      .describe('Why the overlay file could not be read; null when it reads'),
-  })
-  .meta({ id: 'TeamOverlayScope' });
-export type TeamOverlayScope = z.infer<typeof TeamOverlayScopeSchema>;
-
-export const TeamOverlayScopesSchema = z.object({
-  scopes: z.array(TeamOverlayScopeSchema),
-});
-
-/** One team's overlay a project holds: the project's default team's (active), or another team's it kept (inactive). */
-export const ProjectTeamOverlaySchema = TeamOverlayScopeSchema.extend({
-  slug: z.string(),
-  teamName: z.string(),
-}).meta({ id: 'ProjectTeamOverlay' });
-export type ProjectTeamOverlay = z.infer<typeof ProjectTeamOverlaySchema>;
-
-export const ProjectTeamOverlaysSchema = z.object({
-  overlays: z.array(ProjectTeamOverlaySchema),
-});
 
 export const ProjectCliProfilesSchema = z
   .object({
@@ -876,17 +910,6 @@ export const ProjectCliProfilesSchema = z
   })
   .meta({ id: 'ProjectCliProfiles' });
 export type ProjectCliProfiles = z.infer<typeof ProjectCliProfilesSchema>;
-
-export const SaveTeamOverlaySchema = z.object({
-  overlay: TeamOverlaySchema,
-  baseHash: z
-    .string()
-    .nullable()
-    .optional()
-    .describe(
-      'The hash the overlay was read at (null = there was no file); a newer file refuses the save TEAM_OVERLAY_CHANGED',
-    ),
-});
 
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
 export type TeamAgentPoolMember = z.infer<typeof TeamAgentPoolMemberSchema>;
@@ -1006,6 +1029,12 @@ export const TeamSummarySchema = z.object({
     )
     .describe('The first members in team order, drawn on the library card'),
   updatedAt: z.string(),
+  projectId: z
+    .string()
+    .nullable()
+    .describe('The one project it lives in; null = every project'),
+  basedOn: z.string().nullable().describe('Slug of the team it is based on'),
+  insteadOf: z.string().nullable(),
 });
 export type TeamSummary = z.infer<typeof TeamSummarySchema>;
 
@@ -1056,7 +1085,55 @@ export const TeamWireSchema = z.object({
   hash: z
     .string()
     .describe(
-      "The file's version as stored — send it back as a save's `baseHash` so a save over a newer file is refused",
+      "The team's version over every file it is put together from — send it back as a save's `baseHash` so a save over a newer one is refused",
+    ),
+  projectId: z
+    .string()
+    .nullable()
+    .describe('The one project it lives in; null = every project'),
+  basedOn: z.string().nullable().describe('Slug of the team it is based on'),
+  insteadOf: z.string().nullable(),
+  uses: z
+    .record(z.string(), z.string())
+    .describe('Saved agent behind each member, by member id'),
+  memberChanges: z
+    .record(z.string(), TeamOverlayMemberSchema)
+    .describe('What differs about a member in this team, by member id'),
+  changes: TeamChangesSchema.nullable().describe(
+    'Everything a team based on another keeps of its own; null for a team of its own',
+  ),
+  under: z
+    .object({
+      name: z
+        .string()
+        .nullable()
+        .describe('Name of the base team; null for a team of its own'),
+      lead: z.string().nullable(),
+      members: z.array(TeamMemberSchema),
+      baseCount: z
+        .number()
+        .int()
+        .describe("How many of `members` lead the list as the base team's own"),
+      uses: z
+        .record(z.string(), z.string())
+        .describe('Saved agent behind each of the base team’s members'),
+      instructionBlocks: z.array(InstructionBlockSchema),
+      extraInstructions: z
+        .record(z.string(), z.string())
+        .describe('What the base team adds to each member, by member id'),
+    })
+    .describe(
+      "What this team's own differences are laid over: its agents as they are, or the base team as it runs, with the members and blocks this one leaves out",
+    ),
+  orphans: z
+    .array(z.string())
+    .describe(
+      'Differences naming a member the base team no longer has, e.g. `members.reviewer`',
+    ),
+  asleep: z
+    .array(z.string())
+    .describe(
+      'Members whose own model settings were written for another CLI than they would run now, so they do not apply',
     ),
 });
 export type TeamWire = z.infer<typeof TeamWireSchema>;
@@ -1071,11 +1148,15 @@ export const TEAM_REASON_MAX = 1000;
 export const TeamProposalOverlaySchema = z.object({
   projectId: z.string(),
   projectName: z.string(),
-  overlay: TeamOverlaySchema,
-  /** The overlay file's hash when the card was raised; null = there was no file. */
+  overlay: TeamChangesSchema,
+  /** The hash of the based team's own file when the card was raised; null = the project had none. */
   baseHash: z.string().nullable(),
-  /** Unified diff of the overlay YAML, before → after. */
+  /** Unified diff of what the based team changes, before → after. */
   diffText: z.string(),
+  /** The based team it writes; absent = the project has none yet, and the approval makes it. */
+  child: z.string().optional(),
+  /** That team's name. */
+  name: z.string().optional(),
 });
 export type TeamProposalOverlay = z.infer<typeof TeamProposalOverlaySchema>;
 
@@ -1158,7 +1239,14 @@ const ReplaceTeamProposalSchema = TeamProposalBaseSchema.extend({
   overlay: TeamProposalOverlaySchema.optional(),
   /** A project's instructions the same approval writes, before the team. */
   project: TeamProposalProjectSchema.optional(),
+  /** The teams based on this one, which its change reaches too. */
+  reaches: z.array(z.string()).optional(),
+  /** The same change kept by the project's own team alone, which the user may pick instead. */
+  onlyHere: TeamProposalOverlaySchema.optional(),
 });
+
+/** The option of a team card that writes its `onlyHere` half instead of the shared team. */
+export const TEAM_CARD_ONLY_HERE = 'only-here';
 
 /** One member of a `run_team` card, as the card names it. */
 export const RunTeamCardMemberSchema = z.object({
@@ -1235,6 +1323,13 @@ const RunChangeProposalSchema = TeamProposalBaseSchema.extend({
   ),
 });
 
+/** The pause after many calls with no word from the user: allowed, the chat may make as many again. */
+const CallsPauseProposalSchema = TeamProposalBaseSchema.extend({
+  mode: z.literal('calls-pause'),
+  calls: z.number().int(),
+});
+export type CallsPauseProposal = z.infer<typeof CallsPauseProposalSchema>;
+
 /** A card that writes the team library: a new team, or a replacement. */
 export const LibraryTeamProposalSchema = z.discriminatedUnion('mode', [
   CreateTeamProposalSchema,
@@ -1245,7 +1340,8 @@ export type LibraryTeamProposal = z.infer<typeof LibraryTeamProposalSchema>;
 /** A `run_team` card: start a chat team, or change a running team for its run. */
 export type RunTeamProposal =
   | z.infer<typeof RunStartProposalSchema>
-  | z.infer<typeof RunChangeProposalSchema>;
+  | z.infer<typeof RunChangeProposalSchema>
+  | z.infer<typeof CallsPauseProposalSchema>;
 export type RunStartProposal = z.infer<typeof RunStartProposalSchema>;
 export type RunChangeProposal = z.infer<typeof RunChangeProposalSchema>;
 
@@ -1254,8 +1350,12 @@ export const TeamProposalSchema = z.discriminatedUnion('mode', [
   ReplaceTeamProposalSchema,
   RunStartProposalSchema,
   RunChangeProposalSchema,
+  CallsPauseProposalSchema,
 ]);
 export type TeamProposal = z.infer<typeof TeamProposalSchema>;
+
+/** Calls one chat may make on one message of the user's, nested ones counted, before it asks. */
+export const CALLS_PER_MESSAGE = 20;
 
 /** At most this many agents join a chat team beside the chat's own (user decision). */
 export const MAX_CHAT_TEAM_MEMBERS = 12;
@@ -1311,7 +1411,11 @@ export interface RunTeamChangeRequest {
 export function isRunTeamProposal(
   proposal: TeamProposal,
 ): proposal is RunTeamProposal {
-  return proposal.mode === 'run-start' || proposal.mode === 'run-change';
+  return (
+    proposal.mode === 'run-start' ||
+    proposal.mode === 'run-change' ||
+    proposal.mode === 'calls-pause'
+  );
 }
 
 /** The local picture files an agent proposes as members' faces, by member id. */
@@ -1401,6 +1505,8 @@ export type TeamChangeSource = (typeof TEAM_CHANGE_SOURCES)[number];
 export interface TeamChangeLogRecord {
   slug: string;
   projectId: string | null;
+  /** The team based on `slug` whose own differences were written; null for a write to the team itself. */
+  teamChild: string | null;
   changedAt: Date;
   source: TeamChangeSource;
   fromVersion: string | null;
@@ -1413,6 +1519,19 @@ export interface TeamChangeLogRecord {
   cardSeq: number | null;
   backup: string | null;
 }
+
+/** One logged change of a team, as its page lists it. */
+export const TeamLoggedChangesSchema = z.object({
+  changes: z.array(
+    z.object({
+      changedAt: z.string(),
+      source: z.enum(TEAM_CHANGE_SOURCES),
+      summary: z.string().nullable(),
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+export type TeamLoggedChanges = z.infer<typeof TeamLoggedChangesSchema>;
 
 /** Where one team's file sits on disk (`TeamStoreService.locate`). */
 export interface TeamLocation {
@@ -1504,15 +1623,13 @@ export const RunTeamSnapshotWireSchema = z.object({
   team: TeamSchema,
   /** What a card calls each profile folder the copy names, by the folder as the copy holds it. */
   profileNames: z.record(z.string(), z.string()),
+  leadTakesApproval: z
+    .boolean()
+    .describe(
+      'Whether the approval mode of the agent leading it can be changed: a chat’s can, unless a board card started it, whose agent always works in auto',
+    ),
 });
 export type RunTeamSnapshotWire = z.infer<typeof RunTeamSnapshotWireSchema>;
-
-/**
- * How much of a call's brief the nodes route repeats. The route is re-read on
- * every settled turn and lists up to 500 calls, so a whole brief each is a
- * payload measured in megabytes; a card draws the brief's first lines.
- */
-export const CALL_START_BRIEF_MAX = 2_000;
 
 /** One call's clock as the daemon folded it — `CallClock` in `utils/call-clock.ts`. */
 export const CallClockWireSchema = z
@@ -1558,7 +1675,7 @@ export const NodeStateWireSchema = z.object({
    * rather than one flickering between windows.
    *
    * CAPPED at the newest `CALL_CONTEXT_SNAPSHOT_LIMIT` calls of the run: it
-   * carries the heavy parts (the start brief). A call's FIGURES are never
+   * carries each call's start and context reading. A call's FIGURES are never
    * here — they are in the uncapped {@link callFigures}.
    *
    * Nested, so it carries a `.meta({ id })` of its own to land as a named
@@ -1576,9 +1693,9 @@ export const NodeStateWireSchema = z.object({
           ),
         contextWindowTokens: z.number().nullable(),
         /**
-         * What the call's `call_started` row said — who asked, the title, the
-         * brief (capped at {@link CALL_START_BRIEF_MAX} characters) and the
-         * thread it continued. A client whose loaded window starts after that
+         * What the call's `call_started` row said — who asked, the title and
+         * the thread it continued, never the brief: the route is re-read on
+         * every settled turn and lists up to 500 calls. A client whose loaded window starts after that
          * row rebuilds the call's card from its later rows, and without this
          * the card carried no caller and no title. Null when the run holds no
          * start row for the call.
@@ -1587,7 +1704,6 @@ export const NodeStateWireSchema = z.object({
           .object({
             callerMemberId: z.string().nullable(),
             title: z.string().nullable(),
-            message: z.string().nullable(),
             mode: z.string().nullable(),
             thread: z.string().nullable(),
             /**
@@ -1787,6 +1903,23 @@ export const SetRunMemberAutoCompactResultSchema = z.object({
 });
 export type SetRunMemberAutoCompactResult = z.infer<
   typeof SetRunMemberAutoCompactResultSchema
+>;
+
+export const SetRunMemberApprovalRequestSchema = z.object({
+  approval: ApprovalModeSchema.describe(
+    'How the agent leading the chat asks from its next turn on',
+  ),
+});
+export type SetRunMemberApprovalRequest = z.infer<
+  typeof SetRunMemberApprovalRequestSchema
+>;
+
+export const SetRunMemberApprovalResultSchema = z.object({
+  changed: z.boolean().describe('False when it already asked that way'),
+  reaches: SetRunMemberSettingsResultSchema.shape.reaches,
+});
+export type SetRunMemberApprovalResult = z.infer<
+  typeof SetRunMemberApprovalResultSchema
 >;
 
 // ── Agent-to-agent call runtime ─────────────────────────────────────────────
@@ -2320,6 +2453,16 @@ export interface MemberQuestionCards {
     /** Whether Stop reached the turn asking: read again after every wait. */
     stopped?: () => boolean,
   ): Promise<HostQuestionOutcome>;
+  /**
+   * What asking `asked` again gets when a card of an earlier turn already puts
+   * it: `posted` while it stands, or the user's answer when no turn of the
+   * member has been handed it yet, which this hands over. Null when none does.
+   */
+  standing(
+    runId: string,
+    memberId: string,
+    asked: AskedQuestions,
+  ): Promise<HostQuestionOutcome | null>;
   /** Wake the member with the answer to a card its turn left without an ask to take it. */
   tell(
     runId: string,
@@ -2536,6 +2679,13 @@ export const AgentIdentityCapabilitySchema = z
     summary: z.string(),
     details: z.array(z.string()),
     icon: z.enum(AGENT_ICON_NAMES).meta({ id: 'AgentIconName' }),
+    mark: z
+      .object({ light: z.string(), dark: z.string(), padded: z.boolean() })
+      .meta({ id: 'AgentMark' })
+      .nullable()
+      .describe(
+        "The vendor's own logo as SVG markup for a light and a dark theme; null = draw `icon`",
+      ),
     /**
      * Whether a member of this CLI puts a callee's question to the USER through
      * a question tool its own model has; a CLI whose model has none answers a
@@ -2547,6 +2697,11 @@ export const AgentIdentityCapabilitySchema = z
       .nullable()
       .describe(
         'The model this CLI offers for light background work (a lessons reflection by default); null = none known, the CLI default runs',
+      ),
+    answersOneOff: z
+      .boolean()
+      .describe(
+        'Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks',
       ),
   })
   .meta({ id: 'AgentIdentityCapability' });
@@ -2957,7 +3112,7 @@ export const FreshSessionBaseSchema = z
       .object({ projectId: z.string().nullable(), name: z.string() })
       .nullable()
       .describe(
-        "The project the starts ran in, else the folder's last segment (projectId null); null when the member has no start",
+        "The project the starts ran in, else the folder's last segment (projectId null); null when the member has neither a start nor a stored breakdown",
       ),
     starts: z
       .number()

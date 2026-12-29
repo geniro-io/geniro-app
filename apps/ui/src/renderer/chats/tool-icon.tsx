@@ -95,7 +95,7 @@ export const TOOL_OPERATION_META: Record<
   mcp: {
     icon: Plug,
     tone: 'text-muted-foreground',
-    label: 'MCP tool',
+    label: 'Connection tool',
     accent: NEUTRAL_ACCENT,
   },
   edit: {
@@ -133,17 +133,7 @@ export const TOOL_OPERATION_META: Record<
   },
 };
 
-/**
- * One operation's glyph, drawn from {@link TOOL_OPERATION_META}.
- *
- * Extracted so the two places that paint an operation — a tool ROW, and the
- * strip on a collapsed group's header — share one component instead of two
- * copies of "look up the meta, spread the tone, stamp `data-operation`". The
- * `data-operation` attribute is what a test and an inspector read the meaning
- * off, since a lucide class name changes with the icon rather than with what it
- * means.
- */
-export function ToolOperationIcon({
+function ToolOperationIcon({
   operation,
   className,
 }: {

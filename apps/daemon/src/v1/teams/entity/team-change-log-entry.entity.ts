@@ -31,6 +31,10 @@ export class TeamChangeLogEntry extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   projectId: string | null = null;
 
+  /** The team based on {@link slug} whose own differences were written; null for a write to the team itself. */
+  @Property({ type: 'string', nullable: true })
+  teamChild: string | null = null;
+
   @Property({ type: DateTimeType })
   changedAt!: Date;
 

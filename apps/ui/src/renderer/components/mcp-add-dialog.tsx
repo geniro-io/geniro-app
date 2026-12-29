@@ -43,13 +43,13 @@ export interface McpConfigActions {
 export type McpChangeMode = 'add' | 'json';
 
 const MODES: readonly { id: McpChangeMode; label: string }[] = [
-  { id: 'add', label: 'Add a server' },
+  { id: 'add', label: 'Add a connection' },
   { id: 'json', label: 'Edit JSON' },
 ];
 
 const TRANSPORTS: readonly { id: McpTransport; label: string }[] = [
-  { id: 'stdio', label: 'Command (stdio)' },
-  { id: 'http', label: 'URL (http)' },
+  { id: 'stdio', label: 'Program on this Mac' },
+  { id: 'http', label: 'Web address' },
 ];
 
 /**
@@ -105,7 +105,7 @@ export function McpAddDialog({
       className="max-w-xl">
       <div className="flex flex-col gap-3">
         <SegmentedControl
-          ariaLabel="How to change the MCP servers"
+          ariaLabel="How to change the connections"
           size="sm"
           options={MODES}
           value={mode}
@@ -211,7 +211,7 @@ function AddServerForm({
         />
       </Field>
       <SegmentedControl
-        ariaLabel="Transport"
+        ariaLabel="Where is it?"
         size="sm"
         options={TRANSPORTS}
         value={transport}
@@ -262,7 +262,7 @@ function AddServerForm({
         </>
       ) : (
         <>
-          <Field label="URL" htmlFor={`${id}-url`}>
+          <Field label="Address" htmlFor={`${id}-url`}>
             <LiveInput
               id={`${id}-url`}
               className="font-mono"
@@ -276,7 +276,7 @@ function AddServerForm({
           <Field
             label="Headers"
             htmlFor={`${id}-headers`}
-            hint="Name: value, one per line. Leave empty for a server you sign in to.">
+            hint="Name: value, one per line. Leave empty for one you sign in to in the browser.">
             <LiveTextarea
               id={`${id}-headers`}
               className="min-h-14 font-mono text-xs"
@@ -301,7 +301,7 @@ function AddServerForm({
       ) : null}
       <div className="flex items-center justify-end gap-2">
         <Button type="submit" size="sm" busy={busy} disabled={!busy && !valid}>
-          Add server
+          Add
         </Button>
       </div>
     </form>
@@ -361,7 +361,7 @@ function JsonEditor({
     return (
       <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
         <Spinner className="text-current" />
-        Reading the profile’s MCP servers…
+        Reading this account’s connections…
       </p>
     );
   }
@@ -396,13 +396,13 @@ function JsonEditor({
   return (
     <div className="flex flex-col gap-2">
       <Field
-        label="MCP servers"
+        label="Connections"
         htmlFor={`${id}-json`}
         hint={
           doc.path ? (
             <>
               Saved to <span className="font-mono break-all">{doc.path}</span> —
-              this profile’s own servers, not a folder’s.
+              this account’s own connections, not a folder’s.
             </>
           ) : undefined
         }>

@@ -27,14 +27,19 @@ import {
   MAX_PULL_REQUEST_CHANGES,
   MAX_PULL_REQUEST_REFS,
   MAX_RUN_CONFIG_NAME,
+  MAX_RUN_CONFIG_PROMPT,
   MAX_RUN_CONFIGS,
   MIN_AUTO_COMPACT_PERCENT,
   MIN_KEPT_SESSION_IDLE_MINUTES,
   MIN_KEPT_SESSION_LIMIT,
+  NOTIFICATION_EVENTS,
+  type NotificationEvent,
   ONBOARDING_ROUTES,
   ONBOARDING_STEP_IDS,
   PRACTICE_STEP_IDS,
   PROFILE_COLORS,
+  PULL_REQUEST_MERGE_METHODS,
+  type RememberedPickKey,
   SEMANTIC_SEARCH_WINDOW_MAX_DAYS,
   SEMANTIC_SEARCH_WINDOW_MIN_DAYS,
   TERMINAL_MAX_COLS,
@@ -115,10 +120,12 @@ const memoryTriageFields = z.strictObject({
 
 const memoryTriageConfig = memoryTriageFields.nullable().optional();
 
-// The approval and auto-compact a manager starts with are optional in what is
-// stored, so a choice saved before they existed still reads, as null.
+// The saved agent, the approval and the auto-compact a manager starts with are
+// optional in what is stored, so a choice saved before they existed still reads,
+// as null.
 const managerConfig = memoryTriageFields
   .extend({
+    savedAgentId: z.string().min(1).max(200).nullable().default(null),
     approval: z.string().min(1).max(32).nullable().default(null),
     autoCompactPercent: z
       .number()
@@ -171,13 +178,13 @@ export const branchNameSchema = z
   .refine((b) => !/[\s~^:?*[\\\u0000-\u001f\u007f]/.test(b), 'invalid refname')
   .refine((b) => !b.includes('..') && !b.includes('@{'), 'invalid refname');
 
-/** The composer target: a CLI kind, or `team:<slug>` for a library team. */
+/** The composer target: a CLI kind, `team:<slug>` for a library team, or `agent:<id>` for a saved agent. */
 const chatTarget = z.union([
   cliKind,
   z
     .string()
     .max(128)
-    .regex(/^team:.+/),
+    .regex(/^(?:team|agent):.+/),
 ]);
 
 /**
@@ -194,7 +201,7 @@ const runConfigSchema = z.strictObject({
   name: z.string().min(1).max(MAX_RUN_CONFIG_NAME),
   cwd: absolutePath,
   branch: branchNameSchema.nullable(),
-  target: chatTarget,
+  target: z.union([chatTarget, z.literal('project')]),
   model: z.string().min(1).max(64).nullable(),
   effort: z.string().min(1).max(64).nullable(),
   contextWindow: z.string().min(1).max(64).nullable(),
@@ -205,6 +212,7 @@ const runConfigSchema = z.strictObject({
   approval: z.string().min(1).max(32).nullable(),
   configDir: absolutePath.nullable(),
   projectId: z.string().min(1).max(64).nullable().optional(),
+  prompt: z.string().min(1).max(MAX_RUN_CONFIG_PROMPT).optional(),
 });
 
 /**
@@ -400,6 +408,8 @@ export const voiceInputSchema = z.strictObject({
   words: z
     .array(z.string().trim().min(1).max(DICTATION_WORD_MAX_CHARS))
     .max(DICTATION_WORDS_MAX),
+  projectWords: z.boolean(),
+  sendAfterPause: z.boolean(),
 });
 
 /** The one boolean `setVoiceInputEnabled` takes. */
@@ -433,6 +443,23 @@ export const lessonsSchema = z.strictObject({
   checker: lessonChoiceSchema.nullable(),
 });
 
+/**
+ * TWIN PARSER: `SuggestedRepliesConfigSchema` in
+ * `apps/daemon/src/v1/suggested-replies/suggested-replies.types.ts`, which
+ * `suggested-replies-config-push.ts` pushes this to; there `enabled` is settled
+ * and `modelName` is left out.
+ */
+export const suggestedRepliesSchema = z.strictObject({
+  enabled: z.boolean().nullable(),
+  writer: z.enum(['chosen', 'thread', 'light']).nullable(),
+  chosen: lessonChoiceSchema
+    .pick({ agent: true, model: true, configDir: true })
+    .extend({
+      modelName: z.string().min(1).max(200).nullable().default(null),
+    })
+    .nullable(),
+});
+
 /** Twin of the day bound in `MemoryConfigSchema` (`apps/daemon/src/v1/memory/memory.types.ts`). */
 const MAX_AUTO_FORGET_DAYS = 3650;
 
@@ -454,6 +481,16 @@ export const knowledgeSchema = z.strictObject({
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
+
+export const notificationEventsSchema = z.strictObject({
+  question: z.boolean(),
+  approval: z.boolean(),
+  decision: z.boolean(),
+  finished: z.boolean(),
+  failed: z.boolean(),
+  monitor: z.boolean(),
+  plugin: z.boolean(),
+} satisfies Record<NotificationEvent, z.ZodBoolean>);
 
 /**
  * TWIN PARSER: `ResourceAlertConfigSchema` in `apps/daemon/src/v1/agents/chat.types.ts`,
@@ -499,6 +536,14 @@ const practiceSchema = z.strictObject({
   panelHidden: z.boolean(),
   offerShown: z.boolean(),
   chipRemoved: z.boolean().default(false),
+});
+
+/** Everything but `autoFix` is main's: `settings.ts` drops what a write says of it. */
+export const pullRequestFixesSchema = z.strictObject({
+  autoFix: z.boolean(),
+  offSince: z.iso.datetime({ offset: true }).nullable(),
+  followSince: z.iso.datetime({ offset: true }).nullable(),
+  mergeMethods: z.record(z.string(), z.enum(PULL_REQUEST_MERGE_METHODS)),
 });
 
 /**
@@ -614,15 +659,19 @@ export const settingsPatchSchema = z.strictObject({
   updateChannel: z.enum(UPDATE_CHANNELS).optional(),
   sidebarCollapsed: z.boolean().optional(),
   notificationsEnabled: z.boolean().optional(),
+  notificationEvents: notificationEventsSchema.optional(),
+  dockBadge: z.boolean().optional(),
   remoteAccessEnabled: z.boolean().optional(),
   sharing: sharingSchema.optional(),
   memory: memorySchema.optional(),
   commitAttribution: commitAttributionSchema.optional(),
   lessons: lessonsSchema.optional(),
+  suggestedReplies: suggestedRepliesSchema.optional(),
   knowledge: knowledgeSchema.optional(),
   semanticSearch: semanticSearchSchema.optional(),
   voiceInput: voiceInputSchema.optional(),
   resourceAlerts: resourceAlertsSchema.optional(),
+  pullRequests: pullRequestFixesSchema.optional(),
   // The retention window, or null for "keep the archive". Bounded to exactly
   // what the daemon's own schema accepts, so a value this side lets through can
   // never be one that route refuses — and NULLABLE rather than absent, because
@@ -717,7 +766,10 @@ export const settingsDeepPatchSchema = settingsPatchSchema.extend({
   commitAttribution: commitAttributionSchema.partial().optional(),
   knowledge: knowledgeSchema.partial().optional(),
   lessons: lessonsSchema.partial().optional(),
+  suggestedReplies: suggestedRepliesSchema.partial().optional(),
   resourceAlerts: resourceAlertsSchema.partial().optional(),
+  notificationEvents: notificationEventsSchema.partial().optional(),
+  pullRequests: pullRequestFixesSchema.partial().optional(),
   sharing: sharingSchema.partial().optional(),
   practice: practiceSchema
     .partial()
@@ -730,10 +782,24 @@ export const appSettingsPatchSchema = settingsPatchSchema
   .pick(APP_SETTINGS_MASK)
   .strict();
 
-/** A settings card's change as its Apply hands it to main: the patch and the values the card showed. */
+const conditionalPatchSchema = appSettingsPatchSchema.extend(
+  settingsPatchSchema.pick({
+    configDirs: true,
+    recentConfigDirs: true,
+    lastModels: true,
+    lastEfforts: true,
+    lastContextWindows: true,
+    lastModelParameters: true,
+  } satisfies Record<RememberedPickKey, true>).shape,
+);
+
+/**
+ * A write main makes only while the patched fields still hold `expected`: a
+ * settings card's Apply, or the app's own edit of a list or a remembered pick.
+ */
 export const settingsChangeSchema = z.strictObject({
-  patch: appSettingsPatchSchema,
-  expected: appSettingsPatchSchema,
+  patch: conditionalPatchSchema,
+  expected: conditionalPatchSchema,
 });
 
 /**
@@ -825,6 +891,11 @@ export const cardPressSchema = z.object({
   confirmed: z.boolean().optional(),
 });
 
+export const epicPressSchema = z.object({
+  epicId: taskIdSchema,
+  kind: z.enum(['plan', 'check']),
+});
+
 /**
  * A commit id on its way to `git` as an ARGUMENT.
  *
@@ -867,7 +938,7 @@ export const epochMsSchema = z.number().int().nonnegative();
  * `/-/merge_requests/N` one; every other field must then AGREE with that parse,
  * so nothing reaches a command that the URL does not itself say.
  */
-const pullRequestRefSchema = z
+export const pullRequestRefSchema = z
   .object({
     owner: z.string().min(1).max(500),
     repo: z.string().min(1).max(100),
@@ -889,6 +960,19 @@ const pullRequestRefSchema = z
       (row.path === undefined || row.path === parsed.path)
     );
   }, 'must be a github.com pull request or a merge request URL its fields agree with');
+
+/** `mergePullRequest`'s argument: the ref, the commit and the choices become argv of the merge itself. */
+export const pullRequestMergeRequestSchema = z.strictObject({
+  ref: pullRequestRefSchema,
+  runId: z.string().min(1).max(200),
+  headSha: z.string().regex(/^[0-9a-f]{40,64}$/u),
+  base: z.string().min(1).max(1000),
+  choice: z.union([
+    z.strictObject({ method: z.enum(PULL_REQUEST_MERGE_METHODS) }),
+    z.strictObject({ squash: z.boolean() }),
+  ]),
+  skipReview: z.boolean(),
+});
 
 export const pullRequestRefsSchema = z
   .array(pullRequestRefSchema)
@@ -1080,8 +1164,7 @@ export type KnowledgeExportSave = z.infer<typeof knowledgeExportSaveSchema>;
 export const notificationSchema = z
   .strictObject({
     kind: z.enum([
-      'question',
-      'turn-end',
+      ...NOTIFICATION_EVENTS,
       'share-sign-in',
       'resource-alert',
       'lessons',
@@ -1093,14 +1176,17 @@ export const notificationSchema = z
     title: z.string().min(1).max(120),
     body: z.string().max(240),
     retractable: z.boolean().optional(),
+    watched: z.literal(true).optional(),
   })
   .refine(
     (notification) =>
       notification.runId !== '' ||
       notification.kind === 'resource-alert' ||
+      notification.kind === 'plugin' ||
       isScheduleNotification(notification.kind),
     {
-      message: 'only a resource alert or a schedule banner may name no thread',
+      message:
+        'only a resource alert, a plugin or a schedule banner may name no thread',
       path: ['runId'],
     },
   )
@@ -1117,6 +1203,9 @@ export const notificationSchema = z
 function isScheduleNotification(kind: string): boolean {
   return kind === 'scheduled-missed' || kind === 'scheduled-paused';
 }
+
+/** How many cards wait on the user, drawn on the Dock icon. */
+export const dockBadgeSchema = z.number().int().min(0);
 
 /** The run whose retractable banner is withdrawn — bounded like a post's. */
 export const retractNotificationSchema = z.string().min(1).max(128);

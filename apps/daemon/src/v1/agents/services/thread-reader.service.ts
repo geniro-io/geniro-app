@@ -79,6 +79,7 @@ import {
   retryFinder,
   retryKeyChange,
 } from '../utils/failure-retry';
+import { goalIdOf } from '../utils/goal-wire';
 import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { asRecord, parseJsonColumn } from '../utils/json-util';
 import { payloadFieldText, toolResultText } from '../utils/payload-field-text';
@@ -114,7 +115,6 @@ import { toolMetricOf } from '../utils/tool-metric';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import { sizedUserInstructionFiles } from '../utils/user-instruction-files';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
-import { goalIdOf } from './goals.service';
 import { HeldWorkService } from './held-work.service';
 import {
   PullRequestAfterDoneService,

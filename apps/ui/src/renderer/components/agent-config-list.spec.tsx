@@ -119,7 +119,7 @@ describe('AgentConfigList — CLI sign-in control', () => {
     onBrowse: vi.fn(),
   };
 
-  it('locks the binary path and drops Browse… and its help line when the owner says it is the Mac’s to change', () => {
+  it('locks the program location and drops Browse… when the owner says it is the Mac’s to change', () => {
     const onBrowse = vi.fn();
     const el = render(
       <AgentConfigList {...baseProps} onBrowse={onBrowse} pathLocked />,
@@ -133,13 +133,6 @@ describe('AgentConfigList — CLI sign-in control', () => {
       ),
     ).toBe(false);
     expect(onBrowse).not.toHaveBeenCalled();
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        'button[aria-label="About Binary path"]',
-      )!.click();
-    });
-    expect(document.body.textContent).toContain('looks for claude by itself');
-    expect(document.body.textContent).not.toContain('Browse lets you pick');
   });
 
   it('offers a sign-in control per agent when the owner supplies one — Settings’ shape', () => {
@@ -291,12 +284,12 @@ describe('AgentConfigList — a saved sign-in macOS did not give', () => {
     expect(
       group.querySelector('[data-slot="agent-default-profile"]')!.textContent,
     ).toContain('Sign-in unavailable');
-    expect(group.textContent).not.toContain('Not signed in');
+    expect(group.textContent).not.toContain('Signed out');
   });
 
-  it('leaves a signed-out account saying Not signed in, with its Sign in', () => {
+  it('leaves a signed-out account saying Signed out, with its Sign in', () => {
     const el = draw(det('claude', { loggedIn: false }));
-    expect(el.textContent).toContain('Not signed in');
+    expect(el.textContent).toContain('Signed out');
     expect(el.textContent).toContain('Sign in');
     expect(el.querySelector('[data-slot="keychain-unreadable"]')).toBeNull();
   });
@@ -466,8 +459,8 @@ describe('AgentConfigList — the account control matches the reported state', (
       />,
     );
 
-    expect(defaultSetupRow(el, 0).textContent).toContain('Default profile');
-    expect(defaultSetupRow(el, 1).textContent).not.toContain('Default profile');
+    expect(defaultSetupRow(el, 0).textContent).toContain('Default account');
+    expect(defaultSetupRow(el, 1).textContent).not.toContain('Default account');
     expect(defaultSetupRow(el, 1).textContent).toContain('cursor-agent');
   });
 });
@@ -502,7 +495,7 @@ describe('cliUpdateRow', () => {
         undefined,
       ),
     ).toEqual({
-      text: 'Update available · 2026.09.02-c22c1a3',
+      text: '2026.09.02-c22c1a3 is out',
       tone: 'news',
       press: 'update',
     });
@@ -512,7 +505,7 @@ describe('cliUpdateRow', () => {
     expect(
       cliUpdateRow({ ...nothingKnown, available: true }, undefined),
     ).toEqual({
-      text: 'Update available',
+      text: 'A new version is out',
       tone: 'news',
       press: 'update',
     });
@@ -781,8 +774,13 @@ describe('AgentConfigList — the install band', () => {
     const bands = el.querySelectorAll('[data-slot="cli-install"]');
     expect(bands).toHaveLength(1);
     expect(bands[0]?.textContent).toContain(
-      'cursor-agent is not installed on this Mac.',
+      'Runs its maker’s own installer on this Mac.',
     );
+    expect(
+      bands[0]!
+        .closest('[data-slot="agent-row-group"]')!
+        .querySelector('[data-slot="agent-state"]')!.textContent,
+    ).toBe('Not installed');
     const buttons = installButtons(el);
     expect(buttons).toHaveLength(1);
     act(() => {
@@ -858,10 +856,10 @@ describe('AgentConfigList — the update press, More settings and the row layout
       '[data-slot="agent-row"]',
     )!;
     expect(buttonsNamed(row, 'Update')).toHaveLength(1);
-    expect(row.textContent).toContain('Update available · 2.0.0');
+    expect(row.textContent).toContain('2.0.0 is out');
   });
 
-  it('keeps More settings closed, and its options and binary path behind it, when the agent has its own settings', () => {
+  it('keeps More options closed, and its options and program location behind it, when the agent has its own settings', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -872,7 +870,7 @@ describe('AgentConfigList — the update press, More settings and the row layout
 
     expect(el.textContent).not.toContain('Let claude drive your browser');
     expect(el.querySelector('#agent-path-claude')).toBeNull();
-    const more = buttonsNamed(el, 'More settings')[0]!;
+    const more = buttonsNamed(el, 'More options')[0]!;
     expect(more.getAttribute('aria-expanded')).toBe('false');
 
     act(() => {
@@ -884,7 +882,7 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(el.querySelector('#agent-path-claude')).not.toBeNull();
   });
 
-  it('on a narrow row the name stays whole, and the status shares one flex row with the version without shrinking of its own', () => {
+  it('on a narrow row the name and the state each give way inside their own column, the state named whole on hover', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -895,44 +893,35 @@ describe('AgentConfigList — the update press, More settings and the row layout
     const row = groupOf(el, 0).querySelector<HTMLElement>(
       '[data-slot="agent-row"]',
     )!;
-    expect(row.querySelector('[data-slot="agent-name"]')!.className).toContain(
-      'shrink-0',
-    );
-    const version = row.querySelector<HTMLElement>('.type-mono')!;
-    expect(version.className).toContain('truncate');
-    expect(version.className).not.toMatch(/shrink-\[/);
+    const name = row.querySelector<HTMLElement>('[data-slot="agent-name"]')!;
     const state = row.querySelector<HTMLElement>('[data-slot="agent-state"]')!;
-    expect(state.className).toContain('shrink-0');
-    expect(state.className).toContain('max-w-full');
-    expect(state.parentElement).toBe(version.parentElement);
+    expect(name.className).toContain('truncate');
+    expect(state.className).toContain('min-w-0');
     expect(state.parentElement!.className).toContain('min-w-0');
     expect(state.querySelector('.truncate')).not.toBeNull();
     expect(state.title).toBe(state.textContent.trim());
   });
 });
 
-describe('AgentConfigList — the version on a phone', () => {
-  it('draws the full version for a desktop and its leading number for a phone, with the full string as the tooltip', () => {
-    const el = render(
-      <AgentConfigList
-        clis={[det('claude', { version: '2.1.332 (Claude Code)' })]}
-        open={{ claude: true }}
-        onToggle={vi.fn()}
-        binaryPaths={createLiveValue({})}
-        onBinaryPathChange={vi.fn()}
-        onBinaryPathCommit={vi.fn()}
-        onBrowse={vi.fn()}
-      />,
-    );
+describe('AgentConfigList — the installed version', () => {
+  it('is told whole in the opened row, and is not on the closed one', () => {
+    const draw = (open: boolean): HTMLElement =>
+      render(
+        <AgentConfigList
+          clis={[det('claude', { version: '2.1.332 (Claude Code)' })]}
+          open={{ claude: open }}
+          onToggle={vi.fn()}
+          binaryPaths={createLiveValue({})}
+          onBinaryPathChange={vi.fn()}
+          onBinaryPathCommit={vi.fn()}
+          onBrowse={vi.fn()}
+        />,
+      );
 
-    const full = el.querySelector<HTMLElement>(
-      '[title="2.1.332 (Claude Code)"]',
-    );
-    expect(full).not.toBeNull();
-    const desktop = full!.querySelector<HTMLElement>('.max-sm\\:hidden');
-    const phone = full!.querySelector<HTMLElement>('.max-sm\\:inline');
-    expect(desktop?.textContent).toBe('2.1.332 (Claude Code)');
-    expect(phone?.textContent).toBe('2.1.332');
+    expect(draw(false).textContent).not.toContain('2.1.332');
+    expect(
+      draw(true).querySelector('[data-slot="cli-update"]')!.textContent,
+    ).toBe('Version 2.1.332 (Claude Code)');
   });
 });
 

@@ -95,7 +95,7 @@ export function requestAgentVocabulary(
  */
 export function vocabularyPart<T>(part: T | null, name: string): T {
   if (part === null) {
-    throw new Error(`the daemon could not read this CLI's ${name}`);
+    throw new Error(`Geniro could not read this agent app’s ${name}`);
   }
   return part;
 }

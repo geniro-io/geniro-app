@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stubReconnects } from '../__tests__/reconnects';
 import type {
   HeldRun,
   HeldRunsAnsweredDto,
@@ -35,6 +36,7 @@ type StatusListener = (event: { runId: string }) => void;
 function fakeClient() {
   const listeners = new Set<StatusListener>();
   return {
+    ...stubReconnects(),
     onRunStatus: (listener: StatusListener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -50,16 +52,16 @@ function fakeClient() {
 function Probe({
   apis,
   client = null,
-  launch = null,
+  readLaunch,
 }: {
   apis: DaemonApis | null;
   client?: ReturnType<typeof fakeClient> | null;
-  launch?: string | null;
+  readLaunch?: () => Promise<string | null>;
 }): null {
   latest = useHeldRuns(
     apis,
     client as Parameters<typeof useHeldRuns>[1],
-    launch,
+    readLaunch,
   );
   return null;
 }
@@ -200,10 +202,79 @@ describe('useHeldRuns', () => {
     expect(latest?.open).toBe(true);
   });
 
+  it('on a paired device, reads the runs a restarted daemon holds once the connection is back, and opens for them', async () => {
+    let held: HeldRun[] = [];
+    let launch = '2026-12-18T09:00:00.000Z';
+    const { apis } = fakeDaemon(() => Promise.resolve({ runs: held }));
+    const client = fakeClient();
+    const readLaunch = () => Promise.resolve(launch);
+    const reconnect = () => act(async () => client.back());
+    await act(async () => {
+      root.render(
+        <Probe apis={apis} client={client} readLaunch={readLaunch} />,
+      );
+    });
+    expect(latest?.runs).toEqual([]);
+
+    held = [RUN];
+    launch = '2026-12-18T10:30:00.000Z';
+    await reconnect();
+    expect([...(latest?.runIds ?? [])]).toEqual([RUN.runId]);
+    expect(latest?.open).toBe(true);
+
+    act(() => latest?.dismiss());
+    await reconnect();
+    expect(latest?.open).toBe(false);
+
+    launch = '2026-12-18T11:00:00.000Z';
+    await reconnect();
+    expect(latest?.open).toBe(true);
+  });
+
+  it('drops a run answered elsewhere while the connection was down', async () => {
+    let held = [RUN, OTHER_RUN];
+    const { apis } = fakeDaemon(() => Promise.resolve({ runs: held }));
+    const client = fakeClient();
+    await act(async () => {
+      root.render(<Probe apis={apis} client={client} />);
+    });
+
+    held = [OTHER_RUN];
+    await act(async () => client.back());
+
+    expect(latest?.runs).toEqual([OTHER_RUN]);
+  });
+
+  it('does not bring back the runs just answered from a list asked for before the answer', async () => {
+    const late = deferred<HeldRunsDto>();
+    const { apis, teams } = fakeDaemon(listing([RUN]));
+    const client = fakeClient();
+    await act(async () => {
+      root.render(<Probe apis={apis} client={client} />);
+    });
+    teams.listHeldRuns.mockImplementation(() => late.promise);
+    await act(async () => client.back());
+
+    await act(async () => {
+      latest?.answer([RUN.runId], []);
+    });
+    await act(async () => {
+      late.resolve({ runs: [RUN] });
+    });
+
+    expect(latest?.open).toBe(false);
+    expect(latest?.runs).toEqual([]);
+  });
+
   it('stays put away after a reload for the same daemon launch, and opens for another launch', async () => {
     const { apis } = fakeDaemon(listing([RUN]));
     await act(async () => {
-      root.render(<Probe apis={apis} launch="2026-12-18T09:00:00.000Z" />);
+      root.render(
+        <Probe
+          apis={apis}
+          readLaunch={() => Promise.resolve('2026-12-18T09:00:00.000Z')}
+        />,
+      );
     });
     expect(latest?.open).toBe(true);
     act(() => latest?.dismiss());
@@ -214,7 +285,10 @@ describe('useHeldRuns', () => {
     const reloaded = fakeDaemon(listing([RUN]));
     await act(async () => {
       root.render(
-        <Probe apis={reloaded.apis} launch="2026-12-18T09:00:00.000Z" />,
+        <Probe
+          apis={reloaded.apis}
+          readLaunch={() => Promise.resolve('2026-12-18T09:00:00.000Z')}
+        />,
       );
     });
     expect(latest?.runs).toEqual([RUN]);
@@ -225,7 +299,10 @@ describe('useHeldRuns', () => {
     const relaunched = fakeDaemon(listing([RUN]));
     await act(async () => {
       root.render(
-        <Probe apis={relaunched.apis} launch="2026-12-18T10:30:00.000Z" />,
+        <Probe
+          apis={relaunched.apis}
+          readLaunch={() => Promise.resolve('2026-12-18T10:30:00.000Z')}
+        />,
       );
     });
     expect(latest?.open).toBe(true);

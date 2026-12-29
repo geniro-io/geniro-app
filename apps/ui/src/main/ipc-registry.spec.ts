@@ -59,6 +59,16 @@ const mocks = vi.hoisted(() => {
     updateChannel: 'stable',
     sidebarCollapsed: false,
     notificationsEnabled: true,
+    notificationEvents: {
+      question: true,
+      approval: true,
+      decision: true,
+      finished: true,
+      failed: true,
+      monitor: false,
+      plugin: true,
+    },
+    dockBadge: true,
     archiveRetentionDays: null,
     toolCallLogRetentionDays: 90,
     memoryAutoForgetAfterDays: null,
@@ -67,6 +77,12 @@ const mocks = vi.hoisted(() => {
     lastSeenChangelogVersion: null,
     keptSessionIdleMinutes: 60,
     keptSessionLimit: null,
+    pullRequests: {
+      autoFix: true,
+      offSince: null,
+      followSince: null,
+      mergeMethods: {},
+    },
     preventSleepWhileWorking: true,
     agentOptions: {},
     geniroTools: 'code',
@@ -90,6 +106,7 @@ const mocks = vi.hoisted(() => {
       reflector: null,
       checker: null,
     },
+    suggestedReplies: { enabled: null, writer: null, chosen: null },
     knowledge: { enabled: true, agentWrites: 'review' },
     voiceInput: {
       mode: 'offer',
@@ -97,6 +114,8 @@ const mocks = vi.hoisted(() => {
       microphoneId: null,
       microphoneName: null,
       words: [],
+      projectWords: true,
+      sendAfterPause: false,
     },
     semanticSearch: {
       enabled: false,
@@ -141,6 +160,7 @@ vi.mock('electron', () => ({
   },
   ipcMain: { handle: mocks.handle },
   BrowserWindow: { getAllWindows: () => [] },
+  Notification: { isSupported: () => true },
 }));
 vi.mock('./cli-detect', () => ({ detectClis: vi.fn(() => []) }));
 vi.mock('./native-appearance', () => ({ applyTheme: vi.fn() }));
@@ -200,6 +220,7 @@ const BROWSER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
 
 const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   ...BROWSER_CHANNEL_KEYS,
+  'getNotificationPermission',
   'getDaemonHandle',
   'pickProjectFolder',
   'pickAgentBinary',
@@ -253,6 +274,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'terminalKill',
   'notify',
   'testNotification',
+  'setDockBadge',
   'completeOnboarding',
   'switchBranch',
   'pullBranch',

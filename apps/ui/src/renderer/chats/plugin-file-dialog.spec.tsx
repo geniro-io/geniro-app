@@ -20,7 +20,15 @@ const DETAIL: PluginDetailDto = {
   hash: 'h1',
   state: 'approved',
   error: null,
-  path: '/Users/me/plugins/deploys.plugin.yaml',
+  path: '/Users/me/plugins/deploys/plugin.yaml',
+  files: [],
+  sites: [],
+  hasPage: false,
+  hasSample: false,
+  agent: null,
+  schedule: null,
+  message: null,
+  records: 0,
 };
 
 const SAVED: PluginSummary = {
@@ -30,7 +38,14 @@ const SAVED: PluginSummary = {
   folders: [],
   refreshMinutes: 5,
   command: 'echo {}',
+  sites: [],
   buttons: [],
+  hasSummary: false,
+  places: [],
+  hasSteps: false,
+  schedule: null,
+  records: 0,
+  dataId: null,
   state: 'changed',
   error: null,
   hash: 'h2',
@@ -101,7 +116,7 @@ const settle = (): Promise<void> =>
 
 function field(): HTMLTextAreaElement {
   const found = document.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Plugin file deploys.plugin.yaml"]',
+    'textarea[aria-label="plugin.yaml of deploys"]',
   );
   if (found === null) {
     throw new Error('no editor');

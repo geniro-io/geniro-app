@@ -1,12 +1,23 @@
-import { useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 
+import { isIosBrowser } from '../keyboard-shrinks-page';
+import { focusRaisesKeyboard } from './hardware-keyboard';
 import { useNarrowViewport } from './use-narrow-viewport';
-import { takesTyping, useSoftKeyboardOpen } from './use-soft-keyboard-open';
+import {
+  takesTyping,
+  useSoftKeyboardOpen,
+  useTypedUnderKeyboard,
+} from './use-soft-keyboard-open';
 
 export const VISIBLE_VIEWPORT_TOP = '--visible-viewport-top';
 export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
 /** The bottom room a docked actions row takes in the typed field's body, its scroll padding. */
 export const KEYBOARD_ACTIONS_ROOM = '--keyboard-actions-room';
+
+/** The bottom padding of the body a docked row sticks in, which would otherwise hold the row that far over the edge. */
+export const KEYBOARD_ACTIONS_PAD = '--keyboard-actions-pad';
+/** What of that padding stays under a docked row (`styles/global.css`). */
+const KEYBOARD_ACTIONS_SKIRT_PX = 14;
 
 /** The band of the surface's ground a docked row draws above itself (`styles/global.css`). */
 export const KEYBOARD_ACTIONS_LIFT = '--keyboard-actions-lift';
@@ -38,6 +49,38 @@ export const DOCKED_ACTIONS_ROOT = 'data-keyboard-actions-docked';
  */
 export const VISIBLE_VIEWPORT_BOX =
   'max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(var(--visible-viewport-height,100%),calc(100%-var(--visible-viewport-top,0px)-max(0px,var(--tab-bar-height)-var(--keyboard-taken,var(--tab-bar-height)))))]';
+
+/**
+ * The app's own page on a phone while a chat's field is typed in, over the same
+ * visible part, so the chat's header stays on screen on iOS too. What is left
+ * of the tab bar at its foot falls under the keyboard. A finger scrolls what is
+ * in the page, never the page.
+ */
+const VISIBLE_VIEWPORT_PAGE =
+  'max-sm:relative max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[min(100%,calc(var(--visible-viewport-height,100%)+max(0px,var(--tab-bar-height)-var(--page-taken,0px))))] max-sm:touch-pinch-zoom';
+
+const CHAT_FIELD =
+  '[data-slot="composer-field"], [data-slot="pinned-request-cards"] *';
+
+/** A field typed in on a chat's page, not in a surface that is placed by itself. */
+const onChatPage = (field: Element): boolean =>
+  field.matches(CHAT_FIELD) &&
+  field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`) === null;
+
+/** The class and style that keep the app's page over the visible part; `held` is the tab bar's (`useHeldTabBar`). */
+export function useVisiblePage(held: number | null): {
+  className: string;
+  style: React.CSSProperties | undefined;
+} {
+  const phone = useNarrowViewport();
+  const typing = useTypedUnderKeyboard((field) => onChatPage(field) || null);
+  return phone && typing === true
+    ? {
+        className: VISIBLE_VIEWPORT_PAGE,
+        style: { '--page-taken': `${held ?? 0}px` } as React.CSSProperties,
+      }
+    : { className: '', style: undefined };
+}
 
 function scrollerOf(field: HTMLElement, surface: Element): HTMLElement | null {
   for (
@@ -116,17 +159,19 @@ function groundOf(row: Element): string | null {
 
 interface ActionsDock {
   room: number;
+  pad: number;
   ground: string | null;
 }
 
-const UNDOCKED: ActionsDock = { room: 0, ground: null };
+const UNDOCKED: ActionsDock = { room: 0, pad: 0, ground: null };
 
 /**
  * How the actions row of the typed field's form docks in the body it sticks
- * in: the room it takes at the bottom (the row, the band drawn above it and the
- * body's own bottom padding) and the ground it lies on. Undocked when no field
- * takes typing, its form has no row or the body would keep less than a line in
- * sight beside it, where the text matters more and the row stays in place.
+ * in: the room it takes at the bottom (the row, the band drawn above it and what
+ * is left under it), the body's own bottom padding and the ground it lies on.
+ * Undocked when no field takes typing, its form has no row or the body would keep
+ * less than a line in sight beside it, where the text matters more and the row
+ * stays in place.
  */
 function actionsDock(): ActionsDock {
   const field = document.activeElement;
@@ -146,12 +191,13 @@ function actionsDock(): ActionsDock {
   if (row === null || body === null || surface?.contains(body) !== true) {
     return UNDOCKED;
   }
+  const pad = parseFloat(getComputedStyle(body).paddingBottom) || 0;
   const room =
     row.getBoundingClientRect().height +
     KEYBOARD_ACTIONS_LIFT_PX +
-    (parseFloat(getComputedStyle(body).paddingBottom) || 0);
+    Math.min(pad, KEYBOARD_ACTIONS_SKIRT_PX);
   return body.clientHeight - room >= lineOf(getComputedStyle(field))
-    ? { room, ground: groundOf(row) }
+    ? { room, pad, ground: groundOf(row) }
     : UNDOCKED;
 }
 
@@ -191,6 +237,27 @@ export function keepTypedFieldInView(): void {
 }
 
 /**
+ * Keeps iOS from scrolling the document to a tapped chat field: its page is
+ * about to be cut to the visible part, and the header would drop to the middle
+ * of the screen and glide back up. iOS scrolls to no field it finds fully
+ * transparent as the focus lands, one painted frame.
+ */
+function holdPageStill({ target }: MouseEvent): void {
+  if (
+    !(target instanceof HTMLElement) ||
+    target === document.activeElement ||
+    !focusRaisesKeyboard(target) ||
+    !onChatPage(target)
+  ) {
+    return;
+  }
+  target.style.opacity = '0';
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => target.style.removeProperty('opacity')),
+  );
+}
+
+/**
  * Publishes the visible part of the window (`visualViewport`) on the root as
  * {@link VISIBLE_VIEWPORT_TOP} and {@link VISIBLE_VIEWPORT_HEIGHT} while the
  * on-screen keyboard is up on a phone, for {@link VISIBLE_VIEWPORT_BOX}.
@@ -201,6 +268,14 @@ export function useVisibleViewport(): void {
   const keyboard = useSoftKeyboardOpen();
   const phone = useNarrowViewport();
   const active = keyboard && phone;
+
+  useEffect(() => {
+    if (!phone || !isIosBrowser()) {
+      return;
+    }
+    document.addEventListener('mousedown', holdPageStill, true);
+    return () => document.removeEventListener('mousedown', holdPageStill, true);
+  }, [phone]);
 
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
@@ -216,8 +291,9 @@ export function useVisibleViewport(): void {
     const write = (): void => {
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
       root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
-      const { room, ground } = actionsDock();
+      const { room, pad, ground } = actionsDock();
       root.style.setProperty(KEYBOARD_ACTIONS_ROOM, `${room}px`);
+      root.style.setProperty(KEYBOARD_ACTIONS_PAD, `${pad}px`);
       root.toggleAttribute(DOCKED_ACTIONS_ROOT, room > 0);
       if (ground === null) {
         root.style.removeProperty(KEYBOARD_ACTIONS_GROUND);
@@ -227,21 +303,28 @@ export function useVisibleViewport(): void {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(keepTypedFieldInView);
     };
+    // A tap on a docked button focuses the dialog's card before its click lands.
+    const focused = (): void => {
+      if (takesTyping(document.activeElement)) {
+        write();
+      }
+    };
     write();
     const themes = new MutationObserver(write);
     themes.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
     viewport.addEventListener('resize', write);
     viewport.addEventListener('scroll', write);
-    document.addEventListener('focusin', write);
+    document.addEventListener('focusin', focused);
     return () => {
       cancelAnimationFrame(frame);
       themes.disconnect();
       viewport.removeEventListener('resize', write);
       viewport.removeEventListener('scroll', write);
-      document.removeEventListener('focusin', write);
+      document.removeEventListener('focusin', focused);
       root.style.removeProperty(VISIBLE_VIEWPORT_TOP);
       root.style.removeProperty(VISIBLE_VIEWPORT_HEIGHT);
       root.style.removeProperty(KEYBOARD_ACTIONS_ROOM);
+      root.style.removeProperty(KEYBOARD_ACTIONS_PAD);
       root.style.removeProperty(KEYBOARD_ACTIONS_LIFT);
       root.style.removeProperty(KEYBOARD_ACTIONS_GROUND);
       root.removeAttribute(DOCKED_ACTIONS_ROOT);

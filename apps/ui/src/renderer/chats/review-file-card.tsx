@@ -1,14 +1,11 @@
-import {
-  ChevronsDown,
-  ChevronsUp,
-  MessageSquarePlus,
-  Plus,
-} from 'lucide-react';
+import { Check, ChevronsDown, ChevronsUp, Plus } from 'lucide-react';
 import {
   type CSSProperties,
   Fragment,
   type ReactNode,
+  type Ref,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -20,13 +17,15 @@ import {
   type GitChangeStatus,
 } from '../../shared/contracts';
 import { hashText } from '../../shared/hash-text';
-import { CopyButton } from '../components/copy-button';
+import { useCopiedNote } from '../components/copied-note';
 import { DiffFigures } from '../components/diff-figures';
+import { MiddleCutText } from '../components/middle-cut-text';
+import { RowActionsMenu } from '../components/row-actions-menu';
 import { Button } from '../components/ui/button';
-import { Checkbox } from '../components/ui/checkbox';
 import { languageForPath } from '../components/ui/code-language';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { DIFF_ROW_LIMIT } from './diff-view';
 import { foldOnPress } from './fold-press';
@@ -74,7 +73,7 @@ export const STATUS_META: Record<
 const EXPAND_STEP = 20;
 
 const ROW_GRID =
-  'grid grid-cols-(--review-gutter) items-stretch font-mono text-xs leading-5';
+  'grid grid-cols-(--review-gutter) items-stretch font-mono text-xs leading-5 max-sm:text-[13px]';
 
 const NUMBER_CELL =
   'px-[8px] text-right whitespace-nowrap text-muted-foreground tabular-nums select-none';
@@ -87,7 +86,7 @@ const GUTTER_TINT: Record<DiffRow['kind'], string> = {
 };
 
 const BAND_ROW =
-  'grid grid-cols-(--review-gutter) items-stretch bg-info/10 font-mono text-xs leading-5 text-muted-foreground';
+  'grid grid-cols-(--review-gutter) items-stretch bg-info/10 font-mono text-xs leading-5 text-muted-foreground max-sm:text-[13px]';
 
 const BAND_GUTTER =
   'col-span-(--review-numbers) flex items-center justify-center bg-info/20';
@@ -238,6 +237,62 @@ function newEnd(hunk: DiffHunk): number {
   return hunk.newStart + Math.max(hunk.newLines, 1) - 1;
 }
 
+/** A changed path as its name and the folder it lies in, '' at the root. */
+export function pathParts(path: string): { name: string; folder: string } {
+  const at = path.lastIndexOf('/');
+  return at < 0
+    ? { name: path, folder: '' }
+    : { name: path.slice(at + 1), folder: path.slice(0, at) };
+}
+
+/** What happened to a file, in words; null for the usual case, a file changed in place. */
+export function changeWords(change: GitChange): string | null {
+  if (change.status === 'modified') {
+    return null;
+  }
+  const { label } = STATUS_META[change.status];
+  return change.oldPath === null ? label : `${label} from ${change.oldPath}`;
+}
+
+/** Marks a file as looked at; its two states share one width. */
+export function ViewedButton({
+  path,
+  viewed,
+  onViewedChange,
+  size = 'sm',
+}: {
+  path: string;
+  viewed: boolean;
+  onViewedChange: (viewed: boolean) => void;
+  size?: 'sm' | 'touch';
+}): React.JSX.Element {
+  const label = viewed ? 'Viewed' : 'Mark as viewed';
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size={size}
+      data-slot="review-viewed"
+      aria-label={`${label} ${path}`}
+      onClick={() => onViewedChange(!viewed)}>
+      <span className="grid">
+        <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+          Mark as viewed
+        </span>
+        <span className="col-start-1 row-start-1 flex items-center justify-center gap-[6px]">
+          {viewed ? <Check aria-hidden /> : null}
+          {label}
+        </span>
+      </span>
+    </Button>
+  );
+}
+
+export interface ReviewFileCardHandle {
+  /** Opens the field for a comment on the whole file. */
+  commentOnFile: () => void;
+}
+
 /**
  * One changed file as a card: its header with Viewed and a whole-file comment,
  * and its unified diff with line numbers, highlighting, the comments made on it
@@ -258,6 +313,8 @@ export function ReviewFileCard({
   viewed,
   changedSinceViewed,
   onViewedChange,
+  page = false,
+  ref,
 }: {
   folder: string;
   /** The worktree's name, for a file outside the thread's own folder. */
@@ -276,8 +333,12 @@ export function ReviewFileCard({
   viewed: boolean;
   changedSinceViewed: boolean;
   onViewedChange: (viewed: boolean) => void;
+  /** The file is a phone's page, whose own header and foot carry its name and controls. */
+  page?: boolean;
+  ref?: Ref<ReviewFileCardHandle>;
 }): React.JSX.Element {
   const meta = STATUS_META[change.status];
+  const { copy, note: copiedNote } = useCopiedNote();
   const targetEntries = useReviewEntries('targets');
   const texts = useReviewEntries('texts');
   const fileKey = [
@@ -332,74 +393,104 @@ export function ReviewFileCard({
   const add = async (input: FileCommentInput) => {
     await review.add({ folder, path: change.path, pullRequest, ...input });
   };
+  useImperativeHandle(ref, () => ({
+    commentOnFile: () => openTarget({ kind: 'file' }),
+  }));
+  const { name, folder: dir } = pathParts(change.path);
+  const words = changeWords(change);
+  const outdatedView = changedSinceViewed ? (
+    <span className="text-xs text-warning max-sm:text-[13px]">
+      Changed since you viewed it
+    </span>
+  ) : null;
 
   return (
     <section
       data-slot="review-file-card"
       data-path={change.path}
-      className="rounded-lg border border-border bg-card">
-      <header
-        data-slot="review-file-heading"
-        onClick={foldOnPress(() => onToggleOpen(!open))}
-        className={cn(
-          'relative z-10 flex cursor-pointer flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
-          open && 'rounded-b-none border-b border-border',
-        )}>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={open ? `Fold ${change.path}` : `Unfold ${change.path}`}
-          className="cursor-pointer text-muted-foreground"
-          onClick={() => onToggleOpen(!open)}>
-          <FoldChevron open={open} className="size-4" />
-        </button>
-        <span className="min-w-0 font-mono text-xs break-all text-foreground">
-          {place === null ? null : (
-            <span className="text-muted-foreground" title={folder}>
-              {place}:{' '}
+      className={page ? undefined : 'rounded-lg border border-border bg-card'}>
+      {page ? (
+        outdatedView === null ? null : (
+          <p className="border-b border-border px-[16px] py-[8px]">
+            {outdatedView}
+          </p>
+        )
+      ) : (
+        <header
+          data-slot="review-file-heading"
+          onClick={foldOnPress(() => onToggleOpen(!open))}
+          className={cn(
+            'relative z-10 flex cursor-pointer items-start gap-2 rounded-lg bg-card px-3 py-2',
+            open && 'rounded-b-none border-b border-border',
+          )}>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={open ? `Fold ${change.path}` : `Unfold ${change.path}`}
+            className="flex h-7 shrink-0 cursor-pointer items-center text-muted-foreground"
+            onClick={() => onToggleOpen(!open)}>
+            <FoldChevron open={open} className="size-4" />
+          </button>
+          <span className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 text-[13px] font-semibold break-all text-foreground">
+              {name}
             </span>
-          )}
-          {change.oldPath === null ? null : (
-            <span className="text-muted-foreground">{change.oldPath} → </span>
-          )}
-          {change.path}
-        </span>
-        <CopyButton text={change.path} label="Copy path" />
-        <span className={cn('text-xs', meta.className)}>{meta.label}</span>
-        <DiffFigures added={change.added} removed={change.removed} />
-        <ReviewCommentsMark counts={countComments(comments)} size="header" />
-        {changedSinceViewed ? (
-          <span className="text-xs text-warning">
-            Changed since you viewed it
+            {place === null && dir === '' ? null : (
+              <span
+                title={place === null ? change.path : folder}
+                className="flex min-w-0 text-[12.5px] text-muted-foreground">
+                {place === null ? null : (
+                  <span className="shrink-0">
+                    {place}
+                    {dir === '' ? null : ':\u00a0'}
+                  </span>
+                )}
+                {dir === '' ? null : <MiddleCutText text={dir} />}
+              </span>
+            )}
+            {words === null ? null : (
+              <span className={cn('min-w-0 text-xs break-all', meta.className)}>
+                {words}
+              </span>
+            )}
+            <DiffFigures added={change.added} removed={change.removed} />
+            <ReviewCommentsMark
+              counts={countComments(comments)}
+              size="header"
+            />
+            {outdatedView}
           </span>
-        ) : null}
-        <span className="ml-auto flex items-center gap-2">
-          {commentable ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="text-muted-foreground"
-              data-file-comment=""
-              aria-label={`Comment on ${change.path}`}
-              title="Comment on the whole file"
-              onClick={() => {
-                onToggleOpen(true);
-                openTarget({ kind: 'file' });
-              }}>
-              <MessageSquarePlus className="size-4" aria-hidden />
-            </Button>
-          ) : null}
-          <Checkbox
-            checked={viewed}
-            onCheckedChange={onViewedChange}
-            label="Viewed"
-            aria-label={`Viewed ${change.path}`}
-            compact
-          />
-        </span>
-      </header>
-      {open ? (
+          <span className="flex h-7 shrink-0 items-center gap-1">
+            {copiedNote}
+            {commentable ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-file-comment=""
+                aria-label={`Comment on ${change.path}`}
+                title="Comment on the whole file"
+                onClick={() => {
+                  onToggleOpen(true);
+                  openTarget({ kind: 'file' });
+                }}>
+                Comment
+              </Button>
+            ) : null}
+            <ViewedButton
+              path={change.path}
+              viewed={viewed}
+              onViewedChange={onViewedChange}
+            />
+            <RowActionsMenu
+              label={`More for ${change.path}`}
+              items={[{ value: 'copy', label: 'Copy path' }]}
+              onSelect={() => copy(change.path, 'Path')}
+            />
+          </span>
+        </header>
+      )}
+      {open || page ? (
         <FileBody
           folder={folder}
           change={change}
@@ -420,6 +511,11 @@ export function ReviewFileCard({
           setAnchor={setAnchor}
           add={add}
         />
+      ) : null}
+      {page && commentable && change.diff !== null ? (
+        <p className="px-[16px] py-[16px] text-[13px] text-muted-foreground">
+          Press a line, then + to comment on it.
+        </p>
       ) : null}
     </section>
   );
@@ -674,6 +770,15 @@ function FileBody({
     return lines.join('\n');
   };
 
+  const reachOf = (side: Side, from: number, to: number): number => {
+    const step = to < from ? -1 : 1;
+    let at = from;
+    while (at !== to && lineText[side].has(at + step)) {
+      at += step;
+    }
+    return at;
+  };
+
   const neighboursOf = (side: Side, from: number, step: 1 | -1): string[] => {
     const found: string[] = [];
     for (let line = from; found.length < NEIGHBOUR_LINES; line += step) {
@@ -869,10 +974,11 @@ function FileBody({
 
   const pick = (side: Side, line: number, extend: boolean): void => {
     if (extend && anchor !== null && anchor.side === side) {
+      const reach = reachOf(side, anchor.line, line);
       const wider = lines(
         side,
-        Math.min(anchor.line, line),
-        Math.max(anchor.line, line),
+        Math.min(anchor.line, reach),
+        Math.max(anchor.line, reach),
       );
       const picked = drafts.at(-1);
       if (picked === undefined) {
@@ -894,16 +1000,20 @@ function FileBody({
     comment,
     outdated,
     outsideDiff = false,
+    apart = false,
   }: {
     comment: ReviewComment;
     outdated: boolean;
     outsideDiff?: boolean;
+    apart?: boolean;
   }) => (
     <ReviewCommentThread
       key={comment.id}
       comment={comment}
       outdated={outdated}
       outsideDiff={outsideDiff}
+      apart={apart}
+      readOnly={!commentable}
       onEdit={(body) => review.edit(comment.id, body)}
       onDelete={() => review.remove(comment.id)}
       onStatus={(status) => review.setStatus(comment.id, status)}
@@ -971,7 +1081,8 @@ function FileBody({
         aria-label={`Add a comment on ${side} line ${line}`}
         title="Add a comment — Shift-click another line to cover a range"
         className={cn(
-          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-[20px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 transition-opacity duration-fast focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
+          PHONE_TOUCH_REACH_CLASS,
+          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-[20px] max-sm:-left-[8px] max-sm:size-[28px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 transition-opacity duration-fast focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
           shown && 'opacity-100',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -1062,7 +1173,9 @@ function FileBody({
             className={BAND_BUTTON}
             onClick={() =>
               void reveal(from, from + count - 1, (got) => {
-                setRevealedBelow((current) => current + got);
+                setRevealedBelow((current) =>
+                  Math.max(current, revealedBelow + got),
+                );
                 if (got < count) {
                   setTotal(from + got - 1);
                 }
@@ -1098,7 +1211,9 @@ function FileBody({
       orphans.length > 0 ||
       wholeFile !== undefined ? (
         <div className="flex flex-col gap-2 border-b border-border p-3">
-          {[...fileComments, ...otherLoose].map(thread)}
+          {[...fileComments, ...otherLoose].map((entry) =>
+            thread({ ...entry, apart: true }),
+          )}
           {orphans.map(lineEditor)}
           {wholeFile !== undefined ? (
             <ReviewCommentEditor

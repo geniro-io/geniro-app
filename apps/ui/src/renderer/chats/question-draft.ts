@@ -221,6 +221,15 @@ function settleRequest(key: string, stored: boolean, requestId: string): void {
   }
 }
 
+/** Drops the answer to `requestId` once the daemon has it, for a surface whose card leaves before it could show the verdict. */
+export function settleQuestionDraft(runId: string, requestId: string): void {
+  for (const [key, open] of openDrafts) {
+    if (key.startsWith(`${runId}:`) && open.requestIds.has(requestId)) {
+      dropDraft(open);
+    }
+  }
+}
+
 /** One question's answer as it is sent: the labels picked, then the words typed. */
 export function joinParts(parts: string[]): string {
   return parts.filter((part) => part.length > 0).join(', ');
@@ -286,6 +295,21 @@ export function addToHeldAnswer({
     images: [...draft.images, ...images.map((image) => ({ ...image, owner }))],
   }));
   return true;
+}
+
+/** Marks `label` as the pick of a thread's one question, unless an answer to it was already begun. */
+export function markOption(
+  runId: string,
+  questions: readonly { secret: boolean }[],
+  label: string,
+): void {
+  const { store } = openDraftOf(
+    draftKeyOf(runId, questions),
+    !questions.some((question) => question.secret),
+  );
+  if (isEmpty(store.get())) {
+    store.set((draft) => ({ ...draft, picked: { 0: [label] } }));
+  }
 }
 
 /**

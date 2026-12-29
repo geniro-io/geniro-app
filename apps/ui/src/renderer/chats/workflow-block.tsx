@@ -1,8 +1,8 @@
-import { Circle, Waypoints, Workflow as WorkflowIcon } from 'lucide-react';
+import { Circle, Waypoints } from 'lucide-react';
 import { memo, useContext } from 'react';
 
-import { PanelActionRow } from '../components/panel-link-row';
 import { StateGlyph } from '../components/state-mark';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
@@ -16,13 +16,8 @@ import {
   BlockStatusIcon,
   REVEALABLE_CARD_CLASS,
 } from './block-shell';
+import { INSPECTOR_NAME_CLASS, InspectorRow } from './inspector-parts';
 import { formatElapsed, RunSettledContext } from './live-row';
-import {
-  SHELF_COMPACT_ONLY_CLASS,
-  SHELF_COUNTER_CLASS,
-  SHELF_LABEL_CLASS,
-  SHELF_WIDE_ONLY_CLASS,
-} from './shelf-chip';
 import { useThreadOverride } from './thread-ui-memory';
 import { workflowCardStatus, type WorkflowEntry } from './transcript-groups';
 import { WorkFoldCard } from './work-fold-card';
@@ -155,6 +150,7 @@ function StepRow({
         aria-label={`Show the agents of ${phase ?? 'this step'}`}
         onClick={() => setOverride(!open)}
         className="flex min-h-[26px] w-full min-w-0 items-center gap-[9px] rounded-md text-left text-[13px] transition-colors duration-fast hover:bg-accent focus-outline">
+        <FoldChevron open={open} className="size-[14px] text-hint" />
         <span className="flex size-[14px] shrink-0 items-center justify-center">
           <StepMark status={status} />
         </span>
@@ -415,76 +411,8 @@ function WorkflowMark({ status }: { status: BlockStatus }): React.JSX.Element {
 }
 
 /**
- * The workflow that is running RIGHT NOW, as a shelf chip above the composer.
- *
- * A press takes the reader to its card in the transcript rather than opening
- * anything here: the card is where the roster, the script and the result
- * already live, and a second surface repeating half of them is how two readings
- * of one workflow come to disagree.
- *
- * The NAME truncates and the figures do not, which is the shelf's own rule —
- * the numbers are what the chip is for, and a `5 agents · 73k tokens` clipped to
- * `5 agen…` says nothing at all.
- */
-export function WorkflowChip({
-  entry,
-  onReveal,
-  folded = false,
-}: {
-  entry: WorkflowEntry;
-  onReveal: (workflowId: string) => void;
-  /** The folded shelf leaves it to the "All N" chip beside it. */
-  folded?: boolean;
-}): React.JSX.Element {
-  const runSettledAt = useContext(RunSettledContext);
-  const status = workflowShellStatus(entry, runSettledAt);
-  const heading = workflowHeading(entry);
-  const facts = workflowFactsParts(entry).join(' · ');
-  return (
-    <button
-      type="button"
-      data-slot="workflow-chip"
-      data-shelf-stand-in={folded ? 'all-workflows' : undefined}
-      data-workflow={entry.id}
-      title={facts === '' ? heading : `${heading} · ${facts}`}
-      aria-label={`Show the workflow ${heading} in the transcript`}
-      onClick={() => onReveal(entry.id)}
-      className={cn(
-        SHELF_COUNTER_CLASS,
-        'max-w-96',
-        folded && SHELF_WIDE_ONLY_CLASS,
-      )}>
-      <span className={cn('contents', SHELF_WIDE_ONLY_CLASS)}>
-        <WorkflowMark status={status} />
-      </span>
-      {/* Folded, the mark's spinner would read as a busy button. */}
-      <WorkflowIcon
-        aria-hidden="true"
-        data-slot="workflow-glyph"
-        className={cn('size-3.5 shrink-0', SHELF_COMPACT_ONLY_CLASS)}
-      />
-      <span className={cn('min-w-0 truncate font-medium', SHELF_LABEL_CLASS)}>
-        {heading}
-      </span>
-      {facts === '' ? null : (
-        <span
-          className={cn(
-            'shrink-0 text-muted-foreground tabular-nums',
-            SHELF_LABEL_CLASS,
-          )}>
-          {facts}
-        </span>
-      )}
-    </button>
-  );
-}
-
-/**
- * One workflow in the side panel's list — the same statement as the chip, in
- * the shape the panel's other rows take.
- *
- * `PanelActionRow` rather than `PanelLinkRow`: the press goes to a card in this
- * window, and the outward-link glyph is a promise about where a press lands.
+ * One workflow in the Details, its figures on a second line; a press goes to its
+ * card in the transcript.
  */
 export function WorkflowPanelRow({
   entry,
@@ -498,12 +426,23 @@ export function WorkflowPanelRow({
   const heading = workflowHeading(entry);
   const facts = workflowFactsParts(entry, { withRunning: false }).join(' · ');
   return (
-    <PanelActionRow
-      onClick={() => onReveal(entry.id)}
-      title={heading}
-      tooltip={facts === '' ? heading : `${heading} · ${facts}`}
-      icon={<WorkflowMark status={status} />}
-      meta={facts === '' ? undefined : facts}
-    />
+    <InspectorRow
+      icon={Waypoints}
+      trailing={<WorkflowMark status={status} />}
+      detail={
+        facts === '' ? null : (
+          <p className="m-0 pb-[4px] pl-[24px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+            {facts}
+          </p>
+        )
+      }>
+      <button
+        type="button"
+        title={`Show ${heading} in the chat`}
+        className={INSPECTOR_NAME_CLASS}
+        onClick={() => onReveal(entry.id)}>
+        {heading}
+      </button>
+    </InspectorRow>
   );
 }

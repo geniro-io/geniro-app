@@ -15,7 +15,7 @@ import {
 import { startThreadSchema } from './start-thread.schema';
 
 /**
- * `start_thread` — offered only on a command-center manager turn. `tools/call`
+ * `start_thread` — offered only to the command center's manager and a project's own chat. `tools/call`
  * skips `isOffered`, so the command center refuses any other run from its row.
  */
 export class StartThreadTool extends BaseMcpTool {
@@ -29,15 +29,18 @@ export class StartThreadTool extends BaseMcpTool {
   }
 
   protected isOffered({ runId, memberId }: McpListContext): boolean {
-    return this.managers.canManage(runId, memberId);
+    return this.managers.canReachThreads(runId, memberId);
   }
 
-  protected instructions(): string {
-    return startThreadInstructions();
+  protected instructions({ runId, memberId }: McpListContext): string {
+    return startThreadInstructions(this.managers.canManage(runId, memberId));
   }
 
-  protected inputSchema(): Record<string, unknown> {
-    return startThreadSchema();
+  protected inputSchema({
+    runId,
+    memberId,
+  }: McpListContext): Record<string, unknown> {
+    return startThreadSchema(this.managers.canManage(runId, memberId));
   }
 
   protected async run(

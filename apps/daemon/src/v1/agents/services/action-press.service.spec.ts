@@ -135,6 +135,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
 
     expect(sendMessage).toHaveBeenCalledWith('run-a', 'continue', [], {
       clientMessageId: 'client-1',
+      byPerson: true,
     });
     expect(result.outcome).toEqual({
       actionSeq: seq,
@@ -235,6 +236,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
     await presses.pressChat('run-a', seq, 'c1', 'desktop');
     expect(sendMessage).toHaveBeenLastCalledWith('run-a', 'go', [], {
       clientMessageId: 'c1',
+      byPerson: true,
     });
     expect(await actions.live('run-a')).toEqual([]);
   });
@@ -456,7 +458,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         Promise.resolve({
           state: 'failed',
           error:
-            'pid 48211 is no longer a process this thread may stop; stopped none',
+            'pid 48211 is no longer a process this chat may stop; stopped none',
         });
       const seq = await publishedSeq('stop-preview');
 
@@ -465,7 +467,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
       expect(result.outcome).toMatchObject({
         state: 'failed',
         error:
-          'pid 48211 is no longer a process this thread may stop; stopped none',
+          'pid 48211 is no longer a process this chat may stop; stopped none',
       });
       expect(await actions.live('run-a')).toMatchObject([
         { seq, lastOutcome: { state: 'failed' } },
@@ -515,7 +517,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
       finish({
         state: 'failed',
         error:
-          'pid 48211 is no longer a process this thread may stop; stopped none',
+          'pid 48211 is no longer a process this chat may stop; stopped none',
       });
 
       await expect(pressed).rejects.toMatchObject({
@@ -707,6 +709,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
         {
           clientMessageId: (first![3] as { clientMessageId: string })
             .clientMessageId,
+          byPerson: false,
         },
       ]);
       expect(await lastOutcome('check')).toMatchObject({ state: 'succeeded' });

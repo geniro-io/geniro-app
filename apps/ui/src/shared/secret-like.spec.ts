@@ -46,6 +46,9 @@ describe('looksSecret', () => {
     ['PACKAGE', '@modelcontextprotocol/server-filesystem'],
     ['VERSION', '1.2.3-beta.4'],
     ['LIST', 'alpha,beta,gamma,delta,epsilon'],
+    ['GITHUB_TOKEN', '${GITHUB_TOKEN}'],
+    ['API_KEY', '${env:API_KEY}'],
+    ['AUTH_HEADER', 'Bearer ${TOKEN}'],
   ])('counts %s=%s as a setting', (name, value) => {
     expect(looksSecret(name, value)).toBe(false);
   });

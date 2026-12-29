@@ -30,6 +30,10 @@ export class TeamReviewService {
         undefined,
         message.storedText,
         { payload: message.review, ownTurn: true },
+        undefined,
+        false,
+        undefined,
+        true,
       ),
     );
   }

@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { basename } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
@@ -10,33 +11,57 @@ import {
 import { RunDao } from '../../agents/dao/run.dao';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { pointerGet } from '../../agents/utils/a2ui/a2ui-apply';
+import { hasHiddenText } from '../../agents/utils/hidden-text';
 import {
   type ManagedCommandOptions,
   type ManagedCommandResult,
   runManagedCommand,
 } from '../../agents/utils/managed-command';
-import { maskedTail, SECRET_MARGIN } from '../../agents/utils/masked-tail';
 import { isWithinDirectory } from '../../agents/utils/path-within';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
+import { ensureManagerFolder } from '../../command-center/utils/manager-folder';
 import { redactSecrets } from '../../diagnostics/utils/redact';
+import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
+import { nearestProjectOf } from '../../projects/utils/nearest-project';
+import { PluginPlaceDao } from '../dao/plugin-place.dao';
+import { PluginRecordDao } from '../dao/plugin-record.dao';
+import type { PluginPlaceState } from '../entity/plugin-place.entity';
 import {
+  type ApprovedPlugin,
   type Plugin,
-  PLUGIN_BUTTON_OUTPUT_TAIL_MAX,
   PLUGIN_ENV_VALUE_MAX,
   PLUGIN_ERROR_TEXT_MAX,
+  PLUGIN_INPUT_PREFIX,
   PLUGIN_MIN_REFRESH_MS,
   PLUGIN_NOT_JSON_HEAD,
   PLUGIN_OUTPUT_MAX_CHARS,
   PLUGIN_REFRESH_SLACK_MS,
   type PluginBlock,
   type PluginButtonFile,
+  type PluginLastRun,
+  type PluginPlace,
+  type PluginPlaceRequest,
   type PluginPress,
+  type PluginProjectBlocks,
   type PluginRunResult,
+  type PluginScheduleStanding,
+  type PluginSummaryReading,
   type StoredPlugin,
 } from '../plugins.types';
-import { pluginButtonWire, pluginRowButtons } from '../utils/plugin-file';
+import {
+  pluginButtonWire,
+  pluginCheckButton,
+  pluginPlaces,
+  pluginRowButtons,
+} from '../utils/plugin-file';
+import { plannedRun } from '../utils/plugin-next-run';
+import { withPluginRunFiles } from '../utils/plugin-run-files';
+import { readPluginSummary } from '../utils/plugin-summary';
+import { PluginButtonRunService } from './plugin-button-run.service';
 import { PluginEventBus } from './plugin-events.bus';
+import { PluginInstallsService } from './plugin-installs.service';
+import { PluginPagesService } from './plugin-pages.service';
 import { PluginStoreService } from './plugin-store.service';
 
 /** The shell line form every plugin command and button runs as. */
@@ -46,26 +71,167 @@ export type PluginCommandRunner = (
   options: ManagedCommandOptions,
 ) => Promise<ManagedCommandResult>;
 
-/** Where one run's plugins run, and the folders that make a plugin's list match it. */
+/** Every command and button reads its own plugin's files from the folder this names. */
+const PLUGIN_DIR_ENV = 'GENIRO_PLUGIN_DIR';
+
+/** Where plugins run, and the folders that make a plugin's list match it. */
 interface RunPlace {
   folder: string;
   candidates: string[];
+  /** A project's own folder, with no thread. */
+  isProject: boolean;
+  /** The project whose place this is, or null outside every one. */
+  projectId: string | null;
+}
+
+/** What a run here keeps its values under: its project, or '' for a plugin that stands everywhere at once. */
+function keptUnder(
+  plugin: Pick<Plugin, 'folders'>,
+  { projectId }: Pick<RunPlace, 'projectId'>,
+): string {
+  return plugin.folders.length === 0 ? '' : (projectId ?? '');
+}
+
+/** An approved plugin whose command may run now. */
+interface Runnable {
+  plugin: Plugin;
+  approved: ApprovedPlugin;
+}
+
+/** Where a plugin stands: a place counts only when the approved and the live `plugin.yaml` both name it. */
+function standsIn(stored: StoredPlugin): PluginPlace[] {
+  const approved = stored.approved?.plugin;
+  if (!approved) {
+    return [];
+  }
+  const live = pluginPlaces(stored.manifest ?? approved);
+  return pluginPlaces(approved).filter((place) => live.includes(place));
+}
+
+function withoutData(result: PluginRunResult): PluginRunResult {
+  return { ...result, data: null };
 }
 
 interface CachedRun {
   result: PluginRunResult;
-  hash: string;
+  /** The approved version it ran, its places aside. */
+  contentHash: string;
   startedAt: number;
 }
 
-type PressOutcome = Pick<PluginPress, 'exitCode' | 'outputTail' | 'error'>;
+function keptData(
+  result: PluginRunResult,
+  previous: CachedRun | undefined,
+  contentHash: string,
+): PluginRunResult {
+  return result.error !== null && previous?.contentHash === contentHash
+    ? {
+        ...result,
+        data: previous.result.data,
+        summary: previous.result.summary,
+      }
+    : result;
+}
 
 function keyOf(...parts: string[]): string {
   return parts.join('\u0000');
 }
 
+/** One plugin in one place: two projects may share a folder, and each keeps values of its own. */
+function placeKey(
+  slug: string,
+  plugin: Pick<Plugin, 'folders'>,
+  place: RunPlace,
+  ...of: string[]
+): string {
+  return keyOf(slug, place.folder, keptUnder(plugin, place), ...of);
+}
+
+/** What one press holds: a check the whole place, whose run and message are one in every folder of it. */
+function pressingKey(
+  slug: string,
+  plugin: Plugin,
+  place: RunPlace,
+  buttonId: string,
+): string {
+  return pluginCheckButton(plugin)?.id === buttonId
+    ? keyOf(slug, '', keptUnder(plugin, place), buttonId)
+    : placeKey(slug, plugin, place, buttonId);
+}
+
 function cut(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+/**
+ * What a button's command gets: from the data the daemon holds, `*` read as the
+ * row pressed, and from the fields of the page it names. Nothing is run with a
+ * value missing, cut or not shown for what it is.
+ */
+function pressValues(
+  button: PluginButtonFile,
+  data: unknown,
+  item: number | undefined,
+  inputs: Record<string, string>,
+): Record<string, string> {
+  const sources = Object.entries(button.env ?? {});
+  const fields = new Set(
+    sources.flatMap(([, source]) =>
+      source.startsWith(PLUGIN_INPUT_PREFIX)
+        ? [source.slice(PLUGIN_INPUT_PREFIX.length)]
+        : [],
+    ),
+  );
+  const stray = Object.keys(inputs).find((id) => !fields.has(id));
+  if (stray !== undefined) {
+    throw new BadRequestException(
+      'PLUGIN_INPUT_UNKNOWN',
+      `Button ${button.id} takes no field ${stray}`,
+    );
+  }
+  const env: Record<string, string> = {};
+  for (const [name, source] of sources) {
+    const value = source.startsWith(PLUGIN_INPUT_PREFIX)
+      ? inputs[source.slice(PLUGIN_INPUT_PREFIX.length)]
+      : pointerGet(data, rowPointer(source, item));
+    if (value === undefined || value === null) {
+      throw new BadRequestException(
+        'PLUGIN_NO_DATA',
+        `There is nothing at ${source || '/'} for ${name}`,
+      );
+    }
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    if (text.length > PLUGIN_ENV_VALUE_MAX || text.includes('\u0000')) {
+      throw new BadRequestException(
+        'PLUGIN_VALUE_TOO_LONG',
+        `The value at ${source || '/'} for ${name} is longer than ${PLUGIN_ENV_VALUE_MAX} characters`,
+      );
+    }
+    if (source.startsWith(PLUGIN_INPUT_PREFIX) && hasHiddenText(text, true)) {
+      throw new BadRequestException(
+        'PLUGIN_INPUT_HIDDEN',
+        `The text typed for ${name} holds invisible or bidirectional characters`,
+      );
+    }
+    env[name] = text;
+  }
+  return env;
+}
+
+function rowPointer(pointer: string, item: number | undefined): string {
+  if (!pointer.split('/').includes('*')) {
+    return pointer;
+  }
+  if (item === undefined) {
+    throw new BadRequestException(
+      'PLUGIN_ROW_REQUIRED',
+      'Not run: the page did not say which row was pressed.',
+    );
+  }
+  return pointer
+    .split('/')
+    .map((part) => (part === '*' ? String(item) : part))
+    .join('/');
 }
 
 /** Whether one of `candidates` is inside one of the plugin's folders; an empty list matches every folder. */
@@ -84,17 +250,21 @@ export function pluginMatchesFolder(
 }
 
 /**
- * Runs approved plugin commands in a run's folder and keeps the last result
- * per (plugin, folder) in memory — lost on restart, by decision. One run at
- * a time per (plugin, folder): a second caller joins the first. The file is
- * read once per run, and the command run is the one parsed from that same
- * text, so an edit between the check and the spawn cannot slip through.
+ * Runs approved plugin commands in a thread's folder, or for a project in its
+ * own, and keeps the last result per (plugin, folder, project) in memory —
+ * lost on restart, by decision. One run at a time for each: a second caller joins
+ * the first, so a thread in the project's folder and the project itself share
+ * both. The command, its buttons and the files they read come from
+ * the approved copy, so an edit between the check and the spawn cannot slip in.
  */
 @Injectable()
 export class PluginRunnerService {
   private readonly cache = new Map<string, CachedRun>();
   private readonly inFlight = new Map<string, Promise<PluginRunResult>>();
+  private readonly outdated = new WeakSet<Promise<PluginRunResult>>();
   private readonly presses = new Map<string, PluginPress>();
+  /** The button runs under way, by the key of their press. */
+  private readonly pressing = new Map<string, Promise<PluginPress>>();
   private runCommand: PluginCommandRunner = runManagedCommand;
 
   constructor(
@@ -103,6 +273,12 @@ export class PluginRunnerService {
     private readonly runs: RunDao,
     private readonly roots: ProjectRootsService,
     private readonly events: PluginEventBus,
+    private readonly projects: ProjectDao,
+    private readonly pages: PluginPagesService,
+    private readonly buttons: PluginButtonRunService,
+    private readonly installs: PluginInstallsService,
+    private readonly records: PluginRecordDao,
+    private readonly placeStates: PluginPlaceDao,
   ) {}
 
   /** Test seam: the process runner. */
@@ -126,77 +302,176 @@ export class PluginRunnerService {
 
   /** The enabled plugins whose folders take in this run's folder, with their last result here. */
   async blocksForRun(runId: string): Promise<PluginBlock[]> {
-    const place = await this.placeOf(runId);
-    if (place === null) {
-      return [];
-    }
+    const place = await this.placeOfRun(runId);
+    return place === null ? [] : this.blocksAt(place, false);
+  }
+
+  /** The plugins that stand by this project. */
+  async blocksForProject(
+    projectId: string,
+    summaryOnly: boolean,
+  ): Promise<PluginProjectBlocks> {
+    const project = await this.projectOrThrow(projectId);
+    const folder = existingDirectory(project.folder);
+    const place =
+      folder === null
+        ? {
+            folder: project.folder,
+            candidates: [project.folder],
+            isProject: true,
+            projectId,
+          }
+        : await this.placeAt(folder, true, projectId);
+    return {
+      blocks: await this.blocksAt(place, summaryOnly),
+      folder: place.folder,
+      folderFound: folder !== null,
+    };
+  }
+
+  private async blocksAt(
+    place: RunPlace,
+    summaryOnly: boolean,
+  ): Promise<PluginBlock[]> {
     const blocks: PluginBlock[] = [];
     for (const stored of await this.store.list()) {
-      const plugin = stored.plugin;
+      const approved = stored.approved?.plugin ?? null;
+      const live = stored.manifest ?? approved;
       if (
-        plugin === null ||
-        !plugin.enabled ||
-        !pluginMatchesFolder(plugin, place.candidates)
+        live === null ||
+        (stored.plugin === null && approved === null) ||
+        !live.enabled ||
+        !pluginMatchesFolder(live, place.candidates) ||
+        (place.isProject && !this.standsInProject(stored, live))
       ) {
         continue;
       }
       blocks.push({
-        slug: stored.slug,
-        name: plugin.name,
-        state: stored.state,
-        hash: stored.hash,
-        folder: place.folder,
-        folderName: basename(place.candidates.at(-1) ?? place.folder),
-        view: plugin.view,
-        refreshMinutes: plugin.refresh_minutes,
-        buttons: plugin.buttons.map(pluginButtonWire),
-        result:
-          this.cache.get(keyOf(stored.slug, place.folder))?.result ?? null,
-        presses: plugin.buttons.flatMap(
-          ({ id }) =>
-            this.presses.get(keyOf(stored.slug, id, place.folder)) ?? [],
-        ),
+        ...this.blockOf(stored, live, place, summaryOnly),
+        ...(await this.checksOf(stored, live, place)),
       });
     }
     return blocks;
   }
 
+  private standsInProject(stored: StoredPlugin, live: Plugin): boolean {
+    return live.folders.length > 0 && standsIn(stored).includes('project');
+  }
+
   /**
-   * The plugin's data in this run's folder. `force` (the user's ↻) always runs, joining a run already in flight; otherwise the cached
+   * What is drawn is the approved copy; the live file says only whether and
+   * where it shows, so a changed plugin can still be switched off. One never
+   * approved is its name, its state and Review.
+   */
+  private blockOf(
+    stored: StoredPlugin,
+    live: Plugin,
+    place: RunPlace,
+    summaryOnly: boolean,
+  ): Omit<PluginBlock, 'schedule' | 'check' | 'lastRun'> {
+    const approved = stored.approved?.plugin ?? null;
+    const page = this.pages.pageOf(stored);
+    const shown = approved ?? live;
+    const result =
+      this.cache.get(placeKey(stored.slug, shown, place))?.result ?? null;
+    return {
+      slug: stored.slug,
+      name: (approved ?? live).name,
+      state: stored.state,
+      error: stored.error,
+      hash: stored.hash,
+      contentHash: stored.approved?.contentHash ?? null,
+      folder: place.folder,
+      folderName: basename(place.candidates.at(-1) ?? place.folder),
+      view: approved === null ? [] : (approved.view ?? null),
+      page: page.page,
+      pageError: page.error,
+      refreshMinutes: (approved ?? live).refresh_minutes,
+      buttons: (approved?.buttons ?? []).map(pluginButtonWire),
+      summary:
+        approved?.summary === undefined
+          ? null
+          : (result?.summary ?? readPluginSummary(approved.summary, null)),
+      everyFolder: live.folders.length === 0,
+      places: standsIn(stored),
+      placesOn: pluginPlaces(live),
+      result: result === null || !summaryOnly ? result : withoutData(result),
+      presses: (approved?.buttons ?? []).flatMap(
+        ({ id }) =>
+          this.presses.get(placeKey(stored.slug, shown, place, id)) ?? [],
+      ),
+    };
+  }
+
+  /** How the plugin's own runs stand here: its schedule, Check now and the last run. */
+  private async checksOf(
+    stored: StoredPlugin,
+    live: Plugin,
+    place: RunPlace,
+  ): Promise<Pick<PluginBlock, 'schedule' | 'check' | 'lastRun'>> {
+    const shown = stored.approved?.plugin ?? live;
+    const check = pluginCheckButton(shown)?.id ?? null;
+    if (check === null) {
+      return { schedule: null, check: null, lastRun: null };
+    }
+    const projectId = keptUnder(shown, place);
+    const pluginId = await this.installs.standingId(stored.slug);
+    const state =
+      pluginId === null
+        ? null
+        : await this.placeStates.read(pluginId, projectId);
+    return {
+      check,
+      lastRun:
+        state === null || state.lastRun === null
+          ? null
+          : (JSON.parse(state.lastRun) as PluginLastRun),
+      schedule: scheduleStanding(stored, live, state, {
+        runsHere: shown.folders.length === 0 || projectId !== '',
+      }),
+    };
+  }
+
+  /**
+   * The plugin's data in this place. `force` (the user's ↻) always runs, joining a run already in flight; otherwise the cached
    * result answers while it is fresh — counted from when its run started,
    * `refresh_minutes` and never under a minute, less a few seconds' slack
-   * so a timer tick on the dot still runs.
+   * so a timer tick on the dot still runs. `summaryOnly` leaves the data out of
+   * the answer, never out of what is kept.
    */
   async run(
     slug: string,
-    runId: string,
-    options: { force?: boolean; skipCache?: boolean } = {},
+    at: PluginPlaceRequest,
+    options: { force?: boolean; summaryOnly?: boolean } = {},
   ): Promise<PluginRunResult> {
-    return this.runAt(slug, await this.requirePlace(runId), options);
+    const result = await this.runAt(slug, await this.requirePlace(at), options);
+    return options.summaryOnly === true ? withoutData(result) : result;
   }
 
   private async runAt(
     slug: string,
     place: RunPlace,
-    options: { force?: boolean; skipCache?: boolean },
+    options: { force?: boolean },
+    waited = false,
   ): Promise<PluginRunResult> {
     const stored = await this.store.getOrThrow(slug);
-    const plugin = this.runnable(stored, place);
-    const key = keyOf(slug, place.folder);
+    const { plugin, approved } = this.runnable(stored, place);
+    const { contentHash } = approved;
+    const key = placeKey(slug, plugin, place);
     const joined = this.inFlight.get(key);
     if (joined !== undefined) {
-      return options.skipCache
+      // One wait at most: what runs after it started later than this request.
+      return this.outdated.has(joined) && !waited
         ? joined
             .catch(() => undefined)
-            .then(() => this.runAt(slug, place, options))
+            .then(() => this.runAt(slug, place, options, true))
         : joined;
     }
     const cached = this.cache.get(key);
     if (
       options.force !== true &&
-      options.skipCache !== true &&
       cached !== undefined &&
-      cached.hash === stored.hash
+      cached.contentHash === contentHash
     ) {
       const period = Math.max(
         plugin.refresh_minutes * 60_000,
@@ -207,12 +482,23 @@ export class PluginRunnerService {
       }
     }
     const startedAt = Date.now();
-    const running = this.runData(slug, plugin, place.folder)
+    const running: Promise<PluginRunResult> = this.runData(
+      slug,
+      plugin,
+      approved,
+      place,
+    )
       .then((result) => {
-        if (this.inFlight.get(key) === running) {
-          this.cache.set(key, { result, hash: stored.hash, startedAt });
+        if (this.inFlight.get(key) !== running) {
+          return result;
         }
-        return result;
+        const kept = keptData(result, this.cache.get(key), contentHash);
+        this.cache.set(key, {
+          result: kept,
+          contentHash,
+          startedAt: this.outdated.has(running) ? 0 : startedAt,
+        });
+        return kept;
       })
       .finally(() => {
         if (this.inFlight.get(key) === running) {
@@ -224,22 +510,29 @@ export class PluginRunnerService {
   }
 
   /**
-   * Run one of the plugin's buttons in this run's folder. `dataAt` is the
+   * Run one of the plugin's buttons in this place. `dataAt` is the
    * result the user saw: a cache that moved on since is refused
    * `PLUGIN_DATA_CHANGED`, so values reach the command only from data the
    * user was shown — read here from the daemon's own copy, never the client's.
+   * The one thing taken from the client is text typed on the plugin's page, and
+   * only for the fields the approved button names; such a button always asks, and
+   * the question shows that text.
    * The press and how it ended are kept, and announced as they change, so a
    * client that lost the answer or came back later still learns both.
    */
   async press(
     slug: string,
     buttonId: string,
-    runId: string,
-    dataAt: string,
+    at: PluginPlaceRequest,
+    {
+      dataAt,
+      item,
+      inputs = {},
+    }: { dataAt: string; item?: number; inputs?: Record<string, string> },
   ): Promise<PluginPress> {
-    const place = await this.requirePlace(runId);
+    const place = await this.requirePlace(at);
     const stored = await this.store.getOrThrow(slug);
-    const plugin = this.runnable(stored, place);
+    const { plugin, approved } = this.runnable(stored, place);
     const button = plugin.buttons.find(
       (candidate) => candidate.id === buttonId,
     );
@@ -250,51 +543,166 @@ export class PluginRunnerService {
       );
     }
     if (
-      pluginRowButtons(plugin.view).some((row) => row.buttonId === buttonId)
+      pluginRowButtons(plugin.view ?? []).some(
+        (row) => row.buttonId === buttonId,
+      )
     ) {
       throw new BadRequestException(
         'PLUGIN_ROW_BUTTON',
         'Not run: a button in a list cannot tell which row you pressed. Ask an agent to move it out of the list.',
       );
     }
-    const cached = this.cache.get(keyOf(slug, place.folder));
+    const cached = this.cache.get(placeKey(slug, plugin, place));
     if (
       cached === undefined ||
       cached.result.at !== dataAt ||
-      cached.hash !== stored.hash
+      cached.contentHash !== approved.contentHash
     ) {
       throw new ConflictException(
         'PLUGIN_DATA_CHANGED',
         'Not run: the data changed. Look again and press once more.',
       );
     }
-    const env: Record<string, string> = {};
-    for (const [name, pointer] of Object.entries(button.env ?? {})) {
-      const value = pointerGet(cached.result.data, pointer);
-      if (value === undefined || value === null) {
-        throw new BadRequestException(
-          'PLUGIN_NO_DATA',
-          `The data has nothing at ${pointer || '/'} for ${name}`,
-        );
-      }
-      const text = typeof value === 'string' ? value : JSON.stringify(value);
-      if (text.length > PLUGIN_ENV_VALUE_MAX || text.includes('\u0000')) {
-        throw new BadRequestException(
-          'PLUGIN_VALUE_TOO_LONG',
-          `The value at ${pointer || '/'} for ${name} is longer than ${PLUGIN_ENV_VALUE_MAX} characters`,
-        );
-      }
-      env[name] = text;
+    if (cached.result.error !== null) {
+      throw new ConflictException(
+        'PLUGIN_DATA_CHANGED',
+        'Not run: the last refresh failed, so this data may be old. Refresh and press again.',
+      );
     }
-    const busyKey = keyOf(slug, buttonId, place.folder);
-    if (this.presses.get(busyKey)?.finishedAt === null) {
+    return this.pressed(slug, { plugin, approved }, button, place, {
+      env: pressValues(button, cached.result.data, item, inputs),
+      item: item ?? null,
+      onMessage: false,
+      by: 'user',
+    });
+  }
+
+  /** Check now: the button the schedule or the message names, which needs neither the plugin's data nor a row. */
+  async check(slug: string, at: PluginPlaceRequest): Promise<PluginPress> {
+    const place = await this.requirePlace(at);
+    const runnable = this.runnable(await this.store.getOrThrow(slug), place);
+    return this.pressed(slug, runnable, this.checkButton(runnable), place, {
+      env: {},
+      item: null,
+      onMessage: false,
+      by: 'user',
+    });
+  }
+
+  /** The schedule's own press, whether or not the plugin is shown anywhere. */
+  async runScheduled(slug: string, projectId: string): Promise<PluginPress> {
+    const place = await this.ownPlace(projectId);
+    const runnable = this.runnable(await this.store.getOrThrow(slug), place);
+    if (runnable.plugin.schedule?.on !== true) {
+      throw new ConflictException(
+        'PLUGIN_SCHEDULE_OFF',
+        'Its schedule was switched off',
+      );
+    }
+    return this.pressed(slug, runnable, this.checkButton(runnable), place, {
+      env: {},
+      item: null,
+      onMessage: false,
+      by: 'schedule',
+    });
+  }
+
+  /**
+   * A button of a message, on the item at `row` of what the run printed then.
+   * The user may answer several items at once, so a press waits for the one
+   * before it instead of being refused.
+   */
+  async pressItem(
+    slug: string,
+    buttonId: string,
+    projectId: string,
+    { data, row }: { data: unknown; row: number },
+  ): Promise<PluginPress> {
+    const place = await this.ownPlace(projectId);
+    const read = async (): Promise<Runnable> =>
+      this.runnable(await this.store.getOrThrow(slug), place);
+    let runnable = await read();
+    const busy = (): Promise<PluginPress> | undefined =>
+      this.pressing.get(pressingKey(slug, runnable.plugin, place, buttonId));
+    for (let before = busy(); before !== undefined; before = busy()) {
+      await before.catch(() => undefined);
+      runnable = await read();
+    }
+    const button = runnable.plugin.buttons.find(({ id }) => id === buttonId);
+    if (button === undefined) {
+      throw new NotFoundException(
+        'PLUGIN_BUTTON_NOT_FOUND',
+        `Plugin ${slug} has no button ${buttonId}`,
+      );
+    }
+    return this.pressed(slug, runnable, button, place, {
+      env: pressValues(button, data, row, {}),
+      item: row,
+      onMessage: true,
+      by: 'user',
+    });
+  }
+
+  private checkButton({ plugin }: Runnable): PluginButtonFile {
+    const button = pluginCheckButton(plugin);
+    if (button === null) {
+      throw new BadRequestException(
+        'PLUGIN_NO_CHECK',
+        'This plugin has nothing to check: no schedule and no message',
+      );
+    }
+    return button;
+  }
+
+  /** Run a button once per place at a time, keep how it went and look at the data again. */
+  private pressed(
+    slug: string,
+    runnable: Runnable,
+    button: PluginButtonFile,
+    place: RunPlace,
+    given: {
+      env: Record<string, string>;
+      item: number | null;
+      onMessage: boolean;
+      by: PluginLastRun['by'];
+    },
+  ): Promise<PluginPress> {
+    const busyKey = pressingKey(slug, runnable.plugin, place, button.id);
+    if (this.pressing.has(busyKey)) {
       throw new ConflictException(
         'PLUGIN_BUSY',
         'This button is already running here',
       );
     }
+    const running = this.toEnd(slug, runnable, button, place, given).finally(
+      () => this.pressing.delete(busyKey),
+    );
+    this.pressing.set(busyKey, running);
+    return running;
+  }
+
+  private async toEnd(
+    slug: string,
+    { plugin, approved }: Runnable,
+    button: PluginButtonFile,
+    place: RunPlace,
+    {
+      env,
+      item,
+      onMessage,
+      by,
+    }: {
+      env: Record<string, string>;
+      item: number | null;
+      onMessage: boolean;
+      by: PluginLastRun['by'];
+    },
+  ): Promise<PluginPress> {
+    const pressKey = placeKey(slug, plugin, place, button.id);
     const press: PluginPress = {
-      buttonId,
+      buttonId: button.id,
+      item,
+      onMessage,
       startedAt: new Date().toISOString(),
       finishedAt: null,
       exitCode: null,
@@ -302,7 +710,7 @@ export class PluginRunnerService {
       error: null,
     };
     const keep = (kept: PluginPress): void => {
-      this.presses.set(busyKey, kept);
+      this.presses.set(pressKey, kept);
       this.events.publish({ slug });
     };
     keep(press);
@@ -313,9 +721,32 @@ export class PluginRunnerService {
     try {
       ended = {
         ...press,
-        ...(await this.runButton(slug, button, place.folder, env)),
+        ...(await this.buttons.run({
+          slug,
+          plugin,
+          approved,
+          button,
+          projectId: keptUnder(plugin, place),
+          env,
+          by,
+          command: ({ line, ...options }) =>
+            this.runFrom(slug, approved, {
+              ...options,
+              label: `plugin-button:${slug}:${button.id}`,
+              command: SHELL,
+              args: ['-c', line],
+              cwd: place.folder,
+              processes: this.processes,
+              keepOutput: 'tail',
+              endGroupOnExit: true,
+            }),
+        })),
       };
-      void this.run(slug, runId, { skipCache: true }).catch(() => undefined);
+      this.outdate(placeKey(slug, plugin, place));
+      // Nobody may be looking: a client that is asks for the data itself.
+      if (by === 'user') {
+        void this.runAt(slug, place, {}).catch(() => undefined);
+      }
     } finally {
       ended.finishedAt = new Date().toISOString();
       keep(ended);
@@ -323,52 +754,32 @@ export class PluginRunnerService {
     return ended;
   }
 
-  private async runButton(
+  /** Run a command from the approved copy, whose files stay in place until it ends. */
+  private async runFrom(
     slug: string,
-    button: PluginButtonFile,
-    folder: string,
-    env: Record<string, string>,
-  ): Promise<PressOutcome> {
-    const result = await this.runCommand({
-      label: `plugin-button:${slug}:${button.id}`,
-      command: SHELL,
-      args: ['-c', button.command],
-      cwd: folder,
-      timeoutMs: button.timeout_minutes * 60_000,
-      processes: this.processes,
-      env,
-      maxOutputChars: PLUGIN_BUTTON_OUTPUT_TAIL_MAX + SECRET_MARGIN,
-      keepOutput: 'tail',
-      endGroupOnExit: true,
-    });
-    const outputTail = maskedTail(
-      result.output ?? '',
-      PLUGIN_BUTTON_OUTPUT_TAIL_MAX,
-    );
-    if (result.spawnError !== undefined) {
-      return {
-        exitCode: null,
-        outputTail,
-        error: `could not start: ${result.spawnError}`,
-      };
+    approved: ApprovedPlugin,
+    options: ManagedCommandOptions,
+  ): Promise<ManagedCommandResult> {
+    const release = this.store.hold(slug, approved.hash);
+    try {
+      return await this.runCommand({
+        ...options,
+        env: { ...options.env, [PLUGIN_DIR_ENV]: approved.dir },
+      });
+    } finally {
+      release();
     }
-    if (result.timedOut) {
-      return {
-        exitCode: null,
-        outputTail,
-        error: `timed out after ${button.timeout_minutes} min`,
-      };
+  }
+
+  private outdate(key: string): void {
+    const running = this.inFlight.get(key);
+    if (running !== undefined) {
+      this.outdated.add(running);
     }
-    return {
-      exitCode: result.code,
-      outputTail,
-      error:
-        result.code === 0
-          ? null
-          : result.code === null
-            ? 'killed by a signal'
-            : `exit ${result.code}`,
-    };
+    const cached = this.cache.get(key);
+    if (cached !== undefined) {
+      this.cache.set(key, { ...cached, startedAt: 0 });
+    }
   }
 
   /** Forget every result of `slug`, as after a delete. */
@@ -383,36 +794,89 @@ export class PluginRunnerService {
     }
   }
 
-  private runnable(stored: StoredPlugin, place: RunPlace): Plugin {
-    if (stored.plugin === null) {
+  private runnable(stored: StoredPlugin, place: RunPlace): Runnable {
+    const { plugin, approved } = stored;
+    if (plugin === null) {
       throw new BadRequestException(
         'PLUGIN_INVALID',
-        stored.error ?? 'the plugin file does not read',
+        stored.error ?? 'the plugin files do not read',
       );
     }
-    if (!pluginMatchesFolder(stored.plugin, place.candidates)) {
+    if (!pluginMatchesFolder(plugin, place.candidates)) {
       throw new BadRequestException(
         'PLUGIN_FOLDER_MISMATCH',
         `Plugin ${stored.slug} is not set to show in ${place.folder}`,
       );
     }
-    if (stored.state !== 'approved') {
+    if (place.isProject && plugin.folders.length === 0) {
+      throw new BadRequestException(
+        'PLUGIN_NOT_IN_PROJECT',
+        `Plugin ${stored.slug} is set to every folder, so it does not stand by a project`,
+      );
+    }
+    if (stored.state !== 'approved' || approved === null) {
       throw new BadRequestException(
         'PLUGIN_NOT_APPROVED',
         `Plugin ${stored.slug} changed since it was approved; review and approve it first`,
       );
     }
-    if (!stored.plugin.enabled) {
+    if (place.isProject && !standsIn(stored).includes('project')) {
+      throw new BadRequestException(
+        'PLUGIN_NOT_IN_PROJECT',
+        `Plugin ${stored.slug} is not set to stand by a project`,
+      );
+    }
+    if (!plugin.enabled) {
       throw new BadRequestException(
         'PLUGIN_DISABLED',
         `Plugin ${stored.slug} is switched off`,
       );
     }
-    return stored.plugin;
+    return { plugin, approved };
   }
 
-  private async requirePlace(runId: string): Promise<RunPlace> {
-    const place = await this.placeOf(runId);
+  /**
+   * The place a request names: a thread, or a project with the folder the client
+   * showed. A project's folder can move while its page is open, so one that is no
+   * longer the project's is refused rather than run somewhere the user did not see.
+   */
+  private async requirePlace({
+    runId,
+    projectId,
+    folder,
+  }: PluginPlaceRequest): Promise<RunPlace> {
+    if (
+      projectId !== undefined &&
+      folder !== undefined &&
+      runId === undefined
+    ) {
+      const project = await this.projectOrThrow(projectId);
+      const current = existingDirectory(project.folder);
+      if (folder !== (current ?? project.folder)) {
+        throw new ConflictException(
+          'PLUGIN_FOLDER_CHANGED',
+          "Not run: the project's folder changed. Look again and press once more.",
+        );
+      }
+      if (current === null) {
+        throw new BadRequestException(
+          'PLUGIN_FOLDER_INVALID',
+          `Project folder not found: ${project.folder}`,
+        );
+      }
+      return this.placeAt(current, true, projectId);
+    }
+    if (
+      runId === undefined ||
+      projectId !== undefined ||
+      folder !== undefined
+    ) {
+      throw new BadRequestException(
+        'PLUGIN_PLACE_INVALID',
+        'Name either a thread (runId) or a project with its folder (projectId and folder)',
+      );
+    }
+    const place = await this.placeOfRun(runId);
     if (place === null) {
       throw new BadRequestException(
         'PLUGIN_FOLDER_INVALID',
@@ -422,19 +886,69 @@ export class PluginRunnerService {
     return place;
   }
 
-  /**
-   * The run's folder and what counts as being in it: the folder itself and,
-   * for a board card's worktree or another git worktree, the folder it was
-   * cut from. Null for a run that is gone or has no usable folder.
-   */
-  private async placeOf(runId: string): Promise<RunPlace | null> {
+  private async projectOrThrow(projectId: string): Promise<{ folder: string }> {
+    const project = await this.projects.getById(projectId);
+    if (project === null) {
+      throw new NotFoundException('PROJECT_NOT_FOUND', 'No such project');
+    }
+    return project;
+  }
+
+  /** Null for a run that is gone or has no usable folder. */
+  private async placeOfRun(runId: string): Promise<RunPlace | null> {
     const run = await this.runs.getById(runId);
     const folder =
       run === null || run.cwd === null ? null : existingDirectory(run.cwd);
-    return folder === null ? null : this.placeAt(folder);
+    return folder === null
+      ? null
+      : this.placeAt(folder, false, run?.projectId ?? null);
   }
 
-  private async placeAt(folder: string): Promise<RunPlace> {
+  /** Where the plugin runs with nobody there: a project's own folder, or the manager's for one that stands everywhere. */
+  private async ownPlace(projectId: string): Promise<RunPlace> {
+    if (projectId === '') {
+      const own = ensureManagerFolder();
+      // The real path, by which the manager's own block goes.
+      return this.placeAt(existingDirectory(own) ?? own, false, null);
+    }
+    const { folder } = await this.projectOrThrow(projectId);
+    const current = existingDirectory(folder);
+    if (current === null) {
+      throw new BadRequestException(
+        'PLUGIN_FOLDER_INVALID',
+        `Project folder not found: ${folder}`,
+      );
+    }
+    return this.placeAt(current, false, projectId);
+  }
+
+  /** The projects a plugin with folders runs for by itself: each whose folder lies in them. */
+  async projectsOf(plugin: Pick<Plugin, 'resolvedFolders'>): Promise<string[]> {
+    const ids: string[] = [];
+    for (const project of await this.projects.listRefs()) {
+      const folder = existingDirectory(project.folder);
+      if (
+        folder !== null &&
+        pluginMatchesFolder(
+          plugin,
+          (await this.placeAt(folder, true, project.id)).candidates,
+        )
+      ) {
+        ids.push(project.id);
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * The folder and what counts as being in it: the folder itself and, for a
+   * board card's worktree or another git worktree, the folder it was cut from.
+   */
+  private async placeAt(
+    folder: string,
+    isProject: boolean,
+    projectId: string | null,
+  ): Promise<RunPlace> {
     const roots = await this.roots.rootsOf([folder]);
     const root = roots.get(folder);
     const rootFolder = root === undefined ? null : existingDirectory(root);
@@ -444,25 +958,53 @@ export class PluginRunnerService {
         rootFolder === null || rootFolder === folder
           ? [folder]
           : [folder, rootFolder],
+      isProject,
+      projectId:
+        projectId ??
+        nearestProjectOf(
+          rootFolder ?? folder,
+          await this.projects.listRefs(),
+          homedir(),
+        )?.id ??
+        null,
     };
   }
 
   private async runData(
     slug: string,
     plugin: Plugin,
-    folder: string,
+    approved: ApprovedPlugin,
+    place: RunPlace,
   ): Promise<PluginRunResult> {
-    const result = await this.runCommand({
-      label: `plugin:${slug}`,
-      command: SHELL,
-      args: ['-c', plugin.command],
-      cwd: folder,
-      timeoutMs: plugin.timeout_seconds * 1000,
-      processes: this.processes,
-      maxOutputChars: PLUGIN_OUTPUT_MAX_CHARS,
-      keepOutput: 'head',
-      endGroupOnExit: true,
-    });
+    const summaryOf = (data: unknown): PluginSummaryReading | null =>
+      plugin.summary === undefined
+        ? null
+        : readPluginSummary(plugin.summary, data);
+    const pluginId = await this.installs.standingId(slug);
+    const records =
+      pluginId === null
+        ? []
+        : await this.records.listFor(
+            pluginId,
+            keptUnder(plugin, place),
+            new Date(),
+          );
+    const result = await withPluginRunFiles(
+      { records, saves: false },
+      ({ env }) =>
+        this.runFrom(slug, approved, {
+          label: `plugin:${slug}`,
+          command: SHELL,
+          args: ['-c', plugin.command],
+          cwd: place.folder,
+          timeoutMs: plugin.timeout_seconds * 1000,
+          processes: this.processes,
+          env,
+          maxOutputChars: PLUGIN_OUTPUT_MAX_CHARS,
+          keepOutput: 'head',
+          endGroupOnExit: true,
+        }),
+    );
     const at = new Date().toISOString();
     const stderrTail = cut(
       redactSecrets(result.stderr.slice(-PLUGIN_ERROR_TEXT_MAX * 2)),
@@ -474,6 +1016,7 @@ export class PluginRunnerService {
       error: cut(redactSecrets(error), PLUGIN_ERROR_TEXT_MAX),
       exitCode: result.code,
       stderrTail,
+      summary: summaryOf(null),
     });
     if (result.spawnError !== undefined) {
       return failed(`could not start: ${result.spawnError}`);
@@ -490,12 +1033,14 @@ export class PluginRunnerService {
       return failed('the command printed more than 1 MB');
     }
     try {
+      const data = JSON.parse(result.stdout) as unknown;
       return {
         at,
-        data: JSON.parse(result.stdout) as unknown,
+        data,
         error: null,
         exitCode: 0,
         stderrTail,
+        summary: summaryOf(data),
       };
     } catch {
       return failed(
@@ -503,4 +1048,41 @@ export class PluginRunnerService {
       );
     }
   }
+}
+
+/** The schedule as the switches stand, and when it runs next while it runs at all. */
+function scheduleStanding(
+  { state, plugin, approved }: StoredPlugin,
+  live: Plugin,
+  place: PluginPlaceState | null,
+  { runsHere }: { runsHere: boolean },
+): PluginScheduleStanding | null {
+  const schedule = live.schedule ?? approved?.plugin?.schedule;
+  if (schedule === undefined) {
+    return null;
+  }
+  const paused = (place?.pausedAt ?? null) !== null;
+  const runs =
+    state === 'approved' &&
+    plugin?.enabled === true &&
+    schedule.on &&
+    runsHere &&
+    !paused;
+  const next = runs
+    ? (plannedRun(
+        schedule,
+        place ?? { nextRunAt: null, plannedFrom: null },
+        new Date(),
+      )?.nextRunAt ??
+      place?.nextRunAt ??
+      null)
+    : null;
+  return {
+    on: schedule.on,
+    days: schedule.days,
+    times: [...schedule.times].sort(),
+    nextRunAt: next?.toISOString() ?? null,
+    paused,
+    runsHere,
+  };
 }

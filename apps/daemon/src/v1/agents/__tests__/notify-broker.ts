@@ -16,6 +16,7 @@ export function notifyBrokerForSpecs(
     {
       updateWithoutActivity: async () => undefined,
       clearUserFlag: async () => false,
+      userFlagOf: async () => null,
       ...runDao,
     } as unknown as RunDao,
     bus,

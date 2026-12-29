@@ -104,7 +104,7 @@ describe('ProjectMcpServers', () => {
     expect(
       container?.querySelector('[data-slot="load-failed"]'),
     ).not.toBeNull();
-    expect(container?.textContent).not.toContain('No MCP servers yet');
+    expect(container?.textContent).not.toContain('No connections yet');
   });
 
   it('switches a shared server off for this project alone', async () => {
@@ -154,40 +154,49 @@ describe('ProjectMcpServers', () => {
     });
   });
 
-  it('keeps the first of two presses that land before the daemon answers', async () => {
-    let answerFirst!: (value: { names: string[] }) => void;
-    const setProjectMcpRegistryDisabled = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise<{ names: string[] }>((resolve) => {
-            answerFirst = resolve;
-          }),
-      )
-      .mockResolvedValueOnce({ names: ['linear', 'github'] });
-    const api = {
+  it('says why a global server does nothing here, and shows its switch off', async () => {
+    await renderPanel({
       listMcpRegistryServers: vi.fn().mockResolvedValue({
-        servers: twoShared(),
-        projectDisabled: [],
+        servers: [
+          aRegistryServer({
+            id: 'project/p1/linear',
+            scope: 'project',
+            projectId: 'p1',
+            name: 'linear',
+          }),
+          aRegistryServer({
+            id: 'global/linear',
+            name: 'linear',
+            signIn: 'oauth',
+            status: 'needs_sign_in',
+          }),
+          aRegistryServer({ id: 'global/github', name: 'github' }),
+          aRegistryServer({ id: 'global/notion', name: 'notion' }),
+        ],
+        projectDisabled: ['github'],
+        redirectUri: null,
       }),
-      setProjectMcpRegistryDisabled,
+    });
+    const read = (id: string) => {
+      const row = document.querySelector(`[data-server-id="${id}"]`);
+      return {
+        reason:
+          row?.querySelector('[data-slot="mcp-row-state"]')?.textContent ??
+          null,
+        on: row?.querySelector('[role="switch"]')?.getAttribute('aria-checked'),
+      };
     };
-    await renderPanel(api);
 
-    await press('linear');
-    await press('github');
-    await act(async () => {
-      answerFirst({ names: ['linear'] });
+    expect(read('global/linear')).toEqual({
+      reason: 'Not used here · this project has its own linear',
+      on: 'false',
     });
-    await settle();
-
-    expect(setProjectMcpRegistryDisabled).toHaveBeenCalledTimes(2);
-    expect(setProjectMcpRegistryDisabled).toHaveBeenNthCalledWith(2, {
-      projectId: 'p1',
-      mcpProjectDisabledRequestDto: { names: ['linear', 'github'] },
+    expect(read('global/github')).toEqual({
+      reason: 'Off for this project · every project',
+      on: 'false',
     });
-    expect(switchOf('linear')?.getAttribute('aria-checked')).toBe('false');
-    expect(switchOf('github')?.getAttribute('aria-checked')).toBe('false');
+    expect(read('global/notion').on).toBe('true');
+    expect(read('project/p1/linear').on).toBe('true');
   });
 
   it('puts the switches back to the daemon’s last answer when a write is refused', async () => {
@@ -219,7 +228,7 @@ describe('ProjectMcpServers', () => {
 });
 
 describe('ProjectMcpServers — adding and moving into the project', () => {
-  it('offers Add server and Move from your CLIs… for this project, and neither on a paired phone', async () => {
+  it('offers Add and Bring in… for this project, and neither on a paired phone', async () => {
     const api = {
       listMcpRegistryServers: vi
         .fn()
@@ -230,8 +239,8 @@ describe('ProjectMcpServers — adding and moving into the project', () => {
       [...(container?.querySelectorAll('button') ?? [])].map(
         (button) => button.textContent?.trim() ?? '',
       );
-    expect(labels()).toContain('Add server');
-    expect(labels()).toContain('Move from your CLIs…');
+    expect(labels()).toContain('Add');
+    expect(labels()).toContain('Bring in…');
 
     await act(async () => {
       root?.render(
@@ -245,8 +254,8 @@ describe('ProjectMcpServers — adding and moving into the project', () => {
       );
     });
     await settle();
-    expect(labels()).not.toContain('Add server');
-    expect(labels()).not.toContain('Move from your CLIs…');
+    expect(labels()).not.toContain('Add');
+    expect(labels()).not.toContain('Bring in…');
   });
 
   it('opens the move window from the project page with that project as the place to move to', async () => {
@@ -257,7 +266,7 @@ describe('ProjectMcpServers — adding and moving into the project', () => {
     });
 
     const move = [...(container?.querySelectorAll('button') ?? [])].find(
-      (button) => button.textContent?.trim() === 'Move from your CLIs…',
+      (button) => button.textContent?.trim() === 'Bring in…',
     );
     await act(async () => {
       move?.click();
@@ -291,17 +300,13 @@ describe('ProjectMcpServers — a server off in Geniro', () => {
     expect(toggle?.getAttribute('aria-checked')).toBe('false');
     expect(toggle?.disabled).toBe(false);
     expect(toggle?.title).toBe(OFF_EVERYWHERE_HINT);
-    expect(OFF_EVERYWHERE_HINT).toBe(
-      'Off in Geniro; turning it on here turns it on in Geniro',
-    );
-    expect(document.body.textContent).toContain('Off in Geniro · ');
-    expect(document.body.textContent).not.toContain('every agent');
+    expect(document.body.textContent).toContain('Off · every project');
 
     await press('stand-off');
     expect(setEnabled).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('Turn stand-off on in Geniro?');
+    expect(document.body.textContent).toContain('Turn stand-off on?');
     expect(document.body.textContent).toContain(
-      'stand-off is off in Geniro now. Turning it on here turns it on in every project',
+      'stand-off is off everywhere now. Turning it on here turns it on in every project',
     );
     await act(async () => {
       [...document.querySelectorAll('button')]

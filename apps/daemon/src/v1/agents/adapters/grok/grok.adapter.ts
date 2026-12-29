@@ -33,6 +33,7 @@ import {
   type AgentSessionListing,
   type AgentSessionReadInput,
   type AgentSessionsInput,
+  agentStepUnmeasured,
   type AgentTurnInput,
   type NO_PLAN_LIMITS,
   type ScriptPermissionRulesReading,
@@ -86,6 +87,7 @@ import {
   GROK_USAGE_TIMEOUT_MS,
   GROK_USER_INSTRUCTIONS_REASON,
 } from './grok.const';
+import { GROK_MARK } from './grok.mark';
 import { GrokAcpSession } from './grok-session';
 import {
   grokApprovalPosture,
@@ -161,6 +163,7 @@ export class GrokAdapter extends AgentAdapter {
           'Signs itself in — Settings offers the sign-in; no API key to enter.',
         ],
         icon: 'terminal',
+        mark: GROK_MARK,
       },
       lightModel: null,
       autoCompact: { kind: 'unavailable', reason: GROK_AUTO_COMPACT_REASON },
@@ -171,6 +174,7 @@ export class GrokAdapter extends AgentAdapter {
       },
       questionToolName: null,
       questionsCostAskPosture: false,
+      questionRefusalCarriesWords: false,
       hostQuestionToolReason: GROK_QUESTION_TOOL_REASON,
       hostQuestionDeferredReason: GROK_QUESTION_DEFERRED_REASON,
       resumeKeepsInstructionsReason: null,
@@ -205,6 +209,7 @@ export class GrokAdapter extends AgentAdapter {
       ],
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason: GROK_ONE_SHOT_REASON,
+      agentStepUnavailableReason: agentStepUnmeasured('Grok'),
       options: [],
       resumeOnlyUnavailableReason: null,
       promptCacheWarmupUnavailableReason: GROK_PROMPT_CACHE_REASON,

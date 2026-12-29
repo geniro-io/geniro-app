@@ -1,16 +1,20 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { parseArtifactPreviewHash } from '../shared/artifact-preview-route';
+import {
+  parseArtifactPreviewHash,
+  parsePluginPictureHash,
+} from '../shared/artifact-preview-route';
 import { parseBrowserWindowHash } from '../shared/browser-window-route';
 import { renderLoadedApp } from './boot-app';
 import { ErrorBoundary } from './components/error-boundary';
 import { PairingScreen } from './components/pairing-screen';
+import { shrinkPageForKeyboard } from './keyboard-shrinks-page';
 import {
   installRemoteBridge,
   onRemotePairingLost,
 } from './remote/install-remote-bridge';
-import { isRemoteRuntime, readSession } from './remote/remote-session';
+import { isRemoteRuntime, readPairing } from './remote/remote-session';
 import { recoverFromStaleBundles } from './stale-bundle';
 import { initTheme, setThemePreference } from './theme/apply-theme';
 import { installWindowControlsInset } from './window-controls';
@@ -55,6 +59,7 @@ function applyStoredTheme(): void {
  */
 export function startRenderer(): void {
   installRemoteBridge();
+  shrinkPageForKeyboard();
 
   // Before anything is imported lazily — the app itself is, a few lines down.
   recoverFromStaleBundles();
@@ -76,6 +81,9 @@ export function startRenderer(): void {
     const artifactPreview = isRemoteRuntime()
       ? null
       : parseArtifactPreviewHash(window.location.hash);
+    const pluginPicture = isRemoteRuntime()
+      ? null
+      : parsePluginPictureHash(window.location.hash);
 
     function showPairing(): void {
       root.render(
@@ -97,6 +105,15 @@ export function startRenderer(): void {
         );
         return;
       }
+      if (pluginPicture !== null) {
+        setThemePreference(pluginPicture.theme);
+        void renderLoadedApp(root, () =>
+          import('./chats/plugin-picture-root').then((module) => ({
+            App: module.pluginPictureApp(pluginPicture),
+          })),
+        );
+        return;
+      }
       applyStoredTheme();
       window.geniro.onSettingsChanged(applyStoredTheme);
       if (browserWindow !== null) {
@@ -110,20 +127,27 @@ export function startRenderer(): void {
       if (!isRemoteRuntime()) {
         installWindowControlsInset(window.geniro);
       }
-      void renderLoadedApp(root, () => import('./App'));
+      void renderLoadedApp(root, async () => {
+        const { retireThreadCards } =
+          await import('./command-center/retire-thread-cards');
+        retireThreadCards();
+        return import('./App');
+      });
     }
 
     if (isRemoteRuntime()) {
       // A phone's browser has no preload bridge and therefore no daemon
       // token either — it has to ask the gateway whether this browser was
-      // already let in before it can show anything else.
+      // already let in before it can show anything else. A Mac that gives no
+      // answer signs nobody out: the app says so and keeps trying, and hears
+      // from the event stream if this browser turns out not to be paired.
       onRemotePairingLost(showPairing);
-      void readSession().then((session) => {
-        if (session.paired) {
-          renderApp();
+      void readPairing().then((pairing) => {
+        if (pairing === 'unpaired') {
+          showPairing();
           return;
         }
-        showPairing();
+        renderApp();
       });
     } else {
       renderApp();

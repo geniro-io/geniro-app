@@ -5,13 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RunConfig } from '../../shared/contracts';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
-import { ChatListHeader } from '../chats/chat-list-header';
+import { ChatListMenu } from '../chats/chat-list-menu';
 import {
-  NewChatButton,
   pickSavedConfiguration,
   savedConfigurationGroups,
 } from '../chats/new-chat-button';
-import { InboxToggle } from '../command-center/inbox-toggle';
 import { PageHeader } from './page-header';
 import { Button } from './ui/button';
 import { PHONE_TOUCH_BAR_CLASS } from './ui/touch-reach';
@@ -35,32 +33,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function header(onPick = vi.fn()): HTMLElement {
+const NOBODY = { agents: [], teams: [], projects: [] };
+
+function menu(onPick = vi.fn()): HTMLElement {
   return render(
-    <ChatListHeader
-      archived={false}
-      onLeaveArchive={() => {}}
-      filterControl={null}
-      newChat={
-        <NewChatButton
-          configs={[CONFIG]}
-          projects={[]}
-          onNewChat={() => {}}
-          onApply={() => {}}
-          onCreate={() => {}}
-          onManage={() => {}}
-        />
-      }
+    <ChatListMenu
+      show="all"
+      onShow={() => {}}
+      waitingCount={0}
+      waitingFailed={false}
+      workingCount={0}
+      preset="any"
+      onWindowChange={() => {}}
+      projects={[]}
+      projectId={null}
+      onProjectChange={() => {}}
+      onReset={() => {}}
+      card={null}
       onNewGroup={() => {}}
       onContinueSession={() => {}}
-      savedConfigurations={{
-        groups: savedConfigurationGroups([CONFIG], []),
+      savedSetups={{
+        groups: savedConfigurationGroups([CONFIG], NOBODY, []),
         onPick,
       }}
-      filter="all"
-      onFilter={() => {}}
-      waitingCount={0}
-      workingCount={0}
     />,
   );
 }
@@ -68,7 +63,7 @@ function header(onPick = vi.fn()): HTMLElement {
 const textOf = (el: Element): string => (el.textContent ?? '').trim();
 
 describe('the phone header actions', () => {
-  it('makes every action of a page header a 40px tile or 40px tall on a phone', () => {
+  it('makes every action of a page header a 44px tile or 44px tall on a phone', () => {
     const el = render(
       <PageHeader
         title="Teams"
@@ -87,28 +82,24 @@ describe('the phone header actions', () => {
     );
   });
 
-  it('lists the saved configurations in the chat list ⋯ sheet on a phone and runs the pick', () => {
+  it('lists the saved setups in the chat list’s sheet on a phone and runs the pick', () => {
     stubPhoneViewport();
     const onPick = vi.fn();
-    const el = header(onPick);
+    const el = menu(onPick);
+    const rowOf = (text: string): HTMLElement | undefined =>
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[data-slot="composer-panel-row"]',
+        ),
+      ].find((row) => textOf(row).startsWith(text));
     act(() => {
       el.querySelector<HTMLButtonElement>(
-        'button[aria-label="More list actions"]',
+        'button[aria-label="Filter chats"]',
       )!.click();
     });
-    const rows = [
-      ...document.body.querySelectorAll(
-        '[role="option"], [role="menuitem"], button',
-      ),
-    ];
-    const row = rows.find((item) => textOf(item).startsWith('Review on main'));
-    expect(row, 'the configuration row').toBeTruthy();
-    expect(
-      rows.some((item) => textOf(item).startsWith('New configuration…')),
-    ).toBe(true);
-    act(() => {
-      (row as HTMLElement).click();
-    });
+    act(() => rowOf('Saved setups')!.click());
+    expect(rowOf('New setup…')).toBeDefined();
+    act(() => rowOf('Review on main')!.click());
     expect(onPick).toHaveBeenCalledWith(CONFIG.id);
   });
 
@@ -116,25 +107,11 @@ describe('the phone header actions', () => {
     const actions = { onApply: vi.fn(), onCreate: vi.fn(), onManage: vi.fn() };
     pickSavedConfiguration(CONFIG.id, [CONFIG], actions);
     expect(actions.onApply).toHaveBeenCalledWith(CONFIG);
-    const [commands] = savedConfigurationGroups([CONFIG], []).slice(-1);
+    const [commands] = savedConfigurationGroups([CONFIG], NOBODY, []).slice(-1);
     for (const item of commands!.items) {
       pickSavedConfiguration(item.value, [CONFIG], actions);
     }
     expect(actions.onCreate).toHaveBeenCalledTimes(1);
     expect(actions.onManage).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws the Inbox on a phone 40px tall and at least 40px wide', () => {
-    const el = render(
-      <InboxToggle
-        count={3}
-        split="3 questions"
-        open={false}
-        phone
-        onOpen={() => {}}
-      />,
-    );
-    const names = el.querySelector('button')!.className.split(/\s+/);
-    expect(names).toEqual(expect.arrayContaining(['h-touch', 'min-w-touch']));
   });
 });

@@ -107,14 +107,14 @@ describe('McpAddServerSheet — its container', () => {
     await renderSheet();
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
-    expect(buttonNamed('Add server')).toBeDefined();
+    expect(buttonNamed('Add')).toBeDefined();
   });
 
   it('holds the dialog’s close while the server is being added', async () => {
     api.addMcpRegistryServer.mockReturnValue(new Promise(() => {}));
     await renderSheet();
     await typeIn('#mcp-server-name', 'notion');
-    await press(buttonNamed('Command'));
+    await press(buttonNamed('Program on this Mac'));
     await typeIn('#mcp-server-command', 'npx notion-mcp');
     // Add waits for the look for matching copies to answer.
     await vi.waitFor(async () => {
@@ -123,10 +123,10 @@ describe('McpAddServerSheet — its container', () => {
           setTimeout(resolve, 50);
         });
       });
-      expect(buttonNamed('Add server')?.disabled).toBe(false);
+      expect(buttonNamed('Add')?.disabled).toBe(false);
     });
 
-    await press(buttonNamed('Add server'));
+    await press(buttonNamed('Add'));
 
     expect(api.addMcpRegistryServer).toHaveBeenCalled();
     expect(
@@ -166,7 +166,8 @@ describe('McpAddServerSheet — the name', () => {
 describe('McpAddServerSheet — a variable’s Secret switch', () => {
   it('ticks Secret for a name that looks like a key as it is typed, until the switch is set by hand', async () => {
     await renderSheet();
-    await press(buttonNamed('Command'));
+    await press(buttonNamed('Program on this Mac'));
+    await press(buttonNamed('For developers'));
     await press(buttonNamed('Add variable'));
 
     await typeIn('input[aria-label="Variable name"]', 'GITHUB_TOKEN');
@@ -177,6 +178,20 @@ describe('McpAddServerSheet — a variable’s Secret switch', () => {
 
     await typeIn('input[aria-label="Variable name"]', 'GITHUB_TOKEN_OLD');
     expect(switchNamed('Secret').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('keeps the same field under the caret when the value turns out to be a reference', async () => {
+    await renderSheet();
+    await press(buttonNamed('Program on this Mac'));
+    await press(buttonNamed('For developers'));
+    await press(buttonNamed('Add variable'));
+    await typeIn('input[aria-label="Variable name"]', 'GITHUB_TOKEN');
+    const field = fieldOf('input[aria-label="Secret value"]');
+
+    await typeIn('input[aria-label="Secret value"]', '${MY_TOKEN}');
+
+    expect(switchNamed('Secret').getAttribute('aria-checked')).toBe('false');
+    expect(fieldOf('input[aria-label="Value"]')).toBe(field);
   });
 });
 
@@ -241,7 +256,7 @@ describe('McpAddServerSheet — editing a server', () => {
 
   it('shows the stored key as {"secret": true} in JSON, and saves what the JSON says', async () => {
     const edit = await renderEdit(vi.fn());
-    await press(buttonNamed('JSON'));
+    await press(buttonNamed('Edit as JSON'));
     const json =
       document.querySelector<HTMLTextAreaElement>('#mcp-server-json')!;
     expect(JSON.parse(json.value).headers).toEqual({

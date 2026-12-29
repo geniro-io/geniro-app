@@ -83,6 +83,7 @@ describe('useManagerChoice', () => {
       effort: 'high',
       contextWindow: '272k',
       modelParameters: { fast: 'on' },
+      savedAgentId: 'tony',
       approval: 'auto',
       autoCompactPercent: 80,
     };
@@ -103,7 +104,7 @@ describe('useManagerChoice', () => {
     expect(latest?.choice).toBeNull();
   });
 
-  it('falls back to a blank choice on the first CLI this machine has when the saved one is gone, keeping auto-compact and dropping the approval', async () => {
+  it('falls back to a blank choice on the first CLI this machine has when the saved one is gone, keeping auto-compact and dropping the approval and the saved agent', async () => {
     await mount(
       [
         detection('claude', true),
@@ -117,6 +118,7 @@ describe('useManagerChoice', () => {
         effort: null,
         contextWindow: null,
         modelParameters: {},
+        savedAgentId: 'tony',
         approval: 'auto',
         autoCompactPercent: 80,
       },
@@ -129,6 +131,7 @@ describe('useManagerChoice', () => {
       effort: null,
       contextWindow: null,
       modelParameters: {},
+      savedAgentId: null,
       approval: null,
       autoCompactPercent: 80,
     });
@@ -143,6 +146,7 @@ describe('useManagerChoice', () => {
       effort: null,
       contextWindow: null,
       modelParameters: {},
+      savedAgentId: null,
       approval: null,
       autoCompactPercent: null,
     };

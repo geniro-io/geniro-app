@@ -6,10 +6,11 @@ export interface Chord {
   shift?: boolean;
 }
 
-export type ShortcutArea = 'threads' | 'window' | 'composer';
+export type ShortcutArea = 'threads' | 'tasks' | 'window' | 'composer';
 
 export const SHORTCUT_AREA_LABELS: Record<ShortcutArea, string> = {
-  threads: 'Threads',
+  threads: 'Chats',
+  tasks: 'Tasks',
   window: 'Window and panels',
   composer: 'Message composer',
 };
@@ -27,6 +28,7 @@ export const SHORTCUT_IDS = [
   'transcript-bottom',
   'find-in-thread',
   'chat-search',
+  'new-task',
   'toggle-sidebar',
   'terminal',
   'browser',
@@ -37,6 +39,7 @@ export const SHORTCUT_IDS = [
   'focus-composer',
   'composer-settings',
   'dictate',
+  'accept-suggestion',
   'send',
   'newline',
   'stop',
@@ -62,25 +65,32 @@ export const MENU_COMMANDS = [
 
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
+export const PAGE_CHORD_SHORTCUTS = [
+  'browser',
+  'terminal',
+  'chat-search',
+  'thread-by-number',
+] as const satisfies readonly ShortcutId[];
+
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: 'new-thread',
     area: 'threads',
-    label: 'New thread',
+    label: 'New chat',
     chords: [{ code: 'KeyN', meta: true }],
   },
   {
     id: 'close-thread',
     area: 'threads',
-    label: 'Close the open thread (the window, when none is open)',
+    label: 'Close the open chat (the window, when none is open)',
     chords: [{ code: 'KeyW', meta: true }],
   },
   {
     id: 'next-thread',
     area: 'threads',
-    label: 'Next thread in the list',
+    label: 'Next chat in the list',
     chords: [
       { code: 'BracketRight', meta: true, shift: true },
       { code: 'Tab', ctrl: true },
@@ -89,7 +99,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: 'previous-thread',
     area: 'threads',
-    label: 'Previous thread in the list',
+    label: 'Previous chat in the list',
     chords: [
       { code: 'BracketLeft', meta: true, shift: true },
       { code: 'Tab', ctrl: true, shift: true },
@@ -98,26 +108,26 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: 'thread-by-number',
     area: 'threads',
-    label: 'Open the thread at that place in the list',
+    label: 'Open the chat at that place in the list',
     chords: DIGITS.map((digit) => ({ code: `Digit${digit}`, meta: true })),
     span: true,
   },
   {
     id: 'next-waiting',
     area: 'threads',
-    label: 'Next thread waiting on you',
+    label: 'Next chat waiting on you',
     chords: [{ code: 'KeyJ', meta: true, shift: true }],
   },
   {
     id: 'archive-thread',
     area: 'threads',
-    label: 'Archive the open thread',
+    label: 'Archive the open chat',
     chords: [{ code: 'KeyA', meta: true, alt: true }],
   },
   {
     id: 'rename-thread',
     area: 'threads',
-    label: 'Rename the open thread',
+    label: 'Rename the open chat',
     chords: [{ code: 'KeyR', meta: true, alt: true }],
   },
   {
@@ -135,7 +145,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: 'find-in-thread',
     area: 'threads',
-    label: 'Find in the open thread',
+    label: 'Find in the open chat',
     chords: [
       { code: 'KeyF', meta: true },
       { code: 'KeyF', ctrl: true },
@@ -153,9 +163,15 @@ export const SHORTCUTS: readonly Shortcut[] = [
     ],
   },
   {
+    id: 'new-task',
+    area: 'tasks',
+    label: 'New task on the board',
+    chords: [{ code: 'KeyC' }],
+  },
+  {
     id: 'toggle-sidebar',
     area: 'window',
-    label: 'Show or hide the chat list',
+    label: 'Show or hide the left column',
     chords: [{ code: 'KeyB', meta: true }],
   },
   {
@@ -170,7 +186,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: 'browser',
     area: 'window',
-    label: "Show or hide the thread's browser",
+    label: "Show or hide the chat's browser",
     chords: [{ code: 'KeyB', meta: true, shift: true }],
   },
   {
@@ -206,7 +222,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: 'composer-settings',
     area: 'composer',
-    label: 'Mode, model and effort',
+    label: 'Permissions, model and thinking',
     chords: [
       { code: 'KeyM', meta: true, shift: true },
       { code: 'KeyI', meta: true, shift: true },
@@ -218,6 +234,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
     area: 'composer',
     label: 'Dictate: press to start and stop, or hold to talk',
     chords: [{ code: 'KeyD', meta: true }],
+  },
+  {
+    id: 'accept-suggestion',
+    area: 'composer',
+    label: 'Put the suggested reply in the empty message field',
+    chords: [{ code: 'Tab' }, { code: 'ArrowRight' }],
   },
   {
     id: 'send',
@@ -288,6 +310,7 @@ const KEY_GLYPHS: Record<string, string> = {
   Enter: '↩',
   ArrowUp: '↑',
   ArrowDown: '↓',
+  ArrowRight: '→',
 };
 
 const ACCELERATOR_KEYS: Record<string, string> = {
@@ -301,6 +324,7 @@ const ACCELERATOR_KEYS: Record<string, string> = {
   Enter: 'Enter',
   ArrowUp: 'Up',
   ArrowDown: 'Down',
+  ArrowRight: 'Right',
 };
 
 function keyName(code: string, names: Record<string, string>): string {
@@ -339,7 +363,10 @@ export function primaryKeys(id: ShortcutId): string {
 }
 
 export function acceleratorOf(id: ShortcutId): string {
-  const chord = shortcutOf(id).chords[0]!;
+  return acceleratorOfChord(shortcutOf(id).chords[0]!);
+}
+
+export function acceleratorOfChord(chord: Chord): string {
   return [
     chord.meta ? 'Cmd' : null,
     chord.ctrl ? 'Ctrl' : null,

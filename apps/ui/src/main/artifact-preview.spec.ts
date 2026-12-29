@@ -1,14 +1,19 @@
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { parsePluginPictureHash } from '../shared/artifact-preview-route';
 import {
   ARTIFACT_PREVIEW_DEADLINE_MS,
   type ArtifactPreviewDeps,
+  ArtifactPreviewTimeoutError,
   isArtifactPreviewSender,
+  PLUGIN_PICTURE_DEADLINE_MS,
   readScan,
   refusingPreviewSenders,
   renderArtifactPreview,
+  renderPluginPicture,
 } from './artifact-preview';
+import type { PluginPictureInput } from './browser/browser-agent-wire';
 
 const ORIGIN = 'http://127.0.0.1:47615';
 const address = (id: string, key: string): string =>
@@ -278,6 +283,30 @@ const changingMarks = (): Promise<unknown> =>
 const noMarks = (): Promise<unknown> =>
   Promise.resolve([null, '13,13,13', null, null]);
 
+describe('renderArtifactPreview of a settled page', () => {
+  it.each([
+    ['2501', 2400, true],
+    ['690', 690, false],
+  ])('pictures a page of %s px at %i, cut: %s', async (drawn, shown, cut) => {
+    const settled = (): PageWindow =>
+      pageWindow({
+        marks: () => Promise.resolve([drawn, '13,13,13', drawn, '1']),
+        frame: [CLEAN_SCAN],
+      });
+
+    const shots = await renderArtifactPreview(
+      depsByTheme({ light: [settled()], dark: [settled()] }),
+      PAGES,
+      LIVE,
+    );
+
+    expect(shots.map((shot) => [shot.height, shot.clipped])).toEqual([
+      [shown, cut],
+      [shown, cut],
+    ]);
+  });
+});
+
 describe('renderArtifactPreview when a page misses its deadline', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -461,6 +490,120 @@ describe('renderArtifactPreview when a page misses its deadline', () => {
 
     await vi.advanceTimersByTimeAsync(3 * ARTIFACT_PREVIEW_DEADLINE_MS);
     await failed;
+  });
+});
+
+describe('renderPluginPicture', () => {
+  const PLUGIN_PATH = `/v1/plugin-pages/0f8fad5b-d9cb-469f-a165-70867728950e?key=${'a'.repeat(64)}`;
+  const INPUT: PluginPictureInput = {
+    src: PLUGIN_PATH,
+    width: 366,
+    theme: 'dark',
+    sample: { rows: ['</script>', '\u2028'] },
+  };
+
+  /** A window whose renderer runs main's scripts over `page`, and marks `height` once it has the sample. */
+  function pluginWindow(height: string | null) {
+    const window = fakeWindow();
+    const page = {
+      window: Object.assign(new EventTarget(), {
+        __geniroPluginSample: undefined,
+      }),
+      document: {
+        documentElement: { dataset: {} as Record<string, string> },
+      },
+    };
+    let handed: unknown;
+    page.window.addEventListener('geniro-plugin-sample', () => {
+      handed = page.window.__geniroPluginSample;
+      if (height !== null) {
+        page.document.documentElement.dataset.pluginPictureReady = height;
+      }
+    });
+    const contents = window.contents as unknown as {
+      executeJavaScript: (script: string) => Promise<unknown>;
+      capturePage: ReturnType<typeof vi.fn>;
+    };
+    contents.executeJavaScript = async (script) =>
+      script.includes('requestAnimationFrame')
+        ? true
+        : (
+            new Function('window', 'document', `return (${script});`) as (
+              ...page: unknown[]
+            ) => unknown
+          )(page.window, page.document);
+    contents.capturePage.mockResolvedValue(PICTURE);
+    return { window, contents, sample: () => handed };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('pictures the page on its sample, cut at the tallest stretch it shows', async () => {
+    const { window, contents, sample } = pluginWindow('5200');
+    const loaded: string[] = [];
+
+    const picture = await renderPluginPicture(
+      depsFor([window], (_win, hash) => loaded.push(hash)),
+      INPUT,
+      LIVE,
+    );
+
+    expect(picture).toEqual({
+      png: Buffer.from('png').toString('base64'),
+      height: 4000,
+    });
+    expect(contents.capturePage).toHaveBeenCalledWith(
+      { x: 0, y: 0, width: 366, height: 4000 },
+      { stayHidden: true },
+    );
+    expect(sample()).toEqual(INPUT.sample);
+    expect(parsePluginPictureHash(loaded[0] ?? '')).toEqual({
+      src: `${ORIGIN}${PLUGIN_PATH}`,
+      theme: 'dark',
+      width: 366,
+    });
+    expect(window.destroy).toHaveBeenCalled();
+  });
+
+  it('keeps the window on that one page, opens nothing and may call nothing', async () => {
+    const { window } = pluginWindow('300');
+    await renderPluginPicture(depsFor([window]), INPUT, LIVE);
+    const other = PLUGIN_PATH.replace('0f8fad5b', '1f8fad5b');
+
+    expect(isArtifactPreviewSender(window.contents)).toBe(true);
+    expect(
+      window.navigate('will-frame-navigate', `${ORIGIN}${PLUGIN_PATH}`, false),
+    ).toBe(false);
+    for (const url of [
+      `${ORIGIN}${other}`,
+      `${ORIGIN}${PAGES.light[0]}`,
+      'https://example.com/',
+    ]) {
+      expect(window.navigate('will-frame-navigate', url, false), url).toBe(
+        true,
+      );
+      expect(window.navigate('will-redirect', url, false), url).toBe(true);
+    }
+    expect(window.navigate('will-navigate', 'https://example.com/')).toBe(true);
+    expect(window.openWindow('https://example.com/')).toEqual({
+      action: 'deny',
+    });
+  });
+
+  it('gives up, and closes the window, when the page is never drawn', async () => {
+    vi.useFakeTimers();
+    const { window, contents } = pluginWindow(null);
+    const failed = expect(
+      renderPluginPicture(depsFor([window]), INPUT, LIVE),
+    ).rejects.toBeInstanceOf(ArtifactPreviewTimeoutError);
+
+    await vi.advanceTimersByTimeAsync(PLUGIN_PICTURE_DEADLINE_MS);
+    await failed;
+
+    expect(window.destroy).toHaveBeenCalled();
+    expect(contents.capturePage).not.toHaveBeenCalled();
   });
 });
 

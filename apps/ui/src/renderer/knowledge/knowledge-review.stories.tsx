@@ -8,7 +8,9 @@ const meta: Meta<typeof KnowledgeReview> = {
   component: KnowledgeReview,
   args: {
     revision: aKnowledgeRevision(),
-    onBack: () => {},
+    nameOf: () => 'Global',
+    threadTitle: 'Refund flow fix',
+    current: '# Release checklist',
     onApprove: async () => {},
     onReject: async () => {},
     onOpenDocument: () => {},

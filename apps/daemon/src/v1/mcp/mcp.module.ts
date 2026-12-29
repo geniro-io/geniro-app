@@ -12,11 +12,14 @@ import { ChatArtifactsService } from '../agents/services/chat-artifacts.service'
 import { CommandCenterBroker } from '../agents/services/command-center.broker';
 import { CommandCenterOpsBroker } from '../agents/services/command-center-ops.broker';
 import { ComparisonBroker } from '../agents/services/comparison.broker';
+import { EpicToolsBroker } from '../agents/services/epic-tools.broker';
 import { FlagBroker } from '../agents/services/flag.broker';
 import { GalleryBroker } from '../agents/services/gallery.broker';
 import { GalleryImageService } from '../agents/services/gallery-image.service';
 import { GeniroToolsModeService } from '../agents/services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from '../agents/services/global-chat-search.service';
+import { GoalCheckService } from '../agents/services/goal-check.service';
+import { GoalEvidenceService } from '../agents/services/goal-evidence.service';
 import { GoalWritersBroker } from '../agents/services/goal-writers.broker';
 import { GoalsService } from '../agents/services/goals.service';
 import { KnowledgeItemsService } from '../agents/services/knowledge-items.service';
@@ -53,6 +56,7 @@ import { McpAgentToolsService } from '../mcp-registry/services/mcp-agent-tools.s
 import { MemoryModule } from '../memory/memory.module';
 import { MemoryService } from '../memory/services/memory.service';
 import { PluginsModule } from '../plugins/plugins.module';
+import { PluginItemsService } from '../plugins/services/plugin-items.service';
 import { PluginProposalService } from '../plugins/services/plugin-proposal.service';
 import { SchedulesModule } from '../schedules/schedules.module';
 import { ScheduleProposalsService } from '../schedules/services/schedule-proposals.service';
@@ -62,6 +66,7 @@ import { TeamHistoryService } from '../stats/services/team-history.service';
 import { StatsModule } from '../stats/stats.module';
 import { SystemAnalysisHistoryService } from '../system-analysis/services/system-analysis-history.service';
 import { SystemAnalysisModule } from '../system-analysis/system-analysis.module';
+import { AgentCallsService } from '../teams/services/agent-calls.service';
 import { CallBroker } from '../teams/services/call-broker.service';
 import { ChatTeamService } from '../teams/services/chat-team.service';
 import { StageService } from '../teams/services/stage.service';
@@ -75,6 +80,7 @@ import { ThreadDeliveryService } from '../teams/services/thread-delivery.service
 import { TeamsModule } from '../teams/teams.module';
 import { CodeModeService } from './code-mode/code-mode.service';
 import { FilesCapability } from './code-mode/files/files.capability';
+import { GoalCommandPolicy } from './code-mode/goal-command-policy';
 import { McpCapability } from './code-mode/mcp/mcp.capability';
 import { ScriptSandbox } from './code-mode/script-sandbox';
 import { ShellCapability } from './code-mode/shell/shell.capability';
@@ -119,6 +125,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
       provide: MCP_TOOLS,
       useFactory: (
         calls: CallBroker,
+        agentCalls: AgentCallsService,
         questions: UserQuestionBroker,
         charts: ChartBroker,
         metrics: MetricsBroker,
@@ -136,6 +143,9 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         milestones: MilestoneBroker,
         goals: GoalsService,
         goalWriters: GoalWritersBroker,
+        goalChecks: GoalCheckService,
+        goalCommands: GoalCommandPolicy,
+        goalEvidence: GoalEvidenceService,
         stages: StageService,
         plans: PlanBroker,
         notices: NotifyBroker,
@@ -170,6 +180,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         reviewComments: ReviewCommentsService,
         pluginCards: PluginProposalBroker,
         pluginProposals: PluginProposalService,
+        pluginItems: PluginItemsService,
         chatTeams: ChatTeamService,
         questionPages: QuestionAttachmentsService,
         resourceCards: ResourceCardBroker,
@@ -180,9 +191,11 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         scripts: CodeModeService,
         taskLinks: TaskLinkBroker,
         artifactPreviews: ArtifactPreviewService,
+        epics: EpicToolsBroker,
       ) =>
         createMcpTools({
           calls,
+          agentCalls,
           questions,
           charts,
           metrics,
@@ -201,6 +214,9 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           milestones,
           goals,
           goalWriters,
+          goalChecks,
+          goalCommands,
+          goalEvidence,
           stages,
           plans,
           notices,
@@ -234,6 +250,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           reviewComments,
           pluginCards,
           pluginProposals,
+          pluginItems,
           chatTeams,
           questionPages,
           resourceCards,
@@ -243,9 +260,11 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           codeMode: { mode: geniroTools, scripts },
           taskLinks,
           artifactPreviews,
+          epics,
         }),
       inject: [
         CallBroker,
+        AgentCallsService,
         UserQuestionBroker,
         ChartBroker,
         MetricsBroker,
@@ -263,6 +282,9 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         MilestoneBroker,
         GoalsService,
         GoalWritersBroker,
+        GoalCheckService,
+        GoalCommandPolicy,
+        GoalEvidenceService,
         StageService,
         PlanBroker,
         NotifyBroker,
@@ -297,6 +319,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         ReviewCommentsService,
         PluginProposalBroker,
         PluginProposalService,
+        PluginItemsService,
         ChatTeamService,
         QuestionAttachmentsService,
         ResourceCardBroker,
@@ -307,6 +330,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         CodeModeService,
         TaskLinkBroker,
         ArtifactPreviewService,
+        EpicToolsBroker,
       ],
     },
     McpServerService,
@@ -317,6 +341,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
     McpCapability,
     ShellCapability,
     CodeModeService,
+    GoalCommandPolicy,
   ],
 })
 export class McpModule {}

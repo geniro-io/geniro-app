@@ -12,6 +12,7 @@ import type { StartScheduleFireInput } from '../dto/schedules.dto';
 import type { Schedule } from '../entity/schedule.entity';
 import { ScheduleFire } from '../entity/schedule-fire.entity';
 import {
+  type ApprovedRun,
   type DueScheduleFire,
   SCHEDULE_MISSED_GRACE_MS,
   type ScheduleFireWire,
@@ -28,9 +29,50 @@ import {
 } from '../utils/schedule-names';
 import { ScheduleEventBus } from './schedule-events.bus';
 import { ScheduleRunsService } from './schedule-runs.service';
-import { repeatOf, SchedulesService, targetOf } from './schedules.service';
+import {
+  repeatOf,
+  ScheduleChangedException,
+  ScheduleGoneException,
+  SchedulesService,
+  standsAsShown,
+  targetOf,
+} from './schedules.service';
 
 const SKIPPED_BUSY_REASON = 'previous run still working';
+
+type RunRefusedListener = (approved: ApprovedRun, why: Error) => void;
+
+/** Whether a fire approved on a card would still run what the card showed. */
+function stillApproved(fire: ScheduleFire, schedule: Schedule): boolean {
+  if (fire.approvedRun === null) {
+    return true;
+  }
+  const { shown } = JSON.parse(fire.approvedRun) as ApprovedRun;
+  return shown === null || standsAsShown(schedule, shown);
+}
+
+/**
+ * What a claimed fire stands on once another press joins it: the newest
+ * approval, told to every card. The clock's fire and the user's own press need
+ * none, so with either of them nothing is required and the cards are kept.
+ */
+function joinedApproval(
+  waiting: string | null,
+  approved: ApprovedRun | null,
+): string | null {
+  const held = waiting === null ? null : (JSON.parse(waiting) as ApprovedRun);
+  const newest = approved ?? held;
+  if (newest === null) {
+    return null;
+  }
+  const unconditional =
+    held === null || approved === null || held.shown === null;
+  return JSON.stringify({
+    name: newest.name,
+    shown: unconditional ? null : newest.shown,
+    cards: [...(held?.cards ?? []), ...(approved?.cards ?? [])],
+  });
+}
 
 /**
  * When a schedule fires: the clock's claims, Run now, and the start of each
@@ -47,6 +89,7 @@ export class ScheduleFiresService {
   private queue: Promise<unknown> = Promise.resolve();
   /** Fires claimed before this are not a stand's own to start. */
   private readonly launchedAt = new Date();
+  private runRefused: RunRefusedListener | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -70,13 +113,36 @@ export class ScheduleFiresService {
     return this.serialized(() => this.claimDueNow(now));
   }
 
-  /** Start a schedule by hand: a claimed fire, unless its last run is still at work. */
-  runNow(scheduleId: string): Promise<ScheduleFireWire> {
+  /** Told when an approved run does not start after its claim, with what stopped it. */
+  onRunRefused(listener: RunRefusedListener): void {
+    this.runRefused = listener;
+  }
+
+  private tellCards(fire: ScheduleFire, why: Error): void {
+    if (fire.approvedRun !== null) {
+      this.runRefused?.(JSON.parse(fire.approvedRun) as ApprovedRun, why);
+    }
+  }
+
+  /**
+   * Start a schedule by hand: a claimed fire, unless its last run is still at
+   * work. `approved` is a card's approval, which covers the schedule only as
+   * the card showed it, now and when the fire starts.
+   */
+  runNow(
+    scheduleId: string,
+    approved: ApprovedRun | null = null,
+  ): Promise<ScheduleFireWire> {
     return this.serialized(async () => {
       const em = this.em.fork();
       const schedule = await this.schedules.require(scheduleId, em);
+      if (approved?.shown && !standsAsShown(schedule, approved.shown)) {
+        throw new ScheduleChangedException();
+      }
       const waiting = await this.fireDao.claimedOf(scheduleId, em);
       if (waiting !== null) {
+        waiting.approvedRun = joinedApproval(waiting.approvedRun, approved);
+        await em.flush();
         return this.toWire(waiting, new Set());
       }
       const now = new Date();
@@ -90,6 +156,7 @@ export class ScheduleFiresService {
         );
       }
       const fire = this.record(em, schedule, now, 'claimed', null);
+      fire.approvedRun = approved === null ? null : JSON.stringify(approved);
       await em.flush();
       this.events.publish({ scheduleId, reason: 'fired' });
       return this.toWire(fire, new Set());
@@ -130,6 +197,7 @@ export class ScheduleFiresService {
         reason,
       })
     ) {
+      this.tellCards(fire, new Error(reason));
       await this.countFailure(fire.scheduleId);
     }
   }
@@ -182,6 +250,7 @@ export class ScheduleFiresService {
     now: Date,
   ): Promise<{ fires: DueScheduleFire[]; anyEnabled: boolean }> {
     const em = this.em.fork();
+    await this.releaseLapsed(em);
     const zone = currentTimeZone();
     // A stand starts nothing by itself: no schedule comes due there, and only
     // a Run now pressed in this launch is handed out.
@@ -236,6 +305,33 @@ export class ScheduleFiresService {
     };
   }
 
+  /** The claimed fires this daemon may start: on a stand, those of this launch. */
+  private async startable(em: EntityManager): Promise<ScheduleFire[]> {
+    const claimed = await this.fireDao.listClaimed(em);
+    return environment.standMode
+      ? claimed.filter((fire) => fire.createdAt >= this.launchedAt)
+      : claimed;
+  }
+
+  /** Let go of the claims whose approval no longer covers the schedule, so a run due now is not held off by one that will not start. */
+  private async releaseLapsed(em: EntityManager): Promise<void> {
+    const lapsed: ScheduleFire[] = [];
+    const why = new ScheduleChangedException();
+    for (const fire of await this.startable(em)) {
+      const schedule = await this.schedules.find(fire.scheduleId, em);
+      if (schedule !== null && !stillApproved(fire, schedule)) {
+        fire.state = 'skipped';
+        fire.reason = why.message;
+        lapsed.push(fire);
+      }
+    }
+    await em.flush();
+    for (const fire of lapsed) {
+      this.events.publish({ scheduleId: fire.scheduleId, reason: 'skipped' });
+      this.tellCards(fire, why);
+    }
+  }
+
   /**
    * The claimed fires main should start. One claimed longer ago than the
    * grace was never started — Geniro quit mid-start — and is missed instead.
@@ -248,17 +344,18 @@ export class ScheduleFiresService {
       new Date(now.getTime() - SCHEDULE_MISSED_GRACE_MS),
       em,
     );
+    const dropped: { fire: ScheduleFire; why: Error }[] = [];
+    const stalledWhy = new Error('Geniro stopped while it was starting');
     for (const fire of stalled) {
       fire.state = 'failed';
-      fire.reason = 'Geniro stopped while it was starting';
+      fire.reason = stalledWhy.message;
+      dropped.push({ fire, why: stalledWhy });
     }
-    const listed = await this.fireDao.listClaimed(em);
-    const claimed = environment.standMode
-      ? listed.filter((fire) => fire.createdAt >= this.launchedAt)
-      : listed;
+    const goneWhy = new ScheduleGoneException();
+    const lateWhy = new Error('Geniro could not start it in time');
     const out: DueScheduleFire[] = [];
     const stale: string[] = [];
-    for (const fire of claimed) {
+    for (const fire of await this.startable(em)) {
       const schedule = await this.schedules.find(fire.scheduleId, em);
       const project =
         schedule === null
@@ -266,12 +363,14 @@ export class ScheduleFiresService {
           : await this.projectDao.getById(schedule.projectId, em);
       if (schedule === null || project === null) {
         fire.state = 'failed';
-        fire.reason = 'its schedule or project was deleted';
+        fire.reason = goneWhy.message;
+        dropped.push({ fire, why: goneWhy });
         continue;
       }
       if (now.getTime() - fire.createdAt.getTime() > SCHEDULE_MISSED_GRACE_MS) {
         fire.state = 'missed';
-        fire.reason = 'Geniro could not start it in time';
+        fire.reason = lateWhy.message;
+        dropped.push({ fire, why: lateWhy });
         fire.missedCount = 1;
         const streak = schedule.missedDueAt !== null;
         await this.markMissed(em, schedule, fire.dueAt, 0);
@@ -295,6 +394,9 @@ export class ScheduleFiresService {
     for (const scheduleId of stale) {
       this.events.publish({ scheduleId, reason: 'missed' });
     }
+    for (const { fire, why } of dropped) {
+      this.tellCards(fire, why);
+    }
     return out;
   }
 
@@ -316,17 +418,22 @@ export class ScheduleFiresService {
     }
     const em = this.em.fork();
     const schedule = await this.schedules.find(fire.scheduleId, em);
-    if (schedule === null) {
+    if (
+      schedule === null ||
+      (await this.projectDao.getById(schedule.projectId, em)) === null
+    ) {
+      const gone = new ScheduleGoneException();
       await this.fireDao.transition(fireId, 'started', {
         state: 'failed',
-        reason: 'its schedule was deleted',
+        reason: gone.message,
       });
-      throw new NotFoundException(
-        'SCHEDULE_NOT_FOUND',
-        `no schedule ${fire.scheduleId}`,
-      );
+      this.tellCards(fire, gone);
+      throw gone;
     }
-    const at = scheduleTimeLabel(fire.dueAt);
+    if (!stillApproved(fire, schedule)) {
+      throw await this.refuseLapsed(fire);
+    }
+    const at = scheduleTimeLabel(fire.dueAt, input.twelveHourClock ?? false);
     const place =
       input.branch === null ? 'project folder' : `branch ${input.branch}`;
     let runId: string;
@@ -353,11 +460,13 @@ export class ScheduleFiresService {
         agentOptions: input.agentOptions,
       }));
     } catch (error) {
+      const why = error instanceof Error ? error : new Error(String(error));
       await this.fireDao.transition(fireId, 'started', {
         state: 'failed',
-        reason: error instanceof Error ? error.message : String(error),
+        reason: why.message,
         detail: detailOf(error),
       });
+      this.tellCards(fire, why);
       await this.countFailure(schedule.id);
       throw error;
     }
@@ -374,6 +483,31 @@ export class ScheduleFiresService {
     });
     const started = await this.fireDao.read(fireId);
     return this.toWire(started ?? fire, new Set([runId]));
+  }
+
+  /** Refuse a run whose schedule changed while main cut its worktree; a run the clock held back for it is claimed again. */
+  private async refuseLapsed(
+    fire: ScheduleFire,
+  ): Promise<ScheduleChangedException> {
+    const why = new ScheduleChangedException();
+    await this.fireDao.transition(fire.id, 'started', {
+      state: 'skipped',
+      reason: why.message,
+    });
+    const heldBack = await this.fireDao.skippedSince(
+      fire.scheduleId,
+      fire.createdAt,
+      SKIPPED_BUSY_REASON,
+    );
+    if (heldBack !== null) {
+      await this.fireDao.transition(heldBack.id, 'skipped', {
+        state: 'claimed',
+        reason: null,
+      });
+    }
+    this.events.publish({ scheduleId: fire.scheduleId, reason: 'skipped' });
+    this.tellCards(fire, why);
+    return why;
   }
 
   /** A failed start or run: the streak grows, and at the threshold the schedule pauses. */

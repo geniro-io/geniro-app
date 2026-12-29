@@ -77,7 +77,11 @@ export class SystemAnalysisStartsService
     try {
       const em = this.em.fork();
       for (const task of await this.taskDao.listStartedForAnalysis(em)) {
-        await this.reportOne(task);
+        await this.reportOne(task).catch((error: unknown) => {
+          this.logger.warn(
+            `analysis start of ${task.id} not reported: ${messageOf(error)}`,
+          );
+        });
       }
     } catch (error) {
       this.logger.warn(`analysis starts not reported: ${messageOf(error)}`);
@@ -93,9 +97,23 @@ export class SystemAnalysisStartsService
     if (!(await this.taskDao.claimStartReport(task.id, analysisRunId, em))) {
       return;
     }
+    try {
+      await this.markStarted(task, em);
+    } catch (error) {
+      await this.taskDao.releaseStartReport(task.id, analysisRunId, em);
+      throw error;
+    }
+    await this.notices.info(analysisRunId, `Started "${task.title}"`);
+  }
+
+  private async markStarted(task: Task, em: EntityManager): Promise<void> {
     const item = await this.ledger.byTaskId(task.id, em);
     if (item !== null) {
       const key = await this.keyOf(task, em);
+      await this.ledger.markApplied(item.chatRunId, item.cardSeq, item.itemId, {
+        taskId: task.id,
+        applyAction: 'started',
+      });
       await this.chats.recordAnalysisRow(
         item.chatRunId,
         'recommendation_outcome',
@@ -106,13 +124,8 @@ export class SystemAnalysisStartsService
           ],
         },
       );
-      await this.ledger.markApplied(item.chatRunId, item.cardSeq, item.itemId, {
-        taskId: task.id,
-        applyAction: 'started',
-      });
       this.events.publishChanged(item.chatRunId);
     }
-    await this.notices.info(analysisRunId, `Started "${task.title}"`);
   }
 
   async reportFailed(failure: {

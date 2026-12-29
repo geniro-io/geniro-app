@@ -27,7 +27,7 @@ export function useRunProcesses(
   const stopDetached = useLatestCallback(
     async (pids: number[], monitorIds: string[] = []): Promise<void> => {
       if (apis === null || runId === null) {
-        throw new Error('no thread is open');
+        throw new Error('no chat is open');
       }
       const result = await apis.chats.stopDetachedProcesses({
         runId,
@@ -52,13 +52,13 @@ export function useRunProcesses(
     (): Promise<RunProcessesDto> =>
       apis && runId !== null
         ? apis.chats.readRunProcesses({ runId })
-        : Promise.reject(new Error('no thread is open')),
+        : Promise.reject(new Error('no chat is open')),
     [apis, runId, revision],
   );
   const state = usePolledRead(
     apis && runId !== null && enabled ? read : null,
     runId,
-    'could not read this thread’s processes',
+    'Could not read this chat’s processes',
   );
   return { ...state, runId, stopDetached };
 }

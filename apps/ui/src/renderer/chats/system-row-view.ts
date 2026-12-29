@@ -1,6 +1,17 @@
 import { readAgentCallEvents } from './agent-event-payload';
 import { compactionFacts } from './compaction-payload';
 import { readMonitorNotice } from './monitor-payload';
+import {
+  type PluginMessageRowView,
+  readPluginMessageRow,
+} from './plugin-message-payload';
+import {
+  type PullRequestMergedNote,
+  type PullRequestNews,
+  pullRequestWakeRest,
+  readPullRequestMerged,
+  readPullRequestNews,
+} from './pull-request-news-payload';
 import { readSettingsNoticeRow } from './settings-notice-payload';
 import {
   isCliAuthored,
@@ -12,7 +23,81 @@ import {
   readMcpNotes,
 } from './system-payload';
 import { readThreadMessageRow } from './thread-message-payload';
+import { recordOf } from './tool-result-text';
 import { payloadString } from './transcript-payload';
+
+const GOAL_EVENT_KINDS = [
+  'check_passed',
+  'check_failed',
+  'out_of_date',
+  'goal_changed',
+  'goal_dropped',
+  'goal_removed',
+  'goal_reopened',
+  'confirm_asked',
+  'success_refused',
+] as const;
+
+export interface GoalEventView {
+  readonly kind: (typeof GOAL_EVENT_KINDS)[number];
+  readonly title: string;
+  readonly detail: string | null;
+}
+
+/**
+ * What happened to a run's goals, from a `system` row's `goalEvent`.
+ *
+ * TWIN PARSER: `GoalEventRow` in `apps/daemon/src/v1/agents/chat.types.ts`.
+ */
+export function readGoalEvent(payload: unknown): GoalEventView | null {
+  if (payload === null || typeof payload !== 'object') {
+    return null;
+  }
+  const event = (payload as { goalEvent?: unknown }).goalEvent;
+  if (event === null || typeof event !== 'object') {
+    return null;
+  }
+  const bag = event as Record<string, unknown>;
+  const kind = GOAL_EVENT_KINDS.find((known) => known === bag.kind);
+  if (kind === undefined || typeof bag.title !== 'string' || bag.title === '') {
+    return null;
+  }
+  return {
+    kind,
+    title: bag.title,
+    detail: typeof bag.detail === 'string' ? bag.detail : null,
+  };
+}
+
+/**
+ * A saved agent that joined the run or was taken out of it, from a `system`
+ * row's `agentJoined`.
+ *
+ * TWIN PARSER: the run notes of `agent-calls.service.ts` in the daemon.
+ */
+export interface AgentJoinedNote {
+  readonly memberId: string;
+  /** Null on the row that takes the agent out. */
+  readonly agentId: string | null;
+  readonly phase: 'joined' | 'back' | 'left';
+}
+
+const AGENT_JOINED_PHASES = ['joined', 'back', 'left'] as const;
+
+export function readAgentJoined(payload: unknown): AgentJoinedNote | null {
+  const bag = recordOf(recordOf(payload)?.agentJoined);
+  if (bag === null || typeof bag.memberId !== 'string') {
+    return null;
+  }
+  const phase = AGENT_JOINED_PHASES.find((known) => known === bag.phase);
+  return phase === undefined
+    ? null
+    : {
+        memberId: bag.memberId,
+        agentId: typeof bag.agentId === 'string' ? bag.agentId : null,
+        phase,
+      };
+}
 
 type SettingsNoticeOf = NonNullable<ReturnType<typeof readSettingsNoticeRow>>;
 type ThreadRowOf = NonNullable<ReturnType<typeof readThreadMessageRow>>;
@@ -28,8 +113,17 @@ type McpNotesOf = ReturnType<typeof readMcpNotes>;
  */
 export type SystemRowView =
   | { readonly kind: 'empty' }
+  | {
+      readonly kind: 'pull-request-news';
+      readonly news: readonly PullRequestNews[];
+    }
+  | {
+      readonly kind: 'pull-request-merged';
+      readonly merged: PullRequestMergedNote;
+    }
   | { readonly kind: 'late-result'; readonly tools: readonly string[] }
   | { readonly kind: 'settings-notice'; readonly row: SettingsNoticeOf }
+  | { readonly kind: 'plugin-message'; readonly row: PluginMessageRowView }
   | {
       readonly kind: 'mcp-notes';
       readonly message: string;
@@ -38,6 +132,12 @@ export type SystemRowView =
   | { readonly kind: 'thread'; readonly row: ThreadRowOf }
   | { readonly kind: 'agent-call'; readonly events: AgentCallEventsOf }
   | { readonly kind: 'monitor'; readonly notice: MonitorNoticeOf }
+  | { readonly kind: 'goal-event'; readonly event: GoalEventView }
+  | {
+      readonly kind: 'agent-joined';
+      readonly message: string;
+      readonly joined: AgentJoinedNote;
+    }
   | {
       readonly kind: 'compaction';
       readonly message: string;
@@ -70,14 +170,27 @@ export function isPlainNoteRow(item: {
     kind === 'cli-note' ||
     kind === 'info-note' ||
     kind === 'system-line' ||
-    kind === 'late-result'
+    kind === 'late-result' ||
+    kind === 'pull-request-news' ||
+    kind === 'goal-event' ||
+    kind === 'agent-joined' ||
+    kind === 'pull-request-merged'
   );
 }
 
 export function readSystemRowView(payload: unknown): SystemRowView {
-  const message = payloadString(payload, 'message');
-  if (message === null) {
+  const message =
+    pullRequestWakeRest(payload) ?? payloadString(payload, 'message');
+  if (message === null || message === '') {
     return { kind: 'empty' };
+  }
+  const news = readPullRequestNews(payload);
+  if (news !== null) {
+    return { kind: 'pull-request-news', news };
+  }
+  const merged = readPullRequestMerged(payload);
+  if (merged !== null) {
+    return { kind: 'pull-request-merged', merged };
   }
   const lateResult = readLateResultWake(payload);
   if (lateResult !== null) {
@@ -86,6 +199,10 @@ export function readSystemRowView(payload: unknown): SystemRowView {
   const settingsNotice = readSettingsNoticeRow(payload);
   if (settingsNotice !== null) {
     return { kind: 'settings-notice', row: settingsNotice };
+  }
+  const pluginMessage = readPluginMessageRow(payload);
+  if (pluginMessage !== null) {
+    return { kind: 'plugin-message', row: pluginMessage };
   }
   if (isMcpNotesRow(payload)) {
     return { kind: 'mcp-notes', message, notes: readMcpNotes(payload) };
@@ -101,6 +218,14 @@ export function readSystemRowView(payload: unknown): SystemRowView {
   const notice = readMonitorNotice(payload);
   if (notice !== null) {
     return { kind: 'monitor', notice };
+  }
+  const goalEvent = readGoalEvent(payload);
+  if (goalEvent !== null) {
+    return { kind: 'goal-event', event: goalEvent };
+  }
+  const joined = readAgentJoined(payload);
+  if (joined !== null) {
+    return { kind: 'agent-joined', message, joined };
   }
   const facts = compactionFacts(payload);
   if (facts !== null) {

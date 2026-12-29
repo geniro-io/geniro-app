@@ -45,10 +45,12 @@ import { AgentFlagDao } from './dao/agent-flag.dao';
 import { CallContextDao } from './dao/call-context.dao';
 import { ChatSearchIndexDao } from './dao/chat-search-index.dao';
 import { GoalDao } from './dao/goal.dao';
+import { GoalCheckDao } from './dao/goal-check.dao';
 import { ItemDao } from './dao/item.dao';
 import { MonitorStopNoteDao } from './dao/monitor-stop-note.dao';
 import { NodeStateDao } from './dao/node-state.dao';
 import { ProfileIdentityDao } from './dao/profile-identity.dao';
+import { PullRequestFollowDao } from './dao/pull-request-follow.dao';
 import { ReviewCommentDao } from './dao/review-comment.dao';
 import { RunDao } from './dao/run.dao';
 import { RunGroupDao } from './dao/run-group.dao';
@@ -109,6 +111,7 @@ import { ChatUploadStoreService } from './services/chat-upload-store.service';
 import { ChatWaterfallService } from './services/chat-waterfall.service';
 import { CliSessionsService } from './services/cli-sessions.service';
 import { CodeModeBroker } from './services/code-mode.broker';
+import { CodeStampService } from './services/code-stamp.service';
 import { CommandCenterBroker } from './services/command-center.broker';
 import { CommandCenterOpsBroker } from './services/command-center-ops.broker';
 import { CommandEndWakeService } from './services/command-end-wake.service';
@@ -119,12 +122,17 @@ import { ContextWindowStore } from './services/context-window.store';
 import { ContextWindowsService } from './services/context-windows.service';
 import { DelegateSpendStore } from './services/delegate-spend.store';
 import { EffortsService } from './services/efforts.service';
+import { EpicToolsBroker } from './services/epic-tools.broker';
 import { FlagBroker } from './services/flag.broker';
 import { FreshSessionContextRecorder } from './services/fresh-session-context.recorder';
 import { GalleryBroker } from './services/gallery.broker';
 import { GalleryImageService } from './services/gallery-image.service';
 import { GeniroToolsModeService } from './services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from './services/global-chat-search.service';
+import { GoalCardsService } from './services/goal-cards.service';
+import { GoalCheckService } from './services/goal-check.service';
+import { GoalEvidenceService } from './services/goal-evidence.service';
+import { GoalProofService } from './services/goal-proof.service';
 import { GoalWritersBroker } from './services/goal-writers.broker';
 import { GoalsService } from './services/goals.service';
 import { HeldWorkService } from './services/held-work.service';
@@ -175,6 +183,7 @@ import { PromptCacheKeepAliveService } from './services/prompt-cache-keep-alive.
 import { PullRequestAfterDoneService } from './services/pull-request-after-done.service';
 import { PullRequestCaptureService } from './services/pull-request-capture.service';
 import { PullRequestLifecycleService } from './services/pull-request-lifecycle.service';
+import { PullRequestNewsService } from './services/pull-request-news.service';
 import { PullRequestStandings } from './services/pull-request-standings';
 import { QuestionAttachmentsService } from './services/question-attachments.service';
 import { RecommendationsApplyService } from './services/recommendations-apply.service';
@@ -234,6 +243,7 @@ import { TeamNoteEmbeddingSource } from './services/team-note-embedding-source.s
 import { TeamProposalBroker } from './services/team-proposal.broker';
 import { ThreadAnalysisService } from './services/thread-analysis.service';
 import { ThreadAnswerService } from './services/thread-answer.service';
+import { ThreadExcerptService } from './services/thread-excerpt.service';
 import { ThreadInboxService } from './services/thread-inbox.service';
 import { ThreadOverviewService } from './services/thread-overview.service';
 import { ThreadReaderService } from './services/thread-reader.service';
@@ -309,6 +319,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     QuestionAttachmentsService,
     ChatTeamNotesService,
     PullRequestStandings,
+    PullRequestFollowDao,
+    PullRequestNewsService,
     TeamNoteEmbeddingSource,
     ChatRunOutcomesService,
     ChatTimelineService,
@@ -368,6 +380,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterBroker,
     CommandCenterOpsBroker,
     TaskLinkBroker,
+    EpicToolsBroker,
     ChartBroker,
     CodeModeBroker,
     ComparisonBroker,
@@ -403,6 +416,12 @@ import { defaultSpawn } from './utils/spawn-cli';
     MilestoneBroker,
     GoalsService,
     GoalDao,
+    GoalCheckDao,
+    CodeStampService,
+    GoalProofService,
+    GoalEvidenceService,
+    GoalCheckService,
+    GoalCardsService,
     ReviewCommentsService,
     ReviewCommentDao,
     RunOutcomeHistoryService,
@@ -736,6 +755,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunWriteQueue,
     SubagentRecoveryService,
     ItemCallIndexService,
+    ThreadExcerptService,
     WallWorkService,
     HeldWorkService,
     PayloadRefsSweepService,
@@ -889,6 +909,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunOutcomeBroker,
     // For the notifications gateway, which tells every window when one moves.
     PullRequestStandings,
+    PullRequestFollowDao,
+    PullRequestNewsService,
     // For the command center's cards and the team executor's endings.
     ThreadAnswerService,
     FlagBroker,
@@ -896,6 +918,12 @@ import { defaultSpawn } from './utils/spawn-cli';
     MilestoneBroker,
     GoalsService,
     GoalDao,
+    GoalCheckDao,
+    CodeStampService,
+    GoalProofService,
+    GoalEvidenceService,
+    GoalCheckService,
+    GoalCardsService,
     ReviewCommentsService,
     ReviewCommentDao,
     RunOutcomeHistoryService,
@@ -930,6 +958,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterBroker,
     CommandCenterOpsBroker,
     TaskLinkBroker,
+    EpicToolsBroker,
     // And the store behind it: a TEAM member publishes a page too, and the
     // executor is the turn that persists that row.
     ArtifactStoreService,
@@ -1024,6 +1053,11 @@ import { defaultSpawn } from './utils/spawn-cli';
     // model ids and effort levels so an agent filing a card can spell them —
     // through the same cached listings the composer reads.
     ModelsService,
+    // For the suggested replies: what a list said last, how much of an account
+    // is used, and the words a thread's draft is asked from.
+    ModelVocabularyStore,
+    ChatMetricsService,
+    ThreadExcerptService,
     EffortsService,
     // Exported so a TEAM run is filed by the same rule a chat is: a group
     // can claim a team by slug, and the executor is the only place a

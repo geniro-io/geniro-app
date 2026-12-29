@@ -49,7 +49,8 @@ describe('Ollama through the existing agent harnesses', () => {
       kind: 'Codex',
       adapterClass: CodexAdapter,
       modelFlag: '-m',
-      stdout: 'Local title',
+      stdout:
+        '{"type":"item.completed","item":{"type":"agent_message","text":"Local title"}}\n',
       requiredArgs: [
         '-m',
         'coder:latest',
@@ -94,7 +95,11 @@ describe('Ollama through the existing agent harnesses', () => {
         adapter.generateTitle(input, {
           env: { ANTHROPIC_API_KEY: 'wrong-key', OPENAI_API_KEY: 'wrong-key' },
         }),
-      ).resolves.toBe('Local title');
+      ).resolves.toEqual({
+        title: 'Local title',
+        model: INPUT.model,
+        usage: null,
+      });
       expect(invocations).toHaveLength(1);
       expect(invocations[0]!.args).toEqual(
         expect.arrayContaining(requiredArgs),
@@ -114,7 +119,11 @@ describe('Ollama through the existing agent harnesses', () => {
             }),
           ),
       );
-      await expect(adapter.generateTitle(input)).resolves.toBeNull();
+      await expect(adapter.generateTitle(input)).resolves.toEqual({
+        title: null,
+        model: INPUT.model,
+        usage: null,
+      });
       expect(invocations).toHaveLength(1);
     },
   );

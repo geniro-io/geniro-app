@@ -1,4 +1,3 @@
-import { Cpu, SquareTerminal } from 'lucide-react';
 import { useContext, useState } from 'react';
 
 import {
@@ -27,12 +26,6 @@ import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
-import {
-  INSPECTOR_LINK_CLASS,
-  InspectorList,
-  InspectorRow,
-  InspectorSection,
-} from './inspector-parts';
 import {
   groupDetached,
   groupMonitors,
@@ -95,10 +88,10 @@ function processTitle(
       ? monitor
         ? 'the shell of an agent’s monitor'
         : detached
-          ? 'left running by this thread’s agents — no agent CLI holds it; stop it here or archive the thread'
-          : 'the agent CLI geniro started'
+          ? 'left running by this chat’s agents, which hold it no more; stop it here or archive the chat'
+          : 'the agent app Geniro started'
       : process.link === 'group'
-        ? 'outlived the shell that started it — kept by the CLI’s process group'
+        ? 'outlived the shell that started it — kept by the agent app’s process group'
         : `started under pid ${process.ppid}`;
   return [
     `pid ${process.pid}${uptime === null ? '' : ` · up ${uptime}`} · ${how}`,
@@ -146,14 +139,14 @@ function NestedProcess({
 }): React.JSX.Element {
   return (
     <li
-      className="flex items-baseline gap-1.5 text-[11px]"
+      className="flex items-baseline gap-1.5 text-[12px] max-sm:text-[13px]"
       title={processTitle(process, detached, monitor)}
       style={{
         paddingLeft: `${Math.min(process.depth - baseDepth, MAX_INDENT_DEPTH) * 10}px`,
       }}>
       <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
         <span className="min-w-0 truncate text-foreground">{process.name}</span>
-        <span className="shrink-0 font-mono text-[10px] text-muted-foreground tabular-nums">
+        <span className="shrink-0 font-mono text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums">
           {process.pid}
         </span>
       </span>
@@ -206,7 +199,7 @@ function GroupRow({
           <span
             className={cn(
               'min-w-[2.5rem] truncate',
-              isCommand ? 'font-mono text-[11px]' : '',
+              isCommand ? 'font-mono text-[12px] max-sm:text-[13px]' : '',
               group.role === 'cli'
                 ? 'font-medium text-foreground'
                 : 'text-foreground',
@@ -217,12 +210,12 @@ function GroupRow({
             <span
               data-slot="process-count"
               title={`${group.size} processes`}
-              className="shrink-0 rounded-full bg-muted px-1.5 text-[10px] text-muted-foreground tabular-nums">
+              className="shrink-0 rounded-full bg-muted px-1.5 text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums">
               {group.size}
             </span>
           ) : null}
           {detail !== null && !isCommand ? (
-            <span className="min-w-0 shrink-[4] truncate text-[11px] text-muted-foreground tabular-nums">
+            <span className="min-w-0 shrink-[4] truncate text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums">
               {detail}
             </span>
           ) : null}
@@ -236,14 +229,14 @@ function GroupRow({
         <span
           data-slot="process-command-detail"
           className={cn(
-            'flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums',
+            'flex items-center gap-1.5 text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums',
             colorClass === null ? 'pl-[18px]' : 'pl-[32px]',
           )}>
           {detail === null ? null : (
             <span className="min-w-0 truncate">{detail}</span>
           )}
           {badge === null ? null : (
-            <span className="shrink-0 rounded border border-border px-1 py-px text-[10px]">
+            <span className="shrink-0 rounded border border-border px-1 py-px text-[12px] max-sm:text-[13px]">
               {badge}
             </span>
           )}
@@ -263,13 +256,13 @@ function GroupRow({
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
             title={title}
-            className="-mx-1 flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-1 py-1 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
+            className="-mx-1 flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-1 py-1 text-left text-xs max-sm:text-[13px] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
             {line}
           </button>
         ) : (
           <div
             title={title}
-            className="-mx-1 flex min-w-0 flex-1 flex-col gap-0.5 px-1 py-1 text-xs">
+            className="-mx-1 flex min-w-0 flex-1 flex-col gap-0.5 px-1 py-1 text-xs max-sm:text-[13px]">
             {line}
           </div>
         )}
@@ -371,7 +364,7 @@ function AgentBlock({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         title={tree.cwd}
-        className="-mx-1 flex items-center gap-1.5 rounded-md px-1 py-1 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
+        className="-mx-1 flex items-center gap-1.5 rounded-md px-1 py-1 text-xs max-sm:text-[13px] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <FoldChevron open={open} className="size-3 text-muted-foreground" />
           <ShareDot colorClass={colorClass} />
@@ -431,7 +424,7 @@ function DetachedSection({
         label={
           <span
             className="flex items-center gap-1"
-            title="Started by this thread’s agents and left running — no agent CLI holds them. Stop them here, or archive or delete the thread.">
+            title="Started by this chat’s agents and left running, held by none of them now. Stop them here, or archive or delete the chat.">
             Detached
             <span className="ml-1 tabular-nums">{groups.length}</span>
             {onStop === undefined ? null : (
@@ -439,7 +432,7 @@ function DetachedSection({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="px-1.5 text-[11px]"
+                className="px-1.5 text-[12px] max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
                 onClick={() => onStop(groups, true)}>
                 Stop all
               </Button>
@@ -460,7 +453,7 @@ function DetachedSection({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="px-1.5 text-[11px]"
+                  className="px-1.5 text-[12px] max-sm:h-touch max-sm:min-w-touch max-sm:text-[13px]"
                   aria-label={`Stop ${group.monitor?.description ?? group.label}`}
                   onClick={() => onStop([group], false)}>
                   Stop
@@ -601,7 +594,9 @@ function useDetachedStop(
       ) : null}
       <ul className="mt-2 list-disc pl-4">
         {picked.map((group) => (
-          <li key={group.key} className="break-all font-mono text-xs">
+          <li
+            key={group.key}
+            className="break-all font-mono text-xs max-sm:text-[13px]">
             {group.label}
           </li>
         ))}
@@ -643,10 +638,16 @@ export function RunProcesses({
   const stop = useDetachedStop(detachedGroups, onStopDetached);
   if (data === null) {
     if (error !== null) {
-      return <p className="text-xs text-muted-foreground">{error}</p>;
+      return (
+        <p className="text-xs max-sm:text-[13px] text-muted-foreground">
+          {error}
+        </p>
+      );
     }
     return loading ? (
-      <p className="text-xs text-muted-foreground">reading processes…</p>
+      <p className="text-xs max-sm:text-[13px] text-muted-foreground">
+        reading processes…
+      </p>
     ) : null;
   }
   if (
@@ -656,12 +657,14 @@ export function RunProcesses({
   ) {
     return (
       <div className="flex flex-col gap-1">
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs max-sm:text-[13px] text-muted-foreground">
           {data.unavailableReason ??
-            'no agent process is running for this thread'}
+            'no agent process is running for this chat'}
         </p>
         {error === null ? null : (
-          <p className="text-[11px] text-muted-foreground">{error}</p>
+          <p className="text-[12px] max-sm:text-[13px] text-muted-foreground">
+            {error}
+          </p>
         )}
       </div>
     );
@@ -713,7 +716,7 @@ export function RunProcesses({
     <div className="flex flex-col gap-2">
       <div
         data-slot="processes-summary"
-        className="flex items-baseline gap-1.5 text-xs">
+        className="flex items-baseline gap-1.5 text-xs max-sm:text-[13px]">
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
           {data.processes} process{data.processes === 1 ? '' : 'es'}
           {several ? ` · ${data.trees.length} agents` : ''}
@@ -763,92 +766,11 @@ export function RunProcesses({
         />
       ) : null}
       {error === null ? null : (
-        <p className="text-[11px] text-muted-foreground">{error}</p>
+        <p className="text-[12px] max-sm:text-[13px] text-muted-foreground">
+          {error}
+        </p>
       )}
       {stop.dialog}
     </div>
-  );
-}
-
-const SECTION_ROWS = 4;
-
-function sectionMemory(bytes: number): string {
-  return formatMemory(bytes)
-    .replace(/\.0+ /, ' ')
-    .replace(/(\.\d)0 /, '$1 ');
-}
-
-/**
- * The inspector's Processes block: what the thread's agents have running, one
- * row per process group with its memory, and Stop all over what they left
- * detached. Drawn from the same reading the full readout is.
- */
-export function ProcessesSection({
-  data,
-  onStopDetached,
-}: {
-  data: RunProcessesDto | null;
-  onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>;
-}): React.JSX.Element | null {
-  const detachedGroups = detachedGroupsOf(data);
-  const stop = useDetachedStop(detachedGroups, onStopDetached);
-  const [showAll, setShowAll] = useState(false);
-  if (data === null) {
-    return null;
-  }
-  const groups = [...data.trees.flatMap(groupProcesses), ...detachedGroups];
-  if (groups.length === 0) {
-    return null;
-  }
-  const shown = showAll ? groups : groups.slice(0, SECTION_ROWS);
-  return (
-    <InspectorSection
-      label="Processes"
-      count={`${data.processes} · ${sectionMemory(data.rssBytes)}`}
-      action={
-        detachedGroups.length === 0 ||
-        onStopDetached === undefined ? undefined : (
-          <button
-            type="button"
-            className={INSPECTOR_LINK_CLASS}
-            title="Stop what this thread's agents left running"
-            onClick={() => stop.ask(detachedGroups, true)}>
-            Stop all
-          </button>
-        )
-      }>
-      <div data-slot="inspector-processes">
-        <InspectorList label="Processes">
-          {shown.map((group) => (
-            <InspectorRow
-              key={group.key}
-              icon={group.role === 'cli' ? Cpu : SquareTerminal}
-              mono
-              title={group.processes
-                .map((process) => unbrokenFlags(shortCommand(process.args)))
-                .join('\n')}
-              trailing={
-                group.role === 'cli'
-                  ? `pid ${group.processes[0]?.pid ?? '?'} · ${sectionMemory(group.rssBytes)}`
-                  : sectionMemory(group.rssBytes)
-              }>
-              {group.label}
-            </InspectorRow>
-          ))}
-        </InspectorList>
-        {groups.length > SECTION_ROWS ? (
-          <button
-            type="button"
-            aria-expanded={showAll}
-            className={cn(INSPECTOR_LINK_CLASS, 'mt-1 ml-[2px]')}
-            onClick={() => setShowAll((value) => !value)}>
-            {showAll
-              ? 'Show fewer'
-              : `Show ${groups.length - SECTION_ROWS} more`}
-          </button>
-        ) : null}
-      </div>
-      {stop.dialog}
-    </InspectorSection>
   );
 }

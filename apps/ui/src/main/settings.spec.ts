@@ -31,6 +31,8 @@ import {
   onSettingsWritten,
   patchSettings,
   readSettings,
+  rememberMergeMethod,
+  stampFollowSince,
   updateSettings,
   updateSettingsIfHeld,
 } from './settings';
@@ -85,7 +87,7 @@ describe('readSettings', () => {
 
     const settings = readSettings();
     expect(settings.onboardingProgress).toEqual({
-      step: 'profiles',
+      step: 'agents',
       agent: null,
       route: 'chat',
       teamMethod: 'ai',
@@ -293,6 +295,7 @@ describe('readSettings', () => {
       effort: 'high',
       contextWindow: null,
       modelParameters: {},
+      savedAgentId: null,
       approval: null,
       autoCompactPercent: null,
     };
@@ -310,7 +313,7 @@ describe('readSettings', () => {
     expect(settings.onboardingComplete).toBe(true);
   });
 
-  it('a manager choice saved before its approval and auto-compact existed reads with both unset', () => {
+  it('a manager choice saved before its saved agent, approval and auto-compact existed reads with them unset', () => {
     writeRaw({
       lastManagerConfig: {
         agent: 'claude',
@@ -329,12 +332,13 @@ describe('readSettings', () => {
       effort: 'high',
       contextWindow: null,
       modelParameters: {},
+      savedAgentId: null,
       approval: null,
       autoCompactPercent: null,
     });
   });
 
-  it('a manager choice keeps its approval and auto-compact, and an out-of-range auto-compact costs only the choice', () => {
+  it('a manager choice keeps its saved agent, approval and auto-compact, and an out-of-range auto-compact costs only the choice', () => {
     const choice = {
       agent: 'claude',
       configDir: null,
@@ -342,6 +346,7 @@ describe('readSettings', () => {
       effort: null,
       contextWindow: null,
       modelParameters: {},
+      savedAgentId: 'tony',
       approval: 'auto',
       autoCompactPercent: 80,
     };
@@ -934,6 +939,28 @@ describe('sharing settings', () => {
   );
 });
 
+describe('suggested replies settings', () => {
+  it('keep the choices they can read beside one they cannot', () => {
+    const chosen = { agent: 'claude', model: 'haiku', configDir: null };
+    writeRaw({
+      suggestedReplies: { enabled: 'yes', writer: 'chosen', chosen },
+    });
+    expect(readSettings().suggestedReplies).toEqual({
+      enabled: null,
+      writer: 'chosen',
+      chosen: { ...chosen, modelName: null },
+    });
+    writeRaw({
+      suggestedReplies: { enabled: false, writer: 'newest', chosen: 'haiku' },
+    });
+    expect(readSettings().suggestedReplies).toEqual({
+      enabled: false,
+      writer: null,
+      chosen: null,
+    });
+  });
+});
+
 describe('memory settings', () => {
   it('settings salvage keeps the key and a corrupt value reads as null', () => {
     expect(readSettings().memoryAutoForgetAfterDays).toBeNull();
@@ -1165,6 +1192,8 @@ describe('voice input settings', () => {
         microphoneId: 'mic-1',
         microphoneName: 7,
         words: ['Geniro', 3, 'x'.repeat(51), 'pnpm'],
+        projectWords: 'yes',
+        sendAfterPause: 1,
       },
       onboardingComplete: true,
     });
@@ -1175,6 +1204,28 @@ describe('voice input settings', () => {
       microphoneId: 'mic-1',
       microphoneName: null,
       words: ['Geniro', 'pnpm'],
+      projectWords: true,
+      sendAfterPause: false,
+    });
+  });
+
+  it('a file saved before the names of the project and the send after a pause gives the names and never sends', () => {
+    writeRaw({
+      voiceInput: {
+        mode: 'on',
+        language: 'ru',
+        microphoneId: null,
+        microphoneName: null,
+        words: ['Geniro'],
+      },
+      onboardingComplete: true,
+    });
+
+    expect(readSettings().voiceInput).toMatchObject({
+      mode: 'on',
+      words: ['Geniro'],
+      projectWords: true,
+      sendAfterPause: false,
     });
   });
 
@@ -1362,6 +1413,42 @@ describe('resource alert settings', () => {
   });
 });
 
+describe('notification settings', () => {
+  it('a file from before the event switches keeps its main switch and gains the rest at their defaults', () => {
+    writeRaw({ notificationsEnabled: false });
+
+    expect(readSettings()).toMatchObject({
+      notificationsEnabled: false,
+      notificationEvents: {
+        question: true,
+        approval: true,
+        decision: true,
+        finished: true,
+        failed: true,
+        monitor: false,
+        plugin: true,
+      },
+      dockBadge: true,
+    });
+  });
+
+  it('one malformed event switch costs only itself', () => {
+    writeRaw({
+      notificationEvents: { question: false, finished: 'no', monitor: true },
+    });
+
+    expect(readSettings().notificationEvents).toEqual({
+      question: false,
+      approval: true,
+      decision: true,
+      finished: true,
+      failed: true,
+      monitor: true,
+      plugin: true,
+    });
+  });
+});
+
 describe('onSettingsWritten', () => {
   it('tells a listener every write, with the settings as written', () => {
     const seen: boolean[] = [];
@@ -1452,9 +1539,27 @@ describe('patchSettings', () => {
       { knowledge: { enabled: true } },
     ],
     [
+      'agentOptions',
+      { 'cursor-agent': { maxMode: false } },
+      { agentOptions: { claude: { browserTools: false } } },
+    ],
+    [
       'lessons',
       { mode: 'off', reflector: LESSON_CHOICE, checker: null },
       { lessons: { mode: 'auto' } },
+    ],
+    [
+      'notificationEvents',
+      {
+        question: true,
+        approval: false,
+        decision: true,
+        finished: false,
+        failed: true,
+        monitor: true,
+        plugin: true,
+      },
+      { notificationEvents: { question: false } },
     ],
     [
       'resourceAlerts',
@@ -1593,5 +1698,80 @@ describe('practice settings', () => {
     writeRaw({ onboardingComplete: true });
 
     expect(readSettings().practice).toEqual(DEFAULT_PRACTICE);
+  });
+});
+
+describe('pull request fix settings', () => {
+  const stored = {
+    autoFix: true,
+    offSince: null,
+    followSince: '2026-12-01T00:00:00.000Z',
+    mergeMethods: { 'github:github.com/o/r': 'squash' as const },
+  };
+
+  it('dates the first launch that follows pull requests once, and keeps it', () => {
+    stampFollowSince();
+    const first = readSettings().pullRequests.followSince;
+    stampFollowSince();
+
+    expect(first).not.toBeNull();
+    expect(readSettings().pullRequests.followSince).toBe(first);
+  });
+
+  it('dates switching the fixes off, from a full write or a paired phone patch', () => {
+    writeRaw({ pullRequests: stored });
+
+    patchSettings({ pullRequests: { autoFix: false } });
+    const off = readSettings().pullRequests.offSince;
+
+    expect(off).not.toBeNull();
+    updateSettings({ pullRequests: { ...stored, autoFix: false } });
+    expect(readSettings().pullRequests.offSince).toBe(off);
+    updateSettings({ pullRequests: stored });
+    expect(readSettings().pullRequests).toEqual({
+      autoFix: true,
+      offSince: off,
+      followSince: stored.followSince,
+      mergeMethods: stored.mergeMethods,
+    });
+  });
+
+  it('remembers how each repository was last merged beside the rest of the block', () => {
+    writeRaw({ pullRequests: stored });
+
+    rememberMergeMethod('github:github.com/o/other', 'rebase');
+    rememberMergeMethod('github:github.com/o/r', 'merge');
+
+    expect(readSettings().pullRequests).toEqual({
+      ...stored,
+      mergeMethods: {
+        'github:github.com/o/other': 'rebase',
+        'github:github.com/o/r': 'merge',
+      },
+    });
+  });
+
+  it('keeps what main wrote, whatever a write says of it', () => {
+    writeRaw({ pullRequests: stored });
+
+    patchSettings({
+      pullRequests: {
+        offSince: '2027-01-01T00:00:00.000Z',
+        followSince: '2027-01-01T00:00:00.000Z',
+        mergeMethods: {},
+      },
+    });
+
+    expect(readSettings().pullRequests).toEqual(stored);
+  });
+
+  it('keeps the rest of the block when one field is unreadable', () => {
+    writeRaw({
+      pullRequests: { ...stored, autoFix: 'no' },
+      onboardingComplete: true,
+    });
+
+    expect(readSettings().pullRequests).toEqual(stored);
+    expect(readSettings().onboardingComplete).toBe(true);
   });
 });

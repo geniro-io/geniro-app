@@ -2,15 +2,16 @@ import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 
-import type {
-  GitChange,
-  PullRequestAccess,
-  PullRequestChanges,
-  PullRequestCommits,
-  PullRequestInfo,
-  PullRequestRef,
-  PullRequestRefResult,
-  PullRequestUnread,
+import {
+  type GitChange,
+  MAX_PULL_REQUEST_REPOSITORIES,
+  type PullRequestAccess,
+  type PullRequestChanges,
+  type PullRequestCommits,
+  type PullRequestInfo,
+  type PullRequestRef,
+  type PullRequestRefResult,
+  type PullRequestUnread,
 } from '../shared/contracts';
 import {
   type PullRequestHostKind,
@@ -19,6 +20,7 @@ import {
 } from '../shared/pull-request-ref';
 import { neutralEnv } from './probe-env';
 import { COMMITS_UNREAD, type ProviderCommits } from './pull-request-commits';
+import type { FollowedAnswer, FollowLogin } from './pull-request-follow-reader';
 import { GITHUB_PROVIDER } from './pull-requests-github';
 import { GITLAB_PROVIDER } from './pull-requests-gitlab';
 import { resolveBinary } from './resolve-binary';
@@ -28,23 +30,19 @@ const execFileAsync = promisify(execFile);
 /** A `gh` or `glab` call is a round trip to the host, not a local ref read. */
 const CLI_TIMEOUT_MS = 15_000;
 
+/** A merge the host is still working on is not a failed one. */
+const MERGE_TIMEOUT_MS = 60_000;
+
 /** A page of a pull request's patches is far larger than any reading of its state. */
 const FILES_MAX_BUFFER = 16 * 1024 * 1024;
 
 const FILES_UNREAD = 'The files of this pull request could not be read.';
 
-/**
- * How many distinct REPOSITORIES one resolve may ask about.
- *
- * Each is a round trip to its host, so the bound is on repositories rather than
- * on pull requests: thirty-one pull requests across six repositories cost six
- * queries.
- */
-const REF_REPO_LIMIT = 24;
-
 export interface CliResult {
   stdout: string;
   stderr: string;
+  /** Absent for a command that succeeded; `cut-off` when it was still running at its timeout. */
+  ended?: 'failed' | 'cut-off';
 }
 
 export interface ProviderContext {
@@ -59,7 +57,7 @@ export interface ProviderContext {
 export interface ProviderAnswer {
   pullRequest: PullRequestInfo | null;
   access?: PullRequestAccess;
-  unread?: Exclude<PullRequestUnread, 'pending'>;
+  unread?: Exclude<PullRequestUnread, 'pending' | 'too-many'>;
 }
 
 export interface ProviderChanges {
@@ -86,6 +84,16 @@ export interface PullRequestProvider {
     refs: readonly ParsedPullRequestRef[],
     context: ProviderContext,
   ) => Promise<ProviderCommits[]>;
+  /** Asked before {@link readFollowed} where the CLI would query a host it is not signed in to. */
+  followLogin?: (
+    host: string,
+    context: ProviderContext,
+  ) => Promise<FollowLogin>;
+  readFollowed: (
+    ref: ParsedPullRequestRef,
+    context: ProviderContext,
+    subfolder: string,
+  ) => Promise<FollowedAnswer>;
 }
 
 const PROVIDERS: readonly { cli: string; provider: PullRequestProvider }[] = [
@@ -96,12 +104,13 @@ const PROVIDERS: readonly { cli: string; provider: PullRequestProvider }[] = [
 function cliRunner(
   binary: string,
   maxBuffer = 1024 * 1024,
+  timeout = CLI_TIMEOUT_MS,
 ): ProviderContext['run'] {
   return async (args) => {
     try {
       const { stdout, stderr } = await execFileAsync(binary, [...args], {
         cwd: homedir(),
-        timeout: CLI_TIMEOUT_MS,
+        timeout,
         maxBuffer,
         env: neutralEnv(),
       });
@@ -109,33 +118,77 @@ function cliRunner(
     } catch (err) {
       // `gh api graphql` exits 1 when one alias fails (a deleted pull request)
       // and still prints the data it has for the others.
-      const { stdout, stderr } = err as { stdout?: unknown; stderr?: unknown };
+      const { stdout, stderr, killed } = err as {
+        stdout?: unknown;
+        stderr?: unknown;
+        killed?: unknown;
+      };
       return {
         stdout: typeof stdout === 'string' ? stdout : '',
         stderr: typeof stderr === 'string' ? stderr : '',
+        ended: killed === true ? 'cut-off' : 'failed',
       };
     }
   };
 }
 
-/** The refs a resolve will actually ask about: a usable number, in the first {@link REF_REPO_LIMIT} repositories. */
-function admittedRefs(parsed: readonly ParsedPullRequestRef[]): boolean[] {
+export type FollowTarget =
+  | { provider: PullRequestProvider; run: ProviderContext['run'] }
+  | { missing: string };
+
+export function followTargetOf(kind: PullRequestHostKind): FollowTarget {
+  const entry = PROVIDERS.find(({ provider }) => provider.kind === kind);
+  const binary = entry === undefined ? null : resolveBinary(entry.cli);
+  return entry === undefined || binary === null
+    ? { missing: entry?.cli ?? kind }
+    : { provider: entry.provider, run: cliRunner(binary) };
+}
+
+/** `run` reads and `write` carries the one merge command, which a host may take longer over. */
+export function mergeCliOf(
+  kind: PullRequestHostKind,
+): Record<'run' | 'write', ProviderContext['run']> | { missing: string } {
+  const cli = PROVIDERS.find(({ provider }) => provider.kind === kind)?.cli;
+  const binary = cli === undefined ? null : resolveBinary(cli);
+  return binary === null
+    ? { missing: cli ?? kind }
+    : {
+        run: cliRunner(binary),
+        write: cliRunner(binary, undefined, MERGE_TIMEOUT_MS),
+      };
+}
+
+/** The refs a resolve will actually ask about: a usable number, in the first {@link MAX_PULL_REQUEST_REPOSITORIES} repositories. */
+function admittedRefs(
+  parsed: readonly ParsedPullRequestRef[],
+): ('asked' | 'unusable' | 'too-many')[] {
   const repositories = new Set<string>();
   return parsed.map((ref) => {
     if (!Number.isSafeInteger(ref.number) || ref.number <= 0) {
-      return false;
+      return 'unusable';
     }
     const key = `${ref.kind}:${ref.host}/${ref.path}`;
-    if (!repositories.has(key) && repositories.size >= REF_REPO_LIMIT) {
-      return false;
+    if (
+      !repositories.has(key) &&
+      repositories.size >= MAX_PULL_REQUEST_REPOSITORIES
+    ) {
+      return 'too-many';
     }
     repositories.add(key);
-    return true;
+    return 'asked';
   });
 }
 
 type Outcome<Answer> =
-  { missing: PullRequestAccess } | { answer: Answer } | null;
+  { missing: PullRequestAccess } | { answer: Answer } | 'too-many' | null;
+
+function missingOf(outcome: Outcome<unknown> | undefined): {
+  access?: PullRequestAccess;
+} {
+  return typeof outcome === 'object' && outcome !== null && 'missing' in outcome
+    ? { access: outcome.missing }
+    : {};
+}
 
 async function askProviders<Answer>(
   refs: readonly PullRequestRef[],
@@ -166,7 +219,12 @@ async function askProviders<Answer>(
       }
       continue;
     }
-    const live = indices.filter((at) => admitted[at]);
+    for (const at of indices) {
+      if (admitted[at] === 'too-many') {
+        outcomes[at] = 'too-many';
+      }
+    }
+    const live = indices.filter((at) => admitted[at] === 'asked');
     if (live.length === 0) {
       continue;
     }
@@ -225,6 +283,9 @@ export async function readPullRequestsByRef(
     if (outcome === null || outcome === undefined) {
       return { ref, pullRequest: null };
     }
+    if (outcome === 'too-many') {
+      return { ref, pullRequest: null, unread: 'too-many' };
+    }
     if ('missing' in outcome) {
       return { ref, pullRequest: null, access: outcome.missing };
     }
@@ -248,7 +309,11 @@ export async function readPullRequestChanges(
   );
   return refs.map((ref, at): PullRequestChanges => {
     const outcome = outcomes[at];
-    if (outcome !== null && outcome !== undefined && 'answer' in outcome) {
+    if (
+      typeof outcome === 'object' &&
+      outcome !== null &&
+      'answer' in outcome
+    ) {
       return { ref, ...outcome.answer };
     }
     return {
@@ -256,7 +321,7 @@ export async function readPullRequestChanges(
       changes: [],
       truncated: false,
       unavailableReason: FILES_UNREAD,
-      ...(outcome ? { access: outcome.missing } : {}),
+      ...missingOf(outcome),
     };
   });
 }
@@ -272,7 +337,11 @@ export async function readPullRequestCommits(
   );
   return refs.map((ref, at): PullRequestCommits => {
     const outcome = outcomes[at];
-    if (outcome !== null && outcome !== undefined && 'answer' in outcome) {
+    if (
+      typeof outcome === 'object' &&
+      outcome !== null &&
+      'answer' in outcome
+    ) {
       return { ref, ...outcome.answer };
     }
     return {
@@ -280,7 +349,7 @@ export async function readPullRequestCommits(
       commits: [],
       truncated: false,
       unavailableReason: COMMITS_UNREAD,
-      ...(outcome ? { access: outcome.missing } : {}),
+      ...missingOf(outcome),
     };
   });
 }

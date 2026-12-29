@@ -31,6 +31,7 @@ import {
   type ModelPriceRates,
 } from '../utils/model-prices';
 import {
+  localUsage,
   ollamaBaseUrl,
   ollamaModelName,
   qualifyOllamaEvent,
@@ -56,7 +57,6 @@ import type {
   AdapterQuestion,
   AgentApprovalMode,
   AgentApprovalProbeState,
-  AgentAskInput,
   AgentCommandOptions,
   AgentContextUsage,
   AgentContextWindowListing,
@@ -80,7 +80,11 @@ import type {
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
+  AgentPlainAnswer,
+  AgentPlainAskInput,
+  AgentPlainFailure,
   AgentPlanLimits,
+  AgentPlanWindow,
   AgentReportedCommand,
   AgentSession,
   AgentSessionHistory,
@@ -91,6 +95,11 @@ import type {
   AgentSkillEntry,
   AgentSkillsInput,
   AgentSpawnInfo,
+  AgentStepAnswer,
+  AgentStepInput,
+  AgentStepServerReading,
+  AgentStepServersInput,
+  AgentTitleAnswer,
   AgentTitleInput,
   AgentTurnFailure,
   AgentTurnHandle,
@@ -127,12 +136,18 @@ import type {
   TurnDriver,
   TurnInstructionInput,
 } from './adapter.types';
-import { NO_LIVE_STREAM } from './adapter.types';
+import { NO_LIVE_STREAM, TITLE_TIMEOUT_MS } from './adapter.types';
+import { denyReadsProfile } from './utils/deny-reads.utils';
 import {
   discoverPluginDirs,
   scanCommandFiles,
   scanSkillDirs,
 } from './utils/skill-scan.utils';
+import {
+  readTitleAnswer,
+  TITLE_SYSTEM_PROMPT,
+  titlePrompt,
+} from './utils/title-prompt.utils';
 import { withWithheldCommandDefused } from './utils/withheld-command.utils';
 
 /** Utility commands (`models`, `--version`) answer fast or not at all. */
@@ -170,6 +185,9 @@ const UTILITY_COMMAND_MAX_BUFFER_CHARS = 1024 * 1024;
  */
 const PTY_WRAPPER = '/usr/bin/script';
 const PTY_WRAPPER_ARGS = ['-q', '/dev/null'] as const;
+
+/** Runs a command that cannot read some files, by exec'ing it: the child stays the CLI. */
+const SANDBOX_WRAPPER = '/usr/bin/sandbox-exec';
 
 /**
  * How many times, and how far apart, to look for the CLI `script` started
@@ -671,7 +689,7 @@ export abstract class AgentAdapter {
     const reason = this.getConfig().configDir.sessionCarryUnavailableReason;
     return {
       carried: false,
-      reason: reason ?? 'this CLI cannot move a conversation between profiles',
+      reason: reason ?? 'this agent app cannot move a chat between accounts',
     };
   }
 
@@ -1137,7 +1155,7 @@ export abstract class AgentAdapter {
       ok: false,
       reason:
         config.mcp.listingUnavailableReason ??
-        `${config.kind} does not implement MCP listing`,
+        `${config.kind} does not list connections`,
     });
   }
 
@@ -1217,7 +1235,7 @@ export abstract class AgentAdapter {
       servers: null,
       path: null,
       version: null,
-      unavailableReason: `${this.getConfig().kind} cannot have its MCP servers edited from Geniro`,
+      unavailableReason: `${this.getConfig().kind} cannot have its connections edited from Geniro`,
     });
   }
 
@@ -1235,7 +1253,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpServerSources> {
     return Promise.resolve({
       sources: [],
-      unavailableReason: `Geniro does not read ${this.getConfig().identity.shortName}'s MCP configuration`,
+      unavailableReason: `Geniro does not read ${this.getConfig().identity.shortName}'s connections`,
       unreadable: [],
     });
   }
@@ -1269,6 +1287,17 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * The hooks a process started in `place` now would hold, for a chat with
+   * none running (`ScriptPolicyPlace.loadedHooks`). Null where this CLI runs
+   * no hooks before its tools, and where they cannot be read.
+   */
+  startingHooks(
+    _place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
+  ): LoadedHooks | null {
+    return null;
+  }
+
+  /**
    * Why a script may not run a shell command under this approval mode —
    * where the CLI's own command runner holds what Geniro cannot reproduce —
    * or null when it may.
@@ -1297,7 +1326,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpConfigWriteResult> {
     return Promise.resolve({
       ok: false,
-      reason: `${this.getConfig().kind} cannot have its MCP servers edited from Geniro`,
+      reason: `${this.getConfig().kind} cannot have its connections edited from Geniro`,
     });
   }
 
@@ -1319,7 +1348,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpConfigWriteResult> {
     return Promise.resolve({
       ok: false,
-      reason: `${this.getConfig().kind} cannot have MCP servers added from Geniro`,
+      reason: `${this.getConfig().kind} cannot have connections added from Geniro`,
     });
   }
 
@@ -1420,7 +1449,7 @@ export abstract class AgentAdapter {
     return Promise.reject(
       new Error(
         this.getConfig().mcp.toggleUnavailableReason ??
-          `${this.getConfig().kind} cannot be told which MCP servers to load`,
+          `${this.getConfig().kind} cannot be told which connections to load`,
       ),
     );
   }
@@ -2079,6 +2108,7 @@ export abstract class AgentAdapter {
     const conversational =
       reapable.stdinWrites !== undefined ||
       reapable.converse !== undefined ||
+      reapable.onStdin !== undefined ||
       reapable.settleWhen !== undefined ||
       reapable.endStdin === true;
     // A pty implies the group path for the same reason a conversational
@@ -2087,7 +2117,8 @@ export abstract class AgentAdapter {
     // the wrapper alone. See {@link AgentCommandOptions.pty}.
     return reapable.processGroup === true ||
       conversational ||
-      reapable.pty === true
+      reapable.pty === true ||
+      reapable.unreadable !== undefined
       ? this.runAsProcessGroup(args, reapable)
       : this.runViaExecFile(args, reapable);
   }
@@ -2272,7 +2303,17 @@ export abstract class AgentAdapter {
               command: PTY_WRAPPER,
               args: [...PTY_WRAPPER_ARGS, this.command, ...args],
             }
-          : { command: this.command, args };
+          : options.unreadable === undefined
+            ? { command: this.command, args }
+            : {
+                command: SANDBOX_WRAPPER,
+                args: [
+                  '-p',
+                  denyReadsProfile(options.unreadable),
+                  this.command,
+                  ...args,
+                ],
+              };
       try {
         child = spawnFn(spawned.command, spawned.args, {
           ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
@@ -2297,7 +2338,10 @@ export abstract class AgentAdapter {
       // taken by `mcp list`, which HEALTH-CHECKS by launching the user's own
       // MCP servers (see the doc block above). A SIGKILL between the spawn and
       // the reap strands that whole group with nothing left to name it.
-      trackDetachedChild(child, spawned.command);
+      trackDetachedChild(
+        child,
+        options.pty === true ? spawned.command : this.command,
+      );
       if (options.pty === true && typeof child.pid === 'number') {
         ptyChildren = this.ptyChildrenOf(child.pid, () => reaped);
       }
@@ -2313,7 +2357,9 @@ export abstract class AgentAdapter {
       // answer left to wait for; any other, a sign-in whose code its caller
       // writes included, still ends by its own exit.
       const asksOverStdin =
-        options.stdinWrites !== undefined || options.converse !== undefined;
+        options.stdinWrites !== undefined ||
+        options.converse !== undefined ||
+        options.onStdin !== undefined;
       child.stdin?.on('error', () => {
         if (asksOverStdin) {
           reapGroup();
@@ -2323,6 +2369,11 @@ export abstract class AgentAdapter {
       for (const chunk of options.stdinWrites ?? []) {
         child.stdin?.write(chunk);
       }
+      options.onStdin?.((frame) => {
+        if (!settled) {
+          child?.stdin?.write(frame);
+        }
+      });
       if (options.endStdin === true) {
         child.stdin?.end();
       }
@@ -3126,34 +3177,125 @@ export abstract class AgentAdapter {
    * doc), so a chat opened with a pasted URL was named after that URL for good.
    * REPORTED as exactly that.
    *
-   * The turn it runs must be SEPARATE from the user's conversation and must not
-   * touch it: naming is geniro's business, and a question appended to the
-   * user's own session would show up in their transcript and in their context
-   * window. Compose the question with `titlePrompt` rather than writing one —
-   * the wording is where the quality lives and two copies of it will drift.
+   * It is an {@link askPlain} request, apart from the user's conversation: a
+   * question appended to the user's own session would show up in their
+   * transcript and in their context window.
    *
-   * Never throws. A null is the ordinary answer for "this CLI cannot", "the
-   * model refused" and "the reply could not be read" alike, because all three
-   * leave the derived title standing and the user sees no difference.
+   * Never throws. A null title is the ordinary answer for "this CLI cannot",
+   * "the model refused" and "the reply could not be read" alike, because all
+   * three leave the derived title standing and the user sees no difference.
    */
-  generateTitle(
-    _input: AgentTitleInput,
+  async generateTitle(
+    input: AgentTitleInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentTitleAnswer> {
+    const model =
+      (ollamaModelName(input.model) === null
+        ? await this.oneOffModel(input.configDir, options)
+        : input.model) ?? null;
+    const { text, usage } = await this.askPlain(
+      {
+        system: TITLE_SYSTEM_PROMPT,
+        prompt: titlePrompt(input),
+        model: model ?? '',
+        configDir: input.configDir,
+      },
+      { ...options, timeoutMs: options.timeoutMs ?? TITLE_TIMEOUT_MS },
+    );
+    return {
+      title: text === null ? null : readTitleAnswer(text),
+      model,
+      usage,
+    };
+  }
+
+  /**
+   * The model a one-off request runs on when nobody chose one; null when this
+   * CLI names none, and then nothing is asked.
+   */
+  oneOffModel(
+    _configDir: string | null,
     _options: AgentCommandOptions = {},
   ): Promise<string | null> {
-    return Promise.resolve(null);
+    return Promise.resolve(this.getConfig().lightModel);
   }
 
   /**
    * Put one question to this CLI on a throwaway turn of its own, apart from
-   * every conversation, and answer its reply text; null for a CLI that cannot
-   * (`AdapterConfig.oneShotAskUnavailableReason`), a failed turn or an
-   * unreadable reply. Billed to the profile asked under. Never throws.
+   * every conversation, on the caller's own system prompt with nothing of the
+   * user's around it, and answer what it cost. A blank model asks nothing: the
+   * CLI would bill its own default. Refused by a CLI that cannot
+   * (`AdapterConfig.oneShotAskUnavailableReason`). Never throws.
    */
-  askOnce(
-    _input: AgentAskInput,
+  async askPlain(
+    input: AgentPlainAskInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentPlainAnswer> {
+    return input.model.trim() === ''
+      ? { text: null, usage: null, failure: 'refused' }
+      : this.askNamedModel(input, options);
+  }
+
+  /** {@link askPlain} once the model is known to be named. */
+  protected askNamedModel(
+    _input: AgentPlainAskInput,
+    _options: AgentCommandOptions,
+  ): Promise<AgentPlainAnswer> {
+    return Promise.resolve({ text: null, usage: null, failure: 'refused' });
+  }
+
+  /**
+   * The MCP servers a step names, met by the CLI under one account with no
+   * question asked: each one's state and tools with their marks. Null when the
+   * CLI could not say (`AdapterConfig.agentStepUnavailableReason` among the
+   * reasons).
+   */
+  readStepServers(
+    _input: AgentStepServersInput,
     _options: AgentCommandOptions = {},
-  ): Promise<string | null> {
+  ): Promise<AgentStepServerReading[] | null> {
     return Promise.resolve(null);
+  }
+
+  /**
+   * One question with the named MCP tools alone, on a throwaway turn. The CLI
+   * is held to `allowed`, whatever the user's own permission rules say. Never
+   * throws.
+   */
+  runStep(
+    _input: AgentStepInput,
+    _options: AgentCommandOptions = {},
+  ): Promise<AgentStepAnswer> {
+    return Promise.resolve({
+      usage: null,
+      asked: false,
+      failure: 'failed',
+      detail: this.getConfig().agentStepUnavailableReason,
+      resetsAt: null,
+    });
+  }
+
+  /** A plain question's failure, from the CLI's own message. */
+  protected plainFailureFrom(message: string): AgentPlainFailure {
+    return this.failureFrom(message).class === 'rate_limited'
+      ? 'limited'
+      : 'refused';
+  }
+
+  /** Whether a window of the account's plan counts against `model`; one of another model's own does not. */
+  planWindowCovers(_window: AgentPlanWindow, _model: string): boolean {
+    return true;
+  }
+
+  /** An offline model's answer cost nothing, whatever hosted price its CLI worked out. */
+  protected localAnswer(
+    model: string,
+    answer: AgentPlainAnswer,
+  ): AgentPlainAnswer {
+    const name = ollamaModelName(model);
+    return name === null || answer.usage === null
+      ? answer
+      : { ...answer, usage: localUsage(answer.usage, name) };
   }
 
   /**

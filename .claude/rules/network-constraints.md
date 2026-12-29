@@ -1,11 +1,12 @@
 ---
-description: Local-first network constraints — the ten kinds of outbound call geniro allows, the LAN gateway and the public tunnel, each with its limits
+description: Local-first network constraints — the eleven kinds of outbound call geniro allows, the LAN gateway and the public tunnel, each with its limits
 paths:
   - "apps/ui/src/main/**"
   - "apps/ui/src/renderer/index.html"
   - "apps/ui/src/renderer/chats/use-show-in-finder*"
   - "apps/ui/src/renderer/chats/browser/chat-link*"
   - "apps/ui/src/renderer/chats/artifact-frame*"
+  - "apps/ui/src/renderer/chats/plugin-page-frame*"
   - "apps/daemon/src/auth/**"
   - "apps/daemon/src/v1/**/remote-*"
   - "apps/daemon/src/v1/shares/**"
@@ -36,13 +37,15 @@ paths:
 ---
 # Network constraints (local-first & security)
 
-No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly ten kinds of outbound call are allowed; an eleventh is a user decision. Other rules cite these numbers.
+No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly eleven kinds of outbound call are allowed; a twelfth is a user decision. Other rules cite these numbers.
 
 ## 1. The user's own login, the user's own data
 
 - Pull requests: the user's `gh` (GitHub) and `glab` (GitLab, gitlab.com or self-hosted) CLIs. geniro holds no token and reads no CLI config. `glab` is asked only about hosts its own `glab auth status` reports signed in; a host without a login is never queried. A missing CLI, login or access is explained beside the row with the command that fixes it, run in Terminal only on the user's press.
   - The review screen reads files and patches of pull requests no folder has checked out only while it is open.
   - States for team notes (`main/pull-request-state-watcher.ts`): only pull requests named by a thread whose notes were read within the last hour, each at most every 5 minutes, never again once merged, kept in memory only.
+  - Followed pull requests (`pull-request-follow-reader.ts`): only those a thread of this profile opened under the user's own login, while open, at most 30 a minute over all hosts, through the user's own `gh` and `glab`; a GitLab server only while `glab` is signed in to it. One by another author is read once and then dropped. How many review threads are open is read, never their text. A GitHub branch's rules and protection are read only for the merge dialog.
+  - Two writes, each only from the user's press in the merge dialog, on the Mac or a paired device, and only on the commit that dialog showed (`pull-request-merge.ts`): `gh pr merge --match-head-commit` on GitHub, and `glab api --method PUT …/merge_requests/<iid>/merge` with that commit as `sha` on GitLab, on the server the merge request lives on. `--admin` only on GitHub, from its separate Merge without review; GitLab gets no way past an approval rule. `glab api` is otherwise never called with a method that writes. Never auto-merge, a merge train, a comment, an approval, a rule change, a push or a branch delete.
   - An analysis (`PullRequestLifecycleService`) reads only pull requests its analysed runs named, only while an analysis reads them or files a team card. In memory only (merged or closed for the daemon's life, open for 10 minutes). What cannot be read answers with a reason, never as zero.
 - cursor's account spend (`polled-spend.service.ts`) and plan limits (`CursorAcpAdapter.readPlanLimits`): one fixed host, each account under its own login (a named configuration's `auth.json`, else the `cursor-access-token` Keychain item). The token is used for that request only and never stored; a failure is "no cost reported" / "no reading".
   - Spend: at most every 60 s while a cursor run produces items, every 10 min otherwise, never when idle, at most `CURSOR_USAGE_MAX_PAGES` pages per account per poll.
@@ -57,7 +60,7 @@ No geniro backend, telemetry, account or sync. geniro never holds a credential o
 
 ## 3. An artifact page loading public libraries
 
-- cdnjs, jsDelivr `/npm/` (not `/gh/`), unpkg and Google Fonts only (`ARTIFACT_PAGE_CSP`). `ARTIFACT_CDN_HOSTS` in `main/network-lockdown.ts` is its twin: Chromium resolves those exact hosts and nothing else. Never add `cdn.tailwindcss.com`; pages use the v4 browser build from jsDelivr.
+- cdnjs, jsDelivr `/npm/` (not `/gh/`), unpkg and Google Fonts only (`ARTIFACT_PAGE_CSP`). `ARTIFACT_CDN_HOSTS` in `main/network-lockdown.ts` is its twin: the default session's loopback proxy (item 11) always admits those exact hosts. Chromium itself resolves loopback alone. Never add `cdn.tailwindcss.com`; pages use the v4 browser build from jsDelivr.
 - Scripts, stylesheets and fonts only. `connect-src` stays shut and `img-src` is `data:` only. Only the framed page gets `'self'` in `media-src` (`ARTIFACT_SERVED_PAGE_CSP`), for its own media on the key-gated route; a share envelope and a saved file keep `media-src data:`.
 - The route sends `Referrer-Policy: no-referrer`, because the page URL carries its key.
 - The frame's sandbox is `allow-scripts` alone; main cancels any frame navigation off the artifact route. A link the user clicked opens in their browser without confirmation (user decision). Its address can carry the page's data out, so the page's own script must never be able to ask for one: the address comes only on the port `ARTIFACT_LINK_SCRIPT` hands the host before anything of the page runs, one per click the browser marks as the user's, and the host (`use-frame-links.ts`) believes the first port of a frame's window alone. Never take a link from a plain message, and never let anything run ahead of that script; a click on the page's own inlined picture opens the image viewer.
@@ -93,7 +96,7 @@ Mechanics: `shares.md`.
 ## 8. The in-app browser
 
 - Any address, for the user and for agents (user decision), only on the user's own press or link click or an agent's tool call. Words in the address bar that are not an address go to the fixed `https://duckduckgo.com/?q=`.
-- Tabs are `WebContentsView`s owned by main (`main/browser/`), never an iframe or `<webview>` in the renderer. Their sessions reach the network only through the loopback egress proxy (`egress-proxy.ts`); the process-wide lockdown stays, so the main window, the renderer and artifact pages still reach no remote host, and `session.defaultSession` keeps its black hole.
+- Tabs are `WebContentsView`s owned by main (`main/browser/`), never an iframe or `<webview>` in the renderer. Their sessions reach the network only through the loopback egress proxy (`egress-proxy.ts`); `session.defaultSession` has a proxy of its own, which admits only the library hosts (item 3) and the sites of approved plugins (item 11); never give one session the other's.
 - Outside `auto`, the first open of each new host in a chat raises a card. An agent-caused navigation to an unapproved host is cancelled, and an agent may not read or drive a tab on a host neither approved nor opened by the user in that chat. The user's own navigation never asks. A host the user typed, or opened from a transcript link, is approved for that chat in main only, never one reached by a link inside a page or a redirect; the daemon still asks before an agent's own first open of it.
 - Agents drive tabs only through `webContents.debugger` inside main: no remote-debugging port, no second Chromium. The daemon reaches the window through one registered socket, never a room. Every browser IPC channel is `denyRemotely`.
 - Page permissions are denied; downloads go to `~/Downloads`; a certificate error is passed only by the user's "Continue anyway", never by an agent.
@@ -102,21 +105,35 @@ Mechanics: `shares.md`.
 
 Mechanics: `plugins.md`.
 
-- Run on this Mac through `/bin/sh -c` in the open thread's folder, under the user's own login. When an open block runs its command by itself: `plugins.md` → _Renderer_; else only a press runs one. geniro holds no credential for it and keeps its output in memory only.
+- Run on this Mac through `/bin/sh -c` in the open thread's folder, or, for a project, in its own folder, under the user's own login. When a plugin on screen (tab, strip) runs its command by itself: `plugins.md` → _Renderer_. A button runs on a press or, without a screen, on the schedule the user approved with the plugin (user decision 2026-12-27; none by default). geniro holds no credential for it and keeps its output in memory only, but for what the button itself saves and the message it writes (`plugins.md` → _What a plugin keeps_).
 - Only the exact text the user approved runs, and a command's output never becomes a command: `plugins.md` → _Approval_, _Buttons_.
 - 30 s default timeout (120 s at most), 1 MB of output, one run per plugin and folder at a time, a timed one at most once a minute.
 - Only a registered secret is masked in the output (`redactSecrets`); an unregistered one can show in the block.
+- The command that checks a goal is held to the same (user decision 2026-12-25): this Mac, the thread's folder, the user's login, only the exact text allowed, by the user or by the turn's own rules, and never on a timer (`daemon-host-tools-outcomes.md` → _Checks_).
 
 ## 10. An MCP server the user added to Geniro
 
 Mechanics: `mcp-registry.md`.
 
-- At whatever address the user gave, loopback and private included (user decision). Reached only for an agent's call in a turn or the user's press (Check, and the check a Move, a Copy key or a new key starts), never on a timer. One exception (user decision 2026-12-22): a remote server whose last connection got no answer is tried again by itself a few times (the schedule and what ends it: `mcp-registry.md` → _The gateway_).
+- At whatever address the user gave, loopback and private included (user decision). Reached only for an agent's call in a turn or the user's press (Check, and the check a Move, a Copy key or a new key starts), never on a timer. Two exceptions: an agent step of an approved plugin, on its press or its approved schedule, calls the read-only tools it names (user decision 2026-12-27; `plugins.md` → _A check_), and (user decision 2026-12-22) a remote server whose last connection got no answer is tried again by itself a few times (the schedule and what ends it: `mcp-registry.md` → _The gateway_).
 - Only a server whose file equals its approved copy connects.
 - Its own Keychain values go only to its own URL, never across a redirect to another origin (`redirectPolicy: 'same-origin'`). A command server runs from its approved command in the thread's folder (`McpServerProcesses`); a global `npx` one is found by npm in Geniro's own folder, never in the thread's (`mcp-registry.md`).
 - `McpOAuthService.askSignInOffer`: one GET of the server's protected-resource metadata, no redirect, only after a 401 on a Check or a turn's call, and on the Sign in press.
 - OAuth sign-in only on the user's Sign in press (renewal when a call or Check needs it): the server's metadata (RFC 9728), then only the authorization server it names (RFC 8414: registration, token, revocation). The page opens in the user's own browser; the return is the daemon's loopback `/v1/mcp/oauth/callback`, never a geniro host. Redirects, and what a token and a client are bound to: `mcp-registry.md` → _Sign-in_.
 - Geniro's client metadata document (`site/oauth/client-metadata.json`, published by `pages.yaml`) is a static file; the daemon GETs it at most once per Sign in press, anonymously, without a redirect, only when the authorization server takes the document (it is tried before dynamic registration).
+
+## 11. A plugin's page, to the sites the user approved
+
+User decision 2026-12-26. Mechanics: `plugins.md`.
+
+- Only the hosts the plugin's approved `plugin.yaml` names under `sites`, only while that plugin is approved and on. Every other page of a plugin, a preview included, is served with no site at all. A change of the list is a change of the plugin: its command and buttons stop until the user approves it, and the card and Review name every site the approved copy lacks.
+- Never a bare `*`, a path, or a loopback address, by name or by what the name resolves to. `https` and `wss` unless the entry says `http://`.
+- Two locks. The page's own policy (`connect-src`, `img-src`, `media-src`, `font-src`; `frame-src` stays shut). On the Mac also the loopback proxy of `session.defaultSession`: main asks the daemon about each new connection and, every 10 s, about the open ones; no answer is a refusal, a refused name is never resolved, and tunnels to a site no longer admitted are cut. Never `<-loopback>` on that session. No restart: the list never goes into `host-resolver-rules`.
+- The proxy refuses a `CONNECT` without a `User-Agent`. That is WebRTC's, which no CSP directive stops; without the rule an unapproved preview reaches every admitted host. Measured under Electron 45.8.2; measure again at every Electron upgrade.
+- Data only, never code: the page's scripts run by the hash of the approved text, so a script fetched from a site does not run (`script-src` never gets `'unsafe-inline'`, `'unsafe-eval'` or a host).
+- The frame is `credentialless`: no saved cookie of the user's goes to a site, and no referrer. A site that asks for a client certificate gets none.
+- A link the user clicks in an approved page opens any address, as in a published page (item 3), and its address can carry the page's data. In a preview links and buttons are dead.
+- On a paired device the page's policy is the only lock, and the device goes to the site itself. WebRTC and, in Safari, an early connection can reach an address not on the list; only the plugin's own data could leave that way. An unapproved page is therefore never drawn there: the device gets a picture made on the Mac.
 
 ## LAN gateway
 
@@ -124,14 +141,14 @@ Mechanics: `mcp-registry.md`.
 
 - The daemon still binds `127.0.0.1` only; every LAN-facing byte goes through that directory, which reverse-proxies to loopback.
 - Nothing reaches the daemon for an unpaired device: pairing gates `/v1/*`, `/health` and the `/ws` upgrade. Each of them, and the gateway's own routes, also checks `Origin` against the request's `Host`.
-- One exception (user decision): a GET or HEAD of exactly an artifact page's media (`isArtifactMediaRequest`) passes without the cookie and WITHOUT the launch token, gated by the page's own 256-bit key at the daemon, because the opaque-origin frame sends no `SameSite` cookie.
+- One exception (user decision): a GET or HEAD of exactly an artifact page's media (`isArtifactMediaRequest`) passes without the cookie and WITHOUT the launch token, gated by the page's own 256-bit key at the daemon, because the opaque-origin frame sends no `SameSite` cookie. A GET of exactly a plugin page (`/v1/plugin-pages/:id`) passes the same way, gated by its own 256-bit key: a `credentialless` frame sends no cookie at all. It answers the page's HTML, which holds no data.
 - The daemon token never leaves the machine: the gateway injects `Authorization`, strips what the browser sent and rewrites the token in a `/ws` upgrade URL. Reading the daemon handle is `denyRemotely`; the status read has the token blanked.
 - Pairing is a 6-digit code shown on the Mac, rate-limited per address and globally; the global limit rotates the code.
 - A `Host` geniro would not hand out is refused (only loopback, private IPv4, link-local/unique-local IPv6, `*.local`).
 - Local files on a paired device (user decision 2026-12-17, `LocalFileService`): the viewer's routes may read a file a chat or card link names. One outside the run's or card's folders, a hard link, or one whose name says it holds a secret (`utils/sensitive-path.ts`) answers a question and a one-time token; only a read carrying that token reads it, for that scope and that very file (device and inode), within ten minutes. This guards the user from an unasked secret, on the Mac too; it is no control against the paired device.
   - Geniro's own data folder is refused outright (`utils/geniro-own-data.ts`): `daemon.json`, settings, database, logs and plugins never leave the Mac. Files it keeps for chats and cards, `worktrees/`, `practice/` and a work folder the thread runs in are read like any other file.
   - Judged as written, on the real path and by the folder it opens (device and inode): macOS opens one folder under names the real path keeps apart. Text only, at most 2 MB (or the first 256 KB on request), never binary. Pictures open through the image routes with no question (user decision); one that route refuses is never read as text.
-- A paired device may refresh plugins, press their buttons, approve, edit, re-folder and delete them (user decisions), so it can make an approved command run on the Mac. Only Show file in Finder stays on the Mac.
+- A paired device may refresh plugins, press their buttons, approve, edit, re-folder and delete them (user decisions), so it can make an approved command run on the Mac. It draws an approved plugin's page itself and reaches that page's sites itself (item 11); an unapproved one it gets as a picture. Only Show file in Finder stays on the Mac.
 
 ## Public tunnel
 

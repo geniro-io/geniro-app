@@ -52,6 +52,7 @@ import {
   type PictureRequest,
   type ProposalOutcome,
   type Team,
+  TEAM_CARD_ONLY_HERE,
   type TeamChangeProposalRequest,
   type TeamEditsProposalRequest,
   type TeamOverlayProposalRequest,
@@ -59,6 +60,7 @@ import {
   type TeamProposalOverlay,
   type TeamProposalProject,
   type TeamProposalRequest,
+  type TeamWire,
 } from '../teams.types';
 import { appliedEditsOf } from '../utils/card-edits';
 import {
@@ -71,10 +73,10 @@ import { editTeam, TEAM_FILE_EDIT_COPY } from '../utils/edit-team';
 import { fromLegacyPendingProposal } from '../utils/legacy-proposal';
 import { withPictures } from '../utils/proposed-pictures';
 import { ruleTextHeld } from '../utils/rule-move-text';
-import { backUpTeam, readTeamSource } from '../utils/team-backup';
+import { backUpTeam } from '../utils/team-backup';
 import { checkTeam } from '../utils/team-check';
 import { diffTeams } from '../utils/team-diff';
-import { parseTeamYaml } from '../utils/team-yaml';
+import { sameJson } from '../utils/team-split';
 import { agentsThatRunAuto } from '../utils/unattended';
 import { AvatarStoreService } from './avatar-store.service';
 import { ChatTeamService } from './chat-team.service';
@@ -84,6 +86,7 @@ import { TeamCardsService } from './team-cards.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamExecutorService } from './team-executor.service';
 import {
+  type OwnChange,
   TeamOverlayService,
   type WrittenOverlay,
 } from './team-overlay.service';
@@ -601,7 +604,7 @@ export class TeamProposalService {
     requestId: string,
     proposal: TeamProposal,
   ): DeferredCardResponder {
-    return (allow, answer) => {
+    return (allow, answer, optionId) => {
       // Synchronously, before the answer's first await: a proposal raised
       // meanwhile must not retire the card being answered.
       this.answering.add(requestId);
@@ -611,6 +614,7 @@ export class TeamProposalService {
         proposal,
         allow,
         answer,
+        optionId,
       ).finally(() => this.answering.delete(requestId));
     };
   }
@@ -627,6 +631,7 @@ export class TeamProposalService {
     proposal: TeamProposal,
     allow: boolean,
     answer: string | undefined,
+    optionId?: string,
   ): Promise<void> {
     const note = answer ?? null;
     let verdict: TeamProposalVerdict = { kind: 'declined', note };
@@ -663,7 +668,7 @@ export class TeamProposalService {
       try {
         verdict = verdictOf(
           proposal,
-          await this.apply(proposal, { runId, note }),
+          await this.apply(chosenOf(proposal, optionId), { runId, note }),
           note,
         );
       } catch (error) {
@@ -784,19 +789,17 @@ export class TeamProposalService {
     /** The chat asking, whose applied W- items write the edits of their card. */
     runId?: string,
   ): Promise<PreparedProposal> {
-    const file = await readTeamSource(
-      this.store.locate(request.slug).path,
-    ).catch(() => null);
-    if (file === null) {
+    this.store.locate(request.slug);
+    if (!(await this.store.has(request.slug))) {
       return {
         ok: false,
         code: 'TEAM_GONE',
         message: `the team '${request.slug}' is no longer in the library — it is not re-created`,
       };
     }
-    let current: Team;
+    let file: TeamWire;
     try {
-      current = parseTeamYaml(file.source);
+      file = await this.store.get(request.slug);
     } catch (error) {
       // The parser quotes the file's lines around the fault, a profile path
       // among them: the agent gets the first line, which names the fault.
@@ -804,6 +807,15 @@ export class TeamProposalService {
         ok: false,
         code: 'TEAM_UNREADABLE',
         message: `the file cannot be loaded (${firstLineOf(error instanceof Error ? error.message : String(error))}) — fix only what this names, in the file, with your own file tools, then propose the change again`,
+      };
+    }
+    const current = file.team;
+    const based = file.basedOn !== null;
+    if (based && request.edits.length > 0 && request.overlay !== undefined) {
+      return {
+        ok: false,
+        code: 'EDITS_AND_OVERLAY',
+        message: `'${request.slug}' is based on '${file.basedOn}': send its overlay alone, or the shared team's edits with that slug beside it`,
       };
     }
     const items = (request.recommendationIds ?? []).filter((id) =>
@@ -842,8 +854,19 @@ export class TeamProposalService {
       return pictured;
     }
     const { team, held } = pictured;
-    const diff = diffTeams(current, team);
-    const overlay = await this.overlayHalf(request, team);
+    const { basedOn } = file;
+    const landed =
+      basedOn === null
+        ? { slug: request.slug, wire: file, team, own: null }
+        : await this.landedOnBase(basedOn, request, current, team);
+    if ('code' in landed) {
+      return { ok: false, code: landed.code, message: landed.message };
+    }
+    const diff = diffTeams(landed.wire.team, landed.team);
+    const overlay =
+      landed.own === null
+        ? await this.overlayHalf(request, landed.team)
+        : { half: this.shownHalf(landed.own), effective: team };
     if ('code' in overlay) {
       return { ok: false, code: overlay.code, message: overlay.message };
     }
@@ -865,14 +888,83 @@ export class TeamProposalService {
         ...summarizedFor(overlay.effective, request),
         ...this.profilesShownOf(team, current),
         ...held,
-        slug: request.slug,
-        replacesName: current.name,
+        slug: landed.slug,
+        replacesName: landed.wire.team.name,
         diff,
-        baseHash: file.hash,
-        team,
+        baseHash: landed.wire.hash,
+        team: landed.team,
         ...(overlay.half === null ? {} : { overlay: overlay.half }),
         ...(project === null ? {} : { project }),
+        ...(diff.identical
+          ? {}
+          : await this.reachOf(
+              landed.slug,
+              landed.wire.team,
+              landed.team,
+              overlay.half === null && project === null
+                ? (request.projectId ?? null)
+                : null,
+            )),
       },
+    };
+  }
+
+  /** An edit of a based team, split between the shared team it stands on and what it keeps of its own. */
+  private async landedOnBase(
+    base: string,
+    request: TeamChangeProposalRequest,
+    before: Team,
+    after: Team,
+  ): Promise<
+    | { slug: string; wire: TeamWire; team: Team; own: OwnChange | null }
+    | { code: string; message: string }
+  > {
+    const wire = await this.store.get(base);
+    if (sameJson(before, after)) {
+      return { slug: base, wire, team: wire.team, own: null };
+    }
+    try {
+      const placed = await this.overlays.placeEdit(request.slug, after);
+      return { slug: base, wire, team: placed.team, own: placed.own };
+    } catch (error) {
+      return refusalOf(error, 'TEAM_NOT_PLACED', firstLineOf);
+    }
+  }
+
+  private shownHalf(own: OwnChange): TeamProposalOverlay | null {
+    return own.diffText === ''
+      ? null
+      : {
+          projectId: own.projectId ?? '',
+          projectName: own.name,
+          child: own.child,
+          name: own.name,
+          overlay: own.overlay,
+          baseHash: own.baseHash,
+          diffText: nameConfigDirLines(own.diffText, (configDir) =>
+            this.cliProfiles.cardNameOf(configDir),
+          ),
+        };
+  }
+
+  /** The teams a change to the shared one reaches, and the same change kept by the project's own team. */
+  private async reachOf(
+    slug: string,
+    before: Team,
+    after: Team,
+    projectId: string | null,
+  ): Promise<{ reaches?: string[]; onlyHere?: TeamProposalOverlay }> {
+    const reaches = await this.overlays.reaches(slug);
+    const own =
+      projectId === null
+        ? null
+        : await this.overlays
+            .onlyHere(slug, before, after, projectId)
+            .catch(() => null);
+    const onlyHere = own === null ? null : this.shownHalf(own);
+    return {
+      ...(reaches.length === 0 ? {} : { reaches }),
+      ...(onlyHere === null ? {} : { onlyHere }),
     };
   }
 
@@ -1063,9 +1155,10 @@ export class TeamProposalService {
 
   /** The projects that run `slug` by default — whose instructions a card may change beside the team. */
   async projectsRunning(slug: string): Promise<ProjectWire[]> {
-    return (await this.projects.list()).filter(
-      (project) => project.teamSlug === slug,
+    const on = new Set(
+      (await this.overlays.projectsOn(slug)).map((project) => project.id),
     );
+    return (await this.projects.list()).filter((project) => on.has(project.id));
   }
 
   /**
@@ -1093,7 +1186,7 @@ export class TeamProposalService {
       }
       throw error;
     }
-    if (project.teamSlug !== request.slug) {
+    if (!(await this.overlays.isDefaultTeam(request.slug, project.id))) {
       return {
         code: 'PROJECT_NOT_THIS_TEAMS',
         message: `the project ${project.name} does not run '${request.slug}' by default, so its instructions do not go on this team's card — change them alone with save_project_instructions`,
@@ -1171,7 +1264,7 @@ export class TeamProposalService {
         message: prepared.message,
       };
     }
-    const { overlay: next, current, effective, diffText } = prepared;
+    const { overlay: next, current, effective, diffText, child } = prepared;
     if (diffText === '') {
       return { half: null, effective };
     }
@@ -1179,6 +1272,7 @@ export class TeamProposalService {
       half: {
         projectId,
         projectName,
+        ...(child === null ? {} : { child: child.slug, name: child.name }),
         overlay: next,
         baseHash: current?.hash ?? null,
         diffText: nameConfigDirLines(diffText, (configDir) =>
@@ -1267,8 +1361,8 @@ export class TeamProposalService {
       await this.logApproved(proposal, null, null, by);
       return { outcome: 'saved', slug: proposal.slug, backup: null };
     }
-    const { directory, path } = this.store.locate(proposal.slug);
-    const current = await readTeamSource(path);
+    const { directory } = this.store.locate(proposal.slug);
+    const current = await this.store.whole(proposal.slug);
     if (current === null) {
       return { outcome: 'gone' };
     }
@@ -1280,6 +1374,7 @@ export class TeamProposalService {
     const overlay = proposal.overlay;
     if (
       overlay !== undefined &&
+      overlay.projectId !== '' &&
       !(await this.overlays.isDefaultTeam(proposal.slug, overlay.projectId))
     ) {
       return { outcome: 'changed', overlay: 'inactive' };
@@ -1309,10 +1404,11 @@ export class TeamProposalService {
         return { backup: await writeTeam(), overlayWrite: null };
       }
       const written = await this.overlays.writeWithTeam(
-        proposal.slug,
+        overlay.child ?? proposal.slug,
         overlay.projectId,
         overlay.overlay,
         overlay.baseHash,
+        proposal.team,
         writeTeam,
       );
       return { backup: written.team, overlayWrite: written.overlay };
@@ -1347,12 +1443,7 @@ export class TeamProposalService {
       throw error;
     }
     if (!proposal.diff.identical) {
-      await this.logApproved(
-        proposal,
-        readableTeam(current.source),
-        backup,
-        by,
-      );
+      await this.logApproved(proposal, current.team, backup, by);
     }
     if (overlay !== undefined && overlayWrite !== null) {
       await this.logApprovedOverlay(proposal, overlay, overlayWrite, by);
@@ -1390,7 +1481,7 @@ export class TeamProposalService {
       }
       throw error;
     }
-    if (project.teamSlug !== slug) {
+    if (!(await this.overlays.isDefaultTeam(slug, project.id))) {
       return 'inactive';
     }
     return project.instructionsRevision === half.baseRevision
@@ -1477,12 +1568,13 @@ export class TeamProposalService {
   private async logApprovedOverlay(
     proposal: LibraryTeamProposal,
     overlay: TeamProposalOverlay,
-    written: { hash: string; backup: string | null },
+    written: { child: string; hash: string; backup: string | null },
     by: { runId: string; note: string | null } | null,
   ): Promise<void> {
     await this.changeLog.recordOverlay({
       slug: proposal.slug,
       projectId: overlay.projectId,
+      child: written.child,
       source: await this.overlaySourceOf(proposal.slug, by),
       fromHash: overlay.baseHash,
       toHash: written.hash,
@@ -1537,15 +1629,6 @@ export class TeamProposalService {
   }
 }
 
-/** The team a library file holds, or null when it does not parse. */
-function readableTeam(source: string): Team | null {
-  try {
-    return parseTeamYaml(source);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Why a card may not name these ids: one whose half this card does not carry,
  * of a target no card writes, or not selected in the newest Apply.
@@ -1591,6 +1674,26 @@ function recommendationIdsRefusal(
     }
   }
   return null;
+}
+
+/** The card as the user approved it: with its "Only in …" half in place of the shared team's change, when they picked that. */
+function chosenOf(
+  proposal: LibraryTeamProposal,
+  optionId: string | undefined,
+): LibraryTeamProposal {
+  if (
+    optionId !== TEAM_CARD_ONLY_HERE ||
+    proposal.mode !== 'replace' ||
+    proposal.onlyHere === undefined
+  ) {
+    return proposal;
+  }
+  const { onlyHere, reaches: _, ...rest } = proposal;
+  return {
+    ...rest,
+    diff: { ...proposal.diff, identical: true },
+    overlay: onlyHere,
+  };
 }
 
 /** Every team recommendation id (`W-2`) a text names, in order. */

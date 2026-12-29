@@ -1,17 +1,20 @@
 import { BadRequestException } from '@packages/common';
 import { createTwoFilesPatch } from 'diff';
 
+import { serializeYaml } from '../../../utils/yaml-merge';
 import {
   INSTRUCTION_BLOCK_EVERYONE,
   type InstructionBlock,
   type Team,
   type TeamAgentPoolMember,
+  type TeamChanges,
   type TeamMember,
   type TeamOverlay,
   type TeamOverlayAgentDefaults,
+  type TeamOverlayMember,
   TeamSchema,
 } from '../teams.types';
-import { serializeTeamOverlayYaml } from './team-overlay-yaml';
+import { compactTeamChanges } from './team-definition';
 import { validateTeam } from './team-validate';
 
 /** The member fields a project's Model-group override may set, `agent` aside. */
@@ -36,9 +39,9 @@ export interface AppliedTeamOverlay {
   orphans: string[];
 }
 
-/** The id an overlay block runs under, so it never collides with a team block. */
-export function overlayBlockId(projectId: string, blockId: string): string {
-  return `project:${projectId}:${blockId}`;
+/** The id a based team's own block runs under, so it never collides with a base block. */
+export function overlayBlockId(scope: string, blockId: string): string {
+  return `${scope}:${blockId}`;
 }
 
 function invalid(message: string): never {
@@ -57,11 +60,11 @@ function forModel<T extends { model?: string }>(
   target: T,
   layers: readonly (TeamOverlayAgentDefaults | undefined)[],
 ): T {
-  const model = layers.reduce<string | undefined>(
-    (picked, layer) => layer?.model ?? picked,
+  const model = layers.reduce<string | null | undefined>(
+    (picked, layer) => (layer?.model === undefined ? picked : layer.model),
     undefined,
   );
-  if (model === undefined || model === target.model) {
+  if (model === undefined || model === (target.model ?? null)) {
     return target;
   }
   const out = { ...target };
@@ -80,7 +83,9 @@ function withDefaults<T extends object>(
   }
   const out = { ...target } as Record<string, unknown>;
   for (const field of OVERLAY_MODEL_FIELDS) {
-    if (values[field] !== undefined) {
+    if (values[field] === null) {
+      delete out[field];
+    } else if (values[field] !== undefined) {
       out[field] = values[field];
     }
   }
@@ -92,9 +97,61 @@ function appended(base: string | undefined, extra: string): string {
   return text === '' ? extra : `${text}\n\n${extra}`;
 }
 
+/** The settings of a change that apply over a member running `agent`: another CLI than they were written for leaves only the approval mode. */
+function awakeSettings(
+  change: TeamOverlayMember | undefined,
+  agent: TeamMember['agent'],
+): TeamOverlayMember['settings'] {
+  if (!settingsAsleep(change, agent)) {
+    return change?.settings;
+  }
+  const { approval } = change?.settings ?? {};
+  return approval === undefined ? undefined : { approval };
+}
+
+export function settingsAsleep(
+  change: TeamOverlayMember | undefined,
+  agent: TeamMember['agent'],
+): boolean {
+  return (
+    change?.settings !== undefined &&
+    change.settings.agent === undefined &&
+    change.forAgent !== undefined &&
+    change.forAgent !== agent &&
+    Object.keys(change.settings).some((field) => field !== 'approval')
+  );
+}
+
+/**
+ * `next` saying which CLI its settings were written for: the one the member
+ * runs now, unless the settings are the ones already stored.
+ */
+export function withForAgent<T extends TeamOverlayMember>(
+  next: T,
+  before: TeamOverlayMember | undefined,
+  agent: TeamMember['agent'],
+): T {
+  const { forAgent: _, ...change } = next;
+  if (next.settings === undefined || next.settings.agent !== undefined) {
+    return change as T;
+  }
+  const kept =
+    before?.forAgent !== undefined &&
+    JSON.stringify(before.settings) === JSON.stringify(next.settings);
+  return { ...change, forAgent: kept ? before.forAgent : agent } as T;
+}
+
+/** `member` with one set of differences laid over it. */
+export function changedMember(
+  member: TeamMember,
+  change: TeamOverlayMember,
+): TeamMember {
+  return effectiveMember(member, { members: { [member.id]: change } });
+}
+
 function effectiveMember(member: TeamMember, overlay: TeamOverlay): TeamMember {
   const own = overlay.members?.[member.id];
-  const settings = own?.settings;
+  const settings = awakeSettings(own, member.agent);
   const agent = settings?.agent ?? member.agent;
   let out: TeamMember = { ...member, agent };
   if (agent !== member.agent) {
@@ -169,7 +226,7 @@ export function overlayOrphans(team: Team, overlay: TeamOverlay): string[] {
 }
 
 /**
- * The team one project runs: the shared `team` with `overlay` applied.
+ * The team a based one runs: the base `team` with `overlay` applied.
  *
  * TWIN PARSER: `effectiveMemberOf` in
  * `apps/ui/src/renderer/teams/team-overlay-doc.ts` (the member part).
@@ -205,68 +262,44 @@ export function applyTeamOverlay(
   const parsed = TeamSchema.safeParse(candidate);
   if (!parsed.success) {
     return invalid(
-      `This project's overlay makes the team invalid: ${parsed.error.issues
+      `What this team changes makes it invalid: ${parsed.error.issues
         .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
         .join('; ')}`,
     );
   }
   const [first] = validateTeam(parsed.data).errors;
   if (first !== undefined) {
-    return invalid(
-      `This project's overlay makes the team invalid: ${first.message}`,
-    );
+    return invalid(`What this team changes makes it invalid: ${first.message}`);
   }
   return { team: parsed.data, orphans };
 }
 
-/** How much one overlay changes, for the scope list and the project page. */
-export function overlayCounts(overlay: TeamOverlay): {
-  overrides: number;
-  blocks: number;
-  notes: number;
-} {
-  let overrides = 0;
-  let notes = 0;
-  for (const values of Object.values(overlay.allMembers ?? {})) {
-    overrides += Object.keys(values ?? {}).length;
-  }
-  for (const member of Object.values(overlay.members ?? {})) {
-    overrides += Object.keys(member.settings ?? {}).length;
-    if (member.pool !== undefined) {
-      overrides += 1;
-    }
-    if (member.mcpDisabled !== undefined) {
-      overrides += 1;
-    }
-    if (member.mcpAllowed !== undefined) {
-      overrides += 1;
-    }
-    if (member.mcpRegistryDisabled !== undefined) {
-      overrides += 1;
-    }
-    if (member.extraInstructions?.trim()) {
-      notes += 1;
-    }
-  }
-  return {
-    overrides,
-    blocks: overlay.instructionBlocks?.length ?? 0,
-    notes,
-  };
+/** The differences without the note of which CLI each was written for, which nobody writes by hand. */
+function asWritten(changes: TeamChanges): TeamChanges {
+  return changes.members === undefined
+    ? changes
+    : {
+        ...changes,
+        members: Object.fromEntries(
+          Object.entries(changes.members).map(
+            ([id, { forAgent: _, ...change }]) => [id, change],
+          ),
+        ),
+      };
 }
 
-/** A unified diff of two overlays as their files would hold them; empty when they read alike. */
+/** A unified diff of what a based team changes, as its file would hold it; empty when the two read alike. */
 export function overlayDiffText(
-  projectId: string,
-  before: TeamOverlay,
-  after: TeamOverlay,
+  slug: string,
+  before: TeamChanges,
+  after: TeamChanges,
 ): string {
-  const from = serializeTeamOverlayYaml(before);
-  const to = serializeTeamOverlayYaml(after);
+  const from = changesText(asWritten(before));
+  const to = changesText(asWritten(after));
   if (from === to) {
     return '';
   }
-  const file = `${projectId}.overlay.yaml`;
+  const file = `${slug}.team.yaml`;
   return createTwoFilesPatch(
     `a/${file}`,
     `b/${file}`,
@@ -274,8 +307,10 @@ export function overlayDiffText(
     to,
     undefined,
     undefined,
-    {
-      context: 3,
-    },
+    { context: 3 },
   );
+}
+
+export function changesText(changes: TeamChanges): string {
+  return serializeYaml({ ...compactTeamChanges(changes) });
 }

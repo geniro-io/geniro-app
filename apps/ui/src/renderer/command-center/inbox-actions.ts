@@ -2,105 +2,58 @@
 export type InboxCardKind = 'decision' | 'finished' | 'failed' | 'unsent';
 
 export type InboxAction =
-  | 'reply'
-  | 'archive'
-  | 'unarchive'
-  | 'retry'
-  | 'open-chat'
-  | 'go-to-thread'
-  | 'dismiss';
+  'reply' | 'archive' | 'unarchive' | 'retry' | 'go-to-thread' | 'dismiss';
 
 export interface InboxCardState {
   kind: InboxCardKind;
   archived: boolean;
 }
 
+/** One row: the main press, the rest in order, the way into the chat last. */
 export interface InboxActions {
   primary: InboxAction | null;
   row: InboxAction[];
-  apart: InboxAction | null;
   /** Kept behind the row's ⋯ menu. */
   more: InboxAction[];
 }
 
-const OPENERS: InboxAction[] = ['open-chat', 'go-to-thread'];
-
-const MORE_ON_PHONE: InboxAction[] = [
-  'retry',
-  'unarchive',
-  'dismiss',
-  'archive',
-];
-
-type Layout = Omit<InboxActions, 'more'>;
-
-function layoutOf(state: InboxCardState, canRetry: boolean): Layout {
-  if (state.archived) {
-    return {
-      primary: 'unarchive',
-      row: ['reply', ...OPENERS],
-      apart: state.kind === 'failed' ? null : 'dismiss',
-    };
+function orderOf({ kind, archived }: InboxCardState): InboxAction[] {
+  if (archived) {
+    return ['unarchive', 'reply', 'dismiss'];
   }
-  if (state.kind === 'unsent') {
-    return { primary: 'reply', row: OPENERS, apart: 'dismiss' };
+  switch (kind) {
+    case 'unsent':
+      return ['reply', 'dismiss'];
+    case 'failed':
+      return ['retry', 'reply', 'archive', 'dismiss'];
+    case 'decision':
+    case 'finished':
+      return ['reply', 'archive', 'dismiss'];
   }
-  if (state.kind === 'decision') {
-    return { primary: 'reply', row: ['archive', ...OPENERS], apart: 'dismiss' };
-  }
-  if (state.kind === 'finished') {
-    return { primary: 'archive', row: ['reply', ...OPENERS], apart: 'dismiss' };
-  }
-  if (canRetry) {
-    return { primary: 'retry', row: ['reply', ...OPENERS], apart: 'archive' };
-  }
-  return { primary: 'reply', row: ['archive', ...OPENERS], apart: null };
 }
 
-function offered(
-  state: InboxCardState,
-  can: Readonly<Record<InboxAction, boolean>>,
-): Layout {
-  const layout = layoutOf(state, can.retry);
-  const row = layout.row.filter((action) => can[action]);
-  const apart =
-    layout.apart !== null && can[layout.apart] ? layout.apart : null;
-  const primary =
-    layout.primary !== null && can[layout.primary] ? layout.primary : null;
-  if (primary !== null) {
-    return { primary, row, apart };
-  }
-  const [promoted, ...rest] = row;
-  if (promoted === undefined) {
-    return { primary: null, row, apart };
-  }
-  return { primary: promoted, row: rest, apart };
-}
+const IN_PHONE_ROW: ReadonlySet<InboxAction> = new Set(['reply']);
 
 /**
- * On a phone the row holds the two ways into the thread alone: Reply is the
- * main press wherever it is offered, and every other press waits behind ⋯.
+ * What a card about a chat offers. Archive puts the chat away and Hide
+ * (`dismiss`) only the card, so they are never one press. On a phone the row
+ * keeps the main press, Reply and the way into the chat; the rest waits in ⋯.
  */
-function phoneLayoutOf(wide: Layout): InboxActions {
-  const all = [wide.primary, ...wide.row, wide.apart].filter(
-    (action): action is InboxAction => action !== null,
-  );
-  const primary = all.includes('reply') ? 'reply' : wide.primary;
-  return {
-    primary,
-    row: OPENERS.filter((action) => action !== primary && all.includes(action)),
-    apart: null,
-    more: MORE_ON_PHONE.filter(
-      (action) => action !== primary && all.includes(action),
-    ),
-  };
-}
-
 export function inboxActionsOf(
   state: InboxCardState,
   can: Readonly<Record<InboxAction, boolean>>,
   phone = false,
 ): InboxActions {
-  const wide = offered(state, can);
-  return phone ? phoneLayoutOf(wide) : { ...wide, more: [] };
+  const offered = orderOf(state).filter((action) => can[action]);
+  const primary =
+    phone && state.archived && can.reply ? 'reply' : (offered[0] ?? null);
+  const rest = offered.filter((action) => action !== primary);
+  const inRow = phone
+    ? rest.filter((action) => IN_PHONE_ROW.has(action))
+    : rest;
+  return {
+    primary,
+    row: can['go-to-thread'] ? [...inRow, 'go-to-thread'] : inRow,
+    more: rest.filter((action) => !inRow.includes(action)),
+  };
 }

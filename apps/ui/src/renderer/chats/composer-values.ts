@@ -41,6 +41,26 @@ export function teamSlugOf(target: string): string | null {
   return TEAM_TARGET.exec(target)?.[1] ?? null;
 }
 
+/** A composer target naming a saved agent. */
+const AGENT_TARGET = /^agent:(.+)$/;
+
+/** The saved agent a target names, or null when it names a team or a CLI. */
+export function savedAgentIdOf(target: string): string | null {
+  return AGENT_TARGET.exec(target)?.[1] ?? null;
+}
+
+/** The target that leaves the choice to the project a run starts in. */
+export const PROJECT_TARGET = 'project';
+
+/** Whether a target is a bare CLI: neither a team, a saved agent nor the project's own choice. */
+export function isCliTarget(target: string): boolean {
+  return (
+    target !== PROJECT_TARGET &&
+    teamSlugOf(target) === null &&
+    savedAgentIdOf(target) === null
+  );
+}
+
 /**
  * Which CLI's model/effort a target keys under.
  *
@@ -50,5 +70,5 @@ export function teamSlugOf(target: string): string | null {
  * a key the composer never reads back.
  */
 export function targetAgentKind(target: string): CliKind {
-  return teamSlugOf(target) !== null ? CLI_KINDS[0]! : (target as CliKind);
+  return isCliTarget(target) ? (target as CliKind) : CLI_KINDS[0]!;
 }

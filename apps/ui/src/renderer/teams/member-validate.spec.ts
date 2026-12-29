@@ -30,7 +30,7 @@ const block = (fields: Partial<InstructionBlock> = {}): InstructionBlock => ({
 describe('validateMember mirrors the daemon’s member schema', () => {
   it('refuses a blank name and one past the limit, on the name field', () => {
     expect(validateMember({ ...MEMBER, name: '  ' })).toEqual([
-      { field: 'name', message: 'A member needs a name.' },
+      { field: 'name', message: 'An agent needs a name.' },
     ]);
     expect(
       validateMember({
@@ -38,9 +38,21 @@ describe('validateMember mirrors the daemon’s member schema', () => {
         name: 'n'.repeat(MAX_MEMBER_NAME_LENGTH + 1),
       }),
     ).toEqual([
-      { field: 'name', message: expect.stringContaining('at most 80') },
+      { field: 'name', message: expect.stringContaining('1 too long') },
     ]);
   });
+
+  it.each([
+    ['name', 'n'.repeat(70), 'j'.repeat(20)],
+    ['job', 'Grace', 'j'.repeat(90)],
+  ])(
+    'blames the longer field, the %s, when both together are too long',
+    (field, name, job) => {
+      expect(validateMember({ ...MEMBER, name: `${name} · ${job}` })).toEqual([
+        { field, message: expect.stringContaining('share 80') },
+      ]);
+    },
+  );
 
   it('refuses a commit address past the limit and one with a NUL, on its own field', () => {
     expect(
@@ -54,7 +66,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
     expect(validateMember({ ...MEMBER, commitEmail: 'a\u0000@b.c' })).toEqual([
       {
         field: 'commitEmail',
-        message: 'Commit address contains an invisible NUL character.',
+        message: 'Email on commits contains an invisible NUL character.',
       },
     ]);
   });
@@ -75,9 +87,9 @@ describe('validateMember mirrors the daemon’s member schema', () => {
     ['instructions', 'Instructions', 'instructions'],
     ['character', 'Character', 'character'],
     ['model', 'Model', 'settings'],
-    ['effort', 'Effort', 'settings'],
+    ['effort', 'Thinking', 'settings'],
     ['contextWindow', 'Context window', 'settings'],
-    ['configDir', 'Config directory', 'settings'],
+    ['configDir', 'Account', 'settings'],
   ])('flags a NUL in `%s` under its field', (key, label, field) => {
     // The escape, never the raw byte — a NUL in a .ts file has no diff.
     expect(validateMember({ ...MEMBER, [key]: 'a\u0000b' })).toEqual([
@@ -94,8 +106,7 @@ describe('validateMember mirrors the daemon’s member schema', () => {
     ).toEqual([
       {
         field: 'pool',
-        message:
-          'Pool member 2: Config directory contains an invisible NUL character.',
+        message: 'Backup 1: Account contains an invisible NUL character.',
       },
     ]);
   });
@@ -125,12 +136,12 @@ describe('validateMember mirrors the daemon’s member schema', () => {
       {
         field: 'settings',
         message: expect.stringContaining(
-          'This member: the switched-off MCP server name',
+          'This agent: the switched-off connection name',
         ),
       },
       {
         field: 'pool',
-        message: expect.stringContaining('Pool member 2: the switched-off'),
+        message: expect.stringContaining('Backup 1: the switched-off'),
       },
     ]);
   });
@@ -156,12 +167,12 @@ describe('validateMember mcpAllowed', () => {
       {
         field: 'settings',
         message: expect.stringContaining(
-          'This member: the allowed MCP server name',
+          'This agent: the allowed connection name',
         ),
       },
       {
         field: 'pool',
-        message: expect.stringContaining('Pool member 2: the allowed'),
+        message: expect.stringContaining('Backup 1: the allowed'),
       },
     ]);
   });

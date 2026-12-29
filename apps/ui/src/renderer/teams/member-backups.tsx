@@ -10,7 +10,6 @@ import type {
 import {
   ApprovalModeSelect,
   approvalOptions,
-  MODE_LABELS,
   PLAN_WITHHELD,
 } from '../chats/approval-mode-select';
 import {
@@ -46,6 +45,7 @@ import {
   type RegistryServers,
   withNodeSwitches,
 } from './node-mcp-switches';
+import { UnofferedApprovalNote } from './unoffered-approval-note';
 import type { MemberProfileSources } from './use-member-profile-sources';
 import { useNodeMcp } from './use-node-mcp';
 
@@ -247,7 +247,7 @@ export function MemberBackups({
   );
 }
 
-/** One backup's own settings: what it runs, its approvals and the servers it gets. */
+/** One backup's own settings: what it runs, its permissions and the connections it gets. */
 export function MemberBackup({
   index,
   backup,
@@ -288,7 +288,6 @@ export function MemberBackup({
     (entry) => entry.agent === backup.agent,
   );
   const approval = backup.approval ?? memberApproval;
-  const unoffered = approvals?.modes.includes(approval) === false;
   return (
     <>
       <ValueRows>
@@ -338,22 +337,17 @@ export function MemberBackup({
               capability={approvals}
               withheld={PLAN_WITHHELD}
               value={approval}
-              rowLabel="Approvals"
-              ariaLabel={`Tool-approval mode for backup ${index + 1}`}
+              rowLabel="Permissions"
+              ariaLabel={`Permissions for backup ${index + 1}`}
               onChange={(next) =>
                 onChange({ ...backup, approval: next as TeamApproval })
               }
             />
-            {unoffered ? (
-              <p
-                data-slot="backup-approval-note"
-                className="m-0 px-[14px] pb-[9px] text-[12px] text-warning">
-                This CLI does not offer “
-                {MODE_LABELS.find((mode) => mode.value === approval)?.label ??
-                  approval}
-                ”, so calls on it may stop to ask.
-              </p>
-            ) : null}
+            <UnofferedApprovalNote
+              slot="backup-approval-note"
+              capability={approvals}
+              mode={approval}
+            />
           </div>
         )}
       </ValueRows>
@@ -446,11 +440,11 @@ function BackupTools({
       data-slot="backup-tools"
       className="@container flex flex-col divide-y divide-border rounded-card bg-card shadow-panel-sm">
       {mcp.invalidConfigDir === null ? (
-        <ValueRowControl label="MCP servers">
+        <ValueRowControl label="Connections">
           <McpDialogButton
             variant="chip"
             chipNamesItself={false}
-            title={`MCP servers — backup ${number}`}
+            title={`Connections — backup ${number}`}
             open={mcpOpen}
             onOpenChange={setMcpOpen}
             listing={withNodeSwitches(
@@ -462,7 +456,7 @@ function BackupTools({
             loading={mcp.loading}
             hint={
               mcpFolder === null
-                ? nodeMcpHint('member', configDir !== null)
+                ? nodeMcpHint(configDir !== null)
                 : projectMemberMcpHint(configDir !== null)
             }
             onSetEnabled={(server, enabled) =>

@@ -83,6 +83,9 @@ export function runStatusRowFields(
   if (event.stages !== undefined) {
     fields.stages = event.stages;
   }
+  if (event.pullRequestFix !== undefined) {
+    fields.pullRequestFix = event.pullRequestFix;
+  }
   if (event.goals !== undefined) {
     fields.goals = event.goals;
   }

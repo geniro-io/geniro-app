@@ -63,7 +63,7 @@ export function StagesSection({
         variant="ghost"
         size="sm"
         aria-label={`Reopen ${stage.title}…`}
-        className="gap-1 px-1 text-[11px] font-normal text-muted-foreground hover:text-foreground has-[>svg]:px-1"
+        className="gap-1 px-1 text-[12px] max-sm:text-[13px] font-normal text-muted-foreground hover:text-foreground has-[>svg]:px-1"
         onClick={() => open('reopen', stage.id)}>
         <RotateCcw aria-hidden="true" className="size-3" />
         Reopen…
@@ -75,7 +75,7 @@ export function StagesSection({
     <ol
       aria-label="Stages"
       data-slot="stage-entries"
-      className="m-0 flex list-none flex-col divide-y divide-border border-y border-border p-0 text-xs">
+      className="m-0 flex list-none flex-col divide-y divide-border border-y border-border p-0 text-xs max-sm:text-[13px]">
       {progress.stages.map((stage) => (
         <StageEntry
           key={stage.id}
@@ -100,7 +100,9 @@ export function StagesSection({
   const followUp = (
     <>
       {told === null ? null : (
-        <p role="status" className="m-0 text-[11px] text-muted-foreground">
+        <p
+          role="status"
+          className="m-0 text-[12px] max-sm:text-[13px] text-muted-foreground">
           {toldLine(told)}
         </p>
       )}
@@ -206,7 +208,7 @@ export function StagesSection({
       action={
         <span
           data-slot="stage-position"
-          className="text-[11px] text-muted-foreground tabular-nums">
+          className="text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums">
           {progress.current === null
             ? `All ${total} done`
             : `${index} of ${total}`}
@@ -216,7 +218,7 @@ export function StagesSection({
       <ol
         aria-label="Stages"
         data-slot="stage-entries"
-        className="m-0 flex list-none flex-col divide-y divide-border border-y border-border p-0 text-xs">
+        className="m-0 flex list-none flex-col divide-y divide-border border-y border-border p-0 text-xs max-sm:text-[13px]">
         {progress.stages.map((stage) => (
           <StageEntry
             key={stage.id}
@@ -240,7 +242,9 @@ export function StagesSection({
         ))}
       </ol>
       {told === null ? null : (
-        <p role="status" className="m-0 text-[11px] text-muted-foreground">
+        <p
+          role="status"
+          className="m-0 text-[12px] max-sm:text-[13px] text-muted-foreground">
           {toldLine(told)}
         </p>
       )}
@@ -309,7 +313,7 @@ function CurrentStageDetails({
               type="button"
               variant="outline"
               size="sm"
-              className="gap-1 px-2 text-xs font-normal has-[>svg]:px-2"
+              className="gap-1 px-2 text-xs max-sm:text-[13px] font-normal has-[>svg]:px-2"
               onClick={onComplete}>
               <Check aria-hidden="true" className="size-3.5 text-success" />
               Mark done…
@@ -320,7 +324,7 @@ function CurrentStageDetails({
               type="button"
               variant="ghost"
               size="sm"
-              className="gap-1 px-2 text-xs font-normal text-muted-foreground has-[>svg]:px-2"
+              className="gap-1 px-2 text-xs max-sm:text-[13px] font-normal text-muted-foreground has-[>svg]:px-2"
               onClick={onSkip}>
               <SkipForward aria-hidden="true" className="size-3.5" />
               Skip…

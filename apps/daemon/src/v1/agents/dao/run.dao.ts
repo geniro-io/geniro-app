@@ -12,6 +12,7 @@ import type {
   ChatListScope,
   ChatTextDatabase,
   ContextLevel,
+  GoalProofCount,
   PromptCacheTtlReason,
   RunFacts,
   RunListPage,
@@ -24,6 +25,7 @@ import type {
 } from '../chat.types';
 import { agentFlagRunKindOf } from '../utils/agent-flags';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
+import { proofCountOf } from '../utils/goal-check-rules';
 import { idBatches } from '../utils/id-batches';
 import { positive } from '../utils/positive-figure';
 import { readRunPullRequests } from '../utils/pull-request-capture';
@@ -36,6 +38,7 @@ import {
   runIdsByActivity,
   windowBounds,
 } from '../utils/run-activity';
+import { readRunGoals } from '../utils/run-goals';
 import { workplaceOf } from '../utils/run-workplace';
 import { readRunStageProgress, stageLineOf } from '../utils/stage-progress';
 import {
@@ -466,12 +469,26 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
-  /** How many chats a project holds, archived ones included: what a project delete leaves in the chat list. */
-  async countInProject(
+  /** How many chats a project delete leaves in the chat list, archived ones included: all but the project's own, which go with it. */
+  async countKeptWithoutProject(
     projectId: string,
     txEm?: EntityManager,
   ): Promise<number> {
-    return this.getRepo(txEm).count({ projectId });
+    return this.getRepo(txEm).count({
+      projectId,
+      $or: [{ editsProjectId: null }, { editsTeamSlug: { $ne: null } }],
+    });
+  }
+
+  /** How many chats of a project's own it has, archived ones included. */
+  async countEditingProject(
+    projectId: string,
+    txEm?: EntityManager,
+  ): Promise<number> {
+    return this.getRepo(txEm).count({
+      editsProjectId: projectId,
+      editsTeamSlug: null,
+    });
   }
 
   /** Every project's own chat for one project, newest first — archived ones included, for the reason {@link listEditingTeam} gives. */
@@ -860,12 +877,13 @@ export class RunDao extends BaseDao<Run> {
     const read = async (where: FilterQuery<Run>): Promise<RunFacts[]> =>
       (
         await this.getRepo(txEm).find(where, {
-          fields: ['id', 'teamId', 'agentKind', 'createdAt'],
+          fields: ['id', 'teamId', 'teamChild', 'agentKind', 'createdAt'],
           disableIdentityMap: true,
         })
       ).map((run) => ({
         id: run.id,
         teamId: run.teamId,
+        teamChild: run.teamChild,
         agentKind: run.agentKind,
         createdAt: run.createdAt,
       }));
@@ -1043,6 +1061,32 @@ export class RunDao extends BaseDao<Run> {
     return rows;
   }
 
+  /** Of these runs, those on the desk whose flag or outcome names a merge. */
+  async askingToMergeOf(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Run[]> {
+    const em = txEm ?? this.em.fork();
+    const rows: Run[] = [];
+    const names = '%"action":"merge"%';
+    for (const batch of idBatches([...new Set(runIds)])) {
+      rows.push(
+        ...(await this.getRepo(em).find(
+          {
+            id: { $in: batch },
+            archivedAt: null,
+            $or: [
+              { userFlag: { $like: names } },
+              { threadOutcome: { $like: names } },
+            ],
+          },
+          { disableIdentityMap: true },
+        )),
+      );
+    }
+    return rows;
+  }
+
   /** The runs not archived whose folder is `root` or below it, by path alone. */
   async placedUnder(
     root: string,
@@ -1116,31 +1160,6 @@ export class RunDao extends BaseDao<Run> {
         fields: ['id', 'status', 'pendingQuestion', 'archivedAt'],
         disableIdentityMap: true,
       },
-    );
-  }
-
-  /**
-   * Forget the snapshotted custom instructions on every run still holding any,
-   * and report how many were cleared.
-   *
-   * EVERY run, not only the unsettled ones. A settled chat is a chat whose last
-   * turn ended, not one that is closed — the user can send it another message
-   * at any time, and that turn would re-send the text they retracted. Limiting
-   * this to in-flight runs would leave the retention it exists to end.
-   *
-   * The cost is deliberate and is the whole reason this is a BUTTON rather
-   * than something clearing the settings box does on its own: it discards the
-   * per-run snapshot, so an old chat continued afterwards runs without the
-   * instructions it started under.
-   *
-   * The USER's text only. `Run.taskInstructions` — a task run's label block
-   * and report ask — is not theirs to retract through this button, so it is
-   * left exactly as it is.
-   */
-  async forgetCustomInstructions(txEm?: EntityManager): Promise<number> {
-    return this.getRepo(txEm).nativeUpdate(
-      { customInstructions: { $ne: null } },
-      { customInstructions: null },
     );
   }
 
@@ -1549,15 +1568,17 @@ export class RunDao extends BaseDao<Run> {
   ): Promise<{
     pullRequests: Map<string, RunPullRequest[]>;
     stages: Map<string, TaskStageLine>;
+    proofs: Map<string, GoalProofCount>;
     archived: Set<string>;
     workplaces: Map<string, TaskRunPlace>;
   }> {
     const stages = new Map<string, TaskStageLine>();
+    const proofs = new Map<string, GoalProofCount>();
     const archived = new Set<string>();
     const workplaces = new Map<string, TaskRunPlace>();
     const ids = [...new Set(runIds)];
     if (ids.length === 0) {
-      return { pullRequests: new Map(), stages, archived, workplaces };
+      return { pullRequests: new Map(), stages, proofs, archived, workplaces };
     }
     const rows = await this.getRepo(txEm).find(
       { id: { $in: ids } },
@@ -1566,6 +1587,7 @@ export class RunDao extends BaseDao<Run> {
           'id',
           'pullRequests',
           'stageProgress',
+          'goals',
           'archivedAt',
           'taskId',
           'cwd',
@@ -1582,6 +1604,10 @@ export class RunDao extends BaseDao<Run> {
       if (progress !== null) {
         stages.set(row.id, stageLineOf(progress));
       }
+      const proof = proofCountOf(readRunGoals(row.goals));
+      if (proof !== null) {
+        proofs.set(row.id, proof);
+      }
       const workplace = workplaceOf(row);
       if (workplace !== null) {
         workplaces.set(row.id, workplace);
@@ -1590,6 +1616,7 @@ export class RunDao extends BaseDao<Run> {
     return {
       pullRequests: pullRequestsByRun(rows),
       stages,
+      proofs,
       archived,
       workplaces,
     };
@@ -1673,26 +1700,26 @@ export class RunDao extends BaseDao<Run> {
   }
 
   /**
-   * Forget the deferred card this run is parked on, but only if the column
-   * still holds exactly `expected` — the text the caller just read and
-   * checked. Answers whether it cleared it.
+   * Rewrite the deferred cards this run is parked on, but only if the column
+   * still holds exactly `expected` — the text the caller just read. Answers
+   * whether it did.
    *
-   * A compare-and-swap rather than {@link setPendingQuestion}'s bare write,
-   * because the caller is an answer delivery that awaited a file write first:
-   * in that window the user may have typed on, and a new turn put a DIFFERENT
-   * card in the column. Clearing that one would leave it on screen with
-   * nothing to bring it back after a restart.
+   * A compare-and-swap rather than {@link setPendingQuestion}'s bare write:
+   * another card may be put up or answered between the read and the write, and
+   * losing that change would leave a card on screen with nothing to bring it
+   * back after a restart, or bring an answered one back.
    */
-  async clearPendingQuestionIf(
+  async replacePendingQuestionIf(
     runId: string,
-    expected: string,
+    expected: string | null,
+    value: string | null,
     txEm?: EntityManager,
   ): Promise<boolean> {
-    const cleared = await this.getRepo(txEm).nativeUpdate(
+    const replaced = await this.getRepo(txEm).nativeUpdate(
       { id: runId, pendingQuestion: expected },
-      { pendingQuestion: null },
+      { pendingQuestion: value },
     );
-    return cleared > 0;
+    return replaced > 0;
   }
 
   /**
@@ -1965,6 +1992,14 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  /** Every run with a call accepted and not started yet — read once after listen. */
+  async listRunsWithPendingAgentCalls(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { pendingAgentCalls: { $ne: null } },
+      { disableIdentityMap: true },
+    );
+  }
+
   /** Every run standing on a team proposal card — the boot rehydration's read. */
   async listRunsWithPendingTeamProposal(txEm?: EntityManager): Promise<Run[]> {
     return this.getRepo(txEm).find(
@@ -2087,6 +2122,62 @@ export class RunDao extends BaseDao<Run> {
     return row?.threadOutcome ?? null;
   }
 
+  /** Every run that opened a pull request, with that list alone: the other columns are large. */
+  async pullRequestsOfAll(
+    txEm?: EntityManager,
+  ): Promise<Pick<Run, 'id' | 'pullRequests'>[]> {
+    return this.getRepo(txEm).find(
+      { pullRequests: { $ne: null } },
+      { fields: ['id', 'pullRequests'], disableIdentityMap: true },
+    );
+  }
+
+  /** What following a pull request needs of these runs, oldest first, without their large columns. */
+  async pullRequestReceivers(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<
+    Pick<
+      Run,
+      | 'id'
+      | 'profileId'
+      | 'archivedAt'
+      | 'createdAt'
+      | 'pullRequests'
+      | 'pullRequestFix'
+      | 'pullRequestFixAt'
+      | 'commandCenter'
+      | 'editsTeamSlug'
+      | 'editsProjectId'
+      | 'analysisSourceRunId'
+      | 'analysisTeamSlug'
+      | 'analysisPurpose'
+    >[]
+  > {
+    return this.getRepo(txEm).find(
+      { id: { $in: [...runIds] } },
+      {
+        fields: [
+          'id',
+          'profileId',
+          'archivedAt',
+          'createdAt',
+          'pullRequests',
+          'pullRequestFix',
+          'pullRequestFixAt',
+          'commandCenter',
+          'editsTeamSlug',
+          'editsProjectId',
+          'analysisSourceRunId',
+          'analysisTeamSlug',
+          'analysisPurpose',
+        ],
+        orderBy: { createdAt: 'asc', id: 'asc' },
+        disableIdentityMap: true,
+      },
+    );
+  }
+
   async userFlagOf(
     runId: string,
     txEm?: EntityManager,
@@ -2154,6 +2245,20 @@ export class RunDao extends BaseDao<Run> {
       em.getUnitOfWork().merge(managed);
     }
     return true;
+  }
+
+  /** Keep who had the last word (`Run.attended`), only when it is not what the run says already. */
+  async noteAttended(
+    run: Pick<Run, 'id' | 'attended' | 'startedUnattended' | 'scheduleId'>,
+    byPerson: boolean,
+    em: EntityManager,
+  ): Promise<void> {
+    const now =
+      run.attended ??
+      (run.startedUnattended !== true && run.scheduleId === null);
+    if (now !== byPerson) {
+      await this.updateWithoutActivity(run.id, { attended: byPerson }, em);
+    }
   }
 
   /**

@@ -1,33 +1,18 @@
 import { positiveCount } from '../../../../utils/tool-arg-synonyms';
 import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type { CallEnvelope, CallMode } from '../../../teams/teams.types';
-import {
-  CALLEE_DESCRIPTION_MAX,
-  calleeSummary,
-} from '../../../teams/utils/callee-text';
 import type { McpCallContext, McpListContext } from '../../mcp.types';
 import { CallMcpTool } from '../call-mcp-tool';
 import { callAgentInstructions } from './call-agent.instructions';
 import { validateCallAgentArgs } from './call-agent.reader';
 import { callAgentSchema } from './call-agent.schema';
 
-/** `call_agent` — invoke another member of this team. */
+/** `call_agent` — hand work to another agent: a teammate, or one of the user's saved agents. */
 export class CallAgentTool extends CallMcpTool {
   readonly name = 'call_agent';
 
-  protected instructions({
-    runId,
-    memberId,
-    conversationId,
-  }: McpListContext): string {
-    // Each callee's own description is the routing signal — pick the agent
-    // whose blurb matches the task, no hand-written roster in your role.
-    const callable =
-      this.calls
-        .listCallees(runId, memberId)
-        .map((callee) => calleeSummary(callee, CALLEE_DESCRIPTION_MAX))
-        .join('; ') || 'none';
-    return callAgentInstructions(callable, conversationId !== null);
+  protected instructions({ conversationId }: McpListContext): string {
+    return callAgentInstructions(conversationId !== null);
   }
 
   protected inputSchema(): Record<string, unknown> {
@@ -44,7 +29,7 @@ export class CallAgentTool extends CallMcpTool {
     }
     const { args } = checked;
     return this.waiting(context, (signal) =>
-      this.calls.callAgent(
+      this.agents.call(
         context.runId,
         context.caller,
         {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  AgentAskActionSchema,
   type AnswerMarkOutcome,
   type AnswerMessage,
   AnswerMessageSchema,
@@ -23,7 +24,7 @@ const PR_URL_MAX = 2048;
 /** A few sentences; refused past it, never cut. */
 export const OUTCOME_SUMMARY_MAX = 1000;
 
-const RecordOutcomeArgsSchema = z
+export const RecordOutcomeArgsSchema = z
   .object({
     pr_number: z.number().int().min(1),
     pr_url: z
@@ -82,7 +83,7 @@ export function recordOutcomeResultText(
   return `Recorded as outcome ${outcome.seq} (${outcome.questionsAsked} ${outcome.questionsAsked === 1 ? 'question' : 'questions'} asked of the user on this run so far).${unmeasured}`;
 }
 
-const ThreadOutcomeArgsSchema = z
+export const ThreadOutcomeArgsSchema = z
   .object({
     outcome: ThreadOutcomeKindSchema,
     summary: z
@@ -112,6 +113,7 @@ const ThreadOutcomeArgsSchema = z
         'needs_you holds a control or format character',
       )
       .optional(),
+    action: AgentAskActionSchema.optional().catch(undefined),
     main_page: z.preprocess(
       (page) =>
         typeof page === 'string' && page.trim() === '' ? undefined : page,
@@ -170,6 +172,7 @@ const THREAD_OUTCOME_KEYS: ReadonlySet<string> = new Set([
   'outcome',
   'summary',
   'needs_you',
+  'action',
   'main_page',
 ]);
 
@@ -185,13 +188,14 @@ export function readThreadOutcomeCall(
       ([key, value]) => value !== null && !THREAD_OUTCOME_KEYS.has(key),
     );
     return {
-      error: `${read.error} — a thread outcome takes only "outcome", "summary", "needs_you" and "main_page"${hasOtherKeys ? `; ${PULL_REQUEST_FIELDS_HINT}` : ''}`,
+      error: `${read.error} — a thread outcome takes only "outcome", "summary", "needs_you", "action" and "main_page"${hasOtherKeys ? `; ${PULL_REQUEST_FIELDS_HINT}` : ''}`,
     };
   }
   return {
     kind: read.query.outcome,
     summary: read.query.summary,
     needsYou: read.query.needs_you ?? null,
+    ...(read.query.action === undefined ? {} : { action: read.query.action }),
     mainPage: read.query.main_page ?? null,
   };
 }

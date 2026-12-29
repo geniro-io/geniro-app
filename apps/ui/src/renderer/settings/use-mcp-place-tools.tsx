@@ -10,7 +10,7 @@ import {
 import { Button } from '../components/ui/button';
 import type { DaemonClient } from '../daemon-client';
 import type { CliProfileDir, TeamsClient } from './cli-profile-dirs';
-import { McpAddServerSheet } from './mcp-add-server-sheet';
+import { type McpAddPlaces, McpAddServerSheet } from './mcp-add-server-sheet';
 import { addInitialOf, type McpAddInitial } from './mcp-server-draft';
 import type { McpRegistryPageClient } from './use-mcp-registry-controller';
 
@@ -22,7 +22,7 @@ export type McpPlaceProjects = Pick<
 >;
 
 /**
- * Add server and Move from your CLIs… for one place — the global list or one
+ * Add and Bring in… for one place — the global list or one
  * project — the same buttons and windows wherever a server list is drawn.
  * `actions` goes in the list's header, `overlays` anywhere in the page.
  */
@@ -38,6 +38,8 @@ export function useMcpPlaceTools({
   onChanged,
   addRequest = null,
   onAddRequestDone,
+  places,
+  onAddByHand,
 }: {
   api: McpPlaceToolsClient | null;
   /** The project the buttons add to and move into; null for the global list. */
@@ -54,9 +56,15 @@ export function useMcpPlaceTools({
   /** Opens Add server filled in from elsewhere. */
   addRequest?: McpAddInitial | null;
   onAddRequestDone?: () => void;
+  /** Lets Add server pick another place than `project`. */
+  places?: McpAddPlaces;
+  /** Told before Add server opens for a CLI server the move window could not copy. */
+  onAddByHand?: () => void;
 }): {
   actions: React.ReactNode;
   overlays: React.ReactNode;
+  /** Opens Add server; absent on a paired phone. */
+  openAdd: (() => void) | undefined;
   /** Opens the move window; absent where the move cannot happen (a paired phone). */
   openMove: (() => void) | undefined;
 } {
@@ -66,7 +74,7 @@ export function useMcpPlaceTools({
     project === null
       ? { kind: 'global' }
       : { kind: 'project', projectId: project.id, name: project.name };
-  const placeName = project === null ? 'the global list' : project.name;
+  const placeName = project === null ? 'every project' : project.name;
   const shownAdd = adding ?? addRequest;
   const canChange = !remote && api !== null;
 
@@ -81,19 +89,19 @@ export function useMcpPlaceTools({
         type="button"
         variant="ghost"
         size="sm"
-        title={`Add a server of your own to ${placeName}`}
+        title={`Add a connection to ${placeName}`}
         onClick={() => setAdding({})}>
         <Plus aria-hidden="true" />
-        Add server
+        Add
       </Button>
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        title={`Move servers your agents’ CLIs run into ${placeName}`}
+        title={`Bring what your agent apps use into ${placeName}`}
         onClick={() => setMoving(true)}>
         <Import aria-hidden="true" />
-        Move from your CLIs…
+        Bring in…
       </Button>
     </>
   ) : null;
@@ -105,6 +113,7 @@ export function useMcpPlaceTools({
           <McpAddServerSheet
             api={api}
             project={project}
+            places={places}
             takenNames={takenNames}
             readProfiles={readProfiles}
             initial={shownAdd}
@@ -126,6 +135,7 @@ export function useMcpPlaceTools({
             }}
             onAddByHand={(server: McpDiscoveredServer) => {
               setMoving(false);
+              onAddByHand?.();
               setAdding(addInitialOf(server));
             }}
             api={api}
@@ -141,6 +151,7 @@ export function useMcpPlaceTools({
   return {
     actions,
     overlays,
+    openAdd: canChange ? () => setAdding({}) : undefined,
     openMove: canChange ? () => setMoving(true) : undefined,
   };
 }

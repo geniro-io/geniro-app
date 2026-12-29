@@ -36,8 +36,10 @@ import { ItemCallIndexService } from '../../agents/services/item-call-index.serv
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
+import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
+import { speaksForUser } from '../../agents/utils/host-command-center';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
 import { originFields } from '../../agents/utils/row-origin';
@@ -125,6 +127,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     private readonly seqs: ItemSeqAllocator,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    @Optional() private readonly pullRequestNews?: PullRequestNewsService,
   ) {}
 
   onModuleInit(): void {
@@ -276,7 +279,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     const { origin, ...message } = draft;
     const accepted = await this.inbox.accept({ ...message, fromMember });
     const sender = await this.runDao.getById(draft.from.runId, this.em.fork());
-    const forUser = sender?.commandCenter === true;
+    const forUser = sender !== null && speaksForUser(sender);
     const routed = await this.routing.run(draft.toRunId, () =>
       this.route(draft.toRunId, [accepted], {
         mayJoin: true,
@@ -321,6 +324,7 @@ export class ThreadDeliveryService implements OnModuleInit {
   ): Promise<DeliveredWaitingMessageWire> {
     return this.routing.run(runId, async () => {
       const message = await this.inbox.waitingMessage(runId, messageId);
+      await this.pullRequestNews?.personActed(runId);
       return this.route(runId, [message], {
         mayJoin: true,
         resending: false,

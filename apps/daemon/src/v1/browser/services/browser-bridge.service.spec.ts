@@ -95,6 +95,32 @@ describe('BrowserBridgeService', () => {
     });
   });
 
+  it("hands a plugin picture back with the page's height, and takes no reply whose height is no size", async () => {
+    const { bridge, lastId } = setup();
+    bridge.register('mac');
+    const outcome = bridge.request({
+      ...draft,
+      op: {
+        kind: 'pluginPicture',
+        src: '/v1/plugin-pages/some-id?key=k',
+        width: 366,
+        theme: 'dark',
+        sample: null,
+      },
+    });
+    const reply = { id: lastId(), ok: true, text: '', png: 'AAAA' };
+
+    bridge.reply('mac', { ...reply, pictureHeight: -1 });
+    bridge.reply('mac', { ...reply, pictureHeight: 480 });
+
+    await expect(outcome).resolves.toEqual({
+      status: 'done',
+      text: '',
+      png: 'AAAA',
+      pictureHeight: 480,
+    });
+  });
+
   it('turns a failed reply into a failed outcome', async () => {
     const { bridge, lastId } = setup();
     bridge.register('mac');

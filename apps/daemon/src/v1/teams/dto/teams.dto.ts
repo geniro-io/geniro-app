@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
+import { LibraryPlacesSchema } from '../../agent-library/agent-library.types';
 import {
   AgentOptionsSchema,
   commitShaSchema,
@@ -22,12 +23,13 @@ import {
   InstructionSizesWireSchema,
   MemberHealthSchema,
   NodeStateWireSchema,
-  ProjectTeamOverlaysSchema,
+  OwnTeamDefinitionSchema,
   ResetWakesCancelledSchema,
   RunTeamSnapshotWireSchema,
-  SaveTeamOverlaySchema,
   SetPoolMemberRequestSchema,
   SetPoolMemberResultSchema,
+  SetRunMemberApprovalRequestSchema,
+  SetRunMemberApprovalResultSchema,
   SetRunMemberAutoCompactRequestSchema,
   SetRunMemberAutoCompactResultSchema,
   SetRunMemberSettingsRequestSchema,
@@ -38,11 +40,10 @@ import {
   TeamAvatarDataSchema,
   TeamAvatarIdSchema,
   TeamAvatarUploadSchema,
+  TeamChangesSchema,
   TeamChatsDiscardedSchema,
   TeamHealthSchema,
-  TeamOverlaySchema,
-  TeamOverlayScopesSchema,
-  TeamOverlayWireSchema,
+  TeamLoggedChangesSchema,
   TeamSchema,
   TeamSummarySchema,
   TeamWireSchema,
@@ -67,6 +68,58 @@ export const createTeamSchema = z.object({
 });
 export class CreateTeamDto extends createZodDto(createTeamSchema) {}
 
+export class CreateTeamOfAgentsDto extends createZodDto(
+  z.object({ definition: OwnTeamDefinitionSchema }),
+) {}
+
+const teamPlaceNameSchema = TeamSchema.shape.name;
+const teamBaseHashSchema = z
+  .string()
+  .optional()
+  .describe('The hash the team was read at; a newer one refuses TEAM_CHANGED');
+
+export class CreateBasedTeamDto extends createZodDto(
+  z.object({
+    name: teamPlaceNameSchema,
+    projectId: z
+      .string()
+      .min(1)
+      .nullable()
+      .describe('The one project it lives in; null = every project'),
+  }),
+) {}
+
+export class SaveTeamDefinitionDto extends createZodDto(
+  z.object({
+    definition: OwnTeamDefinitionSchema,
+    baseHash: teamBaseHashSchema,
+  }),
+) {}
+
+export class SaveTeamChangesDto extends createZodDto(
+  z.object({
+    changes: TeamChangesSchema.describe(
+      'Everything the team keeps of its own over its base',
+    ),
+    baseHash: teamBaseHashSchema,
+  }),
+) {}
+
+export class PlaceTeamDto extends createZodDto(
+  z.object({
+    name: teamPlaceNameSchema.optional(),
+    projectId: z.string().min(1).nullable().optional(),
+    baseHash: teamBaseHashSchema,
+  }),
+) {}
+
+export class TeamPlacesDto extends createZodDto(LibraryPlacesSchema) {}
+
+/** What geniro wrote into a team's own file, newest first. */
+export class TeamLoggedChangesDto extends createZodDto(
+  TeamLoggedChangesSchema,
+) {}
+
 export const saveTeamSchema = z.object({
   team: TeamSchema,
   baseHash: z
@@ -89,14 +142,6 @@ export const measureInstructionSizesSchema = z.object({
   team: TeamSchema,
   customInstructions: CustomInstructionsSchema.optional(),
   replyLanguage: ReplyLanguageSchema.optional(),
-  projectId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe('With `overlay`: measure the team as this project runs it'),
-  overlay: TeamOverlaySchema.optional().describe(
-    "The project's overlay as the editor holds it, applied to `team` before measuring",
-  ),
 });
 export class MeasureInstructionSizesDto extends createZodDto(
   measureInstructionSizesSchema,
@@ -118,16 +163,6 @@ export class MeasureFreshSessionBasesDto extends createZodDto(
 export class FreshSessionBasesDto extends createZodDto(
   FreshSessionBasesWireSchema,
 ) {}
-
-export const importTeamSchema = z.object({
-  path: z.string().min(1),
-});
-export class ImportTeamDto extends createZodDto(importTeamSchema) {}
-
-export const exportTeamSchema = z.object({
-  path: z.string().min(1),
-});
-export class ExportTeamDto extends createZodDto(exportTeamSchema) {}
 
 export const runTeamSchema = z
   .object({
@@ -244,11 +279,6 @@ export class TeamRemovedDto extends createZodDto(
   }),
 ) {}
 
-/** Acknowledgement of an export to a user-chosen path. */
-export class ExportedDto extends createZodDto(
-  z.object({ exported: z.boolean() }),
-) {}
-
 export class MoveTeamRunStageDto extends createZodDto(StageMoveRequestSchema) {}
 export class StageMoveResultDto extends createZodDto(StageMoveResultSchema) {}
 export class SetTeamRunPoolMemberDto extends createZodDto(
@@ -262,6 +292,12 @@ export class SetRunMemberSettingsDto extends createZodDto(
 ) {}
 export class SetRunMemberSettingsResultDto extends createZodDto(
   SetRunMemberSettingsResultSchema,
+) {}
+export class SetRunMemberApprovalDto extends createZodDto(
+  SetRunMemberApprovalRequestSchema,
+) {}
+export class SetRunMemberApprovalResultDto extends createZodDto(
+  SetRunMemberApprovalResultSchema,
 ) {}
 export class SetRunMemberAutoCompactDto extends createZodDto(
   SetRunMemberAutoCompactRequestSchema,
@@ -299,6 +335,12 @@ export const deleteTeamQuerySchema = z.object({
     .describe(
       'What happens to the entries filed under the team: forget them (restorable), keep them under the slug, or file them as global; default keep',
     ),
+  forgetUpTo: z.iso
+    .datetime()
+    .optional()
+    .describe(
+      'With forget: only entries last saved at or before this are forgotten; one saved later is kept under the slug',
+    ),
   knowledge: z
     .enum(KNOWLEDGE_FATES)
     .optional()
@@ -330,26 +372,4 @@ export class AnalysisRunsQueryDto extends createZodDto(
 /** How many runs that period holds — see {@link AnalysisRunsCountSchema}. */
 export class AnalysisRunsCountDto extends createZodDto(
   AnalysisRunsCountSchema,
-) {}
-
-export class TeamOverlayDto extends createZodDto(TeamOverlayWireSchema) {}
-export class TeamOverlayScopesDto extends createZodDto(
-  TeamOverlayScopesSchema,
-) {}
-export class ProjectTeamOverlaysDto extends createZodDto(
-  ProjectTeamOverlaysSchema,
-) {}
-export class SaveTeamOverlayDto extends createZodDto(SaveTeamOverlaySchema) {}
-export const deleteTeamOverlayQuerySchema = z.object({
-  baseHash: z
-    .string()
-    .min(1)
-    .max(64)
-    .optional()
-    .describe(
-      'The hash the overlay was read at; a newer file refuses TEAM_OVERLAY_CHANGED',
-    ),
-});
-export class DeleteTeamOverlayQueryDto extends createZodDto(
-  deleteTeamOverlayQuerySchema,
 ) {}

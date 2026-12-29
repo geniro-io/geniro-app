@@ -12,8 +12,10 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 
 ## Launch ids
 
-- Every start records its launch id with the pid, start time and browser id of the process on its CDP port. `cdp.mjs`, `shoot.mjs`, `phone.mjs` and `stop.mjs --launch` check all of it, and the page's own proof, before every command, and refuse a mismatch before anything is sent. A port is never proof: stands of other sessions take the same slots (daemon 47625+10k, CDP 9333+10k; `boot.mjs` takes the lowest free one).
-- `stop.mjs` refuses the main checkout and any path that is not a linked worktree, and signals only processes started in the worktree and their children, never its caller, an agent CLI or anything under `/Applications`. `--launch` narrows it to what that launch recorded; a plain stop is for leftovers. A stopped or failed launch id stays refused.
+- Every start records its launch id with the pid, start time and browser id of the process on its CDP port, and the address of the app's own window (the dev server's, or the built or bundled `renderer/index.html`), so a local page opened beside it is not taken for it. `cdp.mjs`, `shoot.mjs`, `phone.mjs` and `stop.mjs --launch` check all of it, and the page's own proof, before every command, and refuse a mismatch before anything is sent. A port is never proof: stands of other sessions take the same slots (daemon 47625+10k, CDP 9333+10k; `boot.mjs` takes the lowest free one).
+- A boot claims its slot before it builds (`$TMPDIR/geniro-stands/claims.db`: the owner's pid and start time), so boots started together take different ones. It keeps the claim until the stand is up, or until everything a failed start left is stopped; a running stand's app holds it from then on. A dead owner's claim is taken over. A port another process takes meanwhile moves the boot to the next free slot, or with `--slot` fails it naming the holder.
+- A worktree has one boot or stand at a time: a second boot is refused while the first is starting, running or cleaning up after itself.
+- `stop.mjs` refuses the main checkout and any path that is not a linked worktree, and signals only the processes the worktree's stand started (recorded at boot, carrying its profile in their environment, or orphans naming its profile's database) and their children, never its caller, an agent CLI or anything under `/Applications`; anything else in the worktree is listed and left running, and a profile another worktree's running stand holds is left to that stand. While a boot is still starting and there is nothing to stop yet, it says so and signals nothing. It looks again until nothing new appears, so a daemon the closing app restarts goes too. `--launch` narrows it to what that launch started; a plain stop is for leftovers. A stopped or failed launch id stays refused.
 
 ## The profile
 
@@ -43,22 +45,27 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" GENIRO_SEED_SCEN
   pnpm --filter @geniro/daemon seed
 ```
 
-No list writes the default fixtures; `all` is every scenario but `readme` and `team-analysis-runs`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
+No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
 
-| Scenario | For |
-| --- | --- |
-| `rich-thread` | every transcript element in one thread |
-| `long-transcript`, `long-rich-chat`, `busy-team-thread`, `large-team-transcript` | long histories: scrolling, the way back to the list; `long-rich-chat` is past one page of formatted answers |
-| `long-lists` | the lists that fold |
-| `waiting-question`, `waiting-questions`, `question-above-page`, `pinned-cards` | cards that wait, the dock above the composer |
-| `chat-cards`, `artifact-looks`, `file-links` | cards, published pages, the file viewer |
-| `relay-thread` | a hand-off row and the three run-level turn ends |
-| `unsent-answers` | team answers marked Not sent, for the reviewer, the lead and nobody known; Resend needs `--real-agents` |
-| `waterfall-figures`, `pool-big-figures` | the run waterfall; the widest call-row figures, for 360px |
-| `inbox-cards`, `crowded-threads`, `command-center`, `command-center-feed` | the Inbox's states, a long threads list, the manager chat (name the feed before `command-center`) |
-| `board-states`, `changes-by-pr`, `agent-authored`, `team-analysis-runs` | the board, the review screen's roots, what agents wrote, an analysis's run limit |
-| `readme` | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh` |
+| Scenario                                                                         | For                                                                                                                              |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `rich-thread`                                                                    | every transcript element in one thread                                                                                           |
+| `long-transcript`, `long-rich-chat`, `busy-team-thread`, `large-team-transcript` | long histories: scrolling, the way back to the list; `long-rich-chat` is past one page of formatted answers                      |
+| `long-lists`                                                                     | the lists that fold                                                                                                              |
+| `waiting-question`, `waiting-questions`, `question-above-page`, `pinned-cards`   | cards that wait, the dock above the composer                                                                                     |
+| `chat-cards`, `artifact-looks`, `file-links`                                     | cards, published pages, the file viewer                                                                                          |
+| `goal-checks`                                                                    | goals Geniro checks: every state of a check, the cards a goal raises, goals only you confirm; its commands really run            |
+| `relay-thread`                                                                   | a hand-off row and the three run-level turn ends                                                                                 |
+| `unsent-answers`                                                                 | team answers marked Not sent, for the reviewer, the lead and nobody known; Resend needs `--real-agents`                          |
+| `waterfall-figures`, `pool-big-figures`                                          | the run waterfall; the widest call-row figures, for 360px                                                                        |
+| `inbox-cards`, `crowded-threads`, `command-center`, `command-center-feed`        | the Inbox's states, a long threads list, the manager chat (name the feed before `command-center`)                                |
+| `board-states`, `changes-by-pr`, `agent-authored`, `team-analysis-runs`          | the board, the review screen's roots, what agents wrote, an analysis's run limit                                                 |
+| `epics`                                                                          | the board of one project: every type, an epic in every phase you act on, a thread of every state, a stopped and an empty project |
+| `saved-agents`                                                                   | saved agents, teams made of them and two projects, each on a team of its own based on the shared one                             |
+| `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh`   |
 
+- `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review, one that writes to the manager (open the Manager, then Check now), and a card that waits with the tools of its agent step. Their commands really run; no schedule fires on a stand.
+- `node scripts/stand/plugin-probe.mjs <stand launch id> [--phone <phone launch id>]` lists what a plugin's page reaches, open and shut, on the desktop and the phone, beside a control browser that must reach every target. Run it after an Electron upgrade.
 - Live states need a running daemon. `command-center` writes a stub claude into the profile that plays one behaviour per prompt (`STAND_STUB_PROMPTS` in `apps/daemon/src/db/seeders/stand-scenarios.seeder.ts`: sub-agents, team calls in each state, monitors, outcomes, a usage limit, a streaming thread): start one with `POST /v1/chats` or `POST /v1/teams/:slug/runs` and that message, or with `--seed command-center,working-subagents`, `working-team` or `working-terminals`.
 - `working-threads` starts real turns, so it needs `--real-agents` unless a seed stubs that agent.
 

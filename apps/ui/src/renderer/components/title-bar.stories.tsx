@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { inboxStoreOf } from '../__fixtures__/inbox-store';
 import { WaitingStatus } from '../chats/waiting-status';
 import type { FooterUpdate } from '../updates/update-status';
 import { TitleBar } from './title-bar';
@@ -19,7 +20,8 @@ const DOWNLOADING: FooterUpdate = {
 const READY: FooterUpdate = {
   kind: 'restart',
   label: 'Restart to update',
-  title: 'Geniro 1.48.5 is ready — restart to use it.',
+  title: 'Geniro 1.49.0 is ready.',
+  version: '1.49.0',
 };
 const FAILED: FooterUpdate = {
   kind: 'error',
@@ -54,12 +56,11 @@ export const ThreeNeedYou: Story = {
     onInstallUpdate: () => undefined,
     waiting: (
       <WaitingStatus
-        readings={[
-          { runId: 'a', state: 'asking', since: '2026-11-30T08:00:00Z' },
-          { runId: 'b', state: 'asking', since: '2026-11-30T08:01:00Z' },
-          { runId: 'c', state: 'unseen', since: '2026-11-30T08:02:00Z' },
-        ]}
-        onJump={() => undefined}
+        store={inboxStoreOf({
+          counts: { needsYou: 3, questions: 2, decisions: 1 },
+        })}
+        onOpenThread={() => undefined}
+        onOpenCard={() => undefined}
       />
     ),
   },
@@ -70,12 +71,9 @@ export const NarrowWindow: Story = {
   args: {
     waiting: (
       <WaitingStatus
-        readings={Array.from({ length: 29 }, (_, at) => ({
-          runId: `run-${at}`,
-          state: 'asking' as const,
-          since: '2026-11-30T08:00:00Z',
-        }))}
-        onJump={() => undefined}
+        store={inboxStoreOf({ counts: { needsYou: 29, questions: 29 } })}
+        onOpenThread={() => undefined}
+        onOpenCard={() => undefined}
       />
     ),
   },

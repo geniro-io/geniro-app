@@ -32,6 +32,7 @@ import {
   unfinishedBlockers,
   waitingOnBlockersReason,
 } from '../utils/task-blockers';
+import { epicLevel } from '../utils/worker';
 import { RefusedStartsService } from './refused-starts.service';
 import { TaskEventBus } from './task-events.bus';
 import {
@@ -88,7 +89,7 @@ export function worktreeUnpreparedReason(
   step: string,
 ): string {
   const cause = gitLine === null ? '' : `: ${gitLine}`;
-  return `its worktree could not be prepared${cause} — the autopilot tries again in a few minutes, or ${step} once that is fixed`;
+  return `its separate copy could not be prepared${cause} — the autopilot tries again in a few minutes, or ${step} once that is fixed`;
 }
 
 /** Why a card is held after its start was refused for a reason waiting does not change: no retry is promised, since none comes. */
@@ -155,15 +156,9 @@ export class TaskQueueService {
     if (task === undefined) {
       return;
     }
-    const teams = await this.teams.list();
     this.refusedStarts.hold(task, {
       reason,
-      startedFrom: await this.startedFrom(
-        raw,
-        task,
-        resolveRunTarget([task, raw]),
-        new Map(teams.map((team) => [team.slug, team.updatedAt])),
-      ),
+      startedFrom: await this.startedFrom(raw, task, targetOf(raw, task)),
     });
     this.events.publishTaskChanged({
       taskId: task.id,
@@ -177,21 +172,33 @@ export class TaskQueueService {
     raw: ProjectQueueRaw,
     task: Task,
     target: ReturnType<typeof resolveRunTarget>,
-    teamUpdates: ReadonlyMap<string, string>,
   ): Promise<string> {
-    const slug =
-      !isRunTargetProblem(target) && target.kind === 'team'
-        ? target.teamSlug
-        : null;
-    const overlay =
-      slug === null || slug !== raw.teamSlug
-        ? null
-        : await this.overlays.storedOverlay(slug, raw.projectId);
     return JSON.stringify([
       cardContent(task),
+      epicLevel(epicOf(raw, task)),
       raw.runSettings,
-      slug === null ? null : [slug, teamUpdates.get(slug), overlay?.hash],
+      await this.versionOf(target, raw.projectId),
     ]);
+  }
+
+  /** The files the target is made of as they stand, its base and its agents included; null for a bare CLI. */
+  private async versionOf(
+    target: ReturnType<typeof resolveRunTarget>,
+    projectId: string,
+  ): Promise<string | null> {
+    try {
+      if (target.kind === 'team') {
+        const here = await this.overlays.teamHere(target.teamSlug, projectId);
+        return (await this.teams.get(here.slug)).hash;
+      }
+      if (target.kind === 'saved-agent') {
+        const id = await this.overlays.agentHere(target.agentId, projectId);
+        return (await this.teams.agents.get(id)).hash;
+      }
+      return null;
+    } catch {
+      return 'unreadable';
+    }
   }
 
   async read(projectId: string): Promise<ProjectQueue> {
@@ -203,9 +210,6 @@ export class TaskQueueService {
     const summaries = await this.teams.list();
     const teamNames = new Map(
       summaries.map((summary) => [summary.slug, summary.name]),
-    );
-    const teamUpdates = new Map(
-      summaries.map((summary) => [summary.slug, summary.updatedAt]),
     );
     const library = new Set(teamNames.keys());
 
@@ -319,7 +323,7 @@ export class TaskQueueService {
       // reads the two rows the route reads and nothing else, which is what
       // keeps the two answers the same — a second, looser predicate here would
       // hand out work the route then declines, restoring the churn.
-      const target = resolveRunTarget([task, raw]);
+      const target = targetOf(raw, task);
       // A slug the library no longer holds is broken in BOTH states, which is
       // why this is asked AHEAD of the armed/disarmed split rather than inside
       // it. On an armed board it is the churn loop; on a disarmed one a hand
@@ -340,11 +344,13 @@ export class TaskQueueService {
         });
         continue;
       }
-      // A project overlay a run start would refuse breaks both states too.
+      // A team or an agent that cannot be put together breaks both states too.
       const overlayRefusal =
         !isRunTargetProblem(target) && target.kind === 'team'
           ? await overlayRefusalOf(target.teamSlug)
-          : null;
+          : target.kind === 'saved-agent'
+            ? await this.overlays.agentRefusalOf(target.agentId, projectId)
+            : null;
       if (overlayRefusal !== null) {
         blocked.push({
           id: task.id,
@@ -423,7 +429,7 @@ export class TaskQueueService {
       const refused = raw.enabled
         ? this.refusedStarts.reasonOf(
             task.id,
-            await this.startedFrom(raw, task, target, teamUpdates),
+            await this.startedFrom(raw, task, target),
           )
         : null;
       if (refused !== null) {
@@ -524,6 +530,19 @@ export class TaskQueueService {
   }
 }
 
+function epicOf(raw: ProjectQueueRaw, task: Task): Task | null {
+  return task.parentId === null
+    ? null
+    : (raw.epicsById.get(task.parentId) ?? null);
+}
+
+function targetOf(
+  raw: ProjectQueueRaw,
+  task: Task,
+): ReturnType<typeof resolveRunTarget> {
+  return resolveRunTarget([task, ...epicLevel(epicOf(raw, task)), raw]);
+}
+
 /** What a person can edit on a card; its place in the column is not an edit. */
 function cardContent(task: Task): unknown[] {
   return [
@@ -538,10 +557,12 @@ function cardContent(task: Task): unknown[] {
     task.agentKind,
     task.model,
     task.effort,
+    task.contextWindow,
     task.modelParameters,
     task.approval,
     task.configDir,
     task.teamSlug,
+    task.agentId,
     task.createWorktree,
     task.runId,
     task.runAttachedAt,

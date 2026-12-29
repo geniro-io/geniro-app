@@ -10,7 +10,7 @@ import {
 } from '../__fixtures__/agent-slots';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { agentSlotsOf, keptSlotsOf } from './agent-slots';
-import { AgentSlotsSection } from './agent-slots-section';
+import { AgentsAtWork, AgentsOnStandby } from './agent-slots-section';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -32,12 +32,18 @@ function mount(
   root = openRoot().root;
   act(() =>
     root?.render(
-      <AgentSlotsSection
-        slots={model}
-        kept={keptSlotsOf(kept, model)}
-        now={Date.now()}
-        onOpenThread={onOpenThread}
-      />,
+      <>
+        <AgentsAtWork
+          slots={model}
+          now={Date.now()}
+          onOpenThread={onOpenThread}
+        />
+        <AgentsOnStandby
+          kept={keptSlotsOf(kept, model)}
+          now={Date.now()}
+          onOpenThread={onOpenThread}
+        />
+      </>,
     ),
   );
   return { onOpenThread };
@@ -49,7 +55,7 @@ const all = (slot: string): HTMLElement[] => [
 
 const openRoot = mountRoots();
 
-describe('AgentSlotsSection', () => {
+describe('AgentsAtWork and AgentsOnStandby', () => {
   it('counts busy slots against the slots of the listed projects, with the cards waiting', () => {
     mount('longQueue');
 
@@ -59,7 +65,7 @@ describe('AgentSlotsSection', () => {
     expect(all('agent-slot-free')).toHaveLength(0);
   });
 
-  it('names the thread, card, team and elapsed time on a busy slot, and opens its thread', () => {
+  it('names the chat, card, team and elapsed time on a busy slot, and opens its chat', () => {
     const { onOpenThread } = mount('busy');
     const team = all('agent-slot-busy').find((row) =>
       row.textContent?.includes('WEB-44'),
@@ -87,19 +93,17 @@ describe('AgentSlotsSection', () => {
     mount('paused');
 
     expect(document.body.textContent).toContain('Paused · 0 of 2 running');
-    expect(document.body.textContent).toContain(
-      'Autopilot hit your usage limit',
-    );
+    expect(document.body.textContent).toContain('Your usage limit is reached');
     expect(document.body.textContent).toContain('3 waiting for a slot');
     expect(all('agent-slots-project')).toHaveLength(2);
     expect(document.body.textContent).not.toContain('No slot is in use.');
   });
 
-  it('shows kept agents per thread against the limit, a team by how many of its agents work', () => {
+  it('shows standby agents per chat against the limit, a team by how many of its agents work', () => {
     const { onOpenThread } = mount('longQueue');
 
     expect(all('kept-agents')[0]?.textContent).toContain(
-      '9 kept · 6 working · 3 idle',
+      '9 open · 6 working · 3 idle',
     );
     expect(document.body.textContent).toContain(
       '1 idle past the limit of 8 (automatic): the idle agent used longest ago closes first. Working agents never close, and nothing waits for this limit.',

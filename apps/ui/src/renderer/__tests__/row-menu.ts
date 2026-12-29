@@ -1,17 +1,25 @@
 import { act } from 'react';
 
 function optionLabel(option: HTMLElement): string {
+  const sheetLabel = option.matches('[role^="menuitem"]')
+    ? [...option.querySelectorAll('span')].find(
+        (span) => span.children.length === 0 && span.textContent !== '',
+      )
+    : null;
   return (
     (
-      option.querySelector('[data-slot="menu-item-label"]') ?? option
+      option.querySelector('[data-slot="menu-item-label"]') ??
+      sheetLabel ??
+      option
     ).textContent?.trim() ?? ''
   );
 }
 
+/** A menu's rows on a wide screen, and a sheet's on a phone while it is open. */
 function optionsOf(): HTMLElement[] {
   return [
     ...document.querySelectorAll<HTMLElement>(
-      '[role="listbox"] [role="option"]',
+      '[role="listbox"] [role="option"], [data-slot="bottom-sheet"][data-state="open"] [role="menu"] [role^="menuitem"]',
     ),
   ];
 }

@@ -18,7 +18,7 @@ import {
 } from '../runs/runs.types';
 import type { AgentUsage, UntrustedFolder } from './adapters/adapter.types';
 import type { AgentOptionsSnapshot } from './utils/agent-options';
-import { hasHiddenText } from './utils/hidden-text';
+import { hasHiddenText, withoutHiddenText } from './utils/hidden-text';
 import type {
   ManagedCommandOptions,
   ManagedCommandResult,
@@ -280,6 +280,8 @@ export type HostQuestionOutcome =
   | { status: 'already_answered'; earlier: { said: string; at: string } }
   | { status: 'declined' }
   | { status: 'posted' }
+  /** A callee's question its caller was given and left without an answer. */
+  | { status: 'unanswered' }
   | { status: 'unavailable'; reason: string };
 
 /**
@@ -338,6 +340,9 @@ export const HOST_PROJECT_INSTRUCTIONS_TOOL = 'save_project_instructions';
 /** geniro's own tool that creates or updates a Geniro Plugin through an approval card. */
 export const HOST_PLUGIN_TOOL = 'save_plugin';
 
+/** geniro's own tool that hands an agent a plugin's files to change. */
+export const HOST_READ_PLUGIN_TOOL = 'read_plugin';
+
 /**
  * geniro's own resource tools: each write parks a card the user presses, in
  * every approval mode, and only that card's primary button writes — through
@@ -366,6 +371,9 @@ export const HOST_MOVE_MCP_SERVERS_TOOL = 'move_mcp_servers';
 /** A knowledge document's lifecycle step — move, rename, archive, restore, delete, index — each behind its card. */
 export const HOST_KNOWLEDGE_MANAGE_TOOL = 'knowledge_manage';
 
+/** Creates a saved agent, or changes one, behind its card. */
+export const HOST_SAVE_AGENT_TOOL = 'save_agent';
+
 /** Every resource tool whose call parks a card. */
 export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_SAVE_PROJECT_TOOL,
@@ -374,6 +382,7 @@ export const HOST_RESOURCE_CARD_TOOLS = [
   HOST_DELETE_LABEL_INSTRUCTIONS_TOOL,
   HOST_SAVE_GROUP_TOOL,
   HOST_DELETE_GROUP_TOOL,
+  HOST_SAVE_AGENT_TOOL,
   HOST_DELETE_TEAM_TOOL,
   HOST_IMPORT_TEAM_TOOL,
   HOST_EXPORT_TEAM_TOOL,
@@ -396,9 +405,9 @@ export const HOST_READ_TEAMS_TOOL = 'read_teams';
 export const HOST_PROPOSE_TEAM_TOOL = 'propose_team';
 
 /**
- * Scheduled tasks from a chat: `list_schedules` reads them, and
- * `propose_schedule` raises a card whose Approve creates, changes, pauses or
- * resumes one.
+ * Scheduled tasks from a chat or a team run's lead: `list_schedules` reads
+ * them, and `propose_schedule` raises a card whose Approve creates, changes,
+ * pauses, resumes, deletes or runs one now.
  */
 export const HOST_LIST_SCHEDULES_TOOL = 'list_schedules';
 export const HOST_PROPOSE_SCHEDULE_TOOL = 'propose_schedule';
@@ -419,6 +428,8 @@ export const PendingOwnedCardSchema = z.object({ requestId: z.string() });
 export interface DeferredCard {
   toolName: string;
   input: unknown;
+  /** Whether it asks the user something (`PendingApproval.question`); absent, it asks for an approval. */
+  question?: boolean;
 }
 
 /**
@@ -456,6 +467,13 @@ export interface OwnedCardHost {
     toolName: string,
   ): Promise<void>;
   isArchived(runId: string): Promise<boolean>;
+  /** Write the verdict row alone: the answer goes elsewhere. */
+  recordOwnedCardVerdict(
+    runId: string,
+    requestId: string,
+    allow: boolean,
+    fields: Record<string, unknown>,
+  ): Promise<void>;
   deliverOwnedCardVerdict(
     runId: string,
     requestId: string,
@@ -1866,6 +1884,7 @@ export interface MemberTurnReading {
   contextTokens: number | null;
   /** The prompt side of the turn's first request; null when the CLI reported none. */
   firstRequestContextTokens: number | null;
+  firstRequestFromStream: boolean;
   /** How many requests the turn made. */
   numTurns: number | null;
   agent: string | null;
@@ -3311,6 +3330,15 @@ export interface HostArtifactRow {
  */
 export const HOST_NOTIFY_TOOL = 'notify_user';
 
+/** What a request for the user asks of them beyond a decision: look or try, or merge the pull request. */
+export const AskActionSchema = z
+  .enum(['check', 'merge', 'approve'])
+  .meta({ id: 'AskAction' });
+export type AskAction = z.infer<typeof AskActionSchema>;
+
+/** The asks an agent may name itself: `approve` belongs to a proposed plan of an epic, which geniro raises. */
+export const AgentAskActionSchema = z.enum(['check', 'merge']);
+
 /** The longest notification message kept — a banner shows two or three lines. */
 export const MAX_NOTIFY_MESSAGE_LENGTH = 500;
 
@@ -3321,7 +3349,8 @@ export type HostNotifyOutcome =
 /** The `user_flag` row a `notify_user` call writes, drawn as a card where it was raised. TWIN PARSER: `apps/ui/src/renderer/chats/user-flag-payload.ts`. */
 export const UserFlagPayloadSchema = z.object({
   message: z.string(),
-  nodeId: z.string(),
+  /** Absent on a flag geniro raised itself. */
+  nodeId: z.string().optional(),
   conversationId: z.string().nullable(),
   callId: z.string().optional(),
   scriptCallId: z.string().optional(),
@@ -3338,6 +3367,9 @@ export const UserFlagSchema = z
       .string()
       .nullable()
       .describe('The team member that raised it; null for a chat'),
+    action: AskActionSchema.nullable().describe(
+      'What the message asks for; null for a plain decision',
+    ),
   })
   .meta({ id: 'UserFlag' });
 export type UserFlag = z.infer<typeof UserFlagSchema>;
@@ -3369,6 +3401,11 @@ export type HostBoardTool = (typeof HOST_BOARD_TOOLS)[number];
  * card cannot be put back from the board, so outside `auto` the user decides.
  */
 export const HOST_BOARD_ASKED_TOOLS: readonly HostBoardTool[] = ['delete_task'];
+
+/** Propose an epic's plan, or a change of it, for the user to approve; creates nothing. */
+export const HOST_PLAN_EPIC_TOOL = 'plan_epic';
+/** Answer each condition of an epic, called by the run that checks it. */
+export const HOST_REPORT_EPIC_CHECK_TOOL = 'report_epic_check';
 
 /**
  * Link a board card to a thread that is already running, and unlink it —
@@ -3495,17 +3532,40 @@ export type HostProjectInstructionsOutcome =
 /** One button of a proposed plugin, as its card lists it. */
 export interface HostPluginButton {
   id: string;
-  command: string;
+  /** Null for a button that only runs an agent step. */
+  command: string | null;
   confirm: boolean;
 }
 
+/** A site a proposed plugin's page may reach, as its card lists it. */
+export interface HostPluginSite {
+  site: string;
+  isNew: boolean;
+  plain: boolean;
+}
+
+/** A file of a proposed plugin, against the copy the user approved. */
+export interface HostPluginFile {
+  path: string;
+  size: number;
+  change: 'new' | 'changed' | 'removed' | 'unchanged';
+  kind: 'text' | 'picture' | 'other';
+  /** The invisible or bidirectional characters it holds, as `U+202E`. */
+  hidden: string[];
+}
+
 /**
- * A plugin `save_plugin` puts on a card. `text` is the file Approve writes,
- * the rest is what the card shows of it; `baseHash` is the version an update
- * was read at (null for a new plugin), so an Approve over a file edited since
+ * A plugin `save_plugin` puts on a card. `id` names the copy of its folder
+ * Approve writes, `text` is that copy's `plugin.yaml`, and the rest is what the
+ * card shows of it against the approved copy; `baseHash` is the version an update
+ * was read at (null for a new plugin), so an Approve over a plugin edited since
  * is refused rather than overwriting it.
  */
 export interface HostPluginProposal {
+  /** Geniro's own copy of the folder Approve writes; null on a card from before plugins were folders. */
+  id: string | null;
+  /** The version of that copy: another one is never written. */
+  filesHash: string | null;
   slug: string;
   name: string;
   text: string;
@@ -3516,9 +3576,33 @@ export interface HostPluginProposal {
   refreshMinutes: number;
   timeoutSeconds: number;
   buttons: HostPluginButton[];
-  view: Record<string, unknown>[];
+  /** Null for a plugin with a page of its own. */
+  view: Record<string, unknown>[] | null;
+  page: string | null;
+  sites: HostPluginSite[];
+  files: HostPluginFile[];
+  /** The short reading drawn from the sample, or null for a plugin without one. */
+  summary: Record<string, unknown> | null;
+  /** Where it will stand besides the Plugins tab. */
+  places: string[];
+  /** The places the call named that the user's own switches keep it off. */
+  placesKeptOff: string[];
+  /** Its agent steps with their servers and tools, or null for one without. */
+  agent: Record<string, unknown> | null;
+  schedule: HostPluginSchedule | null;
+  /** The title of the message it writes into the manager's chat, or null. */
+  message: string | null;
   /** JSON the agent got by running the command itself; the card's preview. */
   sample: unknown;
+}
+
+/** When a proposed plugin runs by itself. */
+export interface HostPluginSchedule {
+  on: boolean;
+  days: string[];
+  times: string[];
+  /** The call switched it on, and the user's own switch keeps it off. */
+  keptOff: boolean;
 }
 
 /** What a resource card is about. */
@@ -3527,6 +3611,7 @@ export type ResourceCardResource =
   | 'label_instructions'
   | 'group'
   | 'team'
+  | 'agent'
   | 'plugin'
   | 'settings'
   | 'mcp_server'
@@ -3698,7 +3783,7 @@ export type HostResourceOutcome =
     };
 
 export type HostPluginOutcome =
-  | { status: 'saved'; slug: string; path: string }
+  | { status: 'saved'; slug: string; path: string; disabled?: boolean }
   | { status: 'declined' }
   | { status: 'stale'; reason: string; failure?: HostToolFailure }
   | { status: 'posted'; buttons?: string }
@@ -4442,7 +4527,7 @@ export type ActiveSpan = z.infer<typeof ActiveSpanSchema>;
 
 /**
  * One stretch in which a run waited on the user with nothing running
- * (`utils/active-spans.ts` → `pausedSpansFrom`); `endMs` null while it lasts.
+ * (`utils/active-spans.ts` → `teamClockFrom`); `endMs` null while it lasts.
  */
 export const PausedSpanSchema = z
   .object({
@@ -4467,7 +4552,8 @@ export type PausedSpan = z.infer<typeof PausedSpanSchema>;
  * WRAPPED in an object rather than answering `ChatTotals` at the root:
  * {@link ChatTotalsWireSchema} carries `.meta({ id })`, and nestjs-zod would
  * register the component under that id while the response still pointed at the
- * DTO class name — the dangling `$ref` `setupSwagger` fails the boot on.
+ * DTO class name — the dangling `$ref` `setupSwagger` fails the document
+ * request on.
  */
 export const ChatTotalsResponseSchema = z.object({
   totals: ChatTotalsWireSchema,
@@ -4480,6 +4566,12 @@ export const ChatTotalsResponseSchema = z.object({
     .array(PausedSpanSchema)
     .describe(
       'on a TEAM run, where it waited on the user — an approval or question card open with no background shell or sub-agent running. The header clock stands still through them, the open one included. Always empty for a chat',
+    ),
+  workingSince: z
+    .number()
+    .nullable()
+    .describe(
+      'on a TEAM run, since when (epoch ms) some turn or call of it has been open without a break, the wait of an open call on a monitor or a command included — what the header clock counts on from past `activeSpans`. Null while none is open, and always for a chat',
     ),
 });
 export type ChatTotalsResponse = z.infer<typeof ChatTotalsResponseSchema>;
@@ -4577,8 +4669,9 @@ export const ChatMetricsWireSchema = z.object({
 });
 // No `.meta({ id })` on this one: it is a RESPONSE DTO ROOT, and nestjs-zod
 // would then register the component under the id while the route still points
-// at the DTO class name — the dangling `$ref` `setupSwagger` fails the boot on.
-// The nested shapes above carry ids precisely because they are not roots.
+// at the DTO class name — the dangling `$ref` `setupSwagger` fails the document
+// request on. The nested shapes above carry ids precisely because they are not
+// roots.
 export type ChatMetricsWire = z.infer<typeof ChatMetricsWireSchema>;
 
 /**
@@ -4611,10 +4704,18 @@ export interface SendExtras {
    * TWIN PARSER: `apps/ui/src/renderer/chats/not-sent-messages.ts`.
    */
   resends?: readonly string[];
+  /** The error row this message runs again. */
+  retryOf?: number;
   /** The team member this message answers, on its row; absent when it is for the lead. */
   answerFor?: string;
   /** Called right before the message is recorded or handed to the agent; throws to call it off. */
   beforeHandOff?: () => void;
+  /**
+   * The user's own act, not the autopilot's, a schedule's, another agent's or
+   * geniro's: once taken, it starts the tries of the thread's pull requests
+   * again (`PullRequestNewsService.personActed`).
+   */
+  byPerson?: boolean;
 }
 
 /** The refusal of a send its sender took back before the agent had it. */
@@ -4695,6 +4796,19 @@ export const ChatHistoryWireSchema = z.object({
     .describe(
       'Rows outside the page its rows refer to, in seq order — never part of the window',
     ),
+  newest: z
+    .boolean()
+    .optional()
+    .describe(
+      "True when more rows followed `afterSeq` than `limit` and `overflow` asked for the newest page of the run's own flow in their place",
+    ),
+  throughSeq: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      "On the newest page of the run's own flow: the run's newest seq just before the page was read, a callee's row included — what a catch-up reads on from; -1 for a run with no rows",
+    ),
 });
 export type ChatHistoryWire = z.infer<typeof ChatHistoryWireSchema>;
 
@@ -4758,7 +4872,7 @@ export type ChatSearchHit = z.infer<typeof ChatSearchHitSchema>;
  *
  * No `.meta({ id })` on this root: nestjs-zod would then register the component
  * under that id while the response still points at the DTO class name, and
- * `setupSwagger` fails the boot on the dangling `$ref`.
+ * `setupSwagger` fails the document request on the dangling `$ref`.
  */
 export const ChatSearchResultSchema = z.object({
   hits: z.array(ChatSearchHitSchema),
@@ -4890,7 +5004,7 @@ export type ChatTimelineEvent = z.infer<typeof ChatTimelineEventSchema>;
  *
  * No `.meta({ id })` on this root: nestjs-zod would register the component
  * under that id while the response still points at the DTO class name, and
- * `setupSwagger` fails the boot on the dangling `$ref`.
+ * `setupSwagger` fails the document request on the dangling `$ref`.
  */
 export const ChatTimelineWireSchema = z.object({
   markers: z.array(ChatTimelineMarkerSchema),
@@ -6081,6 +6195,10 @@ export const RunCallStateSchema = z
       .string()
       .nullable()
       .describe('the start of what the caller asked — see RUN_CALL_BRIEF_MAX'),
+    briefCut: z
+      .boolean()
+      .optional()
+      .describe('true when `brief` is not the whole of it'),
     mode: z.string().nullable(),
     thread: z
       .string()
@@ -6314,6 +6432,232 @@ export const PullRequestStandingSchema = z
   })
   .meta({ id: 'PullRequestStanding' });
 export type PullRequestStanding = z.infer<typeof PullRequestStandingSchema>;
+
+/** What one check says of a followed pull request's commit. */
+export const PULL_REQUEST_CHECK_STATES = [
+  'passed',
+  'failed',
+  'optional-failed',
+  'running',
+  'cancelled',
+  'skipped',
+  'waits',
+] as const;
+
+export const PullRequestReadCheckSchema = z.object({
+  id: z.string().max(200),
+  name: z.string().max(500),
+  url: z.string().max(2_000).nullable(),
+  required: z.boolean(),
+  state: z.enum(PULL_REQUEST_CHECK_STATES),
+});
+export type PullRequestReadCheck = z.infer<typeof PullRequestReadCheckSchema>;
+
+/**
+ * One reading of a followed pull request: its commit, every check of it, and
+ * whether it conflicts with its base. Held in memory only.
+ *
+ * TWIN PARSER: `apps/ui/src/main/pull-request-follow-reader.ts`.
+ */
+export const PullRequestReadingSchema = z.object({
+  host: z.enum(['github', 'gitlab']),
+  state: z.enum(['open', ...PullRequestEndingSchema.options]),
+  draft: z.boolean(),
+  author: z.string(),
+  viewer: z.string(),
+  createdAt: z.iso.datetime({ offset: true }),
+  updatedAt: z.iso.datetime({ offset: true }),
+  headSha: z.string().min(1).max(100),
+  base: z.string().max(500),
+  checks: z.object({
+    finished: z
+      .boolean()
+      .describe("nothing runs on this commit, by the host's own status"),
+    complete: z
+      .boolean()
+      .describe(
+        'false when the list was cut short: failures count, health does not',
+      ),
+    run: z.string().nullable().describe("a GitLab pipeline's id"),
+    list: z.array(PullRequestReadCheckSchema).max(5_000),
+    waitsForPress: z.boolean(),
+    cancelled: z.boolean(),
+  }),
+  conflict: z
+    .boolean()
+    .nullable()
+    .describe('null while the host does not know'),
+});
+export type PullRequestReading = z.infer<typeof PullRequestReadingSchema>;
+
+/** The most pull requests one report answers for. */
+const PULL_REQUEST_READINGS_MAX = 30;
+
+export const PullRequestFollowReadingsSchema = z.object({
+  readings: z
+    .array(
+      z.object({
+        followId: z.string(),
+        reading: PullRequestReadingSchema.nullable(),
+        why: z.string().max(500).optional(),
+      }),
+    )
+    .max(PULL_REQUEST_READINGS_MAX),
+});
+export type PullRequestFollowReadings = z.infer<
+  typeof PullRequestFollowReadingsSchema
+>;
+
+/**
+ * The general switch as Electron main holds it: `offSince` is when it was last
+ * switched off, `followSince` when this Geniro first ran, before which a pull
+ * request is not fixed on its own.
+ *
+ * TWIN PARSER: `Settings.pullRequests` in `apps/ui/src/shared/contracts.ts`.
+ */
+export const PullRequestFixConfigSchema = z.object({
+  autoFix: z.boolean(),
+  offSince: z.iso.datetime({ offset: true }).nullable(),
+  followSince: z.iso.datetime({ offset: true }),
+});
+export type PullRequestFixConfig = z.infer<typeof PullRequestFixConfigSchema>;
+
+export type PullRequestFixChoice = 'on' | 'off';
+
+/** Tries in a row before geniro calls the user. */
+export const PULL_REQUEST_MAX_TRIES = 3;
+
+export const PULL_REQUEST_FOLLOW_PHASES = [
+  'watching',
+  'waiting',
+  'owed',
+  'told',
+  'needs_user',
+  'ended',
+] as const;
+export type PullRequestFollowPhase =
+  (typeof PULL_REQUEST_FOLLOW_PHASES)[number];
+
+/** Why the news of a pull request is not sent to its thread yet. */
+export const PULL_REQUEST_WAITS = [
+  'running_turn',
+  'question',
+  'stopped',
+  'failed',
+  'usage_limit',
+  'held',
+  'agent_watches',
+  'off',
+] as const;
+export type PullRequestWait = (typeof PULL_REQUEST_WAITS)[number];
+
+/** Why geniro calls the user about a pull request instead of its agent. */
+export const PULL_REQUEST_NEEDS_USER = [
+  'tries',
+  'no_push',
+  'unattended',
+  'folder',
+  'start_failed',
+] as const;
+export type PullRequestNeedsUser = (typeof PULL_REQUEST_NEEDS_USER)[number];
+
+export const PULL_REQUEST_PROBLEMS = ['checks', 'conflict'] as const;
+export type PullRequestProblem = (typeof PULL_REQUEST_PROBLEMS)[number];
+
+export const PullRequestFixStateSchema = z
+  .object({
+    on: z.boolean(),
+    from: z
+      .enum(['pull_request', 'chat', 'app', 'opened_before'])
+      .describe('the narrowest choice that decided it'),
+  })
+  .meta({ id: 'PullRequestFixState' });
+export type PullRequestFixState = z.infer<typeof PullRequestFixStateSchema>;
+
+/** Whether geniro fixes a thread's pull requests, before any one of them is asked about. */
+export const RunPullRequestFixSchema = z
+  .object({ on: z.boolean(), from: z.enum(['chat', 'app']) })
+  .meta({ id: 'RunPullRequestFix' });
+export type RunPullRequestFix = z.infer<typeof RunPullRequestFixSchema>;
+
+/**
+ * What geniro does about one pull request a thread opened. What the host says
+ * of it is never here: the screen reads that itself.
+ *
+ * TWIN PARSER: `readPullRequestFollows` in `apps/ui/src/renderer/daemon-client.ts`.
+ */
+export const PullRequestFollowViewSchema = z
+  .object({
+    id: z
+      .string()
+      .nullable()
+      .describe('null while geniro keeps no record of it'),
+    url: z.string(),
+    headSha: z
+      .string()
+      .nullable()
+      .describe('the commit `problem` and the waits below are about'),
+    toldSha: z
+      .string()
+      .nullable()
+      .describe('the commit the agent was last told about'),
+    phase: z.enum(PULL_REQUEST_FOLLOW_PHASES),
+    waitsFor: z.enum(PULL_REQUEST_WAITS).nullable(),
+    needsUser: z.enum(PULL_REQUEST_NEEDS_USER).nullable(),
+    problem: z.enum(PULL_REQUEST_PROBLEMS).nullable(),
+    tries: z.number().int(),
+    maxTries: z.number().int(),
+    fix: PullRequestFixStateSchema,
+    elsewhere: z
+      .boolean()
+      .describe("another thread receives this pull request's news"),
+  })
+  .meta({ id: 'PullRequestFollowView' });
+export type PullRequestFollowView = z.infer<typeof PullRequestFollowViewSchema>;
+
+/**
+ * One pull request of a `pullRequestChecks` row: what the agent was told, word
+ * for word in `text`. `delivery` is what a restart finds the row by.
+ *
+ * TWIN PARSER: `apps/ui/src/renderer/chats/pull-request-news-payload.ts`.
+ */
+export interface PullRequestChecksRow {
+  key: string;
+  delivery: string;
+  /** `#482` or `!482`. */
+  label: string;
+  url: string;
+  /** The names of the failed checks, cleaned and cut as the agent read them. */
+  failed: string[];
+  conflict: boolean;
+  try: number;
+  /** Null when the user sent it with fixing off, which counts no tries on screen. */
+  maxTries: number | null;
+  text: string;
+}
+
+/** What the user's Merge did to the branch's commits. */
+export const PULL_REQUEST_MERGED_HOWS = [
+  'squashed',
+  'merged',
+  'rebased',
+] as const;
+
+/**
+ * A pull request the user merged from geniro, as its thread's row records it.
+ *
+ * TWIN PARSER: `apps/ui/src/renderer/chats/pull-request-news-payload.ts`.
+ */
+export interface PullRequestMergedRow {
+  /** `#482` or `!482`. */
+  label: string;
+  url: string;
+  how: (typeof PULL_REQUEST_MERGED_HOWS)[number];
+  /** The branch it went into, cleaned and cut. */
+  base: string;
+  /** Pressed as Merge without review. */
+  skippedReview: boolean;
+}
 
 /** A standing with when Electron main read it, ISO-8601. */
 export interface ReadPullRequestStanding extends PullRequestStanding {
@@ -7102,6 +7446,191 @@ export const GoalSourceSchema = z
   .meta({ id: 'GoalSource' });
 export type GoalSource = z.infer<typeof GoalSourceSchema>;
 
+export const GOAL_CHECK_COMMAND_MAX = 4000;
+export const GOAL_CHECK_FOLDER_MAX = 4096;
+export const GOAL_CHECK_TIMEOUT_DEFAULT_MINUTES = 10;
+export const GOAL_CHECK_TIMEOUT_MAX_MINUTES = 60;
+export const GOAL_CHECK_TOUCHED_MAX = 5;
+
+/**
+ * What proves a goal: a command Geniro runs, or the user's own word on a
+ * picture, on a page of the chat, or on nothing but what they were told.
+ */
+export const GoalCheckKindSchema = z
+  .enum(['command', 'picture', 'page', 'person'])
+  .meta({ id: 'GoalCheckKind' });
+export type GoalCheckKind = z.infer<typeof GoalCheckKindSchema>;
+
+export const GoalClosedBySchema = z
+  .enum(['user', 'agent', 'geniro'])
+  .meta({ id: 'GoalClosedBy' });
+export type GoalClosedBy = z.infer<typeof GoalClosedBySchema>;
+
+export const GoalCheckActivitySchema = z
+  .enum(['none', 'waiting_approval', 'queued', 'running'])
+  .meta({ id: 'GoalCheckActivity' });
+export type GoalCheckActivity = z.infer<typeof GoalCheckActivitySchema>;
+
+export const GoalCheckResultSchema = z
+  .enum(['none', 'passed', 'failed', 'timed_out'])
+  .meta({ id: 'GoalCheckResult' });
+export type GoalCheckResult = z.infer<typeof GoalCheckResultSchema>;
+
+export const GoalCheckAttemptSchema = z
+  .enum(['moved', 'could_not_start', 'stopped', 'interrupted'])
+  .meta({ id: 'GoalCheckAttempt' });
+export type GoalCheckAttempt = z.infer<typeof GoalCheckAttemptSchema>;
+
+export const GoalCheckProofSchema = z
+  .enum(['none', 'current', 'stale', 'unidentified'])
+  .meta({ id: 'GoalCheckProof' });
+export type GoalCheckProof = z.infer<typeof GoalCheckProofSchema>;
+
+/** Why the code a check ran on, or the code now, has no stamp. */
+export const CodeStampNoteSchema = z
+  .enum(['no_window', 'no_repository', 'too_large', 'timed_out', 'failed'])
+  .meta({ id: 'CodeStampNote' });
+export type CodeStampNote = z.infer<typeof CodeStampNoteSchema>;
+
+export const GoalCheckStampSchema = z
+  .object({
+    root: z.string().describe('The root folder of the repository checked'),
+    sha: z.string().nullable().describe('HEAD; null before a first commit'),
+    branch: z.string().nullable().describe('Null on a detached HEAD'),
+    dirty: z.boolean().describe('Uncommitted changes were part of the code'),
+  })
+  .meta({ id: 'GoalCheckStamp' });
+export type GoalCheckStamp = z.infer<typeof GoalCheckStampSchema>;
+
+/**
+ * The code a check ran on, as Electron main reads it: `tree` names the content
+ * of every file git does not ignore, so a commit of the same content keeps it.
+ *
+ * TWIN PARSER: written by `readCodeStamp` in `apps/ui/src/main/code-stamp.ts`.
+ */
+export const CodeStampSchema = GoalCheckStampSchema.extend({
+  tree: z.string().min(1),
+});
+export type CodeStamp = z.infer<typeof CodeStampSchema>;
+
+/**
+ * Electron main's answer to a `codeStamp` request, as the reply's JSON text.
+ *
+ * TWIN PARSER: `CodeStampReading` in `apps/ui/src/main/code-stamp.ts` writes it.
+ */
+export const CodeStampReadingSchema = z.object({
+  stamp: CodeStampSchema.nullable(),
+  /** Why there is no stamp; null beside one. */
+  note: CodeStampNoteSchema.nullable(),
+  touched: z.array(z.string()).max(GOAL_CHECK_TOUCHED_MAX),
+});
+export type CodeStampReading = z.infer<typeof CodeStampReadingSchema>;
+
+/** What an agent put before the user for a goal only they can confirm. */
+export const GoalShownSchema = z
+  .object({
+    id: z
+      .string()
+      .describe(
+        'Names exactly this: other words, another picture or another version of the page has another id',
+      ),
+    text: z.string().describe("The agent's words"),
+    at: z.string(),
+    picture: z
+      .object({
+        attachmentId: z
+          .string()
+          .describe("Geniro's own copy, read with readChatAttachment"),
+        mediaType: AttachmentMediaTypeSchema,
+        name: z.string(),
+      })
+      .nullable(),
+    page: z
+      .object({
+        artifactId: z.string(),
+        version: z.number().int().describe('The version shown, kept as it was'),
+        title: z.string(),
+      })
+      .nullable(),
+  })
+  .meta({ id: 'GoalShown' });
+export type GoalShown = z.infer<typeof GoalShownSchema>;
+
+export const RunGoalCheckSchema = z
+  .object({
+    kind: GoalCheckKindSchema.optional().describe(
+      'Absent is a command. Of any other kind only the user proves the goal, and command is empty',
+    ),
+    shown: GoalShownSchema.optional().describe(
+      'What the agent put before the user; absent on a command and until it did',
+    ),
+    command: z.string(),
+    folder: z.string().describe('The absolute folder the command runs in'),
+    timeoutMinutes: z.number().int(),
+    setBy: z.enum(['user', 'agent']),
+    setByMember: z.string().nullable(),
+    approved: z
+      .boolean()
+      .describe('This exact command may run in this exact folder'),
+    activity: GoalCheckActivitySchema,
+    approvalRequestId: z
+      .string()
+      .nullable()
+      .describe(
+        'The permission card its command stands on; one card may ask for the commands of several goals',
+      ),
+    result: GoalCheckResultSchema.describe('The last run that finished'),
+    lastAttempt: GoalCheckAttemptSchema.nullable().describe(
+      'A run after it that gave no result; null when the last run gave one',
+    ),
+    exitCode: z.number().int().nullable(),
+    startedAt: z.string().nullable(),
+    finishedAt: z.string().nullable(),
+    touched: z
+      .array(z.string())
+      .describe('Files written while the last run went on, five at most'),
+    stamp: GoalCheckStampSchema.nullable(),
+    stampNote: CodeStampNoteSchema.nullable().describe(
+      'Why the code was not identified, or not compared since',
+    ),
+    proof: GoalCheckProofSchema,
+    neverStale: z.boolean(),
+    proven: z
+      .boolean()
+      .describe('The goal counts as proven by this check, or by the user'),
+  })
+  .meta({ id: 'RunGoalCheck' });
+export type RunGoalCheck = z.infer<typeof RunGoalCheckSchema>;
+
+export const GoalCheckSpecSchema = z
+  .object({
+    kind: GoalCheckKindSchema.optional().describe('Absent is a command'),
+    command: z.string(),
+    folder: z.string(),
+    timeoutMinutes: z.number().int(),
+  })
+  .meta({ id: 'GoalCheckSpec' });
+export type GoalCheckSpec = z.infer<typeof GoalCheckSpecSchema>;
+
+export const GoalChangeKindSchema = z
+  .enum(['change', 'drop', 'remove'])
+  .meta({ id: 'GoalChangeKind' });
+export type GoalChangeKind = z.infer<typeof GoalChangeKindSchema>;
+
+/** An agent's request to change a protected goal, waiting on the user's card. */
+export const GoalPendingChangeSchema = z
+  .object({
+    kind: GoalChangeKindSchema,
+    requestId: z.string(),
+    text: z.string().optional(),
+    check: GoalCheckSpecSchema.nullable()
+      .optional()
+      .describe('The check asked for; null takes the check off'),
+    reason: z.string().optional(),
+  })
+  .meta({ id: 'GoalPendingChange' });
+export type GoalPendingChange = z.infer<typeof GoalPendingChangeSchema>;
+
 /**
  * One goal of a run, as `run_goals` keeps it.
  *
@@ -7129,9 +7658,39 @@ export const RunGoalSchema = z
       ),
     createdAt: z.string(),
     closedAt: z.string().nullable(),
+    byUser: z
+      .literal(true)
+      .optional()
+      .describe('The user added or reworded it in the app'),
+    closedBy: GoalClosedBySchema.optional().describe(
+      'Absent while it is open and on a goal closed before this was kept',
+    ),
+    pendingChange: GoalPendingChangeSchema.optional(),
+    check: RunGoalCheckSchema.optional(),
+    unprovenAtTurnEnd: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Its check did not hold at the end of the chat's last turn, so the goals say no outcome",
+      ),
   })
   .meta({ id: 'RunGoal' });
 export type RunGoal = z.infer<typeof RunGoalSchema>;
+
+/** The worst thing between a run's goals and "all proven". */
+export const GoalProofStateSchema = z
+  .enum(['waiting', 'failed', 'checking', 'stale', 'unproven', 'proven'])
+  .meta({ id: 'GoalProofState' });
+
+/** "3 of 4 goals proven", for a surface that does not hold the goals themselves. */
+export const GoalProofCountSchema = z
+  .object({
+    proven: z.number().int(),
+    counted: z.number().int().describe('Every goal not dropped'),
+    state: GoalProofStateSchema.describe('waiting: for the user'),
+  })
+  .meta({ id: 'GoalProofCount' });
+export type GoalProofCount = z.infer<typeof GoalProofCountSchema>;
 
 export const RunGoalsWireSchema = z.object({
   goals: z.array(RunGoalSchema),
@@ -7141,18 +7700,116 @@ export type RunGoalsWire = z.infer<typeof RunGoalsWireSchema>;
 export const GOAL_HIDDEN_TEXT =
   'holds a control, format or line-separator character — write it as one plain line';
 
+export const GOAL_COMMAND_HIDDEN_TEXT =
+  'holds a control or format character — write the command as plain text';
+
+export const GoalCheckCommandSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(GOAL_CHECK_COMMAND_MAX)
+  .refine((command) => !hasHiddenText(command, true), GOAL_COMMAND_HIDDEN_TEXT);
+
+export const GoalCheckFolderSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(GOAL_CHECK_FOLDER_MAX)
+  .refine((folder) => !hasHiddenText(folder, false), GOAL_HIDDEN_TEXT);
+
+export const GoalCheckTimeoutSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(GOAL_CHECK_TIMEOUT_MAX_MINUTES);
+
+/** What is wrong with a check's fields taken together, or null: a command belongs to a command alone. */
+export function checkFieldsRefusal(check: {
+  kind?: GoalCheckKind;
+  command?: string;
+  timeoutMinutes?: number;
+}): string | null {
+  if ((check.kind ?? 'command') === 'command') {
+    return check.command === undefined ? 'a check needs a command' : null;
+  }
+  return check.command === undefined && check.timeoutMinutes === undefined
+    ? null
+    : 'a check the user decides runs no command: leave the command and its time limit out';
+}
+
+export const RunGoalCheckInputSchema = z
+  .object({
+    kind: GoalCheckKindSchema.optional().describe('Absent is a command'),
+    command: GoalCheckCommandSchema.optional().describe(
+      'Required for a command, refused for every other kind',
+    ),
+    folder: GoalCheckFolderSchema.optional().describe(
+      "Inside the chat's folder or a worktree the chat works in; absent is the chat's folder, or the check's own when the command stays",
+    ),
+    timeoutMinutes: GoalCheckTimeoutSchema.optional(),
+    neverStale: z
+      .boolean()
+      .optional()
+      .describe(
+        'The proof holds however the code changes. Absent: off for a new command, as it was for the same one',
+      ),
+  })
+  .superRefine((check, ctx) => {
+    const message = checkFieldsRefusal(check);
+    if (message !== null) {
+      ctx.addIssue({ code: 'custom', message });
+    }
+  })
+  .meta({ id: 'RunGoalCheckInput' });
+export type RunGoalCheckInput = z.infer<typeof RunGoalCheckInputSchema>;
+
+const RunGoalTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(GOAL_TEXT_MAX)
+  .refine((text) => !hasHiddenText(text, false), GOAL_HIDDEN_TEXT);
+
 export const RunGoalCreateSchema = z.object({
-  text: z
-    .string()
-    .trim()
-    .min(1)
-    .max(GOAL_TEXT_MAX)
-    .refine((text) => !hasHiddenText(text, false), GOAL_HIDDEN_TEXT),
+  text: RunGoalTextSchema,
+  check: RunGoalCheckInputSchema.optional(),
 });
 export type RunGoalCreate = z.infer<typeof RunGoalCreateSchema>;
 
-export const RunGoalEditSchema = RunGoalCreateSchema;
+export const RunGoalEditSchema = z.object({
+  text: RunGoalTextSchema.optional(),
+  check: RunGoalCheckInputSchema.nullable()
+    .optional()
+    .describe('null takes the check off'),
+});
 export type RunGoalEdit = z.infer<typeof RunGoalEditSchema>;
+
+export const RunGoalCheckRunSchema = z.object({
+  command: z
+    .string()
+    .describe('As the screen showed it; another one now is refused'),
+  folder: z.string().describe('As the screen showed it'),
+});
+export type RunGoalCheckRun = z.infer<typeof RunGoalCheckRunSchema>;
+
+export const RunGoalCheckOutputSchema = z.object({
+  output: z.string().describe('The end of what the last run printed'),
+  truncated: z.boolean(),
+});
+export type RunGoalCheckOutput = z.infer<typeof RunGoalCheckOutputSchema>;
+
+/** A goal only the user confirms, as the screen they pressed on showed it. */
+export const GoalSeenSchema = z
+  .object({
+    text: z.string().describe('The goal in its own words'),
+    kind: GoalCheckKindSchema.describe('The `check.kind` it was confirmed by'),
+    shown: z
+      .string()
+      .nullable()
+      .describe('`check.shown.id`; null when nothing was shown'),
+  })
+  .meta({ id: 'GoalSeen' });
+export type GoalSeen = z.infer<typeof GoalSeenSchema>;
 
 export const RunGoalCloseSchema = z.object({
   status: GoalClosingStatusSchema,
@@ -7165,6 +7822,9 @@ export const RunGoalCloseSchema = z.object({
       (evidence) => !hasHiddenText(evidence, true),
       'holds a control or format character',
     ),
+  seen: GoalSeenSchema.optional().describe(
+    'Sent with achieved from a screen where only the user confirms the goal, and needed while that is so: anything else there now is refused',
+  ),
 });
 export type RunGoalClose = z.infer<typeof RunGoalCloseSchema>;
 
@@ -7172,11 +7832,41 @@ export type RunGoalClose = z.infer<typeof RunGoalCloseSchema>;
 export interface GoalDraft {
   text: string;
   source: GoalSource;
+  check?: GoalCheckDraft;
+}
+
+/** A check to put on a goal: `folder` is canonical, `approved` lets the command run at once. */
+export interface GoalCheckDraft extends GoalCheckSpec {
+  /** The turn's own rules let it run now, without the user. */
+  approved: boolean;
+  /** The user allowed exactly this command on a card. */
+  allowedByUser?: true;
+  /** Set by the user's own routes only; absent keeps the mark of the same command. */
+  neverStale?: boolean;
+}
+
+/** Whose word lets a check's command run (`GoalCheck.approvedBy`). */
+export type GoalCheckApprover = 'user' | 'rules';
+
+/** What an agent's `goals update` or the user's edit asks to change; an absent field stays. */
+export interface GoalPatch {
+  text?: string;
+  check?: GoalCheckDraft | null;
+  /** Why, in the agent's words: shown on the user's card. */
+  reason?: string;
+}
+
+/** The conversation that asked Geniro for a check or a change, and hears how it ended. */
+export interface GoalAsker {
+  memberId: string;
+  conversationId: string | null;
+  caller: string;
 }
 
 /** Who changes a run's goals: the user from the app, or one of the run's agents. */
 export type GoalActor =
-  { kind: 'user' } | { kind: 'agent'; memberId: string | null };
+  | { kind: 'user' }
+  | { kind: 'agent'; memberId: string | null; asker?: GoalAsker };
 
 /** A goals write as its service answers it. */
 export type GoalsWriteOutcome =
@@ -7184,8 +7874,12 @@ export type GoalsWriteOutcome =
       status: 'ok';
       goals: RunGoal[];
       changed: RunGoal[];
-      /** On `set`: the open goals the user wrote or may have, left standing beside `changed`. */
+      /** On `set`: the open goals left standing beside `changed`: the user's, protected ones and ones being checked. */
       kept?: RunGoal[];
+      /** Protected goals whose change now waits on the user's card. */
+      asked?: RunGoal[];
+      /** On `set`: goals whose new check was not taken, with the reason. */
+      declined?: { id: string; reason: string }[];
     }
   | { status: 'unchanged'; goals: RunGoal[]; reason: string }
   | { status: 'refused'; code: GoalRefusalCode; reason: string };
@@ -7196,7 +7890,81 @@ export type GoalRefusalCode =
   | 'GOAL_CLOSED'
   | 'GOAL_OPEN'
   | 'TOO_MANY_GOALS'
-  | 'EMPTY_TEXT';
+  | 'EMPTY_TEXT'
+  | 'GOAL_CHECKING'
+  | 'GOAL_CHANGE_PENDING'
+  | 'GOAL_CHECK_CHANGED'
+  | 'GOAL_SHOWN_CHANGED'
+  | 'GOAL_NEEDS_USER'
+  | 'GOAL_NO_CHECK';
+
+/** The permission card for commands an agent set as checks. Never an MCP tool. */
+export const HOST_GOAL_CHECK_CARD = 'goal_check';
+
+/** The card for an agent's change of a goal the user protects. Never an MCP tool. */
+export const HOST_GOAL_CHANGE_CARD = 'goal_change';
+
+/**
+ * The `input` of a `goal_check` card.
+ *
+ * TWIN PARSER: read by `goalCheckCardOf` in
+ * `apps/ui/src/renderer/chats/goal-cards.tsx`.
+ */
+export interface GoalCheckCardInput {
+  commands: {
+    goalId: string;
+    goalText: string;
+    command: string;
+    folder: string;
+    timeoutMinutes: number;
+  }[];
+}
+
+/**
+ * The `input` of a `goal_change` card.
+ *
+ * TWIN PARSER: read by `goalChangeCardOf` in
+ * `apps/ui/src/renderer/chats/goal-cards.tsx`.
+ */
+export interface GoalChangeCardInput {
+  goalId: string;
+  kind: GoalChangeKind;
+  /** Why the goal is protected: the user typed it, its check failed once, only the user confirms it, or the user asked for it. */
+  why: 'typed' | 'failed' | 'confirms' | 'requested';
+  failedAt: string | null;
+  /** Only while that failure is still the check's last result. */
+  failedExitCode: number | null;
+  before: { text: string; check: GoalCheckSpec | null };
+  after: { text: string; check: GoalCheckSpec | null } | null;
+  reason: string | null;
+  clearsMark: boolean;
+}
+
+export const GOAL_EVENT_KINDS = [
+  'check_passed',
+  'check_failed',
+  'out_of_date',
+  'goal_changed',
+  'goal_dropped',
+  'goal_removed',
+  'goal_reopened',
+  'confirm_asked',
+  'success_refused',
+] as const;
+export type GoalEventKind = (typeof GOAL_EVENT_KINDS)[number];
+
+/**
+ * What happened to a run's goals, on the `system` row whose `message` says it whole.
+ *
+ * TWIN PARSER: read by `readGoalEvent` in
+ * `apps/ui/src/renderer/chats/system-row-view.ts`.
+ */
+export interface GoalEventRow {
+  kind: GoalEventKind;
+  goalIds: string[];
+  title: string;
+  detail: string | null;
+}
 
 export const HOST_ANSWER_REVIEW_COMMENT_TOOL = 'answer_review_comment';
 
@@ -7274,10 +8042,7 @@ export type ReviewCommentsWire = z.infer<typeof ReviewCommentsWireSchema>;
 
 const ReviewCommentTextSchema = z
   .string()
-  .refine(
-    (text) => !hasHiddenText(text, true),
-    'holds a control or format character',
-  );
+  .overwrite((text) => withoutHiddenText(text, true));
 
 const ReviewCommentPlaceSchema = z
   .string()
@@ -7313,13 +8078,7 @@ export type ReviewCommentEdit = z.infer<typeof ReviewCommentEditSchema>;
 
 export const ReviewSendSchema = z.object({
   clientMessageId: z.string().min(1).max(200),
-  note: z
-    .string()
-    .max(REVIEW_NOTE_MAX_CHARS)
-    .refine(
-      (text) => !hasHiddenText(text, true),
-      'holds a control or format character',
-    )
+  note: ReviewCommentTextSchema.max(REVIEW_NOTE_MAX_CHARS)
     .nullable()
     .optional(),
   outdated: z
@@ -7429,6 +8188,25 @@ export const ThreadOutcomePayloadSchema = z.object({
   needsYou: z.string().optional(),
   mainPage: z.string().optional(),
   scriptCallId: z.string().optional(),
+  /** A success in a run whose goals carry checks: what stood behind each goal still counted. */
+  proofs: z
+    .array(
+      z.object({
+        goalId: z.string(),
+        sha: z.string().nullable(),
+        dirty: z.boolean(),
+        state: z.enum([
+          'proven',
+          'never_stale',
+          'confirmed',
+          'unidentified',
+          'not_compared',
+          'on_word',
+          'not_proven',
+        ]),
+      }),
+    )
+    .optional(),
 });
 export type ThreadOutcomePayload = z.infer<typeof ThreadOutcomePayloadSchema>;
 
@@ -7538,6 +8316,15 @@ export const StoredThreadOutcomeSchema = z.object({
     .describe(
       'What the user must decide or do next, as the agent wrote it; empty when nothing is needed, absent when it did not say',
     ),
+  action: AskActionSchema.optional().describe(
+    'What needsYou asks for; absent for a plain decision',
+  ),
+  mergedAt: z
+    .string()
+    .optional()
+    .describe(
+      'When every pull request of the thread was seen merged, which ends a needsYou asking to merge; absent until then',
+    ),
   mainPage: z
     .string()
     .optional()
@@ -7570,6 +8357,9 @@ export const ThreadOutcomeSchema = StoredThreadOutcomeSchema.extend({
     .describe(
       'What the user must decide or do next; empty when the agent said nothing is needed, null when it did not say or the outcome was derived from the goals',
     ),
+  action: AskActionSchema.nullable().describe(
+    'What needsYou asks for; null for a plain decision or when there is none',
+  ),
   mainPage: z
     .string()
     .nullable()
@@ -7585,6 +8375,7 @@ export interface ThreadOutcomeInput {
   summary: string;
   /** Empty when nothing is needed from the user; null when the call did not say. */
   needsYou: string | null;
+  action?: AskAction;
   mainPage: string | null;
 }
 
@@ -7688,6 +8479,17 @@ export interface HostRowWire {
   lateResultTools?: string[];
   /** The turn only tells the agent that a background command of its own ended. */
   commandEnd?: true;
+  /**
+   * The turn was opened for the news of a pull request, which follows in a row
+   * of its own; never drawn.
+   *
+   * TWIN PARSER: `apps/ui/src/renderer/chats/pull-request-news-payload.ts`.
+   */
+  pullRequestWake?: true;
+  /** What a turn was told about the thread's pull requests. */
+  pullRequestChecks?: PullRequestChecksRow[];
+  /** The user merged one of the thread's pull requests from geniro. */
+  pullRequestMerged?: PullRequestMergedRow;
   callId?: string;
   /** The callee conversation the monitor belongs to — what a restart's note is owed to. */
   conversationId?: string;
@@ -7743,6 +8545,23 @@ export interface HostRowWire {
    * `apps/ui/src/renderer/chats/start-failures.ts`.
    */
   startFailed?: StartFailedRow;
+  /** What happened to the run's goals: a check's result, or an agent's change of one. */
+  goalEvent?: GoalEventRow;
+  /**
+   * A message a plugin wrote to the manager's chat, by its id alone: its words
+   * are read from the plugin's own store, never from the transcript.
+   *
+   * TWIN PARSER: read by `readPluginMessageRow` in
+   * `apps/ui/src/renderer/chats/plugin-message-payload.ts`.
+   */
+  pluginMessage?: { messageId: string };
+  /**
+   * The manager asked to start a thread from this item: the user confirms it on
+   * a card drawn from the plugin's own store.
+   *
+   * TWIN PARSER: as `pluginMessage`.
+   */
+  pluginStart?: { messageId: string; number: number };
 }
 
 /** `reason` is the sentence on its first line, the text behind it on the rest. */
@@ -7804,7 +8623,7 @@ export interface ToldWorkingRow
 }
 
 /**
- * A question no turn of the caller was left to answer.
+ * A question its caller never answered, with nothing left to start it again.
  *
  * TWIN PARSER: read by `readAgentCallEvents` in
  * `apps/ui/src/renderer/chats/agent-event-payload.ts`.
@@ -8086,6 +8905,17 @@ export interface ReviewCommentsChange {
   runId: string;
 }
 
+/**
+ * The `suggested_reply_closed` broadcast: this reply was taken or hidden on one
+ * device, so every other takes it down.
+ *
+ * TWIN PARSER: `parseSuggestedReplyClosed` in
+ * `apps/ui/src/renderer/daemon-client.ts` reads it.
+ */
+export interface SuggestedReplyClosed {
+  id: string;
+}
+
 /** One message's ends and reply credit, as the command center reads its contacts. */
 export interface ThreadContact {
   id: string;
@@ -8111,9 +8941,16 @@ export interface ReplyCreditSpent {
   toRunId: string;
 }
 
-export interface PromptCacheWarmupSpend {
-  runId: string;
-  memberId: string;
+/** What a one-off request of Geniro's own spent, with no turn behind it; `runId` null for one no thread asked. */
+export interface SideSpend {
+  purpose:
+    | 'cache_warmup'
+    | 'suggested_reply'
+    | 'thread_title'
+    | 'memory_question'
+    | 'plugin';
+  runId: string | null;
+  memberId: string | null;
   agentKind: AgentKind;
   model: string | null;
   cwd: string | null;
@@ -8204,11 +9041,12 @@ export interface HostWake {
    * since what it reads is the database; the wake is then dropped unsettled.
    */
   stale?: () => Promise<boolean>;
-  /** Told when no turn could be started for a wake whose {@link note} is null. */
-  onDropped?: () => void;
+  /** Told when no turn could be started for a wake whose {@link note} is null, and why where that is known. */
+  onDropped?: (reason?: string) => void;
   /**
-   * The user pressed for this turn: a team run no pass of this launch drives is
-   * continued through its lead for it, at the press and never later.
+   * The user's own press led to this turn — it asked for it, or allowed the
+   * command it reports on: a team run no pass of this launch drives is continued
+   * through its lead for it, when it is published and never later.
    */
   reopens?: true;
 }
@@ -8436,6 +9274,9 @@ export type ActionOutcomeState = z.infer<typeof ActionOutcomeStateSchema>;
 export const ActionViaSchema = z.enum(['desktop', 'remote']);
 export type ActionVia = z.infer<typeof ActionViaSchema>;
 
+/** Where a card's verdict came from: a press, or a manager passing on the user's words (`answer_question`). */
+export type VerdictVia = ActionVia | 'manager';
+
 /**
  * The payload of an `action_outcome` row: what happened to the publish at
  * `actionSeq`.
@@ -8599,10 +9440,10 @@ export type RunStateWire = z.infer<typeof RunStateWireSchema>;
 
 /**
  * How much of a call's brief the run-state route carries. A brief is routinely
- * a whole specification and the panel shows its first line; the full text is on
- * the call's own card.
+ * a whole specification and the panel folds it to three lines; opening it reads
+ * the rest off the call's own rows (`readCallBrief` in the renderer).
  */
-export const RUN_CALL_BRIEF_MAX = 2_000;
+export const RUN_CALL_BRIEF_MAX = 400;
 
 /**
  * What became of a kill the user asked for.
@@ -8833,7 +9674,7 @@ export type ChatExportCallWire = z.infer<typeof ChatExportCallSchema>;
  *
  * `items` inlines {@link ItemWireSchema} rather than referencing it as a named
  * component: that schema is `ItemDto`'s ROOT, so giving it `.meta({ id })` is
- * the dangling `$ref` `setupSwagger` fails the boot on.
+ * the dangling `$ref` `setupSwagger` fails the document request on.
  *
  * No `.meta({ id })` on this one either — it is a response DTO root.
  */
@@ -9307,8 +10148,8 @@ export const AgentEffortListingWireSchema = z
       .describe('Why there are no levels; null when there are.'),
   })
   // Named, like its siblings: a part of `AgentVocabularyWireSchema`, never a
-  // response root (an id on a root is the dangling `$ref` `setupSwagger`
-  // fails the boot on).
+  // response root (an id on a root is the dangling `$ref` `setupSwagger` fails
+  // the document request on).
   .meta({ id: 'AgentEffortListing' });
 /**
  * One context-window size a model can be run at.
@@ -9533,12 +10374,13 @@ export interface RunCreatedEvent {
 export interface RunFacts {
   id: string;
   teamId: string | null;
+  teamChild: string | null;
   agentKind: AgentKind | null;
   createdAt: Date;
 }
 
 /** {@link RunFacts} plus what the usage counters key a run by. */
-export interface RunUsageFacts extends RunFacts {
+export interface RunUsageFacts extends Omit<RunFacts, 'teamChild'> {
   projectId: string | null;
   kind: AgentFlagRunKind;
 }
@@ -10058,6 +10900,12 @@ export interface RunStatusEvent {
    */
   taskList?: RunTaskGroup[];
   stages?: StageProgress;
+  /** What geniro does about every pull request the run opened; the client replaces its copy. */
+  pullRequestFollows?: PullRequestFollowView[];
+  /** Whether geniro fixes this thread's pull requests, sent with the list above. */
+  pullRequestFix?: RunPullRequestFix;
+  /** The URL of a pull request geniro just merged, so every screen that shows it reads its host again. */
+  pullRequestMerged?: string;
   /** The run's whole goal list, sent after every goals write; the client replaces its copy. */
   goals?: RunGoal[];
   /** The thread's outcome as it stands after a goals write or a recorded outcome. */
@@ -10396,7 +11244,7 @@ export const RUN_GROUP_NAME_MAX = 60;
  * No `.meta({ id })` on this ROOT: it backs an array response DTO, and an id
  * here would register the component under that name while the array response
  * still points at the DTO class — the dangling `$ref` `setupSwagger` fails the
- * boot on.
+ * document request on.
  */
 export const RunGroupWireSchema = z.object({
   id: z.string(),
@@ -10598,6 +11446,8 @@ export interface RestartContinuationFailedCall {
   calleeMemberId: string;
   /** It had already been continued once, and an update or a restart cut it off again. */
   again: boolean;
+  /** Its session was saved, so a call on its thread goes on from there. */
+  resumable: boolean;
 }
 
 export interface RestartContinuationMonitor {
@@ -10846,10 +11696,51 @@ export const RunWireSchema = z.object({
     .nullable()
     .describe('Team slug for a team run; null for a single-agent chat'),
   teamOrigin: z
-    .enum(['chat'])
+    .enum(['chat', 'agent'])
     .nullable()
     .describe(
-      "'chat' for a chat promoted in place into a team run it leads (its team lives only in this run); null otherwise",
+      "'chat' for a chat promoted in place into a team run it leads, 'agent' for a chat with a saved agent (either's team lives only in this run); null otherwise",
+    ),
+  teamChild: z
+    .string()
+    .nullable()
+    .describe(
+      'Slug of the team based on teamId that this run works as; null when it runs the base team itself',
+    ),
+  agentId: z
+    .string()
+    .nullable()
+    .describe('The saved agent this run was started as or for; null otherwise'),
+  workerName: z
+    .string()
+    .nullable()
+    .describe(
+      'The name the based team or the saved agent had when this run started, for one deleted since',
+    ),
+  joinedAgents: z
+    .array(
+      z.object({
+        memberId: z.string(),
+        agentId: z.string(),
+        callable: z.boolean(),
+        by: z.enum(['agent', 'user']),
+      }),
+    )
+    .describe(
+      'Saved agents that joined this run while it ran, by the chat calling them or by the user',
+    ),
+  pendingAgentCalls: z
+    .array(
+      z.object({
+        callId: z.string(),
+        agentId: z.string(),
+        name: z.string(),
+        title: z.string(),
+        waitsFor: z.string().nullable(),
+      }),
+    )
+    .describe(
+      'Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way',
     ),
   chatTeamSize: z
     .number()
@@ -11171,7 +12062,10 @@ export const RunWireSchema = z.object({
     'How the thread ended: the newest outcome an agent recorded, else one derived from its goals; null with neither',
   ),
   flag: UserFlagSchema.nullable().describe(
-    'The flag an agent raised with notify_user, standing until the user next writes to the thread or dismisses it; null when none stands',
+    'The flag an agent raised with notify_user, or geniro about a pull request, standing until the user next writes to the thread or dismisses it; null when none stands',
+  ),
+  pullRequestFix: RunPullRequestFixSchema.describe(
+    "Whether geniro sends this thread its pull requests' failed checks and conflicts",
   ),
   /**
    * This chat's worked milliseconds and tool count, TOTALLED across its turns.
@@ -11412,6 +12306,8 @@ export interface HistoryWindow {
   take?: 'newest' | 'oldest';
   /** The far-end row is a probe, not part of the page — see `HistoryQueryDto`. */
   probe?: boolean;
+  /** Answers a range longer than `limit` with the newest page — see `HistoryQueryDto`. */
+  overflow?: 'newest';
 }
 
 /**
@@ -11507,8 +12403,9 @@ export const AgentSessionListingWireSchema = z.object({
 });
 // No `.meta({ id })` on this one: it is a RESPONSE DTO ROOT, and nestjs-zod
 // would then register the component under the id while the route still points
-// at the DTO class name — the dangling `$ref` `setupSwagger` fails the boot on.
-// The nested row above carries an id precisely because it is not a root.
+// at the DTO class name — the dangling `$ref` `setupSwagger` fails the document
+// request on. The nested row above carries an id precisely because it is not a
+// root.
 export type AgentSessionListingWire = z.infer<
   typeof AgentSessionListingWireSchema
 >;
@@ -11799,6 +12696,9 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   agentKind: true,
   teamId: true,
   teamOrigin: true,
+  teamChild: true,
+  agentId: true,
+  workerName: true,
   chatTeamSize: true,
   taskIdentifier: true,
   pullRequests: true,
@@ -11979,6 +12879,20 @@ export const HOST_START_THREAD_TOOL = 'start_thread';
 export const HOST_ARCHIVE_THREADS_TOOL = 'archive_threads';
 export const HOST_RESTORE_THREADS_TOOL = 'restore_threads';
 export const HOST_READ_COMMAND_CENTER_TOOL = 'read_command_center';
+export const HOST_ADD_TODO_TOOL = 'add_todo';
+export const HOST_CLOSE_TODO_TOOL = 'close_todo';
+export const HOST_ANSWER_QUESTION_TOOL = 'answer_question';
+export const HOST_PLUGIN_ITEM_TOOL = 'plugin_item';
+
+export const USER_ITEM_ACTIONS = ['check', 'merge'] as const;
+export type UserItemAction = (typeof USER_ITEM_ACTIONS)[number];
+export const USER_ITEM_TEXT_MAX_CHARS = 500;
+export const UserItemTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(USER_ITEM_TEXT_MAX_CHARS);
+export const UserItemPrUrlSchema = z.url({ protocol: /^https?$/ });
 
 /**
  * The `approval_request` row's `toolName` for a managed thread's open question
@@ -12009,6 +12923,8 @@ export interface ThreadQuestionCardInput {
 export const TELL_THREADS_MAX_TARGETS = 12;
 /** The longest note `note_thread` keeps for one thread. */
 export const THREAD_NOTE_MAX_CHARS = 500;
+/** The longest quote of the user `answer_question` takes. */
+export const ANSWER_WORDS_MAX_CHARS = 2000;
 
 /** `tell_threads`' arguments. */
 export const TellThreadsSchema = z.object({
@@ -12158,6 +13074,12 @@ export const StartThreadSchema = z.object({
     .string()
     .optional()
     .describe("A library team's slug to run it with, instead of one agent."),
+  saved_agent: z
+    .string()
+    .optional()
+    .describe(
+      'A saved agent’s handle to run it as (list_agents), with its own model, account and instructions.',
+    ),
   note: z
     .string()
     .max(THREAD_NOTE_MAX_CHARS)
@@ -12192,6 +13114,211 @@ export type StartThreadAnswer =
       failure?: HostToolFailure;
     };
 
+/** `add_todo`'s arguments. */
+export const AddTodoSchema = z.object({
+  text: UserItemTextSchema.describe(
+    `One line saying what the user has to do, up to ${USER_ITEM_TEXT_MAX_CHARS} characters.`,
+  ),
+  action: z
+    .enum(USER_ITEM_ACTIONS)
+    .nullish()
+    .describe(
+      'check when the user is to look at or try something, merge when to merge a pull request; left out otherwise.',
+    ),
+  thread: z
+    .string()
+    .min(1)
+    .nullish()
+    .describe(
+      'The managed thread it is about: its roster handle (t3), id, or exact title.',
+    ),
+  pr_url: UserItemPrUrlSchema.nullish().describe(
+    'The pull request it is about, as a full URL.',
+  ),
+});
+export type AddTodoInput = z.infer<typeof AddTodoSchema>;
+
+export type AddTodoAnswer =
+  | { status: 'added' | 'exists'; id: string; text: string }
+  | { status: 'closed_by_user'; id: string; text: string; doneAt: string }
+  | {
+      status: 'unresolved';
+      code: TellThreadsUnresolvedCode;
+      candidates: { handle: string; title: string }[];
+    };
+
+/** `close_todo`'s arguments. */
+export const CloseTodoSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .describe("The item's id, as add_todo or read_command_center gave it."),
+});
+export type CloseTodoInput = z.infer<typeof CloseTodoSchema>;
+
+export type CloseTodoAnswer =
+  | { status: 'closed' | 'already_closed'; id: string; text: string }
+  | { status: 'not_yours' | 'not_found'; id: string };
+
+/** One open item the manager added, as `read_command_center` answers it. */
+export interface CommandCenterTodo {
+  id: string;
+  text: string;
+  action: UserItemAction | null;
+  /** The roster handle of its thread, else that thread's run id, or null. */
+  thread: string | null;
+  prUrl: string | null;
+}
+
+/** `answer_question`'s arguments. */
+export const AnswerQuestionSchema = z.object({
+  thread: z
+    .string()
+    .min(1)
+    .describe(
+      'The thread that asks: its roster handle (t3), id, or exact title.',
+    ),
+  request: z
+    .string()
+    .min(1)
+    .describe("The question's `request`, as read_command_center gave it."),
+  answers: z
+    .array(
+      z.object({
+        question: z
+          .number()
+          .int()
+          .min(1)
+          .describe("The question's place in the request, from 1."),
+        choose: z
+          .array(z.string().min(1))
+          .default([])
+          .describe('The labels of the options the user chose, word for word.'),
+        text: z
+          .string()
+          .trim()
+          .max(MAX_ANSWER_LENGTH)
+          .nullish()
+          .describe(
+            "The user's own answer when it is none of the options, or what they added to one.",
+          ),
+      }),
+    )
+    .min(1)
+    .max(20)
+    .describe('One entry for every question of the request.'),
+  user_words: z
+    .string()
+    .trim()
+    .min(1)
+    .max(ANSWER_WORDS_MAX_CHARS)
+    .describe(
+      "The user's own words that answer it, copied exactly from their message or from their answer to your question.",
+    ),
+});
+export type AnswerQuestionInput = z.infer<typeof AnswerQuestionSchema>;
+
+/** What the manager may do about an item of a plugin's message it is not shown. */
+export const PluginItemSchema = z.object({
+  message: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe('The message by its handle (p1). Left out with no action: list.'),
+  number: z
+    .number()
+    .int()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe("The item's number, as the user named it."),
+  action: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe(
+      "One of the message's actions, or `start` to put a Start card for a thread to the user.",
+    ),
+  words: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe(
+      "With an action: the user's own words from this turn that name the item by its number, copied exactly.",
+    ),
+});
+export type HostPluginItemInput = Partial<z.infer<typeof PluginItemSchema>>;
+
+export type HostPluginItemRefusal =
+  | 'NOT_MANAGER'
+  | 'NOT_USERS_WORDS'
+  | 'OLDER_THAN_MESSAGE'
+  | 'WHICH_MESSAGE'
+  | 'NO_SUCH_MESSAGE'
+  | 'NO_SUCH_ITEM'
+  | 'NO_SUCH_ACTION'
+  | 'ALREADY_ANSWERED'
+  | 'ONLY_USER'
+  | 'FAILED';
+
+/** Never a word of an item: they may come from a stranger's letter. */
+export type HostPluginItemAnswer =
+  | {
+      status: 'listed';
+      messages: { message: string; line: string; actions: string[] }[];
+    }
+  | { status: 'done'; number: number; action: string }
+  | { status: 'card_shown'; number: number }
+  | { status: 'refused'; code: HostPluginItemRefusal; reason: string };
+
+export type AnswerQuestionRefusal =
+  | 'QUESTION_CLOSED'
+  | 'ONLY_USER'
+  | 'NOT_USERS_WORDS'
+  | 'INVALID_ANSWER'
+  | 'ASK_FIRST';
+
+export type AnswerQuestionAnswer =
+  | {
+      status: 'answered';
+      thread: string;
+      runId: string;
+      title: string;
+      answer: string;
+      /** False while the thread's agent has not taken it yet: it does once its turn allows. */
+      delivered: boolean;
+    }
+  | { status: 'refused'; code: AnswerQuestionRefusal; reason: string }
+  | {
+      status: 'unresolved';
+      code: TellThreadsUnresolvedCode;
+      candidates: { handle: string; title: string }[];
+    };
+
+/** One card a thread waits on, as `read_command_center` answers it. */
+export interface CommandCenterRequest {
+  request: string;
+  askedAt: string;
+  kind: 'question' | 'approval';
+  /** Whether only the user may answer it, on the card itself. */
+  onlyUser: boolean;
+  /** The tool an approval is about; null for a question. */
+  tool: string | null;
+  questions: {
+    question: string;
+    multiSelect: boolean;
+    options: {
+      label: string;
+      description: string | null;
+      /** True when the thread marked it "(Recommended)", else null. */
+      recommended: true | null;
+    }[];
+  }[];
+}
+
 /** `read_command_center` takes no arguments. */
 export const ReadCommandCenterSchema = z.object({});
 export type ReadCommandCenterInput = z.infer<typeof ReadCommandCenterSchema>;
@@ -12209,6 +13336,8 @@ export interface CommandCenterGraphThread {
   status: string;
   /** What the thread waits on from the user (a question, an approval), or null. */
   awaiting: string | null;
+  /** The cards it waits on, with the words to answer them by. */
+  requests: CommandCenterRequest[];
   /** Whether you await its reply to your last message. */
   awaitingReply: boolean;
   pullRequest: number | null;
@@ -12223,6 +13352,8 @@ export interface ReadCommandCenterAnswer {
   threads: CommandCenterGraphThread[];
   /** Start cards you raised that still wait on the user. */
   pendingStarts: number;
+  /** The items you added to the user's list that are still open. */
+  todos: CommandCenterTodo[];
 }
 
 /**
@@ -12249,6 +13380,15 @@ export interface CommandCenterOps {
     input: RestoreThreadsInput,
   ): Promise<RestoreThreadsAnswer>;
   read(managerRunId: string): Promise<ReadCommandCenterAnswer>;
+  addTodo(managerRunId: string, input: AddTodoInput): Promise<AddTodoAnswer>;
+  closeTodo(
+    managerRunId: string,
+    input: CloseTodoInput,
+  ): Promise<CloseTodoAnswer>;
+  answerQuestion(
+    managerRunId: string,
+    input: AnswerQuestionInput,
+  ): Promise<AnswerQuestionAnswer>;
   /** The roster thread a name (handle, id or exact title) names. */
   resolveThread(
     managerRunId: string,

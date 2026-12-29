@@ -1,0 +1,151 @@
+import { RadioTower } from 'lucide-react';
+import { useContext } from 'react';
+
+import { plainPreview } from '../chats/brief-text';
+import {
+  CHAT_ROW_CLASS,
+  CHAT_ROW_GLYPH_CLASS,
+  CHAT_ROW_LINE_CLASS,
+  CHAT_ROW_SUB_CLASS,
+  CHAT_ROW_TIME_CLASS,
+  CHAT_ROW_TITLE_CLASS,
+} from '../chats/chat-row-look';
+import { formatRelativeTime } from '../chats/relative-time';
+import { SavedAgentsContext } from '../chats/run-agents-context';
+import {
+  RunStatusIcon,
+  threadRowPhrase,
+  threadWaitsOf,
+} from '../chats/run-status';
+import { chatAgentOf } from '../chats/target-list';
+import { useLiveValueFact } from '../components/live-value';
+import { NavListItem } from '../components/nav-list-item';
+import { Row, RowText } from '../components/ui/row';
+import { cn } from '../components/ui/utils';
+import { MANAGER_TITLE } from './card-view';
+import type { InboxStore } from './inbox-store';
+import { managerStatusOf } from './manager-status';
+
+/**
+ * The manager's row, first in the chat list under every filter. It waits on the
+ * user only for what the manager itself asks: a thread's question it relays
+ * stands on that thread's row.
+ */
+export function ManagerRow({
+  store,
+  active,
+  onActivate,
+}: {
+  store: InboxStore;
+  active: boolean;
+  onActivate: () => void;
+}): React.JSX.Element {
+  const row = useLiveValueFact(store.view, (view) => view.manager);
+  const run = row?.run ?? null;
+  const need = row?.need ?? null;
+  const status =
+    run === null
+      ? null
+      : managerStatusOf({
+          ...run,
+          awaiting: need === null ? null : run.awaiting,
+        });
+  const working = status?.kind ?? null;
+  const savedAgents = useContext(SavedAgentsContext);
+  const agent =
+    run === null
+      ? null
+      : chatAgentOf(
+          run,
+          savedAgents,
+          'size-[16px] text-[8px] max-sm:size-[18px]',
+        );
+  const agentLabel = agent?.name ?? row?.agentLabel ?? null;
+  const at = run === null ? null : (run.lastActivityAt ?? run.createdAt);
+  const phrase =
+    run === null || working === null
+      ? null
+      : threadRowPhrase({
+          ...threadWaitsOf(run),
+          status: working,
+          awaiting: null,
+          activity: run.activity,
+        });
+  const words =
+    run === null
+      ? 'Runs your chats for you'
+      : (phrase ??
+        (run.lastMessage ? plainPreview(run.lastMessage) : 'Nothing said yet'));
+  return (
+    <NavListItem
+      active={active}
+      className={cn(CHAT_ROW_CLASS, active && 'bg-accent hover:bg-accent')}
+      activateLabel={MANAGER_TITLE}
+      data={{ 'data-slot': 'manager-row' }}
+      onActivate={onActivate}>
+      <Row gap={2} className={CHAT_ROW_LINE_CLASS}>
+        <span className={CHAT_ROW_GLYPH_CLASS}>
+          {working !== null ? (
+            <RunStatusIcon status={working} className="size-[12px]" />
+          ) : (
+            (agent?.face ?? (
+              <RadioTower
+                aria-hidden="true"
+                className="size-[14px] text-muted-foreground"
+              />
+            ))
+          )}
+        </span>
+        <RowText
+          className={cn(
+            CHAT_ROW_TITLE_CLASS,
+            'flex-1',
+            (active || need !== null) && 'font-semibold',
+          )}>
+          {MANAGER_TITLE}
+        </RowText>
+        {at === null ? null : (
+          <time dateTime={at} className={CHAT_ROW_TIME_CLASS}>
+            {formatRelativeTime(at)}
+          </time>
+        )}
+      </Row>
+      <Row gap={1.5} className={CHAT_ROW_SUB_CLASS}>
+        <RowText className="flex-1">
+          {need !== null && need.word !== null ? (
+            <NeedWords word={need.word} text={need.text} />
+          ) : (
+            <>
+              {agentLabel === null ? null : <>{agentLabel} · </>}
+              {words}
+            </>
+          )}
+        </RowText>
+      </Row>
+    </NavListItem>
+  );
+}
+
+/** A row's second line: the word for its state, then one sentence, which never says the word again. */
+export function NeedWords({
+  word,
+  text,
+}: {
+  word: string;
+  text: string | null;
+}): React.JSX.Element {
+  const repeats =
+    text !== null &&
+    text.toLowerCase().startsWith(word.toLowerCase()) &&
+    !/^[\p{L}\p{N}]/u.test(text.slice(word.length));
+  return (
+    <span data-slot="need-words">
+      <b className="font-semibold text-foreground">{word}</b>
+      {repeats ? (
+        text.slice(word.length)
+      ) : text === null || text === '' ? null : (
+        <> · {text}</>
+      )}
+    </span>
+  );
+}

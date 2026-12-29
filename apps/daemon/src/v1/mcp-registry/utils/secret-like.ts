@@ -14,9 +14,20 @@ const JWT = /^eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*$/;
 const AUTH_SCHEME = /^(?:Bearer|Basic|Token)\s+\S{8,}$/i;
 const RANDOM_SHAPE = /^[A-Za-z0-9+=_.-]{24,}$/;
 
+const ENV_REFERENCE =
+  /^(?:(?:Bearer|Basic|Token)\s+)?\$\{(?:env:)?[A-Za-z_]\w*\}$/i;
+
+/** A value that only names a variable, filled when the server starts: it holds no key. */
+export function isEnvReference(value: string): boolean {
+  return ENV_REFERENCE.test(value.trim());
+}
+
 /** Whether an env value's name or the value itself says it is a key, not a setting. */
 export function looksSecret(name: string, value: string): boolean {
-  return SECRET_NAME.test(name) || looksLikeCredential(value.trim());
+  return (
+    !isEnvReference(value) &&
+    (SECRET_NAME.test(name) || looksLikeCredential(value.trim()))
+  );
 }
 
 /** A token of a known format, a URL that carries a password or a key, or a long random string. */

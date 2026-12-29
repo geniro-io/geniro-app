@@ -53,18 +53,17 @@ import { RunGroup } from '../../runs/entity/run-group.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
-import type { TeamStoreService } from '../../teams/services/team-store.service';
+import { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { TeamMember } from '../../teams/teams.types';
+import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
-import { aLabelInstruction } from '../__tests__/fixtures';
+import { aLabelInstruction, instructionParts } from '../__tests__/fixtures';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
-import type {
-  LabelInstructionWire,
-  ProjectRunStart,
-  StartTaskRun,
-} from '../tasks.types';
+import type { ProjectRunStart, StartTaskRun } from '../tasks.types';
 import { AUTOPILOT_APPROVAL } from '../utils/run-target';
+import { EPIC_TASK_FINISH_EXAMPLE } from '../utils/task-handoff';
 import {
   composeTaskInstructions,
   TASK_REPORT_INSTRUCTIONS,
@@ -112,6 +111,10 @@ const usageBus = new AgentEventBus();
 const usageSignals: UsageSignal[] = [];
 usageBus.allUsageSignals().subscribe((signal) => usageSignals.push(signal));
 
+/** Which thread was sent what, whoever it was sent for. */
+const saidBy = (send: { mock: { calls: unknown[][] } }): unknown[][] =>
+  send.mock.calls.map((call) => call.slice(0, 2));
+
 describe('TaskRunsService (in-memory sqlite)', () => {
   let orm: MikroORM;
   let service: TaskRunsService;
@@ -122,6 +125,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let itemDao: ItemDao;
   let em: EntityManager;
   let projectId: string;
+  let library: TeamStoreService;
   let live: ReturnType<typeof fakeLiveWork>;
   /**
    * Canonical, because `TasksService.update` puts `worktreePath` through
@@ -139,6 +143,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
   let startTeamRun: ReturnType<typeof vi.fn>;
+  let startAgentRun: ReturnType<typeof vi.fn>;
   let deleteTeamRun: ReturnType<typeof vi.fn>;
   let sendTeamMessage: ReturnType<typeof vi.fn>;
   let putMembersInAuto: ReturnType<typeof vi.fn>;
@@ -159,6 +164,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   const runWire = (id: string): RunWire => ({
     id,
     status: 'pending',
+    teamChild: null,
+    agentId: null,
+    workerName: null,
+    joinedAgents: [],
+    pendingAgentCalls: [],
     taskIdentifier: null,
     workplace: null,
     scheduleId: null,
@@ -232,6 +242,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     goals: [],
     outcome: null,
     flag: null,
+    pullRequestFix: { on: true, from: 'app' },
   });
 
   const start = (over: Partial<StartTaskRun> = {}): StartTaskRun => ({
@@ -367,12 +378,26 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         return runWire(id);
       },
     );
+    startAgentRun = vi.fn(async (agentId: string) => {
+      const id = `agent-run-${(runSeq += 1)}`;
+      await runDao.create({
+        id,
+        teamId: `agent:${agentId}`,
+        teamOrigin: 'agent',
+        agentId,
+        status: 'running',
+        agentKind: null,
+        cwd: worktree,
+      });
+      return runWire(id);
+    });
     deleteTeamRun = vi.fn(async () => ({ deleted: true }));
     sendTeamMessage = vi.fn(async () => undefined);
     putMembersInAuto = vi.fn(async () => undefined);
     const executor = {
       cancel: cancelTeamRun,
       startRunBySlug: startTeamRun,
+      startAgentRun,
       deleteRun: deleteTeamRun,
       sendMessage: sendTeamMessage,
       putMembersInAuto,
@@ -410,10 +435,13 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       exists: vi.fn(async (id: string) => id === 'group-7'),
     } as unknown as RunGroupsService;
     // No label attaches anything by default; a test that needs one says so.
-    forTask = vi.fn(async () => [] as LabelInstructionWire[]);
+    forTask = vi.fn(async () => instructionParts([]));
     const labelInstructions = {
       forTask,
     } as unknown as LabelInstructionsService;
+    library = new TeamStoreService({
+      teamsDir: mkdtempSync(join(tmpdir(), 'geniro-task-runs-teams-')),
+    });
     service = new TaskRunsService(
       em,
       taskDao,
@@ -447,12 +475,12 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         live.liveWork,
         worktreesRoot,
       ),
+      new TeamOverlayService(library, projectDao, em),
       worktreesRoot,
     );
     const project = await projectDao.create({
       name: 'Board',
       folder: '/tmp/geniro-task-runs-spec',
-      agentKind: 'claude',
       groupId: 'group-7',
     });
     projectId = project.id;
@@ -464,11 +492,19 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     mkdirSync(worktree);
   };
 
-  const seed = async (over: { title?: string; description?: string } = {}) => {
+  // A card names who works it; `agentKind: null` leaves that to the project.
+  const seed = async (
+    over: {
+      title?: string;
+      description?: string;
+      agentKind?: null;
+    } = {},
+  ) => {
     const task = await tasks.create({
       projectId,
       title: over.title ?? 'ship it',
       description: over.description,
+      ...(over.agentKind === null ? {} : { agentKind: 'claude' }),
     });
     await tasks.moveStatus(task.id, { from: 'backlog', to: 'todo' });
     cutWorktree(task.id);
@@ -660,12 +696,87 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       update.mockRestore();
     });
 
+    /** Settle run `runId` and put the card back in To do, as a finished turn leaves it. */
+    const settled = async (
+      taskId: string,
+      runId: string,
+      over: Partial<Run> = {},
+    ): Promise<void> => {
+      const run = await runDao.getById(runId);
+      Object.assign(run as Run, { status: 'completed', ...over });
+      await em.flush();
+      await tasks.moveStatus(taskId, { from: 'in_progress', to: 'todo' });
+    };
+
+    it.each<[string, string | null, boolean]>([
+      ['on the project’s based team', 'dev-web', true],
+      ['on the shared team, before the project had one', null, true],
+      ['on another based team', 'dev-api', false],
+    ])(
+      'continues a thread that ran %s when the card names the base: %s → %s',
+      async (_, teamChild, continued) => {
+        await library.create(
+          teamOf([member('a')], { name: 'Dev' }),
+          'dev-team',
+        );
+        await library.createBased(
+          { name: 'Dev web', basedOn: 'dev-team', projectId },
+          'dev-web',
+        );
+        const task = await seedTeamCard();
+        await service.start(task.id, start());
+        await settled(task.id, 'wf-run-1', { teamChild });
+        startTeamRun.mockClear();
+
+        await service.start(task.id, start());
+
+        expect(startTeamRun).toHaveBeenCalledTimes(continued ? 0 : 1);
+      },
+    );
+
+    it('continues a saved agent’s thread for that agent only', async () => {
+      const task = await seed({ agentKind: null });
+      await taskDao.updateById(task.id, { agentId: 'rosa' }, em);
+      await em.flush();
+      await service.start(task.id, start());
+      await settled(task.id, 'agent-run-1');
+      startAgentRun.mockClear();
+
+      await service.start(task.id, start());
+      expect(startAgentRun).not.toHaveBeenCalled();
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+
+      await settled(task.id, 'agent-run-1');
+      await taskDao.updateById(task.id, { agentId: 'grace' }, em);
+      await em.flush();
+      await service.start(task.id, start());
+
+      expect(startAgentRun).toHaveBeenCalledWith('grace', expect.anything());
+    });
+
+    it('continues a CLI chat that has since called agents in, as the chat on its lead’s CLI', async () => {
+      const task = await seed();
+      await service.start(task.id, start());
+      await settled(task.id, 'run-1', {
+        teamId: 'chat:run-1',
+        teamOrigin: 'chat',
+        teamSnapshot: teamSnapshotOf(
+          teamOf([member('a', { agent: 'claude' }), member('grace')]),
+        ),
+      });
+      createChat.mockClear();
+
+      await service.start(task.id, start());
+
+      expect(createChat).not.toHaveBeenCalled();
+      expect(sendTeamMessage).toHaveBeenCalledTimes(1);
+    });
+
     it('lets the PROJECT name the team for every card on its board', async () => {
       const project = await projectDao.getById(projectId);
-      (project as Project).agentKind = null;
       (project as Project).teamSlug = 'board-wide';
       await em.flush();
-      const task = await seed();
+      const task = await seed({ agentKind: null });
 
       await service.start(task.id, start());
 
@@ -675,12 +786,104 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
     });
 
+    describe('a task of an epic', () => {
+      const ofEpic = async (
+        epic: Partial<Task>,
+        card: Partial<Task> = {},
+      ): Promise<{ id: string }> => {
+        const project = await projectDao.getById(projectId);
+        (project as Project).teamSlug = 'board-wide';
+        const held = await taskDao.create({
+          projectId,
+          type: 'epic',
+          title: 'The whole',
+          status: 'in_progress',
+          position: 9,
+          ...epic,
+        });
+        const task = await seed({ agentKind: null });
+        const row = await taskDao.getById(task.id);
+        Object.assign(row as Task, { parentId: held.id, ...card });
+        await em.flush();
+        return task;
+      };
+
+      it('that names nobody is worked by the epic’s CLI and its settings, not the project’s team', async () => {
+        const task = await ofEpic({
+          agentKind: 'codex',
+          model: 'gpt-lab',
+          contextWindow: '1m',
+        });
+
+        await service.start(task.id, start());
+
+        expect(startTeamRun).not.toHaveBeenCalled();
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({
+            agentKind: 'codex',
+            model: 'gpt-lab',
+            contextWindow: '1m',
+          }),
+        );
+      });
+
+      it('is told last the whole call that finishes it, note included, and no other task is', async () => {
+        const told = async (id: string): Promise<string> => {
+          await service.start(id, start());
+          const [input] = createChat.mock.lastCall as [
+            { taskInstructions: string },
+          ];
+          return input.taskInstructions;
+        };
+
+        expect(
+          (await told((await ofEpic({ agentKind: 'codex' })).id)).slice(-400),
+        ).toContain(EPIC_TASK_FINISH_EXAMPLE);
+        expect(await told((await seed()).id)).not.toContain('handoff');
+      });
+
+      it('that names nobody is worked by the epic’s team', async () => {
+        const task = await ofEpic({ teamSlug: 'epic-team' });
+        await service.start(task.id, start());
+        expect(startTeamRun).toHaveBeenCalledWith(
+          'epic-team',
+          expect.anything(),
+        );
+      });
+
+      it('keeps the worker it names itself', async () => {
+        const task = await ofEpic(
+          { teamSlug: 'epic-team' },
+          { agentKind: 'cursor-agent' },
+        );
+        await service.start(task.id, start());
+        expect(createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ agentKind: 'cursor-agent' }),
+        );
+      });
+
+      it('never lets the epic itself be started as a task', async () => {
+        const epic = await taskDao.create({
+          projectId,
+          type: 'epic',
+          title: 'The whole',
+          status: 'todo',
+          position: 9,
+          agentKind: 'claude',
+        });
+        await em.flush();
+        await expect(service.start(epic.id, start())).rejects.toMatchObject({
+          errorCode: 'EPIC_NOT_RUNNABLE',
+        });
+        expect(createChat).not.toHaveBeenCalled();
+      });
+    });
+
     it('lets a CARD’s agent override a project pinned to a team', async () => {
       const project = await projectDao.getById(projectId);
-      (project as Project).agentKind = null;
       (project as Project).teamSlug = 'board-wide';
       await em.flush();
-      const task = await seed();
+      const task = await seed({ agentKind: null });
       const row = await taskDao.getById(task.id);
       (row as Task).agentKind = 'cursor-agent';
       await em.flush();
@@ -698,7 +901,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       // `startTeamRun` builds its own fields off the identical
       // `labelInstructions` value, and this is what proves that path reads it
       // — and keeps the label block out of the user's purgeable text.
-      forTask.mockResolvedValueOnce([aLabelInstruction()]);
+      forTask.mockResolvedValueOnce(instructionParts([aLabelInstruction()]));
       const task = await seedTeamCard();
 
       await service.start(
@@ -711,10 +914,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         taskInstructions?: string;
       };
       expect(passed.customInstructions).toBe('Always use pnpm.');
-      expect(passed.taskInstructions).toBe(
+      expect(passed.taskInstructions).toContain(
         [
-          "Instructions attached to this task's labels:",
-          '',
           '## Label "bug"',
           'Write a regression test.',
           '',
@@ -852,25 +1053,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     rmSync(elsewhere, { recursive: true, force: true });
   });
 
-  it('starts the chat at the project’s context window and model parameters', async () => {
-    await projectDao.updateById(projectId, {
-      model: 'opus',
-      contextWindow: '1m',
-      modelParameters: JSON.stringify({ fast: 'on' }),
-    });
-    const task = await seed();
-
-    await service.start(task.id, start());
-
-    expect(createChat).toHaveBeenCalledWith(
-      expect.objectContaining({
-        model: 'opus',
-        contextWindow: '1m',
-        modelParameters: { fast: 'on' },
-      }),
-    );
-  });
-
   it('hands the chat the task id and the PROJECT’s group, not the folder rule', async () => {
     const task = await seed();
 
@@ -895,7 +1077,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       folder: '/tmp/geniro-task-runs-loose',
       agentKind: 'claude',
     });
-    const task = await tasks.create({ projectId: loose.id, title: 'ship it' });
+    const task = await tasks.create({
+      projectId: loose.id,
+      title: 'ship it',
+      agentKind: 'claude',
+    });
     await tasks.moveStatus(task.id, { from: 'backlog', to: 'todo' });
     cutWorktree(task.id);
     resolveAutoGroupId.mockResolvedValueOnce('folder-group');
@@ -905,6 +1091,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(resolveAutoGroupId).toHaveBeenCalledWith({
       cwd: '/tmp/geniro-task-runs-loose',
       teamId: null,
+      teamChild: null,
     });
     expect(createChat).toHaveBeenCalledWith(
       expect.objectContaining({ taskId: task.id, groupId: 'folder-group' }),
@@ -922,6 +1109,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(resolveAutoGroupId).toHaveBeenCalledWith({
       cwd: '/tmp/geniro-task-runs-spec',
       teamId: null,
+      teamChild: null,
     });
     expect(createChat).toHaveBeenCalledWith(
       expect.objectContaining({ taskId: task.id, groupId: 'folder-group' }),
@@ -939,7 +1127,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       agentKind: 'claude',
       taskKey: 'GEN',
     });
-    const task = await tasks.create({ projectId: named.id, title: 'ship it' });
+    const task = await tasks.create({
+      projectId: named.id,
+      title: 'ship it',
+      agentKind: 'claude',
+    });
     await tasks.moveStatus(task.id, { from: 'backlog', to: 'todo' });
     cutWorktree(task.id);
 
@@ -960,7 +1152,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     const [passed] = createChat.mock.calls[0] as [{ firstMessage?: string }];
     expect(passed.firstMessage).toBe('Fix the cap\n\nIt is off by one.');
-    expect(sendMessage).toHaveBeenCalledWith('run-1', passed.firstMessage);
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', passed.firstMessage]);
   });
 
   it('hands the chat a press creates the user’s reply language', async () => {
@@ -986,7 +1178,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   });
 
   it('composes the LABEL block, then the report ask, into the card’s own field and never into the user’s', async () => {
-    forTask.mockResolvedValueOnce([aLabelInstruction()]);
+    forTask.mockResolvedValueOnce(instructionParts([aLabelInstruction()]));
     const task = await seed();
 
     await service.start(
@@ -1014,14 +1206,16 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   it('hands the AGENT every label instruction whole, however long', async () => {
     // Past the old 16,000-character cap, which used to leave this row out.
     const huge = 'x'.repeat(20_000);
-    forTask.mockResolvedValueOnce([
-      aLabelInstruction({ id: 'li-1', label: 'huge', instructions: huge }),
-      aLabelInstruction({
-        id: 'li-2',
-        label: 'short',
-        instructions: 'fits fine',
-      }),
-    ]);
+    forTask.mockResolvedValueOnce(
+      instructionParts([
+        aLabelInstruction({ id: 'li-1', label: 'huge', instructions: huge }),
+        aLabelInstruction({
+          id: 'li-2',
+          label: 'short',
+          instructions: 'fits fine',
+        }),
+      ]),
+    );
     const task = await seed();
 
     await service.start(task.id, start());
@@ -1084,7 +1278,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       runId: 'run-1',
     });
     expect(createChat).not.toHaveBeenCalled();
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
   });
 
   it('continues an interrupted chat with the note, not the card’s brief', async () => {
@@ -1116,10 +1310,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       start({ prompt: 'Carry on with the migration.' }),
     );
 
-    expect(sendMessage).toHaveBeenCalledWith(
+    expect(saidBy(sendMessage)).toContainEqual([
       'run-1',
       'Carry on with the migration.',
-    );
+    ]);
   });
 
   it('continues an interrupted chat with the note when the press also moves it back into its worktree', async () => {
@@ -1177,7 +1371,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await orm.em.fork().find(Item, { runId: 'run-1', kind: 'system' })
     ).map((row) => (JSON.parse(row.payload) as { message: string }).message);
     expect(notices).toEqual([
-      `This thread now works in its card's worktree ${worktree}.`,
+      `This chat now works in its task's separate copy ${worktree}.`,
     ]);
   });
 
@@ -1190,7 +1384,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, start({ prompt: 'The tests still fail.' }));
 
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'The tests still fail.');
+    expect(saidBy(sendMessage)).toContainEqual([
+      'run-1',
+      'The tests still fail.',
+    ]);
   });
 
   it('refreshes a continued thread’s task instructions from the CURRENT label rows before sending', async () => {
@@ -1198,23 +1395,25 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     // it and added a label. Read off the row AT the moment of the send, since
     // that is what `ChatService.sendMessage` builds the turn from — and read
     // through a fresh fork, so the row is asserted rather than a cached entity.
-    forTask.mockResolvedValueOnce([
-      aLabelInstruction({ instructions: 'Old wording.' }),
-    ]);
+    forTask.mockResolvedValueOnce(
+      instructionParts([aLabelInstruction({ instructions: 'Old wording.' })]),
+    );
     const task = await seed();
     await service.start(
       task.id,
       start({ customInstructions: 'Always use pnpm.' }),
     );
     await settleAndReturn(task.id);
-    forTask.mockResolvedValueOnce([
-      aLabelInstruction({ instructions: 'New wording.' }),
-      aLabelInstruction({
-        id: 'li-2',
-        label: 'frontend',
-        instructions: 'Added after the first run.',
-      }),
-    ]);
+    forTask.mockResolvedValueOnce(
+      instructionParts([
+        aLabelInstruction({ instructions: 'New wording.' }),
+        aLabelInstruction({
+          id: 'li-2',
+          label: 'frontend',
+          instructions: 'Added after the first run.',
+        }),
+      ]),
+    );
     let atSend: Run | null = null;
     sendMessage.mockImplementationOnce(async (runId: string) => {
       atSend = await new RunDao(orm.em.fork()).getById(runId);
@@ -1235,11 +1434,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   it('drops the label block from a continued thread whose labels were ALL removed', async () => {
     // The refresh must also SHRINK: a card that lost every label goes back to
     // the report ask alone, not to the block it was started with.
-    forTask.mockResolvedValueOnce([aLabelInstruction()]);
+    forTask.mockResolvedValueOnce(instructionParts([aLabelInstruction()]));
     const task = await seed();
     await service.start(task.id, start());
     await settleAndReturn(task.id);
-    forTask.mockResolvedValueOnce([]);
+    forTask.mockResolvedValueOnce(instructionParts([]));
     let atSend: Run | null = null;
     sendMessage.mockImplementationOnce(async (runId: string) => {
       atSend = await new RunDao(orm.em.fork()).getById(runId);
@@ -1248,9 +1447,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     await service.start(task.id, start());
 
     expect(createChat).not.toHaveBeenCalled();
-    expect((atSend as Run | null)?.taskInstructions).toBe(
-      TASK_REPORT_INSTRUCTIONS,
-    );
+    expect((atSend as Run | null)?.taskInstructions).not.toContain('## Label');
   });
 
   it('leaves the card where it was when a continued thread’s label lookup fails', async () => {
@@ -1323,7 +1520,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(createChat.mock.calls[0]?.[0]).toMatchObject({
       agentKind: 'cursor-agent',
     });
-    expect(sendMessage).not.toHaveBeenCalledWith('run-1', expect.anything());
+    expect(saidBy(sendMessage)).not.toContainEqual([
+      'run-1',
+      expect.anything(),
+    ]);
   });
 
   it('starts a chat with only the approval its CLI offers', async () => {
@@ -1352,14 +1552,14 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, { ...start(), startedBy: 'autopilot' });
 
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     // EXACTLY that key and no other — not `objectContaining`, which is what let
     // the defect below through review. `updateSettings` branches on a key being
     // PRESENT, so an unresolved rung carried as an explicit null is an
     // instruction rather than silence.
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
       approval: AUTOPILOT_APPROVAL,
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -1377,9 +1577,9 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, start());
 
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -1399,7 +1599,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
       effort: 'high',
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -1423,7 +1623,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
       model: 'opus',
       configDir: '/tmp/geniro-profile',
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -1445,9 +1645,9 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, start());
 
-    expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+    expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
-      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+      taskInstructions: expect.stringContaining(TASK_REPORT_INSTRUCTIONS),
     });
   });
 
@@ -1566,10 +1766,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
 
       expect(sendTeamMessage).toHaveBeenCalledTimes(1);
-      expect(sendTeamMessage).toHaveBeenCalledWith(
+      expect(saidBy(sendTeamMessage)).toContainEqual([
         'wf-run-1',
         'Now add the tests.',
-      );
+      ]);
       expect(startTeamRun).not.toHaveBeenCalled();
       expect(sendMessage).not.toHaveBeenCalled();
       expect(await runDao.count({ taskId: task.id })).toBe(1);
@@ -1691,15 +1891,17 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         seq: 10,
         kind: 'error',
         role: null,
-        payload: JSON.stringify({ message: 'the CLI exited with code 1' }),
+        payload: JSON.stringify({
+          message: 'the Agent app exited with code 1',
+        }),
       });
 
       await service.start(task.id, start());
 
-      expect(sendTeamMessage).toHaveBeenCalledWith(
+      expect(saidBy(sendTeamMessage)).toContainEqual([
         'wf-run-1',
         'Fix the cap\n\nOff by one.',
-      );
+      ]);
     });
 
     it.each(['user', 'autopilot'] as const)(
@@ -1713,7 +1915,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
         expect(startTeamRun).not.toHaveBeenCalled();
         expect(putMembersInAuto).toHaveBeenCalledWith('wf-run-1');
-        expect(sendTeamMessage).toHaveBeenCalledWith('wf-run-1', 'ship it');
+        expect(saidBy(sendTeamMessage)).toContainEqual(['wf-run-1', 'ship it']);
+        expect(sendTeamMessage.mock.calls.at(-1)?.at(-1)).toBe(
+          startedBy === 'user',
+        );
         expect(putMembersInAuto.mock.invocationCallOrder[0]!).toBeLessThan(
           sendTeamMessage.mock.invocationCallOrder[0]!,
         );
@@ -1800,7 +2005,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     await service.start(task.id, start());
 
     expect(createChat).toHaveBeenCalledTimes(1);
-    expect(sendMessage).not.toHaveBeenCalledWith('wf-run-1', expect.anything());
+    expect(saidBy(sendMessage)).not.toContainEqual([
+      'wf-run-1',
+      expect.anything(),
+    ]);
   });
 
   it('carries the press’s own words into a NEW thread’s brief', async () => {
@@ -1811,10 +2019,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     await service.start(task.id, start({ prompt: 'Start with the parser.' }));
 
-    expect(sendMessage).toHaveBeenCalledWith(
+    expect(saidBy(sendMessage)).toContainEqual([
       'run-1',
       'Fix the cap\n\nOff by one.\n\nStart with the parser.',
-    );
+    ]);
   });
 
   it('returns the card to where it was when the chat cannot be created', async () => {
@@ -2279,7 +2487,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     });
 
     it('lets the AUTOPILOT continue a finished card that is back in todo, as it always did', async () => {
@@ -2296,7 +2504,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     });
   });
 
@@ -2326,7 +2534,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
       expect(updateSettings).toHaveBeenCalledWith('run-1', {
         taskInstructions: expect.stringContaining(
           'This thread was attached to the board card',
@@ -2386,7 +2594,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       await service.start(task.id, start());
 
-      expect(sendTeamMessage).toHaveBeenCalledWith('wf-run-1', 'ship it');
+      expect(saidBy(sendTeamMessage)).toContainEqual(['wf-run-1', 'ship it']);
       expect(putMembersInAuto).not.toHaveBeenCalled();
     });
 
@@ -2401,7 +2609,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         }),
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     });
 
     it('continues an attached thread that has never had a turn instead of calling it already running', async () => {
@@ -2414,7 +2622,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).resolves.toMatchObject({ status: 'in_progress', runId: 'run-1' });
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual(['run-1', 'ship it']);
     });
 
     it('still refuses a Run press while the attached thread is working', async () => {
@@ -2437,7 +2645,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       await service.start(task.id, start({ from: 'todo' }));
 
       expect(createChat).toHaveBeenCalledTimes(1);
-      expect(sendMessage).not.toHaveBeenCalledWith('run-1', expect.anything());
+      expect(saidBy(sendMessage)).not.toContainEqual([
+        'run-1',
+        expect.anything(),
+      ]);
       expect(
         (await taskDao.getById(task.id, orm.em.fork()))?.runAttachedAt,
       ).toBeNull();
@@ -2557,7 +2768,11 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       writeFileSync(join(repo, '.git', 'HEAD'), `ref: refs/heads/${branch}\n`);
     };
     const card = async (title = 'ship it') => {
-      const task = await tasks.create({ projectId, title });
+      const task = await tasks.create({
+        projectId,
+        title,
+        agentKind: 'claude',
+      });
       await tasks.moveStatus(task.id, { from: 'backlog', to: 'todo' });
       return task;
     };
@@ -2732,6 +2947,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         projectId: other.id,
         title: 'second',
         status: 'todo',
+        agentKind: 'claude',
       });
 
       const settled = await Promise.allSettled([
@@ -2861,7 +3077,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
 
       expect(createChat).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith(runId, 'ship it');
+      expect(saidBy(sendMessage)).toContainEqual([runId, 'ship it']);
     });
 
     it('moves a thread into the worktree once its card is set to get one, and drops the checkout instructions', async () => {
@@ -2901,7 +3117,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       projectId,
       title: 'Ask the repo',
       prompt: 'list the open PRs',
-      target: {},
+      target: { agentKind: 'claude' },
       startedBy: 'user',
       ...over,
     });
@@ -2930,7 +3146,10 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       });
       expect(createChat.mock.calls[0]![0].taskId).toBeUndefined();
       expect(sendMessage).toHaveBeenCalledTimes(1);
-      expect(sendMessage).toHaveBeenCalledWith('run-1', 'list the open PRs');
+      expect(saidBy(sendMessage)).toContainEqual([
+        'run-1',
+        'list the open PRs',
+      ]);
     });
 
     it('starts a team run for the team the request names, and sends it no second message', async () => {
@@ -2972,7 +3191,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       });
 
       const failure = await service
-        .startProjectRun(cardless({ projectId: bare.id }))
+        .startProjectRun(cardless({ projectId: bare.id, target: {} }))
         .then(
           () => null,
           (error: unknown) => error,
@@ -2995,6 +3214,19 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       expect(deleteChat).toHaveBeenCalledWith('run-1');
       expect(await runDao.getById('run-1')).toBeNull();
+    });
+
+    it('checks an epic in the worktree main cut for it, and starts nothing when it is not there', async () => {
+      const folder = join(worktreesRoot, 'check-1');
+      mkdirSync(folder);
+      await service.startProjectRun(cardless({ worktree: 'check-1' }));
+      expect(createChat.mock.calls[0]![0]).toMatchObject({ cwd: folder });
+      rmSync(folder, { recursive: true });
+
+      await expect(
+        service.startProjectRun(cardless({ worktree: 'check-1' })),
+      ).rejects.toMatchObject({ errorCode: 'RUN_WORKTREE_MISSING' });
+      expect(createChat).toHaveBeenCalledTimes(1);
     });
 
     describe('for a schedule', () => {
@@ -3105,7 +3337,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
         await service.startProjectRun({
           ...scheduled(),
-          target: { approval: 'ask' },
+          target: { agentKind: 'claude', approval: 'ask' },
         });
 
         expect(createChat.mock.calls[0]![0]).toMatchObject({ approval: 'ask' });
@@ -3114,7 +3346,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       it('forces auto for the autopilot, so the check above is not trivially true', async () => {
         await service.startProjectRun({
           ...cardless({ startedBy: 'autopilot' }),
-          target: { approval: 'ask' },
+          target: { agentKind: 'claude', approval: 'ask' },
         });
 
         expect(createChat.mock.calls[0]![0]).toMatchObject({

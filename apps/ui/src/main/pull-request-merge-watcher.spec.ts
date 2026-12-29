@@ -195,6 +195,30 @@ describe('PullRequestMergeWatcher', () => {
     });
   });
 
+  it('looks again right after a sweep that had read its cards before the merge', async () => {
+    const server = daemon([awaiting({ taskId: 'task-1', numbers: [7] })]);
+    vi.stubGlobal('fetch', server.fetchMock);
+    let landed = false;
+    const watcher: PullRequestMergeWatcher = new PullRequestMergeWatcher(
+      deps({
+        readPullRequests: async (refs) => {
+          const answer = await github(landed ? [7] : [])(refs);
+          if (!landed) {
+            landed = true;
+            await watcher.sweepAgain();
+          }
+          return answer;
+        },
+      }),
+    );
+
+    await watcher.tick();
+
+    expect(server.reports.map(({ path }) => path)).toEqual([
+      '/v1/tasks/task-1/pull-request-merged',
+    ]);
+  });
+
   describe('a card with several pull requests', () => {
     it('leaves the card in review while another of its pull requests is still open', async () => {
       const server = daemon([awaiting({ taskId: 'task-1', numbers: [7, 8] })]);
@@ -271,6 +295,52 @@ describe('PullRequestMergeWatcher', () => {
 
     expect(read.mock.calls[0]?.[0].map((ref) => ref.number)).toEqual(crowded);
     expect(server.reports).toEqual([]);
+  });
+
+  it('ends a merged card the sweep before had no room to ask about', async () => {
+    const stillOpen = Array.from({ length: 60 }, (_, at) => at + 1);
+    const server = daemon([
+      awaiting({ taskId: 'task-open', numbers: stillOpen }),
+      awaiting({ taskId: 'task-merged', numbers: [99] }),
+    ]);
+    vi.stubGlobal('fetch', server.fetchMock);
+    const watcher = new PullRequestMergeWatcher(
+      deps({ readPullRequests: github([99]) }),
+    );
+
+    await watcher.tick();
+    await watcher.tick();
+
+    expect(server.reports.map(({ path }) => path)).toEqual([
+      '/v1/tasks/task-merged/pull-request-merged',
+    ]);
+  });
+
+  it('ends a merged card whose repository the sweep before had no room for', async () => {
+    const server = daemon([
+      awaiting({ taskId: 'task-open', numbers: [1] }),
+      awaiting({ taskId: 'task-waiting', numbers: [2] }),
+      awaiting({ taskId: 'task-merged', numbers: [99] }),
+    ]);
+    vi.stubGlobal('fetch', server.fetchMock);
+    const answer = github([99]);
+    const watcher = new PullRequestMergeWatcher(
+      deps({
+        readPullRequests: async (refs) =>
+          (await answer(refs)).map((result, at) =>
+            at < 2
+              ? result
+              : { ref: result.ref, pullRequest: null, unread: 'too-many' },
+          ),
+      }),
+    );
+
+    await watcher.tick();
+    await watcher.tick();
+
+    expect(server.reports.map(({ path }) => path)).toEqual([
+      '/v1/tasks/task-merged/pull-request-merged',
+    ]);
   });
 
   it('ends the card whose GitLab merge request has been merged, handing the reader its host and path', async () => {

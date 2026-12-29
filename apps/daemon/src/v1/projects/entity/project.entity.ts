@@ -141,6 +141,10 @@ export class Project extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   teamSlug: string | null = null;
 
+  /** A saved agent (`agents/<id>.agent.yaml`) instead of a team or a bare CLI. */
+  @Property({ type: 'string', nullable: true })
+  agentId: string | null = null;
+
   /** Whether each card gets a git worktree of its own; off, its agent works in the folder itself. */
   @Property({ type: 'boolean', default: true })
   createWorktree: boolean = true;

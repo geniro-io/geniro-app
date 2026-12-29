@@ -503,8 +503,8 @@ describe('useReviewComments — the note of a review that did not go out', () =>
     const api = chatApi({
       sendChatReview: vi.fn(async () => {
         throw refusal(400, {
-          code: 'REVIEW_TOO_LARGE',
-          message: 'a review carries at most 50 comments',
+          code: 'REVIEW_EMPTY',
+          message: 'there are no draft comments to send',
         });
       }),
     });
@@ -521,7 +521,7 @@ describe('useReviewComments — the note of a review that did not go out', () =>
       seen!.note.set('A long note');
       await seen!.send('A long note');
     });
-    expect(seen!.error).toBe('A review carries at most 50 comments');
+    expect(seen!.error).toBe('There are no draft comments to send');
     expect(seen!.note.get()).toBe('A long note');
 
     await render({ ...props, agentWorking: true });

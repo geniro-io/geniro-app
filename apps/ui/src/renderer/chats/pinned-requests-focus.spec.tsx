@@ -58,7 +58,9 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
   it('moves focus to the card shown next when the answered one leaves', () => {
     draw([card('a'), card('b')]);
     act(() => {
-      container.querySelector<HTMLElement>('[role="tab"]')!.click();
+      container
+        .querySelector<HTMLElement>('button[aria-label="Previous request"]')!
+        .click();
     });
     submitOf('a').focus();
 
@@ -136,5 +138,39 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
       stop();
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('PinnedRequests brings a card asked for elsewhere on screen', () => {
+  it('shows that card, focuses it and reports it shown', () => {
+    const onRevealed = vi.fn();
+    const render = (reveal: string | null): void => {
+      act(() => {
+        root.render(
+          <PinnedRequests
+            requests={[card('a'), card('b')]}
+            renderCard={(request) => (
+              <button type="button">Submit {request.id}</button>
+            )}
+            askerOf={() => null}
+            reveal={reveal}
+            onRevealed={onRevealed}
+          />,
+        );
+      });
+    };
+    const shown = (): string | undefined =>
+      container.querySelector<HTMLElement>('[data-dock-card]:not([hidden])')
+        ?.dataset.dockCard;
+    render(null);
+    expect(shown()).toBe('b');
+
+    render('a');
+
+    expect(shown()).toBe('a');
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-dock-card="a"]'),
+    );
+    expect(onRevealed).toHaveBeenCalled();
   });
 });

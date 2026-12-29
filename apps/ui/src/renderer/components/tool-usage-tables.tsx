@@ -33,14 +33,14 @@ function columns<
     { header: 'Errors', align: 'end', cell: errorShare },
   ];
   return compact
-    ? [name, ...figures]
+    ? [{ ...name, wrap: true }, ...figures]
     : [name, ...figures, { header: 'Time', align: 'end', cell: totalTime }];
 }
 
 const TOOL_NAME: FigureColumn<ToolUse> = {
   header: 'Name',
   cell: (row) => (
-    <span className="type-mono">
+    <span className="type-mono max-sm:text-[13px]">
       {row.tool}
       {row.mcpServer === null ? null : (
         <span className="text-muted-foreground"> · {row.mcpServer}</span>
@@ -53,7 +53,9 @@ const TOOL_NAME: FigureColumn<ToolUse> = {
 
 const SERVER_NAME: FigureColumn<McpServerUse> = {
   header: 'Name',
-  cell: (row) => <span className="type-mono">{row.server}</span>,
+  cell: (row) => (
+    <span className="type-mono max-sm:text-[13px]">{row.server}</span>
+  ),
   title: (row) => row.server,
 };
 
@@ -95,7 +97,7 @@ function ToolList({
   }
   return (
     <div data-slot="tool-usage" className="flex min-w-0 flex-col">
-      <ul aria-label="Tools and MCP servers" className="flex min-w-0 flex-col">
+      <ul aria-label="Tools and connections" className="flex min-w-0 flex-col">
         {shown.map((row) => (
           <li
             key={`${row.mcpServer ?? ''}:${row.tool}`}
@@ -135,7 +137,7 @@ function ToolList({
 }
 
 /**
- * The tools and MCP servers a set of runs called, from the daemon's tool
+ * The tools and connections a set of runs called, from the daemon's tool
  * ledger: one table each, with calls, errors as a share of calls and the total
  * time of every recorded call. `framed` draws each in its own titled card
  * (the Stats page); unframed they sit in whatever block the caller gives them.
@@ -176,15 +178,15 @@ export function ToolUsageTables({
           rowKey={(row) => `${row.mcpServer ?? ''}:${row.tool}`}
         />
         {tools.length > shown.length ? (
-          <p className="pt-[8px] text-[12px] text-hint">
+          <p className="pt-[8px] text-[12px] text-hint max-sm:text-[13px]">
             +{formatCount(tools.length - shown.length)} more tools
           </p>
         ) : null}
       </Section>
-      <Section title="MCP servers" framed={framed}>
+      <Section title="Connections" framed={framed}>
         <FigureTable
-          ariaLabel="MCP servers"
-          emptyLabel="No MCP server was called."
+          ariaLabel="Connections"
+          emptyLabel="No connection was called."
           template={template}
           columns={columns(SERVER_NAME, compact)}
           rows={mcpServers}

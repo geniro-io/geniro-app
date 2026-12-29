@@ -1,7 +1,12 @@
-import { AppWindow, Globe, type LucideIcon, Smartphone } from 'lucide-react';
+import {
+  AppWindow,
+  ChartColumn,
+  Globe,
+  type LucideIcon,
+  Smartphone,
+} from 'lucide-react';
 import { createElement } from 'react';
 
-import { navItem } from '../../components/nav-rail';
 import { SceneBox, SceneFrame, SceneLine } from './scene-parts';
 
 const MORE: readonly { icon: LucideIcon; title: string; line: string }[] = [
@@ -16,9 +21,9 @@ const MORE: readonly { icon: LucideIcon; title: string; line: string }[] = [
     line: 'Reports, charts, plans you can click.',
   },
   {
-    icon: navItem('stats').icon,
-    title: navItem('stats').label,
-    line: 'Spend, tokens, CPU and RAM per thread.',
+    icon: ChartColumn,
+    title: 'Usage',
+    line: 'Spend, tokens, CPU and RAM per chat.',
   },
   {
     icon: Smartphone,

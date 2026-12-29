@@ -392,6 +392,12 @@ export type MemoryCreateInput = z.infer<typeof MemoryCreateSchema>;
 export const MemoryPatchSchema = z
   .object({
     status: z.enum(MEMORY_USER_STATUSES).optional(),
+    from: z
+      .enum(MEMORY_STATUSES)
+      .optional()
+      .describe(
+        'With `status`: the status the entry was shown in. Refused MEMORY_STALE once it stands in another, so a restore never approves an entry that waits for review',
+      ),
     rev: z.number().int().min(1).optional(),
     title: MemoryTextFieldsSchema.shape.title.optional(),
     body: MemoryTextFieldsSchema.shape.body.optional(),
@@ -409,7 +415,8 @@ export const MemoryPatchSchema = z
           patch.type === undefined &&
           patch.projectId === undefined &&
           patch.teamSlug === undefined
-        : patch.rev !== undefined &&
+        : patch.from === undefined &&
+          patch.rev !== undefined &&
           patch.title !== undefined &&
           patch.body !== undefined &&
           patch.type !== undefined &&
@@ -423,7 +430,7 @@ export const MemoryPatchSchema = z
   .refine(notBothScopes, NOT_BOTH_SCOPES);
 export type MemoryPatch = z.infer<typeof MemoryPatchSchema>;
 export type MemoryEdit = Required<
-  Omit<MemoryPatch, 'status' | 'notDuplicateOf'>
+  Omit<MemoryPatch, 'status' | 'from' | 'notDuplicateOf'>
 > &
   Pick<MemoryPatch, 'notDuplicateOf'>;
 
@@ -1085,6 +1092,7 @@ export type MemorySaveOutcome =
 
 export type MemoryStatusOutcome =
   | { kind: 'changed'; entry: MemoryEntry }
+  | { kind: 'stale'; current: MemoryEntry }
   | { kind: 'refused'; code: MemoryRefusalCode; reason: string };
 
 /** Why a merge wrote nothing: every save outcome but a write. */

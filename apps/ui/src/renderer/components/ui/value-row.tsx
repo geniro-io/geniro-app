@@ -11,7 +11,7 @@ export const VALUE_ROW_CLASS =
   'flex min-h-row w-full min-w-0 items-center gap-[12px] px-[14px] py-[9px] text-left text-[13px] font-normal text-foreground max-sm:min-h-[52px] max-sm:py-[10px] max-sm:text-[15px]';
 
 export const VALUE_ROW_PRESS_CLASS =
-  'cursor-pointer transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline-inset disabled:cursor-not-allowed disabled:opacity-45';
+  'cursor-pointer transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline-inset disabled:cursor-not-allowed disabled:opacity-45';
 
 const valueVariants = cva(
   'ml-auto flex min-w-0 shrink-[3] items-center justify-end gap-[6px] text-right',
@@ -34,6 +34,32 @@ export interface ValueRowContent {
   text?: string;
   /** What a press does: opens a page, or a menu in place. */
   opens?: 'page' | 'menu' | 'none';
+}
+
+/** A row's value in words. One set here rather than taken from below is bold, after what it replaced struck through. */
+export function OwnValue({
+  own,
+  below,
+  children,
+}: {
+  own: boolean;
+  below?: React.ReactNode;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <span className="min-w-0 truncate tabular-nums max-sm:line-clamp-2 max-sm:whitespace-normal">
+      {own && below !== undefined ? (
+        <>
+          <s className="text-hint">{below}</s>{' '}
+        </>
+      ) : null}
+      {own ? (
+        <b className="font-semibold text-foreground">{children}</b>
+      ) : (
+        children
+      )}
+    </span>
+  );
 }
 
 /** What stands inside a value row, for a control that is the row itself. */
@@ -59,9 +85,13 @@ export function ValueRowBody({
       <span
         className={cn(
           'flex min-w-0 flex-col gap-[3px]',
-          hasText ? 'flex-1' : 'max-w-[60%] shrink-0',
+          hasText
+            ? 'flex-1'
+            : value !== undefined && value !== null && 'max-w-[60%] shrink-0',
         )}>
-        <span data-slot="value-row-label" className="truncate">
+        <span
+          data-slot="value-row-label"
+          className="truncate max-sm:line-clamp-2 max-sm:whitespace-normal">
           {label}
         </span>
         {hasText ? (
@@ -127,6 +157,18 @@ export function ValueRow({
   );
 }
 
+/** A value row that only states a fact: nothing to press. */
+export function ValueRowFact({
+  label,
+  value,
+}: Pick<ValueRowContent, 'label' | 'value'>): React.JSX.Element {
+  return (
+    <div data-slot="value-row" className={VALUE_ROW_CLASS}>
+      <ValueRowBody label={label} value={value} />
+    </div>
+  );
+}
+
 /** A value row that holds a control of its own (a switch) instead of opening anything. */
 export function ValueRowControl({
   label,
@@ -134,14 +176,16 @@ export function ValueRowControl({
   children,
   htmlFor,
   hint,
+  className,
 }: Pick<ValueRowContent, 'label' | 'icon'> & {
   children: React.ReactNode;
   htmlFor?: string;
   /** A `HelpHint` after the label. */
   hint?: React.ReactNode;
+  className?: string;
 }): React.JSX.Element {
   return (
-    <div data-slot="value-row" className={VALUE_ROW_CLASS}>
+    <div data-slot="value-row" className={cn(VALUE_ROW_CLASS, className)}>
       <ValueRowBody
         icon={icon}
         label={
@@ -160,20 +204,32 @@ export function ValueRowControl({
   );
 }
 
-/** The block value rows stand in: one card, a hairline between rows, menus inside it free of its rounded corners. */
+/** The block value rows stand in: one card, a hairline between rows, menus inside it free of its rounded corners; `title` names it from above. */
 export function ValueRows({
+  title,
   children,
   className,
 }: {
+  title?: string;
   children: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
-  return (
+  const rows = (
     <MenuAnchorContext.Provider value="viewport">
       <SettingsPanel
         className={cn('overflow-hidden shadow-panel-sm', className)}>
         {children}
       </SettingsPanel>
     </MenuAnchorContext.Provider>
+  );
+  return title === undefined ? (
+    rows
+  ) : (
+    <section aria-label={title} className="flex min-w-0 flex-col gap-[6px]">
+      <h3 className="m-0 px-[2px] text-[12px] leading-[16px] font-normal text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
+        {title}
+      </h3>
+      {rows}
+    </section>
   );
 }

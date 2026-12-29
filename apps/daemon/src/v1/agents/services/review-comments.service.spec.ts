@@ -10,6 +10,7 @@ import {
   ReviewCommentCreateSchema,
   ReviewCommentEditSchema,
   type ReviewCommentsOutcome,
+  ReviewSendSchema,
 } from '../chat.types';
 import { composeReviewText } from '../utils/review-message';
 
@@ -200,6 +201,20 @@ describe('ReviewCommentsService — the comments of a review', () => {
     expect(added.quote).toBe('const total = 0;');
   });
 
+  it('takes a comment and a note pasted with invisible characters, without them', () => {
+    expect(
+      ReviewCommentCreateSchema.parse({ ...DRAFT, body: 'ex\u00adtract\u200b' })
+        .body,
+    ).toBe('extract');
+    expect(ReviewCommentEditSchema.parse({ body: 'he\u00adlper' }).body).toBe(
+      'helper',
+    );
+    expect(
+      ReviewSendSchema.parse({ clientMessageId: 'm-1', note: 'all\u200b good' })
+        .note,
+    ).toBe('all good');
+  });
+
   it('removes a comment from the list, whatever its status', async () => {
     const added = ok(await db.service.add('run-1', DRAFT));
 
@@ -372,7 +387,7 @@ describe('ReviewCommentsService — sending the review', () => {
     expect(deliver).not.toHaveBeenCalled();
   });
 
-  it('refuses more than 50 drafts', async () => {
+  it('sends the oldest 50 drafts of more, and the rest with the next review', async () => {
     for (let i = 0; i < 51; i += 1) {
       ok(
         await db.service.add('run-1', {
@@ -382,29 +397,10 @@ describe('ReviewCommentsService — sending the review', () => {
         }),
       );
     }
-    const deliver = accepting();
-
-    const error3 = await thrownBy(
-      db.service.send('run-1', { clientMessageId: 'm-1', note: null }, deliver),
-    );
-    expect(error3).toBeInstanceOf(BadRequestException);
-    expect(error3).toMatchObject({ errorCode: 'REVIEW_TOO_LARGE' });
-    expect(deliver).not.toHaveBeenCalled();
-    expect(
-      (await db.service.list('run-1'))!.every((c) => c.status === 'draft'),
-    ).toBe(true);
-  });
-
-  it('sends exactly 50 drafts', async () => {
-    for (let i = 0; i < 50; i += 1) {
-      ok(
-        await db.service.add('run-1', {
-          ...DRAFT,
-          startLine: i + 1,
-          endLine: i + 1,
-        }),
-      );
-    }
+    const drafts = async (): Promise<number[]> =>
+      (await db.service.list('run-1'))!
+        .filter((comment) => comment.status === 'draft')
+        .map((comment) => comment.number);
 
     expect(
       await db.service.send(
@@ -413,6 +409,16 @@ describe('ReviewCommentsService — sending the review', () => {
         accepting(),
       ),
     ).toEqual({ seq: 9, sent: 50 });
+    expect(await drafts()).toEqual([51]);
+
+    expect(
+      await db.service.send(
+        'run-1',
+        { clientMessageId: 'm-2', note: null },
+        accepting(12),
+      ),
+    ).toEqual({ seq: 12, sent: 1 });
+    expect(await drafts()).toEqual([]);
   });
 
   it('replays the stored row for a clientMessageId already delivered, without delivering again', async () => {

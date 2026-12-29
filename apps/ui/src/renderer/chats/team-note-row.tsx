@@ -108,7 +108,7 @@ export function TeamNoteRow({
           aria-label={`${note.kind} team note${author === null ? '' : ` by ${author}`} — open it in notes`}
           className={cn(
             ROW_TEXT_PRESS_CLASS,
-            'hover:text-foreground focus-outline',
+            'hover:text-foreground focus-outline max-sm:min-h-touch',
           )}>
           {words}
         </button>
@@ -150,7 +150,7 @@ export function TeamNotesRun({
           onClick={() => setOpen(!open)}
           className={cn(
             ROW_TEXT_PRESS_CLASS,
-            'inline-flex items-center gap-[6px] hover:text-foreground focus-outline',
+            'inline-flex items-center gap-[6px] hover:text-foreground focus-outline max-sm:min-h-touch',
           )}>
           <span className="min-w-0 truncate">
             <b>{entry.notes.length} team notes</b>

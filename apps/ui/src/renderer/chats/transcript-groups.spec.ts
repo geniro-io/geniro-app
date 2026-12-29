@@ -47,7 +47,6 @@ import {
   type TeamNotesEntry,
   toolCallSummary,
   type ToolGroupEntry,
-  toolGroupOperations,
   toolGroupSummary,
   type ToolPair,
   toolResultText,
@@ -3960,60 +3959,8 @@ describe('toolGroupSummary', () => {
     // Every call now has a named bucket, so the bare total goes away entirely —
     // which is the point: "Used 5 tools" said nothing about what the five were.
     expect(toolGroupSummary(pairs.pairs)).toBe(
-      'Read 1 file · ran 2 commands · edited 1 file · created 1 file',
+      'Read 1 file, edited 1, created 1, ran 2 commands',
     );
-  });
-
-  it('offers the SAME operations as glyphs, in the sentence’s own order', () => {
-    const group = groupTranscript([
-      call('Bash', 't1', { command: 'ls' }),
-      call('Edit', 't2', {
-        file_path: '/a.ts',
-        old_string: 'x',
-        new_string: 'y',
-      }),
-      call('Read', 't3', { file_path: '/c.ts' }),
-      result('t2'),
-    ])[0] as ToolGroupEntry;
-
-    // The sentence reads "Read 1 file · ran 1 command · edited 1 file", and the
-    // glyph strip is an index INTO it — same operations, same order. Derived
-    // from a second pass they could disagree, which is the whole reason both
-    // come off one fold.
-    expect(toolGroupSummary(group.pairs)).toBe(
-      'Read 1 file · ran 1 command · edited 1 file',
-    );
-    expect(toolGroupOperations(group.pairs)).toEqual([
-      'read',
-      'execute',
-      'edit',
-    ]);
-  });
-
-  it('caps the glyphs at three even when the sentence names more', () => {
-    const group = groupTranscript([
-      call('Read', 't1', { file_path: '/c.ts' }),
-      call('Grep', 't2', { pattern: 'x' }),
-      call('Bash', 't3', { command: 'ls' }),
-      call('Edit', 't4', {
-        file_path: '/a.ts',
-        old_string: 'x',
-        new_string: 'y',
-      }),
-      call('Write', 't5', { file_path: '/b.ts', content: 'hi' }),
-      result('t4'),
-      result('t5'),
-    ])[0] as ToolGroupEntry;
-
-    expect(toolGroupSummary(group.pairs)).toBe(
-      'Read 1 file · searched 1 time · ran 1 command · edited 1 file · created 1 file',
-    );
-    // Five phrases, three glyphs — the header is one line in a narrow column.
-    expect(toolGroupOperations(group.pairs)).toEqual([
-      'read',
-      'search',
-      'execute',
-    ]);
   });
 
   describe('an agent that classifies its own calls', () => {
@@ -4038,7 +3985,7 @@ describe('toolGroupSummary', () => {
       ])[0] as ToolGroupEntry;
 
       expect(toolGroupSummary(group.pairs)).toBe(
-        'Read 1 file · searched 1 time · ran 1 command · edited 1 file',
+        'Read 1 file, searched 1 time, edited 1, ran 1 command',
       );
       // And the catch-all is gone: every call is accounted for by a kind.
       expect(toolGroupSummary(group.pairs)).not.toContain('Used');
@@ -4102,23 +4049,84 @@ describe('toolGroupSummary', () => {
     });
     const answered = (payload: Record<string, unknown>): ChatItem =>
       item('tool_result', { id: 'w1', name: null, result: 'ok', ...payload });
-    const summaryOf = (...rows: ChatItem[]): [string, string[]] => {
-      const group = groupTranscript(rows)[0] as ToolGroupEntry;
-      return [toolGroupSummary(group.pairs), toolGroupOperations(group.pairs)];
-    };
+    const summaryOf = (...rows: ChatItem[]): string =>
+      toolGroupSummary((groupTranscript(rows)[0] as ToolGroupEntry).pairs);
 
     it.each([
       ['still waits for its answer', []],
       ['was refused', [answered({ isError: true })]],
       ['was stopped', [answered({ outcome: 'stopped' })]],
     ])('claims nothing for a write that %s', (_case, answer) => {
-      expect(summaryOf(write, ...answer)).toEqual(['Used 1 tool', []]);
+      expect(summaryOf(write, ...answer)).toBe('Used 1 tool');
     });
 
     it('says the file was created once the write succeeded', () => {
-      expect(summaryOf(write, answered({}))).toEqual([
-        'Created 1 file',
-        ['create'],
+      expect(summaryOf(write, answered({}))).toBe('Created 1 file');
+    });
+  });
+
+  describe('a call its permission request kept from running', () => {
+    const command = { command: 'printf QA' };
+    const asks = (id: string, input: unknown = command): ChatItem =>
+      item('approval_request', { id, toolName: 'Bash', input });
+    const answers = (id: string, allow: boolean): ChatItem =>
+      item('approval_verdict', { id, allow });
+    const error = (id: string): ChatItem =>
+      item('tool_result', { id, name: null, result: 'Denied', isError: true });
+    const summaryOf = (...rows: ChatItem[]): string =>
+      groupTranscript(rows)
+        .filter((entry) => entry.type === 'tools')
+        .map((entry) => toolGroupSummary(entry.pairs))
+        .join(' | ');
+
+    it('says a refused command was not allowed, never that it ran', () => {
+      expect(
+        summaryOf(
+          call('Bash', 't1', command),
+          asks('q1'),
+          answers('q1', false),
+          error('t1'),
+        ),
+      ).toBe('1 command not allowed');
+    });
+
+    it('says an allowed command ran', () => {
+      expect(
+        summaryOf(
+          call('Bash', 't1', command),
+          asks('q1'),
+          answers('q1', true),
+          result('t1'),
+        ),
+      ).toBe('Ran 1 command');
+    });
+
+    it('claims nothing ran while the request still waits', () => {
+      expect(summaryOf(call('Bash', 't1', command), asks('q1'))).toBe(
+        '1 command not run',
+      );
+    });
+
+    it('refuses the command that was asked about, not the one beside it', () => {
+      const pairs = groupTranscript([
+        call('Bash', 't1', { command: 'rm -rf build' }),
+        call('Bash', 't2', { command: 'ls' }),
+        asks('q1', { command: 'rm -rf build' }),
+        answers('q1', false),
+        error('t1'),
+        result('t2'),
+      ])
+        .filter((entry) => entry.type === 'tools')
+        .flatMap((entry) => entry.pairs);
+      expect(toolGroupSummary(pairs)).toBe('Ran 1 command, 1 not allowed');
+      expect(
+        pairs.map((pair) => [
+          (pair.call.payload as { id: string }).id,
+          pair.heldBack,
+        ]),
+      ).toEqual([
+        ['t1', 'refused'],
+        ['t2', undefined],
       ]);
     });
   });
@@ -4136,7 +4144,7 @@ describe('toolGroupSummary', () => {
       call('Bash', 't7', { command: 'rg x' }),
     ])[0] as ToolGroupEntry;
 
-    expect(toolGroupSummary(group.pairs)).toBe('Read 4 files · ran 3 commands');
+    expect(toolGroupSummary(group.pairs)).toBe('Read 4 files, ran 3 commands');
   });
 
   it('names searches, web fetches and MCP calls', () => {
@@ -4149,7 +4157,7 @@ describe('toolGroupSummary', () => {
     ])[0] as ToolGroupEntry;
 
     expect(toolGroupSummary(group.pairs)).toBe(
-      'Searched 2 times · fetched 1 page · called 2 MCP tools',
+      'Searched 2 times, fetched 1 page, called 2 connection tools',
     );
   });
 
@@ -8358,5 +8366,22 @@ describe('freshLivePayload', () => {
 
     expect(freshLivePayload(placed, newest)).toEqual(workingPayloadOf(newest));
     expect(workingPayloadOf(newest)).toMatchObject({ writingTool: 'Write' });
+  });
+});
+
+describe('groupTranscript — a turn Geniro opened for a pull request', () => {
+  it('draws no row for the wake itself, whose news follows in its own row', () => {
+    const wake = {
+      severity: 'info',
+      message: 'Pull request checks',
+      woke: true,
+    };
+
+    expect(
+      groupTranscript([
+        item('system', { ...wake, pullRequestWake: true }, null),
+      ]),
+    ).toEqual([]);
+    expect(groupTranscript([item('system', wake, null)])).toHaveLength(1);
   });
 });

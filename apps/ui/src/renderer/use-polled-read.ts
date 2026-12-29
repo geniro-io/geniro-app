@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { transportCause } from './daemon-api';
+import { readableDaemonError, transportCause } from './daemon-api';
 
 export interface PolledReadState<T> {
   data: T | null;
@@ -22,7 +22,7 @@ export const PROCESS_POLL_MS = 3_000;
 function readFailure(prefix: string, err: unknown): string {
   const root = transportCause(err);
   const detail = root instanceof Error ? root.message.trim() : '';
-  return detail ? `${prefix} — ${detail}` : prefix;
+  return detail ? `${prefix} — ${readableDaemonError(detail)}` : prefix;
 }
 
 /**

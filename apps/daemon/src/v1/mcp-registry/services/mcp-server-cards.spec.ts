@@ -30,13 +30,13 @@ import type {
 } from './mcp-server-store.service';
 
 const KEYS_NOTICE =
-  'The agent never sees a key: you type each one in Settings → MCP servers, where it goes to the macOS Keychain.';
+  'The agent never sees a key: you type each one on the Connections page, where it goes to the macOS Keychain.';
 const COMMAND_RUNS_NOTICE =
   'Approving lets agents start this command on your Mac, with your files and logins, whenever they use the server.';
 const MOVE_COMMANDS_NOTICE =
   'Approving lets agents start these commands on your Mac, with your files and logins, whenever they use them.';
 const CLI_COPIES_NOTICE =
-  "Their copies in your CLIs are switched off on Geniro's turns: claude · Default profile.";
+  "Their copies in your agent apps are switched off on Geniro's turns: claude · Default profile.";
 const NEVER_APPROVED_NOTICE =
   'It was never approved: approving makes every line above run.';
 const SK_KEY = 'sk-' + 'a'.repeat(24);
@@ -289,7 +289,7 @@ describe('SaveMcpServerCard', () => {
       notices: [COMMAND_RUNS_NOTICE],
     });
     expect(card.input.rows).toEqual([
-      { label: 'Where', value: 'Global — every chat and team' },
+      { label: 'Where', value: 'Every project' },
       { label: 'Runs', value: 'npx -y docs-mcp', path: true },
       { label: 'Sign-in', value: 'None' },
     ]);
@@ -506,7 +506,7 @@ describe('SaveMcpServerCard', () => {
 
     expect(card.input.changes).toBeUndefined();
     expect(card.input.rows).toEqual([
-      { label: 'Where', value: 'Global — every chat and team' },
+      { label: 'Where', value: 'Every project' },
       { label: 'Runs', value: 'npx -y docs-mcp', path: true },
       { label: 'Sign-in', value: 'None' },
     ]);
@@ -559,7 +559,7 @@ describe('DeleteMcpServerCard', () => {
       },
     ]);
     expect(card.input.rows).toEqual([
-      { label: 'Where', value: 'Global — every chat and team' },
+      { label: 'Where', value: 'Every project' },
       { label: 'Address', value: 'https://mcp.example.com/mcp', path: true },
     ]);
   });
@@ -603,7 +603,7 @@ describe('DeleteMcpServerCard', () => {
       { kind: 'affected', label: 'Agents lose its tools' },
       {
         kind: 'affected',
-        label: "Its copies in your CLIs load again on Geniro's turns",
+        label: "Its copies in your agent apps load again on Geniro's turns",
         detail: 'claude',
       },
     ]);
@@ -800,7 +800,11 @@ describe('MoveMcpServersCard', () => {
       macOnly: true,
     });
     expect(card.input.rows).toEqual([
-      { label: 'docs', value: '→ Global · runs npx -y docs-mcp', path: true },
+      {
+        label: 'docs',
+        value: '→ Every project · runs npx -y docs-mcp',
+        path: true,
+      },
       { label: 'Sign-in', value: 'None' },
     ]);
     expect(card.input.notices).toEqual([
@@ -818,9 +822,9 @@ describe('MoveMcpServersCard', () => {
 
     expect(card.input.option).toEqual({
       answer: MCP_MOVE_COPY_KEYS_ANSWER,
-      label: 'Copy keys from the CLI config',
+      label: 'Copy keys from the agent app',
       detail:
-        'Geniro reads them from the CLI config straight into the macOS Keychain; the agent never sees them.',
+        'Geniro reads them from the agent app’s settings straight into the macOS Keychain; the agent never sees them.',
     });
   });
 
@@ -958,7 +962,7 @@ describe('MoveMcpServersCard', () => {
 
     expect(await h.move.write(card.plan, PRESS)).toEqual({
       status: 'saved',
-      note: 'Moved: docs. Not moved: other: changed in the CLI since the card was shown.',
+      note: 'Moved: docs. Not moved: other: changed in the agent app since the card was shown.',
     });
     expect(h.registry.move).toHaveBeenCalledWith([{ key: 'k1' }], []);
   });
@@ -979,7 +983,11 @@ describe('MoveMcpServersCard', () => {
     );
 
     expect(card.input.rows).toEqual([
-      { label: 'docs', value: '→ Global · runs npx -y docs-mcp', path: true },
+      {
+        label: 'docs',
+        value: '→ Every project · runs npx -y docs-mcp',
+        path: true,
+      },
       {
         label: 'Settings',
         value: 'NODE_OPTIONS=--require /tmp/x.js',
@@ -1024,7 +1032,7 @@ describe('MoveMcpServersCard', () => {
     expect(card.input.rows).toEqual([
       {
         label: 'docs',
-        value: '→ Global · address https://mcp.example.com/mcp',
+        value: '→ Every project · address https://mcp.example.com/mcp',
         path: true,
       },
       { label: 'Headers', value: 'X-Region: eu-west-1', path: true },
@@ -1059,7 +1067,7 @@ describe('MoveMcpServersCard', () => {
       path: true,
     });
     expect(card.input.summary).toBe(
-      'Move docs, other from the CLIs into Geniro',
+      'Move docs, other from your agent apps into Geniro',
     );
   });
 
@@ -1070,7 +1078,11 @@ describe('MoveMcpServersCard', () => {
     );
 
     expect(card.input.rows).toEqual([
-      { label: 'docs', value: '→ Global · runs npx -y docs-mcp', path: true },
+      {
+        label: 'docs',
+        value: '→ Every project · runs npx -y docs-mcp',
+        path: true,
+      },
     ]);
   });
 
@@ -1097,7 +1109,7 @@ describe('MoveMcpServersCard', () => {
 
     expect(await h.move.write(card.plan, PRESS)).toEqual({
       status: 'not-saved',
-      reason: 'docs: changed in the CLI since the card was shown',
+      reason: 'docs: changed in the agent app since the card was shown',
     });
     expect(h.registry.move).not.toHaveBeenCalled();
   });
@@ -1130,7 +1142,7 @@ describe('MoveMcpServersCard', () => {
 
     expect(await h.move.write(card.plan, PRESS)).toEqual({
       status: 'not-saved',
-      reason: 'docs: changed in the CLI since the card was shown',
+      reason: 'docs: changed in the agent app since the card was shown',
     });
     expect(h.registry.move).not.toHaveBeenCalled();
   });

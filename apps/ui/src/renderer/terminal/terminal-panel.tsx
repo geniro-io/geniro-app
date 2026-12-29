@@ -1,5 +1,5 @@
 import { ChevronDown, Plus, TerminalIcon, X } from 'lucide-react';
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
@@ -8,6 +8,7 @@ import { InlineRenameInput } from '../components/inline-rename-input';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { useElementSize } from '../components/use-element-size';
 import {
   MAX_TERMINAL_TAB_NAME,
   type TerminalTab,
@@ -15,14 +16,15 @@ import {
   type TerminalTabs,
 } from './use-terminal-tabs';
 
+const ROOM_ABOVE_PX = 260;
+
 // Split out: xterm and its stylesheet are only worth loading once somebody
 // actually opens a terminal.
 const TerminalView = lazy(() => import('./terminal-view'));
 
 /**
- * The app's own terminal: a panel docked across the bottom of the window, one
- * tab per shell, spanning whatever view is open — the same place and the same
- * reasoning as the debug drawer.
+ * The app's own terminal, one tab per shell: a drawer at the foot of the open
+ * chat, and across the bottom of the window on any other view.
  *
  * HIDDEN rather than unmounted while closed: unmounting would end every shell
  * and lose its scrollback, and hiding a panel is not a request to do either.
@@ -30,12 +32,24 @@ const TerminalView = lazy(() => import('./terminal-view'));
 export function TerminalPanel({
   terminals,
   onNewTab,
+  column = null,
+  below = null,
 }: {
   terminals: TerminalTabs;
   /** Where "+" opens: the shell decides, since it knows the open chat. */
   onNewTab: () => void;
+  /** The column the panel stands at the foot of. */
+  column?: HTMLElement | null;
+  /** What stands under the panel in that column, sharing its height. */
+  below?: HTMLElement | null;
 }): React.JSX.Element | null {
   const { tabs, activeKey, open } = terminals;
+  const [measureColumn, room] = useElementSize<HTMLElement>();
+  const [measureBelow, under] = useElementSize<HTMLElement>();
+  useLayoutEffect(() => {
+    measureColumn(column);
+    measureBelow(below);
+  }, [column, below, measureColumn, measureBelow]);
   const {
     width: height,
     minWidth,
@@ -44,10 +58,14 @@ export function TerminalPanel({
     resizeTo,
   } = usePanelWidth({
     storageKey: 'terminal.panelHeight',
-    defaultWidth: 280,
-    minWidth: 120,
+    defaultWidth: 240,
+    minWidth: 96,
     maxWidth: 900,
     handleEdge: 'top',
+    room:
+      room.height === 0
+        ? undefined
+        : room.height - under.height - ROOM_ABOVE_PX,
   });
 
   // Nothing until the first tab, and after that HIDDEN rather than unmounted.
@@ -58,7 +76,7 @@ export function TerminalPanel({
   return (
     <aside
       className={cn(
-        'relative flex shrink-0 flex-col border-t border-border bg-window',
+        'relative flex shrink-0 flex-col border-t border-border bg-background',
         !open && 'hidden',
       )}
       style={{ height }}
@@ -85,6 +103,7 @@ export function TerminalPanel({
                 key={tab.key}
                 tab={tab}
                 active={tab.key === activeKey}
+                alone={tabs.length === 1}
                 onSelect={() => terminals.selectTab(tab.key)}
                 onClose={() => terminals.closeTab(tab.key)}
                 onRename={(name) => terminals.renameTab(tab.key, name)}
@@ -157,6 +176,7 @@ export function TerminalPanel({
 function TerminalTabButton({
   tab,
   active,
+  alone,
   onSelect,
   onClose,
   onRename,
@@ -164,6 +184,8 @@ function TerminalTabButton({
 }: {
   tab: TerminalTab;
   active: boolean;
+  /** The only shell: it reads as the panel's title, not as a tab. */
+  alone: boolean;
   onSelect: () => void;
   onClose: () => void;
   onRename: (name: string) => void;
@@ -177,9 +199,11 @@ function TerminalTabButton({
     <div
       className={cn(
         'group flex h-[26px] shrink-0 items-center gap-[7px] rounded-control pr-[4px] pl-[9px] text-[12px] whitespace-nowrap',
-        active
-          ? 'bg-accent text-foreground'
-          : 'text-muted-foreground is-hover:bg-accent/50 is-hover:text-foreground',
+        alone && 'pl-[4px] text-muted-foreground',
+        !alone && active && 'bg-accent text-foreground',
+        !alone &&
+          !active &&
+          'text-muted-foreground is-hover:bg-accent/50 is-hover:text-foreground',
       )}>
       <ColorRenameMenu
         color={tab.color}
@@ -192,6 +216,9 @@ function TerminalTabButton({
         side="top"
         dotSlot="terminal-tab-color"
       />
+      {alone ? (
+        <span className="font-semibold text-foreground">Terminal</span>
+      ) : null}
       {editing ? (
         <InlineRenameInput
           value={label}

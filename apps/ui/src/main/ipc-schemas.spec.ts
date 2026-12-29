@@ -434,7 +434,7 @@ describe('storageEntryNameSchema', () => {
 
 describe('notificationSchema', () => {
   const banner = {
-    kind: 'turn-end',
+    kind: 'finished',
     runId: 'r1',
     title: 'Fix the parser',
     body: 'Finished.',

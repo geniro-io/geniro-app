@@ -34,12 +34,20 @@ export class CommandCenterThreadStart extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   teamSlug: string | null = null;
 
+  /** The saved agent that runs it. */
+  @Property({ type: 'string', nullable: true })
+  agentId: string | null = null;
+
   /** The manager's note on the thread, kept on its roster once it starts. */
   @Property({ type: 'text', nullable: true })
   note: string | null = null;
 
   @Property({ type: 'boolean', default: false })
   watch: boolean = false;
+
+  /** The user confirmed it on an item of a plugin's message, not the manager's card. */
+  @Property({ type: 'boolean', default: false })
+  fromPlugin: boolean = false;
 
   @Property({ type: DateTimeType })
   requestedAt!: Date;

@@ -11,14 +11,18 @@ import {
   ResourceCardService,
 } from '../../agents/services/resource-card.service';
 import { notSavedOf } from '../../agents/utils/resource-card-values';
+import { PluginInstallsService } from './plugin-installs.service';
 import { PluginStoreService } from './plugin-store.service';
 import { PluginsService } from './plugins.service';
+
+/** What a ticked press of the card answers. */
+const WITH_DATA = 'with-data';
 
 export interface DeletePluginArgs {
   slug: string;
 }
 
-/** The card a `delete_plugin` call raises, and its write: the plugin file and its approved copy go. */
+/** The card a `delete_plugin` call raises, and its write: the plugin folder and its approved copy go. */
 @Injectable()
 export class DeletePluginCard
   implements ResourceCardAdapter<DeletePluginArgs>, OnModuleInit
@@ -29,6 +33,7 @@ export class DeletePluginCard
     private readonly store: PluginStoreService,
     private readonly plugins: PluginsService,
     private readonly resources: ResourceCardService,
+    private readonly installs: PluginInstallsService,
   ) {}
 
   onModuleInit(): void {
@@ -45,11 +50,14 @@ export class DeletePluginCard
       };
     }
     const name = stored.plugin?.name ?? args.slug;
+    const id = await this.installs.standingId(args.slug);
+    const records =
+      (await this.installs.kept()).find((kept) => kept.id === id)?.records ?? 0;
     return {
       ok: true,
       card: {
         toolName: this.toolName,
-        plan: { slug: args.slug, hash: stored.hash },
+        plan: { slug: args.slug, hash: stored.hash, dataId: id },
         input: {
           resource: 'plugin',
           action: 'delete',
@@ -57,9 +65,27 @@ export class DeletePluginCard
           summary: `Delete plugin ${name}`,
           primary: 'Delete plugin',
           consequences: [
-            { kind: 'deleted', label: 'The plugin file and its approved copy' },
-            { kind: 'kept', label: 'Its backups' },
+            {
+              kind: 'deleted',
+              label: 'The plugin folder and its approved copy',
+            },
+            {
+              kind: 'kept',
+              label:
+                records === 0
+                  ? 'Its backups'
+                  : 'Its backups, and its saved data unless you tick it below',
+            },
           ],
+          ...(records === 0
+            ? {}
+            : {
+                option: {
+                  answer: WITH_DATA,
+                  label: 'Also delete its saved data',
+                  detail: `${records.toLocaleString('en-US')} ${records === 1 ? 'record' : 'records'}`,
+                },
+              }),
         },
       },
     };
@@ -67,9 +93,13 @@ export class DeletePluginCard
 
   async write(
     plan: Record<string, unknown>,
-    _press: ResourceCardPress,
+    press: ResourceCardPress,
   ): Promise<HostResourceOutcome> {
-    const { slug, hash } = plan as { slug: string; hash: string };
+    const { slug, hash, dataId } = plan as {
+      slug: string;
+      hash: string;
+      dataId: string | null;
+    };
     try {
       const stored = await this.store.get(slug);
       if (stored === null) {
@@ -81,7 +111,10 @@ export class DeletePluginCard
           reason: 'the plugin changed since the card was shown',
         };
       }
-      await this.plugins.delete(slug);
+      await this.plugins.delete(
+        slug,
+        press.answer === WITH_DATA ? dataId : null,
+      );
       return { status: 'saved', id: slug };
     } catch (error) {
       return notSavedOf(error);

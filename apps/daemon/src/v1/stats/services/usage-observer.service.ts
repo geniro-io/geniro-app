@@ -7,9 +7,9 @@ import {
   HOST_QUESTION_TOOL,
   HOST_THREAD_QUESTION_CARD,
   type ItemWire,
-  type PromptCacheWarmupSpend,
   type RunCreatedEvent,
   type RunItemEvent,
+  type SideSpend,
   type UsageSignal,
 } from '../../agents/chat.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
@@ -128,8 +128,10 @@ export class UsageObserverService implements OnModuleInit {
     this.bus.allRunCreated().subscribe((event) => {
       void this.observeRunCreated(event);
     });
-    this.bus.allPromptCacheWarmups().subscribe((spend) => {
-      void this.observeWarmup(spend);
+    this.bus.allSideSpends().subscribe((spend) => {
+      if (spend.purpose === 'cache_warmup') {
+        void this.observeWarmup(spend);
+      }
     });
     this.bus.allUsageSignals().subscribe((signal) => {
       void this.observeSignal(signal);
@@ -167,9 +169,11 @@ export class UsageObserverService implements OnModuleInit {
     });
   }
 
-  observeWarmup(spend: PromptCacheWarmupSpend): Promise<void> {
-    return this.queue(spend.runId, async () => {
-      const run = await this.facts.run(spend.runId, this.em.fork());
+  observeWarmup(spend: SideSpend): Promise<void> {
+    const { runId } = spend;
+    return this.queue(runId ?? '', async () => {
+      const run =
+        runId === null ? null : await this.facts.run(runId, this.em.fork());
       this.count(
         capabilityKey(
           'prompt_cache_warmup',

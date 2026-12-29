@@ -10,7 +10,11 @@ import {
 } from '@mikro-orm/decorators/legacy';
 import { TimestampsEntity } from '@packages/mikroorm';
 
-import type { GoalSource, GoalStatus } from '../../agents/chat.types';
+import type {
+  GoalClosedBy,
+  GoalSource,
+  GoalStatus,
+} from '../../agents/chat.types';
 
 /**
  * One goal of a run's task, recorded by the `goals` tool or by the user, and
@@ -62,4 +66,24 @@ export class Goal extends TimestampsEntity {
 
   @Property({ type: DateTimeType, nullable: true })
   closedAt: Date | null = null;
+
+  /** Null while it is open, and on a goal closed before this column. */
+  @Property({ type: 'string', nullable: true })
+  closedBy: GoalClosedBy | null = null;
+
+  /** `StoredGoalChange`, as JSON: an agent's change the user's card holds. */
+  @Property({ type: 'text', nullable: true })
+  pendingChange: string | null = null;
+
+  /** When it first had a check. Never cleared. */
+  @Property({ type: DateTimeType, nullable: true })
+  checkSince: Date | null = null;
+
+  /** When its check first failed. Never cleared, whatever becomes of the check. */
+  @Property({ type: DateTimeType, nullable: true })
+  checkFailedAt: Date | null = null;
+
+  /** Its check did not hold at the end of the run's last turn. */
+  @Property({ type: 'boolean', nullable: true })
+  unprovenAtTurnEnd: boolean | null = null;
 }

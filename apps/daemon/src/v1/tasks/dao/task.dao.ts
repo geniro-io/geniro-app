@@ -52,14 +52,55 @@ export class TaskDao extends BaseDao<Task> {
   }
 
   /**
-   * One project's board, in the order the columns render it: by status, then
-   * by position within the column.
+   * The cards of one project an agent can work — every one but its epics — in
+   * the order the columns render them.
    */
   async listForProject(
     projectId: string,
     txEm?: EntityManager,
   ): Promise<Task[]> {
+    return this.getAll(
+      { projectId, type: { $ne: 'epic' } },
+      { orderBy: BOARD_ORDER },
+      txEm,
+    );
+  }
+
+  /** {@link listForProject} with the project's epics: what its board draws. */
+  async listBoard(projectId: string, txEm?: EntityManager): Promise<Task[]> {
     return this.getAll({ projectId }, { orderBy: BOARD_ORDER }, txEm);
+  }
+
+  /** The tasks of these epics, in the order their columns render. */
+  async listOfEpics(
+    epicIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Task[]> {
+    if (epicIds.length === 0) {
+      return [];
+    }
+    return this.getAll(
+      { parentId: { $in: [...epicIds] } },
+      { orderBy: { number: 'asc' } },
+      txEm,
+    );
+  }
+
+  /** Let go of a deleted epic's tasks: they stay on the board, of no epic. */
+  async releaseFromEpic(epicId: string, txEm?: EntityManager): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { parentId: epicId },
+      { parentId: null },
+    );
+  }
+
+  /** Every epic still open, for what a restart may have left undone. */
+  async listOpenEpics(txEm?: EntityManager): Promise<Task[]> {
+    return this.getAll(
+      { type: 'epic', status: { $nin: ['done', 'canceled'] } },
+      {},
+      txEm,
+    );
   }
 
   /**
@@ -155,6 +196,18 @@ export class TaskDao extends BaseDao<Task> {
     );
   }
 
+  /** Cards not done yet that name a team or a saved agent. */
+  openNaming(kind: 'team' | 'agent', id: string): Promise<Task[]> {
+    return this.getAll(
+      {
+        ...(kind === 'team' ? { teamSlug: id } : { agentId: id }),
+        status: { $ne: 'done' },
+      },
+      {},
+      this.em.fork(),
+    );
+  }
+
   async listByIds(
     ids: readonly string[],
     txEm?: EntityManager,
@@ -199,7 +252,7 @@ export class TaskDao extends BaseDao<Task> {
    */
   async listAwaitingMerge(txEm?: EntityManager): Promise<Task[]> {
     return this.getAll(
-      { status: 'in_review', runId: { $ne: null } },
+      { status: 'in_review', runId: { $ne: null }, type: { $ne: 'epic' } },
       {
         orderBy: { updatedAt: 'asc', id: 'asc' },
         fields: [
@@ -312,6 +365,7 @@ export class TaskDao extends BaseDao<Task> {
     at: Date,
     txEm?: EntityManager,
     doneAt: Date = at,
+    handoff?: string,
   ): Promise<boolean> {
     const affected = await this.getRepo(txEm).nativeUpdate(
       { id: taskId, status: from, deletedAt: null },
@@ -320,6 +374,7 @@ export class TaskDao extends BaseDao<Task> {
         position,
         updatedAt: at,
         ...(to === 'done' ? { lastDoneAt: doneAt } : {}),
+        ...(handoff === undefined ? {} : { handoff }),
       },
     );
     return affected === 1;

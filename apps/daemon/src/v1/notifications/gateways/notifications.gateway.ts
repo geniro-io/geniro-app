@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { cameViaRemote } from '../../../auth/remote-marker';
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { enforceWsHandshakeAuth } from '../../../auth/ws-auth';
+import { AgentLibraryEventBus } from '../../agent-library/services/agent-library-events.bus';
 import {
   MAX_ANSWER_LENGTH,
   MAX_OPTION_ID_LENGTH,
@@ -51,6 +52,7 @@ import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { ScheduleEventBus } from '../../schedules/services/schedule-events.bus';
 import { ShareEventBus } from '../../shares/services/share-events.bus';
 import { UsageEventBus } from '../../stats/services/usage-events.bus';
+import { SuggestedReplyWriterService } from '../../suggested-replies/services/suggested-reply-writer.service';
 import { SystemAnalysisEventBus } from '../../system-analysis/services/system-analysis-events.bus';
 import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TeamLibraryEventBus } from '../../teams/services/team-library-events.bus';
@@ -205,15 +207,18 @@ export class NotificationsGateway
   private embeddingsSubscription?: Subscription;
   private threadMessagesSubscription?: Subscription;
   private reviewCommentsSubscription?: Subscription;
+  private suggestedRepliesClosedSubscription?: Subscription;
   private commandCenterSubscription?: Subscription;
-  private commandCenterContactSubscription?: Subscription;
+  private userItemsSubscription?: Subscription;
   private projectSubscription?: Subscription;
   private scheduleSubscription?: Subscription;
   private teamLibrarySubscription?: Subscription;
+  private agentLibrarySubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
   private stopSignInsChanged?: () => void;
   private stopStandingsChanged?: () => void;
   private stopAppSettingsChanged?: () => void;
+  private stopSuggestedRepliesChanged?: () => void;
   /**
    * Debug fan-out failures, counted rather than logged.
    *
@@ -253,6 +258,8 @@ export class NotificationsGateway
     @Optional() private readonly teamLibrary?: TeamLibraryEventBus,
     @Optional() private readonly pullRequestStandings?: PullRequestStandings,
     @Optional() private readonly appSettings?: AppSettingsSnapshotService,
+    @Optional() private readonly agentLibrary?: AgentLibraryEventBus,
+    @Optional() private readonly suggestedReplies?: SuggestedReplyWriterService,
   ) {}
 
   afterInit(server: Server): void {
@@ -393,6 +400,22 @@ export class NotificationsGateway
         error: (err: unknown) =>
           this.logger.error(`review comment bus errored: ${String(err)}`),
       });
+    // Goes to EVERY client, the one that closed it included.
+    this.suggestedRepliesClosedSubscription = this.bus
+      .allSuggestedRepliesClosed()
+      .subscribe({
+        next: (closed) => {
+          try {
+            server.emit('suggested_reply_closed', closed);
+          } catch (err) {
+            this.logger.error(
+              `failed to broadcast suggested_reply_closed (${closed.id}): ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        },
+        error: (err: unknown) =>
+          this.logger.error(`suggested reply bus errored: ${String(err)}`),
+      });
     // Goes to EVERY client, paired devices included: the command center reads
     // the same board on the phone. Run ids and message ends only, never text.
     this.commandCenterSubscription = this.commandCenter
@@ -410,22 +433,22 @@ export class NotificationsGateway
         error: (err: unknown) =>
           this.logger.error(`command center bus errored: ${String(err)}`),
       });
-    this.commandCenterContactSubscription = this.commandCenter
-      ?.allContacts()
+    // The user's own list, to EVERY client, paired devices included: the phone
+    // reads and ticks it too. No payload; clients read the list over HTTP.
+    this.userItemsSubscription = this.commandCenter
+      ?.allItemChanges()
       .subscribe({
-        next: (contact) => {
+        next: () => {
           try {
-            server.emit('command_center_contact', contact);
+            server.emit('user_items_changed');
           } catch (err) {
             this.logger.error(
-              `failed to broadcast command_center_contact: ${err instanceof Error ? err.message : String(err)}`,
+              `failed to broadcast user_items_changed: ${err instanceof Error ? err.message : String(err)}`,
             );
           }
         },
         error: (err: unknown) =>
-          this.logger.error(
-            `command center contact bus errored: ${String(err)}`,
-          ),
+          this.logger.error(`user items bus errored: ${String(err)}`),
       });
     // Goes to EVERY client, paired devices included: the phone shows the same
     // alert strip. No payload; clients read the list over HTTP.
@@ -558,7 +581,7 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`MCP registry event bus errored: ${String(err)}`),
     });
-    // Settings → Search re-reads the status on it; it carries only why.
+    // Settings → Knowledge and search re-reads the status on it; it carries only why.
     this.embeddingsSubscription = this.embeddings?.changes().subscribe({
       next: (change) => {
         try {
@@ -601,6 +624,19 @@ export class NotificationsGateway
       },
       error: (err: unknown) =>
         this.logger.error(`team library event bus errored: ${String(err)}`),
+    });
+    this.agentLibrarySubscription = this.agentLibrary?.allChanges().subscribe({
+      next: (change) => {
+        try {
+          server.emit('saved_agents_changed', change);
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast saved_agents_changed for ${change.id}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+      error: (err: unknown) =>
+        this.logger.error(`agent library event bus errored: ${String(err)}`),
     });
     // A schedule write or fire goes to every client, paired devices included:
     // the Scheduled page reads it on any of them.
@@ -722,6 +758,18 @@ export class NotificationsGateway
         );
       }
     });
+    // No payload: a client re-reads `GET /v1/suggested-replies/status`.
+    this.stopSuggestedRepliesChanged = this.suggestedReplies?.onStatusChanged(
+      () => {
+        try {
+          server.emit('suggested_replies_changed', {});
+        } catch (err) {
+          this.logger.error(
+            `failed to broadcast suggested_replies_changed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+    );
     // No payload: an open team thread re-reads its notes, whose sheet and
     // settled pointers these decide.
     //
@@ -787,6 +835,7 @@ export class NotificationsGateway
     this.taskSubscription?.unsubscribe();
     this.scheduleSubscription?.unsubscribe();
     this.teamLibrarySubscription?.unsubscribe();
+    this.agentLibrarySubscription?.unsubscribe();
     this.shareSubscription?.unsubscribe();
     this.memorySubscription?.unsubscribe();
     this.lessonsSubscription?.unsubscribe();
@@ -798,8 +847,9 @@ export class NotificationsGateway
     this.embeddingsSubscription?.unsubscribe();
     this.threadMessagesSubscription?.unsubscribe();
     this.reviewCommentsSubscription?.unsubscribe();
+    this.suggestedRepliesClosedSubscription?.unsubscribe();
     this.commandCenterSubscription?.unsubscribe();
-    this.commandCenterContactSubscription?.unsubscribe();
+    this.userItemsSubscription?.unsubscribe();
     this.projectSubscription?.unsubscribe();
     this.resourceAlertSubscription?.unsubscribe();
     this.deletedSubscription?.unsubscribe();
@@ -808,6 +858,7 @@ export class NotificationsGateway
     this.stopSignInsChanged?.();
     this.stopStandingsChanged?.();
     this.stopAppSettingsChanged?.();
+    this.stopSuggestedRepliesChanged?.();
     this.debugSubscription?.unsubscribe();
     this.usageSubscription?.unsubscribe();
   }

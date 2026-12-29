@@ -258,7 +258,7 @@ const ImportRow = memo(function ImportRow({
           <Select
             variant="ghost"
             flexible
-            aria-label={`Scope for ${row.title}`}
+            aria-label={`Who can read ${row.title}`}
             groups={scopeGroups}
             value={scopeSelectValue(choice.projectId)}
             disabled={blocked}
@@ -274,7 +274,7 @@ const ImportRow = memo(function ImportRow({
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
             {row.similarTo.map((similar) => (
               <Mark key={similar.handle}>
-                Similar entry exists: {similar.handle}{' '}
+                A similar note exists: {similar.handle}{' '}
                 {shownMemoryTitle(similar.title)}
               </Mark>
             ))}
@@ -284,7 +284,9 @@ const ImportRow = memo(function ImportRow({
             {row.alreadyImported ? <Mark>Already imported</Mark> : null}
             {row.forgottenEarlier ? <Mark>Forgotten earlier</Mark> : null}
             {row.projectMatch === 'ambiguous' ? (
-              <Mark>Several projects share this folder — filed as Global</Mark>
+              <Mark>
+                Several projects share this folder — so every chat reads it
+              </Mark>
             ) : null}
             {row.problem === null ? null : (
               <Mark tone="destructive">{row.problem}</Mark>
@@ -494,8 +496,15 @@ export function MemoryImportDialog({
   const [filter, setFilter] = useState<Filter>('all');
   if (seenPreview !== preview) {
     setSeenPreview(preview);
-    setOverrides(new Map());
-    setChoices({});
+    const imported = new Set(
+      preview?.rows.filter((row) => row.alreadyImported).map((row) => row.key),
+    );
+    setOverrides(
+      (before) =>
+        new Map(
+          [...before].filter(([key, tick]) => !(tick && imported.has(key))),
+        ),
+    );
   }
 
   const rows = useMemo(() => preview?.rows ?? [], [preview]);

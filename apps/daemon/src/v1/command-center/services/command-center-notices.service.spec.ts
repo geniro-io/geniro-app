@@ -106,14 +106,8 @@ describe('CommandCenterNoticesService', () => {
           ownedManagerRunId: vi.fn(() =>
             Promise.resolve(copiedManager ? null : managerRunId),
           ),
-          activeThreads: vi.fn((runIds: readonly string[]) =>
-            boardRead({
-              managerRunId,
-              runs: runIds.flatMap((id) => {
-                const run = finished.get(id);
-                return run === undefined ? [] : [run];
-              }),
-            }),
+          threadOrManager: vi.fn((runId: string) =>
+            boardRead(finished.get(runId) ?? null),
           ),
           columnsOf: vi.fn((runs: readonly RunWire[]) =>
             Promise.resolve(new Map(runs.map((run) => [run.id, 'done']))),
@@ -786,6 +780,7 @@ describe('CommandCenterNoticesService', () => {
         seq,
         at: '2026-11-28T10:00:00.000Z',
         memberId: null,
+        action: null,
       });
       await db.seedRun('thread-a', {
         userFlag: writeUserFlag(flagAt(3)),

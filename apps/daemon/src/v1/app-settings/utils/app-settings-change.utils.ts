@@ -47,13 +47,13 @@ type ListChange = {
 type Field = [label: string, value: string];
 
 const LABELS: Record<AppSettingsField, string> = {
-  runConfigs: 'Run configurations',
-  fastActions: 'Fast actions',
-  configProfiles: 'CLI profiles',
+  runConfigs: 'Saved setups',
+  fastActions: 'Saved prompts',
+  configProfiles: 'Accounts',
   customInstructions: 'Custom instructions',
   replyLanguage: 'Reply language',
   theme: 'Theme',
-  commandCenterInstructions: 'Command center instructions',
+  commandCenterInstructions: 'Manager instructions',
   memory: 'Memory',
   knowledge: 'Knowledge',
   lessons: 'Lessons',
@@ -268,7 +268,7 @@ function applyList(
     if (existing === undefined) {
       return { ok: false, message: `no item ${update.id} to update` };
     }
-    list[index] = { ...existing, ...update };
+    list[index] = withoutEmptyPrompt({ ...existing, ...update });
   }
   for (const id of change.remove ?? []) {
     if (!list.some((item) => item.id === id)) {
@@ -277,9 +277,16 @@ function applyList(
     list = list.filter((item) => item.id !== id);
   }
   for (const input of change.add ?? []) {
-    list.push({ ...defaults, id: randomUUID(), ...input });
+    list.push(withoutEmptyPrompt({ ...defaults, id: randomUUID(), ...input }));
   }
   return { ok: true, items: list };
+}
+
+function withoutEmptyPrompt(
+  item: Record<string, unknown>,
+): Record<string, unknown> {
+  const { prompt, ...rest } = item;
+  return prompt === '' ? rest : item;
 }
 
 function changeNotices(
@@ -318,9 +325,7 @@ function changeNotices(
         ? config.configDir !== null
         : before.configDir !== config.configDir;
     if (profileMoved) {
-      notices.push(
-        `${config.name} runs under another CLI profile, which may be another account`,
-      );
+      notices.push(`${config.name} runs under another account`);
     }
   }
   return notices;
@@ -335,7 +340,7 @@ function changeRowsOf(
   switch (field) {
     case 'runConfigs':
       return itemRows(
-        'Run configuration',
+        'Saved setup',
         current.runConfigs,
         values.runConfigs,
         (config, profiles) => runConfigFields(config, profiles, projects),
@@ -346,7 +351,7 @@ function changeRowsOf(
       );
     case 'fastActions':
       return itemRows(
-        'Fast action',
+        'Saved prompt',
         current.fastActions,
         values.fastActions,
         (action) => [
@@ -451,7 +456,7 @@ function changeRowsOf(
           values.commitAttribution.addressTemplate,
         ),
         ...flagRow(
-          'Commit CLI and model line',
+          'Agent app and model line in commits',
           current.commitAttribution.agentTrailer,
           values.commitAttribution.agentTrailer,
         ),
@@ -564,7 +569,7 @@ function profileRows(
     ['Colour', profile.color],
   ];
   for (const profile of values.configProfiles) {
-    const label = `CLI profile: ${profile.name}`;
+    const label = `Account: ${profile.name}`;
     const was = previous.get(profile.id);
     if (was === undefined) {
       rows.push(
@@ -589,17 +594,21 @@ function profileRows(
   }
   for (const profile of current.configProfiles) {
     if (!kept.has(profile.id)) {
-      rows.push(textRow(`CLI profile: ${profile.name}`, profile.name, null));
+      rows.push(textRow(`Account: ${profile.name}`, profile.name, null));
     }
   }
   return rows;
 }
 
-/** The agent whose model list names a run configuration's model; null for a team or no model. */
+/** The CLI whose model list names a run configuration's model; null where the runner brings its own, or no model is set. */
 function runConfigModelAgent(config: RunConfig): string | null {
-  return config.model === null || config.target.startsWith('team:')
+  return config.model === null || !isCliTarget(config.target)
     ? null
     : config.target;
+}
+
+function isCliTarget(target: string): boolean {
+  return target !== 'project' && !target.includes(':');
 }
 
 function runConfigFields(
@@ -610,7 +619,12 @@ function runConfigFields(
   const project = config.projectId ?? null;
   return [
     ['Name', config.name],
-    ['Agent or team', config.target],
+    [
+      'Agent or team',
+      config.target === 'project'
+        ? 'whoever works in the project'
+        : config.target,
+    ],
     ['Folder', config.cwd],
     ['Branch', config.branch ?? RESOURCE_CARD_UNSET],
     ['Model', config.model ?? 'default'],
@@ -619,7 +633,7 @@ function runConfigFields(
     ['Model settings', settingsLine(config.modelParameters)],
     ['Approval', config.approval ?? 'default'],
     [
-      'CLI profile',
+      'Account',
       config.configDir === null
         ? 'default'
         : profileNameOf(config.configDir, profiles),
@@ -630,6 +644,7 @@ function runConfigFields(
         ? RESOURCE_CARD_UNSET
         : (projects.get(project) ?? 'a project that no longer exists'),
     ],
+    ['Message', config.prompt ?? RESOURCE_CARD_UNSET],
   ];
 }
 

@@ -13,16 +13,20 @@ import {
   TranscriptCardFooter,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { Label } from '../components/ui/label';
+import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { plural } from '../plural';
 import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
+import { CallsPauseCard } from './calls-pause-card';
 import { UnifiedDiff } from './diff-view';
 import { QueuedMessagesContext } from './queued-messages-context';
 import {
   type CardFold,
   cardFoldKey,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -61,9 +65,11 @@ import {
   type ParsedRunProposal,
   type ParsedTeamProposal,
   type ProposalOutcome,
+  type ProposalOverlay,
   proposalScanText,
   type RunCardMember,
   type RunChange,
+  TEAM_CARD_ONLY_HERE,
 } from './team-proposal-payload';
 import { HazardAck, HazardWarning, useHazardGate } from './text-hazard-gate';
 import { useThreadFlag } from './thread-ui-memory';
@@ -115,6 +121,27 @@ function ProposalSection({
   );
 }
 
+/** What the card calls the based team an overlay writes. */
+function basedName(
+  proposal: Pick<ParsedLibraryProposal, 'replacesName'>,
+  overlay: ProposalOverlay,
+): string {
+  return overlay.name ?? `${proposal.replacesName} · ${overlay.projectName}`;
+}
+
+/** The card as its "Only in …" pick writes it. TWIN: `chosenOf` in the daemon's `team-proposal.service.ts`. */
+function onlyHereOf(
+  proposal: ParsedLibraryProposal,
+  here: ProposalOverlay,
+): ParsedLibraryProposal {
+  return {
+    ...proposal,
+    overlay: here,
+    reaches: [],
+    diff: proposal.diff === null ? null : { ...proposal.diff, identical: true },
+  };
+}
+
 /** What one Approve writes, said under a replacement: every file it changes and what is kept. */
 function approvalNote(proposal: ParsedLibraryProposal): string {
   const { overlay, project, replacesName } = proposal;
@@ -123,7 +150,7 @@ function approvalNote(proposal: ParsedLibraryProposal): string {
     teamChanges ? `overwrites ${replacesName}` : null,
     overlay === null
       ? null
-      : `changes ${overlay.projectName}’s overlay of ${teamChanges ? 'it' : replacesName}`,
+      : `${overlay.baseHash === null ? 'creates' : 'changes'} ${basedName(proposal, overlay)}`,
     project === null
       ? null
       : `changes the instructions of ${project.projectName}`,
@@ -151,7 +178,7 @@ function joinedChanges(changes: readonly string[]): string {
 function savedText(proposal: ParsedLibraryProposal, slug: string): string {
   const { diff, overlay, project } = proposal;
   const saved = [
-    overlay === null ? null : `${overlay.projectName}’s overlay`,
+    overlay === null ? null : basedName(proposal, overlay),
     project === null ? null : `${project.projectName}’s instructions`,
   ].filter((part): part is string => part !== null);
   return diff?.identical === true && saved.length > 0
@@ -178,7 +205,8 @@ interface TeamProposalCardProps {
   memoryKey?: string;
   /** The answered card's fold, when the card around it owns it. */
   fold?: CardFold;
-  onRespond: (allow: boolean, answer?: string) => void | Promise<void>;
+  /** `optionId` names the card's own pick, such as its "Only in …". */
+  onRespond: Parameters<typeof useOneShotVerdict>[2];
   /** Open the saved team in the editor; absent, nothing offers to. */
   onOpenTeam?: (slug: string) => void;
   /** Open the project a card saved without touching the team; absent, nothing offers to. */
@@ -195,6 +223,9 @@ export function TeamProposalCard({
   proposal,
   ...rest
 }: TeamProposalCardProps): React.JSX.Element {
+  if (proposal.mode === 'calls-pause') {
+    return <CallsPauseCard calls={proposal.calls} {...rest} />;
+  }
   return isRunProposal(proposal) ? (
     <RunTeamCard proposal={proposal} {...rest} />
   ) : (
@@ -227,7 +258,18 @@ function LibraryTeamCard({
   proposal: ParsedLibraryProposal;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const { diff, overlay, project, pictures } = proposal;
+  const remembered = (name: string) =>
+    memoryKey === undefined ? undefined : `${name}:${memoryKey}`;
+  const [pickedHere, setPickedHere] = useThreadFlag(
+    remembered('team-only-here'),
+    false,
+  );
+  const shown =
+    pickedHere && proposal.onlyHere !== null
+      ? onlyHereOf(proposal, proposal.onlyHere)
+      : proposal;
+  const { diff, overlay, project, pictures } = shown;
+  const pickId = useId();
   const savedPictures =
     outcome?.kind === 'saved' ? outcome.pictures : undefined;
   const team = useMemo(
@@ -236,8 +278,6 @@ function LibraryTeamCard({
   );
   const savedProject = diff?.identical === true ? (overlay ?? project) : null;
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
-  const remembered = (name: string) =>
-    memoryKey === undefined ? undefined : `${name}:${memoryKey}`;
   const [allMembers, setAllMembers] = useThreadFlag(
     remembered('team-members-all'),
     false,
@@ -252,9 +292,16 @@ function LibraryTeamCard({
   );
   const [sendingPictures, setSendingPictures] = useState(false);
   const [picturesNotSent, setPicturesNotSent] = useState(false);
+  const answerWith = (allow: boolean, answer?: string): void =>
+    respond(
+      allow,
+      answer,
+      undefined,
+      allow && shown !== proposal ? TEAM_CARD_ONLY_HERE : undefined,
+    );
   const verdictNote = useVerdictNote((allow, answer) => {
     if (!allow || pictures.length === 0) {
-      respond(allow, answer);
+      answerWith(allow, answer);
       return;
     }
     setPicturesNotSent(false);
@@ -262,7 +309,7 @@ function LibraryTeamCard({
     proposedPictures
       .send()
       .then(
-        () => respond(allow, answer),
+        () => answerWith(allow, answer),
         () => setPicturesNotSent(true),
       )
       .finally(() => setSendingPictures(false));
@@ -344,7 +391,7 @@ function LibraryTeamCard({
   const verdictDetail = !verdict
     ? null
     : outcome?.kind === 'saved'
-      ? savedText(proposal, outcome.slug)
+      ? savedText(shown, outcome.slug)
       : notSaved
         ? 'Not saved'
         : null;
@@ -365,11 +412,18 @@ function LibraryTeamCard({
       aria-label={settledFold.collapsed ? team.name : undefined}
       data-slot="team-proposal-card"
       data-mode={proposal.mode}
-      needsYou={verdict === null && !expired}>
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       <SettledCardHeader
         fold={settledFold}
+        time={verdictTime}
         outcome={verdict === true && !notSaved}
-        summary={settledSummary(verb, verdictDetail?.replace(/^✓ /, ''), what)}
+        summary={settledSummary(
+          verb,
+          verdictDetail?.replace(/^✓ /, ''),
+          notSaved ? null : what,
+        )}
+        summaryWhole={notSaved}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           proposal.mode === 'create'
@@ -439,6 +493,25 @@ function LibraryTeamCard({
           </div>
           <ProposalWords proposal={proposal} />
           <HazardWarning hazards={gate.hazards} subject="this proposal" />
+          {shown.reaches.length === 0 ? null : (
+            <p data-slot="team-proposal-reaches" className="m-0 break-words">
+              Reaches {proposal.replacesName} and{' '}
+              {plural(shown.reaches.length, 'team', 'teams')} based on it.
+            </p>
+          )}
+          {proposal.onlyHere !== null && verdict === null && !expired ? (
+            <div className="flex min-w-0 items-center gap-[8px]">
+              <Switch
+                id={pickId}
+                size="sm"
+                checked={pickedHere}
+                onCheckedChange={setPickedHere}
+              />
+              <Label htmlFor={pickId} className="min-w-0 break-words">
+                Only in {basedName(proposal, proposal.onlyHere)}
+              </Label>
+            </div>
+          ) : null}
           {overlay === null && project === null ? (
             teamBody
           ) : (
@@ -452,7 +525,7 @@ function LibraryTeamCard({
               )}
               {overlay === null ? null : (
                 <ProposalSection
-                  title={`${overlay.projectName} overlay`}
+                  title={basedName(proposal, overlay)}
                   slot="team-proposal-overlay">
                   <UnifiedDiff diff={overlay.diffText} />
                 </ProposalSection>
@@ -495,7 +568,7 @@ function LibraryTeamCard({
                     data-slot="team-proposal-writes"
                     className="m-0 text-[12px] text-muted-foreground">
                     {proposal.mode === 'replace'
-                      ? approvalNote(proposal)
+                      ? approvalNote(shown)
                       : `Approving saves it as ${proposal.slug}.team.yaml in your teams.`}
                   </p>
                 </>
@@ -877,7 +950,7 @@ function RunTeamCard({
   const settledFold = useSettledFold(cardFoldKey(memoryKey), verdict, fold);
   const what =
     proposal.mode === 'run-start'
-      ? plural(proposal.members.length, 'agent', 'agents')
+      ? `a team of ${plural(proposal.members.length, 'agent', 'agents')}`
       : changes.list.map((change) => chipText(change)).join(', ');
   const rowOf = (
     key: string,
@@ -898,14 +971,22 @@ function RunTeamCard({
   return (
     <TranscriptCard
       role="group"
-      aria-labelledby={titleId}
+      aria-labelledby={settledFold.collapsed ? undefined : titleId}
+      aria-label={settledFold.collapsed ? what : undefined}
       data-slot="team-proposal-card"
       data-mode={proposal.mode}
-      needsYou={verdict === null && !expired}>
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       <SettledCardHeader
         fold={settledFold}
+        time={verdictTime}
         outcome={verdict === true && outcomeLine.failure === null}
-        summary={settledSummary(verb, verdict ? outcomeLine.text : null, what)}
+        summary={settledSummary(
+          verb,
+          verdict ? outcomeLine.text : null,
+          outcomeLine.failure ?? what,
+        )}
+        summaryWhole={verdict === true && outcomeLine.failure !== null}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           <span id={titleId}>

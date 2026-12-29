@@ -73,6 +73,13 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onMenuCommand, handler);
     return () => ipcRenderer.removeListener(IPC.onMenuCommand, handler);
   },
+  onMenuChord: (listener) => {
+    const handler = (_event: IpcRendererEvent, chord: unknown): void => {
+      listener(chord as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IPC.onMenuChord, handler);
+    return () => ipcRenderer.removeListener(IPC.onMenuChord, handler);
+  },
   onSettingsChanged: (listener) => {
     const handler = (): void => listener();
     ipcRenderer.on(IPC.onSettingsChanged, handler);
@@ -332,6 +339,14 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getPullRequestCommits, refs) as ReturnType<
       GeniroApi['getPullRequestCommits']
     >,
+  readPullRequestMerge: (ref) =>
+    ipcRenderer.invoke(IPC.readPullRequestMerge, ref) as ReturnType<
+      GeniroApi['readPullRequestMerge']
+    >,
+  mergePullRequest: (request) =>
+    ipcRenderer.invoke(IPC.mergePullRequest, request) as ReturnType<
+      GeniroApi['mergePullRequest']
+    >,
   openInTerminal: (input) =>
     ipcRenderer.invoke(IPC.openInTerminal, input) as ReturnType<
       GeniroApi['openInTerminal']
@@ -389,6 +404,10 @@ const api: GeniroApi = {
   startTaskRun: (press) =>
     ipcRenderer.invoke(IPC.startTaskRun, press) as ReturnType<
       GeniroApi['startTaskRun']
+    >,
+  startEpicRun: (press) =>
+    ipcRenderer.invoke(IPC.startEpicRun, press) as ReturnType<
+      GeniroApi['startEpicRun']
     >,
   getTaskStartPlace: (taskId) =>
     ipcRenderer.invoke(IPC.getTaskStartPlace, taskId) as ReturnType<
@@ -471,6 +490,20 @@ const api: GeniroApi = {
   openNotificationSettings: () =>
     ipcRenderer.invoke(IPC.openNotificationSettings) as ReturnType<
       GeniroApi['openNotificationSettings']
+    >,
+  getNotificationPermission: () =>
+    ipcRenderer.invoke(IPC.getNotificationPermission) as ReturnType<
+      GeniroApi['getNotificationPermission']
+    >,
+  onNotificationPermission: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.onNotificationPermission, handler);
+    return () =>
+      ipcRenderer.removeListener(IPC.onNotificationPermission, handler);
+  },
+  setDockBadge: (count) =>
+    ipcRenderer.invoke(IPC.setDockBadge, count) as ReturnType<
+      GeniroApi['setDockBadge']
     >,
   onNotificationActivated: (listener) => {
     const handler = (_event: IpcRendererEvent, activation: unknown): void => {

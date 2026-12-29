@@ -1,4 +1,6 @@
 import {
+  AgentAskActionSchema,
+  type AskAction,
   type HostNotifyOutcome,
   MAX_NOTIFY_MESSAGE_LENGTH,
 } from '../../../agents/chat.types';
@@ -18,6 +20,14 @@ export function readHostNotify(args: unknown): string | null {
   }
   const trimmed = message.trim();
   return trimmed === '' ? null : trimmed.slice(0, MAX_NOTIFY_MESSAGE_LENGTH);
+}
+
+/** What the request asks for; a word that names neither is dropped, not refused. */
+export function readHostNotifyAction(
+  args: Record<string, unknown>,
+): AskAction | null {
+  const read = AgentAskActionSchema.safeParse(args.action);
+  return read.success ? read.data : null;
 }
 
 /** The receipt the agent reads back — never the message itself. */

@@ -313,7 +313,7 @@ export class RunProcessReaper {
     if (selected.some((pid) => !detached.has(pid))) {
       throw new BadRequestException(
         'PROCESS_NOT_DETACHED',
-        'a selected process is no longer detached from this thread; refresh and try again',
+        'a selected process is no longer detached from this chat; refresh and try again',
       );
     }
     if (
@@ -502,7 +502,7 @@ export class RunProcessReaper {
       ) {
         throw new BadRequestException(
           'PROCESS_CHANGED',
-          `pid ${target.pid} is no longer a process this thread may stop; stopped none`,
+          `pid ${target.pid} is no longer a process this chat may stop; stopped none`,
         );
       }
       live.push({ row, runId });
@@ -542,7 +542,7 @@ export class RunProcessReaper {
     if (overCap !== null) {
       throw new BadRequestException(
         'RUN_PROCESS_CAP',
-        'too many processes belong to this thread; stopped none',
+        'too many processes belong to this chat; stopped none',
       );
     }
     return pidsOf(
@@ -578,7 +578,7 @@ export class RunProcessReaper {
     if (overCap !== null) {
       throw new BadRequestException(
         'RUN_PROCESS_CAP',
-        'too many processes belong to this thread; stopped none',
+        'too many processes belong to this chat; stopped none',
       );
     }
     // The registry is read after both tables: a newly held CLI must never be

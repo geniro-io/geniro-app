@@ -10,18 +10,21 @@ import { RunConfigPicker } from '../chats/run-config-picker';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { RunConfigSources } from './use-run-config-sources';
 
-/** The project's own run configurations: created, edited, ordered and deleted here. */
+/** The project's own saved setups: created, edited, ordered and deleted here. */
 export function ProjectRunConfigs({
   project,
   projects,
   agentsApi,
   sources,
+  addSlot,
   onError,
 }: {
   project: ProjectDto;
   projects: readonly ProjectDto[];
   agentsApi: DaemonApis['agents'] | null;
   sources: RunConfigSources;
+  /** Where the page's header holds New setup. */
+  addSlot: HTMLElement | null;
   onError: (message: string) => void;
 }): React.JSX.Element {
   const own = sources.runConfigs.filter(
@@ -39,12 +42,14 @@ export function ProjectRunConfigs({
   return (
     <RunConfigPicker
       asDialog={false}
+      addSlot={addSlot}
       open
       configs={own}
       totalCount={sources.runConfigs.length}
       showProject={false}
-      emptyNote=""
+      emptyNote="A setup is a new chat kept ready: the folder, the branch, who works and a first message."
       agentsApi={agentsApi}
+      agents={sources.agents}
       teams={sources.teams}
       projects={projects}
       cliDetections={sources.cliDetections}

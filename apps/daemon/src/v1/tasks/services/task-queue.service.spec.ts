@@ -3,7 +3,6 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
-  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,7 +37,6 @@ import { Run } from '../../runs/entity/run.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { RunTeamService } from '../../teams/services/run-team.service';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
-import { TeamOverlayStoreService } from '../../teams/services/team-overlay-store.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { Team } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
@@ -144,12 +142,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     service = new TaskQueueService(
       projectQueue,
       teams,
-      new TeamOverlayService(
-        new TeamOverlayStoreService({ teamsDir }),
-        teams,
-        projectDao,
-        em,
-      ),
+      new TeamOverlayService(teams, projectDao, em),
       new RunTeamService(em, runDao, teams),
       new TaskWorkplaceService(
         em,
@@ -166,11 +159,12 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     const project = await projectDao.create({
       name: 'board',
       folder,
-      // Names an agent, because the handout asks whether each card COULD be
-      // started: a project with no agent and no team blocks every card on
-      // its board, which is its own group of cases below rather than the
-      // background condition for the ones about capacity and ordering.
-      agentKind: 'claude',
+      // Names a worker, because the handout asks whether each card COULD be
+      // started: a project with none blocks every card on its board, which is
+      // its own group of cases below rather than the background condition for
+      // the ones about capacity and ordering. `coder` is the team member's
+      // saved agent.
+      agentId: 'coder',
       autopilotEnabled: true,
       autopilotIntakeStatus: 'todo',
       autopilotMaxConcurrent: 2,
@@ -181,6 +175,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
   afterEach(() => {
     rmSync(teamsDir, { recursive: true, force: true });
+    rmSync(`${teamsDir}-agents`, { recursive: true, force: true });
   });
 
   async function addTask(
@@ -341,7 +336,11 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       [
         'the project’s run settings change',
         () =>
-          em.nativeUpdate(Project, { id: projectId }, { agentKind: 'codex' }),
+          em.nativeUpdate(
+            Project,
+            { id: projectId },
+            { agentId: null, teamSlug: 'dev-team' },
+          ),
       ],
       [
         'the card leaves its column, as a Run press makes it do',
@@ -366,6 +365,27 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect(await handedOut()).toEqual(['head']);
     });
 
+    it('is handed out again once its epic is given to somebody else', async () => {
+      const epic = await taskDao.create({
+        projectId,
+        type: 'epic',
+        title: 'The whole',
+        status: 'in_progress',
+        position: 0,
+        teamSlug: 'gone',
+      });
+      await em.nativeUpdate(Task, { id: head.id }, { parentId: epic.id });
+      em.clear();
+      expect((await service.read(projectId)).blocked).toEqual([
+        expect.objectContaining({ id: head.id, kind: 'missing-team' }),
+      ]);
+
+      await em.nativeUpdate(Task, { id: epic.id }, { teamSlug: 'dev-team' });
+      em.clear();
+
+      expect(await handedOut()).toEqual(['head']);
+    });
+
     it('stays held when only its place in the column, or another project’s autopilot, changes', async () => {
       await em.nativeUpdate(
         Task,
@@ -378,14 +398,30 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect(await handedOut()).toEqual(['behind']);
     });
 
-    it('is handed out again once its team is saved', async () => {
+    it.each<[string, () => Promise<unknown>]>([
+      [
+        'its team is saved',
+        async () => {
+          const { team } = await teams.get('dev-team');
+          await teams.save('dev-team', { ...team, description: 'Now better' });
+        },
+      ],
+      [
+        'one of its agents is saved',
+        async () => {
+          const { agent } = await teams.agents.get('coder');
+          await teams.agents.save('coder', {
+            agent: { ...agent, role: 'Reads the CLI' },
+          });
+        },
+      ],
+    ])('is handed out again once %s', async (_, act) => {
       await em.nativeUpdate(Task, { id: head.id }, { teamSlug: 'dev-team' });
       em.clear();
       await service.holdRefusedStart(head, 'coder names no CLI');
       expect(await handedOut()).toEqual(['behind']);
 
-      const file = join(teamsDir, 'dev-team.team.yaml');
-      utimesSync(file, new Date(), new Date(Date.now() + 5_000));
+      await act();
 
       expect(await handedOut()).toEqual(['head']);
     });
@@ -485,7 +521,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     it('is reported by its settings problem, not as a timed hold, when it has both', async () => {
       // The run settings are where that one is answered; a worktree kind would
       // hide the button that leads there for the rest of the hold.
-      await arm({ agentKind: null, teamSlug: null });
+      await arm({ agentKind: null, agentId: null, teamSlug: null });
       const head = await addTask('head', 'todo', 0);
       await failedAgo(head, 30_000);
 
@@ -985,7 +1021,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
   // never started never failed. Keeping such a card out of `eligible` is what
   // stops that, and naming it is what lets the board explain itself.
   it('blocks a card no rung names an agent or a team for', async () => {
-    await arm({ agentKind: null, teamSlug: null });
+    await arm({ agentKind: null, agentId: null, teamSlug: null });
     const orphan = await addTask('nothing to run me', 'todo', 0);
 
     const queue = await service.read(projectId);
@@ -1034,12 +1070,16 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.blocked).toEqual([]);
   });
 
-  it('HANDS OUT a card when its project’s overlay puts a member of its team on ask', async () => {
+  it('HANDS OUT a card when the project’s based team puts a member on ask', async () => {
     await arm({ agentKind: null, teamSlug: 'dev-team' });
-    await new TeamOverlayStoreService({ teamsDir }).save(
-      'dev-team',
-      projectId,
-      { members: { coder: { settings: { approval: 'ask' } } } },
+    await teams.createBased(
+      {
+        name: 'Dev web',
+        basedOn: 'dev-team',
+        projectId,
+        changes: { members: { coder: { settings: { approval: 'ask' } } } },
+      },
+      'dev-web',
     );
     const card = await addTask('run me as a team', 'todo', 0);
 
@@ -1049,11 +1089,23 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.blocked).toEqual([]);
   });
 
-  it('holds a card whose project overlay cannot be applied, without failing the rest of the board', async () => {
+  it('holds a card whose based team cannot be put together, without failing the rest of the board', async () => {
     await arm({ agentKind: null, teamSlug: 'dev-team' });
-    const overlays = new TeamOverlayStoreService({ teamsDir });
-    await overlays.save('dev-team', projectId, {});
-    writeFileSync(overlays.pathOf('dev-team', projectId), 'members: [');
+    await teams.createBased(
+      { name: 'Dev web', basedOn: 'dev-team', projectId },
+      'dev-web',
+    );
+    writeFileSync(
+      teams.locate('dev-web').path,
+      `name: Dev web
+project: ${projectId}
+basedOn: dev-team
+changes:
+  instructionBlocks:
+    - { id: b, title: One, text: x, audience: everyone }
+    - { id: b, title: Two, text: y, audience: everyone }
+`,
+    );
     const card = await addTask('run me as a team', 'todo', 0);
 
     const queue = await service.read(projectId);
@@ -1062,12 +1114,8 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.blocked).toMatchObject([
       {
         id: card.id,
-        reason: expect.stringMatching(
-          /^Project “[^”]+”: team “[^”]+” settings can’t be read\.$/,
-        ),
-        detail: expect.stringMatching(
-          /^\S+\.overlay\.yaml\nYAML parse error: [^\n]+$/,
-        ),
+        reason: 'Team “Dev web” can’t be put together.',
+        detail: expect.stringMatching(/dev-web\.team\.yaml\n.*Duplicate/),
         kind: 'overlay',
       },
     ]);
@@ -1078,7 +1126,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
   // reachable cause; see `TeamStoreService.save`/`delete`). Without this
   // check the card would be handed out and refused by every start.
   it('blocks a card whose team slug is not in the library, with a reason naming it', async () => {
-    await arm({ agentKind: null, teamSlug: null });
+    await arm({ agentKind: null, agentId: null, teamSlug: null });
     const card = await addTask('run me as a ghost team', 'todo', 0);
     card.teamSlug = 'ghost-team';
     await em.flush();
@@ -1107,6 +1155,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     // ordering the cap is applied to.
     await arm({
       agentKind: null,
+      agentId: null,
       teamSlug: null,
       autopilotMaxConcurrent: 1,
     });
@@ -1125,7 +1174,12 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     // A card naming nothing is broken whether or not the timer is running, and
     // a user who arms the project to find out why nothing happens has been
     // told nothing.
-    await arm({ agentKind: null, teamSlug: null, autopilotEnabled: false });
+    await arm({
+      agentKind: null,
+      agentId: null,
+      teamSlug: null,
+      autopilotEnabled: false,
+    });
     await addTask('nothing to run me', 'todo', 0);
 
     const queue = await service.read(projectId);
@@ -1144,6 +1198,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     // reached by the one door left open there.
     await arm({
       agentKind: null,
+      agentId: null,
       teamSlug: null,
       autopilotEnabled: false,
     });

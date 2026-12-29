@@ -22,11 +22,8 @@ describe('the phone viewport', () => {
     expect(viewport).not.toMatch(/maximum-scale|user-scalable/);
   });
 
-  it('asks Android to shrink the page for its keyboard, so the composer rides it', () => {
-    const viewport = /<meta\s+name="viewport"\s+content="([^"]*)"/.exec(
-      INDEX_HTML,
-    )?.[1];
-    expect(viewport).toContain('interactive-widget=resizes-content');
+  it('leaves the keyboard key to the script, which never gives it to iOS', () => {
+    expect(INDEX_HTML).not.toContain('interactive-widget');
   });
 
   it('draws the markdown editor at 16px on a phone, where iOS would zoom into it', () => {
@@ -79,7 +76,9 @@ describe('the phone viewport', () => {
         GLOBAL_CSS,
       )?.[1];
     expect(row).toMatch(/\bposition: sticky;/);
-    expect(row).toMatch(/\bbottom: 0;/);
+    expect(row).toMatch(
+      /\bbottom: min\(\s*0px,\s*calc\(var\(--keyboard-actions-skirt\) - var\(--keyboard-actions-pad, 0px\)\)\s*\);/,
+    );
     expect(row).toMatch(
       /--keyboard-actions-paint: var\(\s*--keyboard-actions-ground,\s*var\(--color-background\)\s*\);/,
     );
@@ -87,7 +86,9 @@ describe('the phone viewport', () => {
     expect(row).toMatch(
       /0 var\(--keyboard-actions-skirt\) 0 var\(--keyboard-actions-paint\)/,
     );
-    expect(row).toMatch(/--keyboard-actions-skirt: 14px;/);
+    expect(row).toMatch(
+      /--keyboard-actions-skirt: max\(14px, var\(--floating-status-room, 0px\)\);/,
+    );
     expect(row).not.toMatch(/\bpadding/);
     expect(row).toMatch(
       /0 calc\(-1 \* var\(--keyboard-actions-lift\)\) 0 var\(--keyboard-actions-paint\)/,
@@ -100,7 +101,7 @@ describe('the phone viewport', () => {
         GLOBAL_CSS,
       )?.[1];
     expect(body).toMatch(
-      /\bscroll-padding-bottom: var\(--keyboard-actions-room, 0px\);/,
+      /\bscroll-padding-bottom: calc\(\s*var\(--keyboard-actions-room, 0px\) \+\s*max\(0px, var\(--floating-status-room, 0px\) - 14px\)\s*\);/,
     );
   });
 });

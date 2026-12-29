@@ -213,24 +213,29 @@ describe('MemoryImportDialog', () => {
     ]);
   });
 
-  it('resets ticks and choices when a new preview arrives', () => {
+  it('keeps ticks and choices when the notes are read again, but never ticks one imported meanwhile', () => {
     const el = render();
     pick(el, 'row-1', 0, 'About you');
     act(() => button(el, 'Untick all').click());
+    act(() => tick(el, 'row-1').click());
+    act(() => tick(el, 'row-2').click());
     const next: MemoryImportPreviewDto = {
       rows: [
         memoryImportRow({ key: 'row-1' }),
+        memoryImportRow({ key: 'row-2', alreadyImported: true }),
+        memoryImportRow({ key: 'row-5' }),
         memoryImportRow({ key: 'row-9' }),
       ],
       sources: [],
       triageAgents: [],
     };
     const onImport = vi.fn();
+    rerender({ preview: null });
     rerender({ preview: next, onImport });
     expect(tickedKeys(el)).toEqual(['row-1', 'row-9']);
     act(() => importButton(el).click());
     expect(onImport).toHaveBeenCalledWith([
-      { key: 'row-1', type: 'feedback', projectId: null },
+      { key: 'row-1', type: 'user', projectId: null },
       { key: 'row-9', type: 'feedback', projectId: null },
     ]);
   });

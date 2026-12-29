@@ -39,6 +39,7 @@ import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import {
+  OwnValue,
   VALUE_ROW_CLASS,
   VALUE_ROW_PRESS_CLASS,
   ValueRowBody,
@@ -62,6 +63,7 @@ import { effortWords } from './effort-words';
 import {
   LOADING_MODELS_TEXT,
   modelDescription,
+  modelDisplayName,
   modelHint,
   modelLabel,
   modelTitle,
@@ -86,6 +88,7 @@ const PARAMETER = 'parameter';
 const APPROVAL = 'approval';
 const PROFILE = 'profile';
 const AGENT = 'agent';
+const ACCOUNT_ROW = 'axis:profile:';
 
 /**
  * The profile submenu's two ACTION rows — a path is never one of these, since
@@ -246,6 +249,10 @@ export interface ModelSettingsSelectProps {
   onCustomModel?: () => void;
   /** Free-text entry is open, so the "Custom…" row is the checked one. */
   customModel?: boolean;
+  /** The surface needs a model named, so none is offered as the CLI's default and an unset one asks to be picked. */
+  namedModelOnly?: boolean;
+  /** What to call the chosen model, from a surface that remembers its name after the list drops it. */
+  modelName?: string | null;
   /** The model list is still being fetched — the trigger says so. */
   loading?: boolean;
   /**
@@ -270,6 +277,10 @@ export interface ModelSettingsSelectProps {
    * and "Claude · Opus · High" at the right.
    */
   look?: 'chip' | 'row';
+  /** Which of the `row` look's two rows this is: the model with its settings, or the account it runs under. */
+  part?: 'model' | 'account';
+  /** The `row` look states a value of its own over the one it would have otherwise, in bold; `below` stands struck through before it. */
+  own?: { below?: React.ReactNode } | null;
   /** See `Select`'s `flexible`: the chip truncates its model name before it pushes a row's neighbour out. */
   flexible?: boolean;
   className?: string;
@@ -281,6 +292,8 @@ export interface InheritedModelSettings {
   label: string;
   model: string | null;
   effort: string | null;
+  /** Absent where the level above stores none. */
+  contextWindow?: string | null;
   parameterValues: Record<string, string>;
 }
 
@@ -322,6 +335,8 @@ export function modelSettingsRows(
     inherited,
     onCustomModel,
     customModel = false,
+    namedModelOnly = false,
+    modelName = null,
   } = p;
   const efforts = p.efforts.map((entry) => ({
     ...entry,
@@ -456,9 +471,9 @@ export function modelSettingsRows(
         : recentConfigDirs
     ).filter((path) => !configProfiles.some((profile) => profile.dir === path));
     return {
-      value: 'axis:profile:',
+      value: ACCOUNT_ROW,
       icon: <IdCard />,
-      label: 'Profile',
+      label: 'Account',
       // The LEAF, like the chip it replaced: a full path is a paragraph in a
       // row that has to state four other settings beside it, and the whole
       // of it is one row down. A NAMED directory says its name instead — the
@@ -478,7 +493,7 @@ export function modelSettingsRows(
         ...(configProfiles.length > 0
           ? [
               {
-                label: 'Profiles',
+                label: 'Accounts',
                 items: configProfiles.map((profile) => ({
                   value: encode(PROFILE, profile.dir),
                   // NAME over PATH, the same row `DirectorySelect` draws.
@@ -523,12 +538,12 @@ export function modelSettingsRows(
           items: [
             {
               value: encode(PROFILE, PROFILE_DEFAULT),
-              label: 'Default profile',
+              label: 'Default account',
               checked: configDir === null,
             },
             {
               value: encode(PROFILE, PROFILE_BROWSE),
-              label: 'Choose config directory…',
+              label: 'Choose settings folder…',
               icon: <FolderOpen />,
               action: true,
               ...macDialogRow(),
@@ -555,13 +570,12 @@ export function modelSettingsRows(
     return {
       value: 'axis:approval:',
       icon: <ShieldCheck />,
-      label: 'Approval',
+      label: 'Permissions',
       // The placeholder the chip used, for the same reason: a run created
       // before the selector existed runs on whatever the CLI defaults to, and
       // naming one of the modes would state a posture nobody chose.
       hint:
-        options.find((option) => option.value === approval)?.label ??
-        'cli default',
+        options.find((option) => option.value === approval)?.label ?? 'default',
       submenu: [
         {
           items: options.map((option) => ({
@@ -581,8 +595,12 @@ export function modelSettingsRows(
     label: 'Model',
     hint:
       model === null
-        ? inheritedLabel(models, inherited?.model, 'default')
-        : optionLabel(models, model),
+        ? inherited?.model
+          ? modelDisplayName(models, inherited.model)
+          : namedModelOnly
+            ? 'not picked'
+            : 'default'
+        : (modelName ?? modelDisplayName(models, model)),
     submenuSearchPlaceholder: 'Search models…',
     submenu: [
       {
@@ -600,18 +618,26 @@ export function modelSettingsRows(
               label: modelLabel(entry),
               hint: modelHint(entry),
               title: modelTitle(entry),
-              subLabel: modelDescription(entry),
+              subLabel:
+                modelDescription(entry) ??
+                (models.includes(entry) || entry.label === entry.id
+                  ? undefined
+                  : entry.id),
               checked: entry.id === model && !customModel,
             })),
-          {
-            value: encode(MODEL, DEFAULT),
-            label: inherited?.label ?? 'default model',
-            subLabel:
-              inherited === undefined
-                ? 'No model sent — the agent’s own setting decides'
-                : undefined,
-            checked: model === null && !customModel,
-          },
+          ...(namedModelOnly
+            ? []
+            : [
+                {
+                  value: encode(MODEL, DEFAULT),
+                  label: inherited?.label ?? 'Default model',
+                  subLabel:
+                    inherited === undefined
+                      ? 'No model sent — the agent’s own setting decides'
+                      : undefined,
+                  checked: model === null && !customModel,
+                },
+              ]),
           ...(onCustomModel === undefined
             ? []
             : [
@@ -670,11 +696,11 @@ export function modelSettingsRows(
     modelRow,
     axis(
       <Gauge />,
-      'Effort',
+      'Thinking',
       EFFORT,
       efforts,
       effort,
-      inherited?.label ?? 'default effort',
+      inherited?.label ?? 'default thinking',
       inherited?.effort
         ? effortWords(optionLabel(efforts, inherited.effort))
         : 'default',
@@ -694,10 +720,14 @@ export function modelSettingsRows(
       CONTEXT,
       windows,
       contextWindow,
-      'model default',
-      windowTokens !== null && windowTokens > 0
-        ? formatTokens(windowTokens)
-        : 'default',
+      inherited?.contextWindow === undefined
+        ? 'model default'
+        : inherited.label,
+      inherited?.contextWindow
+        ? optionLabel(windows, inherited.contextWindow)
+        : windowTokens !== null && windowTokens > 0
+          ? formatTokens(windowTokens)
+          : 'default',
       // Always one model's list: there is no union of window sizes to fall
       // back on, so a size outside the list is this model refusing it.
       true,
@@ -778,11 +808,14 @@ export function modelSettingsSections(
   pick: (value: string) => void,
   mainLabel?: string,
 ): PanelSection[] {
-  return menuGroupsToSections(
-    modelSettingsMenuGroups(rows, mainLabel),
-    pick,
-    true,
-  ).map((section, index) =>
+  return menuSections(modelSettingsMenuGroups(rows, mainLabel), pick);
+}
+
+function menuSections(
+  groups: MenuGroup[],
+  pick: (value: string) => void,
+): PanelSection[] {
+  return menuGroupsToSections(groups, pick, true).map((section, index) =>
     index === 0 ? section : { ...section, divider: true },
   );
 }
@@ -912,6 +945,8 @@ export function ModelSettingsSelect(
   const {
     className,
     look = 'chip',
+    part = 'model',
+    own = null,
     onAgentChange,
     flexible = false,
     agentKind,
@@ -940,6 +975,8 @@ export function ModelSettingsSelect(
     loading = false,
     settingsLoading = false,
     nextTurnOnly = false,
+    namedModelOnly = false,
+    modelName = null,
     inherited,
   } = props;
   /**
@@ -1015,6 +1052,13 @@ export function ModelSettingsSelect(
   // Every row here opens a second level, and a phone's select sheet lists only
   // rows that commit a value, so a phone drills through the composer's panel.
   const phone = useNarrowViewport();
+  const account = rows.find((row) => row.value === ACCOUNT_ROW);
+  const groups =
+    look === 'chip'
+      ? modelSettingsMenuGroups(rows)
+      : part === 'account'
+        ? (account?.submenu ?? [])
+        : modelSettingsMenuGroups(rows.filter((row) => row !== account));
   const [sheetOpen, setSheetOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [listed, setListed] = useState(models.length > 0);
@@ -1024,12 +1068,16 @@ export function ModelSettingsSelect(
     }
   }, [models.length]);
 
+  if (look === 'row' && part === 'account' && account === undefined) {
+    return <></>;
+  }
+
   // While the list is still being fetched there is nothing to open, so the chip
   // is a READOUT rather than a picker — kept from the model chip this control
   // replaced, where a pressable-but-empty picker was the thing being avoided.
   // Only before the first list: a later fetch (a profile picked in the open
   // menu) keeps the picker, so the menu the user is in stays open.
-  if (loading && models.length === 0 && !listed) {
+  if (part === 'model' && loading && models.length === 0 && !listed) {
     if (look === 'row') {
       return (
         <div data-slot="value-row" aria-busy="true" className={VALUE_ROW_CLASS}>
@@ -1053,36 +1101,41 @@ export function ModelSettingsSelect(
   const pick = (next: string): void => modelSettingsPick(props, next);
   const modelText =
     model !== null
-      ? optionLabel(models, model)
+      ? (modelName ?? modelDisplayName(models, model))
       : inherited?.model
-        ? optionLabel(models, inherited.model)
-        : look === 'chip'
-          ? 'default model'
+        ? modelDisplayName(models, inherited.model)
+        : namedModelOnly
+          ? 'Pick a model…'
           : 'Default model';
   const namedProfile =
     showProfile && offersProfile(props)
       ? {
           name:
             configDir === null
-              ? 'default profile'
+              ? 'default account'
               : configDirName(configDir, configProfiles),
           color: configProfiles.find((entry) => entry.dir === configDir)?.color,
         }
       : null;
   const chipProfile = configDir === null ? null : namedProfile;
-  const wholeText = [
-    agentShortName(identities, agentKind),
-    modelText,
-    effort === null ? null : effortWords(optionLabel(efforts, effort)),
-    chipProfile?.name ?? null,
-  ]
-    .filter((part) => part !== null)
-    .join(' · ');
+  const label = part === 'account' ? 'Account' : 'Model';
+  const wholeText =
+    part === 'account'
+      ? configDir === null
+        ? 'Default'
+        : configDirName(configDir, configProfiles)
+      : [
+          agentShortName(identities, agentKind),
+          modelText,
+          effort === null ? null : effortWords(optionLabel(efforts, effort)),
+        ]
+          .filter((word) => word !== null)
+          .join(' · ');
   const triggerLabel =
     look === 'row' ? (
-      <span className="min-w-0 truncate text-foreground max-sm:line-clamp-2 max-sm:whitespace-normal">
+      <OwnValue own={own !== null} below={own?.below}>
         {wholeText}
-      </span>
+      </OwnValue>
     ) : chipProfile === null ? (
       modelText
     ) : (
@@ -1113,11 +1166,11 @@ export function ModelSettingsSelect(
         </span>
       </span>
     );
+  const name =
+    look === 'row' && part === 'account' ? 'Account' : 'Model and its settings';
   const title = `${
-    nextTurnOnly
-      ? 'Model and its settings — apply to your next message'
-      : 'Model and its settings'
-  }${namedProfile === null ? '' : ` · Profile: ${namedProfile.name}`}`;
+    nextTurnOnly ? `${name} — apply to your next message` : name
+  }${look === 'row' || namedProfile === null ? '' : ` · Account: ${namedProfile.name}`}`;
 
   if (phone) {
     return (
@@ -1134,7 +1187,7 @@ export function ModelSettingsSelect(
           data-menu-trigger
           aria-haspopup="menu"
           aria-expanded={sheetOpen}
-          aria-label="Model and its settings"
+          aria-label={name}
           title={title}
           className={
             look === 'row'
@@ -1149,7 +1202,7 @@ export function ModelSettingsSelect(
           }
           onClick={() => setSheetOpen((current) => !current)}>
           {look === 'row' ? (
-            <ValueRowBody label="Model" value={triggerLabel} opens="menu" />
+            <ValueRowBody label={label} value={triggerLabel} opens="menu" />
           ) : (
             <>
               <Sparkles />
@@ -1162,8 +1215,8 @@ export function ModelSettingsSelect(
           open={sheetOpen}
           onClose={() => setSheetOpen(false)}
           triggerRef={triggerRef}
-          label="Model and its settings"
-          panes={[{ width: 248, sections: modelSettingsSections(rows, pick) }]}
+          label={name}
+          panes={[{ width: 248, sections: menuSections(groups, pick) }]}
         />
       </span>
     );
@@ -1172,8 +1225,8 @@ export function ModelSettingsSelect(
   return (
     <Select
       variant={look === 'chip' ? 'ghost' : look}
-      {...(look === 'row' ? { rowLabel: 'Model' } : {})}
-      aria-label="Model and its settings"
+      {...(look === 'row' ? { rowLabel: label } : {})}
+      aria-label={name}
       title={title}
       className={cn('max-w-full', className)}
       flexible={flexible}
@@ -1185,9 +1238,9 @@ export function ModelSettingsSelect(
       // Every other setting is one press away and would not fit here.
       triggerLabel={triggerLabel}
       value={null}
-      groups={modelSettingsMenuGroups(rows)}
+      groups={groups}
       onValueChange={pick}
-      stayOpenOnPick
+      stayOpenOnPick={part === 'model'}
     />
   );
 }

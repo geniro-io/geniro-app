@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -24,7 +24,6 @@ import { LabelInstructionDao } from '../../tasks/dao/label-instruction.dao';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { LabelInstruction } from '../../tasks/entity/label-instruction.entity';
 import { Task } from '../../tasks/entity/task.entity';
-import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { ProjectDao } from '../dao/project.dao';
 import { ProjectInstructionChangeDao } from '../dao/project-instruction-change.dao';
 import { Project } from '../entity/project.entity';
@@ -75,12 +74,10 @@ describe('project resource cards (in-memory sqlite)', () => {
   let labelDao: LabelInstructionDao;
   let folder: string;
   let otherFolder: string;
-  let profileDir: string;
 
   beforeAll(async () => {
     folder = mkdtempSync(join(tmpdir(), 'geniro-project-card-'));
     otherFolder = mkdtempSync(join(tmpdir(), 'geniro-project-card-'));
-    profileDir = mkdtempSync(join(tmpdir(), 'geniro-profile-'));
     orm = await MikroORM.init(
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
@@ -104,7 +101,7 @@ describe('project resource cards (in-memory sqlite)', () => {
 
   afterAll(async () => {
     await orm.close(true);
-    for (const dir of [folder, otherFolder, profileDir]) {
+    for (const dir of [folder, otherFolder]) {
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -136,10 +133,6 @@ describe('project resource cards (in-memory sqlite)', () => {
       labelDao,
       runDao,
     );
-    cards.useProfiles({
-      profileName: (dir) => (dir === profileDir ? 'Work' : dir),
-      profileDirs: () => [profileDir],
-    });
     [saveProject, deleteProject] = cards.adapters() as [
       ResourceCardAdapter,
       ResourceCardAdapter,
@@ -151,7 +144,7 @@ describe('project resource cards (in-memory sqlite)', () => {
 
   it('shows a create card with its rows, and the write creates the project', async () => {
     const prepared = await saveProject.prepare(
-      { name: 'Atlas', folder, agentKind: 'claude', approval: 'ask' },
+      { name: 'Atlas', folder, agentId: 'rosa' },
       ctx,
     );
 
@@ -164,14 +157,13 @@ describe('project resource cards (in-memory sqlite)', () => {
     expect(cardOf(prepared).rows).toEqual(
       expect.arrayContaining([
         { label: 'Name', value: 'Atlas' },
-        { label: 'Default agent or team', value: 'claude' },
-        { label: 'Approval mode', value: 'ask', vocabulary: 'approval' },
+        { label: 'Who does the work', value: 'rosa' },
       ]),
     );
     const outcome = await saveProject.write(planOf(prepared), press);
     expect(outcome).toMatchObject({ status: 'saved' });
-    expect((await service.list()).map((project) => project.name)).toEqual([
-      'Atlas',
+    expect(await service.list()).toMatchObject([
+      { name: 'Atlas', agentId: 'rosa', teamSlug: null },
     ]);
   });
 
@@ -181,10 +173,7 @@ describe('project resource cards (in-memory sqlite)', () => {
     expect(cardOf(prepared).rows).toEqual([
       { label: 'Name', value: 'Atlas' },
       { label: 'Default folder', value: expect.any(String), path: true },
-      { label: 'Default agent or team', value: '—' },
-      { label: 'Approval mode', value: 'default' },
-      { label: 'Model', value: 'default' },
-      { label: 'CLI profile', value: 'default' },
+      { label: 'Who does the work', value: '—' },
       { label: 'Group', value: '—' },
       { label: 'Autopilot', value: 'off' },
     ]);
@@ -198,35 +187,7 @@ describe('project resource cards (in-memory sqlite)', () => {
     ).toMatchObject({ ok: false, code: 'FOLDER_ALREADY_A_PROJECT' });
   });
 
-  it('names a CLI profile by its name, restores its token to the path, and refuses an unknown token or a raw path', async () => {
-    const prepared = await saveProject.prepare(
-      { name: 'Atlas', folder, configDir: configDirToken(profileDir) },
-      ctx,
-    );
-
-    expect(cardOf(prepared).rows).toContainEqual({
-      label: 'CLI profile',
-      value: 'Work',
-    });
-    expect(await saveProject.write(planOf(prepared), press)).toMatchObject({
-      status: 'saved',
-    });
-    expect((await service.list())[0]?.configDir).toBe(realpathSync(profileDir));
-    expect(
-      await saveProject.prepare(
-        { name: 'Other', folder: otherFolder, configDir: '<set:00000000>' },
-        ctx,
-      ),
-    ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
-    expect(
-      await saveProject.prepare(
-        { name: 'Other', folder: otherFolder, configDir: profileDir },
-        ctx,
-      ),
-    ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
-  });
-
-  it('refuses a team the library lacks once a team check is installed, and not before', async () => {
+  it('refuses a worker the libraries refuse once a check is installed, and two workers at once', async () => {
     expect(
       await saveProject.prepare(
         { name: 'Atlas', folder, teamSlug: 'ship-it' },
@@ -234,24 +195,34 @@ describe('project resource cards (in-memory sqlite)', () => {
       ),
     ).toMatchObject({ ok: true });
 
-    cards.useTeamCheck(async () => false);
+    cards.useWorkerCheck(async () => 'no team named ship-it in the library');
 
     expect(
       await saveProject.prepare(
         { name: 'Atlas', folder, teamSlug: 'ship-it' },
         ctx,
       ),
-    ).toMatchObject({ ok: false, code: 'TEAM_NOT_FOUND' });
+    ).toMatchObject({
+      ok: false,
+      code: 'WORKER_NOT_FOUND',
+      message: 'no team named ship-it in the library',
+    });
+    expect(
+      await saveProject.prepare(
+        { name: 'Atlas', folder, teamSlug: 'ship-it', agentId: 'rosa' },
+        ctx,
+      ),
+    ).toMatchObject({ ok: false, code: 'ONE_WORKER' });
   });
 
   it('shows only the field that changed, and refuses a write once that field moved', async () => {
     const project = await service.create({
       name: 'Board',
       folder,
-      model: 'sonnet',
+      teamSlug: 'ship-it',
     });
     const prepared = await saveProject.prepare(
-      { projectId: project.id, name: 'Board', folder, model: 'opus' },
+      { projectId: project.id, name: 'Board', folder, teamSlug: 'dev' },
       ctx,
     );
 
@@ -259,17 +230,22 @@ describe('project resource cards (in-memory sqlite)', () => {
       action: 'change',
       primary: 'Save changes',
       changes: [
-        { label: 'Model', was: 'sonnet', becomes: 'opus', tag: 'changed' },
+        {
+          label: 'Who does the work (team)',
+          was: 'ship-it',
+          becomes: 'dev',
+          tag: 'changed',
+        },
       ],
     });
-    await service.update(project.id, { model: 'haiku' });
+    await service.update(project.id, { teamSlug: 'ops' });
 
     expect(await saveProject.write(planOf(prepared), press)).toEqual({
       status: 'not-saved',
       reason:
-        'the project changed after this card was shown: model is now "haiku"',
+        'the project changed after this card was shown: teamSlug is now "ops"',
     });
-    expect((await service.get(project.id)).model).toBe('haiku');
+    expect((await service.get(project.id)).teamSlug).toBe('ops');
   });
 
   it('refuses a change that names nothing different, and raises the autopilot notice when it is turned on', async () => {
@@ -294,7 +270,7 @@ describe('project resource cards (in-memory sqlite)', () => {
       ),
     );
     expect(armed.notices).toEqual([
-      'Autopilot starts agents on the cards in todo by itself, 1 at a time.',
+      'Autopilot starts the tasks in todo by itself, 1 at a time.',
     ]);
   });
 

@@ -102,7 +102,7 @@ describe('TranscriptItem — message text', () => {
     const prose = [...container.querySelectorAll('p')].find(
       (el) => el.textContent === 'Ship it.',
     )?.parentElement;
-    expect(prose?.className.split(' ')).toContain('max-sm:text-[16px]');
+    expect(prose?.className.split(' ')).toContain('max-sm:text-[17px]');
   });
 });
 
@@ -169,7 +169,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
     );
 
     expect(note()).toContain(
-      `Change its CLI, model or profile, or wait: the usage limit resets at ${formatClockTime(new Date(resetsAt).toISOString())}, and Geniro starts it again right after.`,
+      `Change its agent app, model or account, or wait: the usage limit resets at ${formatClockTime(new Date(resetsAt).toISOString())}, and Geniro starts it again right after.`,
     );
   });
 
@@ -225,7 +225,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
     );
 
     expect(note()).toBe(
-      'Change its CLI, model or profile for this run; the conversation carries on.',
+      'Change its agent app, model or account for this chat; the conversation carries on.',
     );
   });
 
@@ -237,7 +237,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
     );
 
     expect(note()).toBe(
-      'Change its CLI, model or profile for this run; the conversation carries on.',
+      'Change its agent app, model or account for this chat; the conversation carries on.',
     );
   });
 
@@ -280,11 +280,9 @@ describe('TranscriptItem — late script result that opened a turn', () => {
       '[data-slot="late-result-divider"]',
     );
     expect(divider).not.toBeNull();
-    expect(divider?.textContent).toBe(
-      'The agent continued with the result of geniro.call_agent',
-    );
+    expect(divider?.textContent).toBe('The agent went on with the result');
     expect(divider?.querySelector('[title]')?.getAttribute('title')).toBe(
-      'The agent continued with the result of geniro.call_agent',
+      'The agent went on with the result of geniro.call_agent',
     );
     expect(container.textContent).not.toContain('finished after the script');
   });
@@ -299,8 +297,9 @@ describe('TranscriptItem — late script result that opened a turn', () => {
       />,
     );
 
-    expect(container.textContent).toBe(
-      'The agent continued with the results of geniro.call_agent and geniro.show_chart',
+    expect(container.textContent).toBe('The agent went on with the results');
+    expect(container.querySelector('[title]')?.getAttribute('title')).toBe(
+      'The agent went on with the results of geniro.call_agent and geniro.show_chart',
     );
   });
 
@@ -308,7 +307,7 @@ describe('TranscriptItem — late script result that opened a turn', () => {
     render(<TranscriptItem item={item('system', opened)} />);
 
     expect(container.textContent).toBe(
-      'The agent continued with a script result',
+      'The agent went on with a script result',
     );
   });
 });
@@ -508,7 +507,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
     expect(slot('label')?.textContent).toBe('Question from');
     expect(slot('title')?.textContent).toBe('Epilogue');
     expect(slot('face')?.getAttribute('data-face')).toBe('member');
-    expect(slot('handle')?.textContent).toBe('call-1');
+    expect(slot('handle')).toBeNull();
     expect(slot('text')?.textContent).toContain('Which color?');
     const picks = [
       ...container.querySelectorAll<HTMLButtonElement>('[role="group"] button'),
@@ -696,7 +695,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       ),
     ).toEqual(['no-answer']);
     expect(slot('outcome')?.textContent).toBe(
-      'No turn of its caller was left to answer, so it went on without an answer.',
+      'Its caller never answered: what it asked about was not allowed. It went on without an answer.',
     );
     expect(container.textContent).not.toContain('Orphaned');
   });
@@ -829,7 +828,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
     expect(slot('card')?.getAttribute('data-kind')).toBe('failed');
     expect(slot('label')?.textContent).toBe('Failed');
     expect(slot('title')?.textContent).toBe('Orchestrator');
-    expect(slot('handle')?.textContent).toBe('call-4');
+    expect(slot('handle')).toBeNull();
     expect(container.querySelector('[data-role="note"]')).toBeNull();
 
     render(
@@ -939,7 +938,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('Turn done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('a system advisory renders as a red expandable row with full details on click', () => {
@@ -1143,7 +1142,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       />,
     );
     expect(container.textContent).toContain('Failed');
-    expect(container.textContent).not.toContain('Turn done');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -1155,7 +1154,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       />,
     );
     expect(container.textContent).toContain('Stopped');
-    expect(container.textContent).not.toContain('Turn done');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -1166,7 +1165,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('Turn done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('a member’s turn end reads its time off its own row when the transcript measured none, and states none for a zero', () => {
@@ -1189,7 +1188,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       </MemberTurnEndsContext.Provider>,
     );
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
-      'Turn done · 7.6s · $0.21',
+      'Done · 7.6s · $0.21',
     );
 
     render(
@@ -1198,7 +1197,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       </MemberTurnEndsContext.Provider>,
     );
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
-      'Turn done · $0.21',
+      'Done · $0.21',
     );
   });
 
@@ -1232,7 +1231,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
       </MemberTurnEndsContext.Provider>,
     );
     expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
-      'Turn done · 7.6s · $0.21',
+      'Done · 7.6s · $0.21',
     );
 
     render(
@@ -1275,7 +1274,7 @@ describe('TranscriptItem — message rows, delegated work', () => {
         })}
       />,
     );
-    expect(container.textContent).toContain('sub-agent');
+    expect(container.textContent).toContain('helper');
   });
 });
 
@@ -1311,10 +1310,10 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
     // Without the card there is no other record of the answer — dropping the
     // row unconditionally would erase it from the history.
     expect(renderVerdict({ id: 'req-4', allow: true }, new Set())).toContain(
-      '✓ tool approved',
+      '✓ allowed',
     );
     expect(renderVerdict({ id: 'req-5', allow: false }, new Set())).toContain(
-      '✗ tool denied',
+      '✗ not allowed',
     );
     expect(
       renderVerdict({ id: 'req-6', allow: true, answer: 'Blue' }, new Set()),
@@ -1323,7 +1322,7 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
 
   it('keeps a verdict that carries no request id — nothing can vouch for it', () => {
     expect(renderVerdict({ allow: true }, new Set(['req-1']))).toContain(
-      '✓ tool approved',
+      '✓ allowed',
     );
   });
 });
@@ -1462,7 +1461,7 @@ describe('turn_complete — how long the turn worked', () => {
     // reads 1 either way, so that assertion passed with the fix reverted.
     const line = container.querySelector('[data-slot="turn-end"] > span');
     expect(line?.childNodes.length).toBe(1);
-    expect(line?.textContent).toBe('Turn done \u00b7 7.6s \u00b7 $0.21');
+    expect(line?.textContent).toBe('Done \u00b7 7.6s \u00b7 $0.21');
   });
 
   it('withholds the split when the CLI reports more API time than turn time', () => {
@@ -1482,7 +1481,7 @@ describe('turn_complete — how long the turn worked', () => {
     const title =
       container.querySelector('[title]')?.getAttribute('title') ?? '';
     expect(title).toBe(
-      'How long the agent worked, as the CLI itself measured it',
+      'How long the agent worked, as the agent app itself measured it',
     );
     expect(title).not.toContain('own work');
   });
@@ -1492,7 +1491,7 @@ describe('turn_complete — how long the turn worked', () => {
     // separator or an empty duration would be a regression on every historical
     // chat, whose rows predate the field entirely.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.211 } })} />);
-    expect(container.textContent).toBe('Turn done · $0.21');
+    expect(container.textContent).toBe('Done · $0.21');
   });
 
   it('ends a turn the user stopped on the figures a done turn shows', () => {
@@ -1525,7 +1524,7 @@ describe('turn_complete — how long the turn worked', () => {
     id: 'bill-1',
   };
 
-  it('states the last bill of work stopped between turns on the Stop line, with no Turn done under it', () => {
+  it('states the last bill of work stopped between turns on the Stop line, with no Done under it', () => {
     const stop = {
       ...item('turn_cancelled', { reason: 'cancelled' }, null),
       id: 'stop-1',
@@ -1678,7 +1677,7 @@ describe('TranscriptItem — a turn refused for its login', () => {
       </CliLoginContext.Provider>,
     );
 
-  it('explains a login macOS withholds and offers Re-check, never a sign-in', async () => {
+  it('explains a login macOS withholds and offers Check again, never a sign-in', async () => {
     const recheck = vi.fn(() => Promise.resolve(true));
     renderRow('unreadable', recheck);
 
@@ -1686,7 +1685,7 @@ describe('TranscriptItem — a turn refused for its login', () => {
     expect(container.textContent).not.toContain('Not logged in');
     expect(button('Sign in')).toBeUndefined();
 
-    await act(async () => button('Re-check')!.click());
+    await act(async () => button('Check again')!.click());
     expect(recheck).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain('macOS still refuses it.');
   });
@@ -1734,7 +1733,7 @@ describe('TranscriptItem — a turn refused for its login', () => {
 
     draw('/cfg/work');
     expect(container.textContent).toContain('Not logged in');
-    expect(button('Re-check')).toBeUndefined();
+    expect(button('Check again')).toBeUndefined();
     await act(async () => button('Sign in')!.click());
     expect(signIn).toHaveBeenCalledWith('/cfg/work');
 
@@ -1747,13 +1746,13 @@ describe('TranscriptItem — a turn refused for its login', () => {
     renderRow('needed');
     expect(container.textContent).toContain('Not logged in');
     expect(button('Sign in')).toBeDefined();
-    expect(button('Re-check')).toBeUndefined();
+    expect(button('Check again')).toBeUndefined();
   });
 
   it('offers neither once the account works again', () => {
     renderRow('working');
     expect(button('Sign in')).toBeUndefined();
-    expect(button('Re-check')).toBeUndefined();
+    expect(button('Check again')).toBeUndefined();
   });
 });
 
@@ -1814,6 +1813,16 @@ describe('TranscriptItem — Retry on a failed turn', () => {
 
   it('offers no Retry once that row has been tried', () => {
     draw([7], vi.fn());
+
+    expect(retryButton()).toBeUndefined();
+  });
+
+  it('offers no Retry on a failure inside a call, which a run’s Retry never runs again', () => {
+    render(
+      <RetryContext.Provider value={{ retry: vi.fn(), tried: new Set() }}>
+        <TranscriptItem item={{ ...failed, inCall: 'call-1' }} />
+      </RetryContext.Provider>,
+    );
 
     expect(retryButton()).toBeUndefined();
   });
@@ -1965,21 +1974,21 @@ describe('TranscriptItem — a message a Stop dropped', () => {
     expect(notice?.querySelector('button')).toBeNull();
   });
 
-  it('says what the CLI said when it refused the message', () => {
-    render(
-      <NotSentMessagesContext.Provider
-        value={{
-          unsent: new Map([['d-1', 'turn already finishing']]),
-          resend: null,
-        }}>
-        <TranscriptItem item={userRow} />
-      </NotSentMessagesContext.Provider>,
-    );
+  it.each(['turn already finishing', 'The folder /tmp/gone was deleted'])(
+    'says why it was not delivered without blaming the agent (%s)',
+    (reason) => {
+      render(
+        <NotSentMessagesContext.Provider
+          value={{ unsent: new Map([['d-1', reason]]), resend: null }}>
+          <TranscriptItem item={userRow} />
+        </NotSentMessagesContext.Provider>,
+      );
 
-    expect(
-      container.querySelector('[data-slot="not-sent-notice"]')?.textContent,
-    ).toBe('Not sent — the agent refused it (turn already finishing)');
-  });
+      expect(
+        container.querySelector('[data-slot="not-sent-notice"]')?.textContent,
+      ).toBe(`Not sent — it could not be delivered (${reason})`);
+    },
+  );
 
   it('leaves a message the turn did take unmarked', () => {
     render(
@@ -2448,7 +2457,7 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
         nodes={NODES}
       />,
     );
-    expect(tails()).toEqual(['· told Orchestrator mid-turn']);
+    expect(tails()).toEqual(['· told Orchestrator mid-reply']);
   });
 
   it('says on each card of a wake row that the lead was woken', () => {
@@ -2480,7 +2489,10 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
         nodes={NODES}
       />,
     );
-    expect(tails()).toEqual(['· woke Orchestrator', '· woke Orchestrator']);
+    expect(tails()).toEqual([
+      '· Orchestrator went on',
+      '· Orchestrator went on',
+    ]);
   });
 
   it('draws the ending of a call no one was told of as a card with no tail, its reason in words', () => {
@@ -2800,7 +2812,7 @@ describe('TranscriptItem — a told question its caller answers or passes on', (
     expect(slot('card')?.getAttribute('data-kind')).toBe('no-answer');
     expect(slot('text')?.textContent).toContain('Which color?');
     expect(slot('outcome')?.textContent).toBe(
-      'No turn of its caller was left to answer, so it went on without an answer.',
+      'Its caller never answered: what it asked about was not allowed. It went on without an answer.',
     );
 
     render(
@@ -2810,6 +2822,28 @@ describe('TranscriptItem — a told question its caller answers or passes on', (
       </CallAnswerPairsContext.Provider>,
     );
     expect(container.textContent).toBe('');
+  });
+
+  it('says that a callee stopped without an answer was stopped', () => {
+    const stopped = {
+      ...item('system', {
+        severity: 'info',
+        orphanQuestion: {
+          callId: 'call-1',
+          callee: 'Epilogue',
+          calleeNodeId: 'epilogue',
+          outcome: 'stopped',
+        },
+      }),
+      id: 'orphan-1',
+      seq: 2,
+    };
+    render(
+      <CallAnswerPairsContext.Provider value={pairCallAnswers([told, stopped])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('outcome')?.textContent).toMatch(/not allowed.*stopped/);
   });
 });
 
@@ -2830,7 +2864,7 @@ describe('TranscriptItem — a Geniro MCP server a turn could not use', () => {
       container.querySelector('[data-slot="mcp-notes-row"]'),
     ).not.toBeNull();
     expect(container.querySelector('[data-role="warning"]')).toBeNull();
-    expect(container.querySelector('a[href="#/settings/mcp"]')).not.toBeNull();
+    expect(container.querySelector('a[href="#/mcp"]')).not.toBeNull();
   });
 });
 
@@ -2883,7 +2917,7 @@ describe('TranscriptItem — an ending its caller was told and then woken for', 
     expect(full?.textContent).toContain('REPORT: all green.');
     expect(line?.hasAttribute('data-repeat')).toBe(true);
     expect(line?.textContent).toMatch(
-      /^Donecall-2· woke .+ after Epilogue finished$/,
+      /^Done· .+ went on after Epilogue finished$/,
     );
   });
 
@@ -2891,5 +2925,102 @@ describe('TranscriptItem — an ending its caller was told and then woken for', 
     const [, line] = draw('failed');
     expect(line?.getAttribute('data-kind')).toBe('failed');
     expect(line?.textContent).toMatch(/after Epilogue failed$/);
+  });
+});
+
+describe('TranscriptItem — what Geniro says about a pull request', () => {
+  it('draws the news as one line that opens on the exact words the agent was told', () => {
+    const told =
+      'Geniro checked pull request #12 after all its checks finished (commit aaaaaaa).\n\nFind the cause, fix it and push to the same branch. Do not merge.';
+    render(
+      <TranscriptItem
+        item={item(
+          'system',
+          {
+            severity: 'info',
+            message: 'CI failed on #12',
+            woke: false,
+            pullRequestChecks: [
+              {
+                key: 'k',
+                delivery: 'd1',
+                label: '#12',
+                url: 'https://github.com/o/r/pull/12',
+                failed: ['Unit tests'],
+                conflict: false,
+                try: 1,
+                maxTries: 3,
+                text: told,
+              },
+            ],
+          },
+          null,
+        )}
+      />,
+    );
+    const line = container.querySelector<HTMLButtonElement>(
+      '[data-slot="pull-request-news"] button',
+    )!;
+    expect(line.textContent).toContain('CI failed on #12');
+    expect(container.textContent).not.toContain('Find the cause');
+
+    act(() => line.click());
+
+    expect(container.querySelector('pre')?.textContent).toBe(told);
+  });
+
+  it('names Geniro as the author of a flag no agent raised', () => {
+    render(
+      <TranscriptItem
+        item={item(
+          'user_flag',
+          { message: 'CI still fails on #12', nodeId: null },
+          null,
+        )}
+        nodes={NODES}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="user-flag"]')?.textContent,
+    ).toContain('Geniro');
+  });
+});
+
+describe('TranscriptItem — commands a restart stopped', () => {
+  const stored = (message: string): ChatItem =>
+    item('system', {
+      severity: 'warning',
+      caption: 'commands stopped',
+      message,
+    });
+  const press = (): HTMLButtonElement | null =>
+    container.querySelector('[data-slot="commands-stopped"] button');
+
+  it('says it in one line, a row stored with the daemon’s own words included, and opens on the commands', () => {
+    render(
+      <TranscriptItem
+        item={stored(
+          'The daemon stopped unexpectedly, which stopped 1 background command:\n- pnpm dev\nThey were not started again.',
+        )}
+      />,
+    );
+    expect(container.textContent).toContain(
+      'Geniro restarted and stopped 1 running command',
+    );
+    expect(container.textContent).not.toContain('pnpm dev');
+    act(() => press()!.click());
+    expect(container.textContent).toContain('pnpm dev');
+  });
+
+  it('offers nothing to open when no command is listed', () => {
+    render(
+      <TranscriptItem
+        item={stored(
+          'The daemon was restarted, which stopped 2 background commands:\nThey were not started again.',
+        )}
+      />,
+    );
+    expect(container.textContent).toContain('stopped 2 running commands');
+    expect(press()).toBeNull();
   });
 });

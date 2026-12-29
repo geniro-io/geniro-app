@@ -14,6 +14,7 @@ export interface InterruptedRunsDeps {
       cause: InterruptCause,
       detail: string | null,
       unattended: boolean,
+      lastSeenAt: number | null,
     ) => Promise<void>;
   };
   teams: {
@@ -21,6 +22,7 @@ export interface InterruptedRunsDeps {
       cause: InterruptCause,
       detail: string | null,
       unattended: boolean,
+      lastSeenAt: number | null,
     ) => Promise<void>;
   };
   tasks: { settleCutOffCards: (projectId: null) => Promise<void> };
@@ -59,7 +61,7 @@ export async function closeInterruptedRuns(
   deps: InterruptedRunsDeps,
 ): Promise<PreviousStop> {
   const stop = deps.readStop();
-  const { cause, detail } = stop;
+  const { cause, detail, lastSeenAt } = stop;
   const unattended = deps.unattended ?? true;
   // Before the reconciles: a record left over from an update the daemon then
   // crashed out of must not be continued unasked, nor read as already announced.
@@ -77,8 +79,8 @@ export async function closeInterruptedRuns(
       );
     });
   }
-  await deps.chats.reconcileOrphanedRuns(cause, detail, unattended);
-  await deps.teams.reconcileOrphanedRuns(cause, detail, unattended);
+  await deps.chats.reconcileOrphanedRuns(cause, detail, unattended, lastSeenAt);
+  await deps.teams.reconcileOrphanedRuns(cause, detail, unattended, lastSeenAt);
   await deps.tasks.settleCutOffCards(null).catch((err: unknown) => {
     deps.logError(
       `boot settle of interrupted task cards failed: ${err instanceof Error ? err.message : String(err)}`,

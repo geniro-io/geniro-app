@@ -146,6 +146,9 @@ interface Stamped {
   state: RunStateDto;
   /** A read of {@link runId} has answered, a failed one included. */
   answered: boolean;
+  /** The connection that read went over: a phone keeps its `api` over a reconnect, the Mac gets a new one. */
+  api: Pick<ChatsApi, 'readRunState'> | null;
+  reconnectNonce: number;
 }
 
 /** An announce that can move what the run holds, rather than what it is doing. */
@@ -192,11 +195,14 @@ export function useRunState(
   refresh: () => void;
   loaded: boolean;
   fresh: boolean;
+  current: boolean;
 } {
   const [read, setRead] = useState<Stamped>(() => ({
     runId,
     state: EMPTY,
     answered: false,
+    api,
+    reconnectNonce,
   }));
   // The last answer of each run this hook read, kept so a run opened again answers
   // from it in the render of the switch, before its own read lands.
@@ -225,7 +231,13 @@ export function useRunState(
 
   useEffect(() => {
     if (api === null || runId === null) {
-      setRead({ runId, state: EMPTY, answered: api === null });
+      setRead({
+        runId,
+        state: EMPTY,
+        answered: api === null,
+        api,
+        reconnectNonce,
+      });
       return;
     }
     let cancelled = false;
@@ -243,18 +255,20 @@ export function useRunState(
         .then((state) => {
           if (!cancelled) {
             answers.save(runId, state);
-            setRead({ runId, state, answered: true });
+            setRead({ runId, state, answered: true, api, reconnectNonce });
           }
         })
         // A state that could not be read leaves what the window holds standing,
         // never an error over a working conversation.
         .catch(() => {
           if (!cancelled) {
-            setRead((prev) =>
-              prev.runId === runId
-                ? { ...prev, answered: true }
-                : { runId, state: EMPTY, answered: true },
-            );
+            setRead((prev) => ({
+              runId,
+              state: prev.runId === runId ? prev.state : EMPTY,
+              answered: true,
+              api,
+              reconnectNonce,
+            }));
           }
         })
         .finally(() => {
@@ -327,5 +341,12 @@ export function useRunState(
     // Only this opening's own read says what the run holds now; the window and
     // the kept state may be older.
     fresh: own && read.answered,
+    // The same over this connection: until then the state is from before a drop.
+    current:
+      runId === null ||
+      (own &&
+        read.answered &&
+        read.api === api &&
+        read.reconnectNonce === reconnectNonce),
   };
 }

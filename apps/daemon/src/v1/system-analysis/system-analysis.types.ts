@@ -5,6 +5,7 @@ import {
   AgentFlagWireSchema,
   DigestToolUsageSchema,
   ItemWireSchema,
+  MAX_RECOMMENDATIONS,
   RecommendationIdSchema,
   RunWireSchema,
   ScriptTurnsSchema,
@@ -373,7 +374,7 @@ export type SystemApplyAction = z.infer<typeof SystemApplyActionSchema>;
 
 export const SystemApplySchema = z.object({
   cardSeq: z.number().int().min(0),
-  ids: z.array(RecommendationIdSchema).max(50),
+  ids: z.array(RecommendationIdSchema).max(MAX_RECOMMENDATIONS),
   action: SystemApplyActionSchema,
   projectId: z.string().min(1).optional(),
   clientMessageId: z.string().min(1).max(200),

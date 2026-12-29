@@ -179,10 +179,11 @@ export interface AgentUsage {
   /**
    * The prompt of the turn's FIRST request, counted like {@link contextTokens}:
    * what a session that opened on this turn started with, before its own tool
-   * calls grew it. Absent or null when the CLI does not break a turn into
-   * requests.
+   * calls grew it. Absent or null when that request was not seen.
    */
   firstRequestContextTokens?: number | null;
+  /** Set with a figure read off the CLI's stream. */
+  firstRequestFromStream?: true;
   /**
    * The window that context is measured against, as the CLI reports it for the
    * model it actually ran (claude: 1M for `claude-opus-5[1m]`, 200k for the
@@ -1463,6 +1464,7 @@ type AgentEventBody =
       caption?: string;
       /** Names a notice true of the whole run: its thread gets it once, whichever agent says it. */
       oncePerRun?: string;
+      oncePerInstall?: string;
     }
   | {
       /**
@@ -2948,12 +2950,14 @@ export interface AgentTitleInput {
 }
 
 /**
- * A one-off question put to a CLI outside any conversation, answered in plain
- * text. `model` null takes the adapter's own cheap default.
+ * A question asked on a system prompt of its own, with no tools, hooks or
+ * personal instructions. The model is always named: this is billed to the
+ * user, so a missing one is refused by the type rather than filled in.
  */
-export interface AgentAskInput {
+export interface AgentPlainAskInput {
+  system: string;
   prompt: string;
-  model: string | null;
+  model: string;
   /** The profile to ask under; null = the CLI's default. */
   configDir: string | null;
   /** As on {@link AgentTurnInput}; absent = the ask's own default. */
@@ -2961,6 +2965,101 @@ export interface AgentAskInput {
   contextWindow?: string | null;
   modelParameters?: Record<string, string> | null;
 }
+
+/**
+ * Why a plain question got no answer: the account is out of its allowance, the
+ * network is down, or anything else (a refused model or login, a deadline).
+ */
+export type AgentPlainFailure = 'limited' | 'unreachable' | 'refused';
+
+/** `usage` is what the CLI reported spending, answered or not. */
+export type AgentPlainAnswer = { usage: AgentUsage | null } & (
+  { text: string; failure: null } | { text: null; failure: AgentPlainFailure }
+);
+
+/**
+ * What a server says a tool does: `reads` (its read-only mark), `changes` (its
+ * destructive mark), or `unmarked`, neither.
+ */
+export type AgentStepToolMark = 'reads' | 'changes' | 'unmarked';
+
+/** One MCP server as the CLI met it for a step. */
+export interface AgentStepServerReading {
+  server: string;
+  status: 'connected' | 'needs_sign_in' | 'unavailable' | 'missing';
+  /** The address an account connector is told apart by, or null. */
+  address: string | null;
+  tools: { name: string; mark: AgentStepToolMark }[];
+}
+
+/** One tool of one server, by the names the CLI gives them. */
+export interface AgentStepTool {
+  server: string;
+  tool: string;
+}
+
+/** The only MCP servers a step may meet: each named as the CLI names it. */
+export interface AgentStepServersInput {
+  /** The profile it runs under; null = the CLI's default. */
+  configDir: string | null;
+  /** The folder whose own servers count, and where command servers run. */
+  cwd: string;
+  /** Servers of the user's own CLI, account connectors among them. */
+  own: readonly { name: string; address: string | null }[];
+  gateway: readonly AgentMcpGatewayServer[];
+}
+
+/**
+ * One question put to the CLI with a few named MCP tools and nothing else of
+ * the user's or the CLI's: no other tool, server, hook, permission rule or
+ * saved session.
+ */
+export interface AgentStepInput extends AgentStepServersInput {
+  model: string;
+  system: string;
+  prompt: string;
+  /** The JSON schema the answer must match. */
+  schema: Record<string, unknown>;
+  allowed: readonly AgentStepTool[];
+  /** Every other tool known of those servers, refused by name. */
+  refused: readonly AgentStepTool[];
+  maxTurns: number;
+  /** Judges the servers as they stand now; a reason sends no question at all. */
+  refusal: (servers: readonly AgentStepServerReading[]) => string | null;
+}
+
+export type AgentStepFailure =
+  | 'servers'
+  | 'limited'
+  | 'signed_out'
+  | 'unreachable'
+  | 'other_tools'
+  | 'too_many_turns'
+  | 'no_answer'
+  | 'failed';
+
+/** `asked` is false when the model was never called. */
+export type AgentStepAnswer = { usage: AgentUsage | null; asked: boolean } & (
+  | { data: unknown; failure: null }
+  | {
+      failure: AgentStepFailure;
+      detail: string | null;
+      resetsAt: string | null;
+    }
+);
+
+/** A title, null when the CLI gave none, and what asking for it spent on which model. */
+export interface AgentTitleAnswer {
+  title: string | null;
+  model: string | null;
+  usage: AgentUsage | null;
+}
+
+/** How long {@link AgentPlainAskInput} may take unless the caller says otherwise. */
+export const PLAIN_ASK_TIMEOUT_MS = 15_000;
+
+/** How long naming a chat may take: the alternative to waiting is the derived title for good. */
+export const TITLE_TIMEOUT_MS = 60_000;
 
 export interface AgentSessionImportInput {
   /** The id, as {@link AgentSessionRecord.id} spelled it. */
@@ -3372,6 +3471,12 @@ export interface AgentCommandOptions {
    */
   processGroup?: boolean;
   /**
+   * Files this command must not read, for a CLI that loads one of the user's
+   * own with no switch against it: macOS refuses it the read, and it goes on as
+   * if there were none. Not combined with {@link pty}.
+   */
+  unreadable?: readonly string[];
+  /**
    * Resolve with the command's OUTPUT — stdout AND stderr — whatever its exit
    * status, instead of the usual `null`-on-failure.
    *
@@ -3448,6 +3553,12 @@ export interface AgentCommandOptions {
    * group path, like {@link stdinWrites}.
    */
   converse?: (stdout: string) => readonly string[];
+  /**
+   * Handed a writer to the child's stdin right after the spawn, for a dialogue
+   * that has to ask again after a pause, which {@link converse} cannot. Writes
+   * after the child is gone are dropped. Implies the group path.
+   */
+  onStdin?: (write: (frame: string) => void) => void;
   /**
    * The most stdout (plus captured stderr) this read may accumulate before it
    * gives up, in characters. Default 1M — enough for every listing but one:
@@ -3592,6 +3703,11 @@ export interface AgentTurnInput {
    * without `followUp.consumptionReported`.
    */
   onPromptTaken?: () => void;
+  /**
+   * Runs when a driver that writes this turn's prompt itself has written it.
+   * Never on a CLI with `followUp.consumptionReported`.
+   */
+  onPromptSent?: () => void;
   /** How long the turn may be silent before it is failed; absent, the usual deadline. */
   silenceDeadlineMs?: number;
   /**
@@ -3718,10 +3834,9 @@ export interface AgentTurnInput {
    * geniro's report ask, as stored on `Run.taskInstructions`. Undefined for
    * every run no card started.
    *
-   * A peer of {@link customInstructions} rather than joined into it, for the
-   * reason the two are separate columns: the user can purge their own text,
-   * and that purge must not reach this. `turnInstructionParts` ranks it
-   * directly after the user's own text.
+   * A peer of {@link customInstructions} rather than joined into it: the two
+   * have different owners. `turnInstructionParts` ranks it directly after the
+   * user's own text.
    */
   taskInstructions?: string | null;
   /**
@@ -4730,6 +4845,14 @@ export type HandoffResult =
 export const AGENT_ICON_NAMES = ['bot', 'terminal', 'code'] as const;
 export type AgentIconName = (typeof AGENT_ICON_NAMES)[number];
 
+/** A vendor's own logo as SVG markup, drawn for a light and a dark theme. */
+export interface AgentMark {
+  readonly light: string;
+  readonly dark: string;
+  /** The file keeps its owner's clear space round the drawing, so the slot draws it larger. */
+  readonly padded: boolean;
+}
+
 /**
  * One charge as the ACCOUNT behind a CLI reports it NOW — an element of what
  * `AgentAdapter.fetchAccountSpend` answers.
@@ -4804,6 +4927,10 @@ export type AgentOptionSpec = Readonly<z.infer<typeof AgentOptionSpecSchema>>;
 /** The sentence every {@link AgentOptionSpec.description} ends with. */
 export const AGENT_OPTION_TIMING = 'Applies from each chat’s next message.';
 
+/** Why a plugin's agent step does not run on a CLI nobody has measured it on. */
+export const agentStepUnmeasured = (shortName: string): string =>
+  `Geniro has not proved that ${shortName} can be held to a plugin’s read-only tools.`;
+
 /** What the INSTALLED binary can put on a live stream — see `AdapterConfig.liveStream`. */
 export interface LiveStreamSupport {
   /** Partial assistant text and tool-call framing: a turn may set `streamPartials`. */
@@ -4859,6 +4986,7 @@ export interface AdapterConfig {
     readonly state?: readonly string[];
     readonly leftovers?: readonly string[];
   };
+  readonly installNoticeIds?: readonly string[];
   readonly ollama?: {
     readonly args: readonly string[];
     readonly env: Readonly<Record<string, string>>;
@@ -4886,6 +5014,8 @@ export interface AdapterConfig {
      * maps to its own icons, so no surface keeps a per-CLI icon table.
      */
     readonly icon: AgentIconName;
+    /** Only where the vendor's brand rules let a third party show its logo. */
+    readonly mark: AgentMark | null;
   };
   /**
    * The model this CLI offers for light background work — a lessons
@@ -4949,6 +5079,16 @@ export interface AdapterConfig {
    * Meaningless when `questionToolName` is null; declare it false there.
    */
   readonly questionsCostAskPosture: boolean;
+  /**
+   * Whether refusing a question of {@link questionToolName} hands the model
+   * the refusal's own words (`respondApproval`'s `denyMessage`) and lets its
+   * turn go on. False where the refusal carries none: the model would go on
+   * without learning why, so a callee's question that can only be refused in
+   * silence stops its turn instead.
+   *
+   * Meaningless when `questionToolName` is null; declare it false there.
+   */
+  readonly questionRefusalCarriesWords: boolean;
   /**
    * Why this CLI's model has no question tool of its own, or null when the
    * CLI gives it one.
@@ -5203,11 +5343,17 @@ export interface AdapterConfig {
    */
   readonly effortsUnavailableReason: string | null;
   /**
-   * Why `AgentAdapter.askOnce` cannot put a one-off question to this CLI, or
+   * Why `AgentAdapter.askPlain` cannot put a one-off question to this CLI, or
    * null when it can. MUST agree with the method: null here means the adapter
    * overrides it.
    */
   readonly oneShotAskUnavailableReason: string | null;
+  /**
+   * Why `AgentAdapter.runStep` cannot hold this CLI to a few named MCP tools,
+   * or null when it can. MUST agree with the method: null here means the
+   * adapter overrides it and `readStepServers`.
+   */
+  readonly agentStepUnavailableReason: string | null;
   /**
    * The switches this CLI offers that geniro has no generic axis for, in the
    * order the Settings card draws them. Published on `GET /v1/capabilities`,

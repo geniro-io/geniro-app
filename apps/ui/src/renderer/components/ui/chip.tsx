@@ -49,8 +49,8 @@ const chipVariants = cva(
        * secondary text). Both grow on a phone, as the sheet draws them.
        */
       look: {
-        flat: '',
-        h: 'bg-accent',
+        flat: 'max-sm:text-[13px]',
+        h: 'bg-accent max-sm:text-[13px]',
         pill: 'gap-[7px] rounded-[14px] pr-[9px] pl-[11px] shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[34px] max-sm:rounded-[17px] max-sm:pr-[12px] max-sm:pl-[14px] max-sm:text-[14.5px]',
         suggestion:
           'h-[26px] rounded-[13px] px-[10px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[32px] max-sm:rounded-[16px] max-sm:px-[13px] max-sm:text-[14px]',
@@ -98,7 +98,10 @@ function ChipChevron({ className }: { className?: string }): React.JSX.Element {
   return (
     <ChevronDown
       aria-hidden
-      className={cn('pointer-events-none size-[12px] text-hint', className)}
+      className={cn(
+        'pointer-events-none size-[12px] shrink-0 text-hint',
+        className,
+      )}
     />
   );
 }

@@ -48,6 +48,8 @@ describe('TeamActionsService (in-memory sqlite)', () => {
   let actions: ChatActionsService;
   let publisher: ActionPublishService;
   let sendMessage: ReturnType<typeof vi.fn>;
+  const sent = (count: number): unknown[][] =>
+    sendMessage.mock.calls.map((call: unknown[]) => call.slice(0, count));
   let chatSend: ReturnType<typeof vi.fn>;
   let sendCallMessage: ReturnType<typeof vi.fn>;
   let pressMessage: SurfacePressMessage;
@@ -161,12 +163,14 @@ describe('TeamActionsService (in-memory sqlite)', () => {
 
     const result = await service.press('run-w', seq, 'client-1', 'remote');
 
-    expect(sendMessage).toHaveBeenCalledWith(
-      'run-w',
-      'From Engineer (action "PR merged"):\nPR #12 is merged — continue',
-      [],
-      'client-1',
-    );
+    expect(sent(4)).toEqual([
+      [
+        'run-w',
+        'From Engineer (action "PR merged"):\nPR #12 is merged — continue',
+        [],
+        'client-1',
+      ],
+    ]);
     expect(chatSend).not.toHaveBeenCalled();
     expect(result.outcome).toEqual({
       actionSeq: seq,
@@ -189,7 +193,7 @@ describe('TeamActionsService (in-memory sqlite)', () => {
       'desktop',
     );
 
-    expect(sendMessage).toHaveBeenCalledWith('run-w', 'deploy', [], 'c1');
+    expect(sent(4)).toEqual([['run-w', 'deploy', [], 'c1']]);
   });
 
   it('writes nothing when the run answers RUN_BUSY, so the same seq can be pressed again', async () => {
@@ -270,14 +274,16 @@ describe('TeamActionsService (in-memory sqlite)', () => {
 
       await service.pressSurface('run-w', 'form', body);
 
-      expect(sendMessage).toHaveBeenCalledWith(
-        'run-w',
-        'From Engineer (card "Release"):\nRelease\n<payload secret=hunter22>',
-        [],
-        'press-1',
-        undefined,
-        'From Engineer (card "Release"):\nRelease\n<payload secret=••••>',
-      );
+      expect(sent(6)).toEqual([
+        [
+          'run-w',
+          'From Engineer (card "Release"):\nRelease\n<payload secret=hunter22>',
+          [],
+          'press-1',
+          undefined,
+          'From Engineer (card "Release"):\nRelease\n<payload secret=••••>',
+        ],
+      ]);
     });
 
     it("sends the lead's own card to the lead unprefixed", async () => {
@@ -294,14 +300,16 @@ describe('TeamActionsService (in-memory sqlite)', () => {
       await service.pressSurface('run-w', 'form', body);
 
       expect(sendCallMessage).not.toHaveBeenCalled();
-      expect(sendMessage).toHaveBeenCalledWith(
-        'run-w',
-        'Release\n<payload secret=hunter22>',
-        [],
-        'press-1',
-        undefined,
-        'Release\n<payload secret=••••>',
-      );
+      expect(sent(6)).toEqual([
+        [
+          'run-w',
+          'Release\n<payload secret=hunter22>',
+          [],
+          'press-1',
+          undefined,
+          'Release\n<payload secret=••••>',
+        ],
+      ]);
     });
 
     it('passes a busy call back to the press instead of the lead', async () => {

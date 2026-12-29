@@ -1,6 +1,6 @@
 import type React from 'react';
 
-import { CARD_HOVER_CLASS } from './card-hover';
+import { CARD_HOVER_CLASS, CARD_PRESS_CLASS } from './card-hover';
 import { NavListItem } from './nav-list-item';
 import { cn } from './ui/utils';
 
@@ -9,10 +9,9 @@ export const LIBRARY_GRID_CLASS =
   'm-0 grid list-none grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-[12px] p-0 max-sm:grid-cols-1';
 
 /**
- * One card of a library (teams, projects): padding 16, rows 12 apart. The top
- * row holds `top` (a portrait stack, or a project's dot and name) and at its
- * right `aside`, which gives way before the name does; `menu` (the ⋯) takes the aside's slot while the card is
- * hovered or holds focus, so nothing moves, and is not drawn on a phone, where
+ * One card of the teams library: padding 16, rows 12 apart. The top row holds
+ * `top` (a portrait stack) and at its right `menu` (the ⋯), shown while the card
+ * is hovered or holds focus, so nothing moves, and not drawn on a phone, where
  * the item's own page holds it. Under it the `title`, the item's own
  * `description` in at most two lines, and one `line` of what matters now. A
  * card given a `description`, blank or null too, keeps the room of both lines,
@@ -23,7 +22,6 @@ export function LibraryCard({
   label,
   onOpen,
   top,
-  aside,
   menu,
   title,
   description,
@@ -33,7 +31,6 @@ export function LibraryCard({
   label: string;
   onOpen: () => void;
   top: React.ReactNode;
-  aside?: React.ReactNode;
   menu?: React.ReactNode;
   title?: React.ReactNode;
   description?: string | null;
@@ -41,15 +38,15 @@ export function LibraryCard({
 }): React.JSX.Element {
   const about = description?.trim() ?? '';
   const hasMenu = menu !== undefined && menu !== null;
-  const hasAside = aside !== undefined && aside !== null;
   return (
     <NavListItem
       active={false}
       activateLabel={label}
       onActivate={onOpen}
       data={{ 'data-slot': 'library-card' }}
+      activateClassName={CARD_PRESS_CLASS}
       className={cn(
-        'group/card min-w-0 rounded-card bg-card p-[16px] shadow-panel-sm is-hover:bg-accent/50',
+        'group/card min-w-0 rounded-card bg-card p-[16px] shadow-panel-sm',
         CARD_HOVER_CLASS,
       )}
       contentClassName="gap-[12px]">
@@ -57,29 +54,13 @@ export function LibraryCard({
         <div className="flex min-w-0 flex-auto items-center gap-[10px]">
           {top}
         </div>
-        <div
-          className={cn(
-            'grid min-w-0 shrink-[999] items-center justify-items-end',
-            hasAside && 'min-w-[72px]',
-          )}>
-          {!hasAside ? null : (
-            <div
-              className={cn(
-                'col-start-1 row-start-1 flex max-w-full min-w-0 items-center transition-opacity duration-fast ease-standard',
-                hasMenu &&
-                  'sm:group-focus-within/card:opacity-0 sm:group-hover/card:opacity-0',
-              )}>
-              {aside}
-            </div>
-          )}
-          {hasMenu ? (
-            <div
-              data-slot="library-card-menu"
-              className="col-start-1 row-start-1 -my-[4px] flex items-center opacity-0 transition-opacity duration-fast ease-standard group-focus-within/card:opacity-100 group-hover/card:opacity-100 max-sm:hidden">
-              {menu}
-            </div>
-          ) : null}
-        </div>
+        {hasMenu ? (
+          <div
+            data-slot="library-card-menu"
+            className="-my-[4px] flex shrink-0 items-center opacity-0 transition-opacity duration-fast ease-standard group-focus-within/card:opacity-100 group-hover/card:opacity-100 max-sm:hidden">
+            {menu}
+          </div>
+        ) : null}
       </div>
       <div className="flex min-w-0 flex-col gap-[4px]">
         {title === undefined ? null : (
@@ -104,7 +85,7 @@ export function LibraryCard({
 }
 
 /** The name of what a library card opens. */
-export function LibraryCardName({
+function LibraryCardName({
   children,
 }: {
   children: React.ReactNode;

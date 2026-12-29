@@ -4315,7 +4315,7 @@ describe('a team member’s switched-off MCP servers', () => {
       {
         type: 'notice',
         message: expect.stringContaining(
-          'the MCP servers switched off for this member stay on for this turn',
+          'the connections switched off for this agent stay on for this reply',
         ),
       },
     ]);

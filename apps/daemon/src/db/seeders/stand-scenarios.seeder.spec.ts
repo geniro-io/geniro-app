@@ -15,6 +15,7 @@ import { json } from 'node:stream/consumers';
 import { type EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { AgentLibraryStore } from '../../v1/agent-library/services/agent-library-store.service';
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
 import {
   ACTION_LABEL_MAX,
@@ -38,8 +39,10 @@ import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.ca
 import { ThreadAnswerService } from '../../v1/agents/services/thread-answer.service';
 import { foldActions } from '../../v1/agents/utils/action-fold';
 import { checkArtifactMarkup } from '../../v1/agents/utils/artifact-markup-check';
+import { unprovenGoals } from '../../v1/agents/utils/goal-check-rules';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
 import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendations-card';
+import { readRunGoals } from '../../v1/agents/utils/run-goals';
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
@@ -70,22 +73,28 @@ import { StatsService } from '../../v1/stats/services/stats.service';
 import { TeamStatsService } from '../../v1/stats/services/team-stats.service';
 import { TeamVersionsService } from '../../v1/stats/services/team-versions.service';
 import { UsageEventBus } from '../../v1/stats/services/usage-events.bus';
+import { EpicCheckDao } from '../../v1/tasks/dao/epic-check.dao';
+import { EpicPlanDao } from '../../v1/tasks/dao/epic-plan.dao';
+import { TaskDao } from '../../v1/tasks/dao/task.dao';
+import { EpicPlan } from '../../v1/tasks/entity/epic-plan.entity';
+import { LabelInstruction } from '../../v1/tasks/entity/label-instruction.entity';
 import { Task } from '../../v1/tasks/entity/task.entity';
+import { TaskView } from '../../v1/tasks/entity/task-view.entity';
+import { EpicReaderService } from '../../v1/tasks/services/epic-reader.service';
 import type { TeamChangeLogService } from '../../v1/teams/services/team-change-log.service';
 import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
-import {
-  readTeamSnapshot,
-  teamSnapshotOf,
-} from '../../v1/teams/utils/team-snapshot';
+import { readTeamSnapshot } from '../../v1/teams/utils/team-snapshot';
 import { standFixtureDb } from './__tests__/stand-fixture-db';
 import {
   ANSWERED_CARDS_RUN_ID,
   answeredCardItems,
 } from './stand-answered-cards';
+import { WORKING_RUNS_PROFILE } from './stand-epics';
 import {
   ARTIFACT_LOOKS_RUN_ID,
   BUSY_TEAM_CALL_ROWS,
+  GOALS_CONFIRM_RUN_ID,
   INBOX_CARDS_RUN_ID,
   INBOX_ONE_PAGE_RUN_ID,
   INBOX_QUESTION_PAGES_RUN_ID,
@@ -145,11 +154,13 @@ describe('standScenariosFrom', () => {
       'busy-team-thread',
       'pool-big-figures',
       'board-states',
+      'epics',
       'chat-cards',
       'command-center-feed',
       'command-center',
       'inbox-cards',
       'rich-thread',
+      'goal-checks',
       'relay-thread',
       'unsent-answers',
       'crowded-threads',
@@ -160,6 +171,7 @@ describe('standScenariosFrom', () => {
       'long-lists',
       'agent-authored',
       'changes-by-pr',
+      'saved-agents',
     ]);
   });
 
@@ -553,6 +565,7 @@ describe('StandScenariosSeeder', () => {
       versionDao,
       changeLog,
       new MemberCommitDao(em),
+      new TeamStoreService({ teamsDir: libraryDir }),
     );
   }
 
@@ -705,7 +718,12 @@ describe('StandScenariosSeeder', () => {
           { orderBy: { taskIdentifier: 'asc' } },
         );
       expect(runs).toHaveLength(14);
-      expect(runs.every((run) => run.pendingQuestion !== null)).toBe(true);
+      for (const run of runs) {
+        expect([
+          run.pendingQuestion !== null,
+          run.pendingMemberQuestions !== null,
+        ]).toEqual([run.teamId === null, run.teamId !== null]);
+      }
       expect(new Set(runs.map((run) => run.projectId)).size).toBe(1);
       expect(runs.map((run) => run.taskIdentifier)).toEqual(
         Array.from({ length: 14 }, (_, index) => `GEN-${479 + index}`),
@@ -1042,6 +1060,89 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
+  describe('epics', () => {
+    const SHOP = `${PREFIX}board-project-epics-acme-web`;
+
+    async function shopFacts() {
+      const em = db.em.fork();
+      const cards = await em.find(Task, { projectId: SHOP });
+      const reader = new EpicReaderService(
+        new TaskDao(em),
+        new EpicPlanDao(em),
+        new EpicCheckDao(em),
+        new RunDao(em),
+      );
+      const { summaries, steps } = await reader.factsFor(cards, em);
+      const byNumber = new Map(cards.map((card) => [card.number, card]));
+      return {
+        epicOf: (number: number) => summaries.get(byNumber.get(number)!.id),
+        stepOf: (number: number) => steps.get(byNumber.get(number)!.id),
+      };
+    }
+
+    it('writes an epic in every phase a person acts on, as the board reads them', async () => {
+      await seed(['epics']);
+      const { epicOf, stepOf } = await shopFacts();
+
+      expect(epicOf(40)).toMatchObject({
+        phase: 'working',
+        needs: 'approve',
+        done: 2,
+        total: 6,
+        proposal: { revision: 2, tasks: 1, change: true },
+      });
+      expect(epicOf(47)).toMatchObject({
+        phase: 'plan_ready',
+        needs: 'approve',
+        proposal: { revision: 1, tasks: 5, change: false },
+      });
+      expect(epicOf(48)).toMatchObject({ phase: 'draft', needs: null });
+      expect(epicOf(30)).toMatchObject({
+        phase: 'checked',
+        needs: 'check',
+        unmet: 1,
+        unchecked: 1,
+      });
+      expect([41, 43, 45].map(stepOf)).toEqual([1, 2, 3]);
+    });
+
+    it('replaces its board on a second seed, what was made on it since included, and a seed without it removes everything', async () => {
+      await seed(['epics']);
+      await db.em
+        .fork()
+        .nativeUpdate(
+          Task,
+          { projectId: SHOP, number: 57 },
+          { id: 'made-on-the-stand' },
+        );
+      await seed(['epics']);
+      const count = async () => {
+        const read = db.em.fork();
+        return {
+          cards: await read.count(Task, { projectId: SHOP }),
+          plans: await read.count(EpicPlan),
+          views: await read.count(TaskView),
+          instructions: await read.count(LabelInstruction),
+        };
+      };
+      expect(await count()).toEqual({
+        cards: 23,
+        plans: 5,
+        views: 2,
+        instructions: 7,
+      });
+
+      await seed([]);
+
+      expect(await count()).toEqual({
+        cards: 0,
+        plans: 0,
+        views: 0,
+        instructions: 0,
+      });
+    });
+  });
+
   describe('chat-cards', () => {
     const MIGRATE = `${PREFIX}cards-migrate`;
     const REDIRECT = `${PREFIX}cards-redirect`;
@@ -1265,6 +1366,76 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
+  describe('goal-checks', () => {
+    it('writes goals the daemon’s own rules read as it shows them, over a repository whose code is the one checked', async () => {
+      await seed(['goal-checks']);
+      const goalsOf = async (id: string) => {
+        const run = await db.em.fork().findOneOrFail(Run, `${PREFIX}${id}`);
+        return { run, goals: readRunGoals(run.goals) };
+      };
+      const failed = await goalsOf('goals-one-failed');
+      expect(failed.goals).toHaveLength(4);
+      expect(unprovenGoals(failed.goals).map((goal) => goal.id)).toEqual([
+        'g2',
+      ]);
+      expect(
+        execFileSync('git', ['status', '--porcelain'], {
+          cwd: failed.run.cwd ?? '',
+          encoding: 'utf8',
+        }),
+      ).toBe('');
+
+      const { goals } = await goalsOf('goals-states');
+      expect(
+        new Set(
+          goals.flatMap(({ check }) =>
+            check === undefined ? [] : [check.lastAttempt ?? check.result],
+          ),
+        ),
+      ).toEqual(
+        new Set([
+          'none',
+          'passed',
+          'failed',
+          'timed_out',
+          'stopped',
+          'interrupted',
+          'moved',
+          'could_not_start',
+        ]),
+      );
+
+      const asks = await itemsOf(`${PREFIX}goals-asks`);
+      expect(
+        asks
+          .filter((row) => row.kind === 'approval_request')
+          .map(
+            (row) => (JSON.parse(row.payload) as { toolName: string }).toolName,
+          )
+          .sort(),
+      ).toEqual(['goal_change', 'goal_change', 'goal_change', 'goal_check']);
+
+      const confirm = await db.em.fork().findOneOrFail(Run, {
+        id: GOALS_CONFIRM_RUN_ID,
+      });
+      const shown = readRunGoals(confirm.goals).flatMap(
+        ({ check }) => check?.shown ?? [],
+      );
+      expect(shown.map(({ page }) => page?.artifactId ?? 'picture')).toEqual([
+        'picture',
+        'migration-plan',
+        'picture',
+      ]);
+      for (const { picture, page } of shown) {
+        const stored =
+          picture === null
+            ? join('artifacts', confirm.id, page!.artifactId)
+            : join('attachments', confirm.id, picture.attachmentId);
+        expect(existsSync(join(userDataRoot, stored)), stored).toBe(true);
+      }
+    });
+  });
+
   describe('rich-thread', () => {
     const payloadsOf = (rows: Item[], kind: string) =>
       rows
@@ -1428,6 +1599,29 @@ describe('StandScenariosSeeder', () => {
           false,
         );
       }
+    });
+  });
+
+  describe('saved-agents', () => {
+    it('writes agents and teams the library puts together, each project on a team of its own', async () => {
+      await seed(['saved-agents']);
+      const store = new TeamStoreService(
+        { teamsDir: join(userDataRoot, 'teams') },
+        undefined,
+        undefined,
+        new AgentLibraryStore({ agentsDir: join(userDataRoot, 'agents') }),
+      );
+
+      expect(await store.listUnreadable()).toEqual([]);
+      const { name, members } = (await store.get('dev-team-web')).team;
+      expect([name, members.map(({ id }) => id)]).toEqual([
+        'Dev Team · acme-web',
+        ['ada', 'linus', 'grace', 'margaret', 'iris'],
+      ]);
+      const projects = await db.em
+        .fork()
+        .find(Project, { teamSlug: { $like: 'dev-team-%' } });
+      expect(projects).toHaveLength(2);
     });
   });
 
@@ -2145,7 +2339,11 @@ describe('StandScenariosSeeder', () => {
     const em = db.em.fork();
     const runs = new RunDao(em);
     expect(await standRunIds()).not.toEqual([]);
-    expect(await runs.listRunningChats(em)).toEqual([]);
+    expect(
+      (await runs.listRunningChats(em)).filter(
+        (run) => run.profileId !== WORKING_RUNS_PROFILE,
+      ),
+    ).toEqual([]);
     expect(await runs.listRunningTeamRuns(em)).toEqual([]);
     expect(await runs.listRunsWithRestartContinuation(em)).toEqual([]);
     expect(
@@ -3516,7 +3714,7 @@ describe('StandScenariosSeeder', () => {
       ]);
       const { team } = await store.get(LIBRARY_TEAM);
       const run = await db.em.fork().findOneOrFail(Run, { id: TEAM });
-      expect(teamSnapshotOf(team)).toBe(run.teamSnapshot);
+      expect(JSON.parse(run.teamSnapshot!)).toEqual(team);
     });
 
     it('is replaced by a second seed rather than listed twice', async () => {

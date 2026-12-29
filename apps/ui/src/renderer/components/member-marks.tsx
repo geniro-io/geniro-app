@@ -45,7 +45,7 @@ const VERDICT_BADGE: Record<
   },
   remove: {
     label: 'Remove',
-    hint: 'The team does not need it: merge its work into another member or drop it',
+    hint: 'The team does not need it: merge its work into another agent or drop it',
     tone: { variant: 'type', hue: 'crimson' },
   },
 };

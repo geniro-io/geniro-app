@@ -56,38 +56,38 @@ Updates, the first-run setup and what to do when an update fails: [Install and f
 
 ### Teams
 
-A team is a set of members, each one agent with its own CLI, model, role and instructions. Pick who handles your first message and that member leads, calling the others as the work needs them.
-Teams are plain `*.team.yaml` files you can export, review and share, and an agent pool gives one member up to 8 setups. [Teams in detail](docs/features/teams.md).
+A team is a set of agents, each with its own CLI, model, role and instructions. Pick who handles your first message and that agent leads, calling the others as the work needs them.
+Teams are plain `*.team.yaml` files you can export, review and share, and an agent pool gives one agent up to 8 setups. [Teams in detail](docs/features/teams.md).
 
-<img src="docs/screenshots/team-page.png" alt="A team's page: a card per member with its face, name, role and the model it runs on, the lead marked, then a row each for stages, instructions, memory, statistics, commit marking and the projects that use the team, each stating its value" width="100%">
+<img src="docs/screenshots/team-page.png" alt="A team's page: its stages as a numbered list from the agent who takes the first message, rows for instructions, knowledge, memory and results, and on the right its agents with the model each runs on" width="100%">
 
 ### The run's stages
 
-Stages are the steps every run walks, such as Plan, Build, Review and Ship, each with its goal and the members responsible for it.
-The transcript shows the stage moves and each call to a member as the run goes. [Stages in detail](docs/features/teams.md).
+Stages are the steps every run walks, such as Plan, Build, Review and Ship, each with its goal and the agents who do it.
+The transcript shows the stage moves and each call to an agent as the run goes. [Stages in detail](docs/features/teams.md).
 
-<img src="docs/screenshots/workflow-run.png" alt="A finished team run: the lead's plan, the stage moves and each call to a member in one transcript, and the agents panel with every member's model, context, spend and time" width="100%">
+<img src="docs/screenshots/workflow-run.png" alt="A finished team run: the lead's plan, the stage moves and each call to a member in one transcript, and the Details panel with every member's state, model and context" width="100%">
 
 ### Task board
 
-A project board for agents: write a card and hit start, or let autopilot pick up cards by itself.
+A project board for agents: write a card and hit start, let autopilot pick up cards by itself, or give an agent a whole goal as an initiative and approve its plan once.
 Each card gets its own worktree and branch, unless you switch that off, and runs a chat or a team, and it closes once its pull requests or GitLab merge requests are merged, as it does when its thread is archived. [Task board in detail](docs/features/task-board.md).
 
-<img src="docs/screenshots/tasks-board.png" alt="The tasks board with a card open: its description, its properties and the run configuration it will use; the agent's report is on its Result tab" width="100%">
+<img src="docs/screenshots/tasks-board.png" alt="The Tasks page: the tasks of every project grouped by status, each with its type, labels, initiative and project, and the section's menu on the left" width="100%">
 
-### Command center
+### Manager and Needs you
 
-One agent that runs every thread at work for you, and one picture of them all.
-The page is a live graph of every active thread, sorted by what needs you, with the manager's chat a click away. [Command center in detail](docs/features/command-center.md).
+Everything that waits on you is a stack of cards at the top of your chats, with one number for the whole app.
+Below it stands the manager: one agent that starts, steers and answers your threads in plain words. [Manager and Needs you in detail](docs/features/command-center.md).
 
-<img src="docs/screenshots/command-center.png" alt="The command center: the manager and every active thread as a card on one live graph" width="100%">
+<img src="docs/screenshots/command-center.png" alt="The Chats page: Needs you as a stack of cards above the Manager row, threads whose rows say what they ask, and the manager's chat open beside them" width="100%">
 
 ### Cost and run analysis
 
-Stats show spend, tokens, cache hits, agent time, lines changed and pull requests, broken down by agent, model, project and thread.
-The thread analyzer studies a finished run, or a team's runs over a period you pick, shows where the time and money went and proposes fixes. A team analysis also reads the team's own instructions and offers to merge repeats, settle contradictions and shorten them, with the size of each change per role. [Stats](docs/features/stats-cost-and-cpu-ram.md) · [Thread analyzer](docs/features/thread-analyzer.md).
+Usage, in Settings, shows spend, tokens, cache hits, agent time, lines changed and pull requests, broken down by agent, model, project and thread.
+The thread analyzer studies a finished run, or a team's runs over a period you pick, shows where the time and money went and proposes fixes. A team analysis also reads the team's own instructions and offers to merge repeats, settle contradictions and shorten them, with the size of each change per role. [Usage](docs/features/stats-cost-and-cpu-ram.md) · [Thread analyzer](docs/features/thread-analyzer.md).
 
-<img src="docs/screenshots/stats.png" alt="The Stats page: spend, agent time, threads and pull requests, cost per turn and turns, a per-day chart, where it went by agent, model, project, team and thread, and tokens and cache" width="100%">
+<img src="docs/screenshots/stats.png" alt="The Usage page: spent, worked, chats and pull requests, a per-day chart, and where it went by agent, model, project, team and chat" width="100%">
 
 ### Your phone
 
@@ -135,7 +135,7 @@ The full list: [Local-first, for real](docs/features/local-first.md).
 - [Messages between threads](docs/features/messages-between-threads.md): one thread tells another
 - [Knowledge](docs/features/knowledge.md), [shared memory](docs/features/shared-memory.md), [search by meaning](docs/features/search-by-meaning.md) and [lessons](docs/features/lessons.md)
 - [Review changes](docs/features/review-changes.md): a GitHub-style diff with comments
-- [Fast actions, run configurations and tidy threads](docs/features/fast-actions-and-tidy-threads.md)
+- [Saved prompts, saved setups and tidy threads](docs/features/fast-actions-and-tidy-threads.md)
 - [Keyboard shortcuts](docs/features/keyboard-shortcuts.md) and [local models](docs/features/local-models.md)
 - [Learn by doing](docs/features/learn-by-doing.md): a hands-on practice on sample items
 

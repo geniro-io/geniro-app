@@ -9,6 +9,7 @@ import {
   turnContextFill,
   type WaterfallMark,
 } from './run-waterfall-geometry';
+import type { NameOf } from './run-waterfall-people';
 
 /**
  * What stands out on a run, said in a sentence — and the mark that shows it.
@@ -48,9 +49,39 @@ const IDLE_SHARE = 0.25;
 /** How many a reader is shown — past this they stop being "what stands out". */
 const MAX_INSIGHTS = 6;
 
-const laneName = (memberId: string | null): string => memberId ?? 'agent';
+const idAsName: NameOf = (memberId) => memberId ?? 'Agent';
 
-export function waterfallInsights(data: RunWaterfallDto): Insight[] {
+/** Who worked longest and what it cost, in one sentence; null while nobody's work was timed. */
+export function longestWork(
+  data: RunWaterfallDto,
+  nameOf: NameOf = idAsName,
+): string | null {
+  const wallMs = Math.max(1, Date.parse(data.to) - Date.parse(data.from));
+  const [longest] = data.lanes
+    .map((lane) => ({ ...lane, workedMs: lane.workedMs ?? 0 }))
+    .filter((lane) => lane.workedMs > 0)
+    .sort((a, b) => b.workedMs - a.workedMs);
+  if (longest === undefined) {
+    return null;
+  }
+  const worked =
+    longest.workedMs <= wallMs
+      ? `${formatDuration(longest.workedMs)} of the ${formatDuration(wallMs)}`
+      : formatDuration(longest.workedMs);
+  const total = data.totals.costUsd;
+  const cost =
+    data.lanes.length === 1 || longest.costUsd === null || total === null
+      ? ''
+      : `, and cost ${markEstimate(formatUsd(longest.costUsd), longest.estimatedCostUsd)} of ${markEstimate(formatUsd(total), data.totals.estimatedCostUsd)}`;
+  return data.lanes.length === 1
+    ? `${nameOf(longest.memberId)} worked ${worked}.`
+    : `${nameOf(longest.memberId)} worked longest: ${worked}${cost}.`;
+}
+
+export function waterfallInsights(
+  data: RunWaterfallDto,
+  laneName: NameOf = idAsName,
+): Insight[] {
   const wallMs = Math.max(1, Date.parse(data.to) - Date.parse(data.from));
   const out: Insight[] = [];
 
@@ -68,8 +99,8 @@ export function waterfallInsights(data: RunWaterfallDto): Insight[] {
     out.push({
       id: 'waited',
       tone: 'warning',
-      title: `the run stood still ${formatDuration(waitedOnPath)} waiting on you`,
-      detail: `${data.waits.length} ${data.waits.length === 1 ? 'card' : 'cards'} — the longest took ${formatDuration(data.waits[longest]?.durationMs ?? 0)}`,
+      title: `The work stood still ${formatDuration(waitedOnPath)} waiting for you`,
+      detail: `${data.waits.length} ${data.waits.length === 1 ? 'request' : 'requests'} from the agents`,
       target: { kind: 'wait', index: longest },
     });
   }
@@ -100,8 +131,8 @@ export function waterfallInsights(data: RunWaterfallDto): Insight[] {
     out.push({
       id: `blocked-${index}`,
       tone: 'neutral',
-      title: `${laneName(caller)} waited ${formatDuration(call.durationMs)} on ${laneName(call.calleeMemberId)}`,
-      detail: `a call that held it still — ${formatPercent((call.durationMs / wallMs) * 100)} of the wall clock`,
+      title: `${laneName(caller)} waited ${formatDuration(call.durationMs)} for ${laneName(call.calleeMemberId)}`,
+      detail: `${formatPercent((call.durationMs / wallMs) * 100)} of the total time`,
       target: { kind: 'blocked', index },
     });
   }
@@ -113,7 +144,7 @@ export function waterfallInsights(data: RunWaterfallDto): Insight[] {
     out.push({
       id: `failed-turn-${index}`,
       tone: 'danger',
-      title: `${laneName(turn.memberId)}: a turn failed`,
+      title: `${laneName(turn.memberId)}: a reply failed`,
       detail:
         turn.costUsd === null
           ? `${formatDuration(turn.workedMs)} of work with no result`
@@ -129,8 +160,8 @@ export function waterfallInsights(data: RunWaterfallDto): Insight[] {
     out.push({
       id: `failed-call-${index}`,
       tone: 'danger',
-      title: `a call to ${laneName(call.calleeMemberId)} failed`,
-      detail: `${laneName(call.callerMemberId)} asked, and it came back ${call.status ?? 'without a status'}`,
+      title: `A call to ${laneName(call.calleeMemberId)} failed`,
+      detail: `${laneName(call.callerMemberId)} asked, and it ended with ${call.status ?? 'no status'}`,
       target: { kind: 'call', index },
     });
   });
@@ -159,7 +190,7 @@ export function waterfallInsights(data: RunWaterfallDto): Insight[] {
       out.push({
         id: `expensive-${priciest}`,
         tone: 'warning',
-        title: `${laneName(turn.memberId)}: one turn cost ${formatPercent((turn.costUsd / total) * 100)} of the run`,
+        title: `${laneName(turn.memberId)}: one reply cost ${formatPercent((turn.costUsd / total) * 100)} of the total`,
         detail: `${markEstimate(formatUsd(turn.costUsd), turn.estimatedCostUsd)} of ${markEstimate(formatUsd(total), data.totals.estimatedCostUsd)}`,
         target: { kind: 'turn', index: priciest },
       });
@@ -183,7 +214,7 @@ export function waterfallInsights(data: RunWaterfallDto): Insight[] {
       id: `cache-${index}`,
       tone: 'danger',
       title: `${laneName(turn.memberId)}: cache fell to ${formatPercent(share)}`,
-      detail: `it was ${formatPercent(was)} the turn before`,
+      detail: `it was ${formatPercent(was)} the reply before`,
       target: { kind: 'turn', index },
     });
   });
@@ -223,8 +254,8 @@ export function waterfallInsights(data: RunWaterfallDto): Insight[] {
     out.push({
       id: 'idle',
       tone: 'neutral',
-      title: `nobody was working for ${formatPercent((idle / wallMs) * 100)} of the wall clock`,
-      detail: `${formatDuration(idle)} on the critical path with no agent running and no card open`,
+      title: `Nobody was working for ${formatPercent((idle / wallMs) * 100)} of the total time`,
+      detail: `${formatDuration(idle)} with no agent working and nothing waiting for you`,
       target: null,
     });
   }

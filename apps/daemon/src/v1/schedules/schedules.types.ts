@@ -68,14 +68,14 @@ export const ScheduleRepeatSchema = z
 export type ScheduleRepeat = z.infer<typeof ScheduleRepeatSchema>;
 
 /**
- * Who runs a schedule. Neither an agent nor a team named means the project's
- * default, read at each fire. The trim fields fall back to the project's the
- * way a card's do (`resolveRunTarget`).
+ * Who runs a schedule. Nobody named means the project's default, read at
+ * each fire. The settings after them are a bare CLI's alone.
  */
 export const ScheduleTargetSchema = z
   .object({
     agentKind: AgentKindSchema.nullable(),
     teamSlug: z.string().min(1).nullable(),
+    agentId: z.string().min(1).nullable().describe('A saved agent'),
     model: z.string().min(1).nullable(),
     effort: z.string().min(1).nullable(),
     contextWindow: z.string().min(1).nullable(),
@@ -85,6 +85,20 @@ export const ScheduleTargetSchema = z
   })
   .meta({ id: 'ScheduleTarget' });
 export type ScheduleTarget = z.infer<typeof ScheduleTargetSchema>;
+
+/** What a card showed the user of a schedule: their approval covers this and nothing newer. */
+export interface ShownSchedule {
+  projectId: string;
+  prompt: string;
+  target: ScheduleTarget;
+}
+
+/** A run now approved on a card, kept on its claimed fire until the fire starts. */
+export interface ApprovedRun {
+  name: string;
+  shown: ShownSchedule | null;
+  cards: { runId: string; requestId: string }[];
+}
 
 export const ScheduleFireStateSchema = z
   .enum(['claimed', 'started', 'skipped', 'missed', 'failed', 'done'])
@@ -118,11 +132,17 @@ export const ScheduleWireSchema = z
       .object({
         dueAt: z.string(),
         count: z.number().int(),
+        reason: z
+          .string()
+          .nullable()
+          .describe(
+            'Why the run at `dueAt` was missed; null when no history row says',
+          ),
         notifiedAt: z.string().nullable(),
       })
       .nullable()
       .describe(
-        'Runs that came due while Geniro was closed, coalesced; cleared by the next run or a dismiss',
+        'Runs that came due and were not started, coalesced; cleared by the next run or a dismiss',
       ),
     pausedNotifiedAt: z.string().nullable(),
     lastRun: z
@@ -130,6 +150,7 @@ export const ScheduleWireSchema = z
         fireId: z.string(),
         runId: z.string().nullable(),
         state: ScheduleFireStateSchema,
+        reason: z.string().nullable(),
         at: z.string(),
       })
       .nullable(),

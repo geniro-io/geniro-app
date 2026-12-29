@@ -51,9 +51,8 @@ function control(
     onRearm?: () => void;
     blocked?: BlockedTask[];
     waiting?: number | null;
-    named?: boolean;
     onOpenTask?: (taskId: string) => void;
-    onFixBlocked?: () => void;
+    onChooseAgent?: (taskId: string) => void;
     teams?: { slug: string; name: string }[];
     onOpenProjectSettings?: () => void;
   } = {},
@@ -65,13 +64,12 @@ function control(
         project={project(over)}
         blocked={handlers.blocked ?? []}
         waiting={handlers.waiting ?? null}
-        named={handlers.named ?? false}
         {...(handlers.onOpenTask === undefined
           ? {}
           : { onOpenTask: handlers.onOpenTask })}
-        {...(handlers.onFixBlocked === undefined
+        {...(handlers.onChooseAgent === undefined
           ? {}
-          : { onFixBlocked: handlers.onFixBlocked })}
+          : { onChooseAgent: handlers.onChooseAgent })}
         {...(handlers.onOpenProjectSettings === undefined
           ? {}
           : { onOpenProjectSettings: handlers.onOpenProjectSettings })}
@@ -85,7 +83,7 @@ function control(
 }
 
 const trigger = (el: HTMLElement): HTMLElement =>
-  el.querySelector('[aria-label="Autopilot settings"]') as HTMLElement;
+  el.querySelector('[aria-label$=". Settings"]') as HTMLElement;
 
 const openPanel = (el: HTMLElement): void => {
   act(() => {
@@ -128,7 +126,7 @@ describe('AutopilotControl', () => {
     act(() => {
       document.body
         .querySelector<HTMLButtonElement>(
-          '[data-menu-trigger][aria-label="Runs at once"]',
+          '[data-menu-trigger][aria-label="Tasks at the same time"]',
         )
         ?.click();
     });
@@ -136,7 +134,7 @@ describe('AutopilotControl', () => {
       ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
     ].map((option) => option.textContent?.trim());
     expect(values).toHaveLength(MAX_CONCURRENT_CEILING);
-    expect(values.at(-1)).toBe(`${MAX_CONCURRENT_CEILING} runs`);
+    expect(values.at(-1)).toBe(`${MAX_CONCURRENT_CEILING}`);
   });
 
   it('sets the cap to the number picked', () => {
@@ -151,13 +149,13 @@ describe('AutopilotControl', () => {
     act(() => {
       document.body
         .querySelector<HTMLButtonElement>(
-          '[data-menu-trigger][aria-label="Runs at once"]',
+          '[data-menu-trigger][aria-label="Tasks at the same time"]',
         )
         ?.click();
     });
     act(() => {
       [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
-        .find((option) => option.textContent?.trim() === '4 runs')
+        .find((option) => option.textContent?.trim() === '4')
         ?.click();
     });
 
@@ -167,14 +165,14 @@ describe('AutopilotControl', () => {
   it('states the consequences, the column and the cap before it is switched on, in the words it keeps after', () => {
     openPanel(control({ autopilotEnabled: false }, { waiting: 2 }));
     const off = panelText();
-    expect(off).toContain('approve their own commands');
+    expect(off).toContain('without asking you');
     expect(off).toContain('2 waiting');
-    expect(byLabel('Intake column')).not.toBeNull();
-    expect(byLabel('Runs at once')).not.toBeNull();
+    expect(byLabel('Takes tasks from')).not.toBeNull();
+    expect(byLabel('Tasks at the same time')).not.toBeNull();
     act(() => root!.unmount());
 
     openPanel(control({ autopilotEnabled: true }, { waiting: 2 }));
-    expect(panelText().replace('Autopilot · To do', 'Autopilot off')).toBe(off);
+    expect(panelText().replace('Autopilot on', 'Autopilot off')).toBe(off);
   });
 
   it('breaks a path with no spaces in a reason instead of widening the list', () => {
@@ -197,10 +195,16 @@ describe('AutopilotControl', () => {
       ),
     );
 
-    const line = [...document.body.querySelectorAll('span')].find(
+    act(() => {
+      [...document.body.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Details')
+        ?.click();
+    });
+
+    const line = [...document.body.querySelectorAll('p')].find(
       (node) => node.textContent === reason,
     );
-    expect(line?.className.split(' ')).toContain('wrap-anywhere');
+    expect(line?.className.split(' ')).toContain('break-words');
   });
 
   it('offers every column but Done to take tasks from', () => {
@@ -208,7 +212,7 @@ describe('AutopilotControl', () => {
     act(() => {
       document.body
         .querySelector<HTMLButtonElement>(
-          '[data-menu-trigger][aria-label="Intake column"]',
+          '[data-menu-trigger][aria-label="Takes tasks from"]',
         )
         ?.click();
     });
@@ -217,11 +221,11 @@ describe('AutopilotControl', () => {
       [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].map(
         (option) => option.textContent?.trim(),
       ),
-    ).toEqual(['Backlog', 'To do', 'In progress', 'In review', 'Failed']);
+    ).toEqual(['Later', 'To do', 'In progress', 'In review', 'Failed']);
   });
 
   it.each([
-    [true, 'Autopilot needs a column'],
+    [true, 'Autopilot needs a list'],
     [false, 'Autopilot off'],
   ])(
     'shows a saved Done as it is and asks for another column (on: %s)',
@@ -234,9 +238,9 @@ describe('AutopilotControl', () => {
 
       openPanel(el);
 
-      expect(byLabel('Intake column')?.textContent).toContain('Done');
+      expect(byLabel('Takes tasks from')?.textContent).toContain('Done');
       expect(panelText()).toContain('Autopilot takes no tasks from Done');
-      expect(panelText()).toContain('Pick another intake column');
+      expect(panelText()).toContain('Pick another list');
     },
   );
 
@@ -252,19 +256,16 @@ describe('AutopilotControl', () => {
     );
 
     const text = panelText();
-    expect(text).toContain('Autopilot stopped itself');
-    expect(text).toContain(`${FAILURE_BREAKER_THRESHOLD} runs failed`);
+    expect(text).toContain('Autopilot stopped');
+    expect(text).toContain(`${FAILURE_BREAKER_THRESHOLD} tasks failed`);
     expect(text).toContain('Your tasks are untouched');
   });
 
   describe('waiting for a usage limit', () => {
     const until = '2099-11-08T11:01:00.000Z';
-    const shownAt = new Date(until).toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
+    const at = new Date(until);
+    const two = (value: number): string => String(value).padStart(2, '0');
+    const shownAt = `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${two(at.getHours())}:${two(at.getMinutes())}`;
 
     it('explains the wait in the panel and offers to start now', () => {
       const onRearm = vi.fn();
@@ -276,9 +277,7 @@ describe('AutopilotControl', () => {
       );
 
       const text = panelText();
-      expect(text).toContain(
-        `usage limit, so it starts nothing here until ${shownAt}`,
-      );
+      expect(text).toContain(`Autopilot waits until ${shownAt}`);
       expect(text).toContain('goes on by itself');
       const button = [...document.body.querySelectorAll('button')].find(
         (node) => (node.textContent ?? '').includes('Start it now'),
@@ -328,23 +327,23 @@ describe('AutopilotControl', () => {
       }));
 
     it.each(['run-target', 'missing-team'] as const)(
-      'offers the board’s settings for a %s card — the OTHER place the answer goes',
+      'offers another agent for a %s task, naming the task',
       (kind) => {
-        const onFixBlocked = vi.fn();
+        const onChooseAgent = vi.fn();
         openPanel(
           control(
             { autopilotEnabled: true },
-            { blocked: stuck(1, kind), onFixBlocked },
+            { blocked: stuck(1, kind), onChooseAgent },
           ),
         );
         const choose = [...document.body.querySelectorAll('button')].find(
-          (button) => button.textContent === 'Choose',
+          (button) => button.textContent === 'Choose another',
         );
         act(() => {
           choose?.click();
         });
 
-        expect(onFixBlocked).toHaveBeenCalledTimes(1);
+        expect(onChooseAgent).toHaveBeenCalledWith('t0');
       },
     );
 
@@ -376,31 +375,6 @@ describe('AutopilotControl — keyboard', () => {
 
   afterEach(() => {
     focusVisible.restore();
-  });
-
-  const pressEscape = (): void => {
-    act(() => {
-      document.activeElement?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-      );
-    });
-  };
-
-  it('moves focus onto the Autopilot switch when the chip is pressed from the keyboard, and gives it back to the chip on Escape', () => {
-    const el = control({ autopilotEnabled: true });
-    trigger(el).focus();
-    focusVisible.afterKey(true);
-
-    openPanel(el);
-
-    expect(document.activeElement).toBe(byLabel('Autopilot'));
-    expect(document.activeElement?.getAttribute('role')).toBe('switch');
-    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
-
-    pressEscape();
-
-    expect(byLabel('Autopilot')).toBeNull();
-    expect(document.activeElement).toBe(trigger(el));
   });
 
   it('does not press the switch a held opening key reaches', () => {

@@ -7,8 +7,10 @@ import { stringify } from 'yaml';
 
 import {
   pluginFileText,
+  pluginPlaces,
   readPluginText,
   resolvePluginFolder,
+  withoutPluginSettings,
   withPluginSettings,
 } from './plugin-file';
 
@@ -180,6 +182,95 @@ describe('readPluginText', () => {
     ).toBe('/view: one component must have the id "root"');
   });
 
+  describe('steps, a schedule and a message', () => {
+    const STEP = {
+      id: 'work',
+      prompt: 'prompt.md',
+      result: 'result.json',
+      tools: { slack: ['read'] },
+    };
+    const check = (button: Record<string, unknown> = {}) => ({
+      ...BASE,
+      buttons: [
+        { id: 'check', agent: STEP, ...button },
+        { id: 'done', command: 'true', env: { PLUGIN_ID: '/items/*/id' } },
+      ],
+      schedule: { press: 'check', days: ['mon'], times: ['08:30'] },
+      message: {
+        from: 'check',
+        title: 'Day summary',
+        items: '/items',
+        buttons: [{ press: 'done', label: 'Not needed' }],
+      },
+    });
+
+    it('reads one step without a list, on by default', () => {
+      expect(readPluginText(stringify(check()))).toMatchObject({
+        ok: true,
+        plugin: { buttons: [{ agent: [STEP] }, {}], schedule: { on: true } },
+      });
+    });
+
+    it.each([
+      [
+        'a button nobody is there to confirm',
+        check({ confirm: true }),
+        '/schedule/press',
+      ],
+      [
+        'a button that needs a row',
+        check({ env: { PLUGIN_A: '/a' } }),
+        '/schedule/press',
+      ],
+      [
+        'several steps no command puts together',
+        check({ agent: [STEP, { ...STEP, id: 'mail' }] }),
+        '/buttons/0/command',
+      ],
+      [
+        'times less than an hour apart',
+        {
+          ...check(),
+          schedule: {
+            press: 'check',
+            days: ['mon'],
+            times: ['08:30', '09:00'],
+          },
+        },
+        '/schedule/times',
+      ],
+      [
+        'a schedule that presses another button than the one that writes the message',
+        {
+          ...check(),
+          schedule: { ...check().schedule, press: 'other' },
+          buttons: [...check().buttons, { id: 'other', command: 'true' }],
+        },
+        '/message/from',
+      ],
+      [
+        'a button whose steps and command could outlast a press',
+        check({ command: 'true', timeout_minutes: 51 }),
+        '/buttons/0/timeout_minutes',
+      ],
+      [
+        'a prompt outside the folder',
+        check({ agent: { ...STEP, prompt: '../prompt.md' } }),
+        '/buttons/0/agent/0/prompt',
+      ],
+      [
+        'a message button on a row of another list',
+        {
+          ...check(),
+          message: { ...check().message, items: '/other' },
+        },
+        '/message/buttons/0/press',
+      ],
+    ])('refuses %s', (_what, value, pointer) => {
+      expect(refusalOf(value)).toContain(pointer);
+    });
+  });
+
   it('refuses a relative folder, at its index', () => {
     expect(refusalOf({ ...BASE, folders: ['work/app'] })).toBe(
       '/folders/0: must be an absolute path or start with ~/',
@@ -221,6 +312,105 @@ describe('readPluginText', () => {
         }),
       ),
     ).toMatchObject({ ok: true });
+  });
+});
+
+describe('readPluginText: a plugin with a page', () => {
+  const PAGE = { name: 'Deploys', command: 'echo {}', page: 'index.html' };
+  const button = (env: Record<string, string>, confirm?: boolean) => ({
+    buttons: [{ id: 'rollback', command: 'rollback', env, confirm }],
+  });
+
+  it('reads the page, its sites, a row button and typed text that is asked about', () => {
+    expect(
+      readPluginText(
+        stringify({
+          ...PAGE,
+          format: 1,
+          sites: ['api.github.com'],
+          ...button(
+            { PLUGIN_ID: '/deploys/*/id', PLUGIN_NOTE: 'input:reason' },
+            true,
+          ),
+        }),
+      ),
+    ).toMatchObject({
+      ok: true,
+      plugin: { page: 'index.html', sites: ['api.github.com'] },
+    });
+  });
+
+  it.each([
+    ['a format of a newer build', { format: 2 }, /^\/format: .*newer Geniro/],
+    ['both a page and a view', { view: VIEW }, /not both$/],
+    ['neither a page nor a view', { page: undefined }, /either view or page$/],
+    ['a page that is no .html file', { page: 'page.js' }, /^\/page: /],
+    ['a page out of the folder', { page: '../index.html' }, /^\/page: /],
+    ['a page by a whole path', { page: '/tmp/index.html' }, /^\/page: /],
+    ['a site that is every site', { sites: ['*'] }, /^\/sites\/0: /],
+    [
+      'this Mac as a site',
+      { sites: ['api.github.com', 'localhost'] },
+      /^\/sites\/1: /,
+    ],
+    [
+      'more than 30 sites',
+      { sites: Array.from({ length: 31 }, (_, i) => `s${i}.example.com`) },
+      /^\/sites: /,
+    ],
+    [
+      'typed text in a button that does not ask',
+      button({ PLUGIN_NOTE: 'input:reason' }),
+      /^\/buttons\/0\/env\/PLUGIN_NOTE: .*confirm: true/,
+    ],
+    [
+      'two rows in one pointer',
+      button({ PLUGIN_ID: '/a/*/b/*' }),
+      /^\/buttons\/0\/env\/PLUGIN_ID: /,
+    ],
+    ['places with no summary', { places: ['strip'] }, /^\/places: /],
+    [
+      'a place there is none of',
+      { summary: { value: '/n' }, places: ['dock'] },
+      /^\/places\/0: /,
+    ],
+    [
+      'a summary value that is no pointer',
+      { summary: { value: 'rate' } },
+      /^\/summary\/value: /,
+    ],
+  ])('refuses %s, at its place', (_what, change, error) => {
+    expect(refusalOf({ ...PAGE, ...change })).toMatch(error);
+  });
+
+  it.each([
+    ['sites', { sites: ['api.github.com'] }, /^\/sites: /],
+    [
+      'a row',
+      button({ PLUGIN_ID: '/deploys/*/id' }),
+      /^\/buttons\/0\/env\/PLUGIN_ID: /,
+    ],
+    [
+      'typed text',
+      button({ PLUGIN_NOTE: 'input:reason' }, true),
+      /^\/buttons\/0\/env\/PLUGIN_NOTE: /,
+    ],
+  ])(
+    'refuses %s in a plugin with a view, which cannot use it',
+    (_what, change, error) => {
+      expect(refusalOf({ ...BASE, ...change })).toMatch(error);
+    },
+  );
+});
+
+describe('pluginPlaces', () => {
+  const summary = { value: '/n' };
+
+  it('is both places for a summary that names none, and exactly the ones named otherwise', () => {
+    expect(pluginPlaces({ summary })).toEqual(['strip', 'project']);
+    expect(pluginPlaces({ summary, places: ['strip'] })).toEqual(['strip']);
+    expect(pluginPlaces({ summary, places: [] })).toEqual([]);
+    expect(pluginPlaces({})).toEqual([]);
   });
 });
 
@@ -338,5 +528,23 @@ describe('withPluginSettings', () => {
       ok: true,
       plugin: { enabled: false, folders: ['/tmp/deploys'] },
     });
+  });
+});
+
+describe('withoutPluginSettings', () => {
+  it('is one text whatever places a manifest names, and still tells any other change', () => {
+    const text = pluginFileText({
+      name: 'Deploys',
+      command: 'echo {}',
+      view: VIEW,
+      summary: { value: '/n' },
+    });
+    const switched = withPluginSettings(text, { places: ['strip'] });
+
+    expect(switched).not.toBe(text);
+    expect(withoutPluginSettings(switched)).toBe(withoutPluginSettings(text));
+    expect(
+      withoutPluginSettings(switched.replace('echo {}', 'echo []')),
+    ).not.toBe(withoutPluginSettings(text));
   });
 });

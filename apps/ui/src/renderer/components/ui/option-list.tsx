@@ -32,11 +32,10 @@ const ARITY_LABEL: Record<OptionArity, string> = {
 /**
  * A set of pickable answer options.
  *
- * **A column where there is an indicator, a flow where there is not.** Options
- * with a dot or a box are unframed and stack one per line, read down their
- * indicators; the answer-on-click set is framed buttons in a wrapping flow.
- * Either way each option is `max-w-full` and never `whitespace-nowrap`, so a
- * label that is a full sentence wraps its own text.
+ * **One option a line.** Options with a dot or a box stand unframed, read down
+ * their indicators. In `rows`, and wherever the press is the answer, each is a
+ * framed row as wide as the list: the whole row is the press, and options of
+ * different lengths keep one edge. No label is ever cut — a sentence wraps.
  *
  * **Selected state is the indicator alone** — the filled dot or the ticked box.
  * A tinted fill over the whole picked option was dropped on report ("давай без
@@ -58,6 +57,7 @@ export function OptionList({
   disabled = false,
   inert = false,
   tintChosen = false,
+  rows = false,
   label = 'Options',
   onPick,
   className,
@@ -97,27 +97,23 @@ export function OptionList({
    * fields. Answer cards keep the dot alone.
    */
   tintChosen?: boolean;
+  /** Framed rows across the list's width, the picked one in a darker frame: a card that asks. */
+  rows?: boolean;
   /** What this set of options is FOR — prefixes the group's accessible name. */
   label?: string;
   onPick: (option: string) => void;
   className?: string;
 }): React.JSX.Element {
   const groupId = useId();
+  const framed = rows || arity === 'none';
   return (
     <div
       data-slot="option-list"
       role="group"
       aria-label={`${label} — ${ARITY_LABEL[arity]}`}
       className={cn(
-        'flex gap-1.5',
-        // A list with an indicator is read DOWN its dots or boxes, so `one` and
-        // `many` are a column, one option per line. Those options carry no
-        // frame (see the button), and unframed options flowing side by side
-        // run into each other as one ragged line of text — reported ("давай
-        // это делать… одну на строку"), after a row was tried. `none` is the
-        // exception: it keeps its outline, and framed buttons read as separate
-        // controls in a row, which is what lets short answers share a line.
-        arity === 'none' ? 'flex-wrap' : 'flex-col items-start',
+        'flex flex-col gap-1.5',
+        framed ? 'items-stretch' : 'items-start',
         tintChosen && 'items-stretch',
         className,
       )}>
@@ -143,13 +139,9 @@ export function OptionList({
             className={cn(
               'inline-flex max-w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none',
               inert ? 'disabled:opacity-100' : 'disabled:opacity-50',
-              // No outline where an indicator is drawn: the dot or box already
-              // marks each option as pickable and marks the pick, so a
-              // frame per option only boxed the list into a grid of cards —
-              // reported ("зачем мы вообще эти бордеры сделали?"). `none` keeps
-              // its outline because it has NO indicator: without one its
-              // options would read as plain text, not as buttons.
-              arity === 'none' && 'border border-border',
+              framed &&
+                'rounded-[10px] border border-border px-[12px] py-[8px] text-[13px]/[18px] max-sm:min-h-touch max-sm:gap-[10px] max-sm:py-[10px] max-sm:text-[15px]/[20px]',
+              framed && chosen && 'border-foreground',
               // Hover only — a PICKED option is not tinted (see the doc block).
               'hover:bg-accent hover:text-accent-foreground',
               tintChosen && 'gap-[10px] rounded-lg px-[8px] py-[6px]',

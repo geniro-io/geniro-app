@@ -70,6 +70,7 @@ function thread(
     runId,
     occurredAt: new Date(occurredAt),
     slug: 'dev-team',
+    child: null,
     version,
     inferred: version === null ? null : inferred,
   };

@@ -180,6 +180,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
       in_review: 0,
       done: 1,
       failed: 0,
+      canceled: 0,
     });
   });
 
@@ -193,19 +194,17 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     expect(queue.folder).toBe(folder);
   });
 
-  // What the splitter needs to resolve a card's run target: the project's own
-  // run-configuration defaults, passed through unresolved.
-  it('carries the project’s own run-configuration fields', async () => {
-    await arm({
-      agentKind: null,
-      model: null,
-      teamSlug: 'dev-team',
-    });
+  // What the splitter needs to resolve a card's run target: who works in the
+  // project by default, passed through unresolved.
+  it('carries who works here by default, and moves its run settings with it', async () => {
+    await arm({ teamSlug: 'dev-team' });
+    const team = await service.readRaw(projectId);
+    await arm({ teamSlug: null, agentId: 'rosa' });
+    const agent = await service.readRaw(projectId);
 
-    const queue = await service.readRaw(projectId);
-
-    expect(queue.agentKind).toBeNull();
-    expect(queue.teamSlug).toBe('dev-team');
+    expect([team.teamSlug, team.agentId]).toEqual(['dev-team', null]);
+    expect([agent.teamSlug, agent.agentId]).toEqual([null, 'rosa']);
+    expect(agent.runSettings).not.toBe(team.runSettings);
   });
 
   it('narrows the free-slot count to what the cap allows', async () => {

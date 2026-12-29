@@ -48,10 +48,12 @@ import { fakeSpawn } from '../__tests__/fake-child';
 import { fakeEntityManager } from '../__tests__/fake-entity-manager';
 import { profileOwning } from '../__tests__/fake-profile-identity';
 import { FakeWallTurnDao } from '../__tests__/fake-wall-turn-dao';
+import { runningGoalCheck } from '../__tests__/goal-checks-db';
 import { NO_CALL_INDEX } from '../__tests__/no-call-index';
 import { NO_COMMANDS } from '../__tests__/no-commands';
 import { NO_STOPS } from '../__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../__tests__/notify-broker';
+import { pluginProposal } from '../__tests__/plugin-proposal';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import type {
   AgentApprovalMode,
@@ -102,6 +104,7 @@ import {
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
+  HOST_PROPOSE_SCHEDULE_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
@@ -118,7 +121,7 @@ import {
 import type { CallContextDao } from '../dao/call-context.dao';
 import type { ItemDao } from '../dao/item.dao';
 import type { NodeStateDao } from '../dao/node-state.dao';
-import type { RunDao } from '../dao/run.dao';
+import { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
 import { LEFT_RUNNING_COMMAND_MAX } from '../utils/command-text';
 import { spendOnlyUsage } from '../utils/fold-turn-complete';
@@ -131,9 +134,11 @@ import { hostResourceResultText } from '../utils/host-resource-card';
 import { lateResultNotice } from '../utils/late-script-result';
 import { MCP_GRANT_TOOL_OPTION } from '../utils/mcp-gateway';
 import {
+  readPendingCards,
   readPendingQuestion,
   serializePendingQuestion,
 } from '../utils/pending-question';
+import type { RunAgentCopy } from '../utils/run-agent-copy';
 import { NO_ATTENTION_MEMORY, readAttention } from '../utils/run-attention';
 import { readRestartContinuation } from '../utils/run-restart-continuation';
 import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
@@ -182,6 +187,7 @@ import { ConfigDirPinService } from './config-dir-pin.service';
 import { EffortsService } from './efforts.service';
 import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
+import type { GoalCheckService } from './goal-check.service';
 import type { HeldWorkService } from './held-work.service';
 import { HostCallWaits } from './host-call-waits';
 import { HostWakeBus } from './host-wake.bus';
@@ -252,6 +258,8 @@ const NO_PROJECT: Pick<ProjectScopeService, 'placeNewRun' | 'liveNamesOf'> = {
 
 // ── In-memory fakes (the DAOs ignore the passed EntityManager) ───────────────
 class FakeRunDao {
+  noteAttended = RunDao.prototype.noteAttended.bind(this as unknown as RunDao);
+
   readonly runs = new Map<string, Run>();
   /** Every `hardDeleteIncludingSoftDeleted` call, so the spec can spy it. */
   readonly hardDeleted: unknown[] = [];
@@ -344,12 +352,16 @@ class FakeRunDao {
     }
   }
   /** The real one is a conditional UPDATE; so is this. */
-  async clearPendingQuestionIf(id: string, expected: string): Promise<boolean> {
+  async replacePendingQuestionIf(
+    id: string,
+    expected: string | null,
+    value: string | null,
+  ): Promise<boolean> {
     const run = this.runs.get(id);
-    if (run?.pendingQuestion !== expected) {
+    if (run === undefined || (run.pendingQuestion ?? null) !== expected) {
       return false;
     }
-    run.pendingQuestion = null;
+    run.pendingQuestion = value;
     return true;
   }
   async setPendingTeamProposal(
@@ -648,18 +660,6 @@ class FakeRunDao {
     }
     run.promptCacheExpiresAt = new Date(at.getTime() + lifetime);
   }
-  /** Mirrors the real `nativeUpdate` — every run holding a value, count back. */
-  async forgetCustomInstructions(): Promise<number> {
-    let cleared = 0;
-    for (const run of this.runs.values()) {
-      if (run.customInstructions !== null) {
-        run.customInstructions = null;
-        cleared += 1;
-      }
-    }
-    return cleared;
-  }
-
   /** The cutoffs `archivedRunsBefore` was asked about, newest call last. */
   readonly sweepCutoffs: Date[] = [];
 
@@ -875,7 +875,20 @@ class FakeItemDao {
     const seqs = this.items.filter((i) => i.runId === runId).map((i) => i.seq);
     return seqs.length ? Math.max(...seqs) : -1;
   }
-  /** The wall ledger's chat read; the real query is pinned in `wall-work.service.spec.ts`. */
+  async latestItemAtPerRun(runIds: string[]): Promise<Map<string, Date>> {
+    const out = new Map<string, Date>();
+    for (const item of this.items) {
+      const seen = out.get(item.runId);
+      if (
+        runIds.includes(item.runId) &&
+        (seen === undefined || item.createdAt > seen)
+      ) {
+        out.set(item.runId, item.createdAt);
+      }
+    }
+    return out;
+  }
+  // The two reads the stranded-work repair folds — one run's rows of those  /** The wall ledger's chat read; the real query is pinned in `wall-work.service.spec.ts`. */
   async chatWallClockRows(runId: string): Promise<WallClockRow[]> {
     return this.items
       .filter(
@@ -1564,6 +1577,7 @@ function setup(
     /** What the chat answered and whether its turn was news, when a case drives it. */
     threadAnswers?: Pick<ThreadAnswerService, 'endingOf'>;
     hostCallWaits?: HostCallWaits;
+    goalChecks?: GoalCheckService;
   } = {},
 ) {
   const runDao = new FakeRunDao();
@@ -1754,6 +1768,19 @@ function setup(
       artifactStore,
     ),
   );
+  const answerOutbox = new AnswerOutbox(
+    em,
+    runDao as unknown as RunDao,
+    new RunNoticeWriter(
+      em,
+      runDao as unknown as RunDao,
+      itemDao as unknown as ItemDao,
+      bus,
+      NO_CALL_INDEX,
+      seqs,
+    ),
+    attachments,
+  );
   const service = new ChatService(
     em,
     runDao as unknown as RunDao,
@@ -1898,19 +1925,8 @@ function setup(
     undefined,
     undefined,
     opts.hostCallWaits,
-    new AnswerOutbox(
-      em,
-      runDao as unknown as RunDao,
-      new RunNoticeWriter(
-        em,
-        runDao as unknown as RunDao,
-        itemDao as unknown as ItemDao,
-        bus,
-        NO_CALL_INDEX,
-        seqs,
-      ),
-      attachments,
-    ),
+    answerOutbox,
+    opts.goalChecks,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -1941,6 +1957,7 @@ function setup(
     deletedRuns,
     reapedRuns,
     teardown,
+    answerOutbox,
     changedRuns,
     createdRuns,
     removedAttachmentRuns,
@@ -1974,21 +1991,8 @@ afterAll(() => {
 });
 
 describe('ChatService', () => {
-  const PLUGIN_PATH = '/plugins/prod-deploys.plugin.yaml';
-  const PLUGIN_PROPOSAL: HostPluginProposal = {
-    slug: 'prod-deploys',
-    name: 'Prod deploys',
-    text: 'name: Prod deploys\ncommand: echo 2\n',
-    previousText: null,
-    baseHash: null,
-    command: 'echo 2',
-    folders: ['/srv/deploys'],
-    refreshMinutes: 5,
-    timeoutSeconds: 30,
-    buttons: [],
-    view: [{ id: 'root', component: 'Column', children: [] }],
-    sample: null,
-  };
+  const PLUGIN_PATH = '/plugins/prod-deploys';
+  const PLUGIN_PROPOSAL = pluginProposal();
   const RESOURCE_CARD: HostResourceCard = {
     toolName: HOST_SAVE_PROJECT_TOOL,
     plan: { create: { name: 'Atlas', folder: '/srv/atlas' } },
@@ -2682,14 +2686,15 @@ describe('ChatService', () => {
         ).toEqual(order);
       });
 
-      it('appends a pinned run the client never named', async () => {
+      it('keeps a pinned run the client never named in its place', async () => {
         const { service } = setup();
         const [a, b, c] = await band(service, dir);
-        // `c` was pinned in another window while this drag was in flight — it
-        // must not lose its place because a stale client failed to mention it.
-        expect(
-          (await service.reorderPinned(null, [b!, a!])).map((run) => run.id),
-        ).toEqual([b, a, c]);
+        const order = async (ids: string[]): Promise<string[]> =>
+          (await service.reorderPinned(null, ids)).map((run) => run.id);
+
+        expect(await order([b!, a!])).toEqual([b, a, c]);
+        expect(await order([c!, a!])).toEqual([b, c, a]);
+        expect(await order([a!, b!])).toEqual([a, c, b]);
       });
 
       it('ignores an id that names nothing pinned in THIS scope', async () => {
@@ -4721,6 +4726,48 @@ describe('ChatService', () => {
       await settle(cursor);
     });
 
+    it('records on the verdict that the manager passed it on, with the words of the user', async () => {
+      const { service, cursor, userQuestions, approvals, itemDao } = setup();
+      const run = await service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+      });
+      await service.sendMessage(run.id, 'hello');
+      void userQuestions.ask(
+        run.id,
+        SINGLE_AGENT_NODE,
+        [{ question: 'Which database?', options: [{ label: 'Postgres' }] }],
+        null,
+      );
+      await drain();
+      const { requestId } = approvals.listByRun(run.id)[0]!;
+
+      approvals.resolve(
+        run.id,
+        requestId,
+        true,
+        'Postgres',
+        undefined,
+        'manager',
+        'take postgres',
+      );
+      await drain();
+
+      expect(
+        JSON.parse(
+          itemDao.items.find((item) => item.kind === 'approval_verdict')!
+            .payload,
+        ),
+      ).toEqual({
+        id: requestId,
+        allow: true,
+        answer: 'Postgres',
+        via: 'manager',
+        userWords: 'take postgres',
+      });
+      await settle(cursor);
+    });
+
     it('keeps an unanswered card standing when the turn completes, and sends its answer as the next message', async () => {
       const { service, cursor, userQuestions, approvals, itemDao, runDao } =
         setup();
@@ -4776,43 +4823,145 @@ describe('ChatService', () => {
       expect(payloadOf(carried[0])).not.toHaveProperty('answersCard');
     });
 
-    it('closes an unanswered card when the turn completes while another card already stands', async () => {
-      const { service, cursor, userQuestions, approvals, itemDao, runDao } =
-        setup();
-      holdsCallsOpen(cursor);
-      const run = await service.createChat({
-        agentKind: 'cursor-agent',
-        cwd: dir,
-      });
-      await service.sendMessage(run.id, 'hello');
-      const asked = userQuestions.ask(
-        run.id,
-        SINGLE_AGENT_NODE,
-        [{ question: 'Which?', options: [{ label: 'A' }] }],
-        null,
-      );
-      await drain();
-      const requestId = approvals.listByRun(run.id)[0]!.requestId;
-      const other = serializePendingQuestion({
-        kind: 'question',
-        requestId: 'card-x',
-        title: null,
-        questions: [{ question: 'Other?', options: [{ label: 'B' }] }],
-      });
-      runDao.runs.get(run.id)!.pendingQuestion = other;
+    describe('two questions a completed turn left unanswered', () => {
+      const PLUGINS = [
+        {
+          question: 'Refuse an import in a plugin page?',
+          options: [{ label: 'Refuse', description: 'With a reason.' }],
+        },
+      ];
+      const SCHEDULES = [
+        {
+          question: 'Delete schedules from a chat?',
+          options: [{ label: 'Yes', description: 'A card with a button.' }],
+        },
+      ];
 
-      await settle(cursor);
+      async function twoLeftStanding() {
+        const harness = setup();
+        const { service, cursor, userQuestions, approvals } = harness;
+        holdsCallsOpen(cursor);
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, 'hello');
+        const asked = [PLUGINS, SCHEDULES].map((questions) =>
+          userQuestions.ask(run.id, SINGLE_AGENT_NODE, questions, null),
+        );
+        await drain();
+        const ids = approvals.listByRun(run.id).map((card) => card.requestId);
+        await settle(cursor);
+        return { ...harness, run, asked, ids };
+      }
 
-      expect(await asked).toEqual({
-        status: 'unavailable',
-        reason: 'the turn ended before the question was answered',
+      it('keeps both standing, and tells neither call that its question is lost', async () => {
+        const { asked, ids, itemDao, approvals, run, runDao } =
+          await twoLeftStanding();
+
+        expect(await Promise.all(asked)).toEqual([
+          { status: 'posted' },
+          { status: 'posted' },
+        ]);
+        expect(ids).toHaveLength(2);
+        expect(
+          approvals.listByRun(run.id).map((card) => card.requestId),
+        ).toEqual(ids);
+        expect(
+          readPendingCards(runDao.runs.get(run.id)!.pendingQuestion).map(
+            (card) => card.requestId,
+          ),
+        ).toEqual(ids);
+        expect(
+          itemDao.items.filter((item) => item.kind === 'unanswerable'),
+        ).toEqual([]);
       });
-      expect(runDao.runs.get(run.id)?.pendingQuestion).toBe(other);
-      expect(
-        itemDao.items
-          .filter((item) => item.kind === 'unanswerable')
-          .map((item) => (JSON.parse(item.payload) as { id: string }).id),
-      ).toEqual([requestId]);
+
+      it('keeps the second open while the agent works on the answer to the first, and raises no other card for it', async () => {
+        const { cursor, userQuestions, approvals, itemDao, run, ids, runDao } =
+          await twoLeftStanding();
+        const turnsBefore = cursor.start.mock.calls.length;
+
+        approvals.resolve(run.id, ids[0]!, true, 'Refuse');
+        await drain();
+        await drain();
+        await drain();
+        expect(cursor.start.mock.calls.length).toBe(turnsBefore + 1);
+        expect(
+          approvals.listByRun(run.id).map((card) => card.requestId),
+        ).toEqual([ids[1]]);
+
+        expect(
+          await userQuestions.ask(
+            run.id,
+            SINGLE_AGENT_NODE,
+            [
+              {
+                ...SCHEDULES[0]!,
+                options: [{ label: 'Yes', description: 'On a card.' }],
+              },
+            ],
+            null,
+          ),
+        ).toEqual({ status: 'posted' });
+        expect(
+          itemDao.items.filter((item) => item.kind === 'approval_request'),
+        ).toHaveLength(2);
+
+        await settle(cursor);
+        approvals.resolve(run.id, ids[1]!, true, 'Yes');
+        await drain();
+        await drain();
+        await drain();
+        expect(
+          (cursor.start.mock.calls.at(-1)?.[0] as AgentTurnInput).prompt,
+        ).toContain('Yes');
+        expect(runDao.runs.get(run.id)?.pendingQuestion).toBeNull();
+        expect(
+          itemDao.items.filter((item) => item.kind === 'unanswerable'),
+        ).toEqual([]);
+        await settle(cursor);
+      });
+
+      it('brings neither back at boot once both were answered at the same moment', async () => {
+        const { approvals, run, ids, runDao, cursor } = await twoLeftStanding();
+
+        approvals.resolve(run.id, ids[0]!, true, 'Refuse');
+        approvals.resolve(run.id, ids[1]!, true, 'Yes');
+        await drain();
+        await drain();
+        await drain();
+
+        expect(runDao.runs.get(run.id)?.pendingQuestion).toBeNull();
+        await settle(cursor);
+      });
+
+      it('closes both when the user writes instead of answering', async () => {
+        const { service, cursor, approvals, run, ids, itemDao } =
+          await twoLeftStanding();
+
+        await service.sendMessage(run.id, 'never mind both');
+
+        expect(approvals.listByRun(run.id)).toEqual([]);
+        expect(
+          itemDao.items
+            .filter((item) => item.kind === 'unanswerable')
+            .map((item) => (JSON.parse(item.payload) as { id: string }).id),
+        ).toEqual(ids);
+        await settle(cursor);
+      });
+
+      it('puts both back in the registry at boot', async () => {
+        const { run, runDao, ids } = await twoLeftStanding();
+        const booted = setup();
+        booted.runDao.runs.set(run.id, runDao.runs.get(run.id)!);
+
+        await booted.service.rehydrateDeferredQuestions();
+
+        expect(
+          booted.approvals.listByRun(run.id).map((card) => card.requestId),
+        ).toEqual(ids);
+      });
     });
 
     it('closes an unanswered card when the turn fails', async () => {
@@ -5291,6 +5440,26 @@ describe('ChatService', () => {
               item.kind === 'system' && item.payload.includes('unsentMessages'),
           ),
         ).toHaveLength(1);
+      });
+
+      it('is told as lost, never as handed over, when the chat is deleted first', async () => {
+        const { service, claude, answerOutbox, run, card } =
+          await answeredTooLate();
+        const told: unknown[] = [];
+        answerOutbox.onLost((...lost) => told.push(lost));
+        void card.handedOver!.then(() => told.push('settled'));
+
+        const deleted = service.delete(run.id);
+        claude.emit({ type: 'turn_cancelled' });
+        claude.finish();
+        await deleted;
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(1);
+        expect(told).toEqual([
+          [run.id, card.requestId, 'not-delivered'],
+          'settled',
+        ]);
       });
 
       it('tells the agent the user dismissed the question', async () => {
@@ -7115,6 +7284,28 @@ describe('ChatService', () => {
         expect(lastAwaiting()).toBe('approval');
       });
 
+      it('reads a relayed question as one to answer, and never holds the queue’s own send for it', async () => {
+        const { service, cursor, statuses } = setup();
+        const run = await chat(service, cursor);
+
+        await service.raiseOwnedCard(
+          run.id,
+          'relay-1',
+          { toolName: 'thread_question', input: {}, question: true },
+          () => undefined,
+        );
+        expect(
+          statuses.filter((s) => s.runId === run.id && 'awaiting' in s).at(-1)
+            ?.awaiting,
+        ).toBe('question');
+
+        await service.sendMessage(run.id, 'queued earlier', [], {
+          waitForAnswer: true,
+        });
+        await drain();
+        expect(cursor.handles).toHaveLength(2);
+      });
+
       it('writes no second closing row for a card the transcript already closed', async () => {
         const { service, cursor, approvals, itemDao } = setup();
         const run = await chat(service, cursor);
@@ -7392,6 +7583,67 @@ describe('ChatService', () => {
         expect(approvals.listByRun(run.id)).toEqual([]);
         expect(runDao.runs.get(run.id)?.pendingTeamProjectCard).toBeNull();
       });
+
+      it('closes every standing schedule card when its chat is archived, so a press changes nothing', async () => {
+        const { service, cursor, itemDao, approvals } = setup();
+        const run = await chat(service, cursor);
+        const pressed = vi.fn();
+        const card = { toolName: HOST_PROPOSE_SCHEDULE_TOOL, input: {} };
+        await service.raiseOwnedCard(run.id, 'schedule-1', card, pressed);
+        await service.raiseOwnedCard(run.id, 'schedule-2', card, pressed);
+
+        await service.archive(run.id);
+
+        expect(
+          itemDao.items
+            .filter((i) => i.kind === 'unanswerable')
+            .map(
+              (i) => JSON.parse(i.payload) as { id: string; toolName: string },
+            ),
+        ).toEqual([
+          { id: 'schedule-1', toolName: HOST_PROPOSE_SCHEDULE_TOOL },
+          { id: 'schedule-2', toolName: HOST_PROPOSE_SCHEDULE_TOOL },
+        ]);
+        expect(approvals.resolve(run.id, 'schedule-1', true)).toBe(false);
+        expect(pressed).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['another schedule card', null],
+        ['a proposed team', 'pendingTeamProposal'],
+      ] as const)(
+        'closes a schedule card when archiving could not write the close of %s',
+        async (_what, column) => {
+          const { service, cursor, itemDao, runDao, approvals } = setup();
+          const run = await chat(service, cursor);
+          const pressed = vi.fn();
+          const card = { toolName: HOST_PROPOSE_SCHEDULE_TOOL, input: {} };
+          await service.raiseOwnedCard(
+            run.id,
+            'card-1',
+            column === null ? card : CARD,
+            pressed,
+          );
+          if (column !== null) {
+            runDao.runs.get(run.id)![column] = JSON.stringify({
+              requestId: 'card-1',
+            });
+          }
+          await service.raiseOwnedCard(run.id, 'card-2', card, pressed);
+          itemDao.failNextKind = 'unanswerable';
+
+          await service.archive(run.id);
+
+          expect(itemDao.failNextKind).toBeNull();
+          expect(approvals.resolve(run.id, 'card-2', true)).toBe(false);
+          expect(pressed).not.toHaveBeenCalled();
+          expect(
+            itemDao.items
+              .filter((i) => i.kind === 'unanswerable')
+              .map((i) => (JSON.parse(i.payload) as { id: string }).id),
+          ).toEqual(['card-2']);
+        },
+      );
 
       it("closes a team member's standing question card too when the run is archived", async () => {
         const { service, cursor, itemDao, runDao } = setup();
@@ -10327,7 +10579,7 @@ describe('ChatService', () => {
         const repin = vi.spyOn(runDao, 'repin');
 
         await expect(service.archive(run.id, 'task-1')).rejects.toThrow(
-          'The thread is archived, but its card was not closed: disk full',
+          'The chat is archived, but its card was not closed: disk full',
         );
 
         expect((await runDao.getById(run.id))?.archivedAt).not.toBeNull();
@@ -12610,7 +12862,7 @@ describe('ChatService', () => {
       ).rejects.toMatchObject({
         errorCode: 'FOLLOW_UP_CANCELS_SUBAGENTS',
         statusCode: 409,
-        message: expect.stringContaining('3 sub-agents'),
+        message: expect.stringContaining('3 helpers'),
       });
       expect(claude.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
 
@@ -14361,33 +14613,6 @@ describe('ChatService', () => {
     expect(claude.start.mock.calls[0]?.[0].customInstructions).toBe('ORIGINAL');
   });
 
-  it('forgets the snapshotted instructions on EVERY run that held one', async () => {
-    // The escape hatch the snapshot design otherwise lacks. Scoped to every
-    // run rather than the unsettled ones on purpose: a settled chat is one
-    // whose last turn ENDED, not one that is closed — it can be continued at
-    // any time, and that turn would re-send the retracted text. A count comes
-    // back so the UI can say what the press reached.
-    const { service, claude } = setup();
-    const first = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      customInstructions: 'REGRETTED',
-    });
-    await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      customInstructions: 'REGRETTED',
-    });
-    await service.createChat({ agentKind: 'claude', cwd: dir });
-
-    // Only the two that actually hold a value are counted.
-    expect(await service.forgetCustomInstructions()).toEqual({ cleared: 2 });
-
-    // And the next turn of an EXISTING chat no longer carries it.
-    await service.sendMessage(first.id, 'go');
-    expect(claude.start.mock.calls[0]?.[0].customInstructions).toBeUndefined();
-  });
-
   it('createChat refuses a config directory on a CLI that cannot load one', async () => {
     const { service, cursor } = setup();
     const configDir = mkdtempSync(join(dir, 'plugins-'));
@@ -14469,6 +14694,25 @@ describe('ChatService', () => {
     expect((await runDao.getById(run.id))?.status).toBe('failed');
     const items = await itemDao.getByRun(run.id);
     expect(items.at(-1)?.kind).toBe('error');
+  });
+
+  it('keeps the time of a turn a killed daemon cut off, up to its last beat', async () => {
+    const { service, runDao, itemDao, wallTurns } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await runDao.updateById(run.id, { status: 'running' });
+    const start = Date.UTC(2026, 11, 26, 2, 0, 0);
+    await itemDao.create({
+      runId: run.id,
+      seq: 0,
+      kind: 'message',
+      role: 'user',
+      payload: JSON.stringify({ text: 'go' }),
+      createdAt: new Date(start),
+    });
+
+    await service.reconcileOrphanedRuns('unknown', null, true, start + 55_000);
+
+    expect(await wallTurns.runSum(run.id)).toBe(55_000);
   });
 
   describe('a chat copied in from another profile', () => {
@@ -14593,6 +14837,7 @@ describe('ChatService', () => {
         message,
         interrupted: true,
         interruptCause: cause,
+        datedByStop: true,
       });
     },
   );
@@ -14616,6 +14861,7 @@ describe('ChatService', () => {
       interrupted: true,
       interruptCause: 'unknown',
       interruptDetail: 'killed by SIGKILL, memory 1.2 GB',
+      datedByStop: true,
     });
   });
 
@@ -14645,6 +14891,7 @@ describe('ChatService', () => {
         interrupted: true,
         interruptCause: cause,
         continues: true,
+        datedByStop: true,
       });
       const after = await runDao.getById(run.id);
       expect(after?.status).toBe('running');
@@ -18223,6 +18470,103 @@ describe('ChatService — approval modes (parity M1)', () => {
       },
     ]);
     expect(startArg.mcpDisabled).toEqual(['linear']);
+  });
+
+  it("runs a saved agent's chat on the agent's own server switches, and files no folder listing from it", async () => {
+    const forTurn = vi.fn(async () => ({ servers: [], cliOff: ['linear'] }));
+    const gateway = new McpGatewayDirectory();
+    gateway.use({
+      forTurn,
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+    });
+    const { service, claude, mcpHarvest } = setup({ mcpGateway: gateway });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      commandCenter: true,
+      agent: {
+        id: 'tony',
+        copy: {
+          name: 'Tony Stark',
+          agent: 'claude',
+          mcpDisabled: ['figma'],
+          mcpAllowed: ['sentry'],
+          mcpRegistryDisabled: ['global/notion'],
+        },
+      },
+    });
+    await service.sendMessage(run.id, 'hi');
+
+    const startArg = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+    expect(startArg.mcpDisabled).toEqual(['figma', 'linear']);
+    expect(startArg.mcpAllowed?.map(({ name }) => name)).toEqual(['sentry']);
+    expect(forTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ memberDisabled: ['global/notion'] }),
+    );
+
+    claude.emit({ type: 'mcp_servers', servers: [] });
+    await drain();
+    expect(mcpHarvest.record).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ agentId: 'tony', workerName: 'Tony Stark' });
+  });
+
+  it('starts neither a chat nor a next turn of a saved agent held to its own server list on a CLI that cannot hold it to one', async () => {
+    const { service, cursor } = setup();
+    const copy: RunAgentCopy = { name: 'Tony Stark', agent: 'cursor-agent' };
+    const withList: RunAgentCopy = { ...copy, mcpAllowed: ['sentry'] };
+    const chatOf = (held: RunAgentCopy) =>
+      service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+        commandCenter: true,
+        agent: { id: 'tony', copy: held },
+      });
+    await expect(chatOf(withList)).rejects.toMatchObject({
+      errorCode: 'MCP_ALLOW_LIST_UNSUPPORTED',
+    });
+
+    const run = await chatOf(copy);
+    await service.followSavedAgent(run.id, async () => withList);
+    await expect(service.sendMessage(run.id, 'hi')).rejects.toMatchObject({
+      errorCode: 'MCP_ALLOW_LIST_UNSUPPORTED',
+    });
+    expect(cursor.start).not.toHaveBeenCalled();
+  });
+
+  it("follows the agent's file, keeps the last copy once the file is gone, and keeps its server names when the file moves to another CLI", async () => {
+    const { service } = setup();
+    const copy: RunAgentCopy = {
+      name: 'Tony Stark',
+      agent: 'claude',
+      instructions: 'Old rules.',
+      mcpAllowed: ['sentry'],
+    };
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      commandCenter: true,
+      agent: { id: 'tony', copy },
+    });
+
+    const edited = { ...copy, name: 'Tony', instructions: 'New rules.' };
+    expect(await service.followSavedAgent(run.id, async () => edited)).toEqual(
+      edited,
+    );
+    expect(
+      await service.followSavedAgent(run.id, () =>
+        Promise.reject(new Error('AGENT_NOT_FOUND')),
+      ),
+    ).toEqual(edited);
+    expect(
+      await service.followSavedAgent(run.id, async () => ({
+        name: 'Tony',
+        agent: 'codex',
+        instructions: 'Codex rules.',
+      })),
+    ).toEqual({
+      ...edited,
+      instructions: 'Codex rules.',
+    });
   });
 
   it('hands the turn the CLI copies the registry confirms beside a server it is offered', async () => {
@@ -23968,7 +24312,7 @@ describe('ChatService — pointing an open chat at another account', () => {
 
     await expect(
       service.updateSettings(run.id, { configDir: profileB }),
-    ).rejects.toThrow('sub-agents');
+    ).rejects.toThrow('helpers');
     // The process it lives in is untouched, and nothing was copied out from
     // under it.
     expect(claude.sessions[0]?.closed).toBe(false);
@@ -24382,7 +24726,10 @@ describe('ChatService — the command center manager', () => {
     cancelFor: vi.fn(async () => undefined),
   } as unknown as ThreadInboxService;
 
-  it('approves tell_threads in a command-center chat, in an ask chat, with no card', async () => {
+  it.each([
+    ['the command-center chat', { commandCenter: true }],
+    ["a project's own chat", { editsProjectId: 'web' }],
+  ])('approves tell_threads in %s in ask, with no card', async (_, own) => {
     const { service, claude, itemDao, approvals } = setup({
       threadInbox: inbox,
     });
@@ -24390,7 +24737,7 @@ describe('ChatService — the command center manager', () => {
       agentKind: 'claude',
       cwd: dir,
       approval: 'ask',
-      commandCenter: true,
+      ...own,
     });
     await service.sendMessage(run.id, 'hi');
 
@@ -24666,6 +25013,71 @@ describe('ChatService — card values and the pictures a card draws', () => {
 });
 
 describe('ChatService — a chat on its way to becoming a team', () => {
+  const settle = (claude: ReturnType<typeof setup>['claude']) => {
+    claude.emit({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: null,
+      finalText: null,
+    });
+    claude.finish();
+  };
+
+  it('starts no turn for a message sent while the turn slot is held', async () => {
+    const { service, claude } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+
+    expect(service.claimTurn(run.id)).toBe(true);
+    await service.sendMessage(run.id, 'go').catch(() => undefined);
+    await drain();
+    expect(claude.handles).toHaveLength(0);
+
+    service.releaseTurn(run.id);
+    await service.sendMessage(run.id, 'go');
+    await drain();
+    expect(claude.handles).toHaveLength(1);
+  });
+
+  it('leaves a held action to the next launch when the daemon is shutting down', async () => {
+    const { service, claude } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await service.sendMessage(run.id, 'go');
+    await drain();
+    const action = vi.fn(async () => undefined);
+    service.atNextTurnEnd(run.id, action);
+
+    service.beforeApplicationShutdown();
+    settle(claude);
+    await drain();
+
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it('keeps who wrote last in a chat, the user or the autopilot', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    runDao.runs.get(run.id)!.scheduleId = null;
+    const send = async (byPerson: boolean) => {
+      await service.sendMessage(run.id, 'go', [], { byPerson });
+      await drain();
+      settle(claude);
+      await drain();
+      return runDao.runs.get(run.id)!.attended;
+    };
+
+    expect(await send(false)).toBe(false);
+    expect(await send(true)).toBe(true);
+  });
+
   it('runs an action at once when no turn of the chat runs', async () => {
     const { service } = setup();
     const run = await service.createChat({
@@ -24868,7 +25280,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
     await drain();
 
     expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      '1 background sub-agent is still working — wait for it to finish',
+      '1 background helper is still working — wait for it to finish',
     ]);
   });
 
@@ -25056,4 +25468,37 @@ describe('ChatService — the settle of a turn and the thread’s answer', () =>
       expect(settle.housekeeping === true).toBe(quiet);
     },
   );
+});
+
+describe('ChatService — Stop and the checks of the chat’s goals', () => {
+  it('ends the check that runs and the one that waits, wakes no agent, and leaves the user’s own command alone', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-chat-goal-stop-'));
+    const goalChecks: { service?: GoalCheckService } = {};
+    const { service } = setup({
+      goalChecks: {
+        stopRun: (runId: string) => goalChecks.service?.stopRun(runId),
+      } as unknown as GoalCheckService,
+    });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const checking = await runningGoalCheck(run.id, dir);
+    goalChecks.service = checking.db.checks;
+    try {
+      expect(checking.processRuns()).toBe(true);
+
+      await service.cancel(run.id);
+
+      await vi.waitFor(() => expect(checking.processRuns()).toBe(false));
+      await vi.waitFor(async () =>
+        expect(await checking.attempts()).toEqual([
+          ['none', 'stopped'],
+          ['none', 'stopped'],
+        ]),
+      );
+      expect(checking.db.wakes).toEqual([]);
+      expect(checking.usersOwn.aborted).toBe(false);
+    } finally {
+      await checking.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

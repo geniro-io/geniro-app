@@ -1,23 +1,30 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
+import { foldToggleOf, pressFold, settledLineOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
+import { PinnedRequests } from './pinned-requests';
 import {
   readThreadQuestionRelay,
   threadQuestionRelayOfRow,
 } from './thread-question-card';
 import { ThreadContextReaderContext } from './thread-question-context';
-import {
-  type ThreadDestinations,
-  ThreadDestinationsContext,
-  ThreadOpenContext,
-} from './thread-title';
+import { ThreadOpenContext } from './thread-title';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
 (
@@ -48,12 +55,6 @@ const RELAYED_QUESTION = {
       multiSelect: false,
     },
   ],
-};
-
-const DESTINATIONS: ThreadDestinations = {
-  openChat: vi.fn(),
-  popOut: vi.fn(),
-  goToPage: vi.fn(),
 };
 
 let container: HTMLDivElement;
@@ -126,9 +127,8 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBeNull();
   });
 
-  it('offers Open chat where the view can open the thread, and shows the messages before the question expanded at once', async () => {
+  it('offers Open chat where the view can open it, and shows the messages before the question expanded at once', async () => {
     const opened: string[] = [];
-    const openChat = vi.fn();
     const reader = vi.fn().mockResolvedValue([
       { seq: 4, role: 'user', text: 'Clear the cache' },
       { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
@@ -136,19 +136,16 @@ describe('a thread question relayed into the manager chat', () => {
     act(() =>
       root.render(
         <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
-          <ThreadDestinationsContext.Provider
-            value={{ ...DESTINATIONS, openChat }}>
-            <ThreadContextReaderContext.Provider
-              value={stubThreadContextReader(reader)}>
-              <ApprovalCard
-                toolName={THREAD_QUESTION_CARD}
-                input={RELAYED_QUESTION}
-                requestId="relay-1"
-                verdict={null}
-                onRespond={vi.fn()}
-              />
-            </ThreadContextReaderContext.Provider>
-          </ThreadDestinationsContext.Provider>
+          <ThreadContextReaderContext.Provider
+            value={stubThreadContextReader(reader)}>
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={RELAYED_QUESTION}
+              requestId="relay-1"
+              verdict={null}
+              onRespond={vi.fn()}
+            />
+          </ThreadContextReaderContext.Provider>
         </ThreadOpenContext.Provider>,
       ),
     );
@@ -162,13 +159,10 @@ describe('a thread question relayed into the manager chat', () => {
 
     act(() =>
       container
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="thread-question-open-chat"]',
-        )!
+        .querySelector<HTMLButtonElement>('[data-slot="thread-question-go"]')!
         .click(),
     );
-    expect(openChat).toHaveBeenCalledExactlyOnceWith('thread-1');
-    expect(opened).toEqual([]);
+    expect(opened).toEqual(['thread-1']);
 
     expect(reader).toHaveBeenCalledWith('thread-1', 'req-1');
     expect(
@@ -348,6 +342,103 @@ describe('a thread question relayed into the manager chat', () => {
     expect(container.textContent).toContain('Two caches could be meant');
   });
 
+  it('docked, only the line naming the thread leaves room for the dock’s controls, not the request under it', () => {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={RELAYED_PERMISSION}
+            requestId="relay-1"
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </CardLayoutProvider>,
+      ),
+    );
+    const noRoom = String.raw`.\[--dock-controls\:12px\]`;
+    expect(
+      container.querySelector('[data-slot="transcript-card"]')!.closest(noRoom),
+    ).not.toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="thread-question-head"]')!
+        .closest(noRoom),
+    ).toBeNull();
+  });
+
+  it('docked on a phone, the line naming the thread folds its whole name beside the dock’s controls, one press to the thread', () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const open = vi.fn();
+    const threadTitle = 'Clear the billing cache before the nightly import';
+    act(() =>
+      root.render(
+        <ThreadOpenContext.Provider value={open}>
+          <CardLayoutProvider value="docked">
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={{ ...RELAYED_PERMISSION, threadTitle }}
+              requestId="relay-1"
+              verdict={null}
+              onRespond={vi.fn()}
+            />
+          </CardLayoutProvider>
+        </ThreadOpenContext.Provider>,
+      ),
+    );
+    const head = container.querySelector<HTMLElement>(
+      '[data-slot="thread-question-head"]',
+    )!;
+    const presses = head.querySelectorAll('button');
+    expect(presses).toHaveLength(1);
+    const name = presses[0]!;
+    expect(name.textContent).toContain(threadTitle);
+    expect(name.className).not.toContain('truncate');
+    expect(name.className).toContain('var(--dock-controls');
+    expect(
+      name.querySelector('[role="img"][aria-label="needs you"]'),
+    ).not.toBeNull();
+    act(() => name.click());
+    expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
+  });
+
+  it('beside the dock’s step arrows on a phone, the name keeps off the first line rather than leave one word on it', () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const draw = (ids: string[]): HTMLElement => {
+      act(() =>
+        root.render(
+          <PinnedRequests
+            requests={ids.map((id) => ({ id, kind: 'request' as const }))}
+            renderCard={({ id }) => (
+              <ApprovalCard
+                toolName={THREAD_QUESTION_CARD}
+                input={RELAYED_PERMISSION}
+                requestId={id}
+                verdict={null}
+                onRespond={vi.fn()}
+              />
+            )}
+            askerOf={() => null}
+          />,
+        ),
+      );
+      return container.querySelector<HTMLElement>(
+        '[data-slot="thread-question-title"]',
+      )!;
+    };
+
+    const name = draw(['relay-1', 'relay-2']);
+    expect(name.className).toContain('in-data-steps:inline-block');
+    expect(name.closest('[data-steps]')).not.toBeNull();
+    expect(draw(['relay-1']).closest('[data-steps]')).toBeNull();
+  });
+
   it('docked, a relayed plan stands once, under the thread line and above the messages and the question', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>
@@ -416,7 +507,7 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBeTruthy();
   });
 
-  it('draws no Open chat and no messages where the view can neither open the thread nor read it', () => {
+  it('draws no way into the thread and no messages where the view can neither open the thread nor read it', () => {
     renderCard(RELAYED_QUESTION);
     expect(
       container.querySelector('[data-slot="thread-question-actions"]'),
@@ -448,14 +539,14 @@ describe('a thread question relayed into the manager chat', () => {
   it('answers through the card’s own verdict, as the thread’s card would', () => {
     const onRespond = renderCard(RELAYED_PERMISSION);
     expect(container.textContent).toContain('rm -rf build');
-    act(() => button('Deny')!.click());
+    act(() => button('Don’t allow')!.click());
     expect(onRespond).toHaveBeenCalledWith(false);
   });
 
   it('says it is no longer open when it closed with no answer, with no buttons', () => {
     renderCard(RELAYED_QUESTION, { expired: true });
     expect(container.textContent).toContain(
-      'No longer open — answered in the thread, or its turn ended.',
+      'No longer open — answered in the chat, or its turn ended.',
     );
     expect(container.textContent).not.toContain('Redis');
     expect(container.querySelectorAll('button')).toHaveLength(0);
@@ -505,14 +596,24 @@ describe('a thread question relayed into the manager chat', () => {
     ).toHaveLength(2);
   });
 
-  it('says when an answer did not reach the thread', () => {
-    renderCard(RELAYED_PERMISSION, {
-      verdict: true,
-      outcome: 'not-delivered',
-    });
-    expect(container.textContent).toContain(
-      'Not delivered — the thread no longer waited on this.',
-    );
+  it.each([
+    ['not-delivered', 'Not delivered — the chat no longer waited on this.'],
+    [
+      'unconfirmed',
+      'Geniro restarted and cannot confirm the chat took this. Open the chat to check.',
+    ],
+    ['waiting', 'Not with the chat yet — it goes when its current work ends.'],
+    [
+      'not-sent',
+      'Not sent — the chat stopped before it took this. Open the chat to send it again.',
+    ],
+    ['delivered', undefined],
+  ])('says what became of an answer that is %s', (outcome, words) => {
+    renderCard(RELAYED_PERMISSION, { verdict: true, outcome });
+    expect(
+      container.querySelector('[data-slot="thread-question-delivery"]')
+        ?.textContent,
+    ).toBe(words);
   });
 
   it('keeps the question answerable, with the page said not loaded, when the thread’s page listing cannot be read', async () => {
@@ -565,68 +666,8 @@ describe('a thread question relayed into the manager chat', () => {
     expect(
       container.querySelector('[data-slot="thread-question-card"]'),
     ).toBeNull();
-    act(() => button('Deny')!.click());
+    act(() => button('Don’t allow')!.click());
     expect(onRespond).toHaveBeenCalledWith(false);
-  });
-});
-
-describe('the presses into the thread of a relayed question', () => {
-  const pressSlot = (name: string): void =>
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>(`[data-slot="${name}"]`)!
-        .click(),
-    );
-
-  function draw(
-    open: ((runId: string) => void) | null,
-    destinations: ThreadDestinations | null,
-  ): void {
-    act(() =>
-      root.render(
-        <ThreadOpenContext.Provider value={open}>
-          <ThreadDestinationsContext.Provider value={destinations}>
-            <ApprovalCard
-              toolName={THREAD_QUESTION_CARD}
-              input={RELAYED_QUESTION}
-              requestId="relay-1"
-              verdict={null}
-              onRespond={vi.fn()}
-            />
-          </ThreadDestinationsContext.Provider>
-        </ThreadOpenContext.Provider>,
-      ),
-    );
-  }
-
-  it('with destinations, Open chat opens in the chat window, New popup pops out from its top and Go to thread goes to the page, each with the thread', () => {
-    const open = vi.fn();
-    const destinations = {
-      openChat: vi.fn(),
-      popOut: vi.fn(),
-      goToPage: vi.fn(),
-    };
-    draw(open, destinations);
-
-    pressSlot('thread-question-open-chat');
-    expect(destinations.openChat).toHaveBeenCalledExactlyOnceWith('thread-1');
-    expect(open).not.toHaveBeenCalled();
-
-    pressSlot('thread-question-new-popup');
-    expect(destinations.popOut).toHaveBeenCalledExactlyOnceWith('thread-1');
-    expect(open).not.toHaveBeenCalled();
-
-    pressSlot('thread-question-go');
-    expect(destinations.goToPage).toHaveBeenCalledExactlyOnceWith('thread-1');
-    expect(open).not.toHaveBeenCalled();
-  });
-
-  it('on a phone, where Open chat has no window, opens the thread in place through the view', () => {
-    const open = vi.fn();
-    draw(open, { openChat: null, popOut: null, goToPage: vi.fn() });
-
-    pressSlot('thread-question-open-chat');
-    expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
   });
 });
 
@@ -653,16 +694,14 @@ describe('a relayed question once settled', () => {
     act(() =>
       root.render(
         <ThreadOpenContext.Provider value={() => undefined}>
-          <ThreadDestinationsContext.Provider value={DESTINATIONS}>
-            <ApprovalCard
-              toolName={THREAD_QUESTION_CARD}
-              input={input}
-              requestId="relay-1"
-              verdict={null}
-              onRespond={vi.fn()}
-              {...over}
-            />
-          </ThreadDestinationsContext.Provider>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={input}
+            requestId="relay-1"
+            verdict={null}
+            onRespond={vi.fn()}
+            {...over}
+          />
         </ThreadOpenContext.Provider>,
       ),
     );
@@ -672,12 +711,12 @@ describe('a relayed question once settled', () => {
     renderOpenable({ verdict: true, answer: 'Redis' });
     expect(card().dataset.folded).toBe('true');
     expect(card().dataset.state).toBe('answered');
-    expect(slotText('question-card-title')).toBe('Question from Billing cache');
-    expect(slotText('question-card-summary')).toBe('✓ answered · Redis');
+    expect(settledLineOf(container)).toBe(
+      'You answered · Billing cache · Redis',
+    );
     expect(
-      container.querySelector<HTMLElement>(
-        '[data-slot="question-card-summary"]',
-      )?.title,
+      container.querySelector<HTMLElement>('[data-slot="question-card-toggle"]')
+        ?.title,
     ).toContain('Which cache should I clear?');
     expect(
       container.querySelector('[data-slot="thread-question-label"]'),
@@ -769,6 +808,24 @@ describe('a relayed question once settled', () => {
     expect(button('Open chat')).toBeUndefined();
   });
 
+  it.each([
+    ['question', RELAYED_QUESTION],
+    ['permission', RELAYED_PERMISSION],
+  ])(
+    'keeps keyboard focus on the fold control of an answered %s as it opens and folds',
+    (_, input) => {
+      renderCard(input, { verdict: true });
+      foldToggleOf(container)!.focus();
+      for (const expanded of ['true', 'false']) {
+        pressFold(container);
+        expect(document.activeElement).toBe(foldToggleOf(container));
+        expect(document.activeElement?.getAttribute('aria-expanded')).toBe(
+          expanded,
+        );
+      }
+    },
+  );
+
   it('still says when the answer did not reach the thread while folded', () => {
     renderOpenable({
       verdict: true,
@@ -777,7 +834,7 @@ describe('a relayed question once settled', () => {
     });
     expect(card().dataset.folded).toBe('true');
     expect(container.textContent).toContain(
-      'Not delivered — the thread no longer waited on this.',
+      'Not delivered — the chat no longer waited on this.',
     );
   });
 

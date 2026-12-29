@@ -18,4 +18,9 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
+export const Capped: Story = { args: { count: 120 } };
+
+/** What can wait is marked, not counted. */
+export const Quiet: Story = { args: { quiet: true } };
+
 export const Playground: Story = {};

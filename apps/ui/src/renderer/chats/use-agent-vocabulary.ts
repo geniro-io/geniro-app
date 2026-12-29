@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { CliKind } from '../../shared/contracts';
+import { useUnread } from '../components/use-retried-read';
 import { sameJson } from '../same-json';
 
 export type AgentVocabularyState<T> = {
@@ -90,6 +91,7 @@ export function useAgentVocabulary<T>(
   const key = kind === null ? null : `${kind}\u0000${variant ?? ''}`;
   /** Bumped to re-run the fetch effect after a failure — see the constants. */
   const [retry, setRetry] = useState(0);
+  const { unread, attempt } = useUnread();
   // A refresh asks again without touching state, and an answer that reads the
   // same keeps the list it had: the picker's hosts are whole chat screens, and
   // redrawing one every period for an unchanged list took the keyboard's frames.
@@ -142,6 +144,7 @@ export function useAgentVocabulary<T>(
   } | null>(null);
 
   useEffect(() => {
+    unread.current = false;
     if (
       kind === null ||
       key === null ||
@@ -150,6 +153,7 @@ export function useAgentVocabulary<T>(
     ) {
       return;
     }
+    unread.current = true;
     // Keep populated lists usable during refresh; clear an empty failed answer
     // so a retry is shown as loading until the CLI responds.
     setAnswered((previous) =>
@@ -162,6 +166,7 @@ export function useAgentVocabulary<T>(
         if (stale) {
           return;
         }
+        unread.current = false;
         cacheRef.current.set(key, fetched);
         setAnswered({ key, items: fetched });
       })
@@ -192,7 +197,7 @@ export function useAgentVocabulary<T>(
         clearTimeout(timer);
       }
     };
-  }, [kind, key, fetchFor, retry]);
+  }, [kind, key, fetchFor, retry, attempt]);
 
   // Resolved DURING RENDER, not in an effect, and that is the whole point: the
   // answer must belong to the kind being asked about in THIS commit. An

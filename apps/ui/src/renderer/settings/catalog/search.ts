@@ -1,26 +1,34 @@
 import { defineSettings } from '../settings-catalog';
 
-export const SEARCH_SETTINGS = defineSettings('search', {
+export const SEARCH_SETTINGS = defineSettings('knowledge', {
   searchByMeaning: {
-    label: 'Search by meaning',
-    description:
-      'Find notes, documents and chats that mean the same, in any language.',
-    hint: 'Off: agents and the app search by words only, exactly as before. On: a note, document or chat that means the same thing is found too.',
+    label: 'Find the same thing in other words',
+    words: 'search by meaning semantic embedding model language',
+    help: 'Off, agents and the app search by words only. On, a note, document or chat that means the same is found too, in any language.\n\nTurning it on downloads the search model once, from Geniro’s releases, and it runs on this Mac. Chats are indexed in the background, about four hours of processor time for your current history and then about ten minutes a day; the index grows about 150 MB a month, and chats pause while the Mac runs on battery.',
   },
   memoryNotes: {
-    label: 'Memory notes',
-    hint: 'Turning this off leaves your notes in place; word search keeps finding them.',
+    label: 'In notes',
+    within: 'Search by meaning',
+    words: 'memory notes search by meaning',
+    desktopOnly: true,
   },
   knowledgeDocuments: {
-    label: 'Knowledge documents',
-    hint: 'Turning this off leaves the documents in place; word search keeps finding them.',
+    label: 'In documents',
+    within: 'Search by meaning',
+    words: 'knowledge documents search by meaning',
+    desktopOnly: true,
   },
   chatMessages: {
-    label: 'Chat messages',
-    hint: 'Chats outside the window below leave the meaning index; word search still finds them.',
+    label: 'In chats',
+    within: 'Search by meaning',
+    description: 'Takes the most processor time and disk.',
+    words: 'chat messages search by meaning',
+    desktopOnly: true,
   },
   indexChatsFrom: {
-    label: 'Index chats from',
-    hint: 'Pick a period, or Custom for any number of whole days.',
+    label: 'Chats from',
+    within: 'Search by meaning',
+    words: 'index chats from period days all time search by meaning',
+    desktopOnly: true,
   },
 });

@@ -3,6 +3,7 @@ description: Chats page — sending, the message queue, Send now, not-sent messa
 paths:
   - "apps/ui/src/renderer/chats/follow-up-delivery*"
   - "apps/ui/src/renderer/chats/use-message-queue*"
+  - "apps/ui/src/renderer/chats/use-missed-turn-end*"
   - "apps/ui/src/renderer/chats/queued-message-store*"
   - "apps/ui/src/renderer/chats/composer-draft-store*"
   - "apps/ui/src/renderer/chats/draft-images*"
@@ -33,10 +34,10 @@ paths:
 
 ## Draining
 
-- A thread's queue is sent even with its surface closed, or hidden behind another screen while still mounted (`HostedThread.queueRunId`, a Command center card): the always-mounted chat screen takes it over and gives it back on return (`queue-handover.ts`). A message is in one instance at a time and keeps its id. What was left in storage is taken over at launch without sending. A turn end lost with the connection is found on reconnect: that screen re-reads, by id, every queued thread a card handed over and every listed one that was working when it was lost, the open one excepted (its replay sends).
+- A thread's queue is sent with another thread open or another page on screen. A turn end lost with the connection is found on reconnect (`use-missed-turn-end.ts`): the chat screen re-reads, by id, every queued thread the list showed working at the drop, the open one excepted (its replay sends). A hosted thread (the manager) sends only while it is mounted, hidden included, so a queue left in its storage mounts it at launch.
 - A pause ends with the queue it was set on: a run whose queue emptied, however it did, is never paused.
 - A stored queue too large for the device keeps its words and counts the pictures it lost (`lostImages`): its queue comes back paused, its row says so, and no drain, Resume or turn end ever sends it (`goesByItself`): only its own Send now does, and never empty. The messages behind it pass it.
-- A Stop leaves the queue standing on every surface; its head waits for its Send. Two things still go out after it: a message written after the Stop while the turn is still ending, and a row whose Send now that turn refused, before the Stop or after it, which goes first and exactly once. That refusal belongs to the turn (`refusedByTurnRef`), not to the row's drawn outcome, so it outlives opening another thread and travels with a queue handed over (`HandedQueue.refusedSends`). Every drain on a settle asks `queueReleasedBy`, never `settleReleasesQueue` alone.
+- A Stop leaves the queue standing on every surface; its head waits for its Send. Two things still go out after it: a message written after the Stop while the turn is still ending, and a row whose Send now that turn refused, before the Stop or after it, which goes first and exactly once. That refusal belongs to the turn (`refusedByTurnRef`), not to the row's drawn outcome, so it outlives opening another thread. Every drain on a settle asks `queueReleasedBy`, never `settleReleasesQueue` alone.
 - An answer that comes after the user opened another thread touches nothing of that one: check `activeRunIdRef` before `setStreaming` or `setError`.
 - The live announce drains once, on the transition into held; `queueMayDrainAfterReplay` treats a held run as drainable. The run row and the composer's holding map follow one rule (`heldAfterAnnounce`).
 - The drain POSTs `waitForAnswer: true`: `RUN_AWAITS_ANSWER` keeps the message queued with no banner until the answer's own turn ends, in a chat and a team run alike, for a question asked inside a running turn too; the strip then names the question (`awaitsAnswer`), never the turn. After a refusal Stop follows the status the daemon last said (`runsOnDaemon`), never the row this send marked `running`. `RUN_AWAITS_SIGN_IN` keeps it with the daemon's sentence and tries again on `sign_ins_changed` and after a reconnect, at once when that change was heard while the refused send was out. Its Send now stays live.
@@ -66,5 +67,5 @@ paths:
 
 - The queue of a call's messages is `ui-chats-calls.md`.
 - Queue drag: call `preventDefault` on `dragover` first, then decide what to move; never return early over the dragged row.
-- The paperclip is an `<input type="file">`, which also works on a phone, where a non-image file is uploaded first (`POST /v1/chats/uploads`); elsewhere it becomes its path. Insert a pasted path with `execCommand('insertText')`, and give back a paste you cannot replace.
+- The paperclip is an `<input type="file">`, which also works on a phone. There every picture the browser can open is attached as a picture, shrunk and re-encoded where it must be (iPhone screenshots and photos over the size cap; HEIC, which iOS hands over when its picker is set to the current format or the photo comes from Files); anything else, a GIF over the cap included, is uploaded first (`POST /v1/chats/uploads`) and becomes the copy's path. On the Mac a picture over the cap or of another type becomes its own path. Insert a pasted path with `execCommand('insertText')`, and give back a paste you cannot replace.
 - The renderer never re-creates a removed worktree (user decision): the message goes out as any other and the daemon picks the folder (`TurnFolderService`, `daemon-agent-turns.md`).

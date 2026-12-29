@@ -7,6 +7,7 @@ import {
   ScriptTurnsQuerySchema,
   TeamFiguresWireSchema,
   TeamStatsWireSchema,
+  TeamVersionReachSchema,
   TeamVersionRestoredSchema,
   TeamVersionsWireSchema,
   ToolUsageConfigAckSchema,
@@ -88,6 +89,13 @@ export const restoreTeamVersionSchema = z.object({
 export class RestoreTeamVersionDto extends createZodDto(
   restoreTeamVersionSchema,
 ) {}
+
+export class TeamVersionReachQueryDto extends createZodDto(
+  restoreTeamVersionSchema.pick({ slug: true, version: true }),
+) {}
+
+/** What a restore changes beside its team — see {@link TeamVersionReachSchema}. */
+export class TeamVersionReachDto extends createZodDto(TeamVersionReachSchema) {}
 
 /** Turns with and without scripts — see {@link ScriptTurnsSchema}. */
 export class ScriptTurnsDto extends createZodDto(ScriptTurnsSchema) {}

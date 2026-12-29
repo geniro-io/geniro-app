@@ -5,10 +5,13 @@ import { Label } from '../components/ui/label';
 import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import {
+  type HazardHit,
   hazardHitLabel,
   type HazardScanResult,
   scanTextHazards,
 } from './text-hazards';
+
+const NONE_FOUND: readonly HazardHit[] = [];
 
 /**
  * The Approve gate an approval card puts in front of text it is about to act
@@ -21,8 +24,14 @@ import {
  * rebuilds that object every render must not un-tick this the instant it is
  * ticked), so there is no committed frame where a stale tick still gates new,
  * unreviewed text.
+ *
+ * `found` adds the hidden characters somebody else read, in files the card
+ * shows by name; it is kept by its caller while it stands, and always gates.
  */
-export function useHazardGate(scanText: string): {
+export function useHazardGate(
+  scanText: string,
+  found: readonly HazardHit[] = NONE_FOUND,
+): {
   hazards: HazardScanResult;
   acknowledged: boolean;
   setAcknowledged: (value: boolean) => void;
@@ -30,11 +39,16 @@ export function useHazardGate(scanText: string): {
   blocksApprove: boolean;
   ackId: string;
 } {
-  const hazards = useMemo(() => scanTextHazards(scanText), [scanText]);
+  const hazards = useMemo(() => {
+    const scanned = scanTextHazards(scanText);
+    return found.length === 0
+      ? scanned
+      : { hits: [...scanned.hits, ...found], gates: true };
+  }, [scanText, found]);
   const [acknowledged, setAcknowledged] = useState(false);
-  const acknowledgedForRef = useRef(scanText);
-  if (acknowledgedForRef.current !== scanText) {
-    acknowledgedForRef.current = scanText;
+  const acknowledgedForRef = useRef(hazards);
+  if (acknowledgedForRef.current !== hazards) {
+    acknowledgedForRef.current = hazards;
     if (acknowledged) {
       setAcknowledged(false);
     }

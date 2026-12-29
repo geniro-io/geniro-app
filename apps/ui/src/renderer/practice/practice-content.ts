@@ -27,10 +27,6 @@ export const SAMPLE_PROJECT_NAME = 'Shop website (sample)';
 
 export const SAMPLE_TEAM_NAME = 'Plan, build, review (sample)';
 
-/** Step 4's card once the sample project exists but names no model yet. */
-export const PROJECT_NEEDS_MODEL =
-  'Project made. Now pick a model in Runs with.';
-
 /** The card of steps 5 to 7 while there is no sample project to do them in. */
 export const STEP_NEEDS_SAMPLE_PROJECT =
   'This step works in the sample project. Create it first.';
@@ -41,9 +37,9 @@ export const SAMPLE_PROJECT_FAILED =
 export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
   {
     id: 'pin',
-    title: 'Pin a thread',
-    rowTitle: 'Pin a thread',
-    sentence: 'Keep the thread you come back to at the top.',
+    title: 'Pin a chat',
+    rowTitle: 'Pin a chat',
+    sentence: 'Keep the chat you come back to at the top.',
     example: 'Pin “Fix the login bug” so it stays first.',
     result: 'Pinned. It stays first in its group.',
     resultLine: 'Pinned · it stays first',
@@ -52,9 +48,9 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
   },
   {
     id: 'color',
-    title: 'Colour a thread',
-    rowTitle: 'Colour a thread',
-    sentence: 'Colour threads to spot them at a glance.',
+    title: 'Colour a chat',
+    rowTitle: 'Colour a chat',
+    sentence: 'Colour chats to spot them at a glance.',
     example: 'Make the urgent one red.',
     result: 'Coloured. Spot it at a glance in the list.',
     resultLine: 'Coloured · easy to spot',
@@ -65,7 +61,7 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     id: 'group',
     title: 'Make a group',
     rowTitle: 'Make a group',
-    sentence: 'A group is a folder for threads. Name it and put threads in it.',
+    sentence: 'A group is a folder for chats. Name it and put chats in it.',
     example: 'A “Billing” group for everything about payments.',
     result: 'Grouped. Fold it to hide what you are not working on.',
     resultLine: 'Grouped · fold it to hide',
@@ -76,10 +72,10 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     id: 'project',
     title: 'Create a project',
     rowTitle: 'Create a project',
-    sentence: `${PROJECT_MEANING} New chats and cards in it start with the agent and model you pick.`,
-    example: '“Shop website” always uses Claude with Sonnet.',
-    result: 'New cards here now run as your pick, marked “from the project”.',
-    resultLine: 'New cards run as your pick',
+    sentence: `${PROJECT_MEANING} It can name a team or an agent to work there by default.`,
+    example: '“Shop website” keeps every task for the shop together.',
+    result: 'Made. Chats and cards for the shop start from it.',
+    resultLine: 'Chats and cards start from it',
     warning: 'Keep the sample folder: steps 5 to 7 need this project.',
     sampleTitle: null,
   },
@@ -102,10 +98,9 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     sentence:
       'A team is several agents with roles. Make it once and use it in any project.',
     example: 'Planner plans, Builder builds, Reviewer checks.',
-    result:
-      'Shop website now runs as the team. Each member picks its own model.',
+    result: 'Shop website now runs as the team. Each member has its own model.',
     resultLine: 'Runs as the team now',
-    warning: 'Replaces the project’s agent and model.',
+    warning: 'Replaces who works in the project by default.',
     sampleTitle: null,
   },
   {

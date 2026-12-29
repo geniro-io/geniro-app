@@ -23,6 +23,8 @@ export interface ActionCommandRun {
   result: ActionPressResult;
   /** Ended by archive or delete: the agent is not told. */
   aborted: boolean;
+  /** Why there is no exit code; absent when the command ended by itself. */
+  noExit?: 'not_started' | 'timed_out' | 'stopped';
 }
 
 /**
@@ -93,6 +95,7 @@ export class ActionCommandService {
               : `command.cwd now leads to ${folder.cwd}, not the folder shown`,
         },
         aborted: false,
+        noExit: 'not_started',
       };
     }
     const result = await runManagedCommand({
@@ -122,6 +125,7 @@ export class ActionCommandService {
           ...output,
         },
         aborted: true,
+        noExit: 'stopped',
       };
     }
     if (result.spawnError !== undefined) {
@@ -132,6 +136,7 @@ export class ActionCommandService {
           error: `could not start: ${result.spawnError}`,
         },
         aborted: false,
+        noExit: 'not_started',
       };
     }
     if (result.timedOut) {
@@ -143,6 +148,7 @@ export class ActionCommandService {
           ...output,
         },
         aborted: false,
+        noExit: 'timed_out',
       };
     }
     return {

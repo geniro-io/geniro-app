@@ -1,11 +1,22 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { BaseException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as environments from '../../../environments';
+import type { SavedAgent } from '../../agent-library/agent-library.types';
+import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
+import { TaskRunsService } from '../../tasks/services/task-runs.service';
+import type { ProjectRunStart } from '../../tasks/tasks.types';
+import { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import { TeamStoreService } from '../../teams/services/team-store.service';
 import { schedulesDb } from '../__tests__/schedules-db';
 import { buildSchedules } from '../__tests__/schedules-harness';
 import type { StartScheduleFireInput } from '../dto/schedules.dto';
 import { currentTimeZone } from '../utils/schedule-names';
+import { targetOf } from './schedules.service';
 
 const stand = vi.hoisted(() => ({ on: false }));
 vi.mock('../../../environments', async (importOriginal) => {
@@ -457,6 +468,258 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
     });
   });
 
+  describe('a run approved on a card', () => {
+    const dueNoon = {
+      repeatKind: 'daily',
+      repeatTime: '12:00',
+      nextFireAt: at(12),
+    } as const;
+    const refused = vi.fn();
+
+    const approve = async (
+      over: Parameters<typeof db.seedSchedule>[1] = {},
+    ) => {
+      vi.setSystemTime(at(11, 59).getTime() + 50_000);
+      const schedule = await db.seedSchedule(project.id, over);
+      refused.mockReset();
+      h.fires.onRunRefused(refused);
+      const approved = {
+        name: schedule.name,
+        shown: {
+          projectId: project.id,
+          prompt: schedule.prompt,
+          target: targetOf(schedule),
+        },
+        cards: [{ runId: 'chat', requestId: 'card' }],
+      };
+      const fire = await h.fires.runNow(schedule.id, approved);
+      return { schedule, approved, fire };
+    };
+
+    it('gives way to the planned run of the same tick once its schedule changed', async () => {
+      const { schedule, approved, fire } = await approve(dueNoon);
+      await h.schedules.update(schedule.id, { prompt: 'a new prompt' });
+      vi.setSystemTime(at(12));
+
+      const { fires } = await h.fires.claimDue();
+
+      const rows = await db.firesOf(schedule.id);
+      expect(rows).toMatchObject([
+        { id: fire.id, state: 'skipped', runId: null },
+        { state: 'claimed', reason: null, dueAt: at(12) },
+      ]);
+      expect(fires.map((due) => due.fireId)).toEqual([rows[1]!.id]);
+      expect(refused.mock.calls).toEqual([
+        [approved, expect.objectContaining({ errorCode: 'SCHEDULE_CHANGED' })],
+      ]);
+      await h.fires.start(rows[1]!.id, START);
+      expect(h.startProjectRun).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ prompt: 'a new prompt' }),
+      );
+      expect((await db.scheduleOf(schedule.id)).nextFireAt).toEqual(
+        at(12, 0, 16),
+      );
+    });
+
+    it('lets the planned run it held back go ahead when the schedule changes after the hand-out', async () => {
+      const { schedule, fire } = await approve(dueNoon);
+      vi.setSystemTime(at(12));
+      expect((await h.fires.claimDue()).fires.map((due) => due.fireId)).toEqual(
+        [fire.id],
+      );
+      await h.schedules.update(schedule.id, { prompt: 'a new prompt' });
+
+      await expect(h.fires.start(fire.id, START)).rejects.toMatchObject({
+        errorCode: 'SCHEDULE_CHANGED',
+      });
+      const { fires } = await h.fires.claimDue();
+
+      const rows = await db.firesOf(schedule.id);
+      expect(rows.map((row) => [row.state, row.dueAt])).toEqual([
+        ['skipped', new Date(fire.dueAt)],
+        ['claimed', at(12)],
+      ]);
+      expect(fires.map((due) => due.fireId)).toEqual([rows[1]!.id]);
+      expect(refused).toHaveBeenCalledOnce();
+    });
+
+    it('still holds off the planned run while its schedule stands as shown', async () => {
+      const { schedule, fire } = await approve(dueNoon);
+      vi.setSystemTime(at(12));
+
+      const { fires } = await h.fires.claimDue();
+      await h.fires.start(fire.id, START);
+
+      expect(fires.map((due) => due.fireId)).toEqual([fire.id]);
+      expect((await db.firesOf(schedule.id)).map((row) => row.state)).toEqual([
+        'started',
+        'skipped',
+      ]);
+      expect(refused).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['at the next tick', 'schedule'],
+      ['at the next tick', 'project'],
+      ['at its start', 'schedule'],
+      ['at its start', 'project'],
+    ] as const)(
+      'is refused to its card %s when its %s was deleted',
+      async (when, what) => {
+        const { schedule, approved, fire } = await approve();
+        if (what === 'schedule') {
+          await h.schedules.remove(schedule.id);
+        } else {
+          await db.projectDao.deleteById(project.id);
+        }
+
+        if (when === 'at its start') {
+          await expect(h.fires.start(fire.id, START)).rejects.toMatchObject({
+            errorCode: 'SCHEDULE_NOT_FOUND',
+          });
+        } else {
+          expect((await h.fires.claimDue()).fires).toEqual([]);
+        }
+
+        const reason = 'its schedule or project was deleted';
+        expect(await db.fireDao.read(fire.id)).toMatchObject({
+          state: 'failed',
+          reason,
+          runId: null,
+        });
+        expect(refused.mock.calls).toEqual([
+          [approved, expect.objectContaining({ message: reason })],
+        ]);
+        expect(h.startProjectRun).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      [
+        'its start throws',
+        'no CLI found',
+        'failed',
+        async (fireId: string) => {
+          h.startProjectRun.mockRejectedValueOnce(new Error('no CLI found'));
+          await expect(h.fires.start(fireId, START)).rejects.toThrow(
+            'no CLI found',
+          );
+        },
+      ],
+      [
+        'main could not cut its worktree',
+        'the folder is not a git repository',
+        'failed',
+        async (fireId: string) => {
+          await h.fires.failed(fireId, 'the folder is not a git repository');
+        },
+      ],
+      [
+        'Geniro quit while starting it',
+        'Geniro stopped while it was starting',
+        'failed',
+        async (fireId: string) => {
+          await db.fireDao.transition(fireId, 'claimed', { state: 'started' });
+          vi.setSystemTime(at(13));
+          await h.fires.claimDue();
+        },
+      ],
+      [
+        'nothing started it in time',
+        'Geniro could not start it in time',
+        'missed',
+        async () => {
+          vi.setSystemTime(at(13));
+          await h.fires.claimDue();
+        },
+      ],
+    ])('is told to its card when %s', async (_when, reason, state, happen) => {
+      const { approved, fire } = await approve();
+
+      await happen(fire.id);
+
+      expect(await db.fireDao.read(fire.id)).toMatchObject({
+        state,
+        reason,
+        runId: null,
+      });
+      expect(refused.mock.calls).toEqual([
+        [approved, expect.objectContaining({ message: reason })],
+      ]);
+    });
+
+    const cardFor = (
+      schedule: Awaited<ReturnType<typeof db.seedSchedule>>,
+    ) => ({
+      name: schedule.name,
+      shown: {
+        projectId: project.id,
+        prompt: schedule.prompt,
+        target: targetOf(schedule),
+      },
+      cards: [{ runId: 'chat', requestId: 'card' }],
+    });
+
+    it.each([
+      [
+        'a card joins the run its schedule had claimed',
+        async () => {
+          const schedule = await db.seedSchedule(project.id, dueNoon);
+          await h.fires.claimDue();
+          await h.fires.runNow(schedule.id, cardFor(schedule));
+          return schedule;
+        },
+      ],
+      [
+        "the user's own press joins the run a card asked for",
+        async () => {
+          const schedule = await db.seedSchedule(project.id);
+          await h.fires.runNow(schedule.id, cardFor(schedule));
+          await h.fires.runNow(schedule.id);
+          return schedule;
+        },
+      ],
+    ])(
+      'runs the changed schedule, and tells the card why it did not start, when %s',
+      async (_how, arrange) => {
+        refused.mockReset();
+        h.fires.onRunRefused(refused);
+        const schedule = await arrange();
+        await h.schedules.update(schedule.id, { prompt: 'a new prompt' });
+        h.startProjectRun.mockRejectedValueOnce(new Error('no CLI found'));
+        const [fire] = await db.firesOf(schedule.id);
+
+        await expect(h.fires.start(fire!.id, START)).rejects.toThrow(
+          'no CLI found',
+        );
+
+        expect(h.startProjectRun).toHaveBeenCalledWith(
+          expect.objectContaining({ prompt: 'a new prompt' }),
+        );
+        expect(refused.mock.calls).toEqual([
+          [
+            expect.objectContaining({
+              shown: null,
+              cards: cardFor(schedule).cards,
+            }),
+            expect.objectContaining({ message: 'no CLI found' }),
+          ],
+        ]);
+      },
+    );
+
+    it('tells no card about a failed start nobody approved on one', async () => {
+      const schedule = await db.seedSchedule(project.id);
+      refused.mockReset();
+      h.fires.onRunRefused(refused);
+      const fire = await h.fires.runNow(schedule.id);
+
+      await h.fires.failed(fire.id, 'git failed');
+
+      expect(refused).not.toHaveBeenCalled();
+    });
+  });
+
   describe('runNow', () => {
     it('claims a fire for a schedule whose last run is idle', async () => {
       const schedule = await db.seedSchedule(project.id, {
@@ -620,6 +883,27 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       );
     });
 
+    it.each([
+      [true, 'Jan 15, 11:58 AM'],
+      [false, 'Jan 15, 11:58'],
+    ])(
+      "names its time in the chat on the Mac's clock (12-hour: %s)",
+      async (twelveHourClock, time) => {
+        const { fire } = await claimed();
+
+        await h.fires.start(fire.id, { ...START, twelveHourClock });
+
+        expect(h.startProjectRun).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: `Nightly — ${time}`,
+            schedule: expect.objectContaining({
+              firstRow: expect.stringContaining(` · ${time} · `),
+            }),
+          }),
+        );
+      },
+    );
+
     it('runs in the project folder with no worktree when main cut no branch', async () => {
       const { fire } = await claimed();
 
@@ -672,6 +956,79 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       });
     });
 
+    describe('worked by a saved agent', () => {
+      let dir: string;
+      let agents: AgentLibraryStore;
+      const startAgentRun = vi.fn(async (_id: string, _input: unknown) => ({
+        id: 'agent-run',
+      }));
+
+      beforeEach(() => {
+        dir = mkdtempSync(join(tmpdir(), 'geniro-fires-'));
+        startAgentRun.mockClear();
+        agents = new AgentLibraryStore({ agentsDir: join(dir, 'agents') });
+        const store = new TeamStoreService(
+          { teamsDir: join(dir, 'teams') },
+          undefined,
+          undefined,
+          agents,
+        );
+        const runs = new TaskRunsService(
+          db.em,
+          {} as never,
+          db.projectDao,
+          { linkSchedule: async () => undefined } as never,
+          {} as never,
+          { noteInfo: async () => undefined } as never,
+          {} as never,
+          { startAgentRun } as never,
+          { resolveAutoGroupId: async () => null } as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          {} as never,
+          { publishUsageSignal: () => undefined } as never,
+          {} as never,
+          new TeamOverlayService(store, db.projectDao, db.em),
+        );
+        h.startProjectRun.mockImplementation((input) =>
+          runs.startProjectRun(input as ProjectRunStart),
+        );
+      });
+
+      afterEach(() => {
+        rmSync(dir, { recursive: true, force: true });
+      });
+
+      const fired = async (agent: Partial<SavedAgent>) => {
+        const { id } = await agents.create({
+          agent: { name: 'Grace', agent: 'claude', approval: 'auto', ...agent },
+        });
+        await db.projectDao.updateById(
+          project.id,
+          { agentId: id },
+          db.em.fork(),
+        );
+        const { fire } = await claimed();
+        const outcome = await h.fires.start(fire.id, { branch: null }).then(
+          () => 'started',
+          (error: unknown) => (error as BaseException).errorCode,
+        );
+        return { outcome, fire: (await db.fireDao.read(fire.id))! };
+      };
+
+      it('starts it as a run nobody watches', async () => {
+        const { outcome, fire } = await fired({});
+
+        expect(outcome).toBe('started');
+        expect(startAgentRun).toHaveBeenCalledExactlyOnceWith(
+          'grace',
+          expect.objectContaining({ startedUnattended: true }),
+        );
+        expect(fire.runId).toBe('agent-run');
+      });
+    });
+
     it('keeps the file and the parser line of a refused start beside its sentence', async () => {
       const { schedule, fire } = await claimed();
       const sentence = 'Project “Web”: team “Dev” settings can’t be read.';
@@ -708,6 +1065,34 @@ describe('ScheduleFiresService (in-memory sqlite)', () => {
       expect(await db.scheduleOf(schedule.id)).toMatchObject({
         missedDueAt: at(8),
         missedCount: 4,
+      });
+    });
+
+    it('keeps why the marked run was missed after a later start fails for another reason', async () => {
+      const schedule = await db.seedSchedule(project.id, {
+        nextFireAt: at(9, 0, 16),
+      });
+      vi.setSystemTime(at(11, 55));
+      await db.seedFire(schedule.id, { state: 'claimed', dueAt: at(11, 55) });
+      vi.setSystemTime(at(12, 6));
+      await h.fires.claimDue();
+      vi.setSystemTime(at(12, 7));
+      const retry = await db.seedFire(schedule.id, {
+        state: 'claimed',
+        dueAt: at(12, 7),
+      });
+      h.startProjectRun.mockRejectedValueOnce(new Error('no worktree'));
+      await expect(h.fires.start(retry.id, START)).rejects.toThrow();
+
+      const [read] = await h.schedules.list();
+
+      expect(read?.missed).toMatchObject({
+        dueAt: at(11, 55).toISOString(),
+        reason: 'Geniro could not start it in time',
+      });
+      expect(read?.lastRun).toMatchObject({
+        state: 'failed',
+        reason: 'no worktree',
       });
     });
 

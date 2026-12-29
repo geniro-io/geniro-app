@@ -125,6 +125,9 @@ export class LessonAutoRunner
       return;
     }
     for (const segment of await this.segments.listQueued(em)) {
+      if (segment.leaseUntil !== null && !leaseExpired(segment, now)) {
+        continue;
+      }
       if ((await this.runDao.getById(segment.runId, em)) === null) {
         continue;
       }
@@ -161,6 +164,7 @@ export class LessonAutoRunner
         await this.takeBack(segment);
       }
     }
+    await this.checks.releaseDeleted();
   }
 
   private async takeBack(segment: LessonSegment): Promise<void> {

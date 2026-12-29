@@ -30,15 +30,17 @@ export function localCalendarDate(at: Date): string {
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
 
-/** The fire's local time as a chat title and its first row read it. */
-export function scheduleTimeLabel(at: Date): string {
-  return at.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+/** The fire's local time as a chat title and its first row read it: "Dec 28, 3:18 AM" or "Dec 28, 03:18". */
+export function scheduleTimeLabel(at: Date, twelveHour: boolean): string {
+  return at
+    .toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: twelveHour ? 'numeric' : '2-digit',
+      minute: '2-digit',
+      hourCycle: twelveHour ? 'h12' : 'h23',
+    })
+    .replace('\u202f', ' ');
 }
 
 /** The Mac's current time zone, which a fire's wall time is read in. */

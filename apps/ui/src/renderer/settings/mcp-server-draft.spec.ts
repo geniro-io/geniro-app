@@ -36,6 +36,18 @@ describe('headerValueOf', () => {
       headers: { Authorization: { value: 'Bearer sk-0123', secret: true } },
     });
   });
+
+  it('keeps a variable typed as the key in the file, so it is filled when the server starts', () => {
+    const { body } = checkDraft(
+      remote({ signIn: 'key', headerValue: '${LINEAR_KEY}' }),
+      NO_NAMES,
+    );
+    expect(body).toMatchObject({
+      headers: {
+        Authorization: { value: 'Bearer ${LINEAR_KEY}', secret: false },
+      },
+    });
+  });
 });
 
 const NO_NAMES: ReadonlySet<string> = new Set();
@@ -396,7 +408,7 @@ describe('the editor of a server in Geniro', () => {
         JSON.stringify({ command: 'x', env: { A_TOKEN: { secret: true } } }),
         'gh',
       ).error,
-    ).toBe('A_TOKEN has no value in the Keychain yet: write it as a string.');
+    ).toBe('A_TOKEN has no stored value yet: write it as a string.');
     expect(inputOfJson('{"command":"x","oops":1}', 'gh').error).toBe(
       'Unknown field "oops".',
     );

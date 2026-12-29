@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { ANNOUNCING_PAGE_URL } from './__fixtures__/announcing-page';
 import { ArtifactCard } from './artifact-block';
 import { ArtifactUrlContext } from './published-artifact';
 
@@ -18,7 +19,7 @@ const meta = {
   },
   decorators: [
     (story) => (
-      <ArtifactUrlContext.Provider value={() => 'about:blank'}>
+      <ArtifactUrlContext.Provider value={() => ANNOUNCING_PAGE_URL}>
         <div className="w-[760px] bg-background p-4">{story()}</div>
       </ArtifactUrlContext.Provider>
     ),

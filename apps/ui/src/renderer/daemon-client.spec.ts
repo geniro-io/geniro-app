@@ -7,7 +7,6 @@ import {
   parseBackgroundJobsChanged,
   parseChangedRuns,
   parseCommandCenterChanged,
-  parseCommandCenterContact,
   parseDeletedRunId,
   parseEmbeddingsChanged,
   parseKnowledgeChanged,
@@ -296,6 +295,19 @@ describe('DaemonClient', () => {
       page.window.dispatchEvent(new Event('online'));
       expect(mocks.connect).toHaveBeenCalledTimes(1);
       expect(reconnects).toHaveLength(0);
+    });
+
+    it('skips the back-off of a socket that is already reconnecting when the page returns', () => {
+      const page = stubPage();
+      connectedClient();
+      mocks.socket.connected = false;
+      mocks.socket.active = true;
+      hideThenShow(page.document, RESYNC_AFTER_HIDDEN_MS);
+      expect(mocks.disconnect).toHaveBeenCalledTimes(1);
+      expect(mocks.connect).toHaveBeenCalledTimes(1);
+      expect(mocks.disconnect.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.connect.mock.invocationCallOrder[0] ?? 0,
+      );
     });
 
     it('fires one resync for an online event and a visibility return together', () => {
@@ -935,6 +947,7 @@ describe('parseRunStatus — the run_status twin', () => {
       divergesFromGoals: false,
       needsYou: null,
       mainPage: null,
+      action: null,
     };
 
     it('reads the goal list whole and the outcome', () => {
@@ -986,6 +999,103 @@ describe('parseRunStatus — the run_status twin', () => {
       ).toEqual({ ...outcome, at: null });
     });
 
+    it('keeps a goal’s check through an announce, and one bad field costs only itself', () => {
+      const check = {
+        command: 'pnpm test',
+        folder: '/repo',
+        timeoutMinutes: 10,
+        setBy: 'agent',
+        setByMember: 'dev',
+        approved: true,
+        activity: 'none',
+        approvalRequestId: null,
+        result: 'passed',
+        lastAttempt: null,
+        exitCode: 0,
+        startedAt: '2026-11-01T00:04:00.000Z',
+        finishedAt: '2026-11-01T00:05:00.000Z',
+        touched: [],
+        stamp: { root: '/repo', sha: 'a1b2c3d4', branch: 'main', dirty: false },
+        stampNote: null,
+        proof: 'current',
+        neverStale: false,
+        proven: true,
+      };
+      const checked = {
+        ...goal,
+        byUser: true,
+        closedBy: 'geniro',
+        check,
+        unprovenAtTurnEnd: true,
+        pendingChange: { kind: 'drop', requestId: 'req-1', reason: 'moved' },
+      };
+      const read = (entry: unknown) =>
+        parseRunStatus({ runId: 'r1', status: null, goals: [entry] })?.goals;
+
+      expect(read(checked)).toEqual([checked]);
+      expect(
+        read({
+          ...checked,
+          closedBy: 'nobody',
+          pendingChange: { kind: 'rename', requestId: 'req-1' },
+          check: { ...check, activity: 'sleeping' },
+        }),
+      ).toEqual([{ ...goal, byUser: true, unprovenAtTurnEnd: true }]);
+      expect(
+        read({ ...checked, check: { ...check, stampNote: 'lost' } })?.[0]
+          ?.check,
+      ).toEqual(check);
+    });
+
+    it('keeps what a goal shows the user, and never reads a proof it does not know as a command', () => {
+      const check = {
+        kind: 'picture',
+        shown: {
+          id: 'abc',
+          text: 'The new page',
+          at: '2026-11-01T00:04:00.000Z',
+          picture: {
+            attachmentId: 'a.png',
+            mediaType: 'image/png',
+            name: 'page.png',
+          },
+          page: null,
+        },
+        command: '',
+        folder: '/repo',
+        timeoutMinutes: 10,
+        setBy: 'agent',
+        setByMember: null,
+        approved: true,
+        activity: 'none',
+        approvalRequestId: null,
+        result: 'none',
+        lastAttempt: null,
+        exitCode: null,
+        startedAt: null,
+        finishedAt: null,
+        touched: [],
+        stamp: null,
+        stampNote: null,
+        proof: 'none',
+        neverStale: false,
+        proven: false,
+      };
+      const read = (patch: Record<string, unknown>) =>
+        parseRunStatus({
+          runId: 'r1',
+          status: null,
+          goals: [{ ...goal, check: { ...check, ...patch } }],
+        })?.goals?.[0]?.check;
+
+      expect(read({})).toEqual(check);
+      expect(read({ kind: 'smell' })).toBeUndefined();
+      expect(read({ shown: { id: 'abc', text: 'x', picture: {} } })).toEqual({
+        ...check,
+        shown: undefined,
+      });
+    });
+
     it('drops a list with an unreadable goal, keeps an empty one and a null outcome', () => {
       expect(
         parseRunStatus({
@@ -1009,6 +1119,46 @@ describe('parseRunStatus — the run_status twin', () => {
           outcome: { kind: 'great' },
         }),
       ).not.toHaveProperty('outcome');
+    });
+  });
+
+  describe('pull request follows', () => {
+    const follow = {
+      id: 'f',
+      url: 'https://github.com/o/r/pull/482',
+      headSha: null,
+      toldSha: null,
+      phase: 'waiting',
+      waitsFor: 'question',
+      needsUser: null,
+      problem: 'checks',
+      tries: 1,
+      maxTries: 3,
+      fix: { on: true, from: 'app' },
+      elsewhere: false,
+    };
+
+    it('reads the whole list and the thread switch, and drops a list it cannot read whole', () => {
+      const event = parseRunStatus({
+        runId: 'r1',
+        status: null,
+        pullRequestFollows: [follow],
+        pullRequestFix: { on: false, from: 'chat' },
+      });
+
+      expect(event?.pullRequestFollows).toEqual([follow]);
+      expect(event?.pullRequestFix).toEqual({ on: false, from: 'chat' });
+      expect(
+        parseRunStatus({ runId: 'r1', status: null, pullRequestMerged: 'u' })
+          ?.pullRequestMerged,
+      ).toBe('u');
+      expect(
+        parseRunStatus({
+          runId: 'r1',
+          status: null,
+          pullRequestFollows: [follow, { ...follow, phase: 'sleeping' }],
+        }),
+      ).not.toHaveProperty('pullRequestFollows');
     });
   });
 
@@ -1572,6 +1722,20 @@ describe('parseProjectsChanged — the projects_changed twin', () => {
     expect(seen).toEqual(['r-otter']);
   });
 
+  it('hands a suggested_reply_closed event to its listeners until they let go, and drops a malformed one', () => {
+    const client = new DaemonClient(handle, {});
+    const seen: string[] = [];
+    const off = client.onSuggestedReplyClosed(({ id }) => seen.push(id));
+    client.connect();
+
+    mocks.ref.any?.('suggested_reply_closed', { id: 'sr_1' });
+    mocks.ref.any?.('suggested_reply_closed', { id: 4 });
+    off();
+    mocks.ref.any?.('suggested_reply_closed', { id: 'sr_2' });
+
+    expect(seen).toEqual(['sr_1']);
+  });
+
   it('hands a lessons_changed event to every lessons listener, and drops a malformed one', () => {
     const client = new DaemonClient(handle, {});
     const seen: (string | null)[] = [];
@@ -1620,6 +1784,21 @@ describe('parseSchedulesChanged — the schedules_changed twin', () => {
     mocks.ref.any?.('sign_ins_changed', {});
     off();
     mocks.ref.any?.('sign_ins_changed', {});
+
+    expect(seen).toBe(1);
+  });
+
+  it('hands a bare suggested_replies_changed event to its listeners until they let go', () => {
+    const client = new DaemonClient(handle, {});
+    let seen = 0;
+    const off = client.onSuggestedRepliesChanged(() => {
+      seen += 1;
+    });
+    client.connect();
+
+    mocks.ref.any?.('suggested_replies_changed', {});
+    off();
+    mocks.ref.any?.('suggested_replies_changed', {});
 
     expect(seen).toBe(1);
   });
@@ -1694,28 +1873,6 @@ describe('parseCommandCenterChanged — the command_center_changed twin', () => 
     ).toBeNull();
     expect(parseCommandCenterChanged({ reason: 'status' })).toBeNull();
     expect(parseCommandCenterChanged(null)).toBeNull();
-  });
-});
-
-describe('parseCommandCenterContact — the command_center_contact twin', () => {
-  const contact = {
-    messageId: 'm1',
-    fromRunId: 'manager',
-    toRunId: 't1',
-    at: '2026-11-17T10:00:00.000Z',
-    awaitingReply: true,
-  };
-
-  it('reads a contact whole', () => {
-    expect(parseCommandCenterContact(contact)).toEqual(contact);
-  });
-
-  it('refuses a contact missing any field', () => {
-    expect(
-      parseCommandCenterContact({ ...contact, awaitingReply: 'yes' }),
-    ).toBeNull();
-    expect(parseCommandCenterContact({ ...contact, at: undefined })).toBeNull();
-    expect(parseCommandCenterContact(null)).toBeNull();
   });
 });
 

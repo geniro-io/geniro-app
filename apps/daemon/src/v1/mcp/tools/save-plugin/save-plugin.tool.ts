@@ -1,6 +1,9 @@
 import { Logger } from '@nestjs/common';
 
-import { HOST_PLUGIN_TOOL } from '../../../agents/chat.types';
+import {
+  HOST_PLUGIN_TOOL,
+  type HostPluginOutcome,
+} from '../../../agents/chat.types';
 import type { PluginProposalBroker } from '../../../agents/services/plugin-proposal.broker';
 import { hostPluginResultText } from '../../../agents/utils/host-plugin';
 import { rowOriginOf } from '../../../agents/utils/row-origin';
@@ -8,17 +11,18 @@ import type { PluginProposalService } from '../../../plugins/services/plugin-pro
 import type {
   McpCallContext,
   McpListContext,
+  McpToolIndexHint,
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
 import { savePluginInstructions } from './save-plugin.instructions';
 import { readSavePluginArgs } from './save-plugin.reader';
-import { savePluginSchema } from './save-plugin.schema';
+import { savePluginIndexHint, savePluginSchema } from './save-plugin.schema';
 
 /**
  * `save_plugin` — a chat's (or a team lead's) new or changed Geniro Plugin.
- * It parks on a card showing the command, folders and buttons in every
- * approval mode, and only that card's Approve writes the file.
+ * It parks on a card showing the command, the sites, the files and the page in
+ * every approval mode, and only that card's Approve writes the plugin.
  */
 export class SavePluginTool extends BaseMcpTool {
   readonly name = HOST_PLUGIN_TOOL;
@@ -47,6 +51,10 @@ export class SavePluginTool extends BaseMcpTool {
     return savePluginSchema();
   }
 
+  protected catalogHint(): McpToolIndexHint {
+    return savePluginIndexHint();
+  }
+
   protected async run(
     args: Record<string, unknown>,
     context: McpCallContext,
@@ -65,17 +73,27 @@ export class SavePluginTool extends BaseMcpTool {
     try {
       const prepared = await this.proposals.prepare(runId, read.query);
       if (!prepared.ok) {
-        return this.invalidArgs(prepared.error);
+        return prepared.code === undefined
+          ? this.invalidArgs(prepared.error)
+          : this.text(`${prepared.code}: ${prepared.error}`, true);
       }
-      const outcome = await this.waiting(context, (signal) =>
-        this.cards.propose(
-          runId,
-          memberId,
-          prepared.proposal,
-          signal,
-          rowOriginOf(context),
-        ),
-      );
+      const { proposal } = prepared;
+      let standing = false;
+      let outcome: HostPluginOutcome;
+      try {
+        outcome = await this.waiting(context, (signal) =>
+          this.cards.propose(
+            runId,
+            memberId,
+            proposal,
+            signal,
+            rowOriginOf(context),
+          ),
+        );
+        standing = outcome.status === 'posted';
+      } finally {
+        await this.proposals.settled(proposal.id, standing);
+      }
       return this.answerTo(
         outcome,
         hostPluginResultText(outcome),

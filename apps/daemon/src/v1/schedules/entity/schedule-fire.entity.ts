@@ -37,6 +37,10 @@ export class ScheduleFire extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   branch: string | null = null;
 
+  /** The `ApprovedRun` a claimed fire was approved as, as JSON; null for the clock's and the user's own. */
+  @Property({ type: 'text', nullable: true })
+  approvedRun: string | null = null;
+
   /** How many fires a missed row stands for. */
   @Property({ type: 'integer', default: 0 })
   missedCount: number = 0;

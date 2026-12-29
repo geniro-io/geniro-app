@@ -20,8 +20,10 @@ const CLAUDE: AgentIdentityCapability = {
   summary: 'Synthetic story identity',
   details: [],
   icon: 'terminal',
+  mark: null,
   callerEscalatesQuestions: false,
   lightModel: null,
+  answersOneOff: false,
 };
 
 const LONG_ANSWER = [
@@ -182,7 +184,7 @@ export const NoAnswer: Story = {
     kind: 'no-answer',
     text: 'Which fixture set should the seed use?',
     outcome: {
-      text: 'No turn of its caller was left to answer, so it went on without an answer.',
+      text: 'Its caller never answered: what it asked about was not allowed. It went on without an answer.',
       tone: 'destructive',
     },
   },

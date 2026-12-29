@@ -62,7 +62,7 @@ export function MemberMcpRow({
     <>
       {mcp.invalidConfigDir === null ? (
         <ValueRows>
-          <ValueRowControl label="MCP servers">
+          <ValueRowControl label="Connections">
             <McpDialogButton
               variant="chip"
               chipNamesItself={false}
@@ -83,7 +83,7 @@ export function MemberMcpRow({
           </ValueRowControl>
           {allowList ? (
             <McpAllowListControl
-              ariaLabel="Servers this member loads"
+              ariaLabel="Servers this agent loads"
               listing={mcp.listing}
               disabled={mcpDisabled}
               {...allowList}
@@ -99,7 +99,7 @@ export function MemberMcpRow({
         <NoteBox aria-label="Config directory" className="text-xs">
           <span className="block">{configDirUnavailableReason}</span>
           <span className="block text-warning">
-            This member names {configDir}, which will be ignored when it runs.
+            This agent names {configDir}, which will be ignored when it runs.
           </span>
         </NoteBox>
       ) : null}

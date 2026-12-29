@@ -34,8 +34,11 @@ import { safeEqual } from './safe-equal';
  * still opens its page), so an in-memory registry like {@link CallTokenRegistry}
  * could not answer for them — and reaching into a `v1/` feature's file store
  * from this infrastructure guard would invert the layering.
+ *
+ * `/v1/plugin-pages` is the same: a plugin's page, framed under a 256-bit key of
+ * its own that `PluginPagesService.document` compares. It holds no data.
  */
-const PUBLIC_PREFIXES = ['/health', '/v1/artifacts'];
+const PUBLIC_PREFIXES = ['/health', '/v1/artifacts', '/v1/plugin-pages'];
 
 /**
  * Exact paths reachable without the token: where the user's browser returns

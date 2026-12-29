@@ -17,7 +17,7 @@ The first trailer is written by the agent's own CLI and Geniro leaves it alone. 
 
 ## Modes
 
-Settings → **Git & commits** picks one of three modes. A project's own choice (**Commit marking** on its page) wins over the team's (the same row on the team's page), and the team's wins over Settings. Inherit follows the level above; Off is a choice of its own.
+**Settings → Git and commits → Who is named** picks one of three modes. A project's own choice (**Sign agents’ commits** on its page) wins over the team's (the same row on the team's page), and the team's wins over Settings. **Same as Settings** (on a project, **Same as team or Settings**) follows the level above; Off is a choice of its own.
 
 | Mode | Author | Committer | Message |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ Settings → **Git & commits** picks one of three modes. A project's own choice 
 
 - **Co-author** changes nothing about who is accountable: signatures, DCO sign-offs and CLA checks keep working as they do for your own commits.
 - **Author** shows the member at the top of the commit on GitHub and in your git client, but repositories that check DCO sign-offs, CLAs or commit authors may refuse those commits, and GitHub's squash merge lists every member again as a co-author of the squashed commit.
-- **Add CLI and model line** (off by default) adds `Geniro-Agent: claude · opus` too (the CLI and the model id the member runs on), for history read outside Geniro.
+- **Add the app and model** (off by default) adds `Geniro-Agent: claude · opus` too (the CLI and the model id the member runs on), for history read outside Geniro.
 
 A team run takes the settings in force when it starts; a change applies to team runs started after it. Only teams from your Teams library are marked: commits you make yourself, chats without a team, teams put together in a chat and old commits are never touched, and Geniro never writes your git config.
 
@@ -39,12 +39,12 @@ A team run takes the settings in force when it starts; a change applies to team 
 
 ## Avatars
 
-Inside Geniro, a member's commits show its own face: the picture or emoji you gave it, else its initials. The changes screen lists each group's commits with a filter by member, a pull request card shows the faces of the members who committed to it, and a team's Statistics count each member's commits (the By member table and each member's Results).
+Inside Geniro, a member's commits show its own face: the picture or emoji you gave it, else its initials. The changes screen lists each group's commits with a filter by member, a pull request card shows the faces of the members who committed to it, and a team's Results count each agent's commits (the By agent table and each agent's own Results).
 
 Outside Geniro, an avatar comes from the commit's address:
 
-- **GitHub** links an address only to an account that verified it, or to a GitHub App's bot address. To give a member a face on GitHub, create a GitHub App for it and set the member's **Commit address** (the member's sheet on the team page) to the App's bot address, `<bot id>+<app name>[bot]@users.noreply.github.com`; its commits then show the App's logo.
-- **Gravatar** (GitLab, many git clients) shows the picture registered for an address, and registering one needs a mailbox. Set the member's **Commit address** to an address on your own domain that receives mail, and register it at Gravatar.
+- **GitHub** links an address only to an account that verified it, or to a GitHub App's bot address. To give a member a face on GitHub, create a GitHub App for it and set **Email on commits** on the agent's own page to the App's bot address, `<bot id>+<app name>[bot]@users.noreply.github.com`; its commits then show the App's logo.
+- **Gravatar** (GitLab, many git clients) shows the picture registered for an address, and registering one needs a mailbox. Set the agent's **Email on commits** to an address on your own domain that receives mail, and register it at Gravatar.
 - **GitKraken** shows the GitHub avatar when its GitHub integration is on, else the Gravatar, else a generated pattern; Preferences → UI → "Display author initials" shows initials instead.
 
 ## What is not marked

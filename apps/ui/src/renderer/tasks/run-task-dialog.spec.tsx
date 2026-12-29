@@ -55,6 +55,34 @@ describe('RunTaskDialog over the on-screen keyboard', () => {
   });
 });
 
+describe('RunTaskDialog naming who runs', () => {
+  it('names the project’s own team for a card that names the shared one', () => {
+    root = openRoot().root;
+    act(() => {
+      root!.render(
+        <RunTaskDialog
+          open
+          task={aTask({ projectId: 'p1', teamSlug: 'dev-team' })}
+          projectTarget={null}
+          teams={[
+            { slug: 'dev-team', name: 'Dev Team' },
+            {
+              slug: 'dev-team-shop',
+              name: 'Dev Team · Shop',
+              projectId: 'p1',
+              basedOn: 'dev-team',
+            },
+          ]}
+          onClose={() => {}}
+          onRun={() => {}}
+        />,
+      );
+    });
+
+    expect(document.body.textContent).toContain('Dev Team · Shop');
+  });
+});
+
 describe('RunTaskDialog after a refused run', () => {
   it('opens on the words again when the dialog was closed before the refusal came, and for that card alone', async () => {
     let answer: (started: boolean) => void = () => {};
@@ -146,7 +174,7 @@ describe('RunTaskDialog when the folder check fails', () => {
       false,
     );
 
-    expect(text).toContain("Geniro's background service isn't answering");
+    expect(text).toContain("Geniro isn't responding");
     expect(text).not.toContain('Failed to fetch');
   });
 
@@ -435,8 +463,8 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
       aTask({ createWorktree: true }),
     );
 
-    expect(dialog().textContent).toContain('In a worktree');
-    expect(dialog().textContent).not.toContain('In the folder itself');
+    expect(dialog().textContent).toContain('In a separate copy');
+    expect(dialog().textContent).not.toContain('which is not a git repository');
     pressRun('Run task');
 
     expect(onRun).toHaveBeenCalledWith('', false);

@@ -1,5 +1,6 @@
 import { createContext } from 'react';
 
+import { formatDayAndClock } from './relative-time';
 import { TranscriptDivider } from './transcript-divider';
 
 export const NEW_MESSAGES_DIVIDER_SLOT = 'new-messages-divider';
@@ -20,7 +21,8 @@ export interface NewMessagesPlace {
  * keep its room, since closing it would move the rows on one side of it.
  */
 export interface NewMessagesMarks {
-  line: NewMessagesPlace | null;
+  /** `at` is when the first row under the line was written. */
+  line: (NewMessagesPlace & { at: string }) | null;
   /** The line came between rows already on screen, so it takes no room of its own. */
   flat: boolean;
   spaces: readonly NewMessagesPlace[];
@@ -51,9 +53,13 @@ const FOOTPRINT = 'h-[calc(44px-0.625rem)] shrink-0';
  */
 export function NewMessagesDivider({
   from,
+  at = '',
 }: {
   from?: number;
+  at?: string;
 }): React.JSX.Element {
+  const time = formatDayAndClock(at);
+  const label = time === '' ? 'New messages' : `New messages · after ${time}`;
   const line = (
     <TranscriptDivider
       tone="info"
@@ -65,8 +71,8 @@ export function NewMessagesDivider({
       data-slot={NEW_MESSAGES_DIVIDER_SLOT}
       data-new-from={from}
       role="separator"
-      aria-label="New messages">
-      New messages
+      aria-label={label}>
+      {label}
     </TranscriptDivider>
   );
   return from === undefined ? (
@@ -93,6 +99,7 @@ export function NewMessagesMark({
     return (
       <NewMessagesDivider
         from={space?.from ?? (marks.flat ? undefined : marks.line.from)}
+        at={marks.line.at}
       />
     );
   }

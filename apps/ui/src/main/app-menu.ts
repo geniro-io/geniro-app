@@ -8,7 +8,14 @@ import {
 } from 'electron';
 
 import { IPC } from '../shared/contracts';
-import { acceleratorOf, type MenuCommand } from '../shared/shortcuts';
+import {
+  acceleratorOf,
+  acceleratorOfChord,
+  type Chord,
+  type MenuCommand,
+  PAGE_CHORD_SHORTCUTS,
+  shortcutOf,
+} from '../shared/shortcuts';
 import { type PresentedWindow, raiseWindow } from './headless';
 
 /**
@@ -61,6 +68,7 @@ export function applicationMenuTemplate({
   version,
   openGuide,
   openPractice,
+  pageChord,
   reload,
   componentCatalogUrl = null,
 }: {
@@ -68,10 +76,12 @@ export function applicationMenuTemplate({
   name: string;
   /** The running build, for the row the title bar gave up. */
   version: string;
-  /** Help → Geniro guide: bring the main window up and open the tour in it. */
+  /** Help → Look around Geniro: bring the main window up and open the tour in it. */
   openGuide: () => void;
   /** Help → Practice with sample items: bring the main window up and open the practice in it. */
   openPractice: () => void;
+  /** A chord a focused browser page left alone: {@link sendPageChord}. */
+  pageChord: (chord: Chord) => void;
   /** Reload and Force Reload; never the roles, which reload the whole window under the in-app browser. */
   reload: (ignoreCache: boolean) => void;
   /**
@@ -112,9 +122,9 @@ export function applicationMenuTemplate({
     {
       label: 'File',
       submenu: [
-        commandItem('new-thread', 'New Thread'),
+        commandItem('new-thread', 'New Chat'),
         { type: 'separator' },
-        commandItem('close-thread', 'Close Thread'),
+        commandItem('close-thread', 'Close Chat'),
         {
           role: 'close',
           label: 'Close Window',
@@ -180,13 +190,14 @@ export function applicationMenuTemplate({
         { role: 'togglefullscreen' },
         { type: 'separator' },
         commandItem('toggle-sidebar', 'Toggle Sidebar'),
+        ...pageChordItems(pageChord),
       ],
     },
     { role: 'windowMenu' },
     {
       role: 'help',
       submenu: [
-        { label: 'Geniro guide', click: () => openGuide() },
+        { label: 'Look around Geniro', click: () => openGuide() },
         {
           label: 'Practice with sample items',
           click: () => openPractice(),
@@ -195,6 +206,19 @@ export function applicationMenuTemplate({
       ],
     },
   ];
+}
+
+function pageChordItems(
+  pageChord: (chord: Chord) => void,
+): MenuItemConstructorOptions[] {
+  return PAGE_CHORD_SHORTCUTS.flatMap((id) =>
+    shortcutOf(id).chords.map((chord) => ({
+      label: shortcutOf(id).label,
+      accelerator: acceleratorOfChord(chord),
+      visible: false,
+      click: () => pageChord(chord),
+    })),
+  );
 }
 
 /** The part of a window {@link showInMainWindow} drives. */
@@ -212,16 +236,37 @@ export function showInMainWindow(
   window: MenuTargetWindow | null,
   create: () => MenuTargetWindow | null,
   channel: string,
+  ...args: unknown[]
 ): void {
   if (window && !window.isDestroyed()) {
     raiseWindow(window);
-    window.webContents.send(channel);
+    window.webContents.send(channel, ...args);
     return;
   }
   const created = create();
   created?.webContents.once('did-finish-load', () =>
-    created.webContents.send(channel),
+    created.webContents.send(channel, ...args),
   );
+}
+
+/**
+ * The threads, the terminal and the search are the main window's, so a chord
+ * pressed in a browser's own window brings the main one forward and acts there.
+ */
+export function sendPageChord(
+  main: MenuTargetWindow | null,
+  create: () => MenuTargetWindow | null,
+  chord: Chord,
+): void {
+  const focused: unknown = BrowserWindow.getFocusedWindow();
+  if (focused === null) {
+    return;
+  }
+  if (focused === main) {
+    main?.webContents.send(IPC.onMenuChord, chord);
+    return;
+  }
+  showInMainWindow(main, create, IPC.onMenuChord, chord);
 }
 
 function commandItem(
@@ -310,6 +355,7 @@ export function installApplicationMenu({
   isDev,
   openGuide,
   openPractice,
+  pageChord,
   reload,
 }: {
   /**
@@ -321,6 +367,7 @@ export function installApplicationMenu({
   isDev: boolean;
   openGuide: () => void;
   openPractice: () => void;
+  pageChord: (chord: Chord) => void;
   reload: (ignoreCache: boolean) => void;
 }): void {
   Menu.setApplicationMenu(
@@ -330,6 +377,7 @@ export function installApplicationMenu({
         name: app.getName(),
         openGuide,
         openPractice,
+        pageChord,
         reload,
         // The same reading the About panel above this row and the updater's
         // `currentVersion` already take, so the three cannot disagree. Under a

@@ -150,6 +150,7 @@ export function createPreloadStub(
         isPackaged: false,
         appVersion: '0.0.0-storybook',
         standLaunch: null,
+        twelveHourClock: false,
       });
     },
     getDaemonHandle: (): Promise<DaemonHandle | null> => {
@@ -169,6 +170,7 @@ export function createPreloadStub(
     onOpenGuide: () => noSubscription('onOpenGuide'),
     onOpenPractice: () => noSubscription('onOpenPractice'),
     onMenuCommand: () => noSubscription('onMenuCommand'),
+    onMenuChord: () => noSubscription('onMenuChord'),
     onFlushLineMeasurements: () => noSubscription('onFlushLineMeasurements'),
     onSaveEdits: () => noSubscription('onSaveEdits'),
     onSettingsChanged: () => noSubscription('onSettingsChanged'),
@@ -445,6 +447,10 @@ export function createPreloadStub(
       note('startTaskRun');
       return Promise.resolve({ ok: true });
     },
+    startEpicRun: (): Promise<TaskRunStartResult> => {
+      note('startEpicRun');
+      return Promise.resolve({ ok: true });
+    },
     getTaskStartPlace: (): Promise<TaskStartPlaceResult> => {
       note('getTaskStartPlace');
       return Promise.resolve({
@@ -466,7 +472,7 @@ export function createPreloadStub(
     },
     settleTaskWorktree: (): Promise<TaskWorktreeSettleResult> => {
       note('settleTaskWorktree');
-      return Promise.resolve({ removed: true, committed: true });
+      return Promise.resolve({ removed: true, committed: true, kept: null });
     },
     nudgeSchedules: (): Promise<void> => {
       note('nudgeSchedules');
@@ -545,6 +551,20 @@ export function createPreloadStub(
           unavailableReason: 'The fixture has no host to read.',
         })),
       );
+    },
+    readPullRequestMerge: () => {
+      note('readPullRequestMerge');
+      return Promise.resolve({
+        unavailable: 'The fixture has no host to read.',
+      });
+    },
+    mergePullRequest: () => {
+      note('mergePullRequest');
+      return Promise.resolve({
+        status: 'refused' as const,
+        reason: 'failed' as const,
+        text: 'the fixture has no host to merge on',
+      });
     },
 
     openInTerminal: () => {
@@ -661,6 +681,15 @@ export function createPreloadStub(
     },
     openNotificationSettings: () => {
       note('openNotificationSettings');
+      return Promise.resolve();
+    },
+    getNotificationPermission: () => {
+      note('getNotificationPermission');
+      return Promise.resolve({ supported: true, verdict: null });
+    },
+    onNotificationPermission: () => noSubscription('onNotificationPermission'),
+    setDockBadge: () => {
+      note('setDockBadge');
       return Promise.resolve();
     },
     onNotificationActivated: () => noSubscription('onNotificationActivated'),

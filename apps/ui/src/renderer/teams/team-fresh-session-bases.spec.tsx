@@ -129,10 +129,40 @@ describe('TeamFreshSessionBases', () => {
     ]);
     expect(
       el.querySelector('[data-slot="fresh-session-names-only"]')?.textContent,
-    ).toContain('which the CLI does not count');
+    ).toContain('which the agent app does not count');
     expect(
       el.querySelector('[data-slot="fresh-session-servers"]')?.textContent,
     ).not.toContain('29.6k');
+  });
+
+  it('shows the CLI’s breakdown of a member whose start was not measured, with no figure for the start', () => {
+    const el = render({
+      ...readingEntry,
+      starts: 0,
+      baseTokens: null,
+      baseSource: null,
+      contextReading: {
+        ...readingEntry.contextReading!,
+        firstRequestTokens: null,
+        firstRequestLessCliTotalTokens: null,
+      },
+    });
+
+    expect(
+      el.querySelector('[data-slot="fresh-session-base-total"]')?.textContent,
+    ).toBe('Not measured');
+    expect(
+      texts(el.querySelector('[data-slot="fresh-session-categories"]')),
+    ).toEqual(['System prompt6k tokens', 'MCP tools2k tokens']);
+    expect(
+      el.querySelector('[data-slot="fresh-session-first-request"]'),
+    ).toBeNull();
+    expect(
+      el.querySelector('[data-slot="fresh-session-base-source"]'),
+    ).toBeNull();
+    expect(
+      el.querySelector('[data-slot="fresh-session-unstarted"]'),
+    ).toBeNull();
   });
 
   it('says the CLI total runs over the first request instead of showing a negative unitemised figure', () => {
@@ -149,7 +179,7 @@ describe('TeamFreshSessionBases', () => {
       '[data-slot="fresh-session-request-vs-total"]',
     )?.textContent;
     expect(line).toBe(
-      'The CLI total is 1.5k tokens above the first request: its parts add up to more than the model received, so none of the request is left unitemised.',
+      'The agent app’s total is 1.5k tokens above the first request: its parts add up to more than the model received, so none of the request is left unitemised.',
     );
     expect(el.textContent).not.toContain('−');
   });

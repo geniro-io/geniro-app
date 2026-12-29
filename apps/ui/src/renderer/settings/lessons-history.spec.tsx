@@ -216,19 +216,19 @@ describe('Lessons history', () => {
     const { api } = lessonsApi(() => page(EVERY_OUTCOME));
     await render(api);
 
-    await press(button('Open…'));
+    await press(button('Open'));
 
     expect(items()).toHaveLength(EVERY_OUTCOME.length);
-    expect(itemText('own')).toContain('Saved to memory · project');
+    expect(itemText('own')).toContain('Saved to memory · this project');
     expect(itemText('project')).toContain('Saved to project instructions');
-    expect(itemText('rejected')).toContain('Rejected — too vague');
+    expect(itemText('rejected')).toContain('Rejected: too vague');
     expect(itemText('dropped')).toContain(
-      'Dropped by the check — restates an existing rule',
+      'Dropped by the check: restates an existing rule',
     );
     expect(itemText('duplicate')).toContain('Already in memory as m3');
     expect(itemText('undone')).toContain('Undone');
     expect(itemText('checking')).toContain('Being checked by a second model');
-    expect(itemText('orphan')).toContain('thread deleted');
+    expect(itemText('orphan')).toContain('chat deleted');
     expect(itemText('own')).toContain(
       'Rerun a failing check only after changing what it exercises.',
     );
@@ -262,7 +262,7 @@ describe('Lessons history', () => {
           : page(EVERY_OUTCOME, 'cursor-1'),
     );
     await render(api);
-    await press(button('Open…'));
+    await press(button('Open'));
 
     await press(button('Show more'));
 
@@ -284,7 +284,7 @@ describe('Lessons history', () => {
     );
     const { client, announce } = lessonsClient();
     await render(api, client);
-    await press(button('Open…'));
+    await press(button('Open'));
     await press(button('Show more'));
     listLessonHistory.mockClear();
 
@@ -305,7 +305,7 @@ describe('Lessons history', () => {
       page([EVERY_OUTCOME[0]!]),
     );
     await render(api);
-    await press(button('Open…'));
+    await press(button('Open'));
     listLessonHistory.mockClear();
 
     await press(button('Reject'));

@@ -5,7 +5,15 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { catalogClaudePrices } from './__tests__/claude-list-prices';
+import {
+  FIRST_REQUEST_CONTEXT,
+  LAST_REQUEST_CONTEXT,
+  SEVERAL_REQUESTS_SESSION,
+  severalRequestsLines,
+  severalRequestsResult,
+} from './__tests__/claude-several-requests-stream';
 import { ClaudeCostTotalsFile } from './claude-cost-totals.utils';
+import { mapClaudeMessage } from './claude-message.utils';
 import {
   ClaudeSessionCostLedger,
   MAX_TRACKED_DELEGATE_MODELS,
@@ -110,7 +118,7 @@ describe('readClaudeUsage', () => {
     expect(usage.costUsd).toBe(0.213);
   });
 
-  it('takes the last iteration as context and the first as the first request', () => {
+  it('takes the last iteration as context and no first request from the list', () => {
     const usage = readClaudeUsage(
       {
         usage: {
@@ -124,7 +132,7 @@ describe('readClaudeUsage', () => {
       new ClaudeSessionCostLedger(),
     );
     expect(usage.contextTokens).toBe(9_001);
-    expect(usage.firstRequestContextTokens).toBe(5_001);
+    expect(usage.firstRequestContextTokens).toBeNull();
   });
 
   it('answers null — never the roll-up — when a build reports no iterations', () => {
@@ -857,14 +865,16 @@ describe('ClaudeSessionCostLedger.seedForResume — a resumed process', () => {
     expect(readClaudeUsage(pricedLine(5), ledger).costUsd).toBeCloseTo(5, 6);
   });
 
-  it('keeps a known total when the read finds no cost-state, so the next result of the same total bills nothing', () => {
-    // The predecessor had not written its line yet when the read ran, and a
-    // reset to zero billed its whole total a second time.
+  it('bills nothing for a first result that did no work and repeats the known total, when the read finds no cost-state', () => {
     const ledger = new ClaudeSessionCostLedger();
     readClaudeUsage(compactResult(40.676), ledger);
-    ledger.seedForResume(SESSION, null);
+    ledger.expectResume(SESSION, () => null);
+    ledger.noteInit(SESSION);
 
-    expect(readClaudeUsage(compactResult(40.676), ledger).costUsd).toBe(0);
+    expect(
+      readClaudeUsage({ ...compactResult(40.676), duration_ms: 49 }, ledger)
+        .costUsd,
+    ).toBe(0);
   });
 });
 
@@ -947,8 +957,8 @@ describe('ClaudeSessionCostLedger — the resume seed waits for the new process'
       },
     ],
   ])('bounds the first result when the read %s', (_, readRestored) => {
-    // The base stays the $50 this ledger knew, but nothing confirmed it is
-    // what the CLI restored: $5 over it is bounded by the line's own tokens.
+    // Nothing confirmed what the CLI restored, so a total that still carries
+    // the earlier $50 is bounded by the line's own tokens.
     const ledger = new ClaudeSessionCostLedger(LIST_PRICES);
     readClaudeUsage(pricedLine(50), ledger);
     ledger.expectResume(SESSION, readRestored);
@@ -956,6 +966,41 @@ describe('ClaudeSessionCostLedger — the resume seed waits for the new process'
 
     expect(readClaudeUsage(pricedLine(55), ledger).costUsd).toBeCloseTo(
       0.0755,
+      6,
+    );
+  });
+
+  it.each([
+    ['from zero when the transcript holds no saved total', () => null, 0.0755],
+    [
+      'from the total it knows when the transcript cannot be read',
+      () => undefined,
+      0.0355,
+    ],
+  ])('measures the first result %s', (_, readRestored, billed) => {
+    const ledger = new ClaudeSessionCostLedger(LIST_PRICES);
+    ledger.noteRecorded(SESSION, 0.04);
+    ledger.expectResume(SESSION, readRestored);
+    ledger.seedPendingResume(SESSION);
+
+    const usage = readClaudeUsage(pricedLine(0.0755), ledger);
+    expect(usage.costUsd).toBeCloseTo(billed, 6);
+    expect(usage.estimatedCostUsd).toBeUndefined();
+    expect(readClaudeUsage(pricedLine(1.0755), ledger).costUsd).toBeCloseTo(
+      1,
+      6,
+    );
+  });
+
+  it('does not bill twice what was filed for a turn stopped in a process that started from zero', () => {
+    const ledger = new ClaudeSessionCostLedger(LIST_PRICES);
+    readClaudeUsage(pricedLine(50), ledger);
+    ledger.expectResume(SESSION, () => null);
+    ledger.seedPendingResume(SESSION);
+    ledger.noteRecorded(SESSION, 0.04);
+
+    expect(readClaudeUsage(pricedLine(0.1), ledger).costUsd).toBeCloseTo(
+      0.06,
       6,
     );
   });
@@ -1066,7 +1111,7 @@ describe('ClaudeSessionCostLedger — totals that survive a daemon restart', () 
     usage: { input_tokens: 0, output_tokens: 0 },
   });
 
-  it('bills a restarted daemon’s next turn against the total the last one saw, keeping what was spent after it', async () => {
+  it('bills a restarted daemon’s next turn against the total the last one saw, keeping what was spent after it', () => {
     // The previous process last reported $500, then spent $70 on a turn the
     // user stopped, and exited at $570. A daemon restart used to forget the
     // $500, so the next process's $571 could only be read against the
@@ -1075,9 +1120,6 @@ describe('ClaudeSessionCostLedger — totals that survive a daemon restart', () 
     const store = new ClaudeCostTotalsFile(join(dir, 'totals.json'));
     const before = new ClaudeSessionCostLedger(undefined, store);
     readClaudeUsage(result(500), before);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 1_100);
-    });
 
     const after = new ClaudeSessionCostLedger(undefined, store);
     after.seedForResume(SESSION, { costUsd: 570, apiMs: null });
@@ -1133,5 +1175,129 @@ describe('ClaudeSessionCostLedger — a step off a known base is trusted', () =>
     readClaudeUsage(line(10), ledger);
 
     expect(readClaudeUsage(line(6), ledger).costUsd).toBeCloseTo(0.0755, 6);
+  });
+});
+
+describe('readClaudeUsage — the first request of a turn', () => {
+  const turnUsage = (
+    ledger: ClaudeSessionCostLedger,
+    lines: Record<string, unknown>[],
+  ) =>
+    lines
+      .flatMap((line) => mapClaudeMessage(line, ledger))
+      .flatMap((event) =>
+        event.type === 'turn_complete' ? [event.usage] : [],
+      )[0];
+
+  const delegateLine = {
+    ...severalRequestsLines[3],
+    parent_tool_use_id: 'toolu_delegate',
+  };
+
+  it('reads it off the stream of a turn whose iterations hold the last request alone', () => {
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        ...severalRequestsLines,
+        severalRequestsResult,
+      ]),
+    ).toMatchObject({
+      firstRequestContextTokens: FIRST_REQUEST_CONTEXT,
+      firstRequestFromStream: true,
+      contextTokens: LAST_REQUEST_CONTEXT,
+    });
+  });
+
+  it('reports none when no main-thread request was seen', () => {
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        delegateLine,
+        severalRequestsResult,
+      ]),
+    ).toMatchObject({
+      firstRequestContextTokens: null,
+      contextTokens: LAST_REQUEST_CONTEXT,
+    });
+  });
+
+  it('never takes a sub-agent’s request for the turn’s own', () => {
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        delegateLine,
+        ...severalRequestsLines,
+        severalRequestsResult,
+      ])?.firstRequestContextTokens,
+    ).toBe(FIRST_REQUEST_CONTEXT);
+  });
+
+  const withoutUsage = (
+    line: Record<string, unknown>,
+  ): Record<string, unknown> => ({
+    ...line,
+    message: { ...(line.message as object), usage: undefined },
+  });
+
+  it('reports none, never the second request, when the first one carried no usage', () => {
+    const usage = turnUsage(new ClaudeSessionCostLedger(), [
+      withoutUsage(severalRequestsLines[0]!),
+      ...severalRequestsLines.slice(1),
+      severalRequestsResult,
+    ]);
+
+    expect(usage).toMatchObject({
+      firstRequestContextTokens: null,
+      contextTokens: LAST_REQUEST_CONTEXT,
+    });
+    expect(usage).not.toHaveProperty('firstRequestFromStream');
+  });
+
+  it('takes the first request’s usage from a later line of the same response', () => {
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        withoutUsage(severalRequestsLines[0]!),
+        ...severalRequestsLines,
+        severalRequestsResult,
+      ]),
+    ).toMatchObject({
+      firstRequestContextTokens: FIRST_REQUEST_CONTEXT,
+      firstRequestFromStream: true,
+    });
+  });
+
+  it('starts over on the next turn of the session', () => {
+    const ledger = new ClaudeSessionCostLedger();
+    turnUsage(ledger, [...severalRequestsLines, severalRequestsResult]);
+
+    expect(
+      turnUsage(ledger, [severalRequestsLines[3]!, severalRequestsResult])
+        ?.firstRequestContextTokens,
+    ).toBe(LAST_REQUEST_CONTEXT);
+  });
+
+  it('keeps it across an init the CLI prints again in the middle of the turn', () => {
+    const init = {
+      type: 'system',
+      subtype: 'init',
+      session_id: SEVERAL_REQUESTS_SESSION,
+    };
+
+    expect(
+      turnUsage(new ClaudeSessionCostLedger(), [
+        severalRequestsLines[0]!,
+        init,
+        ...severalRequestsLines.slice(1),
+        severalRequestsResult,
+      ])?.firstRequestContextTokens,
+    ).toBe(FIRST_REQUEST_CONTEXT);
+  });
+
+  it('drops the request of a process whose result never came once the session is resumed', () => {
+    const ledger = new ClaudeSessionCostLedger();
+    turnUsage(ledger, [severalRequestsLines[0]!]);
+    ledger.expectResume(SEVERAL_REQUESTS_SESSION, () => undefined);
+
+    expect(
+      turnUsage(ledger, [severalRequestsLines[3]!, severalRequestsResult])
+        ?.firstRequestContextTokens,
+    ).toBe(LAST_REQUEST_CONTEXT);
   });
 });

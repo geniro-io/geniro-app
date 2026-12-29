@@ -912,6 +912,19 @@ describe('the documents a panel reads as they stand now', () => {
       ],
     ];
 
+    it('says a document could not be read, and offers no link that would not open', async () => {
+      drawRead(
+        calls[0]![1],
+        () => Promise.reject(new Error('no answer')),
+        vi.fn(),
+      );
+      await press();
+      await settle();
+
+      expect(container.textContent).toContain('Could not read this document.');
+      expect(linksToKnowledge()).toHaveLength(0);
+    });
+
     it.each(calls)('opens that very document from %s', async (_, source) => {
       const open = vi.fn();
       drawRead(source, async () => [twin, exact], open);

@@ -49,7 +49,7 @@ export interface MigrationProgress {
 }
 
 export interface MigrationErrorReport extends MigrationProgress {
-  /** `database`: the launch's transaction was rolled back. `files`: the database steps and earlier file steps stand. */
+  /** `database`: the launch's transaction was rolled back. `files` and `library`: the database steps and earlier steps stand. */
   kind: Migration['kind'];
   message: string;
   /** Where the failed step's backups went; null when it backed nothing up. */
@@ -91,7 +91,31 @@ export interface FileMigration extends MigrationBase<FileMigrationContext> {
   kind: 'files';
 }
 
-export type Migration = DatabaseMigration | FileMigration;
+export interface LibraryMigrationContext {
+  /** Reads only: what changes in the database is the writer's, in the step's one transaction. */
+  db: Kysely<unknown>;
+  userDataDir: string;
+  now: Date;
+  log: (line: string) => void;
+}
+
+/** The step's database half, run in one transaction with its journal row. */
+export type LibraryMigrationWriter = (db: Kysely<unknown>) => Promise<void>;
+
+/**
+ * Moves the files and the rows of the library together. It runs right after
+ * the schema sync, so it may name any column the entities have. `up` and
+ * `down` land the files and answer the rows' writer; a step cut off between
+ * the two starts over on the next launch and must first put its files back.
+ */
+export interface LibraryMigration {
+  kind: 'library';
+  id: string;
+  up(context: LibraryMigrationContext): Promise<LibraryMigrationWriter>;
+  down(context: LibraryMigrationContext): Promise<LibraryMigrationWriter>;
+}
+
+export type Migration = DatabaseMigration | FileMigration | LibraryMigration;
 
 export interface MigrationRunnerOptions {
   migrations?: readonly Migration[];

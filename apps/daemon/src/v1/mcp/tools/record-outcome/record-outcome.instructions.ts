@@ -7,7 +7,7 @@ export function recordOutcomeInstructions(): string {
     'records, in one call or apart. ' +
     'The answer: `answer` marks the one message that says what the user asked to know or have done — ' +
     "findings, an explanation, a report, or a short yes. The thread shows it as the answer, and the thread's " +
-    'card in the command center and the Inbox, its notification and whoever follows the thread show ' +
+    'card in the command center and Needs you, its notification and whoever follows the thread show ' +
     'exactly that message, whole, so the user need not open the thread. Send `answer: "final"` as your last ' +
     'tool call, then write the whole answer in one message and end your turn. When the answer is already ' +
     'written, send `answer: "previous"`. Never mark a line about stages, goals or monitors, or one that ' +
@@ -16,7 +16,10 @@ export function recordOutcomeInstructions(): string {
     'changes the answer. An agent answering a call marks nothing: its reply goes to its caller. ' +
     'A thread outcome: `outcome` (`success`, `partial`, `failed` or `abandoned`) and a `summary` ' +
     'of what was done and what is left, once at the very end of a task, or when the user calls it ' +
-    "off; a later call replaces it. In a team the lead's `success` is refused while a goal is still open: " +
+    'off; a later call replaces it. A `success` is refused while a goal with a check is not proven on the code as it is now: ' +
+    'finish your edits, complete each such goal and wait for its result, then send the outcome and the answer again. ' +
+    'A goal only the user can confirm holds it too: where nothing but that is left, leave the outcome out, `partial` and `needs_you` too, and only mark the answer; the goal itself asks the user, and the goals say success once they confirm. ' +
+    "In a team the lead's is refused while any goal is still open: " +
     'check each against what the user asked most recently and close it with goals (achieved with evidence, ' +
     'dropped, or not_achieved with the reason), then send it again — geniro closes none for you — or record ' +
     '`partial` or `failed`. When the user writes to the thread after you recorded it and a later ' +
@@ -24,10 +27,10 @@ export function recordOutcomeInstructions(): string {
     'turn — their message closes the decision you asked for, and until you record again the thread shows ' +
     'only your newest reply. A later turn of yours that ends without a new record closes it too, so when ' +
     'something still waits on the user after such a turn, record the outcome again with it. With it, send `needs_you`: one plain sentence saying what the ' +
-    'user must decide or do next ("Decide whether to merge PR #412."), or an empty string when ' +
+    'user must decide or do next, or an empty string when ' +
     'nothing is needed from them — the user reads it first, so keep hashes and internal names out ' +
-    'of it; and leave `main_page` out unless you published a page they should open first, ' +
-    "when it is that page's artifact_id. Without a recorded outcome, geniro derives the outcome from how the goals " +
+    'of it; add `action` "check" for a look or a try, "merge" for a merge, neither for a plain ' +
+    'decision; and leave `main_page` out unless you published a page they should open first. Without a recorded outcome, geniro derives the outcome from how the goals ' +
     'closed (see goals), so record it when the goals do not tell the whole story. ' +
     'While a monitor runs the thread does not show `needs_you`, so raise that request with `notify_user` ' +
     'too, where it is offered. ' +

@@ -891,6 +891,12 @@ export interface AgentIdentityCapability {
     icon: AgentIconName;
     /**
      * 
+     * @type {AgentMark}
+     * @memberof AgentIdentityCapability
+     */
+    mark: AgentMark | null;
+    /**
+     * 
      * @type {boolean}
      * @memberof AgentIdentityCapability
      */
@@ -901,6 +907,12 @@ export interface AgentIdentityCapability {
      * @memberof AgentIdentityCapability
      */
     lightModel: string | null;
+    /**
+     * Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks
+     * @type {boolean}
+     * @memberof AgentIdentityCapability
+     */
+    answersOneOff: boolean;
 }
 
 
@@ -956,6 +968,224 @@ export const AgentKind = {
 } as const;
 export type AgentKind = typeof AgentKind[keyof typeof AgentKind];
 
+/**
+ * 
+ * @export
+ * @interface AgentLibraryMigrationReport
+ */
+export interface AgentLibraryMigrationReport {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReport
+     */
+    at: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReport
+     */
+    backupDir: string;
+    /**
+     * 
+     * @type {Array<AgentLibraryMigrationReportAgentsInner>}
+     * @memberof AgentLibraryMigrationReport
+     */
+    agents: Array<AgentLibraryMigrationReportAgentsInner>;
+    /**
+     * 
+     * @type {Array<AgentLibraryMigrationReportTeamsInner>}
+     * @memberof AgentLibraryMigrationReport
+     */
+    teams: Array<AgentLibraryMigrationReportTeamsInner>;
+    /**
+     * 
+     * @type {Array<AgentLibraryMigrationReportBasedInner>}
+     * @memberof AgentLibraryMigrationReport
+     */
+    based: Array<AgentLibraryMigrationReportBasedInner>;
+    /**
+     * 
+     * @type {Array<AgentLibraryMigrationReportProjectAgentsInner>}
+     * @memberof AgentLibraryMigrationReport
+     */
+    projectAgents: Array<AgentLibraryMigrationReportProjectAgentsInner>;
+    /**
+     * 
+     * @type {AgentLibraryMigrationReportSettled}
+     * @memberof AgentLibraryMigrationReport
+     */
+    settled: AgentLibraryMigrationReportSettled;
+    /**
+     * 
+     * @type {Array<AgentLibraryMigrationReportNotAppliedInner>}
+     * @memberof AgentLibraryMigrationReport
+     */
+    notApplied: Array<AgentLibraryMigrationReportNotAppliedInner>;
+}
+/**
+ * 
+ * @export
+ * @interface AgentLibraryMigrationReportAgentsInner
+ */
+export interface AgentLibraryMigrationReportAgentsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportAgentsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportAgentsInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportAgentsInner
+     */
+    team: string;
+}
+/**
+ * 
+ * @export
+ * @interface AgentLibraryMigrationReportBasedInner
+ */
+export interface AgentLibraryMigrationReportBasedInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportBasedInner
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportBasedInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportBasedInner
+     */
+    projectName: string;
+}
+/**
+ * 
+ * @export
+ * @interface AgentLibraryMigrationReportNotAppliedInner
+ */
+export interface AgentLibraryMigrationReportNotAppliedInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportNotAppliedInner
+     */
+    what: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportNotAppliedInner
+     */
+    reason: string;
+}
+/**
+ * 
+ * @export
+ * @interface AgentLibraryMigrationReportProjectAgentsInner
+ */
+export interface AgentLibraryMigrationReportProjectAgentsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportProjectAgentsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportProjectAgentsInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportProjectAgentsInner
+     */
+    projectName: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AgentLibraryMigrationReportProjectAgentsInner
+     */
+    worker: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface AgentLibraryMigrationReportSettled
+ */
+export interface AgentLibraryMigrationReportSettled {
+    /**
+     * 
+     * @type {number}
+     * @memberof AgentLibraryMigrationReportSettled
+     */
+    tasks: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof AgentLibraryMigrationReportSettled
+     */
+    schedules: number;
+}
+/**
+ * 
+ * @export
+ * @interface AgentLibraryMigrationReportTeamsInner
+ */
+export interface AgentLibraryMigrationReportTeamsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportTeamsInner
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentLibraryMigrationReportTeamsInner
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
+ * @interface AgentMark
+ */
+export interface AgentMark {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMark
+     */
+    light: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMark
+     */
+    dark: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AgentMark
+     */
+    padded: boolean;
+}
 /**
  * 
  * @export
@@ -2705,6 +2935,12 @@ export interface AppSettingsSnapshotDtoSettingsRunConfigsInner {
      * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
      */
     projectId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    prompt?: string;
 }
 /**
  * 
@@ -2905,6 +3141,18 @@ export const ArtifactKind = {
 } as const;
 export type ArtifactKind = typeof ArtifactKind[keyof typeof ArtifactKind];
 
+
+/**
+ * 
+ * @export
+ */
+export const AskAction = {
+    Check: 'check',
+    Merge: 'merge',
+    Approve: 'approve'
+} as const;
+export type AskAction = typeof AskAction[keyof typeof AskAction];
+
 /**
  * 
  * @export
@@ -3088,6 +3336,12 @@ export interface BackgroundJobLessons {
      * @memberof BackgroundJobLessons
      */
     dropped: number;
+    /**
+     * Lessons the user rejected or took back, or that failed to save
+     * @type {number}
+     * @memberof BackgroundJobLessons
+     */
+    notSaved: number;
 }
 /**
  * 
@@ -3114,7 +3368,7 @@ export interface BackgroundJobListDto {
      */
     nextBefore: string | null;
     /**
-     * How many jobs are queued or running
+     * How many jobs are queued or running, those waiting to be tried again left out
      * @type {number}
      * @memberof BackgroundJobListDto
      */
@@ -3492,12 +3746,6 @@ export interface CallStartReading {
      * @memberof CallStartReading
      */
     title: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CallStartReading
-     */
-    message: string | null;
     /**
      * 
      * @type {string}
@@ -4171,6 +4419,18 @@ export interface ChatHistoryDto {
      * @memberof ChatHistoryDto
      */
     anchors: Array<ChatHistoryDtoItemsInner>;
+    /**
+     * True when more rows followed `afterSeq` than `limit` and `overflow` asked for the newest page of the run's own flow in their place
+     * @type {boolean}
+     * @memberof ChatHistoryDto
+     */
+    newest?: boolean;
+    /**
+     * On the newest page of the run's own flow: the run's newest seq just before the page was read, a callee's row included — what a catch-up reads on from; -1 for a run with no rows
+     * @type {number}
+     * @memberof ChatHistoryDto
+     */
+    throughSeq?: number;
 }
 /**
  * 
@@ -4440,6 +4700,24 @@ export interface ChatSearchThread {
     teamOrigin: ChatSearchThreadTeamOriginEnum | null;
     /**
      * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    teamChild: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    agentId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    workerName: string | null;
+    /**
+     * 
      * @type {number}
      * @memberof ChatSearchThread
      */
@@ -4469,7 +4747,8 @@ export interface ChatSearchThread {
  * @export
  */
 export const ChatSearchThreadTeamOriginEnum = {
-    Chat: 'chat'
+    Chat: 'chat',
+    Agent: 'agent'
 } as const;
 export type ChatSearchThreadTeamOriginEnum = typeof ChatSearchThreadTeamOriginEnum[keyof typeof ChatSearchThreadTeamOriginEnum];
 
@@ -4737,6 +5016,12 @@ export interface ChatTotalsDto {
      * @memberof ChatTotalsDto
      */
     pausedSpans: Array<PausedSpan>;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatTotalsDto
+     */
+    workingSince: number | null;
 }
 /**
  * 
@@ -4821,6 +5106,12 @@ export interface CloseRunGoalDto {
      * @memberof CloseRunGoalDto
      */
     evidence: string;
+    /**
+     * Sent with achieved from a screen where only the user confirms the goal, and needed while that is so: anything else there now is refused
+     * @type {CloseRunGoalDtoGoalSeen}
+     * @memberof CloseRunGoalDto
+     */
+    seen?: CloseRunGoalDtoGoalSeen;
 }
 
 
@@ -4835,6 +5126,33 @@ export const CloseRunGoalDtoGoalClosingStatus = {
     Dropped: 'dropped'
 } as const;
 export type CloseRunGoalDtoGoalClosingStatus = typeof CloseRunGoalDtoGoalClosingStatus[keyof typeof CloseRunGoalDtoGoalClosingStatus];
+
+/**
+ * 
+ * @export
+ * @interface CloseRunGoalDtoGoalSeen
+ */
+export interface CloseRunGoalDtoGoalSeen {
+    /**
+     * The goal in its own words
+     * @type {string}
+     * @memberof CloseRunGoalDtoGoalSeen
+     */
+    text: string;
+    /**
+     * The `check.kind` it was confirmed by
+     * @type {GoalCheckKind}
+     * @memberof CloseRunGoalDtoGoalSeen
+     */
+    kind: GoalCheckKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof CloseRunGoalDtoGoalSeen
+     */
+    shown: string | null;
+}
+
 
 /**
  * 
@@ -4861,6 +5179,20 @@ export interface CodeModeBridges {
      */
     edits?: boolean;
 }
+
+/**
+ * 
+ * @export
+ */
+export const CodeStampNote = {
+    NoWindow: 'no_window',
+    NoRepository: 'no_repository',
+    TooLarge: 'too_large',
+    TimedOut: 'timed_out',
+    Failed: 'failed'
+} as const;
+export type CodeStampNote = typeof CodeStampNote[keyof typeof CodeStampNote];
+
 /**
  * 
  * @export
@@ -4880,6 +5212,18 @@ export interface CommandCenterBoardDto {
      */
     manager: ThreadOverviewDtoAnalysisAnalysis | null;
     /**
+     * 
+     * @type {RunAwaiting}
+     * @memberof CommandCenterBoardDto
+     */
+    managerAwaiting: RunAwaiting | null;
+    /**
+     * 
+     * @type {CommandCenterCard}
+     * @memberof CommandCenterBoardDto
+     */
+    managerFailed: CommandCenterCard | null;
+    /**
      * Threads the manager asked to start that wait on the user's Start
      * @type {number}
      * @memberof CommandCenterBoardDto
@@ -4892,6 +5236,8 @@ export interface CommandCenterBoardDto {
      */
     cards: Array<CommandCenterCard>;
 }
+
+
 /**
  * 
  * @export
@@ -4965,6 +5311,12 @@ export interface CommandCenterCard {
      */
     failure: string | null;
     /**
+     * True for a failed chat an agent leads whose failed turn holds no message of the user's to send again, so Retry is refused
+     * @type {boolean}
+     * @memberof CommandCenterCard
+     */
+    retryRefused?: boolean;
+    /**
      * 
      * @type {CommandCenterCardContact}
      * @memberof CommandCenterCard
@@ -4977,7 +5329,7 @@ export interface CommandCenterCard {
      */
     reply: CommandCenterCardReply | null;
     /**
-     * Whether something came after the thread's recorded outcome — the user's message (reply), or a later turn of its own that ended with no outcome recorded since — so the outcome's needsYou is no longer open and its summary may be out of date
+     * Whether the outcome's needsYou is no longer open: something came after the thread's recorded outcome — the user's message (reply), or a later turn of its own that ended with no outcome recorded since, so its summary may be out of date — or it asked to merge and every pull request of the thread is merged
      * @type {boolean}
      * @memberof CommandCenterCard
      */
@@ -5149,6 +5501,36 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     teamOrigin: CommandCenterCardRunTeamOriginEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    teamChild: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    agentId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    workerName: string | null;
+    /**
+     * Saved agents that joined this run while it ran, by the chat calling them or by the user
+     * @type {Array<RunDtoJoinedAgentsInner>}
+     * @memberof CommandCenterCardRun
+     */
+    joinedAgents: Array<RunDtoJoinedAgentsInner>;
+    /**
+     * Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way
+     * @type {Array<RunDtoPendingAgentCallsInner>}
+     * @memberof CommandCenterCardRun
+     */
+    pendingAgentCalls: Array<RunDtoPendingAgentCallsInner>;
     /**
      * 
      * @type {number}
@@ -5456,6 +5838,12 @@ export interface CommandCenterCardRun {
      */
     flag: UserFlag | null;
     /**
+     * Whether geniro sends this thread its pull requests' failed checks and conflicts
+     * @type {RunPullRequestFix}
+     * @memberof CommandCenterCardRun
+     */
+    pullRequestFix: RunPullRequestFix;
+    /**
      * 
      * @type {number}
      * @memberof CommandCenterCardRun
@@ -5501,7 +5889,8 @@ export type CommandCenterCardRunHoldingUnitEnum = typeof CommandCenterCardRunHol
  * @export
  */
 export const CommandCenterCardRunTeamOriginEnum = {
-    Chat: 'chat'
+    Chat: 'chat',
+    Agent: 'agent'
 } as const;
 export type CommandCenterCardRunTeamOriginEnum = typeof CommandCenterCardRunTeamOriginEnum[keyof typeof CommandCenterCardRunTeamOriginEnum];
 
@@ -5802,114 +6191,6 @@ export const CommandCenterThreadStartStateStateEnum = {
 } as const;
 export type CommandCenterThreadStartStateStateEnum = typeof CommandCenterThreadStartStateStateEnum[keyof typeof CommandCenterThreadStartStateStateEnum];
 
-/**
- * 
- * @export
- * @interface CommandCenterTimelineDto
- */
-export interface CommandCenterTimelineDto {
-    /**
-     * 
-     * @type {Array<CommandCenterTimelineEvent>}
-     * @memberof CommandCenterTimelineDto
-     */
-    events: Array<CommandCenterTimelineEvent>;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineDto
-     */
-    nextBefore: string | null;
-}
-/**
- * 
- * @export
- * @interface CommandCenterTimelineEvent
- */
-export interface CommandCenterTimelineEvent {
-    /**
-     * `<kind>:<source row id>`, stable across pages
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    id: string;
-    /**
-     * When it happened, ISO 8601
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    at: string;
-    /**
-     * 
-     * @type {CommandCenterTimelineKind}
-     * @memberof CommandCenterTimelineEvent
-     */
-    kind: CommandCenterTimelineKind;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    threadRunId: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    threadTitle: string | null;
-    /**
-     * 
-     * @type {CommandCenterTaskRef}
-     * @memberof CommandCenterTimelineEvent
-     */
-    task: CommandCenterTaskRef | null;
-    /**
-     * 
-     * @type {RunProjectRef}
-     * @memberof CommandCenterTimelineEvent
-     */
-    project: RunProjectRef | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    text: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CommandCenterTimelineEvent
-     */
-    detail: string | null;
-    /**
-     * The manager waits on the thread to answer this message
-     * @type {boolean}
-     * @memberof CommandCenterTimelineEvent
-     */
-    awaitingReply: boolean;
-}
-
-
-
-/**
- * 
- * @export
- */
-export const CommandCenterTimelineKind = {
-    UserMessage: 'user_message',
-    ManagerMessage: 'manager_message',
-    ThreadMessage: 'thread_message',
-    ThreadStarted: 'thread_started',
-    StartRequested: 'start_requested',
-    PullRequest: 'pull_request',
-    Question: 'question',
-    Approval: 'approval',
-    Stage: 'stage',
-    Outcome: 'outcome',
-    Failed: 'failed'
-} as const;
-export type CommandCenterTimelineKind = typeof CommandCenterTimelineKind[keyof typeof CommandCenterTimelineKind];
-
 
 /**
  * 
@@ -6180,6 +6461,25 @@ export interface CopyPluginMcpServerDto {
 /**
  * 
  * @export
+ * @interface CreateBasedTeamDto
+ */
+export interface CreateBasedTeamDto {
+    /**
+     * Human-readable team name
+     * @type {string}
+     * @memberof CreateBasedTeamDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateBasedTeamDto
+     */
+    projectId: string | null;
+}
+/**
+ * 
+ * @export
  * @interface CreateChatDto
  */
 export interface CreateChatDto {
@@ -6344,6 +6644,12 @@ export interface CreateKnowledgeDto {
  */
 export interface CreateLabelInstructionDto {
     /**
+     * What `label` names; absent is a label
+     * @type {InstructionKind}
+     * @memberof CreateLabelInstructionDto
+     */
+    kind?: InstructionKind;
+    /**
      * 
      * @type {string}
      * @memberof CreateLabelInstructionDto
@@ -6362,6 +6668,8 @@ export interface CreateLabelInstructionDto {
      */
     instructions: string;
 }
+
+
 /**
  * 
  * @export
@@ -6456,52 +6764,16 @@ export interface CreateProjectDto {
     instructionBlocks?: Array<ProjectInstructionBlock>;
     /**
      * 
-     * @type {AgentKind}
-     * @memberof CreateProjectDto
-     */
-    agentKind?: AgentKind;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateProjectDto
-     */
-    model?: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateProjectDto
-     */
-    effort?: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateProjectDto
-     */
-    contextWindow?: string;
-    /**
-     * 
-     * @type {{ [key: string]: string; }}
-     * @memberof CreateProjectDto
-     */
-    modelParameters?: { [key: string]: string; };
-    /**
-     * 
-     * @type {ChatApprovalMode}
-     * @memberof CreateProjectDto
-     */
-    approval?: ChatApprovalMode;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateProjectDto
-     */
-    configDir?: string;
-    /**
-     * 
      * @type {string}
      * @memberof CreateProjectDto
      */
     teamSlug?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateProjectDto
+     */
+    agentId?: string;
     /**
      * 
      * @type {boolean}
@@ -6618,7 +6890,52 @@ export interface CreateRunGoalDto {
      * @memberof CreateRunGoalDto
      */
     text: string;
+    /**
+     * 
+     * @type {CreateRunGoalDtoRunGoalCheckInput}
+     * @memberof CreateRunGoalDto
+     */
+    check?: CreateRunGoalDtoRunGoalCheckInput;
 }
+/**
+ * 
+ * @export
+ * @interface CreateRunGoalDtoRunGoalCheckInput
+ */
+export interface CreateRunGoalDtoRunGoalCheckInput {
+    /**
+     * Absent is a command
+     * @type {GoalCheckKind}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    kind?: GoalCheckKind;
+    /**
+     * Required for a command, refused for every other kind
+     * @type {string}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    command?: string;
+    /**
+     * Inside the chat's folder or a worktree the chat works in; absent is the chat's folder, or the check's own when the command stays
+     * @type {string}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    folder?: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    timeoutMinutes?: number;
+    /**
+     * The proof holds however the code changes. Absent: off for a new command, as it was for the same one
+     * @type {boolean}
+     * @memberof CreateRunGoalDtoRunGoalCheckInput
+     */
+    neverStale?: boolean;
+}
+
+
 /**
  * 
  * @export
@@ -6652,6 +6969,43 @@ export interface CreateRunGroupDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface CreateSavedAgentDto
+ */
+export interface CreateSavedAgentDto {
+    /**
+     * An agent of its own; leave out with basedOn
+     * @type {SavedAgent}
+     * @memberof CreateSavedAgentDto
+     */
+    agent?: SavedAgent;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateSavedAgentDto
+     */
+    basedOn?: string;
+    /**
+     * The name of an agent based on another
+     * @type {string}
+     * @memberof CreateSavedAgentDto
+     */
+    name?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateSavedAgentDto
+     */
+    projectId?: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CreateSavedAgentDto
+     */
+    callable?: boolean;
+}
 /**
  * 
  * @export
@@ -6713,6 +7067,12 @@ export interface CreateScheduleDtoTarget {
      * @memberof CreateScheduleDtoTarget
      */
     teamSlug?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateScheduleDtoTarget
+     */
+    agentId?: string | null;
     /**
      * 
      * @type {string}
@@ -6802,6 +7162,18 @@ export interface CreateTaskDto {
      */
     projectId: string;
     /**
+     * Absent is `task`
+     * @type {TaskType}
+     * @memberof CreateTaskDto
+     */
+    type?: TaskType;
+    /**
+     * The epic of the same project the card belongs to
+     * @type {string}
+     * @memberof CreateTaskDto
+     */
+    parentId?: string;
+    /**
      * 
      * @type {string}
      * @memberof CreateTaskDto
@@ -6869,6 +7241,12 @@ export interface CreateTaskDto {
     effort?: string;
     /**
      * 
+     * @type {string}
+     * @memberof CreateTaskDto
+     */
+    contextWindow?: string;
+    /**
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof CreateTaskDto
      */
@@ -6893,6 +7271,12 @@ export interface CreateTaskDto {
     teamSlug?: string;
     /**
      * 
+     * @type {string}
+     * @memberof CreateTaskDto
+     */
+    agentId?: string;
+    /**
+     * 
      * @type {boolean}
      * @memberof CreateTaskDto
      */
@@ -6915,6 +7299,31 @@ export interface CreateTaskDto {
 /**
  * 
  * @export
+ * @interface CreateTaskViewDto
+ */
+export interface CreateTaskViewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTaskViewDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTaskViewDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {TaskViewFilter}
+     * @memberof CreateTaskViewDto
+     */
+    filter: TaskViewFilter;
+}
+/**
+ * 
+ * @export
  * @interface CreateTeamDto
  */
 export interface CreateTeamDto {
@@ -6931,6 +7340,158 @@ export interface CreateTeamDto {
      */
     team: Team;
 }
+/**
+ * 
+ * @export
+ * @interface CreateTeamOfAgentsDto
+ */
+export interface CreateTeamOfAgentsDto {
+    /**
+     * 
+     * @type {CreateTeamOfAgentsDtoOwnTeamDefinition}
+     * @memberof CreateTeamOfAgentsDto
+     */
+    definition: CreateTeamOfAgentsDtoOwnTeamDefinition;
+}
+/**
+ * 
+ * @export
+ * @interface CreateTeamOfAgentsDtoOwnTeamDefinition
+ */
+export interface CreateTeamOfAgentsDtoOwnTeamDefinition {
+    /**
+     * Human-readable team name
+     * @type {string}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    description?: string;
+    /**
+     * Cap on callee turns working at once across the run; omitted = the machine ceiling
+     * @type {number}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    maxActiveTurns?: number;
+    /**
+     * 
+     * @type {Array<InstructionBlock>}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    instructionBlocks: Array<InstructionBlock>;
+    /**
+     * The team's stage graph: the steps every run walks, in order, e.g. investigation → implementation | fix → review. Every member of a run sees it and moves it with move_stage. Omitted = the team has no stages
+     * @type {Array<TeamStage>}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    stages?: Array<TeamStage>;
+    /**
+     * Whether this team's runs are offered lessons reflections; omitted = inherit the project's and the app's setting. The app's Off always wins
+     * @type {LessonOverride}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    lessons?: LessonOverride;
+    /**
+     * How this team's members mark the commits their agents make; omitted = the app's setting. A project's own choice wins over it
+     * @type {CommitAttributionMode}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    commitAttribution?: CommitAttributionMode;
+    /**
+     * The one project it lives in; omitted = every project
+     * @type {string}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    project?: string;
+    /**
+     * The team it was based on before it was made independent: in its project it still stands instead of it
+     * @type {string}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    insteadOf?: string;
+    /**
+     * Member that takes the first message
+     * @type {string}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    lead: string;
+    /**
+     * 
+     * @type {Array<CreateTeamOfAgentsDtoTeamMemberRef>}
+     * @memberof CreateTeamOfAgentsDtoOwnTeamDefinition
+     */
+    members: Array<CreateTeamOfAgentsDtoTeamMemberRef>;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface CreateTeamOfAgentsDtoTeamMemberRef
+ */
+export interface CreateTeamOfAgentsDtoTeamMemberRef {
+    /**
+     * Unique member id within the team
+     * @type {string}
+     * @memberof CreateTeamOfAgentsDtoTeamMemberRef
+     */
+    id: string;
+    /**
+     * Id of the saved agent it is
+     * @type {string}
+     * @memberof CreateTeamOfAgentsDtoTeamMemberRef
+     */
+    uses: string;
+    /**
+     * What differs about it in this team; omitted = the agent as it is
+     * @type {TeamOverlayMember}
+     * @memberof CreateTeamOfAgentsDtoTeamMemberRef
+     */
+    changes?: TeamOverlayMember;
+}
+/**
+ * 
+ * @export
+ * @interface CreateUserItemDto
+ */
+export interface CreateUserItemDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateUserItemDto
+     */
+    text: string;
+    /**
+     * 
+     * @type {UserItemAction}
+     * @memberof CreateUserItemDto
+     */
+    action?: UserItemAction | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateUserItemDto
+     */
+    runId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateUserItemDto
+     */
+    projectId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateUserItemDto
+     */
+    prUrl?: string | null;
+}
+
+
 
 /**
  * 
@@ -7065,6 +7626,19 @@ export interface DebugSettingsDto {
      * @memberof DebugSettingsDto
      */
     channels: Array<DebugChannel>;
+}
+/**
+ * 
+ * @export
+ * @interface DeclineEpicPlanDto
+ */
+export interface DeclineEpicPlanDto {
+    /**
+     * What should change, sent into the thread that made the plan
+     * @type {string}
+     * @memberof DeclineEpicPlanDto
+     */
+    answer?: string;
 }
 /**
  * 
@@ -7612,6 +8186,19 @@ export type DisplayedPullRequestKindEnum = typeof DisplayedPullRequestKindEnum[k
 /**
  * 
  * @export
+ * @interface DueEpicChecksDto
+ */
+export interface DueEpicChecksDto {
+    /**
+     * Epics whose tasks are all closed and that the armed autopilot may check as a whole now
+     * @type {Array<string>}
+     * @memberof DueEpicChecksDto
+     */
+    epicIds: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface DuePullRequestDto
  */
 export interface DuePullRequestDto {
@@ -7669,6 +8256,44 @@ export const DuePullRequestDtoKindEnum = {
 } as const;
 export type DuePullRequestDtoKindEnum = typeof DuePullRequestDtoKindEnum[keyof typeof DuePullRequestDtoKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface DuePullRequestFollowsDto
+ */
+export interface DuePullRequestFollowsDto {
+    /**
+     * 
+     * @type {Array<DuePullRequestFollowsDtoFollowsInner>}
+     * @memberof DuePullRequestFollowsDto
+     */
+    follows: Array<DuePullRequestFollowsDtoFollowsInner>;
+    /**
+     * some pull request is still followed for a thread on the desk, so the daemon is held open between readings
+     * @type {boolean}
+     * @memberof DuePullRequestFollowsDto
+     */
+    anyOpen: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface DuePullRequestFollowsDtoFollowsInner
+ */
+export interface DuePullRequestFollowsDtoFollowsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestFollowsDtoFollowsInner
+     */
+    followId: string;
+    /**
+     * 
+     * @type {ReportPullRequestStandingsDtoReadingsInnerPullRequest}
+     * @memberof DuePullRequestFollowsDtoFollowsInner
+     */
+    pullRequest: ReportPullRequestStandingsDtoReadingsInnerPullRequest;
+}
 /**
  * 
  * @export
@@ -7803,8 +8428,53 @@ export interface EditRunGoalDto {
      * @type {string}
      * @memberof EditRunGoalDto
      */
-    text: string;
+    text?: string;
+    /**
+     * 
+     * @type {EditRunGoalDtoRunGoalCheckInput}
+     * @memberof EditRunGoalDto
+     */
+    check?: EditRunGoalDtoRunGoalCheckInput | null;
 }
+/**
+ * 
+ * @export
+ * @interface EditRunGoalDtoRunGoalCheckInput
+ */
+export interface EditRunGoalDtoRunGoalCheckInput {
+    /**
+     * Absent is a command
+     * @type {GoalCheckKind}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    kind?: GoalCheckKind;
+    /**
+     * Required for a command, refused for every other kind
+     * @type {string}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    command?: string;
+    /**
+     * Inside the chat's folder or a worktree the chat works in; absent is the chat's folder, or the check's own when the command stays
+     * @type {string}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    folder?: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    timeoutMinutes?: number;
+    /**
+     * The proof holds however the code changes. Absent: off for a new command, as it was for the same one
+     * @type {boolean}
+     * @memberof EditRunGoalDtoRunGoalCheckInput
+     */
+    neverStale?: boolean;
+}
+
+
 /**
  * 
  * @export
@@ -8130,29 +8800,523 @@ export interface EmbeddingStatusDtoPendingModel {
 /**
  * 
  * @export
- * @interface ExportTeamDto
+ * @interface EpicCheck
  */
-export interface ExportTeamDto {
+export interface EpicCheck {
     /**
      * 
      * @type {string}
-     * @memberof ExportTeamDto
+     * @memberof EpicCheck
      */
-    path: string;
+    state: EpicCheckStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCheck
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCheck
+     */
+    commit: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCheck
+     */
+    finishedAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const EpicCheckStateEnum = {
+    Queued: 'queued',
+    Running: 'running',
+    Finished: 'finished',
+    Failed: 'failed',
+    Superseded: 'superseded'
+} as const;
+export type EpicCheckStateEnum = typeof EpicCheckStateEnum[keyof typeof EpicCheckStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface EpicCriterion
+ */
+export interface EpicCriterion {
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCriterion
+     */
+    text: string;
+    /**
+     * 
+     * @type {EpicVerdict}
+     * @memberof EpicCriterion
+     */
+    verdict: EpicVerdict | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicCriterion
+     */
+    evidence: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface EpicDto
+ */
+export interface EpicDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicDto
+     */
+    taskId: string;
+    /**
+     * The approved revision a change is based on; 0 before one
+     * @type {number}
+     * @memberof EpicDto
+     */
+    revision: number;
+    /**
+     * 
+     * @type {Array<EpicCriterion>}
+     * @memberof EpicDto
+     */
+    doneWhen: Array<EpicCriterion>;
+    /**
+     * 
+     * @type {EpicPlan}
+     * @memberof EpicDto
+     */
+    proposal: EpicPlan | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicDto
+     */
+    lastDeclined: string | null;
+    /**
+     * 
+     * @type {EpicCheck}
+     * @memberof EpicDto
+     */
+    check: EpicCheck | null;
+}
+
+/**
+ * 
+ * @export
+ */
+export const EpicNeed = {
+    Approve: 'approve',
+    Check: 'check'
+} as const;
+export type EpicNeed = typeof EpicNeed[keyof typeof EpicNeed];
+
+/**
+ * 
+ * @export
+ * @interface EpicOfThreadDto
+ */
+export interface EpicOfThreadDto {
+    /**
+     * 
+     * @type {EpicOfThreadDtoEpic}
+     * @memberof EpicOfThreadDto
+     */
+    epic: EpicOfThreadDtoEpic | null;
 }
 /**
  * 
  * @export
- * @interface ExportedDto
+ * @interface EpicOfThreadDtoEpic
  */
-export interface ExportedDto {
+export interface EpicOfThreadDtoEpic {
     /**
      * 
-     * @type {boolean}
-     * @memberof ExportedDto
+     * @type {string}
+     * @memberof EpicOfThreadDtoEpic
      */
-    exported: boolean;
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicOfThreadDtoEpic
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicOfThreadDtoEpic
+     */
+    title: string;
+    /**
+     * 
+     * @type {EpicPhase}
+     * @memberof EpicOfThreadDtoEpic
+     */
+    phase: EpicPhase;
 }
+
+
+
+/**
+ * 
+ * @export
+ */
+export const EpicPhase = {
+    Draft: 'draft',
+    Planning: 'planning',
+    PlanReady: 'plan_ready',
+    Working: 'working',
+    CheckWaiting: 'check_waiting',
+    Checking: 'checking',
+    Checked: 'checked',
+    Done: 'done',
+    Canceled: 'canceled'
+} as const;
+export type EpicPhase = typeof EpicPhase[keyof typeof EpicPhase];
+
+/**
+ * 
+ * @export
+ * @interface EpicPlan
+ */
+export interface EpicPlan {
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicPlan
+     */
+    revision: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlan
+     */
+    state: EpicPlanStateEnum;
+    /**
+     * Whether a plan was approved before this one
+     * @type {boolean}
+     * @memberof EpicPlan
+     */
+    change: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlan
+     */
+    note: string | null;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof EpicPlan
+     */
+    doneWhen: Array<string>;
+    /**
+     * 
+     * @type {Array<EpicPlanItem>}
+     * @memberof EpicPlan
+     */
+    items: Array<EpicPlanItem>;
+    /**
+     * The open tasks the approval cancels
+     * @type {Array<EpicPlanCancel>}
+     * @memberof EpicPlan
+     */
+    cancels: Array<EpicPlanCancel>;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlan
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlan
+     */
+    createdAt: string;
+}
+
+
+/**
+ * @export
+ */
+export const EpicPlanStateEnum = {
+    Proposed: 'proposed',
+    Approved: 'approved',
+    Declined: 'declined',
+    Replaced: 'replaced'
+} as const;
+export type EpicPlanStateEnum = typeof EpicPlanStateEnum[keyof typeof EpicPlanStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface EpicPlanCancel
+ */
+export interface EpicPlanCancel {
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanCancel
+     */
+    id: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicPlanCancel
+     */
+    number: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanCancel
+     */
+    title: string;
+}
+/**
+ * 
+ * @export
+ * @interface EpicPlanItem
+ */
+export interface EpicPlanItem {
+    /**
+     * What waitsFor names it by: the task id, or the ref of a new one
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    key: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    taskId: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicPlanItem
+     */
+    number: number | null;
+    /**
+     * 
+     * @type {EpicPlanTaskType}
+     * @memberof EpicPlanItem
+     */
+    type: EpicPlanTaskType;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    description: string | null;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof EpicPlanItem
+     */
+    labels: Array<string>;
+    /**
+     * Keys of the lines it waits for
+     * @type {Array<string>}
+     * @memberof EpicPlanItem
+     */
+    waitsFor: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    teamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicPlanItem
+     */
+    agentId: string | null;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof EpicPlanItem
+     */
+    agentKind: AgentKind | null;
+    /**
+     * Whether the approval changes what an existing task waits for
+     * @type {boolean}
+     * @memberof EpicPlanItem
+     */
+    changed: boolean;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const EpicPlanTaskType = {
+    Feature: 'feature',
+    Improvement: 'improvement',
+    Bug: 'bug',
+    Task: 'task',
+    Research: 'research'
+} as const;
+export type EpicPlanTaskType = typeof EpicPlanTaskType[keyof typeof EpicPlanTaskType];
+
+/**
+ * 
+ * @export
+ * @interface EpicSummary
+ */
+export interface EpicSummary {
+    /**
+     * 
+     * @type {EpicPhase}
+     * @memberof EpicSummary
+     */
+    phase: EpicPhase;
+    /**
+     * 
+     * @type {EpicNeed}
+     * @memberof EpicSummary
+     */
+    needs: EpicNeed | null;
+    /**
+     * Its tasks that are done
+     * @type {number}
+     * @memberof EpicSummary
+     */
+    done: number;
+    /**
+     * Its tasks that were not canceled
+     * @type {number}
+     * @memberof EpicSummary
+     */
+    total: number;
+    /**
+     * 
+     * @type {EpicSummaryProposal}
+     * @memberof EpicSummary
+     */
+    proposal: EpicSummaryProposal | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicSummary
+     */
+    unmet: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicSummary
+     */
+    unchecked: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof EpicSummary
+     */
+    runId: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface EpicSummaryProposal
+ */
+export interface EpicSummaryProposal {
+    /**
+     * 
+     * @type {number}
+     * @memberof EpicSummaryProposal
+     */
+    revision: number;
+    /**
+     * The tasks it would create
+     * @type {number}
+     * @memberof EpicSummaryProposal
+     */
+    tasks: number;
+    /**
+     * Whether a plan was approved before this one
+     * @type {boolean}
+     * @memberof EpicSummaryProposal
+     */
+    change: boolean;
+}
+
+/**
+ * 
+ * @export
+ */
+export const EpicVerdict = {
+    Met: 'met',
+    NotMet: 'not_met',
+    NotChecked: 'not_checked'
+} as const;
+export type EpicVerdict = typeof EpicVerdict[keyof typeof EpicVerdict];
+
+/**
+ * 
+ * @export
+ * @interface ExportLibraryDto
+ */
+export interface ExportLibraryDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ExportLibraryDto
+     */
+    kind: ExportLibraryDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ExportLibraryDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ExportLibraryDto
+     */
+    path: string;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof ExportLibraryDto
+     */
+    documentIds?: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const ExportLibraryDtoKindEnum = {
+    Agent: 'agent',
+    Team: 'team'
+} as const;
+export type ExportLibraryDtoKindEnum = typeof ExportLibraryDtoKindEnum[keyof typeof ExportLibraryDtoKindEnum];
+
 /**
  * 
  * @export
@@ -8286,19 +9450,6 @@ export interface ForgetMemoryBatchDto {
      * @memberof ForgetMemoryBatchDto
      */
     includeKept?: boolean;
-}
-/**
- * 
- * @export
- * @interface ForgottenInstructionsDto
- */
-export interface ForgottenInstructionsDto {
-    /**
-     * Runs whose snapshotted custom instructions were cleared
-     * @type {number}
-     * @memberof ForgottenInstructionsDto
-     */
-    cleared: number;
 }
 /**
  * 
@@ -8918,6 +10069,159 @@ export interface GlobalChatSearchResultDto {
      */
     runs: Array<ChatSearchThread>;
 }
+
+/**
+ * 
+ * @export
+ */
+export const GoalChangeKind = {
+    Change: 'change',
+    Drop: 'drop',
+    Remove: 'remove'
+} as const;
+export type GoalChangeKind = typeof GoalChangeKind[keyof typeof GoalChangeKind];
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalCheckActivity = {
+    None: 'none',
+    WaitingApproval: 'waiting_approval',
+    Queued: 'queued',
+    Running: 'running'
+} as const;
+export type GoalCheckActivity = typeof GoalCheckActivity[keyof typeof GoalCheckActivity];
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalCheckAttempt = {
+    Moved: 'moved',
+    CouldNotStart: 'could_not_start',
+    Stopped: 'stopped',
+    Interrupted: 'interrupted'
+} as const;
+export type GoalCheckAttempt = typeof GoalCheckAttempt[keyof typeof GoalCheckAttempt];
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalCheckKind = {
+    Command: 'command',
+    Picture: 'picture',
+    Page: 'page',
+    Person: 'person'
+} as const;
+export type GoalCheckKind = typeof GoalCheckKind[keyof typeof GoalCheckKind];
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalCheckProof = {
+    None: 'none',
+    Current: 'current',
+    Stale: 'stale',
+    Unidentified: 'unidentified'
+} as const;
+export type GoalCheckProof = typeof GoalCheckProof[keyof typeof GoalCheckProof];
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalCheckResult = {
+    None: 'none',
+    Passed: 'passed',
+    Failed: 'failed',
+    TimedOut: 'timed_out'
+} as const;
+export type GoalCheckResult = typeof GoalCheckResult[keyof typeof GoalCheckResult];
+
+/**
+ * 
+ * @export
+ * @interface GoalCheckSpec
+ */
+export interface GoalCheckSpec {
+    /**
+     * Absent is a command
+     * @type {GoalCheckKind}
+     * @memberof GoalCheckSpec
+     */
+    kind?: GoalCheckKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalCheckSpec
+     */
+    command: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalCheckSpec
+     */
+    folder: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof GoalCheckSpec
+     */
+    timeoutMinutes: number;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface GoalCheckStamp
+ */
+export interface GoalCheckStamp {
+    /**
+     * The root folder of the repository checked
+     * @type {string}
+     * @memberof GoalCheckStamp
+     */
+    root: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalCheckStamp
+     */
+    sha: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalCheckStamp
+     */
+    branch: string | null;
+    /**
+     * Uncommitted changes were part of the code
+     * @type {boolean}
+     * @memberof GoalCheckStamp
+     */
+    dirty: boolean;
+}
+
+/**
+ * 
+ * @export
+ */
+export const GoalClosedBy = {
+    User: 'user',
+    Agent: 'agent',
+    Geniro: 'geniro'
+} as const;
+export type GoalClosedBy = typeof GoalClosedBy[keyof typeof GoalClosedBy];
+
 /**
  * 
  * @export
@@ -8979,6 +10283,176 @@ export interface GoalFigures {
      */
     coverage: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface GoalPendingChange
+ */
+export interface GoalPendingChange {
+    /**
+     * 
+     * @type {GoalChangeKind}
+     * @memberof GoalPendingChange
+     */
+    kind: GoalChangeKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalPendingChange
+     */
+    requestId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalPendingChange
+     */
+    text?: string;
+    /**
+     * 
+     * @type {GoalCheckSpec}
+     * @memberof GoalPendingChange
+     */
+    check?: GoalCheckSpec | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalPendingChange
+     */
+    reason?: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface GoalProofCount
+ */
+export interface GoalProofCount {
+    /**
+     * 
+     * @type {number}
+     * @memberof GoalProofCount
+     */
+    proven: number;
+    /**
+     * Every goal not dropped
+     * @type {number}
+     * @memberof GoalProofCount
+     */
+    counted: number;
+    /**
+     * waiting: for the user
+     * @type {GoalProofState}
+     * @memberof GoalProofCount
+     */
+    state: GoalProofState;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const GoalProofState = {
+    Waiting: 'waiting',
+    Failed: 'failed',
+    Checking: 'checking',
+    Stale: 'stale',
+    Unproven: 'unproven',
+    Proven: 'proven'
+} as const;
+export type GoalProofState = typeof GoalProofState[keyof typeof GoalProofState];
+
+/**
+ * 
+ * @export
+ * @interface GoalShown
+ */
+export interface GoalShown {
+    /**
+     * Names exactly this: other words, another picture or another version of the page has another id
+     * @type {string}
+     * @memberof GoalShown
+     */
+    id: string;
+    /**
+     * The agent's words
+     * @type {string}
+     * @memberof GoalShown
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalShown
+     */
+    at: string;
+    /**
+     * 
+     * @type {GoalShownPicture}
+     * @memberof GoalShown
+     */
+    picture: GoalShownPicture | null;
+    /**
+     * 
+     * @type {GoalShownPage}
+     * @memberof GoalShown
+     */
+    page: GoalShownPage | null;
+}
+/**
+ * 
+ * @export
+ * @interface GoalShownPage
+ */
+export interface GoalShownPage {
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalShownPage
+     */
+    artifactId: string;
+    /**
+     * The version shown, kept as it was
+     * @type {number}
+     * @memberof GoalShownPage
+     */
+    version: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalShownPage
+     */
+    title: string;
+}
+/**
+ * 
+ * @export
+ * @interface GoalShownPicture
+ */
+export interface GoalShownPicture {
+    /**
+     * Geniro's own copy, read with readChatAttachment
+     * @type {string}
+     * @memberof GoalShownPicture
+     */
+    attachmentId: string;
+    /**
+     * 
+     * @type {AttachmentMediaType}
+     * @memberof GoalShownPicture
+     */
+    mediaType: AttachmentMediaType;
+    /**
+     * 
+     * @type {string}
+     * @memberof GoalShownPicture
+     */
+    name: string;
+}
+
+
 
 /**
  * 
@@ -9222,6 +10696,31 @@ export interface HeldRunsDto {
 /**
  * 
  * @export
+ * @interface ImportLibraryDto
+ */
+export interface ImportLibraryDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ImportLibraryDto
+     */
+    path: string;
+    /**
+     * Keys of the items to replace with yours of the same name
+     * @type {Array<string>}
+     * @memberof ImportLibraryDto
+     */
+    use?: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof ImportLibraryDto
+     */
+    hash?: string;
+}
+/**
+ * 
+ * @export
  * @interface ImportMemoriesDto
  */
 export interface ImportMemoriesDto {
@@ -9276,19 +10775,6 @@ export const ImportMemoriesDtoRowsInnerTypeEnum = {
 } as const;
 export type ImportMemoriesDtoRowsInnerTypeEnum = typeof ImportMemoriesDtoRowsInnerTypeEnum[keyof typeof ImportMemoriesDtoRowsInnerTypeEnum];
 
-/**
- * 
- * @export
- * @interface ImportTeamDto
- */
-export interface ImportTeamDto {
-    /**
-     * 
-     * @type {string}
-     * @memberof ImportTeamDto
-     */
-    path: string;
-}
 /**
  * 
  * @export
@@ -9358,6 +10844,17 @@ export interface InstructionBlockSize {
      */
     reaches: number;
 }
+
+/**
+ * 
+ * @export
+ */
+export const InstructionKind = {
+    Label: 'label',
+    Type: 'type'
+} as const;
+export type InstructionKind = typeof InstructionKind[keyof typeof InstructionKind];
+
 /**
  * 
  * @export
@@ -9548,6 +11045,19 @@ export const ItemKind = {
 } as const;
 export type ItemKind = typeof ItemKind[keyof typeof ItemKind];
 
+/**
+ * 
+ * @export
+ * @interface JoinRunAgentDto
+ */
+export interface JoinRunAgentDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof JoinRunAgentDto
+     */
+    agentId: string;
+}
 /**
  * 
  * @export
@@ -10152,7 +11662,8 @@ export interface KnowledgeHeadSource {
 export const KnowledgeHeadSourceActorEnum = {
     User: 'user',
     Agent: 'agent',
-    Analysis: 'analysis'
+    Analysis: 'analysis',
+    Import: 'import'
 } as const;
 export type KnowledgeHeadSourceActorEnum = typeof KnowledgeHeadSourceActorEnum[keyof typeof KnowledgeHeadSourceActorEnum];
 
@@ -10552,10 +12063,49 @@ export interface KnowledgeRevisionDetailDtoSource {
 export const KnowledgeRevisionDetailDtoSourceActorEnum = {
     User: 'user',
     Agent: 'agent',
-    Analysis: 'analysis'
+    Analysis: 'analysis',
+    Import: 'import'
 } as const;
 export type KnowledgeRevisionDetailDtoSourceActorEnum = typeof KnowledgeRevisionDetailDtoSourceActorEnum[keyof typeof KnowledgeRevisionDetailDtoSourceActorEnum];
 
+/**
+ * 
+ * @export
+ * @interface KnowledgeRevisionFiguresDto
+ */
+export interface KnowledgeRevisionFiguresDto {
+    /**
+     * 
+     * @type {Array<KnowledgeRevisionFiguresDtoFiguresInner>}
+     * @memberof KnowledgeRevisionFiguresDto
+     */
+    figures: Array<KnowledgeRevisionFiguresDtoFiguresInner>;
+}
+/**
+ * 
+ * @export
+ * @interface KnowledgeRevisionFiguresDtoFiguresInner
+ */
+export interface KnowledgeRevisionFiguresDtoFiguresInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeRevisionFiguresDtoFiguresInner
+     */
+    revisionId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeRevisionFiguresDtoFiguresInner
+     */
+    added: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof KnowledgeRevisionFiguresDtoFiguresInner
+     */
+    removed: number;
+}
 /**
  * 
  * @export
@@ -10718,6 +12268,12 @@ export interface LabelInstructionDto {
      */
     projectId: string | null;
     /**
+     * Whether `label` names a label or a task type
+     * @type {InstructionKind}
+     * @memberof LabelInstructionDto
+     */
+    kind: InstructionKind;
+    /**
      * 
      * @type {string}
      * @memberof LabelInstructionDto
@@ -10742,6 +12298,8 @@ export interface LabelInstructionDto {
      */
     updatedAt: string;
 }
+
+
 /**
  * 
  * @export
@@ -10850,7 +12408,7 @@ export interface LessonHistoryCounts {
      */
     saved: number;
     /**
-     * Waiting for the user's review: proposed, or left by a check that failed
+     * Waiting for the user's review: proposed, left by a check that failed, or saved to memory pending review
      * @type {number}
      * @memberof LessonHistoryCounts
      */
@@ -11971,6 +13529,472 @@ export type LessonsSpendDtoFailedInnerCauseEnum = typeof LessonsSpendDtoFailedIn
 /**
  * 
  * @export
+ * @interface LibraryExportOptionsDto
+ */
+export interface LibraryExportOptionsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDto
+     */
+    kind: LibraryExportOptionsDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDto
+     */
+    fileName: string;
+    /**
+     * Every agent the file holds; base = there only as a base
+     * @type {Array<LibraryExportOptionsDtoAgentsInner>}
+     * @memberof LibraryExportOptionsDto
+     */
+    agents: Array<LibraryExportOptionsDtoAgentsInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDto
+     */
+    baseTeam: string | null;
+    /**
+     * 
+     * @type {Array<LibraryExportOptionsDtoDocumentsInner>}
+     * @memberof LibraryExportOptionsDto
+     */
+    documents: Array<LibraryExportOptionsDtoDocumentsInner>;
+}
+
+
+/**
+ * @export
+ */
+export const LibraryExportOptionsDtoKindEnum = {
+    Agent: 'agent',
+    Team: 'team'
+} as const;
+export type LibraryExportOptionsDtoKindEnum = typeof LibraryExportOptionsDtoKindEnum[keyof typeof LibraryExportOptionsDtoKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface LibraryExportOptionsDtoAgentsInner
+ */
+export interface LibraryExportOptionsDtoAgentsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDtoAgentsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDtoAgentsInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof LibraryExportOptionsDtoAgentsInner
+     */
+    base: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface LibraryExportOptionsDtoDocumentsInner
+ */
+export interface LibraryExportOptionsDtoDocumentsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDtoDocumentsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDtoDocumentsInner
+     */
+    title: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof LibraryExportOptionsDtoDocumentsInner
+     */
+    bodyBytes: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDtoDocumentsInner
+     */
+    place: LibraryExportOptionsDtoDocumentsInnerPlaceEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportOptionsDtoDocumentsInner
+     */
+    placeName: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof LibraryExportOptionsDtoDocumentsInner
+     */
+    reviewed: boolean;
+    /**
+     * Goes with the file unless it is unticked
+     * @type {boolean}
+     * @memberof LibraryExportOptionsDtoDocumentsInner
+     */
+    ticked: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const LibraryExportOptionsDtoDocumentsInnerPlaceEnum = {
+    Team: 'team',
+    Project: 'project',
+    Global: 'global'
+} as const;
+export type LibraryExportOptionsDtoDocumentsInnerPlaceEnum = typeof LibraryExportOptionsDtoDocumentsInnerPlaceEnum[keyof typeof LibraryExportOptionsDtoDocumentsInnerPlaceEnum];
+
+/**
+ * 
+ * @export
+ * @interface LibraryExportedDto
+ */
+export interface LibraryExportedDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryExportedDto
+     */
+    path: string;
+}
+/**
+ * 
+ * @export
+ * @interface LibraryImportItem
+ */
+export interface LibraryImportItem {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportItem
+     */
+    key: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportItem
+     */
+    kind: LibraryImportItemKindEnum;
+    /**
+     * What the file was exported for
+     * @type {boolean}
+     * @memberof LibraryImportItem
+     */
+    main: boolean;
+    /**
+     * Its name in the file
+     * @type {string}
+     * @memberof LibraryImportItem
+     */
+    name: string;
+    /**
+     * same: yours is identical and is used; renamed: added under another name, yours of that name differs; mine: yours is used on the user's word
+     * @type {string}
+     * @memberof LibraryImportItem
+     */
+    state: LibraryImportItemStateEnum;
+    /**
+     * The name it ends up under in this library
+     * @type {string}
+     * @memberof LibraryImportItem
+     */
+    as: string;
+    /**
+     * 
+     * @type {LibraryImportItemMine}
+     * @memberof LibraryImportItem
+     */
+    mine: LibraryImportItemMine | null;
+    /**
+     * It as the file holds it, YAML
+     * @type {string}
+     * @memberof LibraryImportItem
+     */
+    text: string;
+}
+
+
+/**
+ * @export
+ */
+export const LibraryImportItemKindEnum = {
+    Agent: 'agent',
+    Team: 'team'
+} as const;
+export type LibraryImportItemKindEnum = typeof LibraryImportItemKindEnum[keyof typeof LibraryImportItemKindEnum];
+
+/**
+ * @export
+ */
+export const LibraryImportItemStateEnum = {
+    Same: 'same',
+    New: 'new',
+    Renamed: 'renamed',
+    Mine: 'mine'
+} as const;
+export type LibraryImportItemStateEnum = typeof LibraryImportItemStateEnum[keyof typeof LibraryImportItemStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface LibraryImportItemMine
+ */
+export interface LibraryImportItemMine {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportItemMine
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportItemMine
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportItemMine
+     */
+    refusal: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface LibraryImportPreviewDto
+ */
+export interface LibraryImportPreviewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportPreviewDto
+     */
+    kind: LibraryImportPreviewDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportPreviewDto
+     */
+    name: string;
+    /**
+     * The file as read; an import of another refuses
+     * @type {string}
+     * @memberof LibraryImportPreviewDto
+     */
+    hash: string;
+    /**
+     * 
+     * @type {Array<LibraryImportItem>}
+     * @memberof LibraryImportPreviewDto
+     */
+    items: Array<LibraryImportItem>;
+    /**
+     * 
+     * @type {Array<LibraryImportPreviewDtoDocumentsInner>}
+     * @memberof LibraryImportPreviewDto
+     */
+    documents: Array<LibraryImportPreviewDtoDocumentsInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportPreviewDto
+     */
+    documentsPlace: string | null;
+    /**
+     * Differences for agents the base team does not have here
+     * @type {Array<string>}
+     * @memberof LibraryImportPreviewDto
+     */
+    notApplied: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const LibraryImportPreviewDtoKindEnum = {
+    Agent: 'agent',
+    Team: 'team'
+} as const;
+export type LibraryImportPreviewDtoKindEnum = typeof LibraryImportPreviewDtoKindEnum[keyof typeof LibraryImportPreviewDtoKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface LibraryImportPreviewDtoDocumentsInner
+ */
+export interface LibraryImportPreviewDtoDocumentsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportPreviewDtoDocumentsInner
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportPreviewDtoDocumentsInner
+     */
+    whenToRead: string;
+    /**
+     * Its handle in the file
+     * @type {string}
+     * @memberof LibraryImportPreviewDtoDocumentsInner
+     */
+    handle: string;
+    /**
+     * The handle it gets here: its own unless that one is taken
+     * @type {string}
+     * @memberof LibraryImportPreviewDtoDocumentsInner
+     */
+    as: string;
+}
+/**
+ * 
+ * @export
+ * @interface LibraryImportedDto
+ */
+export interface LibraryImportedDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportedDto
+     */
+    kind: LibraryImportedDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportedDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryImportedDto
+     */
+    name: string;
+    /**
+     * Agents added
+     * @type {number}
+     * @memberof LibraryImportedDto
+     */
+    agents: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof LibraryImportedDto
+     */
+    documents: number;
+}
+
+
+/**
+ * @export
+ */
+export const LibraryImportedDtoKindEnum = {
+    Agent: 'agent',
+    Team: 'team'
+} as const;
+export type LibraryImportedDtoKindEnum = typeof LibraryImportedDtoKindEnum[keyof typeof LibraryImportedDtoKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface LibraryMigrationReportDto
+ */
+export interface LibraryMigrationReportDto {
+    /**
+     * 
+     * @type {AgentLibraryMigrationReport}
+     * @memberof LibraryMigrationReportDto
+     */
+    report: AgentLibraryMigrationReport | null;
+}
+/**
+ * 
+ * @export
+ * @interface LibraryPlace
+ */
+export interface LibraryPlace {
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlace
+     */
+    kind: LibraryPlaceKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlace
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlace
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LibraryPlace
+     */
+    projectId: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const LibraryPlaceKindEnum = {
+    Agent: 'agent',
+    Team: 'team',
+    Project: 'project',
+    Task: 'task',
+    Schedule: 'schedule',
+    RunConfig: 'run-config'
+} as const;
+export type LibraryPlaceKindEnum = typeof LibraryPlaceKindEnum[keyof typeof LibraryPlaceKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface LibraryPlacesDto
+ */
+export interface LibraryPlacesDto {
+    /**
+     * 
+     * @type {Array<LibraryPlace>}
+     * @memberof LibraryPlacesDto
+     */
+    places: Array<LibraryPlace>;
+}
+/**
+ * 
+ * @export
  * @interface LineBaselineDto
  */
 export interface LineBaselineDto {
@@ -12976,6 +15000,56 @@ export interface McpRegistryListDto {
 /**
  * 
  * @export
+ * @interface McpRegistryOverviewDto
+ */
+export interface McpRegistryOverviewDto {
+    /**
+     * The global servers and every project's own
+     * @type {Array<McpRegistryServer>}
+     * @memberof McpRegistryOverviewDto
+     */
+    servers: Array<McpRegistryServer>;
+    /**
+     * Every project, in the order the projects are listed
+     * @type {Array<McpRegistryOverviewDtoProjectsInner>}
+     * @memberof McpRegistryOverviewDto
+     */
+    projects: Array<McpRegistryOverviewDtoProjectsInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryOverviewDto
+     */
+    redirectUri: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface McpRegistryOverviewDtoProjectsInner
+ */
+export interface McpRegistryOverviewDtoProjectsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryOverviewDtoProjectsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryOverviewDtoProjectsInner
+     */
+    name: string;
+    /**
+     * The global servers the project switched off, by name
+     * @type {Array<string>}
+     * @memberof McpRegistryOverviewDtoProjectsInner
+     */
+    disabled: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface McpRegistryServer
  */
 export interface McpRegistryServer {
@@ -13033,6 +15107,12 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     status: McpRegistryServerStatusEnum;
+    /**
+     * Agents are given it, unless a project or a member switches it off
+     * @type {boolean}
+     * @memberof McpRegistryServer
+     */
+    offered: boolean;
     /**
      * 
      * @type {string}
@@ -13915,18 +15995,6 @@ export interface MeasureInstructionSizesDto {
      * @memberof MeasureInstructionSizesDto
      */
     replyLanguage?: string;
-    /**
-     * With `overlay`: measure the team as this project runs it
-     * @type {string}
-     * @memberof MeasureInstructionSizesDto
-     */
-    projectId?: string;
-    /**
-     * The project's overlay as the editor holds it, applied to `team` before measuring
-     * @type {TeamOverlay}
-     * @memberof MeasureInstructionSizesDto
-     */
-    overlay?: TeamOverlay;
 }
 /**
  * 
@@ -17070,6 +19138,31 @@ export interface PausedSpan {
 /**
  * 
  * @export
+ * @interface PlaceTeamDto
+ */
+export interface PlaceTeamDto {
+    /**
+     * Human-readable team name
+     * @type {string}
+     * @memberof PlaceTeamDto
+     */
+    name?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PlaceTeamDto
+     */
+    projectId?: string | null;
+    /**
+     * The hash the team was read at; a newer one refuses TEAM_CHANGED
+     * @type {string}
+     * @memberof PlaceTeamDto
+     */
+    baseHash?: string;
+}
+/**
+ * 
+ * @export
  * @interface PlanAccount
  */
 export interface PlanAccount {
@@ -17147,6 +19240,44 @@ export interface PlanWindow {
 /**
  * 
  * @export
+ * @interface PluginAdmitsDto
+ */
+export interface PluginAdmitsDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginAdmitsDto
+     */
+    admitted: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface PluginAgent
+ */
+export interface PluginAgent {
+    /**
+     * 
+     * @type {Array<PluginStep>}
+     * @memberof PluginAgent
+     */
+    steps: Array<PluginStep>;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginAgent
+     */
+    readAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginAgent
+     */
+    problem: string | null;
+}
+/**
+ * 
+ * @export
  * @interface PluginApproveRequestDto
  */
 export interface PluginApproveRequestDto {
@@ -17156,6 +19287,12 @@ export interface PluginApproveRequestDto {
      * @memberof PluginApproveRequestDto
      */
     hash: string;
+    /**
+     * The keys of the unmarked tools the user said only read, as `toolKey` of the step lists them
+     * @type {Array<string>}
+     * @memberof PluginApproveRequestDto
+     */
+    checkedTools?: Array<string>;
 }
 /**
  * 
@@ -17182,13 +19319,25 @@ export interface PluginBlock {
      */
     state: PluginBlockStateEnum;
     /**
-     * The file's hash: it moves with every edit
+     * 
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    error: string | null;
+    /**
+     * The folder's version: it moves with every edit
      * @type {string}
      * @memberof PluginBlock
      */
     hash: string;
     /**
-     * The folder the command runs in for this run
+     * 
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    contentHash: string | null;
+    /**
+     * The folder the command runs in here
      * @type {string}
      * @memberof PluginBlock
      */
@@ -17204,7 +19353,19 @@ export interface PluginBlock {
      * @type {Array<{ [key: string]: any; }>}
      * @memberof PluginBlock
      */
-    view: Array<{ [key: string]: any; }>;
+    view: Array<{ [key: string]: any; }> | null;
+    /**
+     * 
+     * @type {PluginPage}
+     * @memberof PluginBlock
+     */
+    page: PluginPage | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    pageError: string | null;
     /**
      * 
      * @type {number}
@@ -17217,6 +19378,48 @@ export interface PluginBlock {
      * @memberof PluginBlock
      */
     buttons: Array<PluginButton>;
+    /**
+     * 
+     * @type {PluginSummaryReading}
+     * @memberof PluginBlock
+     */
+    summary: PluginSummaryReading | null;
+    /**
+     * Set to every folder, so it stands by no project
+     * @type {boolean}
+     * @memberof PluginBlock
+     */
+    everyFolder: boolean;
+    /**
+     * Where it stands: what the approved and the current plugin.yaml both name
+     * @type {Array<string>}
+     * @memberof PluginBlock
+     */
+    places: Array<PluginBlockPlacesEnum>;
+    /**
+     * What the current plugin.yaml names: how the switches stand
+     * @type {Array<string>}
+     * @memberof PluginBlock
+     */
+    placesOn: Array<PluginBlockPlacesOnEnum>;
+    /**
+     * 
+     * @type {PluginScheduleStanding}
+     * @memberof PluginBlock
+     */
+    schedule: PluginScheduleStanding | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginBlock
+     */
+    check: string | null;
+    /**
+     * 
+     * @type {PluginLastRun}
+     * @memberof PluginBlock
+     */
+    lastRun: PluginLastRun | null;
     /**
      * 
      * @type {PluginRunResult}
@@ -17242,6 +19445,24 @@ export const PluginBlockStateEnum = {
     Invalid: 'invalid'
 } as const;
 export type PluginBlockStateEnum = typeof PluginBlockStateEnum[keyof typeof PluginBlockStateEnum];
+
+/**
+ * @export
+ */
+export const PluginBlockPlacesEnum = {
+    Strip: 'strip',
+    Project: 'project'
+} as const;
+export type PluginBlockPlacesEnum = typeof PluginBlockPlacesEnum[keyof typeof PluginBlockPlacesEnum];
+
+/**
+ * @export
+ */
+export const PluginBlockPlacesOnEnum = {
+    Strip: 'strip',
+    Project: 'project'
+} as const;
+export type PluginBlockPlacesOnEnum = typeof PluginBlockPlacesOnEnum[keyof typeof PluginBlockPlacesOnEnum];
 
 /**
  * 
@@ -17273,7 +19494,7 @@ export interface PluginButton {
      * @type {string}
      * @memberof PluginButton
      */
-    command: string;
+    command: string | null;
     /**
      * 
      * @type {boolean}
@@ -17281,11 +19502,36 @@ export interface PluginButton {
      */
     confirm: boolean;
     /**
-     * Each variable the command reads, and the JSON pointer into the data its value comes from
+     * Each variable the command reads, and where its value comes from: a JSON pointer into the data, where * is the row pressed, or input:<id>, a field of the page
      * @type {{ [key: string]: string; }}
      * @memberof PluginButton
      */
     env: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
+ * @interface PluginCheckRequestDto
+ */
+export interface PluginCheckRequestDto {
+    /**
+     * A thread: its folder
+     * @type {string}
+     * @memberof PluginCheckRequestDto
+     */
+    runId?: string;
+    /**
+     * A project: its own folder, with no thread
+     * @type {string}
+     * @memberof PluginCheckRequestDto
+     */
+    projectId?: string;
+    /**
+     * With projectId: the folder the user was shown
+     * @type {string}
+     * @memberof PluginCheckRequestDto
+     */
+    folder?: string;
 }
 /**
  * 
@@ -17306,7 +19552,7 @@ export interface PluginDetailDto {
      */
     name: string | null;
     /**
-     * 
+     * The text of plugin.yaml
      * @type {string}
      * @memberof PluginDetailDto
      */
@@ -17336,11 +19582,59 @@ export interface PluginDetailDto {
      */
     error: string | null;
     /**
-     * 
+     * plugin.yaml's absolute path
      * @type {string}
      * @memberof PluginDetailDto
      */
     path: string;
+    /**
+     * 
+     * @type {Array<PluginFileEntry>}
+     * @memberof PluginDetailDto
+     */
+    files: Array<PluginFileEntry>;
+    /**
+     * 
+     * @type {Array<PluginSiteEntry>}
+     * @memberof PluginDetailDto
+     */
+    sites: Array<PluginSiteEntry>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginDetailDto
+     */
+    hasPage: boolean;
+    /**
+     * Whether a preview has data to draw
+     * @type {boolean}
+     * @memberof PluginDetailDto
+     */
+    hasSample: boolean;
+    /**
+     * 
+     * @type {PluginAgent}
+     * @memberof PluginDetailDto
+     */
+    agent: PluginAgent | null;
+    /**
+     * 
+     * @type {PluginScheduleTimes}
+     * @memberof PluginDetailDto
+     */
+    schedule: PluginScheduleTimes | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginDetailDto
+     */
+    message: string | null;
+    /**
+     * How many values it keeps
+     * @type {number}
+     * @memberof PluginDetailDto
+     */
+    records: number;
 }
 
 
@@ -17358,6 +19652,103 @@ export type PluginDetailDtoStateEnum = typeof PluginDetailDtoStateEnum[keyof typ
 /**
  * 
  * @export
+ * @interface PluginFileContentDto
+ */
+export interface PluginFileContentDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    text: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    approvedText: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    picture: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileContentDto
+     */
+    approvedPicture: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface PluginFileEntry
+ */
+export interface PluginFileEntry {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileEntry
+     */
+    path: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginFileEntry
+     */
+    size: number;
+    /**
+     * Against the copy the user approved
+     * @type {string}
+     * @memberof PluginFileEntry
+     */
+    change: PluginFileEntryChangeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileEntry
+     */
+    kind: PluginFileEntryKindEnum;
+    /**
+     * The invisible or bidirectional characters the file holds, as U+202E
+     * @type {Array<string>}
+     * @memberof PluginFileEntry
+     */
+    hidden: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const PluginFileEntryChangeEnum = {
+    New: 'new',
+    Changed: 'changed',
+    Removed: 'removed',
+    Unchanged: 'unchanged'
+} as const;
+export type PluginFileEntryChangeEnum = typeof PluginFileEntryChangeEnum[keyof typeof PluginFileEntryChangeEnum];
+
+/**
+ * @export
+ */
+export const PluginFileEntryKindEnum = {
+    Text: 'text',
+    Picture: 'picture',
+    Other: 'other'
+} as const;
+export type PluginFileEntryKindEnum = typeof PluginFileEntryKindEnum[keyof typeof PluginFileEntryKindEnum];
+
+/**
+ * 
+ * @export
  * @interface PluginFileSaveRequestDto
  */
 export interface PluginFileSaveRequestDto {
@@ -17368,12 +19759,155 @@ export interface PluginFileSaveRequestDto {
      */
     text: string;
     /**
-     * The hash of the file the user opened in the editor
+     * The version of the folder the user opened in the editor
      * @type {string}
      * @memberof PluginFileSaveRequestDto
      */
     baseHash: string;
 }
+/**
+ * 
+ * @export
+ * @interface PluginItemPressDto
+ */
+export interface PluginItemPressDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginItemPressDto
+     */
+    button: string;
+}
+/**
+ * 
+ * @export
+ * @interface PluginItemStartDto
+ */
+export interface PluginItemStartDto {
+    /**
+     * The project the user chose
+     * @type {string}
+     * @memberof PluginItemStartDto
+     */
+    projectId: string;
+}
+/**
+ * 
+ * @export
+ * @interface PluginKeptData
+ */
+export interface PluginKeptData {
+    /**
+     * What names it, a removed plugin’s too
+     * @type {string}
+     * @memberof PluginKeptData
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginKeptData
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginKeptData
+     */
+    name: string;
+    /**
+     * Its plugin is gone; only its data is left
+     * @type {boolean}
+     * @memberof PluginKeptData
+     */
+    removed: boolean;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginKeptData
+     */
+    records: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginKeptData
+     */
+    bytes: number;
+}
+/**
+ * 
+ * @export
+ * @interface PluginKeptDataListDto
+ */
+export interface PluginKeptDataListDto {
+    /**
+     * 
+     * @type {Array<PluginKeptData>}
+     * @memberof PluginKeptDataListDto
+     */
+    plugins: Array<PluginKeptData>;
+}
+/**
+ * 
+ * @export
+ * @interface PluginLastRun
+ */
+export interface PluginLastRun {
+    /**
+     * ISO 8601
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    startedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    finishedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    by: PluginLastRunByEnum;
+    /**
+     * `sent` wrote a message, `nothing` found nothing to say, `done` has no message to write
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    state: PluginLastRunStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginLastRun
+     */
+    reason: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginLastRunByEnum = {
+    Schedule: 'schedule',
+    User: 'user'
+} as const;
+export type PluginLastRunByEnum = typeof PluginLastRunByEnum[keyof typeof PluginLastRunByEnum];
+
+/**
+ * @export
+ */
+export const PluginLastRunStateEnum = {
+    Running: 'running',
+    Sent: 'sent',
+    Nothing: 'nothing',
+    Done: 'done',
+    Failed: 'failed',
+    Skipped: 'skipped'
+} as const;
+export type PluginLastRunStateEnum = typeof PluginLastRunStateEnum[keyof typeof PluginLastRunStateEnum];
+
 /**
  * 
  * @export
@@ -17386,6 +19920,345 @@ export interface PluginListDto {
      * @memberof PluginListDto
      */
     plugins: Array<PluginSummary>;
+}
+/**
+ * 
+ * @export
+ * @interface PluginMessageButton
+ */
+export interface PluginMessageButton {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageButton
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageButton
+     */
+    label: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginMessageButton
+     */
+    confirm: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageButton
+     */
+    command: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface PluginMessageItem
+ */
+export interface PluginMessageItem {
+    /**
+     * Counted from 1
+     * @type {number}
+     * @memberof PluginMessageItem
+     */
+    number: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    note: string | null;
+    /**
+     * 
+     * @type {PluginMessageItemProject}
+     * @memberof PluginMessageItem
+     */
+    project: PluginMessageItemProject | null;
+    /**
+     * 
+     * @type {PluginMessageItemLink}
+     * @memberof PluginMessageItem
+     */
+    link: PluginMessageItemLink | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    at: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItem
+     */
+    task: string | null;
+    /**
+     * 
+     * @type {PluginMessageItemAnswer}
+     * @memberof PluginMessageItem
+     */
+    answer: PluginMessageItemAnswer | null;
+}
+/**
+ * 
+ * @export
+ * @interface PluginMessageItemAnswer
+ */
+export interface PluginMessageItemAnswer {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    label: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    at: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    kind: PluginMessageItemAnswerKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemAnswer
+     */
+    failure: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginMessageItemAnswerKindEnum = {
+    Button: 'button',
+    Start: 'start'
+} as const;
+export type PluginMessageItemAnswerKindEnum = typeof PluginMessageItemAnswerKindEnum[keyof typeof PluginMessageItemAnswerKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginMessageItemLink
+ */
+export interface PluginMessageItemLink {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemLink
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemLink
+     */
+    site: string;
+}
+/**
+ * 
+ * @export
+ * @interface PluginMessageItemProject
+ */
+export interface PluginMessageItemProject {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemProject
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemProject
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageItemProject
+     */
+    folder: string;
+}
+/**
+ * 
+ * @export
+ * @interface PluginMessageViewDto
+ */
+export interface PluginMessageViewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    slug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    kind: PluginMessageViewDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    intro: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    at: string;
+    /**
+     * 
+     * @type {PluginMessageItemProject}
+     * @memberof PluginMessageViewDto
+     */
+    project: PluginMessageItemProject | null;
+    /**
+     * 
+     * @type {Array<PluginMessageItem>}
+     * @memberof PluginMessageViewDto
+     */
+    items: Array<PluginMessageItem>;
+    /**
+     * 
+     * @type {Array<PluginNotice>}
+     * @memberof PluginMessageViewDto
+     */
+    notices: Array<PluginNotice>;
+    /**
+     * 
+     * @type {Array<PluginMessageButton>}
+     * @memberof PluginMessageViewDto
+     */
+    buttons: Array<PluginMessageButton>;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginMessageViewDto
+     */
+    closed: PluginMessageViewDtoClosedEnum | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginMessageViewDtoKindEnum = {
+    Items: 'items',
+    Notice: 'notice'
+} as const;
+export type PluginMessageViewDtoKindEnum = typeof PluginMessageViewDtoKindEnum[keyof typeof PluginMessageViewDtoKindEnum];
+
+/**
+ * @export
+ */
+export const PluginMessageViewDtoClosedEnum = {
+    Replaced: 'replaced',
+    Plugin: 'plugin'
+} as const;
+export type PluginMessageViewDtoClosedEnum = typeof PluginMessageViewDtoClosedEnum[keyof typeof PluginMessageViewDtoClosedEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginNotice
+ */
+export interface PluginNotice {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginNotice
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginNotice
+     */
+    action: PluginNoticeActionEnum | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginNoticeActionEnum = {
+    Mcp: 'mcp',
+    Accounts: 'accounts',
+    Plugin: 'plugin'
+} as const;
+export type PluginNoticeActionEnum = typeof PluginNoticeActionEnum[keyof typeof PluginNoticeActionEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginPage
+ */
+export interface PluginPage {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPage
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPage
+     */
+    key: string;
+    /**
+     * Whether this page may reach the sites the plugin names
+     * @type {boolean}
+     * @memberof PluginPage
+     */
+    open: boolean;
 }
 /**
  * 
@@ -17407,10 +20280,112 @@ export interface PluginPatchRequestDto {
     folders?: Array<string>;
     /**
      * 
+     * @type {Array<string>}
+     * @memberof PluginPatchRequestDto
+     */
+    places?: Array<PluginPatchRequestDtoPlacesEnum>;
+    /**
+     * 
+     * @type {PluginPatchRequestDtoSchedule}
+     * @memberof PluginPatchRequestDto
+     */
+    schedule?: PluginPatchRequestDtoSchedule;
+    /**
+     * 
      * @type {string}
      * @memberof PluginPatchRequestDto
      */
     baseHash: string;
+}
+
+
+/**
+ * @export
+ */
+export const PluginPatchRequestDtoPlacesEnum = {
+    Strip: 'strip',
+    Project: 'project'
+} as const;
+export type PluginPatchRequestDtoPlacesEnum = typeof PluginPatchRequestDtoPlacesEnum[keyof typeof PluginPatchRequestDtoPlacesEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginPatchRequestDtoSchedule
+ */
+export interface PluginPatchRequestDtoSchedule {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginPatchRequestDtoSchedule
+     */
+    on?: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginPatchRequestDtoSchedule
+     */
+    days?: Array<PluginPatchRequestDtoScheduleDaysEnum>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginPatchRequestDtoSchedule
+     */
+    times?: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const PluginPatchRequestDtoScheduleDaysEnum = {
+    Mon: 'mon',
+    Tue: 'tue',
+    Wed: 'wed',
+    Thu: 'thu',
+    Fri: 'fri',
+    Sat: 'sat',
+    Sun: 'sun'
+} as const;
+export type PluginPatchRequestDtoScheduleDaysEnum = typeof PluginPatchRequestDtoScheduleDaysEnum[keyof typeof PluginPatchRequestDtoScheduleDaysEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginPictureDto
+ */
+export interface PluginPictureDto {
+    /**
+     * Base64
+     * @type {string}
+     * @memberof PluginPictureDto
+     */
+    png: string;
+    /**
+     * The page's height, CSS pixels
+     * @type {number}
+     * @memberof PluginPictureDto
+     */
+    height: number;
+}
+/**
+ * 
+ * @export
+ * @interface PluginPictureRequestDto
+ */
+export interface PluginPictureRequestDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginPictureRequestDto
+     */
+    width: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPictureRequestDto
+     */
+    theme: string;
 }
 /**
  * 
@@ -17424,6 +20399,18 @@ export interface PluginPress {
      * @memberof PluginPress
      */
     buttonId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginPress
+     */
+    item: number | null;
+    /**
+     * Pressed on an item of a message, which shows how it went itself
+     * @type {boolean}
+     * @memberof PluginPress
+     */
+    onMessage: boolean;
     /**
      * When the command started (ISO 8601)
      * @type {string}
@@ -17462,17 +20449,104 @@ export interface PluginPress {
  */
 export interface PluginPressRequestDto {
     /**
-     * 
+     * A thread: its folder
      * @type {string}
      * @memberof PluginPressRequestDto
      */
-    runId: string;
+    runId?: string;
+    /**
+     * A project: its own folder, with no thread
+     * @type {string}
+     * @memberof PluginPressRequestDto
+     */
+    projectId?: string;
+    /**
+     * With projectId: the folder the user was shown
+     * @type {string}
+     * @memberof PluginPressRequestDto
+     */
+    folder?: string;
     /**
      * The `at` of the result the user saw when pressing
      * @type {string}
      * @memberof PluginPressRequestDto
      */
     dataAt: string;
+    /**
+     * The row pressed, counted from 0
+     * @type {number}
+     * @memberof PluginPressRequestDto
+     */
+    item?: number;
+    /**
+     * The text of each field of the page the button names
+     * @type {{ [key: string]: string; }}
+     * @memberof PluginPressRequestDto
+     */
+    inputs?: { [key: string]: string; };
+}
+/**
+ * 
+ * @export
+ * @interface PluginPreviewDto
+ */
+export interface PluginPreviewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPreviewDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginPreviewDto
+     */
+    key: string | null;
+    /**
+     * 
+     * @type {any}
+     * @memberof PluginPreviewDto
+     */
+    sample: any | null;
+}
+/**
+ * 
+ * @export
+ * @interface PluginProjectBlocksDto
+ */
+export interface PluginProjectBlocksDto {
+    /**
+     * 
+     * @type {Array<PluginBlock>}
+     * @memberof PluginProjectBlocksDto
+     */
+    blocks: Array<PluginBlock>;
+    /**
+     * The project's own folder, where commands run
+     * @type {string}
+     * @memberof PluginProjectBlocksDto
+     */
+    folder: string;
+    /**
+     * False when the folder is gone: nothing runs
+     * @type {boolean}
+     * @memberof PluginProjectBlocksDto
+     */
+    folderFound: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface PluginProposalToolsRequestDto
+ */
+export interface PluginProposalToolsRequestDto {
+    /**
+     * The keys of the unmarked tools the user said only read, as `toolKey` of the step lists them
+     * @type {Array<string>}
+     * @memberof PluginProposalToolsRequestDto
+     */
+    checkedTools: Array<string>;
 }
 /**
  * 
@@ -17494,17 +20568,35 @@ export interface PluginRemovedDto {
  */
 export interface PluginRunRequestDto {
     /**
-     * 
+     * A thread: its folder
      * @type {string}
      * @memberof PluginRunRequestDto
      */
-    runId: string;
+    runId?: string;
+    /**
+     * A project: its own folder, with no thread
+     * @type {string}
+     * @memberof PluginRunRequestDto
+     */
+    projectId?: string;
+    /**
+     * With projectId: the folder the user was shown
+     * @type {string}
+     * @memberof PluginRunRequestDto
+     */
+    folder?: string;
     /**
      * 
      * @type {boolean}
      * @memberof PluginRunRequestDto
      */
     force?: boolean;
+    /**
+     * Answer without the data
+     * @type {boolean}
+     * @memberof PluginRunRequestDto
+     */
+    summaryOnly?: boolean;
 }
 /**
  * 
@@ -17542,7 +20634,276 @@ export interface PluginRunResult {
      * @memberof PluginRunResult
      */
     stderrTail: string;
+    /**
+     * 
+     * @type {PluginSummaryReading}
+     * @memberof PluginRunResult
+     */
+    summary: PluginSummaryReading | null;
 }
+/**
+ * 
+ * @export
+ * @interface PluginScheduleStanding
+ */
+export interface PluginScheduleStanding {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginScheduleStanding
+     */
+    on: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginScheduleStanding
+     */
+    days: Array<PluginScheduleStandingDaysEnum>;
+    /**
+     * HH:MM, the Mac's local time
+     * @type {Array<string>}
+     * @memberof PluginScheduleStanding
+     */
+    times: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginScheduleStanding
+     */
+    nextRunAt: string | null;
+    /**
+     * Stopped here by three failures in a row, until a run works
+     * @type {boolean}
+     * @memberof PluginScheduleStanding
+     */
+    paused: boolean;
+    /**
+     * False when no project of Geniro lies in its folders here
+     * @type {boolean}
+     * @memberof PluginScheduleStanding
+     */
+    runsHere: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const PluginScheduleStandingDaysEnum = {
+    Mon: 'mon',
+    Tue: 'tue',
+    Wed: 'wed',
+    Thu: 'thu',
+    Fri: 'fri',
+    Sat: 'sat',
+    Sun: 'sun'
+} as const;
+export type PluginScheduleStandingDaysEnum = typeof PluginScheduleStandingDaysEnum[keyof typeof PluginScheduleStandingDaysEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginScheduleTimes
+ */
+export interface PluginScheduleTimes {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginScheduleTimes
+     */
+    on: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginScheduleTimes
+     */
+    days: Array<PluginScheduleTimesDaysEnum>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof PluginScheduleTimes
+     */
+    times: Array<string>;
+}
+
+
+/**
+ * @export
+ */
+export const PluginScheduleTimesDaysEnum = {
+    Mon: 'mon',
+    Tue: 'tue',
+    Wed: 'wed',
+    Thu: 'thu',
+    Fri: 'fri',
+    Sat: 'sat',
+    Sun: 'sun'
+} as const;
+export type PluginScheduleTimesDaysEnum = typeof PluginScheduleTimesDaysEnum[keyof typeof PluginScheduleTimesDaysEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginSchedulesWaitingDto
+ */
+export interface PluginSchedulesWaitingDto {
+    /**
+     * A switched-on schedule has a run ahead, so the daemon stays up
+     * @type {boolean}
+     * @memberof PluginSchedulesWaitingDto
+     */
+    waiting: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface PluginSiteEntry
+ */
+export interface PluginSiteEntry {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSiteEntry
+     */
+    site: string;
+    /**
+     * Not in the copy the user approved
+     * @type {boolean}
+     * @memberof PluginSiteEntry
+     */
+    isNew: boolean;
+    /**
+     * Not encrypted
+     * @type {boolean}
+     * @memberof PluginSiteEntry
+     */
+    plain: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface PluginStep
+ */
+export interface PluginStep {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    buttonId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    account: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    project: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStep
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {Array<PluginStepServer>}
+     * @memberof PluginStep
+     */
+    servers: Array<PluginStepServer>;
+}
+/**
+ * 
+ * @export
+ * @interface PluginStepServer
+ */
+export interface PluginStepServer {
+    /**
+     * As the plugin names it
+     * @type {string}
+     * @memberof PluginStepServer
+     */
+    server: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStepServer
+     */
+    state: PluginStepServerStateEnum | null;
+    /**
+     * 
+     * @type {Array<PluginStepTool>}
+     * @memberof PluginStepServer
+     */
+    tools: Array<PluginStepTool>;
+}
+
+
+/**
+ * @export
+ */
+export const PluginStepServerStateEnum = {
+    Connected: 'connected',
+    NeedsSignIn: 'needs_sign_in',
+    Unavailable: 'unavailable',
+    Missing: 'missing'
+} as const;
+export type PluginStepServerStateEnum = typeof PluginStepServerStateEnum[keyof typeof PluginStepServerStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginStepTool
+ */
+export interface PluginStepTool {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginStepTool
+     */
+    name: string;
+    /**
+     * What the server itself says the tool does
+     * @type {string}
+     * @memberof PluginStepTool
+     */
+    mark: PluginStepToolMarkEnum;
+    /**
+     * What names it when the user ticks it
+     * @type {string}
+     * @memberof PluginStepTool
+     */
+    key: string;
+    /**
+     * The user said that this unmarked tool only reads
+     * @type {boolean}
+     * @memberof PluginStepTool
+     */
+    checked: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const PluginStepToolMarkEnum = {
+    Reads: 'reads',
+    Unmarked: 'unmarked',
+    Changes: 'changes',
+    Missing: 'missing'
+} as const;
+export type PluginStepToolMarkEnum = typeof PluginStepToolMarkEnum[keyof typeof PluginStepToolMarkEnum];
+
 /**
  * 
  * @export
@@ -17586,11 +20947,53 @@ export interface PluginSummary {
      */
     command: string | null;
     /**
+     * The sites its page may load data from
+     * @type {Array<string>}
+     * @memberof PluginSummary
+     */
+    sites: Array<string>;
+    /**
      * 
      * @type {Array<PluginButton>}
      * @memberof PluginSummary
      */
     buttons: Array<PluginButton>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PluginSummary
+     */
+    hasSummary: boolean;
+    /**
+     * The places it is switched on for, besides the Plugins tab
+     * @type {Array<string>}
+     * @memberof PluginSummary
+     */
+    places: Array<PluginSummaryPlacesEnum>;
+    /**
+     * Whether one of its buttons asks an agent to read MCP servers
+     * @type {boolean}
+     * @memberof PluginSummary
+     */
+    hasSteps: boolean;
+    /**
+     * 
+     * @type {PluginScheduleTimes}
+     * @memberof PluginSummary
+     */
+    schedule: PluginScheduleTimes | null;
+    /**
+     * How many values it keeps
+     * @type {number}
+     * @memberof PluginSummary
+     */
+    records: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummary
+     */
+    dataId: string | null;
     /**
      * 
      * @type {string}
@@ -17610,7 +21013,7 @@ export interface PluginSummary {
      */
     hash: string;
     /**
-     * The file's absolute path
+     * The plugin folder's absolute path
      * @type {string}
      * @memberof PluginSummary
      */
@@ -17633,6 +21036,15 @@ export interface PluginSummary {
 /**
  * @export
  */
+export const PluginSummaryPlacesEnum = {
+    Strip: 'strip',
+    Project: 'project'
+} as const;
+export type PluginSummaryPlacesEnum = typeof PluginSummaryPlacesEnum[keyof typeof PluginSummaryPlacesEnum];
+
+/**
+ * @export
+ */
 export const PluginSummaryStateEnum = {
     Approved: 'approved',
     Unapproved: 'unapproved',
@@ -17641,6 +21053,94 @@ export const PluginSummaryStateEnum = {
 } as const;
 export type PluginSummaryStateEnum = typeof PluginSummaryStateEnum[keyof typeof PluginSummaryStateEnum];
 
+/**
+ * 
+ * @export
+ * @interface PluginSummaryReading
+ */
+export interface PluginSummaryReading {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    label: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    value: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    state: PluginSummaryReadingStateEnum | null;
+    /**
+     * 
+     * @type {Array<PluginSummaryReadingBarsInner>}
+     * @memberof PluginSummaryReading
+     */
+    bars: Array<PluginSummaryReadingBarsInner> | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    text: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginSummaryReading
+     */
+    problem: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const PluginSummaryReadingStateEnum = {
+    Ok: 'ok',
+    Warning: 'warning',
+    Failed: 'failed',
+    None: 'none'
+} as const;
+export type PluginSummaryReadingStateEnum = typeof PluginSummaryReadingStateEnum[keyof typeof PluginSummaryReadingStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface PluginSummaryReadingBarsInner
+ */
+export interface PluginSummaryReadingBarsInner {
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginSummaryReadingBarsInner
+     */
+    good: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof PluginSummaryReadingBarsInner
+     */
+    bad: number;
+}
+/**
+ * 
+ * @export
+ * @interface PluginToolsRequestDto
+ */
+export interface PluginToolsRequestDto {
+    /**
+     * The version of the folder on screen
+     * @type {string}
+     * @memberof PluginToolsRequestDto
+     */
+    hash: string;
+}
 /**
  * 
  * @export
@@ -17696,6 +21196,25 @@ export interface PressSurfaceDto {
      * @memberof PressSurfaceDto
      */
     clientMessageId: string;
+}
+/**
+ * 
+ * @export
+ * @interface PreviewLibraryImportDto
+ */
+export interface PreviewLibraryImportDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PreviewLibraryImportDto
+     */
+    path: string;
+    /**
+     * Keys of the items to replace with yours of the same name
+     * @type {Array<string>}
+     * @memberof PreviewLibraryImportDto
+     */
+    use?: Array<string>;
 }
 
 /**
@@ -17886,52 +21405,16 @@ export interface ProjectDto {
     instructionsRevision: number;
     /**
      * 
-     * @type {AgentKind}
-     * @memberof ProjectDto
-     */
-    agentKind: AgentKind | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectDto
-     */
-    model: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectDto
-     */
-    effort: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectDto
-     */
-    contextWindow: string | null;
-    /**
-     * Every other model setting a run here starts with, keyed by the CLI's own parameter id; {} when none are set
-     * @type {{ [key: string]: string; }}
-     * @memberof ProjectDto
-     */
-    modelParameters: { [key: string]: string; };
-    /**
-     * 
-     * @type {ChatApprovalMode}
-     * @memberof ProjectDto
-     */
-    approval: ChatApprovalMode | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectDto
-     */
-    configDir: string | null;
-    /**
-     * 
      * @type {string}
      * @memberof ProjectDto
      */
     teamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectDto
+     */
+    agentId: string | null;
     /**
      * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
      * @type {boolean}
@@ -18076,52 +21559,16 @@ export interface ProjectForFolderDtoProject {
     instructionsRevision: number;
     /**
      * 
-     * @type {AgentKind}
-     * @memberof ProjectForFolderDtoProject
-     */
-    agentKind: AgentKind | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectForFolderDtoProject
-     */
-    model: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectForFolderDtoProject
-     */
-    effort: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectForFolderDtoProject
-     */
-    contextWindow: string | null;
-    /**
-     * Every other model setting a run here starts with, keyed by the CLI's own parameter id; {} when none are set
-     * @type {{ [key: string]: string; }}
-     * @memberof ProjectForFolderDtoProject
-     */
-    modelParameters: { [key: string]: string; };
-    /**
-     * 
-     * @type {ChatApprovalMode}
-     * @memberof ProjectForFolderDtoProject
-     */
-    approval: ChatApprovalMode | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectForFolderDtoProject
-     */
-    configDir: string | null;
-    /**
-     * 
      * @type {string}
      * @memberof ProjectForFolderDtoProject
      */
     teamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ProjectForFolderDtoProject
+     */
+    agentId: string | null;
     /**
      * Whether each card's run gets a git worktree and branch of its own; false works in the folder's current checkout
      * @type {boolean}
@@ -18328,110 +21775,6 @@ export interface ProjectQueueDto {
 }
 
 
-/**
- * 
- * @export
- * @interface ProjectTeamOverlay
- */
-export interface ProjectTeamOverlay {
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectTeamOverlay
-     */
-    projectId: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectTeamOverlay
-     */
-    projectName: string;
-    /**
-     * True while the project's default team is this team — only then does a run apply the overlay
-     * @type {boolean}
-     * @memberof ProjectTeamOverlay
-     */
-    active: boolean;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectTeamOverlay
-     */
-    defaultTeamSlug: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectTeamOverlay
-     */
-    defaultTeamName: string | null;
-    /**
-     * 
-     * @type {boolean}
-     * @memberof ProjectTeamOverlay
-     */
-    hasOverlay: boolean;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectTeamOverlay
-     */
-    hash: string | null;
-    /**
-     * Model-group fields and pools the overlay overrides
-     * @type {number}
-     * @memberof ProjectTeamOverlay
-     */
-    overrides: number;
-    /**
-     * Overlay instruction blocks
-     * @type {number}
-     * @memberof ProjectTeamOverlay
-     */
-    blocks: number;
-    /**
-     * Members with extra instructions
-     * @type {number}
-     * @memberof ProjectTeamOverlay
-     */
-    notes: number;
-    /**
-     * 
-     * @type {Array<string>}
-     * @memberof ProjectTeamOverlay
-     */
-    orphans: Array<string>;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectTeamOverlay
-     */
-    unreadable: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectTeamOverlay
-     */
-    slug: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof ProjectTeamOverlay
-     */
-    teamName: string;
-}
-/**
- * 
- * @export
- * @interface ProjectTeamOverlaysDto
- */
-export interface ProjectTeamOverlaysDto {
-    /**
-     * 
-     * @type {Array<ProjectTeamOverlay>}
-     * @memberof ProjectTeamOverlaysDto
-     */
-    overlays: Array<ProjectTeamOverlay>;
-}
 
 /**
  * 
@@ -18452,6 +21795,193 @@ export const PullRequestEnding = {
     Closed: 'closed'
 } as const;
 export type PullRequestEnding = typeof PullRequestEnding[keyof typeof PullRequestEnding];
+
+/**
+ * 
+ * @export
+ * @interface PullRequestFixConfigDto
+ */
+export interface PullRequestFixConfigDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PullRequestFixConfigDto
+     */
+    autoFix: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFixConfigDto
+     */
+    offSince: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFixConfigDto
+     */
+    followSince: string;
+}
+/**
+ * 
+ * @export
+ * @interface PullRequestFixState
+ */
+export interface PullRequestFixState {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof PullRequestFixState
+     */
+    on: boolean;
+    /**
+     * the narrowest choice that decided it
+     * @type {string}
+     * @memberof PullRequestFixState
+     */
+    from: PullRequestFixStateFromEnum;
+}
+
+
+/**
+ * @export
+ */
+export const PullRequestFixStateFromEnum = {
+    PullRequest: 'pull_request',
+    Chat: 'chat',
+    App: 'app',
+    OpenedBefore: 'opened_before'
+} as const;
+export type PullRequestFixStateFromEnum = typeof PullRequestFixStateFromEnum[keyof typeof PullRequestFixStateFromEnum];
+
+/**
+ * 
+ * @export
+ * @interface PullRequestFollowView
+ */
+export interface PullRequestFollowView {
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    id: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    headSha: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    toldSha: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    phase: PullRequestFollowViewPhaseEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    waitsFor: PullRequestFollowViewWaitsForEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    needsUser: PullRequestFollowViewNeedsUserEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof PullRequestFollowView
+     */
+    problem: PullRequestFollowViewProblemEnum | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof PullRequestFollowView
+     */
+    tries: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof PullRequestFollowView
+     */
+    maxTries: number;
+    /**
+     * 
+     * @type {PullRequestFixState}
+     * @memberof PullRequestFollowView
+     */
+    fix: PullRequestFixState;
+    /**
+     * another thread receives this pull request's news
+     * @type {boolean}
+     * @memberof PullRequestFollowView
+     */
+    elsewhere: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const PullRequestFollowViewPhaseEnum = {
+    Watching: 'watching',
+    Waiting: 'waiting',
+    Owed: 'owed',
+    Told: 'told',
+    NeedsUser: 'needs_user',
+    Ended: 'ended'
+} as const;
+export type PullRequestFollowViewPhaseEnum = typeof PullRequestFollowViewPhaseEnum[keyof typeof PullRequestFollowViewPhaseEnum];
+
+/**
+ * @export
+ */
+export const PullRequestFollowViewWaitsForEnum = {
+    RunningTurn: 'running_turn',
+    Question: 'question',
+    Stopped: 'stopped',
+    Failed: 'failed',
+    UsageLimit: 'usage_limit',
+    Held: 'held',
+    AgentWatches: 'agent_watches',
+    Off: 'off'
+} as const;
+export type PullRequestFollowViewWaitsForEnum = typeof PullRequestFollowViewWaitsForEnum[keyof typeof PullRequestFollowViewWaitsForEnum];
+
+/**
+ * @export
+ */
+export const PullRequestFollowViewNeedsUserEnum = {
+    Tries: 'tries',
+    NoPush: 'no_push',
+    Unattended: 'unattended',
+    Folder: 'folder',
+    StartFailed: 'start_failed'
+} as const;
+export type PullRequestFollowViewNeedsUserEnum = typeof PullRequestFollowViewNeedsUserEnum[keyof typeof PullRequestFollowViewNeedsUserEnum];
+
+/**
+ * @export
+ */
+export const PullRequestFollowViewProblemEnum = {
+    Checks: 'checks',
+    Conflict: 'conflict'
+} as const;
+export type PullRequestFollowViewProblemEnum = typeof PullRequestFollowViewProblemEnum[keyof typeof PullRequestFollowViewProblemEnum];
 
 /**
  * 
@@ -18758,6 +22288,19 @@ export interface RenameRunDto {
 /**
  * 
  * @export
+ * @interface RenameTaskViewDto
+ */
+export interface RenameTaskViewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof RenameTaskViewDto
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
  * @interface ReorderPinnedDto
  */
 export interface ReorderPinnedDto {
@@ -18811,6 +22354,55 @@ export interface ReorderTasksDto {
 /**
  * 
  * @export
+ * @interface ReportMergeFromGeniroDto
+ */
+export interface ReportMergeFromGeniroDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    how: ReportMergeFromGeniroDtoHowEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    base: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportMergeFromGeniroDto
+     */
+    skippedReview: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const ReportMergeFromGeniroDtoHowEnum = {
+    Squashed: 'squashed',
+    Merged: 'merged',
+    Rebased: 'rebased'
+} as const;
+export type ReportMergeFromGeniroDtoHowEnum = typeof ReportMergeFromGeniroDtoHowEnum[keyof typeof ReportMergeFromGeniroDtoHowEnum];
+
+/**
+ * 
+ * @export
  * @interface ReportPrepareFailureDto
  */
 export interface ReportPrepareFailureDto {
@@ -18840,6 +22432,234 @@ export const ReportPrepareFailureDtoTaskPrepareCause = {
     Start: 'start'
 } as const;
 export type ReportPrepareFailureDtoTaskPrepareCause = typeof ReportPrepareFailureDtoTaskPrepareCause[keyof typeof ReportPrepareFailureDtoTaskPrepareCause];
+
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDto
+ */
+export interface ReportPullRequestFollowsDto {
+    /**
+     * 
+     * @type {Array<ReportPullRequestFollowsDtoReadingsInner>}
+     * @memberof ReportPullRequestFollowsDto
+     */
+    readings: Array<ReportPullRequestFollowsDtoReadingsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDtoReadingsInner
+ */
+export interface ReportPullRequestFollowsDtoReadingsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInner
+     */
+    followId: string;
+    /**
+     * 
+     * @type {ReportPullRequestFollowsDtoReadingsInnerReading}
+     * @memberof ReportPullRequestFollowsDtoReadingsInner
+     */
+    reading: ReportPullRequestFollowsDtoReadingsInnerReading | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInner
+     */
+    why?: string;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDtoReadingsInnerReading
+ */
+export interface ReportPullRequestFollowsDtoReadingsInnerReading {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    host: ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    state: ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    draft: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    author: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    viewer: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    createdAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    updatedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    headSha: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    base: string;
+    /**
+     * 
+     * @type {ReportPullRequestFollowsDtoReadingsInnerReadingChecks}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    checks: ReportPullRequestFollowsDtoReadingsInnerReadingChecks;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReading
+     */
+    conflict: boolean | null;
+}
+
+
+/**
+ * @export
+ */
+export const ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum = typeof ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum[keyof typeof ReportPullRequestFollowsDtoReadingsInnerReadingHostEnum];
+
+/**
+ * @export
+ */
+export const ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum = {
+    Open: 'open',
+    Merged: 'merged',
+    Closed: 'closed'
+} as const;
+export type ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum = typeof ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum[keyof typeof ReportPullRequestFollowsDtoReadingsInnerReadingStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+ */
+export interface ReportPullRequestFollowsDtoReadingsInnerReadingChecks {
+    /**
+     * nothing runs on this commit, by the host's own status
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    finished: boolean;
+    /**
+     * false when the list was cut short: failures count, health does not
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    complete: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    run: string | null;
+    /**
+     * 
+     * @type {Array<ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner>}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    list: Array<ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner>;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    waitsForPress: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecks
+     */
+    cancelled: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+ */
+export interface ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    url: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    required: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInner
+     */
+    state: ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum;
+}
+
+
+/**
+ * @export
+ */
+export const ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum = {
+    Passed: 'passed',
+    Failed: 'failed',
+    OptionalFailed: 'optional-failed',
+    Running: 'running',
+    Cancelled: 'cancelled',
+    Skipped: 'skipped',
+    Waits: 'waits'
+} as const;
+export type ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum = typeof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum[keyof typeof ReportPullRequestFollowsDtoReadingsInnerReadingChecksListInnerStateEnum];
 
 /**
  * 
@@ -19004,6 +22824,33 @@ export const ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum = {
     Gitlab: 'gitlab'
 } as const;
 export type ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum = typeof ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum[keyof typeof ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface ReportSuggestedReplyDto
+ */
+export interface ReportSuggestedReplyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportSuggestedReplyDto
+     */
+    outcome: ReportSuggestedReplyDtoOutcomeEnum;
+}
+
+
+/**
+ * @export
+ */
+export const ReportSuggestedReplyDtoOutcomeEnum = {
+    Shown: 'shown',
+    Used: 'used',
+    SentAsIs: 'sent_as_is',
+    SentEdited: 'sent_edited',
+    Dismissed: 'dismissed'
+} as const;
+export type ReportSuggestedReplyDtoOutcomeEnum = typeof ReportSuggestedReplyDtoOutcomeEnum[keyof typeof ReportSuggestedReplyDtoOutcomeEnum];
 
 /**
  * 
@@ -19549,6 +23396,19 @@ export interface RevokeSharesDto {
 /**
  * 
  * @export
+ * @interface RunAgentsChangedDto
+ */
+export interface RunAgentsChangedDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunAgentsChangedDto
+     */
+    changed: boolean;
+}
+/**
+ * 
+ * @export
  * @interface RunArtifact
  */
 export interface RunArtifact {
@@ -19663,6 +23523,12 @@ export interface RunCallState {
      * @memberof RunCallState
      */
     brief: string | null;
+    /**
+     * true when `brief` is not the whole of it
+     * @type {boolean}
+     * @memberof RunCallState
+     */
+    briefCut?: boolean;
     /**
      * 
      * @type {string}
@@ -20004,6 +23870,36 @@ export interface RunDto {
     teamOrigin: RunDtoTeamOriginEnum | null;
     /**
      * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    teamChild: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    agentId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    workerName: string | null;
+    /**
+     * Saved agents that joined this run while it ran, by the chat calling them or by the user
+     * @type {Array<RunDtoJoinedAgentsInner>}
+     * @memberof RunDto
+     */
+    joinedAgents: Array<RunDtoJoinedAgentsInner>;
+    /**
+     * Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way
+     * @type {Array<RunDtoPendingAgentCallsInner>}
+     * @memberof RunDto
+     */
+    pendingAgentCalls: Array<RunDtoPendingAgentCallsInner>;
+    /**
+     * 
      * @type {number}
      * @memberof RunDto
      */
@@ -20309,6 +24205,12 @@ export interface RunDto {
      */
     flag: UserFlag | null;
     /**
+     * Whether geniro sends this thread its pull requests' failed checks and conflicts
+     * @type {RunPullRequestFix}
+     * @memberof RunDto
+     */
+    pullRequestFix: RunPullRequestFix;
+    /**
      * 
      * @type {number}
      * @memberof RunDto
@@ -20354,7 +24256,8 @@ export type RunDtoHoldingUnitEnum = typeof RunDtoHoldingUnitEnum[keyof typeof Ru
  * @export
  */
 export const RunDtoTeamOriginEnum = {
-    Chat: 'chat'
+    Chat: 'chat',
+    Agent: 'agent'
 } as const;
 export type RunDtoTeamOriginEnum = typeof RunDtoTeamOriginEnum[keyof typeof RunDtoTeamOriginEnum];
 
@@ -20369,6 +24272,85 @@ export const RunDtoAnalysisPurposeEnum = {
 } as const;
 export type RunDtoAnalysisPurposeEnum = typeof RunDtoAnalysisPurposeEnum[keyof typeof RunDtoAnalysisPurposeEnum];
 
+/**
+ * 
+ * @export
+ * @interface RunDtoJoinedAgentsInner
+ */
+export interface RunDtoJoinedAgentsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDtoJoinedAgentsInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDtoJoinedAgentsInner
+     */
+    agentId: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunDtoJoinedAgentsInner
+     */
+    callable: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDtoJoinedAgentsInner
+     */
+    by: RunDtoJoinedAgentsInnerByEnum;
+}
+
+
+/**
+ * @export
+ */
+export const RunDtoJoinedAgentsInnerByEnum = {
+    Agent: 'agent',
+    User: 'user'
+} as const;
+export type RunDtoJoinedAgentsInnerByEnum = typeof RunDtoJoinedAgentsInnerByEnum[keyof typeof RunDtoJoinedAgentsInnerByEnum];
+
+/**
+ * 
+ * @export
+ * @interface RunDtoPendingAgentCallsInner
+ */
+export interface RunDtoPendingAgentCallsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDtoPendingAgentCallsInner
+     */
+    callId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDtoPendingAgentCallsInner
+     */
+    agentId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDtoPendingAgentCallsInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDtoPendingAgentCallsInner
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDtoPendingAgentCallsInner
+     */
+    waitsFor: string | null;
+}
 /**
  * 
  * @export
@@ -20423,9 +24405,237 @@ export interface RunGoal {
      * @memberof RunGoal
      */
     closedAt: string | null;
+    /**
+     * The user added or reworded it in the app
+     * @type {boolean}
+     * @memberof RunGoal
+     */
+    byUser?: RunGoalByUserEnum;
+    /**
+     * Absent while it is open and on a goal closed before this was kept
+     * @type {GoalClosedBy}
+     * @memberof RunGoal
+     */
+    closedBy?: GoalClosedBy;
+    /**
+     * 
+     * @type {GoalPendingChange}
+     * @memberof RunGoal
+     */
+    pendingChange?: GoalPendingChange;
+    /**
+     * 
+     * @type {RunGoalCheck}
+     * @memberof RunGoal
+     */
+    check?: RunGoalCheck;
+    /**
+     * Its check did not hold at the end of the chat's last turn, so the goals say no outcome
+     * @type {boolean}
+     * @memberof RunGoal
+     */
+    unprovenAtTurnEnd?: RunGoalUnprovenAtTurnEndEnum;
 }
 
 
+/**
+ * @export
+ */
+export const RunGoalByUserEnum = {
+    True: true
+} as const;
+export type RunGoalByUserEnum = typeof RunGoalByUserEnum[keyof typeof RunGoalByUserEnum];
+
+/**
+ * @export
+ */
+export const RunGoalUnprovenAtTurnEndEnum = {
+    True: true
+} as const;
+export type RunGoalUnprovenAtTurnEndEnum = typeof RunGoalUnprovenAtTurnEndEnum[keyof typeof RunGoalUnprovenAtTurnEndEnum];
+
+/**
+ * 
+ * @export
+ * @interface RunGoalCheck
+ */
+export interface RunGoalCheck {
+    /**
+     * Absent is a command. Of any other kind only the user proves the goal, and command is empty
+     * @type {GoalCheckKind}
+     * @memberof RunGoalCheck
+     */
+    kind?: GoalCheckKind;
+    /**
+     * What the agent put before the user; absent on a command and until it did
+     * @type {GoalShown}
+     * @memberof RunGoalCheck
+     */
+    shown?: GoalShown;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    command: string;
+    /**
+     * The absolute folder the command runs in
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    folder: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunGoalCheck
+     */
+    timeoutMinutes: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    setBy: RunGoalCheckSetByEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    setByMember: string | null;
+    /**
+     * This exact command may run in this exact folder
+     * @type {boolean}
+     * @memberof RunGoalCheck
+     */
+    approved: boolean;
+    /**
+     * 
+     * @type {GoalCheckActivity}
+     * @memberof RunGoalCheck
+     */
+    activity: GoalCheckActivity;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    approvalRequestId: string | null;
+    /**
+     * The last run that finished
+     * @type {GoalCheckResult}
+     * @memberof RunGoalCheck
+     */
+    result: GoalCheckResult;
+    /**
+     * 
+     * @type {GoalCheckAttempt}
+     * @memberof RunGoalCheck
+     */
+    lastAttempt: GoalCheckAttempt | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunGoalCheck
+     */
+    exitCode: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    startedAt: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunGoalCheck
+     */
+    finishedAt: string | null;
+    /**
+     * Files written while the last run went on, five at most
+     * @type {Array<string>}
+     * @memberof RunGoalCheck
+     */
+    touched: Array<string>;
+    /**
+     * 
+     * @type {GoalCheckStamp}
+     * @memberof RunGoalCheck
+     */
+    stamp: GoalCheckStamp | null;
+    /**
+     * 
+     * @type {CodeStampNote}
+     * @memberof RunGoalCheck
+     */
+    stampNote: CodeStampNote | null;
+    /**
+     * 
+     * @type {GoalCheckProof}
+     * @memberof RunGoalCheck
+     */
+    proof: GoalCheckProof;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunGoalCheck
+     */
+    neverStale: boolean;
+    /**
+     * The goal counts as proven by this check, or by the user
+     * @type {boolean}
+     * @memberof RunGoalCheck
+     */
+    proven: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const RunGoalCheckSetByEnum = {
+    User: 'user',
+    Agent: 'agent'
+} as const;
+export type RunGoalCheckSetByEnum = typeof RunGoalCheckSetByEnum[keyof typeof RunGoalCheckSetByEnum];
+
+/**
+ * 
+ * @export
+ * @interface RunGoalCheckOutputDto
+ */
+export interface RunGoalCheckOutputDto {
+    /**
+     * The end of what the last run printed
+     * @type {string}
+     * @memberof RunGoalCheckOutputDto
+     */
+    output: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunGoalCheckOutputDto
+     */
+    truncated: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface RunGoalCheckRunDto
+ */
+export interface RunGoalCheckRunDto {
+    /**
+     * As the screen showed it; another one now is refused
+     * @type {string}
+     * @memberof RunGoalCheckRunDto
+     */
+    command: string;
+    /**
+     * As the screen showed it
+     * @type {string}
+     * @memberof RunGoalCheckRunDto
+     */
+    folder: string;
+}
 /**
  * 
  * @export
@@ -20526,6 +24736,19 @@ export interface RunGroupDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface RunGroupReleaseDto
+ */
+export interface RunGroupReleaseDto {
+    /**
+     * Chats and team runs filed under the group
+     * @type {number}
+     * @memberof RunGroupReleaseDto
+     */
+    runs: number;
+}
 /**
  * 
  * @export
@@ -20965,6 +25188,68 @@ export const RunPullRequestKindEnum = {
 } as const;
 export type RunPullRequestKindEnum = typeof RunPullRequestKindEnum[keyof typeof RunPullRequestKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface RunPullRequestFix
+ */
+export interface RunPullRequestFix {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RunPullRequestFix
+     */
+    on: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunPullRequestFix
+     */
+    from: RunPullRequestFixFromEnum;
+}
+
+
+/**
+ * @export
+ */
+export const RunPullRequestFixFromEnum = {
+    Chat: 'chat',
+    App: 'app'
+} as const;
+export type RunPullRequestFixFromEnum = typeof RunPullRequestFixFromEnum[keyof typeof RunPullRequestFixFromEnum];
+
+/**
+ * 
+ * @export
+ * @interface RunPullRequestFixAnswerDto
+ */
+export interface RunPullRequestFixAnswerDto {
+    /**
+     * 
+     * @type {Array<PullRequestFollowView>}
+     * @memberof RunPullRequestFixAnswerDto
+     */
+    follows: Array<PullRequestFollowView>;
+    /**
+     * 
+     * @type {RunPullRequestFix}
+     * @memberof RunPullRequestFixAnswerDto
+     */
+    fix: RunPullRequestFix;
+}
+/**
+ * 
+ * @export
+ * @interface RunPullRequestFollowsDto
+ */
+export interface RunPullRequestFollowsDto {
+    /**
+     * 
+     * @type {Array<PullRequestFollowView>}
+     * @memberof RunPullRequestFollowsDto
+     */
+    follows: Array<PullRequestFollowView>;
+}
 /**
  * 
  * @export
@@ -21415,6 +25700,12 @@ export interface RunTeamSnapshotDto {
      * @memberof RunTeamSnapshotDto
      */
     profileNames: { [key: string]: string; };
+    /**
+     * Whether the approval mode of the agent leading it can be changed: a chat’s can, unless a board card started it, whose agent always works in auto
+     * @type {boolean}
+     * @memberof RunTeamSnapshotDto
+     */
+    leadTakesApproval: boolean;
 }
 /**
  * 
@@ -22077,6 +26368,49 @@ export interface SaveLessonDto {
 /**
  * 
  * @export
+ * @interface SaveSavedAgentDto
+ */
+export interface SaveSavedAgentDto {
+    /**
+     * Display name, and how other members address it
+     * @type {string}
+     * @memberof SaveSavedAgentDto
+     */
+    name?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SaveSavedAgentDto
+     */
+    projectId?: string | null;
+    /**
+     * The whole agent, for one of its own
+     * @type {SavedAgent}
+     * @memberof SaveSavedAgentDto
+     */
+    agent?: SavedAgent;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SaveSavedAgentDto
+     */
+    callable?: boolean;
+    /**
+     * All of its own differences, for one based on another
+     * @type {SavedAgentChanges}
+     * @memberof SaveSavedAgentDto
+     */
+    changes?: SavedAgentChanges;
+    /**
+     * The hash it was read at; a newer file refuses AGENT_CHANGED
+     * @type {string}
+     * @memberof SaveSavedAgentDto
+     */
+    baseHash?: string;
+}
+/**
+ * 
+ * @export
  * @interface SaveSurfaceDraftsDto
  */
 export interface SaveSurfaceDraftsDto {
@@ -22092,6 +26426,144 @@ export interface SaveSurfaceDraftsDto {
      * @memberof SaveSurfaceDraftsDto
      */
     changes: { [key: string]: any; };
+}
+/**
+ * 
+ * @export
+ * @interface SaveTeamChangesDto
+ */
+export interface SaveTeamChangesDto {
+    /**
+     * Everything the team keeps of its own over its base
+     * @type {TeamChanges}
+     * @memberof SaveTeamChangesDto
+     */
+    changes: TeamChanges;
+    /**
+     * The hash the team was read at; a newer one refuses TEAM_CHANGED
+     * @type {string}
+     * @memberof SaveTeamChangesDto
+     */
+    baseHash?: string;
+}
+/**
+ * 
+ * @export
+ * @interface SaveTeamDefinitionDto
+ */
+export interface SaveTeamDefinitionDto {
+    /**
+     * 
+     * @type {SaveTeamDefinitionDtoOwnTeamDefinition}
+     * @memberof SaveTeamDefinitionDto
+     */
+    definition: SaveTeamDefinitionDtoOwnTeamDefinition;
+    /**
+     * The hash the team was read at; a newer one refuses TEAM_CHANGED
+     * @type {string}
+     * @memberof SaveTeamDefinitionDto
+     */
+    baseHash?: string;
+}
+/**
+ * 
+ * @export
+ * @interface SaveTeamDefinitionDtoOwnTeamDefinition
+ */
+export interface SaveTeamDefinitionDtoOwnTeamDefinition {
+    /**
+     * Human-readable team name
+     * @type {string}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    description?: string;
+    /**
+     * Cap on callee turns working at once across the run; omitted = the machine ceiling
+     * @type {number}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    maxActiveTurns?: number;
+    /**
+     * 
+     * @type {Array<InstructionBlock>}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    instructionBlocks: Array<InstructionBlock>;
+    /**
+     * The team's stage graph: the steps every run walks, in order, e.g. investigation → implementation | fix → review. Every member of a run sees it and moves it with move_stage. Omitted = the team has no stages
+     * @type {Array<TeamStage>}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    stages?: Array<TeamStage>;
+    /**
+     * Whether this team's runs are offered lessons reflections; omitted = inherit the project's and the app's setting. The app's Off always wins
+     * @type {LessonOverride}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    lessons?: LessonOverride;
+    /**
+     * How this team's members mark the commits their agents make; omitted = the app's setting. A project's own choice wins over it
+     * @type {CommitAttributionMode}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    commitAttribution?: CommitAttributionMode;
+    /**
+     * The one project it lives in; omitted = every project
+     * @type {string}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    project?: string;
+    /**
+     * The team it was based on before it was made independent: in its project it still stands instead of it
+     * @type {string}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    insteadOf?: string;
+    /**
+     * Member that takes the first message
+     * @type {string}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    lead: string;
+    /**
+     * 
+     * @type {Array<SaveTeamDefinitionDtoTeamMemberRef>}
+     * @memberof SaveTeamDefinitionDtoOwnTeamDefinition
+     */
+    members: Array<SaveTeamDefinitionDtoTeamMemberRef>;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SaveTeamDefinitionDtoTeamMemberRef
+ */
+export interface SaveTeamDefinitionDtoTeamMemberRef {
+    /**
+     * Unique member id within the team
+     * @type {string}
+     * @memberof SaveTeamDefinitionDtoTeamMemberRef
+     */
+    id: string;
+    /**
+     * Id of the saved agent it is
+     * @type {string}
+     * @memberof SaveTeamDefinitionDtoTeamMemberRef
+     */
+    uses: string;
+    /**
+     * What differs about it in this team; omitted = the agent as it is
+     * @type {TeamOverlayMember}
+     * @memberof SaveTeamDefinitionDtoTeamMemberRef
+     */
+    changes?: TeamOverlayMember;
 }
 /**
  * 
@@ -22115,21 +26587,293 @@ export interface SaveTeamDto {
 /**
  * 
  * @export
- * @interface SaveTeamOverlayDto
+ * @interface SavedAgent
  */
-export interface SaveTeamOverlayDto {
+export interface SavedAgent {
+    /**
+     * Display name, and how other members address it
+     * @type {string}
+     * @memberof SavedAgent
+     */
+    name: string;
+    /**
+     * Manner and tone; only this member’s own prompt carries it
+     * @type {string}
+     * @memberof SavedAgent
+     */
+    character?: string;
     /**
      * 
-     * @type {TeamOverlay}
-     * @memberof SaveTeamOverlayDto
+     * @type {MemberAvatar}
+     * @memberof SavedAgent
      */
-    overlay: TeamOverlay;
+    avatar?: MemberAvatar;
+    /**
+     * The address this member's commits carry instead of the generated one, such as an address with a Gravatar or a GitHub App bot's noreply address; one that is no address is passed over
+     * @type {string}
+     * @memberof SavedAgent
+     */
+    commitEmail?: string;
+    /**
+     * What this member does — shown to every other member
+     * @type {string}
+     * @memberof SavedAgent
+     */
+    role?: string;
+    /**
+     * How this member works — only its own turns carry it
+     * @type {string}
+     * @memberof SavedAgent
+     */
+    instructions?: string;
+    /**
+     * CLI agent this member runs
+     * @type {AgentKind}
+     * @memberof SavedAgent
+     */
+    agent: AgentKind;
+    /**
+     * Model alias; omitted = CLI default
+     * @type {string}
+     * @memberof SavedAgent
+     */
+    model?: string;
+    /**
+     * Reasoning-effort level; omitted = CLI default
+     * @type {string}
+     * @memberof SavedAgent
+     */
+    effort?: string;
+    /**
+     * Context-window size; omitted = the model's own default
+     * @type {string}
+     * @memberof SavedAgent
+     */
+    contextWindow?: string;
+    /**
+     * Auto-compact threshold (% of the context window); omitted = never
+     * @type {number}
+     * @memberof SavedAgent
+     */
+    autoCompactPercent?: number;
+    /**
+     * Other model settings, keyed by the CLI's own parameter id; omitted = the model's own defaults
+     * @type {{ [key: string]: string; }}
+     * @memberof SavedAgent
+     */
+    modelParameters?: { [key: string]: string; };
+    /**
+     * Tool-approval mode for this member
+     * @type {ApprovalMode}
+     * @memberof SavedAgent
+     */
+    approval: ApprovalMode;
+    /**
+     * Absolute path to the agent config directory this member runs under
+     * @type {string}
+     * @memberof SavedAgent
+     */
+    configDir?: string;
+    /**
+     * MCP servers this member’s turns run without, by name; omitted = none switched off
+     * @type {Array<string>}
+     * @memberof SavedAgent
+     */
+    mcpDisabled?: Array<string>;
+    /**
+     * The only MCP servers this member’s turns load besides geniro’s own, by name; omitted = every server. Applied only by a CLI that can (GET /v1/capabilities mcpAllowLists); on any other the member loads every server
+     * @type {Array<string>}
+     * @memberof SavedAgent
+     */
+    mcpAllowed?: Array<string>;
+    /**
+     * Geniro registry servers this member’s turns run without, by id (global/<name> or project/<projectId>/<name>); omitted = none switched off
+     * @type {Array<string>}
+     * @memberof SavedAgent
+     */
+    mcpRegistryDisabled?: Array<string>;
+    /**
+     * Further agent configurations a turn of this member can run under (members 2, 3, …); the member’s own settings are member 1
+     * @type {Array<TeamAgentPoolMember>}
+     * @memberof SavedAgent
+     */
+    pool?: Array<TeamAgentPoolMember>;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SavedAgentChanges
+ */
+export interface SavedAgentChanges {
+    /**
+     * The CLI the settings were written for when they name none: once the member runs another, they do not apply
+     * @type {AgentKind}
+     * @memberof SavedAgentChanges
+     */
+    forAgent?: AgentKind;
+    /**
+     * 
+     * @type {TeamOverlayMemberSettings}
+     * @memberof SavedAgentChanges
+     */
+    settings?: TeamOverlayMemberSettings;
+    /**
+     * Appended to the member’s own instructions in this project
+     * @type {string}
+     * @memberof SavedAgentChanges
+     */
+    extraInstructions?: string;
+    /**
+     * Replaces the member’s whole pool (members 2, 3, …) in this project; [] = no pool; omitted = the team’s pool
+     * @type {Array<TeamAgentPoolMember>}
+     * @memberof SavedAgentChanges
+     */
+    pool?: Array<TeamAgentPoolMember>;
+    /**
+     * Replaces the member’s own MCP switches in this project: the servers it runs without; [] = none off; omitted = the team’s
+     * @type {Array<string>}
+     * @memberof SavedAgentChanges
+     */
+    mcpDisabled?: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof SavedAgentChanges
+     */
+    mcpAllowed?: Array<string> | null;
+    /**
+     * Replaces the member’s own Geniro-server switches in this project: the registry servers it runs without; [] = none off; omitted = the team’s
+     * @type {Array<string>}
+     * @memberof SavedAgentChanges
+     */
+    mcpRegistryDisabled?: Array<string>;
+    /**
+     * What this member does — shown to every other member
+     * @type {string}
+     * @memberof SavedAgentChanges
+     */
+    role?: string;
+    /**
+     * Manner and tone; only this member’s own prompt carries it
+     * @type {string}
+     * @memberof SavedAgentChanges
+     */
+    character?: string;
+    /**
+     * 
+     * @type {MemberAvatar}
+     * @memberof SavedAgentChanges
+     */
+    avatar?: MemberAvatar;
+    /**
+     * The address this member's commits carry instead of the generated one, such as an address with a Gravatar or a GitHub App bot's noreply address; one that is no address is passed over
+     * @type {string}
+     * @memberof SavedAgentChanges
+     */
+    commitEmail?: string;
+    /**
+     * Can be called by other agents; omitted = the base agent's
+     * @type {boolean}
+     * @memberof SavedAgentChanges
+     */
+    callable?: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SavedAgentListDto
+ */
+export interface SavedAgentListDto {
+    /**
+     * 
+     * @type {Array<SavedAgentWire>}
+     * @memberof SavedAgentListDto
+     */
+    agents: Array<SavedAgentWire>;
+    /**
+     * 
+     * @type {Array<UnreadableAgent>}
+     * @memberof SavedAgentListDto
+     */
+    unreadable: Array<UnreadableAgent>;
+}
+/**
+ * 
+ * @export
+ * @interface SavedAgentRemovedDto
+ */
+export interface SavedAgentRemovedDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SavedAgentRemovedDto
+     */
+    deleted: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SavedAgentWire
+ */
+export interface SavedAgentWire {
+    /**
+     * The slug its file is named by
+     * @type {string}
+     * @memberof SavedAgentWire
+     */
+    id: string;
+    /**
+     * Its version, over its file and the file it is based on
+     * @type {string}
+     * @memberof SavedAgentWire
+     */
+    hash: string;
     /**
      * 
      * @type {string}
-     * @memberof SaveTeamOverlayDto
+     * @memberof SavedAgentWire
      */
-    baseHash?: string | null;
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SavedAgentWire
+     */
+    basedOn: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SavedAgentWire
+     */
+    insteadOf: string | null;
+    /**
+     * Whether an agent that was itself called may call it
+     * @type {boolean}
+     * @memberof SavedAgentWire
+     */
+    callable: boolean;
+    /**
+     * As it runs, with its base applied
+     * @type {SavedAgent}
+     * @memberof SavedAgentWire
+     */
+    agent: SavedAgent;
+    /**
+     * 
+     * @type {SavedAgentChanges}
+     * @memberof SavedAgentWire
+     */
+    changes: SavedAgentChanges | null;
+    /**
+     * Its own model settings were written for another CLI than the base runs now, so they do not apply
+     * @type {boolean}
+     * @memberof SavedAgentWire
+     */
+    settingsAsleep: boolean;
 }
 /**
  * 
@@ -22437,6 +27181,12 @@ export interface ScheduleLastRun {
      * @type {string}
      * @memberof ScheduleLastRun
      */
+    reason: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleLastRun
+     */
     at: string;
 }
 
@@ -22459,6 +27209,12 @@ export interface ScheduleMissed {
      * @memberof ScheduleMissed
      */
     count: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleMissed
+     */
+    reason: string | null;
     /**
      * 
      * @type {string}
@@ -22572,6 +27328,12 @@ export interface ScheduleTarget {
      * @memberof ScheduleTarget
      */
     teamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleTarget
+     */
+    agentId: string | null;
     /**
      * 
      * @type {string}
@@ -22902,6 +27664,25 @@ export type SendMessageDtoPressTraceRuleEnum = typeof SendMessageDtoPressTraceRu
 /**
  * 
  * @export
+ * @interface SendPullRequestNewsDto
+ */
+export interface SendPullRequestNewsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SendPullRequestNewsDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SendPullRequestNewsDto
+     */
+    url: string;
+}
+/**
+ * 
+ * @export
  * @interface SendReviewDto
  */
 export interface SendReviewDto {
@@ -22997,6 +27778,31 @@ export type SetPoolMemberResultDtoAppliedEnum = typeof SetPoolMemberResultDtoApp
 /**
  * 
  * @export
+ * @interface SetPullRequestFixDto
+ */
+export interface SetPullRequestFixDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetPullRequestFixDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetPullRequestFixDto
+     */
+    url: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SetPullRequestFixDto
+     */
+    on: boolean;
+}
+/**
+ * 
+ * @export
  * @interface SetRunColorDto
  */
 export interface SetRunColorDto {
@@ -23022,6 +27828,51 @@ export interface SetRunGroupDto {
      */
     groupId: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface SetRunMemberApprovalDto
+ */
+export interface SetRunMemberApprovalDto {
+    /**
+     * How the agent leading the chat asks from its next turn on
+     * @type {ApprovalMode}
+     * @memberof SetRunMemberApprovalDto
+     */
+    approval: ApprovalMode;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SetRunMemberApprovalResultDto
+ */
+export interface SetRunMemberApprovalResultDto {
+    /**
+     * False when it already asked that way
+     * @type {boolean}
+     * @memberof SetRunMemberApprovalResultDto
+     */
+    changed: boolean;
+    /**
+     * `now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it
+     * @type {string}
+     * @memberof SetRunMemberApprovalResultDto
+     */
+    reaches: SetRunMemberApprovalResultDtoReachesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const SetRunMemberApprovalResultDtoReachesEnum = {
+    Now: 'now',
+    NextPass: 'next-pass'
+} as const;
+export type SetRunMemberApprovalResultDtoReachesEnum = typeof SetRunMemberApprovalResultDtoReachesEnum[keyof typeof SetRunMemberApprovalResultDtoReachesEnum];
+
 /**
  * 
  * @export
@@ -23175,6 +28026,19 @@ export interface SetRunPinnedDto {
      * @memberof SetRunPinnedDto
      */
     pinned: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SetRunPullRequestFixDto
+ */
+export interface SetRunPullRequestFixDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SetRunPullRequestFixDto
+     */
+    on: boolean;
 }
 /**
  * 
@@ -23987,6 +28851,12 @@ export interface SpeechPartialDto {
     settledSamples: number;
     /**
      * 
+     * @type {number}
+     * @memberof SpeechPartialDto
+     */
+    spokenSamples: number | null;
+    /**
+     * 
      * @type {string}
      * @memberof SpeechPartialDto
      */
@@ -24483,8 +29353,89 @@ export interface StartCommandCenterChatDto {
      * @memberof StartCommandCenterChatDto
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * The saved agent the manager works as: its CLI, model, account and compaction are used instead of the ones sent here, and its approvals wherever they are stricter. One that lives in a single project is refused, since the manager works for all of them
+     * @type {string}
+     * @memberof StartCommandCenterChatDto
+     */
+    agentId?: string;
 }
 
+
+/**
+ * 
+ * @export
+ * @interface StartEpicRunDto
+ */
+export interface StartEpicRunDto {
+    /**
+     * Plan the epic, or check it as a whole
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    kind: StartEpicRunDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    startedBy?: StartEpicRunDtoStartedByEnum;
+    /**
+     * The id main cut this check’s own worktree under; absent, it works in the project’s folder
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    worktree?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof StartEpicRunDto
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartEpicRunDto
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof StartEpicRunDto
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+}
+
+
+/**
+ * @export
+ */
+export const StartEpicRunDtoKindEnum = {
+    Plan: 'plan',
+    Check: 'check'
+} as const;
+export type StartEpicRunDtoKindEnum = typeof StartEpicRunDtoKindEnum[keyof typeof StartEpicRunDtoKindEnum];
+
+/**
+ * @export
+ */
+export const StartEpicRunDtoStartedByEnum = {
+    User: 'user',
+    Autopilot: 'autopilot'
+} as const;
+export type StartEpicRunDtoStartedByEnum = typeof StartEpicRunDtoStartedByEnum[keyof typeof StartEpicRunDtoStartedByEnum];
 
 /**
  * 
@@ -24564,6 +29515,79 @@ export interface StartProjectChatDto {
 /**
  * 
  * @export
+ * @interface StartSavedAgentRunDto
+ */
+export interface StartSavedAgentRunDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    runId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    cwd: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    prompt: string;
+    /**
+     * 
+     * @type {Array<SendMessageDtoImagesInner>}
+     * @memberof StartSavedAgentRunDto
+     */
+    images?: Array<SendMessageDtoImagesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof StartSavedAgentRunDto
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof StartSavedAgentRunDto
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    projectId?: string | null;
+    /**
+     * 
+     * @type {TeamOverlayMemberSettings}
+     * @memberof StartSavedAgentRunDto
+     */
+    settings?: TeamOverlayMemberSettings;
+}
+/**
+ * 
+ * @export
  * @interface StartScheduleFireDto
  */
 export interface StartScheduleFireDto {
@@ -24603,6 +29627,12 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     branch: string | null;
+    /**
+     * Whether the Mac shows a 12-hour clock, which the chat's title and first row name the run's time in
+     * @type {boolean}
+     * @memberof StartScheduleFireDto
+     */
+    twelveHourClock?: boolean;
 }
 /**
  * 
@@ -24794,6 +29824,12 @@ export interface StartTaskRunDto {
      * @memberof StartTaskRunDto
      */
     teamSlug?: string;
+    /**
+     * Run this press as a saved agent; outranks the CLI fields above
+     * @type {string}
+     * @memberof StartTaskRunDto
+     */
+    agentId?: string;
     /**
      * 
      * @type {string}
@@ -25299,6 +30335,307 @@ export interface StorageUsageDtoChats {
      * @memberof StorageUsageDtoChats
      */
     archivedPeriods: Array<StorageArchivedPeriod>;
+}
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigAckDto
+ */
+export interface SuggestedRepliesConfigAckDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SuggestedRepliesConfigAckDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDto
+     */
+    writer: SuggestedRepliesConfigAckDtoWriterEnum | null;
+    /**
+     * 
+     * @type {SuggestedRepliesConfigDtoChosen}
+     * @memberof SuggestedRepliesConfigAckDto
+     */
+    chosen: SuggestedRepliesConfigDtoChosen | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedRepliesConfigAckDtoWriterEnum = {
+    Chosen: 'chosen',
+    Thread: 'thread',
+    Light: 'light'
+} as const;
+export type SuggestedRepliesConfigAckDtoWriterEnum = typeof SuggestedRepliesConfigAckDtoWriterEnum[keyof typeof SuggestedRepliesConfigAckDtoWriterEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigDto
+ */
+export interface SuggestedRepliesConfigDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SuggestedRepliesConfigDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDto
+     */
+    writer: SuggestedRepliesConfigDtoWriterEnum | null;
+    /**
+     * 
+     * @type {SuggestedRepliesConfigDtoChosen}
+     * @memberof SuggestedRepliesConfigDto
+     */
+    chosen: SuggestedRepliesConfigDtoChosen | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedRepliesConfigDtoWriterEnum = {
+    Chosen: 'chosen',
+    Thread: 'thread',
+    Light: 'light'
+} as const;
+export type SuggestedRepliesConfigDtoWriterEnum = typeof SuggestedRepliesConfigDtoWriterEnum[keyof typeof SuggestedRepliesConfigDtoWriterEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigDtoChosen
+ */
+export interface SuggestedRepliesConfigDtoChosen {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesStatusDto
+ */
+export interface SuggestedRepliesStatusDto {
+    /**
+     * whether replies can be suggested, or why none is; `no_writer`: no CLI on this Mac answers a one-off question
+     * @type {string}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    state: SuggestedRepliesStatusDtoStateEnum;
+    /**
+     * true when only the user can put it right, in Settings
+     * @type {boolean}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    needsUser: boolean;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    agent: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesStatusDto
+     */
+    modelName: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedRepliesStatusDtoStateEnum = {
+    Off: 'off',
+    Ready: 'ready',
+    NoModel: 'no_model',
+    ModelMissing: 'model_missing',
+    SignedOut: 'signed_out',
+    NotInstalled: 'not_installed',
+    CannotAsk: 'cannot_ask',
+    NotAnswering: 'not_answering',
+    NoWriter: 'no_writer'
+} as const;
+export type SuggestedRepliesStatusDtoStateEnum = typeof SuggestedRepliesStatusDtoStateEnum[keyof typeof SuggestedRepliesStatusDtoStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedReplyDto
+ */
+export interface SuggestedReplyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    status: SuggestedReplyDtoStatusEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    id: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    text: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedReplyDto
+     */
+    reason: SuggestedReplyDtoReasonEnum | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyDto
+     */
+    afterSeq: number | null;
+}
+
+
+/**
+ * @export
+ */
+export const SuggestedReplyDtoStatusEnum = {
+    Ready: 'ready',
+    None: 'none'
+} as const;
+export type SuggestedReplyDtoStatusEnum = typeof SuggestedReplyDtoStatusEnum[keyof typeof SuggestedReplyDtoStatusEnum];
+
+/**
+ * @export
+ */
+export const SuggestedReplyDtoReasonEnum = {
+    Off: 'off',
+    NoModel: 'no_model',
+    ModelMissing: 'model_missing',
+    SignedOut: 'signed_out',
+    NotInstalled: 'not_installed',
+    CannotAsk: 'cannot_ask',
+    NotAnswering: 'not_answering',
+    Dismissed: 'dismissed',
+    Working: 'working',
+    CardOpen: 'card_open',
+    Failed: 'failed',
+    Stopped: 'stopped',
+    Archived: 'archived',
+    NoAnswerYet: 'no_answer_yet',
+    ForeignRun: 'foreign_run',
+    HiddenRun: 'hidden_run',
+    UnsupportedAgent: 'unsupported_agent',
+    NearLimit: 'near_limit',
+    Capped: 'capped',
+    Resting: 'resting',
+    LowChance: 'low_chance',
+    Nothing: 'nothing'
+} as const;
+export type SuggestedReplyDtoReasonEnum = typeof SuggestedReplyDtoReasonEnum[keyof typeof SuggestedReplyDtoReasonEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedReplyFiguresDto
+ */
+export interface SuggestedReplyFiguresDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    days: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    shown: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    used: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    sentAsIs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    estimatedCostUsd: number | null;
+    /**
+     * true while fewer are asked for, the last ones having gone unused
+     * @type {boolean}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    resting: boolean;
+    /**
+     * how many unused in a row make fewer be asked for
+     * @type {number}
+     * @memberof SuggestedReplyFiguresDto
+     */
+    unusedBeforeRest: number;
+}
+/**
+ * 
+ * @export
+ * @interface SuggestedReplyReportedDto
+ */
+export interface SuggestedReplyReportedDto {
+    /**
+     * false when the reply is no longer held, or this outcome of it was counted before
+     * @type {boolean}
+     * @memberof SuggestedReplyReportedDto
+     */
+    counted: boolean;
 }
 /**
  * 
@@ -26034,6 +31371,36 @@ export interface TaskDto {
     projectId: string;
     /**
      * 
+     * @type {TaskType}
+     * @memberof TaskDto
+     */
+    type: TaskType;
+    /**
+     * 
+     * @type {TaskParent}
+     * @memberof TaskDto
+     */
+    parent: TaskParent | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TaskDto
+     */
+    step: number | null;
+    /**
+     * 
+     * @type {TaskHandoff}
+     * @memberof TaskDto
+     */
+    handoff: TaskHandoff | null;
+    /**
+     * 
+     * @type {EpicSummary}
+     * @memberof TaskDto
+     */
+    epic: EpicSummary | null;
+    /**
+     * 
      * @type {string}
      * @memberof TaskDto
      */
@@ -26069,7 +31436,7 @@ export interface TaskDto {
      */
     labels: Array<string>;
     /**
-     * The cards of the same project this card waits on, in the order they were set; a deleted card is left out. The autopilot does not start this card until every one is done — a Run press still does
+     * The cards of the same project this card waits on, in the order they were set; a deleted card is left out. The autopilot does not start this card until every one is done or canceled — a Run press still does
      * @type {Array<TaskBlocker>}
      * @memberof TaskDto
      */
@@ -26111,6 +31478,12 @@ export interface TaskDto {
      */
     effort: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof TaskDto
+     */
+    contextWindow: string | null;
+    /**
      * Every other model setting this card runs with, keyed by the CLI's own parameter id; {} means take the project's
      * @type {{ [key: string]: string; }}
      * @memberof TaskDto
@@ -26134,6 +31507,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     teamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskDto
+     */
+    agentId: string | null;
     /**
      * 
      * @type {boolean}
@@ -26206,6 +31585,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     stage: TaskStageLine | null;
+    /**
+     * 
+     * @type {GoalProofCount}
+     * @memberof TaskDto
+     */
+    proof: GoalProofCount | null;
     /**
      * Order within the column, ascending and unique — gaps are expected, since a delete or a move leaves one and nothing renumbers
      * @type {number}
@@ -26289,6 +31674,56 @@ export interface TaskFile {
      */
     bytes: number | null;
 }
+/**
+ * 
+ * @export
+ * @interface TaskHandoff
+ */
+export interface TaskHandoff {
+    /**
+     * What this task changed
+     * @type {string}
+     * @memberof TaskHandoff
+     */
+    changed: string;
+    /**
+     * What the next tasks must follow
+     * @type {string}
+     * @memberof TaskHandoff
+     */
+    follow: string;
+    /**
+     * Where the work left the plan; empty when it did not
+     * @type {string}
+     * @memberof TaskHandoff
+     */
+    leftPlan: string;
+}
+/**
+ * 
+ * @export
+ * @interface TaskParent
+ */
+export interface TaskParent {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskParent
+     */
+    id: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TaskParent
+     */
+    number: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskParent
+     */
+    title: string;
+}
 
 /**
  * 
@@ -26362,10 +31797,95 @@ export const TaskStatus = {
     InProgress: 'in_progress',
     InReview: 'in_review',
     Done: 'done',
-    Failed: 'failed'
+    Failed: 'failed',
+    Canceled: 'canceled'
 } as const;
 export type TaskStatus = typeof TaskStatus[keyof typeof TaskStatus];
 
+
+/**
+ * 
+ * @export
+ */
+export const TaskType = {
+    Feature: 'feature',
+    Improvement: 'improvement',
+    Bug: 'bug',
+    Task: 'task',
+    Research: 'research',
+    Epic: 'epic'
+} as const;
+export type TaskType = typeof TaskType[keyof typeof TaskType];
+
+/**
+ * 
+ * @export
+ * @interface TaskViewDeletedDto
+ */
+export interface TaskViewDeletedDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof TaskViewDeletedDto
+     */
+    deleted: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface TaskViewDto
+ */
+export interface TaskViewDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskViewDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskViewDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskViewDto
+     */
+    name: string;
+    /**
+     * 
+     * @type {TaskViewFilter}
+     * @memberof TaskViewDto
+     */
+    filter: TaskViewFilter;
+}
+/**
+ * 
+ * @export
+ * @interface TaskViewFilter
+ */
+export interface TaskViewFilter {
+    /**
+     * 
+     * @type {Array<TaskType>}
+     * @memberof TaskViewFilter
+     */
+    types: Array<TaskType>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TaskViewFilter
+     */
+    labels: Array<string>;
+    /**
+     * Only what waits for the user
+     * @type {boolean}
+     * @memberof TaskViewFilter
+     */
+    waiting: boolean;
+}
 /**
  * 
  * @export
@@ -26660,6 +32180,105 @@ export interface TeamAvatarIdDto {
 /**
  * 
  * @export
+ * @interface TeamChanges
+ */
+export interface TeamChanges {
+    /**
+     * Defaults for every member (and pool member) of one CLI
+     * @type {{ [key: string]: TeamOverlayAgentDefaults; }}
+     * @memberof TeamChanges
+     */
+    allMembers?: { [key: string]: TeamOverlayAgentDefaults; };
+    /**
+     * Per-member overrides, keyed by member id
+     * @type {{ [key: string]: TeamOverlayMember; }}
+     * @memberof TeamChanges
+     */
+    members?: { [key: string]: TeamOverlayMember; };
+    /**
+     * Team-scoped blocks for this project, after the team’s own
+     * @type {Array<InstructionBlock>}
+     * @memberof TeamChanges
+     */
+    instructionBlocks?: Array<InstructionBlock>;
+    /**
+     * Member that takes the first message; omitted = the base team's
+     * @type {string}
+     * @memberof TeamChanges
+     */
+    lead?: string;
+    /**
+     * Ids of the base team's members this team does not have
+     * @type {Array<string>}
+     * @memberof TeamChanges
+     */
+    without?: Array<string>;
+    /**
+     * Agents only this team has; their differences go in members
+     * @type {Array<TeamChangesAddInner>}
+     * @memberof TeamChanges
+     */
+    add?: Array<TeamChangesAddInner>;
+    /**
+     * This team's own version of a base block, keyed by its id
+     * @type {{ [key: string]: TeamChangesBlockTextsValue; }}
+     * @memberof TeamChanges
+     */
+    blockTexts?: { [key: string]: TeamChangesBlockTextsValue; };
+    /**
+     * Ids of the base blocks this team does not have
+     * @type {Array<string>}
+     * @memberof TeamChanges
+     */
+    blocksOff?: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamChangesAddInner
+ */
+export interface TeamChangesAddInner {
+    /**
+     * Unique member id within the team
+     * @type {string}
+     * @memberof TeamChangesAddInner
+     */
+    id: string;
+    /**
+     * Id of the saved agent it is
+     * @type {string}
+     * @memberof TeamChangesAddInner
+     */
+    uses: string;
+}
+/**
+ * 
+ * @export
+ * @interface TeamChangesBlockTextsValue
+ */
+export interface TeamChangesBlockTextsValue {
+    /**
+     * Short name shown in the editor
+     * @type {string}
+     * @memberof TeamChangesBlockTextsValue
+     */
+    title: string;
+    /**
+     * Instruction text composed into every audience member’s turns
+     * @type {string}
+     * @memberof TeamChangesBlockTextsValue
+     */
+    text: string;
+    /**
+     * 
+     * @type {InstructionBlockAudience}
+     * @memberof TeamChangesBlockTextsValue
+     */
+    audience: InstructionBlockAudience;
+}
+/**
+ * 
+ * @export
  * @interface TeamChatsDiscardedDto
  */
 export interface TeamChatsDiscardedDto {
@@ -26733,11 +32352,114 @@ export interface TeamFileDto {
      */
     team: Team;
     /**
-     * The file's version as stored — send it back as a save's `baseHash` so a save over a newer file is refused
+     * The team's version over every file it is put together from — send it back as a save's `baseHash` so a save over a newer one is refused
      * @type {string}
      * @memberof TeamFileDto
      */
     hash: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFileDto
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFileDto
+     */
+    basedOn: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFileDto
+     */
+    insteadOf: string | null;
+    /**
+     * Saved agent behind each member, by member id
+     * @type {{ [key: string]: string; }}
+     * @memberof TeamFileDto
+     */
+    uses: { [key: string]: string; };
+    /**
+     * What differs about a member in this team, by member id
+     * @type {{ [key: string]: TeamOverlayMember; }}
+     * @memberof TeamFileDto
+     */
+    memberChanges: { [key: string]: TeamOverlayMember; };
+    /**
+     * 
+     * @type {TeamChanges}
+     * @memberof TeamFileDto
+     */
+    changes: TeamChanges | null;
+    /**
+     * 
+     * @type {TeamFileDtoUnder}
+     * @memberof TeamFileDto
+     */
+    under: TeamFileDtoUnder;
+    /**
+     * Differences naming a member the base team no longer has, e.g. `members.reviewer`
+     * @type {Array<string>}
+     * @memberof TeamFileDto
+     */
+    orphans: Array<string>;
+    /**
+     * Members whose own model settings were written for another CLI than they would run now, so they do not apply
+     * @type {Array<string>}
+     * @memberof TeamFileDto
+     */
+    asleep: Array<string>;
+}
+/**
+ * What this team's own differences are laid over: its agents as they are, or the base team as it runs, with the members and blocks this one leaves out
+ * @export
+ * @interface TeamFileDtoUnder
+ */
+export interface TeamFileDtoUnder {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFileDtoUnder
+     */
+    name: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamFileDtoUnder
+     */
+    lead: string | null;
+    /**
+     * 
+     * @type {Array<TeamMember>}
+     * @memberof TeamFileDtoUnder
+     */
+    members: Array<TeamMember>;
+    /**
+     * How many of `members` lead the list as the base team's own
+     * @type {number}
+     * @memberof TeamFileDtoUnder
+     */
+    baseCount: number;
+    /**
+     * Saved agent behind each of the base team’s members
+     * @type {{ [key: string]: string; }}
+     * @memberof TeamFileDtoUnder
+     */
+    uses: { [key: string]: string; };
+    /**
+     * 
+     * @type {Array<InstructionBlock>}
+     * @memberof TeamFileDtoUnder
+     */
+    instructionBlocks: Array<InstructionBlock>;
+    /**
+     * What the base team adds to each member, by member id
+     * @type {{ [key: string]: string; }}
+     * @memberof TeamFileDtoUnder
+     */
+    extraInstructions: { [key: string]: string; };
 }
 /**
  * 
@@ -26776,6 +32498,65 @@ export interface TeamHealthDto {
      */
     members: Array<MemberHealth>;
 }
+/**
+ * 
+ * @export
+ * @interface TeamLoggedChangesDto
+ */
+export interface TeamLoggedChangesDto {
+    /**
+     * 
+     * @type {Array<TeamLoggedChangesDtoChangesInner>}
+     * @memberof TeamLoggedChangesDto
+     */
+    changes: Array<TeamLoggedChangesDtoChangesInner>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamLoggedChangesDtoChangesInner
+ */
+export interface TeamLoggedChangesDtoChangesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamLoggedChangesDtoChangesInner
+     */
+    changedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamLoggedChangesDtoChangesInner
+     */
+    source: TeamLoggedChangesDtoChangesInnerSourceEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamLoggedChangesDtoChangesInner
+     */
+    summary: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamLoggedChangesDtoChangesInner
+     */
+    reason: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const TeamLoggedChangesDtoChangesInnerSourceEnum = {
+    Analysis: 'analysis',
+    Builder: 'builder',
+    Chat: 'chat',
+    Restore: 'restore',
+    Migration: 'migration',
+    Lesson: 'lesson'
+} as const;
+export type TeamLoggedChangesDtoChangesInnerSourceEnum = typeof TeamLoggedChangesDtoChangesInnerSourceEnum[keyof typeof TeamLoggedChangesDtoChangesInnerSourceEnum];
+
 /**
  * 
  * @export
@@ -27100,64 +32881,39 @@ export type TeamNotesSheetLinePullRequestChecksEnum = typeof TeamNotesSheetLineP
 /**
  * 
  * @export
- * @interface TeamOverlay
- */
-export interface TeamOverlay {
-    /**
-     * Defaults for every member (and pool member) of one CLI
-     * @type {{ [key: string]: TeamOverlayAgentDefaults; }}
-     * @memberof TeamOverlay
-     */
-    allMembers?: { [key: string]: TeamOverlayAgentDefaults; };
-    /**
-     * Per-member overrides, keyed by member id
-     * @type {{ [key: string]: TeamOverlayMember; }}
-     * @memberof TeamOverlay
-     */
-    members?: { [key: string]: TeamOverlayMember; };
-    /**
-     * Team-scoped blocks for this project, after the team’s own
-     * @type {Array<InstructionBlock>}
-     * @memberof TeamOverlay
-     */
-    instructionBlocks?: Array<InstructionBlock>;
-}
-/**
- * 
- * @export
  * @interface TeamOverlayAgentDefaults
  */
 export interface TeamOverlayAgentDefaults {
     /**
-     * Model alias; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    model?: string;
+    model?: string | null;
     /**
-     * Reasoning-effort level; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    effort?: string;
+    effort?: string | null;
     /**
-     * Context-window size; omitted = the model's own default
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    contextWindow?: string;
+    contextWindow?: string | null;
     /**
-     * Other model settings, keyed by the CLI's own parameter id; omitted = the model's own defaults
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof TeamOverlayAgentDefaults
      */
-    modelParameters?: { [key: string]: string; };
+    modelParameters?: { [key: string]: string; } | null;
     /**
-     * Auto-compact threshold (% of the context window); omitted = never
+     * 
      * @type {number}
      * @memberof TeamOverlayAgentDefaults
      */
-    autoCompactPercent?: number;
+    autoCompactPercent?: number | null;
     /**
      * Tool-approval mode; omitted = the team’s
      * @type {ApprovalMode}
@@ -27165,57 +32921,26 @@ export interface TeamOverlayAgentDefaults {
      */
     approval?: ApprovalMode;
     /**
-     * Absolute path to the agent config directory this member runs under
+     * 
      * @type {string}
      * @memberof TeamOverlayAgentDefaults
      */
-    configDir?: string;
+    configDir?: string | null;
 }
 
 
-/**
- * 
- * @export
- * @interface TeamOverlayDto
- */
-export interface TeamOverlayDto {
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamOverlayDto
-     */
-    slug: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamOverlayDto
-     */
-    projectId: string;
-    /**
-     * 
-     * @type {TeamOverlay}
-     * @memberof TeamOverlayDto
-     */
-    overlay: TeamOverlay;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamOverlayDto
-     */
-    hash: string | null;
-    /**
-     * Overlay entries naming a member or stage the team no longer has, e.g. `members.reviewer`
-     * @type {Array<string>}
-     * @memberof TeamOverlayDto
-     */
-    orphans: Array<string>;
-}
 /**
  * 
  * @export
  * @interface TeamOverlayMember
  */
 export interface TeamOverlayMember {
+    /**
+     * The CLI the settings were written for when they name none: once the member runs another, they do not apply
+     * @type {AgentKind}
+     * @memberof TeamOverlayMember
+     */
+    forAgent?: AgentKind;
     /**
      * 
      * @type {TeamOverlayMemberSettings}
@@ -27253,6 +32978,8 @@ export interface TeamOverlayMember {
      */
     mcpRegistryDisabled?: Array<string>;
 }
+
+
 /**
  * 
  * @export
@@ -27260,35 +32987,35 @@ export interface TeamOverlayMember {
  */
 export interface TeamOverlayMemberSettings {
     /**
-     * Model alias; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    model?: string;
+    model?: string | null;
     /**
-     * Reasoning-effort level; omitted = CLI default
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    effort?: string;
+    effort?: string | null;
     /**
-     * Context-window size; omitted = the model's own default
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    contextWindow?: string;
+    contextWindow?: string | null;
     /**
-     * Other model settings, keyed by the CLI's own parameter id; omitted = the model's own defaults
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof TeamOverlayMemberSettings
      */
-    modelParameters?: { [key: string]: string; };
+    modelParameters?: { [key: string]: string; } | null;
     /**
-     * Auto-compact threshold (% of the context window); omitted = never
+     * 
      * @type {number}
      * @memberof TeamOverlayMemberSettings
      */
-    autoCompactPercent?: number;
+    autoCompactPercent?: number | null;
     /**
      * Tool-approval mode; omitted = the team’s
      * @type {ApprovalMode}
@@ -27296,11 +33023,11 @@ export interface TeamOverlayMemberSettings {
      */
     approval?: ApprovalMode;
     /**
-     * Absolute path to the agent config directory this member runs under
+     * 
      * @type {string}
      * @memberof TeamOverlayMemberSettings
      */
-    configDir?: string;
+    configDir?: string | null;
     /**
      * CLI agent this member runs in the project; omitted = the team’s
      * @type {AgentKind}
@@ -27313,94 +33040,15 @@ export interface TeamOverlayMemberSettings {
 /**
  * 
  * @export
- * @interface TeamOverlayScope
+ * @interface TeamPlacesDto
  */
-export interface TeamOverlayScope {
+export interface TeamPlacesDto {
     /**
      * 
-     * @type {string}
-     * @memberof TeamOverlayScope
+     * @type {Array<LibraryPlace>}
+     * @memberof TeamPlacesDto
      */
-    projectId: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamOverlayScope
-     */
-    projectName: string;
-    /**
-     * True while the project's default team is this team — only then does a run apply the overlay
-     * @type {boolean}
-     * @memberof TeamOverlayScope
-     */
-    active: boolean;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamOverlayScope
-     */
-    defaultTeamSlug: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamOverlayScope
-     */
-    defaultTeamName: string | null;
-    /**
-     * 
-     * @type {boolean}
-     * @memberof TeamOverlayScope
-     */
-    hasOverlay: boolean;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamOverlayScope
-     */
-    hash: string | null;
-    /**
-     * Model-group fields and pools the overlay overrides
-     * @type {number}
-     * @memberof TeamOverlayScope
-     */
-    overrides: number;
-    /**
-     * Overlay instruction blocks
-     * @type {number}
-     * @memberof TeamOverlayScope
-     */
-    blocks: number;
-    /**
-     * Members with extra instructions
-     * @type {number}
-     * @memberof TeamOverlayScope
-     */
-    notes: number;
-    /**
-     * 
-     * @type {Array<string>}
-     * @memberof TeamOverlayScope
-     */
-    orphans: Array<string>;
-    /**
-     * 
-     * @type {string}
-     * @memberof TeamOverlayScope
-     */
-    unreadable: string | null;
-}
-/**
- * 
- * @export
- * @interface TeamOverlayScopesDto
- */
-export interface TeamOverlayScopesDto {
-    /**
-     * 
-     * @type {Array<TeamOverlayScope>}
-     * @memberof TeamOverlayScopesDto
-     */
-    scopes: Array<TeamOverlayScope>;
+    places: Array<LibraryPlace>;
 }
 /**
  * 
@@ -27819,6 +33467,24 @@ export interface TeamSummaryDto {
      * @memberof TeamSummaryDto
      */
     updatedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamSummaryDto
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamSummaryDto
+     */
+    basedOn: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamSummaryDto
+     */
+    insteadOf: string | null;
 }
 /**
  * 
@@ -27849,6 +33515,31 @@ export const TeamTriggerKindEnum = {
 } as const;
 export type TeamTriggerKindEnum = typeof TeamTriggerKindEnum[keyof typeof TeamTriggerKindEnum];
 
+/**
+ * 
+ * @export
+ * @interface TeamVersionReachDto
+ */
+export interface TeamVersionReachDto {
+    /**
+     * the other teams that would read differently, by name
+     * @type {Array<string>}
+     * @memberof TeamVersionReachDto
+     */
+    teams: Array<string>;
+    /**
+     * the agents it changes that are not this team's alone, by name
+     * @type {Array<string>}
+     * @memberof TeamVersionReachDto
+     */
+    agents: Array<string>;
+    /**
+     * a team that could be reached cannot be read, so more may change
+     * @type {boolean}
+     * @memberof TeamVersionReachDto
+     */
+    unchecked: boolean;
+}
 /**
  * 
  * @export
@@ -28146,6 +33837,12 @@ export interface ThreadMetrics {
      */
     tools: Array<ToolUse>;
     /**
+     * finished calls of every tool
+     * @type {number}
+     * @memberof ThreadMetrics
+     */
+    toolCalls: number;
+    /**
      * most called first
      * @type {Array<McpServerUse>}
      * @memberof ThreadMetrics
@@ -28206,6 +33903,18 @@ export interface ThreadOutcome {
      * @memberof ThreadOutcome
      */
     needsYou: string | null;
+    /**
+     * 
+     * @type {AskAction}
+     * @memberof ThreadOutcome
+     */
+    action: AskAction | null;
+    /**
+     * When every pull request of the thread was seen merged, which ends a needsYou asking to merge; absent until then
+     * @type {string}
+     * @memberof ThreadOutcome
+     */
+    mergedAt?: string;
     /**
      * 
      * @type {string}
@@ -28456,6 +34165,36 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     teamOrigin: ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    teamChild: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    agentId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    workerName: string | null;
+    /**
+     * Saved agents that joined this run while it ran, by the chat calling them or by the user
+     * @type {Array<RunDtoJoinedAgentsInner>}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    joinedAgents: Array<RunDtoJoinedAgentsInner>;
+    /**
+     * Calls this chat made that start once its turn ends; waitsFor names what the last end of a turn found in the way
+     * @type {Array<RunDtoPendingAgentCallsInner>}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    pendingAgentCalls: Array<RunDtoPendingAgentCallsInner>;
     /**
      * 
      * @type {number}
@@ -28763,6 +34502,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     flag: UserFlag | null;
     /**
+     * Whether geniro sends this thread its pull requests' failed checks and conflicts
+     * @type {RunPullRequestFix}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    pullRequestFix: RunPullRequestFix;
+    /**
      * 
      * @type {number}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
@@ -28808,7 +34553,8 @@ export type ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum = typeof ThreadOver
  * @export
  */
 export const ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum = {
-    Chat: 'chat'
+    Chat: 'chat',
+    Agent: 'agent'
 } as const;
 export type ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum = typeof ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum[keyof typeof ThreadOverviewDtoAnalysisAnalysisTeamOriginEnum];
 
@@ -29000,6 +34746,12 @@ export interface ThreadOverviewDtoTotals {
      * @memberof ThreadOverviewDtoTotals
      */
     pausedSpans: Array<PausedSpan>;
+    /**
+     * 
+     * @type {number}
+     * @memberof ThreadOverviewDtoTotals
+     */
+    workingSince: number | null;
 }
 /**
  * 
@@ -29718,6 +35470,31 @@ export interface UiLogDto {
 /**
  * 
  * @export
+ * @interface UnreadableAgent
+ */
+export interface UnreadableAgent {
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableAgent
+     */
+    id: string;
+    /**
+     * Absolute path of the file
+     * @type {string}
+     * @memberof UnreadableAgent
+     */
+    path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableAgent
+     */
+    reason: string;
+}
+/**
+ * 
+ * @export
  * @interface UnreadableTeamDto
  */
 export interface UnreadableTeamDto {
@@ -29909,6 +35686,12 @@ export interface UpdateMemoryDto {
      */
     status?: UpdateMemoryDtoStatusEnum;
     /**
+     * With `status`: the status the entry was shown in. Refused MEMORY_STALE once it stands in another, so a restore never approves an entry that waits for review
+     * @type {string}
+     * @memberof UpdateMemoryDto
+     */
+    from?: UpdateMemoryDtoFromEnum;
+    /**
      * 
      * @type {number}
      * @memberof UpdateMemoryDto
@@ -29965,6 +35748,16 @@ export type UpdateMemoryDtoStatusEnum = typeof UpdateMemoryDtoStatusEnum[keyof t
 /**
  * @export
  */
+export const UpdateMemoryDtoFromEnum = {
+    Active: 'active',
+    Pending: 'pending',
+    Forgotten: 'forgotten'
+} as const;
+export type UpdateMemoryDtoFromEnum = typeof UpdateMemoryDtoFromEnum[keyof typeof UpdateMemoryDtoFromEnum];
+
+/**
+ * @export
+ */
 export const UpdateMemoryDtoTypeEnum = {
     User: 'user',
     Feedback: 'feedback',
@@ -30011,52 +35804,16 @@ export interface UpdateProjectDto {
     instructionBlocks?: Array<ProjectInstructionBlock> | null;
     /**
      * 
-     * @type {AgentKind}
-     * @memberof UpdateProjectDto
-     */
-    agentKind?: AgentKind | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof UpdateProjectDto
-     */
-    model?: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof UpdateProjectDto
-     */
-    effort?: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof UpdateProjectDto
-     */
-    contextWindow?: string | null;
-    /**
-     * 
-     * @type {{ [key: string]: string; }}
-     * @memberof UpdateProjectDto
-     */
-    modelParameters?: { [key: string]: string; } | null;
-    /**
-     * 
-     * @type {ChatApprovalMode}
-     * @memberof UpdateProjectDto
-     */
-    approval?: ChatApprovalMode | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof UpdateProjectDto
-     */
-    configDir?: string | null;
-    /**
-     * 
      * @type {string}
      * @memberof UpdateProjectDto
      */
     teamSlug?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateProjectDto
+     */
+    agentId?: string | null;
     /**
      * 
      * @type {boolean}
@@ -30206,6 +35963,24 @@ export interface UpdateScheduleDto {
 export interface UpdateTaskDto {
     /**
      * 
+     * @type {TaskType}
+     * @memberof UpdateTaskDto
+     */
+    type?: TaskType;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    parentId?: string | null;
+    /**
+     * 
+     * @type {TaskHandoff}
+     * @memberof UpdateTaskDto
+     */
+    handoff?: TaskHandoff;
+    /**
+     * 
      * @type {string}
      * @memberof UpdateTaskDto
      */
@@ -30272,6 +36047,12 @@ export interface UpdateTaskDto {
     effort?: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    contextWindow?: string | null;
+    /**
+     * 
      * @type {{ [key: string]: string; }}
      * @memberof UpdateTaskDto
      */
@@ -30296,6 +36077,12 @@ export interface UpdateTaskDto {
     teamSlug?: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof UpdateTaskDto
+     */
+    agentId?: string | null;
+    /**
+     * 
      * @type {boolean}
      * @memberof UpdateTaskDto
      */
@@ -30303,6 +36090,25 @@ export interface UpdateTaskDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface UpdateUserItemDto
+ */
+export interface UpdateUserItemDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateUserItemDto
+     */
+    text?: string;
+    /**
+     * True ticks it off; false opens it again
+     * @type {boolean}
+     * @memberof UpdateUserItemDto
+     */
+    done?: boolean;
+}
 /**
  * 
  * @export
@@ -30489,11 +36295,17 @@ export interface UsageStatsDto {
      */
     byTeam: Array<UsageGroup>;
     /**
-     * spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads; the user's own work is in no row
+     * spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message, `thread_title` the naming of threads, `memory_question` the questions about memory entries, `plugin` the agent steps of plugins; the user's own work is in no row
      * @type {Array<UsageGroup>}
      * @memberof UsageStatsDto
      */
     byPurpose: Array<UsageGroup>;
+    /**
+     * the rows of `byPurpose` added up, the prompt-cache warm-ups left out: what Geniro asked the agents for on its own
+     * @type {ChatTotals}
+     * @memberof UsageStatsDto
+     */
+    ownRequests: ChatTotals;
     /**
      * the threads started in the period: goals, outcomes, and every tool and MCP server called in it
      * @type {ThreadMetrics}
@@ -30531,6 +36343,112 @@ export interface UserFlag {
      * @memberof UserFlag
      */
     memberId: string | null;
+    /**
+     * 
+     * @type {AskAction}
+     * @memberof UserFlag
+     */
+    action: AskAction | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface UserItem
+ */
+export interface UserItem {
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    text: string;
+    /**
+     * 
+     * @type {UserItemAction}
+     * @memberof UserItem
+     */
+    action: UserItemAction | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    prUrl: string | null;
+    /**
+     * 
+     * @type {UserItemAuthor}
+     * @memberof UserItem
+     */
+    createdBy: UserItemAuthor;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    createdAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UserItem
+     */
+    doneAt: string | null;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const UserItemAction = {
+    Check: 'check',
+    Merge: 'merge'
+} as const;
+export type UserItemAction = typeof UserItemAction[keyof typeof UserItemAction];
+
+
+/**
+ * 
+ * @export
+ */
+export const UserItemAuthor = {
+    User: 'user',
+    Manager: 'manager'
+} as const;
+export type UserItemAuthor = typeof UserItemAuthor[keyof typeof UserItemAuthor];
+
+/**
+ * 
+ * @export
+ * @interface UserItemsDto
+ */
+export interface UserItemsDto {
+    /**
+     * The open items, oldest first
+     * @type {Array<UserItem>}
+     * @memberof UserItemsDto
+     */
+    items: Array<UserItem>;
 }
 /**
  * 

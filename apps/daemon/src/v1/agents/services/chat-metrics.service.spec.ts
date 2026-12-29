@@ -149,6 +149,7 @@ function build(opts: {
     mayProbe?: boolean;
   }) => Promise<PlanLimitsWire | typeof NO_PLAN_LIMITS | null>;
   planReading?: UsageReading;
+  planWindowCovers?: (window: { label: string }) => boolean;
   /** Each run's profile — overrides `configDir`. */
   configDirFor?: (runId: string) => string | null;
   /** The config directory each run's FOLDER pins, by the run's id. */
@@ -270,6 +271,7 @@ function build(opts: {
           }),
           readContextUsage,
           readPlanLimits: opts.readPlanLimits ?? (() => Promise.resolve(null)),
+          planWindowCovers: opts.planWindowCovers ?? (() => true),
           modelPriceOf: opts.modelPriceOf ?? (() => null),
           resolveModel:
             opts.resolveModel ??
@@ -2141,6 +2143,7 @@ describe('ChatMetricsService.readTotalsResponse', () => {
     const response = await service.readTotalsResponse('run-1');
 
     expect(response.activeSpans).toEqual([]);
+    expect(response.workingSince).toBeNull();
     expect(response.totals.costUsd).toBe(1);
     expect(turnSpanRows).not.toHaveBeenCalled();
   });
@@ -2167,6 +2170,9 @@ describe('ChatMetricsService.readTotalsResponse', () => {
         'shell_open',
         'shell_info',
         'subagent_info',
+        'call_started',
+        'call_question',
+        'call_answer',
       ],
       'fresh',
     );
@@ -2196,6 +2202,7 @@ describe('ChatMetricsService.readTotalsResponse', () => {
 
     const response = await service.readTotalsResponse('run-1');
 
+    expect(response.workingSince).toBe(at(0).getTime());
     expect(response.pausedSpans).toEqual([
       { startMs: at(20).getTime(), endMs: null },
     ]);
@@ -2238,6 +2245,38 @@ describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
     expect(second.plan?.estimated).toBe(false);
     // Dated, since it is not this chat's answer from just now.
     expect(second.planTakenAt).toBe(first.planTakenAt);
+  });
+
+  it('answers how full the account’s plan is for one model, from what was read before and never by asking', async () => {
+    const window = (
+      label: string,
+      percent: number,
+      resetsAt: string | null,
+    ) => ({
+      key: label,
+      label,
+      percent,
+      resetsAt,
+    });
+    const readPlanLimits = vi.fn().mockResolvedValue({
+      plan: 'max',
+      estimated: false,
+      windows: [
+        window('session', 40, null),
+        window('ended', 99, '2020-01-01T00:00:00Z'),
+        window('of another model', 95, null),
+      ],
+    });
+    const { service } = build({
+      planReading: { kind: 'reads', channel: 'live-process' },
+      liveSession: {},
+      readPlanLimits,
+      planWindowCovers: ({ label }) => label !== 'of another model',
+    });
+    expect(service.knownPlanUse(AgentKind.Claude, null, 'haiku')).toBeNull();
+    await service.read('run-1');
+    expect(service.knownPlanUse(AgentKind.Claude, null, 'haiku')).toBe(40);
+    expect(readPlanLimits).toHaveBeenCalledTimes(1);
   });
 
   it('serves a pressed refresh the agent’s newer estimate over a real reading under five minutes old', async () => {

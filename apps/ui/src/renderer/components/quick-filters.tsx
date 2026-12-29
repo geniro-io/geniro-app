@@ -39,7 +39,7 @@ export function QuickFilters<T extends string>({
       aria-label={label}
       data-slot="quick-filters"
       className={cn(
-        'flex min-w-0 items-center gap-[6px] overflow-x-auto [scrollbar-width:none] max-sm:-my-[5px] max-sm:py-[5px]',
+        'flex max-w-full min-w-0 items-center gap-[6px] overflow-x-auto [scrollbar-width:none] max-sm:-my-[7px] max-sm:py-[7px]',
         className,
       )}>
       {filters.map((filter) => {
@@ -52,7 +52,7 @@ export function QuickFilters<T extends string>({
             title={filter.label}
             onClick={() => onSelect(filter.id)}
             className={cn(
-              'inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-[5px] rounded-[12px] px-[9px] text-[12px]/[16px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[30px] max-sm:rounded-[15px] max-sm:px-[12px] max-sm:text-[13.5px]',
+              'inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-[5px] rounded-[12px] px-[9px] text-[12px]/[16px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[30px] max-sm:min-w-touch max-sm:justify-center max-sm:rounded-[15px] max-sm:px-[12px] max-sm:text-[13.5px]',
               PHONE_TOUCH_REACH_TALL_CLASS,
               on && 'bg-accent text-foreground',
             )}>

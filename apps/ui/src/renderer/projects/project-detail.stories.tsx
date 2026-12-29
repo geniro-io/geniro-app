@@ -64,6 +64,23 @@ const APIS = {
     getTeam: async () => ({
       slug: 'review-crew',
       hash: 'team-hash',
+      projectId: null,
+      basedOn: null,
+      insteadOf: null,
+      changes: null,
+      under: {
+        name: null,
+        lead: null,
+        members: [],
+        baseCount: 0,
+        uses: {},
+        instructionBlocks: [],
+        extraInstructions: {},
+      },
+      memberChanges: {},
+      uses: {},
+      orphans: [],
+      asleep: [],
       team: {
         name: 'Review crew',
         mode: 'lead',
@@ -95,24 +112,6 @@ const APIS = {
         ],
       },
     }),
-    getTeamOverlay: async () => ({
-      slug: 'review-crew',
-      projectId: 'p-billing',
-      hash: 'a1b2c3',
-      orphans: [],
-      overlay: {
-        members: { lead: { settings: { effort: 'high' } } },
-        instructionBlocks: [
-          {
-            id: 'x',
-            title: 'Billing',
-            text: 'Run the ledger tests before reporting.',
-            audience: 'everyone',
-          },
-        ],
-      },
-    }),
-    listProjectTeamOverlays: async () => ({ overlays: [] }),
   } as Partial<TeamsApi> as TeamsApi,
 } as Partial<DaemonApis> as DaemonApis;
 
@@ -135,6 +134,8 @@ const SOURCES: RunConfigSources = {
   ],
   writeRunConfigs: async () => {},
   teams: [],
+  agents: [],
+  agentsRead: true,
   cliDetections: null,
   recentFolders: [],
   recentConfigDirs: {},
@@ -149,6 +150,7 @@ const meta = {
   component: ProjectDetail,
   args: {
     project: BILLING,
+    queue: null,
     projects: [BILLING],
     apis: APIS,
     client: null,
@@ -159,8 +161,10 @@ const meta = {
     onErrorCleared: () => {},
     onOpenBoard: () => {},
     onOpenTeam: () => {},
+    onNewAgent: () => {},
     onOpenKnowledge: () => {},
     onBack: () => {},
+    onUp: () => {},
     onRequestDelete: () => {},
     deleteAsking: false,
     onDeleteDropped: () => {},
@@ -177,7 +181,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A project no team runs: who runs it as one row, then the project's own rows. */
+/** A project nobody works in yet: the picker asks, then the project's own rows. */
 export const NoTeam: Story = {};
 
 /** A project whose autopilot breaker has tripped. */
@@ -187,7 +191,7 @@ export const BreakerTripped: Story = {
   },
 };
 
-/** A project a team runs: its people as this project runs them, one changed here. */
+/** A project a team works in: its people. */
 export const TeamDefault: Story = {
   args: {
     project: { ...BILLING, teamSlug: 'review-crew' },

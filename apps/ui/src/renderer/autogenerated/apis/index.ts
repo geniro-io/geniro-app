@@ -1,7 +1,9 @@
 /* tslint:disable */
 /* eslint-disable */
+export * from './AgentLibraryApi';
 export * from './AgentsApi';
 export * from './AppSettingsApi';
+export * from './AttentionApi';
 export * from './BackgroundJobsApi';
 export * from './CapabilitiesApi';
 export * from './ChatsApi';
@@ -9,20 +11,25 @@ export * from './CliAuthApi';
 export * from './CommandCenterApi';
 export * from './DiagnosticsApi';
 export * from './EmbeddingsApi';
+export * from './EpicsApi';
 export * from './GroupsApi';
 export * from './HandoffApi';
 export * from './KnowledgeApi';
 export * from './LabelInstructionsApi';
 export * from './LessonsApi';
+export * from './LibraryExchangeApi';
 export * from './McpRegistryApi';
 export * from './MemoriesApi';
 export * from './PluginsApi';
 export * from './ProjectsApi';
+export * from './PullRequestsApi';
 export * from './SchedulesApi';
 export * from './SharesApi';
 export * from './SpeechApi';
 export * from './StatsApi';
 export * from './StorageApi';
+export * from './SuggestedRepliesApi';
 export * from './SystemAnalysesApi';
+export * from './TaskViewsApi';
 export * from './TasksApi';
 export * from './TeamsApi';

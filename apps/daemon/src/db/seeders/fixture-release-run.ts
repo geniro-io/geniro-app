@@ -6,7 +6,7 @@ import type {
   RunGoal,
   StageChangePayload,
 } from '../../v1/agents/chat.types';
-import { goalIdOf } from '../../v1/agents/services/goals.service';
+import { goalIdOf } from '../../v1/agents/utils/goal-wire';
 import { writeRunGoals } from '../../v1/agents/utils/run-goals';
 import { writeRunStageProgress } from '../../v1/agents/utils/stage-progress';
 import { Goal } from '../../v1/runs/entity/goal.entity';

@@ -102,7 +102,8 @@ export function useRunCommitMembers(
 ): RunCommitMembers | null {
   const currentTemplate = useAppCommitAttribution()?.addressTemplate ?? null;
   const runTemplate = run?.commitAddressTemplate ?? null;
-  const teamSlug = run?.teamOrigin === 'chat' ? null : (run?.teamId ?? null);
+  // A chat that became a team and a saved agent's chat have no library team.
+  const teamSlug = run?.teamOrigin ? null : (run?.teamId ?? null);
   const { name, members } = team;
   return useMemo(
     () =>

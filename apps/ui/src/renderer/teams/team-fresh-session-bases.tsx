@@ -66,7 +66,7 @@ export function TeamFreshSessionBases({
   const avatarOf = new Map(members.map((member) => [member.id, member.avatar]));
   const labelOf = (memberId: string): string =>
     labels.get(memberId) ?? memberId;
-  const unstarted = bases.filter((entry) => entry.baseTokens === null);
+  const unstarted = bases.filter((entry) => entry.project === null);
   return (
     <div
       data-slot="team-fresh-session-bases"
@@ -93,7 +93,7 @@ export function TeamFreshSessionBases({
         <p
           data-slot="fresh-session-unstarted"
           className="m-0 text-[12px] text-muted-foreground">
-          No fresh session in the runs read, so not measured:{' '}
+          No measured session start in the runs read:{' '}
           {unstarted.map((entry) => labelOf(entry.memberId)).join(', ')}.
         </p>
       ) : null}
@@ -113,50 +113,7 @@ function MemberBase({
   label: string;
   avatar: TeamMember['avatar'];
 }): React.JSX.Element {
-  const base = entry.baseTokens ?? 0;
-  const parts = [
-    {
-      key: 'team',
-      label: 'Geniro instructions',
-      tokens: entry.teamBlockTokens,
-      share: entry.teamBlockShare,
-      unavailableReason: entry.teamBlockUnavailableReason,
-    },
-    {
-      key: 'repo',
-      label: 'Repository files',
-      tokens: entry.repoFiles?.approxTokens ?? null,
-      share: entry.repoFiles?.share ?? null,
-      unavailableReason: null,
-    },
-    {
-      key: 'cli',
-      label:
-        entry.repoFiles === null
-          ? 'Added by the CLI, repository files included'
-          : 'Added by the CLI',
-      tokens: entry.cliRemainderTokens,
-      share: entry.cliRemainderShare,
-      unavailableReason: entry.cliRemainderUnavailableReason,
-    },
-  ];
-  const measured = parts.flatMap((part, index) =>
-    part.tokens === null
-      ? []
-      : [
-          {
-            key: part.key,
-            label: part.label,
-            value: Math.max(part.tokens, 0),
-            colorClass: contextCategoryColor(index),
-            figures: [
-              `~${formatTokens(part.tokens)}`,
-              part.share === null ? '' : formatPercent(part.share * 100),
-            ],
-          },
-        ],
-  );
-  const legend: BreakdownSegment[] = measured;
+  const base = entry.baseTokens;
   return (
     <li
       data-slot="fresh-session-base"
@@ -180,9 +137,77 @@ function MemberBase({
         <span
           data-slot="fresh-session-base-total"
           className="ml-auto text-[13px] font-medium text-foreground tabular-nums">
-          ≈{formatTokens(base)} tokens
+          {base === null ? 'Not measured' : `≈${formatTokens(base)} tokens`}
         </span>
       </div>
+      {base === null ? (
+        <p
+          data-slot="fresh-session-no-start"
+          className="m-0 text-muted-foreground">
+          No session in the runs read has a measured start.
+        </p>
+      ) : (
+        <MeasuredStart entry={entry} base={base} />
+      )}
+      {entry.contextReading !== null ? (
+        <ContextReadingBlock reading={entry.contextReading} />
+      ) : null}
+    </li>
+  );
+}
+
+function MeasuredStart({
+  entry,
+  base,
+}: {
+  entry: FreshSessionBase;
+  base: number;
+}): React.JSX.Element {
+  const parts = [
+    {
+      key: 'team',
+      label: 'Geniro instructions',
+      tokens: entry.teamBlockTokens,
+      share: entry.teamBlockShare,
+      unavailableReason: entry.teamBlockUnavailableReason,
+    },
+    {
+      key: 'repo',
+      label: 'Repository files',
+      tokens: entry.repoFiles?.approxTokens ?? null,
+      share: entry.repoFiles?.share ?? null,
+      unavailableReason: null,
+    },
+    {
+      key: 'cli',
+      label:
+        entry.repoFiles === null
+          ? 'Added by the agent app, repository files included'
+          : 'Added by the agent app',
+      tokens: entry.cliRemainderTokens,
+      share: entry.cliRemainderShare,
+      unavailableReason: entry.cliRemainderUnavailableReason,
+    },
+  ];
+  const measured = parts.flatMap((part, index) =>
+    part.tokens === null
+      ? []
+      : [
+          {
+            key: part.key,
+            label: part.label,
+            value: Math.max(part.tokens, 0),
+            colorClass: contextCategoryColor(index),
+            figures: [
+              `~${formatTokens(part.tokens)}`,
+              part.share === null ? '' : formatPercent(part.share * 100),
+            ],
+          },
+        ],
+  );
+  const legend: BreakdownSegment[] = measured;
+  return (
+    <>
       <SegmentBar denominator={base} segments={legend} />
       <SegmentLegend segments={legend} />
       <ul className="m-0 flex flex-col gap-[2px] p-0 text-muted-foreground list-none">
@@ -220,8 +245,8 @@ function MemberBase({
         </li>
         <li data-slot="fresh-session-mcp">
           {entry.mcpServers === null
-            ? `MCP servers: not measured — ${entry.mcpServersUnavailableReason ?? 'unknown'}.`
-            : `MCP servers as reported ${dayRangeTitle(entry.mcpServers.harvestedAt, entry.mcpServers.harvestedAt)}: ${entry.mcpServers.names.join(', ') || 'none'}.`}
+            ? `Connections: not measured — ${entry.mcpServersUnavailableReason ?? 'unknown'}.`
+            : `Connections as reported ${dayRangeTitle(entry.mcpServers.harvestedAt, entry.mcpServers.harvestedAt)}: ${entry.mcpServers.names.join(', ') || 'none'}.`}
         </li>
         {entry.notMeasured.map(({ part, reason }) => (
           <li key={part} data-slot="fresh-session-not-measured">
@@ -229,10 +254,7 @@ function MemberBase({
           </li>
         ))}
       </ul>
-      {entry.contextReading !== null ? (
-        <ContextReadingBlock reading={entry.contextReading} />
-      ) : null}
-    </li>
+    </>
   );
 }
 
@@ -255,7 +277,7 @@ function ContextReadingBlock({
   return (
     <details data-slot="fresh-session-reading">
       <summary className="cursor-pointer text-muted-foreground">
-        The CLI’s own breakdown
+        The agent app’s own breakdown
       </summary>
       <div className="mt-[8px] flex flex-col gap-[8px] text-muted-foreground">
         <p className="m-0">
@@ -288,7 +310,7 @@ function ContextReadingBlock({
         ) : null}
         {servers.length > 0 ? (
           <ReadingList
-            title="MCP servers in the window"
+            title="Connections in the window"
             slot="fresh-session-servers">
             {servers.map((server) => (
               <ReadingRow
@@ -299,8 +321,9 @@ function ContextReadingBlock({
             ))}
             {namesOnly ? (
               <li data-slot="fresh-session-names-only">
-                A tool known by name only adds just its name, which the CLI does
-                not count; its schema loads when the tool is first used.
+                A tool known by name only adds just its name, which the agent
+                app does not count; its schema loads when the tool is first
+                used.
               </li>
             ) : null}
           </ReadingList>
@@ -327,7 +350,7 @@ function ContextReadingBlock({
         ) : null}
         {reading.reserved.length > 0 ? (
           <ReadingList
-            title="Held back by the CLI, not in the request"
+            title="Held back by the agent app, not in the request"
             slot="fresh-session-reserved">
             {reading.reserved.map((part) => (
               <ReadingRow
@@ -346,14 +369,14 @@ function ContextReadingBlock({
           ) : null}
           {reading.cliTotalTokens !== null ? (
             <li data-slot="fresh-session-cli-total">
-              CLI total: {formatTokens(reading.cliTotalTokens)} tokens
+              Agent app’s total: {formatTokens(reading.cliTotalTokens)} tokens
             </li>
           ) : null}
           {reading.firstRequestLessCliTotalTokens !== null ? (
             <li data-slot="fresh-session-request-vs-total">
               {reading.firstRequestLessCliTotalTokens < 0
-                ? `The CLI total is ${formatTokens(-reading.firstRequestLessCliTotalTokens)} tokens above the first request: its parts add up to more than the model received, so none of the request is left unitemised.`
-                : `Not itemised by the CLI: ${formatTokens(reading.firstRequestLessCliTotalTokens)} tokens of the first request (tool names it does not count, fixed overhead).`}
+                ? `The agent app’s total is ${formatTokens(-reading.firstRequestLessCliTotalTokens)} tokens above the first request: its parts add up to more than the model received, so none of the request is left unitemised.`
+                : `Not itemised by the agent app: ${formatTokens(reading.firstRequestLessCliTotalTokens)} tokens of the first request (tool names it does not count, fixed overhead).`}
             </li>
           ) : null}
         </ul>
@@ -366,7 +389,7 @@ function inWindowFigure(server: FreshSessionContextServer): string {
   const tools = (count: number): string =>
     `${count} ${count === 1 ? 'tool' : 'tools'}`;
   if (server.inWindowTokens === null) {
-    return `${tools(server.loadedToolCount)} loaded, not counted by the CLI`;
+    return `${tools(server.loadedToolCount)} loaded, not counted by the agent app`;
   }
   if (server.loadedToolCount === 0) {
     return `${tools(server.toolCount)} by name only`;
@@ -412,7 +435,7 @@ function ReadingRow({
 function groupsOf(bases: readonly FreshSessionBase[]): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>();
   for (const entry of bases) {
-    if (entry.baseTokens === null || entry.project === null) {
+    if (entry.project === null) {
       continue;
     }
     const key = entry.project.projectId ?? `folder:${entry.project.name}`;

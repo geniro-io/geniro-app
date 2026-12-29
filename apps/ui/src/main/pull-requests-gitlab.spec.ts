@@ -236,7 +236,7 @@ describe('readPullRequestsByRef for GitLab', () => {
     );
 
     expect(glabCalls().filter((call) => call.startsWith('api '))).toHaveLength(
-      2,
+      3,
     );
   });
 
@@ -417,7 +417,7 @@ esac
 printf '%s\\n' "$*" >> "${argsLog}"
 if [ "$1" = "auth" ]; then cat "${join(binDir, 'auth.json')}"; exit 0; fi
 case "$*" in
-  *headPipeline*) echo '{"errors":[{"message":"Field headPipeline doesn not exist"}]}'; exit 1;;
+  *headPipeline*) echo '{"errors":[{"message":"Field does not exist","extensions":{"code":"undefinedField","typeName":"MergeRequest","fieldName":"headPipeline"}}]}'; exit 1;;
 esac
 cat "${join(binDir, 'plain.json')}"
 `,

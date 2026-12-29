@@ -3,7 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ThreadActionButton, ThreadFoot } from './thread-head';
+import {
+  bareThreadIdentity,
+  ThreadActionButton,
+  ThreadFoot,
+  ThreadHead,
+} from './thread-head';
 import { CardLayoutProvider } from './transcript-card';
 
 (
@@ -22,6 +27,43 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+});
+
+describe('ThreadHead, compact', () => {
+  const lineOf = (over: Partial<Parameters<typeof ThreadHead>[0]>) => {
+    act(() =>
+      root.render(
+        <ThreadHead
+          identity={{
+            ...bareThreadIdentity('Peter Parker · Middle Engineer'),
+            status: { attention: 'blocked', text: 'no answer' },
+            agentLabel: 'Claude',
+          }}
+          slot="head"
+          compact
+          {...over}
+        />,
+      ),
+    );
+    const line = container.querySelector(
+      '[data-slot="head-title"]',
+    )!.parentElement!;
+    return line.className.split(/\s+/);
+  };
+
+  it('moves labels with no room beside the title under it instead of cutting them', () => {
+    expect(lineOf({})).toContain('flex-wrap');
+    const labels = container.querySelector('[data-slot="head-labels"]')!;
+    expect(labels.parentElement?.className.split(/\s+/)).toContain('flex-wrap');
+    expect(labels.className).not.toContain('overflow-hidden');
+  });
+
+  it('keeps a head without labels on one line, its title cut before what follows it', () => {
+    const suffix = <span data-slot="state" />;
+    expect(lineOf({ showChips: false, titleSuffix: suffix })).not.toContain(
+      'flex-wrap',
+    );
+  });
 });
 
 describe('ThreadActionButton', () => {
@@ -94,43 +136,25 @@ describe('ThreadActionButton', () => {
     expect(press.getAttribute('aria-label')).toBe('Reply to Billing fixes');
   });
 
-  it('draws its Inbox thread card form: stacked, the icon over its visible word, and block, a full-width press', () => {
-    act(() =>
-      root.render(
-        <>
+  it('gives a main press that is open the look of a quiet one, and never moves it', () => {
+    const draw = (expanded: boolean): HTMLButtonElement => {
+      act(() =>
+        root.render(
           <ThreadActionButton
-            slot="stacked-press"
+            slot="press"
             label="Reply to Billing fixes"
             title="Reply"
-            icon={<svg data-slot="press-icon" />}
-            form="stacked"
+            form="main"
+            expanded={expanded}
             onClick={() => undefined}>
             Reply
-          </ThreadActionButton>
-          <ThreadActionButton
-            slot="block-press"
-            label="Reply to Billing fixes"
-            title="Reply"
-            icon={<svg data-slot="press-icon" />}
-            form="block"
-            onClick={() => undefined}>
-            Reply
-          </ThreadActionButton>
-        </>,
-      ),
-    );
-    const stacked = container.querySelector<HTMLButtonElement>(
-      '[data-slot="stacked-press"]',
-    )!;
-    expect(stacked.dataset.form).toBe('stacked');
-    expect(stacked.querySelector('[data-slot="press-icon"]')).not.toBeNull();
-    expect(stacked.textContent).toBe('Reply');
-    expect(stacked.querySelector('span')?.className).not.toContain('hidden');
-    const block = container.querySelector<HTMLButtonElement>(
-      '[data-slot="block-press"]',
-    )!;
-    expect(block.dataset.form).toBe('block');
-    expect(block.className).toContain('w-full');
-    expect(block.querySelector('[data-slot="press-icon"]')).not.toBeNull();
+          </ThreadActionButton>,
+        ),
+      );
+      return container.querySelector<HTMLButtonElement>('[data-slot="press"]')!;
+    };
+    expect(draw(false).className).toContain('bg-primary');
+    expect(draw(true).className).not.toContain('bg-primary');
+    expect(draw(true).className).toContain('max-sm:flex-1');
   });
 });

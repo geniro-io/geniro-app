@@ -4,54 +4,47 @@ import { aLabelInstruction } from '../__tests__/fixtures';
 import { composeLabelInstructions } from './label-instructions-prompt';
 
 describe('composeLabelInstructions', () => {
-  it('answers null when no rows attach — the "nothing to add" reading', () => {
-    expect(composeLabelInstructions([])).toBeNull();
+  it('names the type’s and each label’s section in the order given, marking a project’s own', () => {
+    const text = composeLabelInstructions({
+      type: 'bug',
+      rows: [
+        aLabelInstruction({ kind: 'type', label: 'bug', instructions: 'one' }),
+        aLabelInstruction({ label: 'auto', instructions: 'two' }),
+        aLabelInstruction({
+          label: 'phone',
+          projectId: 'proj-1',
+          instructions: 'three',
+        }),
+      ],
+      epicBrief: 'part of the epic WEB-40',
+    });
+
+    const places = [
+      '## Type "Bug"\none',
+      '## Label "auto"\ntwo',
+      '## Label "phone" (project)\nthree',
+      'part of the epic WEB-40',
+    ].map((part) => text.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
   });
 
-  it('marks a project-scoped row and leaves a global row unmarked', () => {
-    const text = composeLabelInstructions([
-      aLabelInstruction({ label: 'bug', projectId: null }),
-      aLabelInstruction({ label: 'frontend', projectId: 'proj-1' }),
-    ]);
-
-    // Exact headings, so a project row losing its marker (or a global row
-    // gaining one it shouldn't) fails this rather than a looser `.toContain`
-    // on the label name alone.
-    expect(text).toContain('## Label "bug"\n');
-    expect(text).toContain('## Label "frontend" (project)\n');
+  it('tells what the type ends with even when nothing else is attached', () => {
+    expect(
+      composeLabelInstructions({ type: 'bug', rows: [], epicBrief: null }),
+    ).toContain('failed before the fix');
   });
 
-  it('joins several rows into one block, in the order given', () => {
-    const text = composeLabelInstructions([
-      aLabelInstruction({ label: 'bug', instructions: 'first' }),
-      aLabelInstruction({
-        label: 'frontend',
-        projectId: 'proj-1',
-        instructions: 'second',
-      }),
-    ]);
-
-    const bugIndex = text?.indexOf('## Label "bug"') ?? -1;
-    const frontendIndex = text?.indexOf('## Label "frontend"') ?? -1;
-    expect(bugIndex).toBeGreaterThanOrEqual(0);
-    expect(frontendIndex).toBeGreaterThan(bugIndex);
-  });
-
-  it('sends every row whole, however long — there is no length limit', () => {
-    // Two rows each past the old 16,000-character cap, whose join would have
-    // been cut down to fit it: both must arrive intact.
+  it('sends every text whole, however long', () => {
     const huge = 'x'.repeat(20_000);
-    const text = composeLabelInstructions([
-      aLabelInstruction({ label: 'huge-one', instructions: huge }),
-      aLabelInstruction({ label: 'huge-two', instructions: huge }),
-      aLabelInstruction({ label: 'short', instructions: 'fits fine' }),
-    ]);
-
-    expect(text).toBe(
-      `Instructions attached to this task's labels:\n\n` +
-        `## Label "huge-one"\n${huge}\n\n` +
-        `## Label "huge-two"\n${huge}\n\n` +
-        `## Label "short"\nfits fine`,
-    );
+    const text = composeLabelInstructions({
+      type: 'task',
+      rows: [
+        aLabelInstruction({ label: 'a', instructions: huge }),
+        aLabelInstruction({ label: 'b', instructions: huge }),
+      ],
+      epicBrief: null,
+    });
+    expect(text.split(huge)).toHaveLength(3);
   });
 });

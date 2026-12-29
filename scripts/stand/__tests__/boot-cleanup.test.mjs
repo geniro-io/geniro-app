@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { stopWhatWeStarted } from '../boot.mjs';
+import { STAND_LAUNCH_ENV } from '../launch.mjs';
 import { listenerPids, readProcessTable } from '../lib.mjs';
 import { waitUntil } from './wait-until.mjs';
 
@@ -55,6 +56,7 @@ describe("a failed boot's cleanup", () => {
   let temp;
   let worktree;
   let daemonPid;
+  let strangerPid;
 
   before(() => {
     temp = realpathSync(mkdtempSync(join(tmpdir(), 'boot-cleanup-')));
@@ -66,9 +68,9 @@ describe("a failed boot's cleanup", () => {
   });
 
   after(() => {
-    if (daemonPid) {
+    for (const pid of [daemonPid, strangerPid].filter(Boolean)) {
       try {
-        process.kill(daemonPid, 'SIGKILL');
+        process.kill(pid, 'SIGKILL');
       } catch {
         // already gone
       }
@@ -76,10 +78,22 @@ describe("a failed boot's cleanup", () => {
     rmSync(temp, { recursive: true, force: true });
   });
 
-  it('also stops the daemon its app spawned while being stopped, once it shows on the slot port', async () => {
+  it('also stops the daemon its app spawned while being stopped, once it shows on the slot port, and no other server of the worktree', async () => {
     const port = await freePort();
     const pidFile = join(temp, 'daemon.pid');
-    const since = new Date(Date.now() - 1000).toISOString();
+    const launchId = 'stand-10000000000000dd';
+    const strangerPort = await freePort();
+    const stranger = spawn(
+      process.execPath,
+      [join(worktree, 'daemon.mjs'), String(strangerPort)],
+      { cwd: worktree, stdio: 'ignore' },
+    );
+    strangerPid = stranger.pid;
+    await waitUntil(
+      'the other server',
+      stranger.pid,
+      () => listenerPids(strangerPort).length > 0,
+    );
     const app = spawn(
       process.execPath,
       [
@@ -88,7 +102,12 @@ describe("a failed boot's cleanup", () => {
         String(port),
         pidFile,
       ],
-      { cwd: worktree, detached: true, stdio: 'ignore' },
+      {
+        cwd: worktree,
+        detached: true,
+        env: { ...process.env, [STAND_LAUNCH_ENV]: launchId },
+        stdio: 'ignore',
+      },
     );
     app.unref();
     await waitUntil("the app's SIGTERM handler", app.pid, () =>
@@ -96,14 +115,14 @@ describe("a failed boot's cleanup", () => {
     );
     await stopWhatWeStarted({
       parent: app,
-      ports: { daemon: port, cdp: 1 },
+      ports: { daemon: port, cdp: strangerPort },
       profile: join(temp, 'profile'),
-      worktree,
-      since,
+      launchId,
     });
     assert.ok(existsSync(pidFile), 'the app never started its daemon');
     daemonPid = Number(readFileSync(pidFile, 'utf8'));
     assert.equal(readProcessTable().has(daemonPid), false);
     assert.deepEqual(listenerPids(port), []);
+    assert.deepEqual(listenerPids(strangerPort), [strangerPid]);
   });
 });

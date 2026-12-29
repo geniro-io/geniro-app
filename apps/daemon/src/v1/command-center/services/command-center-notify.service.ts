@@ -17,11 +17,22 @@ import {
   type ThreadQuestionCardInput,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
-import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import {
+  AnswerOutbox,
+  type LostAnswer,
+} from '../../agents/services/answer-outbox.service';
+import {
+  ApprovalRegistry,
+  type PendingApproval,
+} from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
+import {
+  asksForSecret,
+  storedCardQuestions,
+} from '../../agents/utils/card-questions';
 import { itemToWire } from '../../agents/utils/item-wire';
 import { asRecord } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
@@ -35,6 +46,7 @@ import {
   ANSWERABILITY_KINDS,
   unansweredRequests,
 } from '../../agents/utils/unanswerable';
+import type { Item } from '../../runs/entity/item.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type { CommandCenterColumn } from '../command-center.types';
@@ -65,6 +77,15 @@ import { ManagerAnnouncementsService } from './manager-announcements.service';
 
 const QUOTED_REPORT_MAX = 4000;
 const ANSWER_MAX_CHARS = 300;
+/** How long an accepted answer may take to reach an agent before its card says it waits. */
+const RECEIPT_WAIT_MS = 1000;
+
+/**
+ * What became of an answer given on a relayed card, as its verdict row's
+ * `outcome` says. TWIN PARSER: `deliveryNote` in the renderer's
+ * `chats/thread-question-card.tsx`.
+ */
+type ThreadAnswerOutcome = 'waiting' | 'delivered' | 'unconfirmed' | LostAnswer;
 
 /** A thread's open request, relayed as a card in the manager chat. */
 interface Relay {
@@ -72,6 +93,34 @@ interface Relay {
   relayId: string;
   threadRunId: string;
   threadRequestId: string;
+  entry: PendingApproval;
+  /** Its answer is never written into the manager's chat. */
+  secret: boolean;
+  /** What became of its answer, once its thread gave it up before any agent had it. */
+  lost?: LostAnswer;
+}
+
+function asksSecretly(questions: unknown): boolean {
+  return asksForSecret(storedCardQuestions(questions));
+}
+
+function recordedAnswer(
+  relay: Relay,
+  answer: string | undefined,
+): { answer?: string } {
+  return answer === undefined || relay.secret ? {} : { answer };
+}
+
+/** Whether `done` settles, either way, within `ms`. */
+function settlesWithin(done: Promise<void>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const settled = (): void => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    done.then(settled, settled);
+  });
 }
 
 function messageOf(error: unknown): string {
@@ -201,6 +250,7 @@ export class CommandCenterNotifyService
   private readonly relays = new Map<string, Relay>();
   private readonly chain = new KeyedChain();
   private subscription: Subscription | null = null;
+  private stopHearingLost: (() => void) | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -218,12 +268,19 @@ export class CommandCenterNotifyService
     private readonly managerChat: CommandCenterChatService,
     private readonly announcements: ManagerAnnouncementsService,
     private readonly dismissals: CommandCenterDoneDismissalDao,
+    private readonly outbox: AnswerOutbox,
   ) {}
 
   onModuleInit(): void {
     this.subscription = this.events.allChanges().subscribe(({ runIds }) => {
       for (const runId of runIds) {
         void this.review(runId);
+      }
+    });
+    this.stopHearingLost = this.outbox.onLost((runId, cardId, lost) => {
+      const relay = this.relays.get(relayKey(runId, cardId));
+      if (relay !== undefined) {
+        relay.lost = lost;
       }
     });
   }
@@ -234,6 +291,7 @@ export class CommandCenterNotifyService
 
   onModuleDestroy(): void {
     this.subscription?.unsubscribe();
+    this.stopHearingLost?.();
   }
 
   /** Read one thread again and tell the manager what it must hear. */
@@ -289,6 +347,7 @@ export class CommandCenterNotifyService
       undefined,
       em,
     );
+    await this.closeWaitingReceipts(managerRunId, rows);
     const unanswered = new Set(
       unansweredRequests(rows)
         .filter(({ payload }) => payload.toolName === HOST_THREAD_QUESTION_CARD)
@@ -305,7 +364,9 @@ export class CommandCenterNotifyService
         continue;
       }
       const target = relayTargetOf(payload?.input);
-      if (target === null || !this.stillWaits(target, onRoster)) {
+      const request =
+        target === null ? undefined : this.openRequestOf(target, onRoster);
+      if (target === null || request === undefined) {
         await this.chats.retireOwnedCard(
           managerRunId,
           relayId,
@@ -313,7 +374,13 @@ export class CommandCenterNotifyService
         );
         continue;
       }
-      const relay: Relay = { managerRunId, relayId, ...target };
+      const relay: Relay = {
+        managerRunId,
+        relayId,
+        ...target,
+        entry: request,
+        secret: asksSecretly(asRecord(payload?.input)?.questions),
+      };
       this.relays.set(
         relayKey(target.threadRunId, target.threadRequestId),
         relay,
@@ -321,7 +388,11 @@ export class CommandCenterNotifyService
       this.chats.trackOwnedCard(
         managerRunId,
         relayId,
-        { toolName: HOST_THREAD_QUESTION_CARD, input: payload?.input },
+        {
+          toolName: HOST_THREAD_QUESTION_CARD,
+          input: payload?.input,
+          question: request.question,
+        },
         (allow, answer, optionId) => {
           this.answer(relay, allow, answer, optionId);
         },
@@ -329,18 +400,71 @@ export class CommandCenterNotifyService
     }
   }
 
-  /** Whether a roster thread still waits on the request, with no card of this boot answering it yet. */
-  private stillWaits(
+  /** An answer still waiting when the daemon stopped: its relayed card says what the thread's own record says of it. */
+  private async closeWaitingReceipts(
+    managerRunId: string,
+    rows: readonly Item[],
+  ): Promise<void> {
+    const newest = new Map<string, Record<string, unknown>>();
+    const targets = new Map<string, ReturnType<typeof relayTargetOf>>();
+    for (const row of rows) {
+      const payload = asRecord(itemToWire(row).payload);
+      if (typeof payload?.id !== 'string') {
+        continue;
+      }
+      if (row.kind === 'approval_verdict') {
+        newest.set(payload.id, payload);
+      } else if (row.kind === 'approval_request') {
+        targets.set(payload.id, relayTargetOf(payload.input));
+      }
+    }
+    const waiting: ThreadAnswerOutcome = 'waiting';
+    for (const [relayId, { id: _, allow, ...fields }] of newest) {
+      const target = targets.get(relayId) ?? null;
+      if (fields.outcome === waiting && target !== null) {
+        const outcome = await this.recordedOutcome(target);
+        await this.chats.recordOwnedCardVerdict(
+          managerRunId,
+          relayId,
+          allow === true,
+          { ...fields, outcome },
+        );
+      }
+    }
+  }
+
+  /** No row says that an agent took an answer, and one missing from the outbox may never have been written there. */
+  private async recordedOutcome({
+    threadRunId,
+    threadRequestId,
+  }: Pick<
+    Relay,
+    'threadRunId' | 'threadRequestId'
+  >): Promise<ThreadAnswerOutcome> {
+    const held = await this.outbox.stillHolds(threadRunId, threadRequestId);
+    if (held === null) {
+      return 'not-delivered';
+    }
+    return held ||
+      (await this.itemDao.answerNotSent(threadRunId, threadRequestId))
+      ? 'not-sent'
+      : 'unconfirmed';
+  }
+
+  /** The request a roster thread still waits on, with no card of this boot answering it yet. */
+  private openRequestOf(
     target: Pick<Relay, 'threadRunId' | 'threadRequestId'>,
     onRoster: ReadonlySet<string>,
-  ): boolean {
-    return (
-      onRoster.has(target.threadRunId) &&
-      !this.relays.has(relayKey(target.threadRunId, target.threadRequestId)) &&
-      this.approvals
-        .listByRun(target.threadRunId)
-        .some((entry) => entry.requestId === target.threadRequestId)
-    );
+  ): PendingApproval | undefined {
+    if (
+      !onRoster.has(target.threadRunId) ||
+      this.relays.has(relayKey(target.threadRunId, target.threadRequestId))
+    ) {
+      return undefined;
+    }
+    return this.approvals
+      .listByRun(target.threadRunId)
+      .find((entry) => entry.requestId === target.threadRequestId);
   }
 
   private async reviewNow(runId: string): Promise<void> {
@@ -378,6 +502,32 @@ export class CommandCenterNotifyService
     if (column !== 'done' || previous === 'done') {
       return;
     }
+    let told = false;
+    try {
+      await this.announceDone(managerRunId, entry, run, previous, em, () => {
+        told = true;
+      });
+    } catch (error) {
+      if (!told) {
+        if (previous === undefined) {
+          this.columns.delete(runId);
+        } else {
+          this.columns.set(runId, previous);
+        }
+      }
+      throw error;
+    }
+  }
+
+  private async announceDone(
+    managerRunId: string,
+    entry: CommandCenterRosterEntry,
+    run: RunWire,
+    previous: CommandCenterColumn | undefined,
+    em: EntityManager,
+    onTold: () => void,
+  ): Promise<void> {
+    const runId = run.id;
     const after = (
       await readAfterOutcome(this.itemDao, this.answers, [run], em)
     ).get(runId);
@@ -442,6 +592,7 @@ export class CommandCenterNotifyService
         this.columns.delete(runId);
         return;
       }
+      onTold();
     }
     if (wake) {
       this.wakes.publish(
@@ -637,8 +788,8 @@ export class CommandCenterNotifyService
     runId: string,
     em: EntityManager,
   ): Promise<CommandCenterRosterEntry | undefined> {
-    return (await this.roster.listOf(managerRunId, em)).find(
-      (row) => row.threadRunId === runId && row.leftAt === null,
+    return (
+      (await this.roster.activeEntry(managerRunId, runId, em)) ?? undefined
     );
   }
 
@@ -692,6 +843,8 @@ export class CommandCenterNotifyService
         relayId: this.approvals.mintCardId(HOST_THREAD_QUESTION_CARD),
         threadRunId: run.id,
         threadRequestId: entry.requestId,
+        entry,
+        secret: asksSecretly(payload.questions),
       };
       const input: ThreadQuestionCardInput = {
         threadRunId: run.id,
@@ -713,7 +866,11 @@ export class CommandCenterNotifyService
         await this.chats.raiseOwnedCard(
           managerRunId,
           relay.relayId,
-          { toolName: HOST_THREAD_QUESTION_CARD, input },
+          {
+            toolName: HOST_THREAD_QUESTION_CARD,
+            input,
+            question: entry.question,
+          },
           (allow, answer, optionId) => {
             this.answer(relay, allow, answer, optionId);
           },
@@ -738,7 +895,7 @@ export class CommandCenterNotifyService
     // From the Mac: a relay of a card only the Mac may approve waits for the
     // Mac itself (`cardWaitsForMac` reads through the relay), so an Approve
     // that reaches here was pressed there.
-    const delivered = this.approvals.resolve(
+    const accepted = this.approvals.resolve(
       relay.threadRunId,
       relay.threadRequestId,
       allow,
@@ -746,21 +903,70 @@ export class CommandCenterNotifyService
       optionId,
       'desktop',
     );
+    const fields = recordedAnswer(relay, answer);
+    if (accepted) {
+      void this.recordReceipt(
+        relay,
+        allow,
+        fields,
+        relay.entry.handedOver ?? Promise.resolve(),
+      );
+      return;
+    }
+    const outcome: ThreadAnswerOutcome = 'not-delivered';
     void this.chats.recordOwnedCardVerdict(
       relay.managerRunId,
       relay.relayId,
       allow,
-      {
-        ...(answer === undefined ? {} : { answer }),
-        outcome: delivered ? 'delivered' : 'not-delivered',
-      },
+      { ...fields, outcome },
     );
   }
 
   /**
-   * Close the relays of `threadRunId` whose request is no longer open — it was
-   * answered in the thread, or its turn ended — and any raised for another
-   * manager.
+   * Record on the relayed card an answer its thread accepted, by what became of
+   * it. One no agent takes within {@link RECEIPT_WAIT_MS} reads as waiting until
+   * the thread's agent has it or the thread gives it up, and then says which. A
+   * declined request carries nothing to lose, so it is recorded at once.
+   */
+  private async recordReceipt(
+    relay: Relay,
+    allow: boolean,
+    fields: Record<string, unknown>,
+    handedOver: Promise<void>,
+  ): Promise<void> {
+    const write = (outcome: ThreadAnswerOutcome): Promise<void> =>
+      this.chats.recordOwnedCardVerdict(
+        relay.managerRunId,
+        relay.relayId,
+        allow,
+        { ...fields, outcome },
+      );
+    if (!allow) {
+      await write('delivered');
+      return;
+    }
+    let { lost } = relay;
+    const stop = this.outbox.onLost((runId, cardId, how) => {
+      if (runId === relay.threadRunId && cardId === relay.threadRequestId) {
+        lost = how;
+      }
+    });
+    const final = (): Promise<void> => {
+      stop();
+      return write(lost ?? 'delivered');
+    };
+    if (await settlesWithin(handedOver, RECEIPT_WAIT_MS)) {
+      await final();
+      return;
+    }
+    await write('waiting');
+    void handedOver.then(final, final);
+  }
+
+  /**
+   * Close the relays of `threadRunId` whose request is no longer open, and any
+   * raised for another manager. One answered elsewhere takes that verdict, so
+   * no client offers its own unsent answer to it again; the rest are retired.
    */
   private async closeRelays(
     threadRunId: string,
@@ -776,12 +982,28 @@ export class CommandCenterNotifyService
         continue;
       }
       this.relays.delete(key);
+      const { given } = relay.entry;
       try {
-        await this.chats.retireOwnedCard(
-          relay.managerRunId,
-          relay.relayId,
-          HOST_THREAD_QUESTION_CARD,
-        );
+        if (given === undefined) {
+          await this.chats.retireOwnedCard(
+            relay.managerRunId,
+            relay.relayId,
+            HOST_THREAD_QUESTION_CARD,
+          );
+        } else {
+          this.approvals.abandon(relay.managerRunId, relay.relayId);
+          void this.recordReceipt(
+            relay,
+            given.allow,
+            {
+              ...recordedAnswer(relay, given.answer),
+              ...(given.userWords === undefined
+                ? {}
+                : { via: 'manager', userWords: given.userWords }),
+            },
+            relay.entry.handedOver ?? Promise.resolve(),
+          );
+        }
       } catch (error) {
         this.logger.warn(
           `relay ${relay.relayId} not closed: ${messageOf(error)}`,

@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 describe('ownCommitMarking', () => {
-  it('stores a mode as itself and Inherit as no value of the scope’s own, Off included', () => {
+  it('stores a mode as itself and the inherited choice as no value of the scope’s own, Off included', () => {
     expect(ownCommitMarking('off')).toBe('off');
     expect(ownCommitMarking('coauthor')).toBe('coauthor');
     expect(ownCommitMarking('author')).toBe('author');
@@ -68,16 +68,18 @@ describe('ownCommitMarking', () => {
 });
 
 describe('CommitMarkingRow', () => {
-  it('names on the row what an inheriting scope resolves to', () => {
+  it('names on the row where an inherited value comes from and what it is', () => {
     render('inherit', 'author', () => undefined);
-    expect(container.textContent).toBe('Commit markingAuthor');
+    expect(container.textContent).toBe(
+      'Sign agents’ commitsSame as Settings · Author',
+    );
   });
 
   it('hands the picked choice to its caller once, and nothing for the one already pressed', () => {
     const onChange = vi.fn();
     render('inherit', 'coauthor', onChange);
 
-    pick('Inherit');
+    pick('Same as Settings');
     expect(onChange).not.toHaveBeenCalled();
 
     pick('Off');
@@ -89,7 +91,7 @@ describe('CommitMarkingRow', () => {
     const onChange = vi.fn();
     render('off', 'coauthor', onChange);
 
-    pick('Inherit');
+    pick('Same as Settings');
 
     expect(onChange).toHaveBeenCalledWith('inherit');
     expect(ownCommitMarking('off')).not.toBeNull();

@@ -813,6 +813,6 @@ export const WorkingWaitingStalled: Story = {
 /** The same three on a phone: the two presses take a line of their own at the touch height. */
 export const WorkingWaitingStalledPhone: Story = {
   ...WorkingWaitingStalled,
-  parameters: { viewport: { defaultViewport: 'mobile1' } },
+  globals: { viewport: { value: 'mobile1' } },
   decorators: [(story) => <div className="w-[360px]">{story()}</div>],
 };

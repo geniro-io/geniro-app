@@ -15,21 +15,30 @@ import {
   writeRunRecords,
 } from '../command-center/run-records';
 import { ErrorText } from '../components/error-text';
-import { createLiveValue, type LiveValue } from '../components/live-value';
+import {
+  createLiveValue,
+  type LiveValue,
+  useLiveValueFact,
+} from '../components/live-value';
 import {
   ThreadActionButton,
   type ThreadActionForm,
 } from '../components/thread-head';
 import { Button } from '../components/ui/button';
+import { claimEscape } from '../components/ui/escape-layers';
+import { swallowHeldKey } from '../components/ui/held-key';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { readableDaemonError } from '../daemon-api';
+import { dictation } from '../dictation/window-dictation';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { isComposerSendKey } from './composer-keys';
 import { createComposerText, useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
+import { readStoredQueueState } from './queued-message-store';
 import { SendButton, useComposerPressClass } from './send-button';
 import { sendFailureOf } from './send-failure';
+import { ThreadNamesAround } from './thread-names-around';
 import {
   dismissUnsentReply,
   failUnsentReply,
@@ -48,6 +57,12 @@ import {
 } from './unsent-replies';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { appendPaths, useFileAttach } from './use-file-attach';
+import {
+  type HeldReply,
+  type SuggestedReplySource,
+  useSuggestedReply,
+} from './use-suggested-reply';
+import { useWindowWatched } from './use-unseen-runs';
 
 /**
  * How a card's Reply reaches its thread: `send` delivers one message through
@@ -57,6 +72,8 @@ import { appendPaths, useFileAttach } from './use-file-attach';
 export interface ThreadReplySender {
   send: (runId: string, message: SendMessageDto) => Promise<void>;
   upload: (file: File) => Promise<string>;
+  /** Where a Reply's suggested answer comes from; absent, no box offers one. */
+  suggestions?: SuggestedReplySource;
 }
 
 /** Provided where a card may write to its thread; absent, no card offers Reply. */
@@ -111,6 +128,9 @@ function tellReplyBoxes(
 
 /** Keep a box's words and tell every Reply box of that thread, so two boxes never hold two versions. */
 export function writeReplyDraft(runId: string, text: string): void {
+  if (text === '') {
+    takenReplies.delete(runId);
+  }
   if (unsentAttemptOf(runId) === null) {
     storeDraft(runId, text);
   } else {
@@ -134,6 +154,8 @@ function onReplyDraft(
   };
 }
 
+/** What each thread's Reply took from a suggestion and has not sent yet. */
+const takenReplies = new Map<string, HeldReply>();
 /** Threads whose Reply is on its way — held across a card closing and opening again, so the same text is not sent twice. */
 const pendingSends = new Set<string>();
 const pendingListeners = new Set<() => void>();
@@ -190,6 +212,7 @@ export function storedReplyRunIds(): string[] {
 /** The thread is gone: keep nothing of its Reply. */
 export function forgetThreadReply(runId: string): void {
   draftPictures.delete(runId);
+  takenReplies.delete(runId);
   storeDraft(runId, '');
   forgetThreadUnsentReplies(runId);
   stagedReplies.delete(runId);
@@ -307,6 +330,7 @@ export function useThreadReplyParts({
   emphasis,
   form,
   closable = false,
+  suggests = false,
 }: {
   runId: string;
   title: string;
@@ -314,12 +338,24 @@ export function useThreadReplyParts({
   emphasis?: 'primary' | 'secondary' | 'quiet';
   form?: ThreadActionForm;
   closable?: boolean;
-}): { button: React.ReactNode; box: React.ReactNode; open: boolean } {
+  /** The thread waits for the user's next message, so the box may suggest it. */
+  suggests?: boolean;
+}): {
+  button: React.ReactNode;
+  box: React.ReactNode;
+  open: boolean;
+  /** The button's press, for a card that offers Reply in a menu; null where it has none. */
+  toggle: (() => void) | null;
+} {
   const { available, open, setOpen } = useThreadReply(runId);
   const [sent, setSent] = useState(false);
   if (!available) {
-    return { button: null, box: null, open: false };
+    return { button: null, box: null, open: false, toggle: null };
   }
+  const toggle = (): void => {
+    setSent(false);
+    setOpen(!open);
+  };
   const button = (
     <ThreadReplyButton
       slot={slot}
@@ -327,10 +363,7 @@ export function useThreadReplyParts({
       open={open}
       emphasis={emphasis}
       form={form}
-      onToggle={() => {
-        setSent(false);
-        setOpen(!open);
-      }}
+      onToggle={toggle}
     />
   );
   const box = open ? (
@@ -343,16 +376,17 @@ export function useThreadReplyParts({
         setSent(true);
       }}
       onClose={closable ? () => setOpen(false) : undefined}
+      suggests={suggests}
     />
   ) : sent ? (
     <p
       role="status"
       data-slot={`${slot}-reply-sent`}
       className="text-xs text-muted-foreground">
-      Sent — the thread picks it up from here.
+      Sent. The chat picks it up from here.
     </p>
   ) : null;
-  return { button, box, open };
+  return { button, box, open, toggle };
 }
 
 /**
@@ -393,7 +427,7 @@ export function ThreadReplyButton({
     <ThreadActionButton
       slot={`${slot}-reply`}
       label={`Reply to ${title}`}
-      title={open ? 'Close the reply field' : 'Write to this thread from here'}
+      title={open ? 'Close the reply field' : 'Write to this chat from here'}
       icon={<Reply aria-hidden="true" />}
       emphasis={emphasis}
       form={form}
@@ -440,6 +474,7 @@ export function ThreadReplyComposer({
   slot,
   onSent,
   onClose,
+  suggests = false,
 }: {
   runId: string;
   title: string;
@@ -447,6 +482,7 @@ export function ThreadReplyComposer({
   onSent: () => void;
   /** Close the box from inside it, for a card that hides its Reply button while the box is open; the draft stays. */
   onClose?: () => void;
+  suggests?: boolean;
 }): React.JSX.Element | null {
   const sender = useContext(ThreadReplyContext);
   const [text] = useState(() => createComposerText(readReplyDraft(runId)));
@@ -498,6 +534,43 @@ export function ThreadReplyComposer({
   const hasText = useComposerTextFact(text, (now) => now.trim() !== '');
   const busy = attachments.reading || fileAttach.uploading;
   const hasContent = hasText || attachments.attachments.length > 0;
+  const [focused, setFocused] = useState(false);
+  const windowWatched = useWindowWatched();
+  const fieldEmpty = useComposerTextFact(text, (now) => now === '');
+  const dictating = useLiveValueFact(
+    dictation.state,
+    (state) => state.active !== null,
+  );
+  const insert = useLatestCallback((value: string) => text.set(value), [text]);
+  const suggestions = sender?.suggestions ?? null;
+  const [queued] = useState(
+    () => readStoredQueueState(null).queues[runId] !== undefined,
+  );
+  const suggestedReply = useSuggestedReply({
+    api: suggestions?.api ?? null,
+    client: suggestions?.client ?? null,
+    runId: suggests && !queued && suggestions !== null ? runId : null,
+    answered: !sending && reply === null,
+    watched: windowWatched && focused,
+    kept: { runId, taken: takenReplies },
+    empty:
+      fieldEmpty && attachments.attachments.length === 0 && !busy && !dictating,
+    insert,
+  });
+  const box = useRef<HTMLDivElement>(null);
+  const { suggestion } = suggestedReply;
+  useEffect(() => {
+    if (suggestion === null) {
+      return;
+    }
+    return claimEscape({
+      field: () => (box.current?.closest('[inert]') ? null : box.current),
+      take: () => {
+        swallowHeldKey();
+        suggestion.dismiss();
+      },
+    });
+  }, [suggestion]);
   const submit = useLatestCallback(async (): Promise<void> => {
     if (sender === null || pendingSends.has(runId) || busy || !hasContent) {
       return;
@@ -506,6 +579,7 @@ export function ThreadReplyComposer({
     const images = attachments.toWire();
     const keys = attachments.attachments.map((staged) => staged.key);
     const pictures = attachments.attachments;
+    const countSent = suggestedReply.sending(sent);
     setPendingSend(runId, true);
     // What the box holds becomes the reply, and is the draft no longer.
     draftPictures.delete(runId);
@@ -523,6 +597,7 @@ export function ThreadReplyComposer({
         clientMessageId,
         ...(images.length === 0 ? {} : { images }),
       });
+      countSent();
       // What was typed or attached while it was on its way stays, as the draft. Read from its record, not this box: the send can outlive the card.
       const landed = ownUnsentReplyOf(runId);
       if (landed?.clientMessageId === clientMessageId) {
@@ -557,55 +632,63 @@ export function ThreadReplyComposer({
     error === null || reply === null ? null : notKeptLine(reply, attached);
   const shownError = error ?? attachments.error ?? fileAttach.error;
   return (
-    <div data-slot={`${slot}-reply-box`} className="flex flex-col gap-[6px]">
-      <MessageComposer
-        look="thread"
-        attachments={attachments.attachments}
-        onRemoveAttachment={attachments.remove}
-        onAttachFiles={fileAttach.attach}
-        onPasteImages={attachments.addFromClipboard}
-        text={text}
-        dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
-        textareaProps={{
-          rows: 2,
-          autoFocus: true,
-          'aria-label': `Reply to ${title}`,
-          placeholder: 'Write to this thread…',
-          onFocus: (event) => {
-            const field = event.currentTarget;
-            requestAnimationFrame(() =>
-              field.scrollIntoView?.({ block: 'nearest' }),
-            );
-          },
-          onKeyDown: (event) => {
-            if (isComposerSendKey(event)) {
-              event.preventDefault();
-              void submit();
-            }
-          },
-        }}
-        actions={
-          <>
-            {onClose === undefined ? null : (
-              <ReplyCloseButton slot={slot} title={title} onClose={onClose} />
-            )}
-            <SendButton
-              label={`Send to ${title}`}
-              title={
-                busy
-                  ? 'Waiting for the attachments to finish'
-                  : sending
-                    ? 'Sending — waits while the thread finishes its turn'
-                    : 'Send (Enter)'
+    <div
+      ref={box}
+      data-slot={`${slot}-reply-box`}
+      className="flex flex-col gap-[6px]">
+      <ThreadNamesAround runId={runId}>
+        <MessageComposer
+          look="thread"
+          attachments={attachments.attachments}
+          onRemoveAttachment={attachments.remove}
+          onAttachFiles={fileAttach.attach}
+          onPasteImages={attachments.addFromClipboard}
+          text={text}
+          suggestion={suggestion}
+          dictation={{ key: `reply:${runId}:${slot}`, rewrite: rewriteDraft }}
+          textareaProps={{
+            rows: 2,
+            autoFocus: true,
+            'aria-label': `Reply to ${title}`,
+            placeholder: 'Write to this chat…',
+            onBlur: () => setFocused(false),
+            onFocus: (event) => {
+              setFocused(true);
+              const field = event.currentTarget;
+              requestAnimationFrame(() =>
+                field.scrollIntoView?.({ block: 'nearest' }),
+              );
+            },
+            onKeyDown: (event) => {
+              if (isComposerSendKey(event)) {
+                event.preventDefault();
+                void submit();
               }
-              disabled={!hasContent || sending}
-              busy={sending || busy}
-              onClick={() => void submit()}
-            />
-          </>
-        }>
-        {null}
-      </MessageComposer>
+            },
+          }}
+          actions={
+            <>
+              {onClose === undefined ? null : (
+                <ReplyCloseButton slot={slot} title={title} onClose={onClose} />
+              )}
+              <SendButton
+                label={`Send to ${title}`}
+                title={
+                  busy
+                    ? 'Waiting for the attachments to finish'
+                    : sending
+                      ? 'Sending — waits while the chat finishes its turn'
+                      : 'Send (Enter)'
+                }
+                disabled={!hasContent || sending}
+                busy={sending || busy}
+                onClick={() => void submit()}
+              />
+            </>
+          }>
+          {null}
+        </MessageComposer>
+      </ThreadNamesAround>
       {notKept === null ? null : (
         <ErrorText
           data-slot={`${slot}-reply-${notKept.slot}`}

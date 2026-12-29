@@ -30,6 +30,7 @@ import {
   McpProjectDisabledDto,
   McpProjectDisabledRequestDto,
   McpRegistryListDto,
+  McpRegistryOverviewDto,
   McpRegistryServerDto,
   McpServerAddRequestDto,
   McpServerAddToProjectRequestDto,
@@ -47,6 +48,7 @@ import type {
   McpDiscoveredList,
   McpMatchingCopies,
   McpMoveResult,
+  McpRegistryOverview,
   McpRegistryServer,
   McpSignInStart,
   McpSignInState,
@@ -76,6 +78,14 @@ export class McpRegistryController {
   @ZodResponse({ status: 200, type: McpRegistryListDto })
   list(@Query('projectId') projectId?: string) {
     return this.registry.list(projectId || null);
+  }
+
+  /** Every place's servers at once; reads files and the Keychain, never a server. */
+  @Get('overview')
+  @ApiOperation({ operationId: 'getMcpRegistryOverview' })
+  @ZodResponse({ status: 200, type: McpRegistryOverviewDto })
+  overview(): Promise<McpRegistryOverview> {
+    return this.registry.overview();
   }
 
   @Post('servers')

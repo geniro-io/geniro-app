@@ -26,6 +26,7 @@ import {
   MEMORY_TITLE_MAX_CHARS,
   type MemoryActor,
   type MemoryChangedEvent,
+  type MemoryEntry,
   type MemoryMarkVerdict,
   type MemoryMergeRequest,
   type MemorySaveOutcome,
@@ -33,6 +34,7 @@ import {
   type MemoryTextDatabase,
 } from '../memory.types';
 import { memoryBodyOf } from '../utils/lesson-body';
+import { memoryTextHash } from '../utils/memory-pairs';
 import { importedTextHash, indexHandlesOf } from '../utils/memory-text';
 import { usageDay } from '../utils/memory-usage-day';
 import type { MemoryService } from './memory.service';
@@ -1899,6 +1901,21 @@ describe('MemoryService', () => {
   });
 
   describe('team memory', () => {
+    it('copies a team’s entries to another once, however often asked', async () => {
+      created(
+        await db.service.save(
+          USER,
+          { title: 'Deploy on Friday', body: 'Never.', scope: 'team' },
+          { projectId: null, teamSlug: 'a' },
+        ),
+      );
+
+      await db.service.copyTeam('a', 'b');
+      await db.service.copyTeam('a', 'b');
+
+      expect(await db.orm.em.fork().count(Memory, { teamSlug: 'b' })).toBe(1);
+    });
+
     const TEAM_A: RunPlace = { projectId: null, teamSlug: 'a' };
     const TEAM_B: RunPlace = { projectId: null, teamSlug: 'b' };
     const RUN_IN_A: RunPlace = { projectId: 'p1', teamSlug: 'a' };
@@ -1939,6 +1956,12 @@ describe('MemoryService', () => {
       expect(await placeOf(kept.a.id)).toEqual(['forgotten', 'a']);
       expect(await placeOf(kept.b.id)).toEqual(['active', 'b']);
 
+      // Saved after the delete question was asked, so it was never offered.
+      expect(
+        await db.service.settleDeletedTeam('b', 'forget', new Date(0)),
+      ).toBe(0);
+      expect(await placeOf(kept.b.id)).toEqual(['active', 'b']);
+
       expect(await db.service.settleDeletedTeam('b', 'global')).toBe(1);
       expect(await placeOf(kept.b.id)).toEqual(['active', null]);
       expect(await placeOf(kept.global.id)).toEqual(['active', null]);
@@ -1946,7 +1969,9 @@ describe('MemoryService', () => {
 
     it('refuses filing the user’s entry under a team the library does not hold, but edits one kept under a deleted team', async () => {
       const library = new Set(['a']);
-      db.service.useTeamLookup(async (slug) => library.has(slug));
+      db.service.useTeamPlace(async (slug) =>
+        library.has(slug) ? slug : null,
+      );
       const entry = savedOf(
         await db.service.create({
           title: 'Kept note',
@@ -2778,6 +2803,31 @@ describe('MemoryService', () => {
         ['pending', null],
         ['active', at(1)],
       ]);
+    });
+
+    it('refuses a restore pressed on a stale row, so a note back in review is not approved by it', async () => {
+      await seedRows([
+        {
+          status: 'forgotten',
+          statusBeforeForget: 'pending',
+          sourceActor: 'agent',
+        },
+      ]);
+      const { id } = await db.em.fork().findOneOrFail(Memory, {});
+      const restore = { status: 'active', from: 'forgotten' } as const;
+
+      expect(await db.service.change(id, restore)).toMatchObject({
+        kind: 'changed',
+        entry: { status: 'pending' },
+      });
+      expect(await db.service.change(id, restore)).toMatchObject({
+        kind: 'stale',
+      });
+
+      expect(await db.em.fork().findOneOrFail(Memory, {})).toMatchObject({
+        status: 'pending',
+        approvedAt: null,
+      });
     });
 
     it('forgets only active and pending entries, in one bulk change, each still restorable', async () => {
@@ -3841,11 +3891,11 @@ describe('MemoryService', () => {
       const gone = await save('Purged entry');
       const left = await save('Left entry');
       const right = await save('Right entry');
-      const finding = (aId: string, bId: string) => ({
-        memoryAId: aId,
-        memoryBId: bId,
-        hashA: 'hash-a',
-        hashB: 'hash-b',
+      const finding = (a: MemoryEntry, b: MemoryEntry) => ({
+        memoryAId: a.id,
+        memoryBId: b.id,
+        hashA: memoryTextHash(a.title, a.body),
+        hashB: memoryTextHash(b.title, b.body),
         outcome: 'contradicts' as const,
         quoteA: 'Purged entry',
         quoteB: 'Left entry',
@@ -3854,9 +3904,9 @@ describe('MemoryService', () => {
         model: null,
       });
       await db.findings.record([
-        finding(gone.id, left.id),
-        finding(right.id, gone.id),
-        finding(left.id, right.id),
+        finding(gone, left),
+        finding(right, gone),
+        finding(left, right),
       ]);
       await db.service.setStatus(USER, gone.id, 'forgotten');
 

@@ -128,7 +128,7 @@ describe('useRunNotifications', () => {
     show('running', 1);
     show('completed', 1);
     expect(notify).toHaveBeenCalledWith({
-      kind: 'turn-end',
+      kind: 'finished',
       runId: 'r1',
       title: 'r1',
       body: 'The turn finished — 1 command still running.',
@@ -187,7 +187,7 @@ describe('useRunNotifications', () => {
       1,
     );
     expect(notify).toHaveBeenCalledWith({
-      kind: 'turn-end',
+      kind: 'decision',
       runId: 'r1',
       title: 'r1',
       body: 'The dev server is running at http://localhost:3000.',
@@ -200,6 +200,32 @@ describe('useRunNotifications', () => {
     show('running', 1);
     show('running', 1);
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts a notice for a thread the window learns of only afterwards, once', () => {
+    const late = { id: 'r2', status: 'running' as const, shellsOpen: 0 };
+    notices.push({ id: 1, runId: 'r2', message: 'the report is ready' });
+    show('running');
+    expect(notify).not.toHaveBeenCalled();
+
+    const showBoth = (): void => {
+      act(() =>
+        root.render(
+          <Probe
+            runs={[{ id: 'r1', status: 'running', shellsOpen: 0 }, late]}
+            notices={[...notices]}
+          />,
+        ),
+      );
+    };
+    showBoth();
+    showBoth();
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]![0]).toMatchObject({
+      runId: 'r2',
+      body: 'the report is ready',
+    });
   });
 
   it('does not announce the ending of a turn whose agent already notified', () => {
@@ -217,6 +243,101 @@ describe('useRunNotifications', () => {
     show('running', 1);
     show('needs-input', 1);
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useRunNotifications — which switch a banner falls under', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const notify = vi.fn<GeniroApi['notify']>(async () => {});
+
+  interface Reading {
+    status: RunStatusKind;
+    awaiting?: 'question' | 'approval';
+    needsYou?: string;
+    monitor?: boolean;
+  }
+  const needsYouOf = (run: Row & Reading): string | null =>
+    run.needsYou ?? null;
+  const readAwaiting = (run: Row & Reading) => run.awaiting ?? null;
+
+  function EventProbe({
+    activeRunId,
+    ...reading
+  }: Reading & { activeRunId: string | null }): null {
+    useRunNotifications({
+      runs: [{ id: 'r1', shellsOpen: 0, ...reading }],
+      statusOf,
+      labelOf,
+      awaitingOf: readAwaiting,
+      needsYouOf,
+      monitorTurns: new Set(reading.monitor === true ? ['r1'] : []),
+      activeRunId,
+    });
+    return null;
+  }
+
+  const read = (
+    readings: readonly Reading[],
+    activeRunId: string | null = null,
+  ): void => {
+    for (const reading of readings) {
+      act(() =>
+        root.render(<EventProbe {...reading} activeRunId={activeRunId} />),
+      );
+    }
+  };
+
+  beforeEach(() => {
+    notify.mockClear();
+    window.geniro = createPreloadStub({ notify });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+  });
+
+  it.each<[string, Reading]>([
+    ['question', { status: 'needs-input', awaiting: 'question' }],
+    ['approval', { status: 'needs-input', awaiting: 'approval' }],
+    ['finished', { status: 'completed' }],
+    ['failed', { status: 'failed' }],
+    ['decision', { status: 'completed', needsYou: 'merge it' }],
+    ['monitor', { status: 'completed', monitor: true }],
+  ])('reports %s', (kind, ending) => {
+    read([{ status: 'running' }, ending]);
+
+    expect(notify.mock.calls.map(([sent]) => sent.kind)).toEqual([kind]);
+    expect(notificationSchema.safeParse(notify.mock.calls[0]![0]).success).toBe(
+      true,
+    );
+  });
+
+  it('reports a plain finish when the outcome that needed the user is from an earlier turn', () => {
+    read([
+      { status: 'completed', needsYou: 'merge it' },
+      { status: 'running', needsYou: 'merge it' },
+      { status: 'completed', needsYou: 'merge it' },
+    ]);
+
+    expect(notify.mock.calls.map(([sent]) => sent.kind)).toEqual(['finished']);
+  });
+
+  it('marks the ending of the thread on screen as watched only while the window has focus', () => {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    read([{ status: 'running' }, { status: 'completed' }], 'r1');
+    focus.mockReturnValue(false);
+    read([{ status: 'running' }, { status: 'completed' }], 'r1');
+
+    expect(notify.mock.calls.map(([sent]) => sent.watched)).toEqual([
+      true,
+      undefined,
+    ]);
   });
 });
 

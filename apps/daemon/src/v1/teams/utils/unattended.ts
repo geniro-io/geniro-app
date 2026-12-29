@@ -1,5 +1,9 @@
+import { isChatRun } from '../../agents/utils/run-kind';
+import type { Run } from '../../runs/entity/run.entity';
 import type { Team } from '../teams.types';
 import { poolMemberNode, poolSize } from './agent-pool';
+import { triggerMemberOf } from './team-roster';
+import { readTeamSnapshot } from './team-snapshot';
 
 /**
  * Only `auto` runs tools without a question. `autoReview` can still ask the
@@ -13,14 +17,26 @@ export function isUnattendedApproval(
 
 /**
  * Whether a run's own writes to an armed board count as unattended work it may
- * hand out: a team run (each member is gated by its own mode) or a chat in
- * `auto`.
+ * hand out: a run of a saved team (each member is gated by its own mode), or a
+ * chat whose own agent is in `auto` in every slot of its pool, whoever it
+ * called since.
  */
-export function runsUnattended(run: {
-  teamId: string | null;
-  approval: string | null;
-}): boolean {
-  return run.teamId !== null || isUnattendedApproval(run.approval);
+export function runsUnattended(
+  run: Pick<Run, 'teamId' | 'teamOrigin' | 'approval' | 'teamSnapshot'>,
+): boolean {
+  if (run.teamId === null) {
+    return isUnattendedApproval(run.approval);
+  }
+  if (!isChatRun(run)) {
+    return true;
+  }
+  const team = readTeamSnapshot(run.teamSnapshot);
+  const lead = team === null ? null : triggerMemberOf(team);
+  return (
+    team !== null &&
+    lead !== null &&
+    membersThatAsk({ ...team, members: [lead] }).length === 0
+  );
 }
 
 /**

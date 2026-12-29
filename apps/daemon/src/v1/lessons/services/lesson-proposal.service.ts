@@ -253,13 +253,23 @@ export class LessonProposalService implements OnModuleInit, OnModuleDestroy {
       em,
     );
     const total = await this.proposals.countIn(LESSON_PROPOSAL_STATUSES, em);
+    const unreviewed = await this.proposals.countSaved(
+      [...(await this.memory.pendingLessonProposals(null))],
+      em,
+    );
     return {
       proposals: await this.wiresOf(page, em),
       nextBefore:
         rows.length > query.limit && last !== undefined
           ? `${last.createdAt.toISOString()}${HISTORY_CURSOR_SEPARATOR}${last.id}`
           : null,
-      counts: { total, saved, waiting, checking, notSaved },
+      counts: {
+        total,
+        saved: saved - unreviewed,
+        waiting: waiting + unreviewed,
+        checking,
+        notSaved,
+      },
     };
   }
 

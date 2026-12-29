@@ -1234,7 +1234,7 @@ function uploadFailed(
 /** One line saying why a destination command failed, for the user. */
 function failureOf(result: ManagedCommandResult): string {
   if (result.spawnError !== undefined) {
-    return `the command could not be started (${result.spawnError}) — is its CLI installed?`;
+    return `the command could not be started (${result.spawnError}) — is that program installed?`;
   }
   if (result.timedOut) {
     return 'the command timed out';

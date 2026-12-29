@@ -21,7 +21,7 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 - `primary` is neutral ink: the primary action and a selected control, never a state.
 - Colour carries meaning: `attention` needs the user, `info` is new, working or live, `success` is done or ready, `violet` the third kind (glyphs, dots and fills, never text), `destructive` failed or destroys. A state is never colour alone: it keeps its glyph and its word.
 - Change kinds New / Improved / Fixed / Internal and memory types Project / Reference / Feedback / About you are sky / green / violet / neutral; states working / completed / needs you / failed / stopped are sky / green / caramel / crimson / neutral.
-- A soft fill (`bg-*-soft`) carries the hue; text on it stays ink. Hints, counts and placeholders are `text-hint`.
+- A soft fill (`bg-*-soft`) carries the hue; text on it stays ink. Hints, counts and placeholders are `text-hint`, at least 4.5:1 on every surface it stands on, hover included, in every theme.
 - Surfaces: `bg-window` behind side columns and the title bar, `bg-sidebar`, `bg-background` the page, `bg-card` a block or field, `bg-accent` hover and selected.
 - A coloured accent is a short straight bar or a dot (`AttentionBar`), never a border that follows a rounded corner.
 - Floating panels use `popoverSurface` (`shadow-panel-lg`); panels in the page use `shadow-panel-md`.
@@ -30,12 +30,13 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 ## Sizes and type
 
 - Shared components use the sheet's pixels (`h-[24px]`, `text-[12px]`), never Tailwind's rem steps: the root font is 15px.
-- Heights: `h-control` 28, `h-field` 32, `h-menu-item` 30 (40 on a phone), `min-h-row` 44, `h-page-header` 46, `h-touch` 40. Radii: `rounded-sm` 4, `rounded-md` 6, `rounded-control` 7, `rounded-lg` 8, `rounded-card` 10, `rounded-dialog` 14, `rounded-sheet` 16.
+- Heights: `h-control` 28, `h-field` 32, `h-menu-item` 30 (44 on a phone), `min-h-row` 44, `h-page-header` 46, `h-touch` 44. Radii: `rounded-sm` 4, `rounded-md` 6, `rounded-control` 7, `rounded-lg` 8, `rounded-card` 10, `rounded-dialog` 14, `rounded-sheet` 16.
 - Type: one `type-*` utility per role. The face is the system font.
 
 ## Phone
 
-- Every press reaches 40×40 through the shared pieces, never a screen's own size: `Button`, `Chip`, `TabStrip`, menu and list rows carry it; a smaller control keeps its look and takes a `*TOUCH_REACH_*` class (`components/ui/touch-reach.ts`), never a hand-made `after:` box. A box never takes a neighbour's visible edge: that control keeps its size and is named for the owner.
+- Every press reaches 44×44 through the shared pieces, never a screen's own size: `Button`, `Chip`, `TabStrip`, menu and list rows carry it; a smaller control keeps its look and takes a `*TOUCH_REACH_*` class (`components/ui/touch-reach.ts`), never a hand-made `after:` box. A box never takes a neighbour's visible edge: that control keeps its size and is named for the owner.
+- The page is `viewport-fit=cover`: whatever touches the window's edge pads it by `env(safe-area-inset-*)`. `--tab-bar-height` holds the bottom inset, so a surface that ends at the bar adds none.
 - Below `sm` a field, select and stepper are 34px, a segmented control 30, a setting row at least 52, and a select opens a `BottomSheet`.
 - `node scripts/stand/cdp.mjs <launch id> reach` lists what breaks this; `align` lists rows off their centre line.
 
@@ -44,8 +45,9 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 - Focus is `focus-outline` on a control, `focus-field` on a field, `focus-outline-inset` inside a clipping scroller, `focus-outline-label` on a press padded past its words. Never a new `ring-*` focus.
 - Motion: fast 120ms, base 160–180, panel 200–220, one curve (`ease-standard`); leaving is a third faster (`ui/use-presence.ts`). A reward for the user's own act may be longer (`--motion-reward`, `--motion-celebrate`), played once. Under reduced motion what travels only fades.
 - Nothing loops but `Spinner` and the few marks that move in `steps()`: a loop on every display frame keeps the GPU painting. A skeleton is static.
-- Hover and press change tone only, never position, size or shadow. Nothing shifts the layout: space for what appears later is reserved.
+- Hover and press change tone only, never position, size or shadow. Nothing shifts the layout: space for what appears later is reserved. One named exception (user decision): the Inbox stack on the chat list (`ui-chats-layout.md` → _The Inbox_).
 - A button working on its press is `Button busy` (`aria-disabled`, keeps width, label and focus), never `disabled`, which drops focus to the page.
+- A page’s content is one column in the middle of the room the page has (`mx-auto` with a greatest width), whatever stands beside it; it is never pinned to one side. The width follows what is read: about 680 for settings, 968 for rows with a switch at their end, 1072 for a project, 1480 for cards and tables. Only a page split into panes (Tasks with its board, Knowledge with its list) fills the width; what is read inside a pane, a document with its head, is again one centred column, 768.
 - Whatever stands in one row shares one centre line: build it on `ui/row.tsx`.
 - A fold chevron points RIGHT while folded and DOWN while open, on every fold (`FoldChevron`), never an icon of a site's own.
 

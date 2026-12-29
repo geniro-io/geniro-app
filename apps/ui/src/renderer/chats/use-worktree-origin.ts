@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 
+import { useUnread } from '../components/use-retried-read';
+
 /**
  * The repository a folder is a linked worktree of, or null — for the chat
  * header, which names a TASK run's repository rather than its worktree.
@@ -20,7 +22,10 @@ export function useWorktreeOrigin(dir: string | null): string | null {
     null,
   );
 
+  const { unread, attempt } = useUnread();
+
   useEffect(() => {
+    unread.current = dir !== null;
     if (dir === null) {
       return;
     }
@@ -29,6 +34,7 @@ export function useWorktreeOrigin(dir: string | null): string | null {
       .getGitInfo(dir)
       .then((info) => {
         if (!cancelled) {
+          unread.current = false;
           setRead({ dir, of: info.worktreeOf ?? null });
         }
       })
@@ -40,7 +46,7 @@ export function useWorktreeOrigin(dir: string | null): string | null {
     return () => {
       cancelled = true;
     };
-  }, [dir]);
+  }, [dir, attempt]);
 
   // Keyed by the folder it was read FOR, so a switch to another thread never
   // shows the previous thread's repository while its own read is in flight.

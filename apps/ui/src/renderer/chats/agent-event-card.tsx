@@ -107,7 +107,7 @@ const KIND_META: Record<
   },
   woken: {
     icon: RotateCw,
-    label: 'Woken by a message from',
+    label: 'Went on after a message from',
     tone: 'muted',
   },
   done: { icon: CircleCheck, label: 'Done', tone: 'success' },
@@ -185,7 +185,8 @@ const CALL_STATUS: Partial<Record<MemberEventKind, ThreadStatusView>> = {
 /**
  * The line every event card opens with: what happened, the short name of what
  * it happened in, who it involved, and whether it waits on the reader. Each
- * part's slot is `slot` followed by what it is.
+ * part's slot is `slot` followed by what it is. A `member` with no room on the
+ * label's line stands on the next one, under the label, its dot clipped away.
  */
 export function EventLine({
   icon,
@@ -195,7 +196,6 @@ export function EventLine({
   handle = null,
   member = null,
   waiting = false,
-  headingGivesWay = false,
 }: {
   icon: LucideIcon;
   tone: EventTone;
@@ -204,47 +204,39 @@ export function EventLine({
   handle?: string | null;
   member?: string | null;
   waiting?: boolean;
-  headingGivesWay?: boolean;
 }): React.JSX.Element {
   const Icon = icon;
   return (
-    <p
-      className={cn(
-        'flex min-w-0 items-center text-[12px] leading-4 text-muted-foreground',
-        headingGivesWay ? 'flex-wrap gap-x-1.5 gap-y-0.5' : 'gap-1.5',
-      )}>
-      <Icon
-        aria-hidden="true"
-        className={cn('size-3.5 shrink-0', ICON_TONE[tone])}
-      />
-      <span
-        data-slot={`${slot}-label`}
-        title={headingGivesWay ? label : undefined}
-        className={cn(
-          'font-medium',
-          headingGivesWay ? 'min-w-0 truncate' : 'shrink-0',
-        )}>
-        {label}
+    <p className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
+      <span className="flex min-w-0 flex-1 items-start gap-1.5">
+        <Icon
+          aria-hidden="true"
+          className={cn('mt-px size-3.5 shrink-0', ICON_TONE[tone])}
+        />
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5 overflow-x-clip">
+          <span className="flex shrink-0 items-center gap-1.5">
+            <span data-slot={`${slot}-label`} className="font-medium">
+              {label}
+            </span>
+            {handle === null ? null : (
+              <span
+                data-slot={`${slot}-handle`}
+                className="rounded-sm bg-muted px-1 font-mono text-foreground/80">
+                {handle}
+              </span>
+            )}
+          </span>
+          {member === null ? null : (
+            <span
+              data-slot={`${slot}-member`}
+              title={member}
+              className="relative flex min-w-0">
+              <span className="absolute right-full mr-[3px]">· </span>
+              <span className="truncate">{member}</span>
+            </span>
+          )}
+        </span>
       </span>
-      {handle === null ? null : (
-        <span
-          data-slot={`${slot}-handle`}
-          className="shrink-0 rounded-sm bg-muted px-1 font-mono text-foreground/80">
-          {handle}
-        </span>
-      )}
-      {member === null ? null : (
-        <span
-          data-slot={`${slot}-member`}
-          title={member}
-          className={cn(
-            'min-w-0 truncate',
-            // Cut on the label's line down to 6rem, then moved under the label.
-            headingGivesWay && 'max-w-max grow basis-24',
-          )}>
-          · {member}
-        </span>
-      )}
       {waiting ? (
         <span
           data-slot={`${slot}-waiting`}
@@ -520,17 +512,11 @@ function memberIdentity(
   };
 }
 
-function OpenCallButton({
-  callId,
-  open,
-}: {
-  callId: string;
-  open: () => void;
-}): React.JSX.Element {
+function OpenCallButton({ open }: { open: () => void }): React.JSX.Element {
   return (
     <ThreadActionButton
       slot="agent-event-open-call"
-      label={`Open ${callId}`}
+      label="Open call"
       title="Show this call in the conversation"
       icon={<SquareArrowOutUpRight aria-hidden="true" />}
       onClick={() => open()}>
@@ -623,7 +609,6 @@ export const MemberEventCard = memo(function MemberEventCard({
               glyph: workingOn.status,
             },
       )}
-      handle={callId}
       member={tail}
       waiting={waiting}
       text={text}
@@ -631,9 +616,7 @@ export const MemberEventCard = memo(function MemberEventCard({
       outcome={outcome}
       memoryKey={memoryKey}
       actions={
-        callId === null || open === null ? null : (
-          <OpenCallButton callId={callId} open={open} />
-        )
+        callId === null || open === null ? null : <OpenCallButton open={open} />
       }
       data={{
         'data-member': memberId ?? undefined,
@@ -656,7 +639,7 @@ export function MemberEventLine({
   kind: MemberEventKind;
   memberId: string | null;
   callId: string;
-  /** What the line says after the call's id. */
+  /** What the line says after its label. */
   text: string;
 }): React.JSX.Element {
   const reveal = useContext(RevealCallContext);
@@ -672,13 +655,10 @@ export function MemberEventLine({
           tone={meta.tone}
           label={meta.label}
           slot="agent-event"
-          handle={callId}
           member={text}
         />
       }
-      actions={
-        open === null ? null : <OpenCallButton callId={callId} open={open} />
-      }
+      actions={open === null ? null : <OpenCallButton open={open} />}
       data={{
         'data-member': memberId ?? undefined,
         'data-call': callId,

@@ -227,7 +227,7 @@ describe('WaitingItemsCard', () => {
     });
     expect(updateMemory).toHaveBeenCalledWith({
       memoryId: 'm1',
-      updateMemoryDto: { status: 'active' },
+      updateMemoryDto: { status: 'active', from: 'pending' },
     });
     expect(store.reloadMemories).toHaveBeenCalled();
 
@@ -386,6 +386,22 @@ describe('WaitingItemsCard', () => {
       });
       expect(made.rejectKnowledgeRevision).not.toHaveBeenCalled();
       expect(made.store.reloadKnowledge).toHaveBeenCalled();
+    });
+
+    it('names the project a moved document stands in now, never its id', async () => {
+      const made = storeOf({ knowledge: new Map([[head.id, head]]) });
+      const moved = aKnowledgeRevision({ id: 'rev-1', movedFrom: 'global' });
+      made.readKnowledgeRevision.mockResolvedValue({
+        ...moved,
+        document: { ...moved.document, place: 'project:proj-1' },
+      });
+      draw(made.store, row);
+      await act(async () => {
+        buttonNamed('Review')!.click();
+      });
+
+      expect(buttonIn(dialogOf(), 'Approve for Billing')).toBeDefined();
+      expect(dialogOf().textContent).not.toContain('proj-1');
     });
 
     it('rejects the revision by id', async () => {

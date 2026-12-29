@@ -23,6 +23,11 @@ export class AnswerAgentTool extends CallMcpTool {
   ): Promise<CallEnvelope> {
     return (
       validateAnswerAgentArgs(args) ??
+      (await this.agents.aboutPending(
+        context.runId,
+        'answer',
+        args.call_id as string,
+      )) ??
       this.calls.answerAgent(context.runId, context.caller, {
         call_id: args.call_id as string,
         answer: args.answer as string,

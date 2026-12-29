@@ -21,7 +21,7 @@ import { EmbeddingIndexService } from '../services/embedding-index.service';
 
 /**
  * Search by meaning. The config is Electron main's to push from settings.json;
- * the status is read by Settings → Search.
+ * the status is read by Settings → Knowledge and search.
  */
 @Controller('v1/embeddings')
 @ApiTags('embeddings')

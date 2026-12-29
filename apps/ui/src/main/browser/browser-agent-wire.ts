@@ -1,10 +1,16 @@
 import { z } from 'zod';
 
 import {
+  PLUGIN_PICTURE_MAX_WIDTH,
+  PLUGIN_PICTURE_MIN_WIDTH,
+} from '../../shared/artifact-preview-route';
+import {
   BROWSER_TAB_NAME_MAX,
   BROWSER_TAB_NAME_PATTERN,
   PROFILE_COLORS,
 } from '../../shared/contracts';
+import { isPluginPagePath } from '../../shared/plugin-page-address';
+import { THEME_IDS } from '../../shared/themes';
 
 /**
  * One operation an agent asks of a chat's in-app browser, relayed by the
@@ -177,6 +183,22 @@ export const browserOpSchema = z.discriminatedUnion('kind', [
       dark: previewAddresses,
     }),
   }),
+  z.strictObject({
+    kind: z.literal('pluginPicture'),
+    src: z.string().refine(isPluginPagePath, 'is not a plugin page'),
+    width: z
+      .number()
+      .int()
+      .min(PLUGIN_PICTURE_MIN_WIDTH)
+      .max(PLUGIN_PICTURE_MAX_WIDTH),
+    theme: z.enum(THEME_IDS),
+    sample: z.unknown(),
+  }),
+  z.strictObject({
+    kind: z.literal('codeStamp'),
+    folder: z.string().min(1).max(4096).startsWith('/'),
+    touchedSince: z.number().finite().optional(),
+  }),
 ]);
 
 export type BrowserOp = z.infer<typeof browserOpSchema>;
@@ -234,6 +256,18 @@ export interface PreviewShot {
   unsettled?: PreviewUnsettled;
 }
 
+/** A plugin's page to picture on its sample, as the daemon asks for it. */
+export type PluginPictureInput = Omit<
+  Extract<BrowserOp, { kind: 'pluginPicture' }>,
+  'kind'
+>;
+
+/** The picture of a plugin's page and the height it shows, CSS pixels. */
+export interface PluginPicture {
+  png: string;
+  height: number;
+}
+
 export type BrowserReply =
   | {
       id: string;
@@ -243,6 +277,8 @@ export type BrowserReply =
       viewPng?: string;
       tab?: string;
       shots?: PreviewShot[];
+      /** The height `png` shows of a pictured plugin page, CSS pixels. */
+      pictureHeight?: number;
     }
   | {
       id: string;

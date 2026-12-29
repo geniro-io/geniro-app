@@ -52,6 +52,12 @@ import type {
   TurnIo,
 } from '../adapter.types';
 import type { AgentModelParameter, AgentSkillsInput } from '../adapter.types';
+import { TITLE_SYSTEM_PROMPT, titlePrompt } from '../utils/title-prompt.utils';
+import {
+  LONG_HAIKU_COST_USD,
+  longHaikuBill,
+  longHaikuPrices,
+} from './__tests__/long-haiku-turn';
 import { ClaudeAdapter } from './claude.adapter';
 import {
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
@@ -225,7 +231,7 @@ describe('ClaudeAdapter', () => {
           cacheCreationTokens: null,
           thinkingTokens: null,
           contextTokens: 1,
-          firstRequestContextTokens: 1,
+          firstRequestContextTokens: null,
           contextWindowTokens: null,
           contextModel: null,
           costUsd: 0.01,
@@ -5109,6 +5115,177 @@ describe('ClaudeAdapter — a resumed process’s first cost', () => {
   });
 });
 
+describe('ClaudeAdapter — a fresh session’s first cost', () => {
+  class ArgsAdapter extends ClaudeAdapter {
+    args(input: AgentTurnInput): string[] {
+      return this.buildArgs(input);
+    }
+
+    line(obj: unknown): AgentEvent[] {
+      return this.mapMessage(obj);
+    }
+  }
+
+  it('bills the figure Claude reports past the context price tier, then only what the next turn adds', () => {
+    const adapter = new ArgsAdapter({ prices: longHaikuPrices });
+    const args = adapter.args({
+      prompt: 'go',
+      cwd: '/proj',
+      model: 'claude-haiku-5-5',
+    });
+    const sessionId = args[args.indexOf(CLAUDE_SESSION_ID_FLAG) + 1];
+    const turn = (total: number, apiMs: number) => {
+      adapter.line({ type: 'system', subtype: 'init', session_id: sessionId });
+      const done = adapter
+        .line({
+          type: 'result',
+          subtype: 'success',
+          session_id: sessionId,
+          duration_ms: 14_639,
+          duration_api_ms: apiMs,
+          ...longHaikuBill(total),
+          result: 'ok',
+        })
+        .find((event) => event.type === 'turn_complete');
+      return done?.type === 'turn_complete' ? done.usage : null;
+    };
+
+    const first = turn(LONG_HAIKU_COST_USD, 13_000);
+    expect(first?.costUsd).toBeCloseTo(LONG_HAIKU_COST_USD, 8);
+    expect(first?.estimatedCostUsd).toBeUndefined();
+    expect(first?.apiMs).toBe(13_000);
+
+    const second = turn(0.2, 15_000);
+    expect(second?.costUsd).toBeCloseTo(0.02594663, 8);
+    expect(second?.apiMs).toBe(2_000);
+  });
+
+  describe('after a daemon quit and a restart', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    });
+
+    function restartedDaemon() {
+      const profile = mkdtempSync(join(tmpdir(), 'claude-fresh-cost-'));
+      const costTotalsPath = join(profile, 'session-costs.json');
+      const turnInput: AgentTurnInput = {
+        prompt: 'go',
+        cwd: profile,
+        configDir: profile,
+      };
+      const before = new ArgsAdapter({ costTotalsPath });
+      const args = before.args(turnInput);
+      const sessionId = args[args.indexOf(CLAUDE_SESSION_ID_FLAG) + 1]!;
+      const billed = (adapter: ArgsAdapter, total: number) => {
+        const done = adapter
+          .line({
+            type: 'result',
+            subtype: 'success',
+            session_id: sessionId,
+            total_cost_usd: total,
+            duration_ms: 5_000,
+            usage: { input_tokens: 0, output_tokens: 0 },
+            result: '',
+          })
+          .find((event) => event.type === 'turn_complete');
+        return done?.type === 'turn_complete' ? done.usage?.costUsd : null;
+      };
+      return {
+        settledTurn: (total: number) => {
+          expect(billed(before, total)).not.toBeNull();
+          vi.runAllTimers();
+        },
+        turnEndedAsItQuit: (total: number) => billed(before, total),
+        filedAsItQuit: (costUsd: number) =>
+          before.noteSpendRecorded(sessionId, costUsd),
+        nextTurn: (
+          restored: number | 'none saved' | 'unreadable',
+          total: number,
+        ) => {
+          const folder = join(profile, 'projects', '-Users-x');
+          const transcript = join(folder, `${sessionId}.jsonl`);
+          mkdirSync(folder, { recursive: true });
+          if (restored === 'unreadable') {
+            mkdirSync(transcript);
+          } else {
+            const line =
+              restored === 'none saved'
+                ? { type: 'user', sessionId }
+                : { type: 'cost-state', sessionId, totalCostUSD: restored };
+            writeFileSync(transcript, `${JSON.stringify(line)}\n`);
+          }
+          const after = new ArgsAdapter({ costTotalsPath });
+          after.args({ ...turnInput, resumeSessionId: sessionId });
+          after.line({
+            type: 'system',
+            subtype: 'init',
+            session_id: sessionId,
+          });
+          return billed(after, total);
+        },
+      };
+    }
+
+    it('does not bill a first turn filed at the quit a second time', () => {
+      const daemon = restartedDaemon();
+      daemon.filedAsItQuit(0.1);
+
+      expect(daemon.nextTurn(0.1, 0.12)).toBeCloseTo(0.02, 8);
+    });
+
+    it('does not bill a later turn filed at the quit a second time', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn(0.54, 0.73)).toBeCloseTo(0.19, 8);
+    });
+
+    it('does not bill a turn that ended right before the quit a second time', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      expect(daemon.turnEndedAsItQuit(0.48)).toBeCloseTo(0.11, 8);
+
+      expect(daemon.nextTurn(0.48, 0.71)).toBeCloseTo(0.23, 8);
+    });
+
+    it('bills what the CLI spent after the figure filed at the quit', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn(0.6, 0.79)).toBeCloseTo(0.25, 8);
+    });
+
+    it('bills only new work when the CLI was killed before saving what was filed', () => {
+      const daemon = restartedDaemon();
+      daemon.settledTurn(0.37);
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn(0.37, 0.56)).toBeCloseTo(0.19, 8);
+    });
+
+    it('bills the whole next turn when the CLI was killed before it ever saved a total', () => {
+      const daemon = restartedDaemon();
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn('none saved', 0.19)).toBeCloseTo(0.19, 8);
+    });
+
+    it('measures from the filed total when the transcript cannot be read', () => {
+      const daemon = restartedDaemon();
+      daemon.filedAsItQuit(0.17);
+
+      expect(daemon.nextTurn('unreadable', 0.36)).toBeCloseTo(0.19, 8);
+    });
+  });
+});
+
 describe('ClaudeAdapter — editing the profile’s MCP servers', () => {
   /** A profile directory holding `.claude.json` with `config`. */
   function profile(config: Record<string, unknown>, mode = 0o644): string {
@@ -5749,59 +5926,221 @@ describe('ClaudeAdapter — what a model name resolves to', () => {
   });
 });
 
-describe('ClaudeAdapter.askOnce', () => {
-  it('asks a throwaway `-p` turn on the cheap model outside any project, and answers its result', async () => {
+describe('ClaudeAdapter.generateTitle', () => {
+  const input = {
+    opening: 'Fix the CSV export',
+    reply: 'On it.',
+    latest: null,
+    model: 'opus',
+    configDir: '/Users/x/.claude-work',
+  };
+
+  it("names a chat on the light model and Geniro's own system prompt, under the run's profile", async () => {
     const { groupSpawnFn, captured } = fakeListing(
-      JSON.stringify({ subtype: 'success', result: '[{"id":"n1"}]' }),
+      JSON.stringify({
+        subtype: 'success',
+        session_id: 's1',
+        result: '"Fix the CSV export."',
+        total_cost_usd: 0.0002,
+        usage: { input_tokens: 890, output_tokens: 17 },
+      }),
     );
-    const answer = await new ClaudeAdapter({ groupSpawnFn }).askOnce({
-      prompt: 'Sort these',
-      model: null,
-      configDir: '/Users/x/.claude-work',
+    await expect(
+      new ClaudeAdapter({ groupSpawnFn }).generateTitle(input),
+    ).resolves.toMatchObject({
+      title: 'Fix the CSV export',
+      model: 'haiku',
+      usage: { costUsd: 0.0002, inputTokens: 890, outputTokens: 17 },
     });
-    expect(answer).toBe('[{"id":"n1"}]');
-    expect(captured.args).toEqual(
-      expect.arrayContaining(['-p', '--strict-mcp-config', 'Sort these']),
-    );
-    expect(captured.args![captured.args!.indexOf('--model') + 1]).toBe('haiku');
+    const args = captured.args!;
+    expect(args[args.indexOf('--model') + 1]).toBe('haiku');
+    expect(args[args.indexOf('--system-prompt') + 1]).toBe(TITLE_SYSTEM_PROMPT);
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+    expect(args).not.toContain('--setting-sources');
+    expect(args.at(-1)).toBe(titlePrompt(input));
     expect(String(captured.options?.cwd)).toContain('geniro-ask-');
     expect(captured.options?.env).toMatchObject({
       CLAUDE_CONFIG_DIR: '/Users/x/.claude-work',
+      CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
     });
   });
 
-  it('asks at the chosen model, effort and fast mode, as a chat turn would', async () => {
-    const { groupSpawnFn, captured } = fakeListing(
-      JSON.stringify({ subtype: 'success', result: '[]' }),
+  it('keeps what a refusal cost, and gives it no title', async () => {
+    const { groupSpawnFn } = fakeListing(
+      JSON.stringify({
+        is_error: true,
+        session_id: 's1',
+        result: 'Credit balance is too low',
+        total_cost_usd: 0.0002,
+        usage: { input_tokens: 890, output_tokens: 0 },
+      }),
     );
-    await new ClaudeAdapter({ groupSpawnFn }).askOnce({
-      prompt: 'Sort these',
-      model: 'opus',
-      configDir: null,
+    await expect(
+      new ClaudeAdapter({ groupSpawnFn }).generateTitle(input),
+    ).resolves.toMatchObject({ title: null, usage: { costUsd: 0.0002 } });
+  });
+});
+
+describe('ClaudeAdapter.askPlain', () => {
+  const reply = {
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    session_id: '2b289391-50b6-4152-ba11-71ee42d98d96',
+    total_cost_usd: 0.0001424,
+    usage: {
+      input_tokens: 1339,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+      output_tokens: 17,
+      output_tokens_details: { thinking_tokens: 0 },
+    },
+    modelUsage: {
+      'claude-haiku-5-5': {
+        inputTokens: 1339,
+        outputTokens: 17,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        costUSD: 0.0001424,
+        contextWindow: 1000000,
+      },
+    },
+    result: 'Now write the tests for the CSV export | 40',
+  };
+  const ask = {
+    system: 'Guess the next message',
+    prompt: '<conversation>',
+    model: 'haiku',
+    configDir: '/Users/x/.claude-work',
+  };
+
+  it("sends only the caller's words: no tools, hooks, personal instructions or saved session", async () => {
+    const { groupSpawnFn, captured } = fakeListing(JSON.stringify(reply));
+    await new ClaudeAdapter({ groupSpawnFn }).askPlain(ask);
+    const args = captured.args!;
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+    expect(args[args.indexOf('--system-prompt') + 1]).toBe(ask.system);
+    expect(args[args.indexOf('--model') + 1]).toBe('haiku');
+    expect(args).toContain('--no-session-persistence');
+    expect(args.at(-1)).toBe(ask.prompt);
+    expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toMatchObject({
+      disableAllHooks: true,
+    });
+    expect(captured.options?.env).toMatchObject({
+      CLAUDE_CONFIG_DIR: '/Users/x/.claude-work',
+      CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+      CLAUDE_CODE_ENABLE_CFC: '0',
+      DISABLE_PROMPT_CACHING: '1',
+    });
+  });
+
+  it('asks at the chosen effort and fast mode, as a chat turn would', async () => {
+    const { groupSpawnFn, captured } = fakeListing(JSON.stringify(reply));
+    await new ClaudeAdapter({ groupSpawnFn }).askPlain({
+      ...ask,
       effort: 'high',
       modelParameters: { [CLAUDE_FAST_MODE_PARAMETER_ID]: 'true' },
     });
     const args = captured.args!;
-    expect(args[args.indexOf('--model') + 1]).toBe('opus');
     expect(args[args.indexOf('--effort') + 1]).toBe('high');
-    expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toEqual({
-      crossSessionInbound: 'refuse',
+    expect(JSON.parse(args[args.indexOf('--settings') + 1]!)).toMatchObject({
       [CLAUDE_FAST_MODE_PARAMETER_ID]: true,
     });
-    expect(args.at(-1)).toBe('Sort these');
   });
 
-  it('answers null for a failed turn', async () => {
+  it('answers what the CLI said and exactly what it says it cost', async () => {
+    const { groupSpawnFn } = fakeListing(JSON.stringify(reply));
+    await expect(
+      new ClaudeAdapter({ groupSpawnFn }).askPlain(ask),
+    ).resolves.toMatchObject({
+      text: reply.result,
+      usage: { costUsd: 0.0001424, inputTokens: 1339, outputTokens: 17 },
+    });
+  });
+
+  it('answers the CLI’s figure for a reply past the context price tier', async () => {
     const { groupSpawnFn } = fakeListing(
-      JSON.stringify({ is_error: true, result: 'Not logged in' }),
+      JSON.stringify({ ...reply, ...longHaikuBill() }),
+    );
+
+    const { usage } = await new ClaudeAdapter({
+      groupSpawnFn,
+      prices: longHaikuPrices,
+    }).askPlain(ask);
+
+    expect(usage?.costUsd).toBeCloseTo(LONG_HAIKU_COST_USD, 8);
+    expect(usage?.estimatedCostUsd).toBeUndefined();
+  });
+
+  it.each(['', '  '])(
+    "starts no CLI on a blank model (%j), which it would answer on the account's own",
+    async (model) => {
+      const { groupSpawnFn, captured } = fakeListing(JSON.stringify(reply));
+      await expect(
+        new ClaudeAdapter({ groupSpawnFn }).askPlain({ ...ask, model }),
+      ).resolves.toEqual({ text: null, usage: null, failure: 'refused' });
+      expect(captured.args).toBeUndefined();
+    },
+  );
+
+  it('keeps the spend of a turn that failed, and invents none for an unreadable reply', async () => {
+    const failed = fakeListing(
+      JSON.stringify({ ...reply, is_error: true, result: 'Overloaded' }),
     );
     await expect(
-      new ClaudeAdapter({ groupSpawnFn }).askOnce({
-        prompt: 'Sort these',
-        model: null,
-        configDir: null,
-      }),
-    ).resolves.toBeNull();
+      new ClaudeAdapter({ groupSpawnFn: failed.groupSpawnFn }).askPlain(ask),
+    ).resolves.toMatchObject({ text: null, usage: { costUsd: 0.0001424 } });
+    const garbled = fakeListing('Not logged in');
+    await expect(
+      new ClaudeAdapter({ groupSpawnFn: garbled.groupSpawnFn }).askPlain(ask),
+    ).resolves.toEqual({ text: null, usage: null, failure: 'refused' });
+  });
+
+  it.each([
+    [
+      'limited',
+      {
+        is_error: true,
+        result: "You've hit your session limit · resets 3pm (Europe/Kyiv)",
+      },
+    ],
+    [
+      'unreachable',
+      {
+        is_error: true,
+        api_error: 'connection_failed',
+        result: 'API Error: Connection error.',
+      },
+    ],
+    [
+      'refused',
+      { is_error: true, result: 'Not logged in · Please run /login' },
+    ],
+  ])(
+    'tells a cause that passes from one it does not: %s',
+    async (failure, row) => {
+      const { groupSpawnFn } = fakeListing(
+        `${JSON.stringify({ type: 'result', ...row })}\nsome diagnostics`,
+      );
+      await expect(
+        new ClaudeAdapter({ groupSpawnFn }).askPlain(ask),
+      ).resolves.toEqual({ text: null, usage: null, failure });
+    },
+  );
+
+  it("counts another model's own weekly window for that model only", () => {
+    const adapter = new ClaudeAdapter();
+    const window = (label: string) => ({
+      key: label,
+      label,
+      percent: 95,
+      resetsAt: null,
+    });
+    const covered = (label: string) =>
+      adapter.planWindowCovers(window(label), 'haiku');
+    expect(covered('Current week')).toBe(true);
+    expect(covered('Current week · Haiku')).toBe(true);
+    expect(covered('Current week · Fable')).toBe(false);
   });
 });
 

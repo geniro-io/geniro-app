@@ -91,6 +91,7 @@ function apiReturning(
       totals: { costUsd, costedTurns },
       activeSpans: [],
       pausedSpans: [],
+      workingSince: null,
     } as unknown as Awaited<ReturnType<ChatsApi['readChatTotals']>>),
   };
 }
@@ -141,6 +142,7 @@ describe('useChatTotals', () => {
         },
         activeSpans: [],
         pausedSpans: [],
+        workingSince: null,
       } as unknown as Awaited<ReturnType<ChatsApi['readChatTotals']>>),
     };
 
@@ -165,6 +167,7 @@ describe('useChatTotals', () => {
         },
         activeSpans: [],
         pausedSpans: [],
+        workingSince: null,
       } as unknown as Awaited<ReturnType<ChatsApi['readChatTotals']>>),
     };
     const el = mount({ api: readOnly, runId: 'run-1', settledTurns: 0 });
@@ -187,6 +190,7 @@ describe('useChatTotals', () => {
         },
         activeSpans: [],
         pausedSpans: [],
+        workingSince: null,
       } as unknown as Awaited<ReturnType<ChatsApi['readChatTotals']>>),
     };
     const again = mount({ api: neither, runId: 'run-2', settledTurns: 0 });
@@ -231,6 +235,7 @@ describe('useChatTotals', () => {
           { startMs: 10, endMs: 20 },
           { startMs: 30, endMs: null },
         ],
+        workingSince: null,
       } as unknown as Awaited<ReturnType<ChatsApi['readChatTotals']>>),
     };
     const el = mount({ api, runId: 'run-1', settledTurns: 0 });
@@ -255,6 +260,7 @@ describe('useChatTotals', () => {
       totals: { costUsd: 4.89, costedTurns: 1 },
       activeSpans: [],
       pausedSpans: [],
+      workingSince: null,
     } as unknown as Awaited<ReturnType<ChatsApi['readChatTotals']>>);
     await announce({ runId: 'run-1', spendUpdatedAt: 1_788_358_173_608 });
 

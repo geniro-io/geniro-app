@@ -6,14 +6,15 @@ import {
 } from './settings-attention';
 
 describe('settingsWaitingCounts', () => {
-  it('sums Agents (updates and sign-ins) and Memory into the total', () => {
+  it('sums General, Agents (updates and sign-ins) and Memory into the total', () => {
     expect(
       settingsWaitingCounts({
         cliUpdatesAvailable: 0,
         cliSignInsNeeded: 1,
         memoryWaiting: 3,
+        suggestedRepliesNeedUser: true,
       }),
-    ).toEqual({ agents: 1, memory: 3, total: 4 });
+    ).toEqual({ general: 1, agents: 1, memory: 3, total: 5 });
   });
 
   it('counts a Memory reading that has not landed as nothing', () => {
@@ -22,8 +23,9 @@ describe('settingsWaitingCounts', () => {
         cliUpdatesAvailable: 0,
         cliSignInsNeeded: 0,
         memoryWaiting: null,
+        suggestedRepliesNeedUser: false,
       }),
-    ).toEqual({ agents: 0, memory: 0, total: 0 });
+    ).toEqual({ general: 0, agents: 0, memory: 0, total: 0 });
   });
 });
 
@@ -33,13 +35,14 @@ describe('settingsWaitingTitles', () => {
       cliUpdatesAvailable: 2,
       cliSignInsNeeded: 1,
       memoryWaiting: 3,
+      suggestedRepliesNeedUser: true,
     });
 
     expect(titles.agents).toBe(
       '2 agent updates available · 1 account needs sign-in',
     );
     expect(titles.total).toBe(
-      '2 agent updates available · 1 account needs sign-in · 3 waiting for your review',
+      'Suggested replies need a model · 2 agent updates available · 1 account needs sign-in · 3 waiting for your review',
     );
   });
 
@@ -49,6 +52,7 @@ describe('settingsWaitingTitles', () => {
         cliUpdatesAvailable: 0,
         cliSignInsNeeded: 2,
         memoryWaiting: 0,
+        suggestedRepliesNeedUser: false,
       }).total,
     ).toBe('2 accounts need sign-in');
   });

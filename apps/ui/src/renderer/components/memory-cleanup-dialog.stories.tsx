@@ -214,6 +214,7 @@ const meta = {
     error: null,
     selected: new Set<string>(),
     tickSkipped: null,
+    tickCut: false,
     ticking: false,
     forgetting: false,
     onToggle: () => undefined,

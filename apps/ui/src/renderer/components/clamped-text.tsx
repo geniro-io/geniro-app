@@ -6,6 +6,9 @@ import { FoldChevron } from './ui/fold-chevron';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
+const withoutEmptyLines = (text: string): string =>
+  text.replace(/\n(?:[ \t]*\n)+/g, '\n');
+
 const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
   variants: {
     clamp: {
@@ -20,8 +23,9 @@ const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
 
 /**
  * Text held to a few lines, with a › Show more / ⌄ Show less toggle that
- * appears only when the text is cut, pressed 40px tall on a phone. Given `onOpen`, the toggle opens the whole text
- * elsewhere instead of unfolding it in place. Given `expanded`, whether it is
+ * appears only when the text is cut, pressed 44px tall on a phone. Given `onOpen`, the toggle opens the whole text
+ * elsewhere instead of unfolding it in place. Cut text drops its empty lines,
+ * so the … always ends a line with words. Given `expanded`, whether it is
  * unfolded is the caller's, told through `onExpandedChange`.
  */
 export function ClampedText({
@@ -38,6 +42,7 @@ export function ClampedText({
   onExpandedChange,
   toggleLabel,
   title,
+  cut = false,
 }: {
   text: string;
   lines: 2 | 3 | 4 | 10;
@@ -56,6 +61,8 @@ export function ClampedText({
   onExpandedChange?: (expanded: boolean) => void;
   /** What the in-place toggle says, unfolded or not; Show more / Show less without it. */
   toggleLabel?: (expanded: boolean) => React.ReactNode;
+  /** `text` is only the start of the whole, so the toggle is offered even when it fits. */
+  cut?: boolean;
 }): React.JSX.Element {
   const bodyRef = useRef<HTMLParagraphElement | null>(null);
   const [ownExpanded, setOwnExpanded] = useState(false);
@@ -68,6 +75,11 @@ export function ClampedText({
     }
   };
   const [overflowing, setOverflowing] = useState(false);
+  /** The text whose empty lines were dropped to fit more of it, and the width that asked for it. */
+  const [tight, setTight] = useState<{ text: string; width: number } | null>(
+    null,
+  );
+  const squeezed = tight?.text === text && !expanded;
 
   useLayoutEffect(() => {
     if (expanded) {
@@ -77,8 +89,16 @@ export function ClampedText({
     if (body === null) {
       return;
     }
-    return watchClampedBody(body, setOverflowing);
-  }, [expanded, text]);
+    return watchClampedBody(body, (isCut) => {
+      const width = body.clientWidth;
+      setOverflowing(isCut);
+      if (isCut && !squeezed && withoutEmptyLines(text) !== text) {
+        setTight({ text, width });
+      } else if (!isCut && squeezed && tight.width !== width) {
+        setTight(null);
+      }
+    });
+  }, [expanded, text, squeezed, tight]);
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -91,17 +111,17 @@ export function ClampedText({
           className,
         )}>
         {lead}
-        {text}
+        {squeezed ? withoutEmptyLines(text) : text}
       </p>
-      {overflowing || expanded || actions !== undefined ? (
+      {overflowing || cut || expanded || actions !== undefined ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {overflowing || expanded ? (
+          {overflowing || cut || expanded ? (
             <button
               type="button"
               aria-expanded={onOpen === undefined ? expanded : undefined}
               onClick={onOpen ?? toggle}
               className={cn(
-                'self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:items-center max-sm:gap-[3px]',
+                'self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground max-sm:text-[13px] max-sm:inline-flex max-sm:items-center max-sm:gap-[3px]',
                 PHONE_TOUCH_REACH_CLASS,
                 toggleClassName,
               )}>

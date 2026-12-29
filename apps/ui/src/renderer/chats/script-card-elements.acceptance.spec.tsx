@@ -397,7 +397,7 @@ describe('C3 — a question and a call stay in the flow, and the card links to t
     const links = all(card, '[data-slot="script-link"]');
     expect(links.map((node) => node.tagName)).toEqual(['BUTTON', 'BUTTON']);
     expect(links[0]?.textContent ?? null).toContain('Asked you a question');
-    expect(links[1]?.textContent ?? null).toContain('open in Team activity');
+    expect(links[1]?.textContent ?? null).toContain('open the call');
 
     clickOn(links[0]!);
     expect(jump).toHaveBeenLastCalledWith(question.seq);
@@ -515,6 +515,27 @@ describe('C4 — a card with an element opens on first draw; a card of plain cal
     expect(
       cardOf(folded).querySelector('[data-slot="script-body"]'),
     ).toBeNull();
+  });
+});
+
+describe('a thread answered for the user in a script with another call', () => {
+  it('says what was answered and where, with the card open', () => {
+    const open = drawn([
+      executeCall('ans', ['answer_question', 'list_tasks']),
+      innerCall('ans', 'ans#1', 'answer_question', { thread: 't1' }),
+      innerResult(
+        'ans',
+        'ans#1',
+        '{"status":"answered","thread":"t1","runId":"asker","title":"Retry policy","answer":"Exponential","delivered":true}',
+      ),
+      innerCall('ans', 'ans#2', 'list_tasks', {}),
+      innerResult('ans', 'ans#2', '[]'),
+      executeResult('ans', 2),
+    ]);
+    expect(
+      cardOf(open).querySelector('[data-slot="thread-answer-card"]')
+        ?.textContent,
+    ).toBe('Answered for you: ExponentialRetry policy');
   });
 });
 

@@ -1,25 +1,20 @@
-import { AppWindow, ArrowUpRight, MessageSquare, X } from 'lucide-react';
+import { ArrowUpRight, X } from 'lucide-react';
 import type { ComponentProps } from 'react';
 
 import { RowActionsMenu } from './row-actions-menu';
 import {
-  STACKED_ACTION_HEIGHT,
-  STACKED_ACTION_VARIANT,
   ThreadActionButton,
   type ThreadActionForm,
   ThreadHeadIcon,
 } from './thread-head';
-import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
 type Emphasis = 'secondary' | 'quiet';
 
-const OPEN_CHAT_TITLE =
-  "Open this thread's chat beside the page, without leaving it";
-const GO_TO_TITLE = "Go to this thread's page in Chats";
+const GO_TO_TITLE = 'Open this chat';
 
 /**
- * A card's press after its ways into the thread — Dismiss, Archive, Retry: a
+ * A card's press after its way into the chat — Hide, Archive, Try again: a
  * button of the row on a wide screen, an entry of the card's ⋯ menu on a phone.
  * `value` names it, and the button's slot is the card's slot followed by it.
  */
@@ -36,17 +31,17 @@ export interface ThreadCardSecondaryAction {
   busy?: boolean;
 }
 
-/** Dismiss a thread's card on every device, until its next finish brings a new one. */
+/** Hide a chat's card on every device, until its next finish brings a new one. */
 export function dismissCardAction(
   title: string,
   onDismiss: () => void,
 ): ThreadCardSecondaryAction {
   return {
     value: 'dismiss',
-    word: 'Dismiss',
-    label: `Dismiss ${title}`,
+    word: 'Hide',
+    label: `Hide ${title}`,
     title:
-      "Remove this card on every device; the thread's next finish brings a new one",
+      'Remove this card on every device and keep the chat; its next finish brings a new one',
     icon: <X aria-hidden="true" />,
     onPress: onDismiss,
   };
@@ -54,76 +49,45 @@ export function dismissCardAction(
 
 /**
  * A thread card's action row, in the one order every card uses: `lead` (the
- * card's main press, Reply where it has one), Open chat (the thread shown where
- * the page shows threads), Go to thread (its page in Chats), the secondary
- * presses, then the ⋯ menu. On a wide screen the secondary presses are buttons
- * of the row and no ⋯ is drawn; on a phone they move into the ⋯ menu, so the row
- * keeps the main press and the two ways in. New popup is not in the row: each
- * card draws `ThreadPopOutButton` at its top. Each part is drawn only when
- * given; none given draws nothing.
+ * card's main press, Reply where it has one), Open chat,
+ * the secondary presses, then the ⋯ menu. On a wide screen the secondary presses
+ * are buttons of the row and no ⋯ is drawn; on a phone they move into the ⋯
+ * menu, so the row keeps the main press and the way in. Each part is drawn only
+ * when given; none given draws nothing.
  */
 export function ThreadCardActions({
   slot,
   title,
   lead,
-  onOpen,
   onGoTo,
   secondary = [],
   emphasis,
-  form,
   iconOnly = false,
 }: {
   slot: string;
   /** The thread's title, which the buttons' labels name. */
   title: string;
   lead?: React.ReactNode;
-  onOpen: (() => void) | null;
   onGoTo: (() => void) | null;
   secondary?: readonly ThreadCardSecondaryAction[];
   /** How the presses stand among a Needs you gallery card's footer buttons. */
   emphasis?: Emphasis;
-  form?: ThreadActionForm;
-  /** Draws the two ways in as icon buttons, named by their tooltips, for a head with no room for their words. */
+  /** Draws the way in as an icon button, named by its tooltip, for a head with no room for its words. */
   iconOnly?: boolean;
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   const inRow = phone ? [] : secondary;
   const inMenu = phone ? secondary : [];
-  if (
-    (lead ?? null) === null &&
-    onOpen === null &&
-    onGoTo === null &&
-    secondary.length === 0
-  ) {
+  if ((lead ?? null) === null && onGoTo === null && secondary.length === 0) {
     return null;
   }
   return (
     <>
       {lead}
-      {onOpen === null ? null : iconOnly ? (
-        <ThreadHeadIcon
-          slot={`${slot}-open-chat`}
-          label={`Open the chat of ${title}`}
-          title={OPEN_CHAT_TITLE}
-          icon={<MessageSquare aria-hidden="true" />}
-          onClick={onOpen}
-        />
-      ) : (
-        <ThreadActionButton
-          slot={`${slot}-open-chat`}
-          label={`Open the chat of ${title}`}
-          title={OPEN_CHAT_TITLE}
-          icon={<MessageSquare aria-hidden="true" />}
-          emphasis={emphasis}
-          form={form}
-          onClick={onOpen}>
-          Open chat
-        </ThreadActionButton>
-      )}
       {onGoTo === null ? null : iconOnly ? (
         <ThreadHeadIcon
           slot={`${slot}-go`}
-          label={`Go to ${title}`}
+          label={`Open ${title}`}
           title={GO_TO_TITLE}
           icon={<ArrowUpRight aria-hidden="true" />}
           onClick={onGoTo}
@@ -131,13 +95,12 @@ export function ThreadCardActions({
       ) : (
         <ThreadActionButton
           slot={`${slot}-go`}
-          label={`Go to ${title}`}
+          label={`Open ${title}`}
           title={GO_TO_TITLE}
           icon={<ArrowUpRight aria-hidden="true" />}
           emphasis={emphasis}
-          form={form}
           onClick={onGoTo}>
-          Go to thread
+          Open chat
         </ThreadActionButton>
       )}
       {inRow.map((action) => (
@@ -146,7 +109,6 @@ export function ThreadCardActions({
           slot={`${slot}-${action.value}`}
           action={action}
           emphasis={emphasis}
-          form={form}
         />
       ))}
       {inMenu.length === 0 ? null : (
@@ -154,43 +116,9 @@ export function ThreadCardActions({
           slot={`${slot}-more`}
           title={title}
           actions={inMenu}
-          variant={form === 'stacked' ? STACKED_ACTION_VARIANT : undefined}
-          className={
-            form === 'stacked'
-              ? cn(STACKED_ACTION_HEIGHT, 'w-[44px]')
-              : undefined
-          }
         />
       )}
     </>
-  );
-}
-
-/**
- * New popup: the thread's chat in a window of its own, drawn at the top of a
- * card. Null where the view cannot pop a thread out (a phone).
- */
-export function ThreadPopOutButton({
-  slot,
-  title,
-  onPopOut,
-}: {
-  slot: string;
-  /** The thread's title, which the button's label names. */
-  title: string;
-  onPopOut: (() => void) | null;
-}): React.JSX.Element | null {
-  if (onPopOut === null) {
-    return null;
-  }
-  return (
-    <ThreadHeadIcon
-      slot={`${slot}-new-popup`}
-      label={`Open ${title} in a new popup`}
-      title="Open this thread's chat in a window of its own"
-      icon={<AppWindow aria-hidden="true" />}
-      onClick={onPopOut}
-    />
   );
 }
 
@@ -222,7 +150,7 @@ export function ThreadCardSecondaryButton({
 }
 
 /** The ⋯ menu of a phone's card: its secondary presses, each as an entry. */
-function ThreadCardMoreMenu({
+export function ThreadCardMoreMenu({
   slot,
   title,
   actions,

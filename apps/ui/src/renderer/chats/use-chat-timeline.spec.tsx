@@ -52,6 +52,7 @@ interface Props {
   latestUserSeq: number;
   latestAgentSeq: number;
   latestEventSeq: number;
+  achievedGoals?: string;
 }
 
 let root: Root | null = null;
@@ -71,6 +72,7 @@ function mount(
     latestUserSeq,
     latestAgentSeq,
     latestEventSeq,
+    achievedGoals = '',
   }: Props): null {
     seen = useChatTimeline(
       api,
@@ -80,6 +82,7 @@ function mount(
       latestUserSeq,
       latestAgentSeq,
       latestEventSeq,
+      achievedGoals,
     );
     return null;
   }
@@ -193,13 +196,32 @@ describe('useChatTimeline', () => {
     expect(seen?.status).toBe('ready');
   });
 
-  it('reports an error when the first read fails', async () => {
-    const read = vi.fn().mockRejectedValueOnce(new Error('daemon GET failed'));
+  it('reports an error when the first read fails, and reads again on Retry', async () => {
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('daemon GET failed'))
+      .mockResolvedValueOnce(rail(marker(1, 'first ask')));
     mount(read, BASE);
     await act(async () => {});
 
     expect(seen?.status).toBe('error');
     expect(seen?.markers).toEqual([]);
+
+    await act(async () => seen?.retry?.());
+
+    expect(seen?.status).toBe('ready');
+    expect(previews()).toEqual(['first ask']);
+  });
+
+  it('re-reads when the user closes a goal, which leaves no transcript row', async () => {
+    const read = vi.fn(() => Promise.resolve(rail()));
+    const rerender = mount(read, BASE);
+    await act(async () => {});
+
+    rerender({ ...BASE, achievedGoals: 'g1:2026-12-25T10:00:00.000Z' });
+    await act(async () => {});
+
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it('never draws the previous run rail under the new run name', async () => {

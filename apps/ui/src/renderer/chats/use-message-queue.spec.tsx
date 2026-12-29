@@ -88,28 +88,6 @@ describe('useMessageQueue pause', () => {
       expect(sent.at(-1)).toBe('two');
     },
   );
-
-  it('ends with the queue it was set on, handed to another surface', () => {
-    const queue = mount();
-    act(() =>
-      queue.current.adopt('run-1', {
-        messages: [{ id: 'm1', text: 'one', images: [], origin: 'card' }],
-        paused: true,
-        stopping: false,
-        owedAfterStop: false,
-        refusedSends: [],
-      }),
-    );
-    expect(queue.current.pausedQueues.has('run-1')).toBe(true);
-
-    let handed = false;
-    act(() => {
-      handed = queue.current.release('run-1', 'card')?.paused ?? false;
-    });
-
-    expect(handed).toBe(true);
-    expect(queue.current.pausedQueues.has('run-1')).toBe(false);
-  });
 });
 
 function busy(reason: string): Error {
@@ -475,6 +453,29 @@ describe('useMessageQueue drain', () => {
     },
   );
 
+  it.each(['INVALID_CWD', 'FOLDER_GONE'])(
+    'keeps a message of its own in the queue when the folder is missing (%s)',
+    async (code) => {
+      const queue = mount();
+      queue.current.handlersRef.current = handlersSending(() =>
+        Promise.reject(
+          new Error(
+            `daemon POST /v1/chats/run-1/messages failed (400): ${JSON.stringify({ code, message: 'gone' })}`,
+          ),
+        ),
+      );
+      act(() => {
+        queue.current.enqueue('run-1', { text: 'one', images: [] });
+      });
+
+      await act(() => queue.current.drain('run-1'));
+
+      expect(queue.current.queues['run-1']!.map((entry) => entry.text)).toEqual(
+        ['one'],
+      );
+    },
+  );
+
   it('reports a send whose answer stays lost, keeping the message queued', async () => {
     const queue = mount();
     const send = vi.fn(() => Promise.reject(timedOut()));
@@ -701,6 +702,28 @@ describe('useMessageQueue drain', () => {
     expect(queue.current.queues['run-1']?.map((entry) => entry.text)).toEqual([
       'one',
     ]);
+  });
+
+  it('leaves a message queued when Resume is pressed while the agent works, and sends it once the turn ends', async () => {
+    const queue = mount();
+    const send = vi.fn(() => Promise.resolve());
+    let busy = true;
+    queue.current.handlersRef.current = {
+      ...handlersSending(send),
+      agentBusy: () => busy,
+    };
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+    act(() => queue.current.togglePause());
+    await act(async () => queue.current.togglePause());
+
+    expect(send).not.toHaveBeenCalled();
+
+    busy = false;
+    await act(() => queue.current.drain('run-1'));
+
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('leaves no recheck timer behind when the surface unmounts between two rechecks, and sends nothing more', async () => {

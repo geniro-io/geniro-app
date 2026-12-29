@@ -19,22 +19,29 @@ export const ownCookiePartition = (id: string): string =>
 export const chatPartitionDir = (userDataDir: string, runId: string): string =>
   join(userDataDir, 'Partitions', `${PARTITION_DIR_PREFIX}${runId}`);
 
+export interface BrowserDownload {
+  name: string;
+  path: string;
+  done: Promise<'completed' | 'cancelled' | 'interrupted'>;
+}
+
 const configured = new WeakMap<Session, Promise<void>>();
 const reservedDownloadPaths = new Set<string>();
 
 /**
  * Applies the egress proxy and the page policy to one browser session. The
- * app's default session keeps its black-hole proxy and is never passed here.
+ * app's default session has a proxy of its own and is never passed here.
  */
 export function configureBrowserSession(
   session: Session,
   proxyPort: number,
+  onDownload?: (download: BrowserDownload) => void,
 ): Promise<void> {
   const existing = configured.get(session);
   if (existing !== undefined) {
     return existing;
   }
-  const pending = applyConfiguration(session, proxyPort);
+  const pending = applyConfiguration(session, proxyPort, onDownload);
   configured.set(session, pending);
   pending.catch(() => configured.delete(session));
   return pending;
@@ -43,6 +50,7 @@ export function configureBrowserSession(
 async function applyConfiguration(
   session: Session,
   proxyPort: number,
+  onDownload: ((download: BrowserDownload) => void) | undefined,
 ): Promise<void> {
   await session.setProxy({
     proxyRules: `http://127.0.0.1:${proxyPort}`,
@@ -59,8 +67,14 @@ async function applyConfiguration(
       basename(item.getFilename()),
     );
     reservedDownloadPaths.add(savePath);
-    item.once('done', () => reservedDownloadPaths.delete(savePath));
+    const done: BrowserDownload['done'] = new Promise((resolve) => {
+      item.once('done', (_done, state) => {
+        reservedDownloadPaths.delete(savePath);
+        resolve(state);
+      });
+    });
     item.setSavePath(savePath);
+    onDownload?.({ name: basename(savePath), path: savePath, done });
   });
 }
 

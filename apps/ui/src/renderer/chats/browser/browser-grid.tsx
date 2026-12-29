@@ -22,12 +22,14 @@ import {
  */
 export function BrowserGrid({
   runId,
+  offered = runId !== null,
   className,
   style,
   children,
 }: {
   /** The open chat, or null where no browser is offered (no run, a paired device, a hosted screen). */
   runId: string | null;
+  offered?: boolean;
   className?: string;
   style?: React.CSSProperties;
   children: React.ReactNode;
@@ -41,7 +43,7 @@ export function BrowserGrid({
   const enabled = runId !== null;
 
   useEffect(() => {
-    if (!enabled) {
+    if (!offered) {
       return;
     }
     const openColumn = (id: string): void => {
@@ -61,7 +63,7 @@ export function BrowserGrid({
         openColumn(id);
       }
     });
-  }, [enabled]);
+  }, [offered]);
 
   // A stable setter, so the controls below change only with the run: the flag's
   // own setter changes identity on every toggle, and every row that reads the
@@ -87,10 +89,15 @@ export function BrowserGrid({
       if (runId === null) {
         return;
       }
-      void window.geniro.browserOpenTab(runId, url).then(() => {
-        clearAgentTabUnseen(runId);
-        showPane(true);
-      });
+      void window.geniro.browserOpenTab(runId, url).then(
+        () => {
+          clearAgentTabUnseen(runId);
+          showPane(true);
+        },
+        () => {
+          window.open(url, '_blank', 'noopener');
+        },
+      );
     },
     [runId, showPane],
   );

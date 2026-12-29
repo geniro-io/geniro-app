@@ -154,8 +154,8 @@ export function BranchValueSelect({
       value={value ?? ANY_BRANCH}
       placeholder="branch in use"
       searchPlaceholder="Search branches…"
-      aria-label="Branch this configuration checks out"
-      title="Branch to switch to when this configuration is used"
+      aria-label="Branch this setup checks out"
+      title="Branch to switch to when this setup is used"
       className="max-w-40"
       flexible
       leadingIcon={<GitBranch />}

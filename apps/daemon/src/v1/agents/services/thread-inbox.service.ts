@@ -8,6 +8,7 @@ import {
 
 import { overLimit } from '../../../utils/over-limit';
 import { redactSecrets } from '../../diagnostics/utils/redact';
+import type { Run } from '../../runs/entity/run.entity';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import type {
   HostWakeOwner,
@@ -20,7 +21,9 @@ import type {
 import { RunDao } from '../dao/run.dao';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
 import { KeyedChain } from '../utils/keyed-chain';
+import { isProjectChat } from '../utils/project-chat';
 import {
+  MANAGER_TITLE,
   THREAD_INBOX_MAX_WAITING,
   THREAD_MESSAGE_MAX_CHARS,
   THREAD_MESSAGE_REPEAT_WINDOW_MS,
@@ -94,7 +97,12 @@ export class ThreadInboxService {
       );
     }
     const target = await this.runDao.getById(draft.toRunId, em);
-    if (target === null || !isMessageableThread(target)) {
+    if (
+      target === null ||
+      !(
+        isMessageableThread(target) || (await this.repliesTo(target, draft, em))
+      )
+    ) {
       throw new NotFoundException(
         'THREAD_NOT_FOUND',
         `no thread ${draft.toRunId} — list_threads names the ones you can reach`,
@@ -151,7 +159,9 @@ export class ThreadInboxService {
     const row = await this.messages.create(
       {
         fromRunId,
-        fromTitle: redactSecrets(sender?.title ?? UNTITLED_THREAD),
+        fromTitle: sender?.commandCenter
+          ? MANAGER_TITLE
+          : redactSecrets(sender?.title ?? UNTITLED_THREAD),
         fromMember: draft.fromMember,
         fromSessionKey: hostWakeSessionKey(draft.from),
         toRunId: draft.toRunId,
@@ -170,6 +180,23 @@ export class ThreadInboxService {
       expectsReply: row.replyCreditUntil !== null,
     });
     return row;
+  }
+
+  /** Whether a message answers a project's own chat, which takes nothing but replies to what it sent. */
+  private async repliesTo(
+    target: Run,
+    { from }: ThreadMessageDraft,
+    em: EntityManager,
+  ): Promise<boolean> {
+    return (
+      isProjectChat(target) &&
+      (await this.messages.lastSentBefore(
+        target.id,
+        from.runId,
+        new Date(),
+        em,
+      )) !== null
+    );
   }
 
   /** What one turn takes, oldest first; past the budget stays waiting. */

@@ -133,8 +133,9 @@
   --violet-soft: color-mix(in srgb, var(--violet) 22%, transparent);
   --attention-soft: color-mix(in srgb, var(--attention) 14%, transparent);
   --destructive-soft: color-mix(in srgb, var(--destructive) 15%, transparent);
-  /* Hints and meta: a count, a chevron, a key, a placeholder. */
-  --hint: #707070;
+  /* Hints and meta: a count, a chevron, a key, a placeholder; 4.5:1 as text on
+     every ground but --secondary. */
+  --hint: #929292;
   /* The window behind the side columns and the title bar.
      TWIN: `windowBackground` in `shared/themes.ts` is this same value. */
   --window: #0d0d0d;
@@ -142,10 +143,10 @@
   --menu-item-height: 30px;
   --row-min-height: 44px;
   --page-header-height: 46px;
-  --touch-height: 40px;
+  --touch-height: 44px;
   --titlebar-height: 38px;
   --alert-strip-height: 32px;
-  --tab-bar-height: 48px;
+  --tab-bar-height: calc(56px + env(safe-area-inset-bottom));
   --surface-raised: #2a2a2a;
   --field-border: #484848;
   --title-size: 24px;

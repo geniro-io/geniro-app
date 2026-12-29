@@ -20,6 +20,8 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { RunNoticeWriter } from '../../agents/services/run-notice.writer';
+import { speaksForUser } from '../../agents/utils/host-command-center';
+import { isProjectChat } from '../../agents/utils/project-chat';
 import { checkoutStateOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -143,11 +145,12 @@ export class CommandCenterStartsService
   ): Promise<StartThreadAnswer> {
     const em = this.em.fork();
     const manager = await this.runDao.getById(managerRunId, em);
-    if (manager === null || manager.commandCenter !== true) {
+    if (manager === null || !speaksForUser(manager)) {
       return {
         status: 'refused',
         code: 'NOT_MANAGER',
-        reason: 'only the command center manager starts threads',
+        reason:
+          "only the command center manager or a project's own chat starts threads",
       };
     }
     const project = this.projectNamed(
@@ -161,12 +164,21 @@ export class CommandCenterStartsService
         reason: `no project has the id or name "${input.project}"`,
       };
     }
+    const own = isProjectChat(manager) ? manager.editsProjectId : null;
+    if (own !== null && project.id !== own) {
+      return {
+        status: 'refused',
+        code: 'OTHER_PROJECT',
+        reason: "a project's own chat starts threads in that project alone",
+      };
+    }
+    const watch = own === null && input.watch;
     if (!input.card) {
       return this.startWithoutCard(
         managerRunId,
         isUnattendedApproval(manager.approval),
         project,
-        input,
+        { ...input, watch },
       );
     }
     const task = await this.tasks.create({
@@ -178,6 +190,9 @@ export class CommandCenterStartsService
         ? {}
         : { agentKind: input.agent as AgentKind }),
       ...(input.team === undefined ? {} : { teamSlug: input.team }),
+      ...(input.saved_agent === undefined
+        ? {}
+        : { agentId: input.saved_agent }),
     });
     const requestedAt = new Date();
     const auto = isUnattendedApproval(manager.approval);
@@ -188,7 +203,7 @@ export class CommandCenterStartsService
         byRunId: managerRunId,
         approvedAt: auto ? requestedAt : null,
         note: input.note?.trim() ? input.note.trim() : null,
-        watch: input.watch,
+        watch,
       },
       em,
     );
@@ -218,6 +233,43 @@ export class CommandCenterStartsService
       };
     }
     return { status: 'card_shown', taskId: task.id, identifier };
+  }
+
+  /**
+   * Start a thread the user confirmed on a plugin's item: approved already, with
+   * no card in the chat. The manager is told neither its words nor its failure,
+   * which the item itself shows; once it runs it joins the roster as any thread.
+   * `keep` writes the item's answer in the same transaction, so a restart never
+   * leaves a queued start on an item that still offers one.
+   */
+  async startFromPlugin(
+    input: {
+      managerRunId: string;
+      projectId: string;
+      title: string;
+      brief: string;
+    },
+    keep: (startId: string, tx: EntityManager) => Promise<void>,
+  ): Promise<void> {
+    const at = new Date();
+    await this.em.fork().transactional(async (tx) => {
+      const row = await this.threadStarts.create(
+        {
+          ...input,
+          agentKind: null,
+          teamSlug: null,
+          agentId: null,
+          note: null,
+          watch: false,
+          fromPlugin: true,
+          requestedAt: at,
+          approvedAt: at,
+        },
+        tx,
+      );
+      await keep(row.id, tx);
+    });
+    this.events.publishChanged([input.managerRunId], 'start');
   }
 
   /** Every approved start not yet started, for Electron main's drain. */
@@ -355,8 +407,9 @@ export class CommandCenterStartsService
         target: {
           agentKind: row.agentKind as AgentKind | null,
           teamSlug: row.teamSlug,
+          agentId: row.agentId,
         },
-        startedBy: 'manager',
+        startedBy: row.fromPlugin ? 'user' : 'manager',
       }));
     } catch (error) {
       await this.threadStarts.release(startId);
@@ -421,6 +474,9 @@ export class CommandCenterStartsService
       return;
     }
     this.events.publishChanged([row.managerRunId], 'start');
+    if (row.fromPlugin) {
+      return;
+    }
     this.wakes.publish(
       managerWake(
         row.managerRunId,
@@ -445,6 +501,7 @@ export class CommandCenterStartsService
       brief: input.brief,
       agentKind: input.agent ?? null,
       teamSlug: input.team ?? null,
+      agentId: input.saved_agent ?? null,
       note: input.note?.trim() ? input.note.trim() : null,
       watch: input.watch,
       requestedAt,

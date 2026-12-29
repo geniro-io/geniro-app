@@ -19,10 +19,13 @@ import {
   DEFAULT_KNOWLEDGE,
   DEFAULT_LESSONS,
   DEFAULT_MEMORY,
+  DEFAULT_NOTIFICATION_EVENTS,
+  DEFAULT_PULL_REQUEST_FIXES,
   DEFAULT_RESOURCE_ALERTS,
   DEFAULT_SEMANTIC_SEARCH,
   DEFAULT_SETTINGS,
   DEFAULT_SHARING,
+  DEFAULT_SUGGESTED_REPLIES,
   DEFAULT_VOICE_INPUT,
   type KnowledgeSettings,
   type LessonsSettings,
@@ -31,6 +34,10 @@ import {
   MAX_RUN_CONFIGS,
   type MemorySettings,
   type MemoryTriageConfig,
+  NOTIFICATION_EVENTS,
+  type NotificationEventSwitches,
+  type PullRequestFixSettings,
+  type PullRequestMergeMethod,
   type ResourceAlertSettings,
   type SemanticSearchSettings,
   type SemanticSearchSources,
@@ -38,6 +45,7 @@ import {
   type SettingsDeepPatch,
   type ShareDestination,
   type SharingSettings,
+  type SuggestedRepliesSettings,
   type VoiceInputSettings,
 } from '../shared/contracts';
 import { DICTATION_WORDS_MAX } from '../shared/dictation';
@@ -51,12 +59,15 @@ import {
   lessonChoiceSchema,
   lessonsSchema,
   memorySchema,
+  notificationEventsSchema,
+  pullRequestFixesSchema,
   resourceAlertsSchema,
   semanticSearchSchema,
   semanticSearchSourcesSchema,
   settingsPatchSchema,
   shareDestinationSchema,
   shareSignInSchema,
+  suggestedRepliesSchema,
   voiceInputSchema,
 } from './ipc-schemas';
 import {
@@ -178,12 +189,24 @@ export function readSettings(): Settings {
         salvaged[key] = salvageLessons(record[key]);
         continue;
       }
+      if (key === 'suggestedReplies') {
+        salvaged[key] = salvageSuggestedReplies(record[key]);
+        continue;
+      }
       if (key === 'knowledge') {
         salvaged[key] = salvageKnowledge(record[key]);
         continue;
       }
       if (key === 'resourceAlerts') {
         salvaged[key] = salvageResourceAlerts(record[key]);
+        continue;
+      }
+      if (key === 'notificationEvents') {
+        salvaged[key] = salvageNotificationEvents(record[key]);
+        continue;
+      }
+      if (key === 'pullRequests') {
+        salvaged[key] = salvagePullRequestFixes(record[key]);
         continue;
       }
       if (key === 'configProfiles') {
@@ -423,6 +446,12 @@ function salvageVoiceInput(value: unknown): VoiceInputSettings {
         return parsed.success ? [parsed.data] : [];
       })
       .slice(0, DICTATION_WORDS_MAX),
+    projectWords: shape.projectWords
+      .catch(DEFAULT_VOICE_INPUT.projectWords)
+      .parse(record.projectWords),
+    sendAfterPause: shape.sendAfterPause
+      .catch(DEFAULT_VOICE_INPUT.sendAfterPause)
+      .parse(record.sendAfterPause),
   };
 }
 
@@ -507,6 +536,22 @@ function salvageLessonChoice(value: unknown): MemoryTriageConfig | null {
   };
 }
 
+/** The suggested replies settings field by field: one bad value keeps the others. */
+function salvageSuggestedReplies(value: unknown): SuggestedRepliesSettings {
+  if (typeof value !== 'object' || value === null) {
+    return DEFAULT_SUGGESTED_REPLIES;
+  }
+  const record = value as Record<string, unknown>;
+  const { enabled, writer, chosen } = suggestedRepliesSchema.shape;
+  return {
+    enabled: enabled
+      .catch(DEFAULT_SUGGESTED_REPLIES.enabled)
+      .parse(record.enabled),
+    writer: writer.catch(DEFAULT_SUGGESTED_REPLIES.writer).parse(record.writer),
+    chosen: chosen.catch(DEFAULT_SUGGESTED_REPLIES.chosen).parse(record.chosen),
+  };
+}
+
 /** The knowledge settings field by field: one bad value keeps the other. */
 function salvageKnowledge(value: unknown): KnowledgeSettings {
   if (typeof value !== 'object' || value === null) {
@@ -521,6 +566,22 @@ function salvageKnowledge(value: unknown): KnowledgeSettings {
       .catch(DEFAULT_KNOWLEDGE.agentWrites)
       .parse(record.agentWrites),
   };
+}
+
+/** The notification switches one by one: one bad value keeps the rest. */
+function salvageNotificationEvents(value: unknown): NotificationEventSwitches {
+  const record =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : {};
+  return Object.fromEntries(
+    NOTIFICATION_EVENTS.map((event) => [
+      event,
+      notificationEventsSchema.shape[event]
+        .catch(DEFAULT_NOTIFICATION_EVENTS[event])
+        .parse(record[event]),
+    ]),
+  ) as NotificationEventSwitches;
 }
 
 /** The resource watch settings field by field: one bad value keeps the rest. */
@@ -543,6 +604,22 @@ function salvageResourceAlerts(value: unknown): ResourceAlertSettings {
     minFreeDiskBytes: shape.minFreeDiskBytes
       .catch(DEFAULT_RESOURCE_ALERTS.minFreeDiskBytes)
       .parse(record.minFreeDiskBytes),
+  };
+}
+
+function salvagePullRequestFixes(value: unknown): PullRequestFixSettings {
+  if (typeof value !== 'object' || value === null) {
+    return DEFAULT_PULL_REQUEST_FIXES;
+  }
+  const record = value as Record<string, unknown>;
+  const shape = pullRequestFixesSchema.shape;
+  return {
+    autoFix: shape.autoFix
+      .catch(DEFAULT_PULL_REQUEST_FIXES.autoFix)
+      .parse(record.autoFix),
+    offSince: shape.offSince.catch(null).parse(record.offSince),
+    followSince: shape.followSince.catch(null).parse(record.followSince),
+    mergeMethods: shape.mergeMethods.catch({}).parse(record.mergeMethods),
   };
 }
 
@@ -678,9 +755,68 @@ export function writeSettings(
   return next;
 }
 
+/**
+ * Everything but the switch is main's: a patch from a window or a paired phone
+ * moves only that, and switching it off is dated here.
+ */
+function withFixStamps(current: Settings, next: Settings): Settings {
+  const { autoFix: wasOn, offSince, ...mains } = current.pullRequests;
+  const { autoFix } = next.pullRequests;
+  return {
+    ...next,
+    pullRequests: {
+      autoFix,
+      offSince: wasOn && !autoFix ? new Date().toISOString() : offSince,
+      ...mains,
+    },
+  };
+}
+
+export function stampFollowSince(): void {
+  const current = readSettings();
+  if (current.pullRequests.followSince !== null) {
+    return;
+  }
+  writeSettings(
+    {
+      ...current,
+      pullRequests: {
+        ...current.pullRequests,
+        followSince: new Date().toISOString(),
+      },
+    },
+    new Set(['pullRequests']),
+  );
+}
+
+/** Repositories whose last way of merging is kept; the one used longest ago goes first. */
+const MAX_MERGE_METHODS = 200;
+
+export function rememberMergeMethod(
+  repository: string,
+  method: PullRequestMergeMethod,
+): void {
+  const current = readSettings();
+  const { [repository]: _, ...others } = current.pullRequests.mergeMethods;
+  writeSettings(
+    {
+      ...current,
+      pullRequests: {
+        ...current.pullRequests,
+        mergeMethods: Object.fromEntries([
+          ...Object.entries(others).slice(1 - MAX_MERGE_METHODS),
+          [repository, method],
+        ]),
+      },
+    },
+    new Set(['pullRequests']),
+  );
+}
+
 export function updateSettings(patch: Partial<Settings>): Settings {
+  const current = readSettings();
   return writeSettings(
-    { ...readSettings(), ...patch },
+    withFixStamps(current, { ...current, ...patch }),
     new Set(Object.keys(patch)),
   );
 }
@@ -692,8 +828,9 @@ export function updateSettings(patch: Partial<Settings>): Settings {
  * them.
  */
 export function patchSettings(patch: SettingsDeepPatch): Settings {
+  const current = readSettings();
   return writeSettings(
-    applySettingsDeepPatch(readSettings(), patch),
+    withFixStamps(current, applySettingsDeepPatch(current, patch)),
     new Set(Object.keys(patch)),
   );
 }
@@ -729,6 +866,9 @@ export function updateSettingsIfHeld(
   const keys = Object.keys(patch) as (keyof Settings)[];
   return {
     ok: true,
-    settings: writeSettings({ ...current, ...patch }, new Set(keys)),
+    settings: writeSettings(
+      withFixStamps(current, { ...current, ...patch }),
+      new Set(keys),
+    ),
   };
 }

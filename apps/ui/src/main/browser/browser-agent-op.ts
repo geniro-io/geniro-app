@@ -1,6 +1,9 @@
 export const AGENT_STOP_SENTENCE =
   'The user pressed Stop in this tab — do not drive it again without asking.';
 
+export const TAB_CLOSED_SENTENCE =
+  'The tab was closed while you were working in it — call browser_tabs, and ask before you open it again.';
+
 export const navigationNeedsApproval = (host: string): string =>
   `Navigation to ${host} needs the user's approval — call browser_navigate with that address`;
 
@@ -27,6 +30,7 @@ export class AgentOp {
   readonly memberName: string;
   readonly observes: boolean;
   step = 'starting';
+  tabClosed = false;
   /** Set once input has left for the page. */
   sent = false;
   blockedHost: string | null = null;
@@ -65,6 +69,10 @@ export class AgentOp {
 
   get signal(): AbortSignal {
     return this.controller.signal;
+  }
+
+  get stopSentence(): string {
+    return this.tabClosed ? TAB_CLOSED_SENTENCE : AGENT_STOP_SENTENCE;
   }
 
   abort(): void {

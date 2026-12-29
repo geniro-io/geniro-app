@@ -5,6 +5,7 @@ import { Button } from './ui/button';
 import { Dialog, swallowFollowingTap } from './ui/dialog';
 import { swallowHeldKey } from './ui/held-key';
 import { cn } from './ui/utils';
+import { useNarrowViewport } from './use-narrow-viewport';
 
 /** A button's name, as wide as the other name it takes. */
 function SteadyLabel({
@@ -106,6 +107,7 @@ export function ConfirmDialog({
   note,
   actions = true,
   pinActions = false,
+  phoneSheet = false,
   alternative,
   className,
   onCancel,
@@ -157,6 +159,8 @@ export function ConfirmDialog({
    * them, for a question that can be taller than a phone's window.
    */
   pinActions?: boolean;
+  /** On a phone the question is a sheet from the bottom edge, its two buttons filled and equally wide. */
+  phoneSheet?: boolean;
   alternative?: {
     label: string;
     busyLabel: string;
@@ -170,6 +174,7 @@ export function ConfirmDialog({
   /** What is about to happen, and anything the user can't undo. */
   children: React.ReactNode;
 }): React.JSX.Element {
+  const sheet = useNarrowViewport() && phoneSheet;
   const working = busy || alternative?.busy === true;
   const cancelButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
@@ -218,6 +223,7 @@ export function ConfirmDialog({
       open={open}
       onClose={onCancel}
       closeHeld={working}
+      phoneSheet={phoneSheet}
       initialFocus={alternative === undefined ? undefined : cancelButton}
       title={<span className="wrap-anywhere">{title}</span>}
       className={className}>
@@ -225,7 +231,8 @@ export function ConfirmDialog({
         <div className="relative">
           <div
             className={
-              'text-[13px] leading-[1.5] text-muted-foreground' +
+              'leading-[1.5] text-muted-foreground ' +
+              (sheet ? 'text-[15px]' : 'text-[13px]') +
               (error && errorInPlace ? ' invisible' : '')
             }>
             {children}
@@ -246,6 +253,7 @@ export function ConfirmDialog({
           className={cn(
             '-mx-[16px] mt-[14px] -mb-[14px] flex min-h-[49px] items-center justify-end gap-[4px] border-t border-border px-[14px] py-[10px]',
             pinActions && 'sticky -bottom-[14px] z-10 bg-background',
+            sheet && 'gap-[10px] border-t-0 bg-card px-[16px] pb-[16px]',
           )}>
           {note ? (
             <span
@@ -273,8 +281,9 @@ export function ConfirmDialog({
               <Button
                 ref={cancelButton}
                 type="button"
-                variant="ghost"
-                className="max-sm:h-touch"
+                variant={sheet ? 'secondary' : 'ghost'}
+                size={sheet ? 'touch' : undefined}
+                className={sheet ? 'min-w-0 flex-1' : 'max-sm:h-touch'}
                 disabled={working}
                 onClick={onCancel}>
                 <SteadyLabel label={cancelLabel} other={otherLabels?.cancel} />
@@ -282,9 +291,14 @@ export function ConfirmDialog({
               <Button
                 ref={confirmButton}
                 type="button"
-                variant={confirmVariant}
+                variant={
+                  sheet && confirmVariant === 'destructive'
+                    ? 'solid-destructive'
+                    : confirmVariant
+                }
+                size={sheet ? 'touch' : undefined}
                 className={cn(
-                  'max-sm:h-touch',
+                  sheet ? 'min-w-0 flex-1' : 'max-sm:h-touch',
                   // A danger button is narrower inside than a plain one.
                   otherLabels !== undefined && 'px-[8px]',
                 )}

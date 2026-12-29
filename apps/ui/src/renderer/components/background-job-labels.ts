@@ -4,11 +4,11 @@ import { formatAgo } from '../chats/relative-time';
 import { formatDuration } from '../stats/stats-format';
 
 const KIND_TITLES: Record<BackgroundJob['kind'], string> = {
-  lessons: 'Extract lessons',
+  lessons: 'Save lessons',
 };
 
 const PHASE_WORDS: Record<string, string> = {
-  reflecting: 'Reading the thread…',
+  reflecting: 'Reading the chat…',
   checking: 'Checking the lessons it found…',
 };
 
@@ -17,9 +17,9 @@ export function backgroundJobTitle(job: BackgroundJob): string {
   return KIND_TITLES[job.kind];
 }
 
-/** The thread a job works for, or a stand-in for one with no title or gone. */
+/** The chat a job works for, or a stand-in for one with no title or gone. */
 export function backgroundJobThread(job: BackgroundJob): string {
-  return job.title?.trim() || 'Untitled thread';
+  return job.title?.trim() || 'Untitled chat';
 }
 
 /** A count with its noun: `1 lesson`, `2 lessons`. */
@@ -28,14 +28,16 @@ function lessons(count: number): string {
 }
 
 /**
- * Where a job stands, or what it ended with: "Reading the thread…",
+ * Where a job stands, or what it ended with: "Reading the chat…",
  * "2 lessons saved · 1 waiting for review", "No lessons found", or why it
  * failed.
  */
 export function backgroundJobResult(job: BackgroundJob): string {
   switch (job.status) {
     case 'queued':
-      return 'Waiting to start';
+      return job.error === null
+        ? 'Waiting to start'
+        : `Waiting to try again: ${job.error}`;
     case 'running':
       return (job.phase === null ? null : PHASE_WORDS[job.phase]) ?? 'Working…';
     case 'failed':
@@ -46,11 +48,12 @@ export function backgroundJobResult(job: BackgroundJob): string {
   if (job.lessons === null) {
     return 'Done';
   }
-  const { saved, waiting, dropped } = job.lessons;
+  const { saved, waiting, dropped, notSaved } = job.lessons;
   const parts = [
     saved > 0 ? `${lessons(saved)} saved` : null,
     waiting > 0 ? `${lessons(waiting)} waiting for review` : null,
     dropped > 0 ? `${lessons(dropped)} dropped` : null,
+    notSaved > 0 ? `${lessons(notSaved)} not saved` : null,
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? 'No lessons found' : parts.join(' · ');
 }

@@ -83,7 +83,15 @@ export const startScheduleFireSchema = startTaskRunSchema
     replyLanguage: true,
     agentOptions: true,
   })
-  .extend({ branch: z.string().min(1).nullable() });
+  .extend({
+    branch: z.string().min(1).nullable(),
+    twelveHourClock: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the Mac shows a 12-hour clock, which the chat's title and first row name the run's time in",
+      ),
+  });
 export type StartScheduleFireInput = z.infer<typeof startScheduleFireSchema>;
 export class StartScheduleFireDto extends createZodDto(
   startScheduleFireSchema,

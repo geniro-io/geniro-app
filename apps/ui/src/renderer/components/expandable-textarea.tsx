@@ -1,6 +1,12 @@
 import { Maximize2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import {
+  DictatedField,
+  DICTATING_TITLE,
+  type FieldDictation,
+  useDictatingInto,
+} from '../dictation/field-dictation';
 import { type LiveValue, useLiveValue } from './live-value';
 import { MarkdownEditorDialog } from './markdown-editor-dialog';
 import { Button } from './ui/button';
@@ -147,6 +153,10 @@ export type ExpandableTextareaProps = {
   maxRows?: number;
   placeholder?: string;
   className?: string;
+  /** Adds the microphone, to the field and to its editor popup. */
+  dictation?: FieldDictation;
+  /** Over the box that holds the field and its microphone. */
+  boxClassName?: string;
 };
 
 /**
@@ -185,8 +195,14 @@ export function ExpandableTextarea({
   fieldRef,
   invalid,
   expandable = true,
+  dictation,
+  boxClassName,
 }: ExpandableTextareaProps): React.JSX.Element {
   const [expanded, setExpanded] = useState(false);
+  // The popup's Save would replace the words still to come.
+  const dictating = useDictatingInto(
+    dictation === undefined ? [] : [dictation.id],
+  );
   const innerRef = useRef<HTMLTextAreaElement | null>(null);
   const field = fieldRef ?? innerRef;
 
@@ -233,7 +249,7 @@ export function ExpandableTextarea({
     return () => observer.disconnect();
   }, [fit]);
 
-  return (
+  const draw = (bare: boolean): React.JSX.Element => (
     <div className="relative">
       <Textarea
         id={id}
@@ -254,6 +270,7 @@ export function ExpandableTextarea({
           SIZES_ITSELF && 'field-sizing-content',
           expandable && 'pr-9',
           className,
+          bare && 'bg-transparent shadow-none focus:shadow-none',
         )}
         onPaste={onPaste}
         onChange={(event) => onChange(event.target.value)}
@@ -265,7 +282,8 @@ export function ExpandableTextarea({
             variant="ghost"
             size="icon"
             aria-label={`Expand ${title}`}
-            title="Open in editor"
+            title={dictating ? DICTATING_TITLE : 'Open in editor'}
+            disabled={dictating}
             className={cn(
               PHONE_TOUCH_REACH_CLASS,
               'absolute top-1 right-1 text-muted-foreground [&_svg]:size-3.5',
@@ -279,6 +297,9 @@ export function ExpandableTextarea({
             value={value}
             placeholder={placeholder}
             maxLength={maxLength}
+            dictationId={
+              dictation === undefined ? undefined : `${dictation.id}:editor`
+            }
             onCancel={() => setExpanded(false)}
             onSave={(next) => {
               onChange(next);
@@ -288,6 +309,19 @@ export function ExpandableTextarea({
         </>
       ) : null}
     </div>
+  );
+  const { look } = dictation ?? {};
+  return dictation === undefined || look === undefined ? (
+    draw(false)
+  ) : (
+    <DictatedField
+      dictation={{ ...dictation, look }}
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      boxClassName={boxClassName}>
+      {draw}
+    </DictatedField>
   );
 }
 

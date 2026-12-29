@@ -47,6 +47,7 @@ function withoutId(held: ReadonlySet<string>, id: string): ReadonlySet<string> {
 }
 
 export function useOpenShell(
+  threadId: string | null,
   liveIds: ReadonlySet<string>,
   transcript: readonly ShellRun[] = NO_SHELLS,
 ): {
@@ -56,6 +57,11 @@ export function useOpenShell(
   stop: <F>(id: string, attempt: () => Promise<F | null>) => Promise<F | null>;
 } {
   const [opened, setOpened] = useState<ShellRun | null>(null);
+  const [openedIn, setOpenedIn] = useState(threadId);
+  if (openedIn !== threadId) {
+    setOpenedIn(threadId);
+    setOpened(null);
+  }
   const [stoppingIds, setStoppingIds] = useState<ReadonlySet<string>>(
     new Set(),
   );

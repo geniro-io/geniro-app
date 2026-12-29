@@ -44,7 +44,7 @@ export const CODEX_CHATGPT_ACCOUNT_TYPE = 'chatgpt';
  * path with a TOML value).
  */
 export const CODEX_CONFIG_FLAG = '-c';
-export const CODEX_TITLE_MODEL_FLAG = '-m';
+export const CODEX_MODEL_FLAG = '-m';
 
 /** The model codex 0.169's own list calls "fast and affordable … for easier tasks" (`codex debug models`, 2026-11-15). */
 export const CODEX_LIGHT_MODEL = 'gpt-6-luna';
@@ -673,18 +673,61 @@ export const CODEX_REASONING_EFFORT_KEY = 'model_reasoning_effort';
 /** How hard a throwaway turn thinks when nobody chose: as little as it can. */
 export const CODEX_EXEC_ONCE_EFFORT = 'low';
 
-/** The turn that names a chat. */
-export const CODEX_TITLE_ARGS = [
+/** Only long-standing names: `codex exec` refuses to start on one its build does not know. */
+const CODEX_PLAIN_ASK_FEATURES_OFF = [
+  'shell_tool',
+  'unified_exec',
+  'view_image',
+  'apps',
+  'plugins',
+  'image_generation',
+  'browser_use',
+  'computer_use',
+  'hooks',
+  'goals',
+  'sleep_tool',
+];
+
+/** The key naming a file whose text replaces codex's own system prompt. */
+export const CODEX_SYSTEM_PROMPT_FILE_KEY = 'model_instructions_file';
+export const CODEX_SYSTEM_PROMPT_FILE_NAME = 'system.md';
+
+/**
+ * `askPlain`: codex has no switch for "no tools", so each tool that has one is
+ * off; `agents.enabled` also covers a model whose catalog entry picks its own
+ * sub-agent tools, which `features.multi_agent` does not. Left on 0.177.4, as
+ * the model's catalog entry alone decides: `exec` and `wait` (JavaScript with
+ * no network or file access), `apply_patch`, refused by the read-only sandbox,
+ * and `send_message_to_user_async`, one more line in this process's output.
+ */
+export const CODEX_PLAIN_ASK_ARGS: readonly string[] = [
   ...CODEX_EXEC_ONCE_ARGS,
-  CODEX_CONFIG_FLAG,
-  `${CODEX_REASONING_EFFORT_KEY}="${CODEX_EXEC_ONCE_EFFORT}"`,
+  '--json',
+  ...[
+    ...CODEX_PLAIN_ASK_FEATURES_OFF.map((name) => `features.${name}=false`),
+    'agents.enabled=false',
+    `${CODEX_USER_INPUT_TOOLS_KEY}=false`,
+    'web_search="disabled"',
+    'skills.include_instructions=false',
+    'include_environment_context=false',
+  ].flatMap((setting) => [CODEX_CONFIG_FLAG, setting]),
+];
+
+/** How an `error` line of `codex exec --json` starts while no server answers (0.177.4). */
+export const CODEX_RECONNECTING = 'Reconnecting...';
+
+/** The same line once it has given up counting: it now waits without an end. */
+export const CODEX_WAITING_FOR_NETWORK = `${CODEX_RECONNECTING} waiting for network`;
+
+/**
+ * The user's own instructions in a codex home, the first one found taken. No
+ * key drops them on 0.177.4: `project_doc_max_bytes` limits a project's files
+ * only, and they still go with every feature that can be switched off, off.
+ */
+export const CODEX_USER_INSTRUCTION_FILES = [
+  'AGENTS.override.md',
+  'AGENTS.md',
 ] as const;
-
-/** How long the naming turn may take. */
-export const CODEX_TITLE_TIMEOUT_MS = 60_000;
-
-/** How long a one-off question (`askOnce`) may take: a long prompt, a long answer. */
-export const CODEX_ASK_TIMEOUT_MS = 180_000;
 
 /**
  * A codex thread id: a UUID (v7 today). What `codex resume <id>` accepts, and

@@ -253,6 +253,11 @@ describe('in-app browser tools', () => {
   it('lets a relayed thread question stand across turns', () => {
     expect(standsAcrossTurns(THREAD_QUESTION_CARD)).toBe(true);
   });
+
+  it('lets a goal’s two cards stand across turns, so a working chat does not read as blocked', () => {
+    expect(standsAcrossTurns('goal_check')).toBe(true);
+    expect(standsAcrossTurns('goal_change')).toBe(true);
+  });
 });
 
 describe('execute', () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -17,7 +18,6 @@ import type {
   AdapterConfig,
   AdapterDaemonDeps,
   AdapterQuestion,
-  AgentAskInput,
   AgentCommandOptions,
   AgentContextUsage,
   AgentContextWindowListing,
@@ -35,6 +35,8 @@ import type {
   AgentModel,
   AgentModelParameterListing,
   AgentModelsInput,
+  AgentPlainAnswer,
+  AgentPlainAskInput,
   AgentPlanLimits,
   AgentReportedCommand,
   AgentSession,
@@ -43,7 +45,6 @@ import type {
   AgentSessionListing,
   AgentSessionReadInput,
   AgentSessionsInput,
-  AgentTitleInput,
   AgentTurnInput,
   CarrySessionInput,
   CarrySessionResult,
@@ -60,6 +61,7 @@ import type {
   ToolCallMetric,
   TurnDriver,
 } from '../adapter.types';
+import { agentStepUnmeasured, PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import {
   MCP_CONFIG_MOVED_REASON,
@@ -67,11 +69,9 @@ import {
 } from '../utils/mcp-config.utils';
 import { sessionResumabilityOf } from '../utils/session-prompt.utils';
 import { matchSessions } from '../utils/session-search.utils';
-import { readTitleAnswer, titlePrompt } from '../utils/title-prompt.utils';
 import {
   CODEX_ACCOUNT_ENV_KEYS,
   CODEX_APP_SERVER_ARGS,
-  CODEX_ASK_TIMEOUT_MS,
   CODEX_AUTO_COMPACT_KEY,
   CODEX_CONFIG_FILE_NAME,
   CODEX_CONFIG_FLAG,
@@ -79,7 +79,6 @@ import {
   CODEX_CONTEXT_WINDOW_KEY,
   CODEX_CREDENTIAL_ENV_KEYS,
   CODEX_DEFAULT_HOME_DIR_NAME,
-  CODEX_EXEC_ONCE_ARGS,
   CODEX_EXEC_ONCE_EFFORT,
   CODEX_GENIRO_COMMANDS,
   CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC,
@@ -97,10 +96,12 @@ import {
   CODEX_MCP_UPSERT_STRATEGY,
   CODEX_MEMORIES_FEATURE_KEY,
   CODEX_METHODS,
+  CODEX_MODEL_FLAG,
   CODEX_MODELS_CACHE_FILE,
   CODEX_MODELS_TTL_MS,
   CODEX_OLLAMA_PROVIDER,
   CODEX_ONESHOT_TIMEOUT_MS,
+  CODEX_PLAIN_ASK_ARGS,
   CODEX_PLAN_LIMITS_TIMEOUT_MS,
   CODEX_PROBE_DIR_NAME,
   CODEX_QUESTION_TOOL_NAME,
@@ -109,14 +110,16 @@ import {
   CODEX_SCRIPT_SHELL_REFUSAL,
   CODEX_SESSION_SEARCH_PAGE,
   CODEX_SHELL_TOOL_FEATURE_KEY,
+  CODEX_SYSTEM_PROMPT_FILE_KEY,
+  CODEX_SYSTEM_PROMPT_FILE_NAME,
   CODEX_THREAD_FACTS_MAX,
   CODEX_THREAD_ID_PATTERN,
-  CODEX_TITLE_ARGS,
-  CODEX_TITLE_MODEL_FLAG,
-  CODEX_TITLE_TIMEOUT_MS,
   CODEX_UNSAFE_SERVER_NAME,
   CODEX_USER_INPUT_TOOLS_KEY,
+  CODEX_USER_INSTRUCTION_FILES,
+  CODEX_WAITING_FOR_NETWORK,
 } from './codex.const';
+import { CODEX_MARK } from './codex.mark';
 import type { CodexThreadFacts } from './codex.types';
 import { CodexSession } from './codex-session';
 import type { CodexTurnOptions } from './codex-turn.driver';
@@ -134,6 +137,7 @@ import {
   codexWindowTokens,
   readCodexModelWindows,
 } from './utils/codex-context-windows.utils';
+import { readCodexExecAnswer } from './utils/codex-exec.utils';
 import {
   codexReservesCommandName,
   codexToolCallMetric,
@@ -235,6 +239,7 @@ export class CodexAdapter extends AgentAdapter {
           'Signs itself in with your ChatGPT account or an API key — no key to enter here.',
         ],
         icon: 'code',
+        mark: CODEX_MARK,
       },
       lightModel: CODEX_LIGHT_MODEL,
       autoCompact: {
@@ -254,6 +259,8 @@ export class CodexAdapter extends AgentAdapter {
       questionToolName: CODEX_QUESTION_TOOL_NAME,
       // A question arrives as a server request whatever the approval policy.
       questionsCostAskPosture: false,
+      // A denied `requestUserInput` is an empty `answers` object.
+      questionRefusalCarriesWords: false,
       hostQuestionToolReason:
         'Geniro switches Codex’s own question tools off in every thread (CODEX_USER_INPUT_TOOLS_KEY): request_user_input exists only in plan mode, and request_user_input_async (0.169.0) takes no answer but a later user message (measured on 0.169.0)',
       // geniro sets the tool timeout on its own server entry to a day, so a
@@ -308,6 +315,7 @@ export class CodexAdapter extends AgentAdapter {
       ],
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason: null,
+      agentStepUnavailableReason: agentStepUnmeasured('Codex'),
       options: [],
       resumeOnlyUnavailableReason: null,
       promptCacheWarmupUnavailableReason:
@@ -360,7 +368,7 @@ export class CodexAdapter extends AgentAdapter {
           signIn: { where: 'everywhere', perProfile: true },
         },
         approveUnavailableReason:
-          'Codex loads every configured MCP server without asking for approval first',
+          'Codex loads every configured connection without asking for approval first',
         /**
          * The figure geniro SETS rather than one it measured: the thread config
          * carries a day-long `tool_timeout_sec` on geniro's entry alone
@@ -826,72 +834,41 @@ export class CodexAdapter extends AgentAdapter {
     return codexOneshotReply(stdout);
   }
 
-  /**
-   * A name for a chat, from a throwaway `codex exec` turn — codex names no
-   * conversation it serves over app-server (none of a live thread's frames
-   * carried a name on 0.157.1), so it is asked, once, the way claude is.
-   */
-  override async generateTitle(
-    input: AgentTitleInput,
+  /** The profile's own default: `codex exec` reports no model, and the price needs one. */
+  override async oneOffModel(
+    configDir: string | null,
     options: AgentCommandOptions = {},
   ): Promise<string | null> {
-    let cwd = '';
-    try {
-      await this.validateModel(input.model);
-      const local = this.modelConfiguration(input.model);
-      cwd = this.makeProbeRoot('title');
-      const stdout = await this.runCommand(
-        [
-          ...CODEX_TITLE_ARGS,
-          ...local.args,
-          ...(local.args.length ? [CODEX_TITLE_MODEL_FLAG, local.model!] : []),
-          titlePrompt(input),
-        ],
-        {
-          ...options,
-          cwd,
-          // A turn loads the user's MCP servers, so the deadline reaps a group.
-          processGroup: true,
-          // `codex exec` reads stdin to EOF even with its prompt in argv.
-          endStdin: true,
-          env: {
-            ...options.env,
-            ...this.configDirEnv(input.configDir),
-            ...local.env,
-          },
-          timeoutMs: options.timeoutMs ?? CODEX_TITLE_TIMEOUT_MS,
-        },
-      );
-      return stdout === null ? null : readTitleAnswer(stdout);
-    } catch {
-      return null;
-    } finally {
-      if (cwd !== '') {
-        this.removeProbeRoot(cwd);
-      }
-    }
+    const models = await this.readModels(configDir, options);
+    const own = models.find((model) => model.isDefault) ?? models[0];
+    return own?.id ?? super.oneOffModel(configDir, options);
   }
 
-  /** An ephemeral `codex exec` isolated like {@link generateTitle}'s. */
-  override async askOnce(
-    input: AgentAskInput,
-    options: AgentCommandOptions = {},
-  ): Promise<string | null> {
+  protected override async askNamedModel(
+    input: AgentPlainAskInput,
+    options: AgentCommandOptions,
+  ): Promise<AgentPlainAnswer> {
     let cwd = '';
+    let said = '';
     try {
       await this.validateModel(input.model);
       const local = this.modelConfiguration(input.model);
-      const model = local.args.length ? local.model : input.model;
+      const model = local.model ?? input.model;
       cwd = this.makeProbeRoot('ask');
+      const systemFile = join(cwd, CODEX_SYSTEM_PROMPT_FILE_NAME);
+      await writeFile(systemFile, input.system);
       const stdout = await this.runCommand(
         [
-          ...CODEX_EXEC_ONCE_ARGS,
+          ...CODEX_PLAIN_ASK_ARGS,
+          CODEX_CONFIG_FLAG,
+          `${CODEX_SYSTEM_PROMPT_FILE_KEY}=${JSON.stringify(systemFile)}`,
           CODEX_CONFIG_FLAG,
           `${CODEX_REASONING_EFFORT_KEY}=${JSON.stringify(input.effort ?? CODEX_EXEC_ONCE_EFFORT)}`,
           ...this.contextWindowArgs(input),
           ...codexServiceTierArgs(input.modelParameters),
           ...local.args,
-          ...(model ? [CODEX_TITLE_MODEL_FLAG, model] : []),
+          CODEX_MODEL_FLAG,
+          model,
           input.prompt,
         ],
         {
@@ -899,18 +876,33 @@ export class CodexAdapter extends AgentAdapter {
           cwd,
           processGroup: true,
           endStdin: true,
+          unreadable: CODEX_USER_INSTRUCTION_FILES.map((name) =>
+            join(input.configDir ?? this.defaultHome(), name),
+          ),
           env: {
             ...options.env,
             ...this.configDirEnv(input.configDir),
             ...local.env,
           },
-          timeoutMs: options.timeoutMs ?? CODEX_ASK_TIMEOUT_MS,
+          captureDiagnosis: true,
+          settleWhen: (out) => {
+            said = out;
+            return out.includes(CODEX_WAITING_FOR_NETWORK);
+          },
+          timeoutMs: options.timeoutMs ?? PLAIN_ASK_TIMEOUT_MS,
         },
       );
-      const answer = stdout?.trim() ?? '';
-      return answer === '' ? null : answer;
+      return this.localAnswer(
+        input.model,
+        readCodexExecAnswer(
+          stdout ?? said,
+          model,
+          this.listPriceOf(model),
+          (message) => this.plainFailureFrom(message),
+        ),
+      );
     } catch {
-      return null;
+      return { text: null, usage: null, failure: 'refused' };
     } finally {
       if (cwd !== '') {
         this.removeProbeRoot(cwd);
@@ -1180,7 +1172,7 @@ export class CodexAdapter extends AgentAdapter {
   ): Promise<void> {
     if (CODEX_UNSAFE_SERVER_NAME.test(server)) {
       throw new Error(
-        `Codex cannot address the MCP server "${server}" by name — its config key would be ambiguous`,
+        `Codex cannot address the connection "${server}" by name — its config key would be ambiguous`,
       );
     }
     const config = await this.oneshotReply(
@@ -1210,12 +1202,12 @@ export class CodexAdapter extends AgentAdapter {
     );
     if (reply === null) {
       throw new Error(
-        'Codex did not answer the request to change its MCP servers',
+        'Codex did not answer the request to change its connections',
       );
     }
     if (!reply.ok) {
       throw new Error(
-        `Codex refused to change its MCP servers: ${reply.message}`,
+        `Codex refused to change its connections: ${reply.message}`,
       );
     }
   }
@@ -1382,7 +1374,7 @@ export class CodexAdapter extends AgentAdapter {
     if (CODEX_UNSAFE_SERVER_NAME.test(server.name)) {
       return {
         ok: false,
-        reason: `Codex cannot address an MCP server named "${server.name}" — its config key would be ambiguous; use letters, digits, - and _`,
+        reason: `Codex cannot address a connection named "${server.name}" — its config key would be ambiguous; use letters, digits, - and _`,
       };
     }
     const current = await this.readMcpConfigDocument(

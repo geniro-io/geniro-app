@@ -292,7 +292,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         );
       }
       const token = bundle?.tokens?.accessToken;
-      if (token !== undefined && !remembered) {
+      // The refused connection may have sent the token a renewal has replaced since.
+      if (token !== undefined && current.key === signedKey(revision, token)) {
         this.oauth.markRejected(id, token);
       }
       if (signIn === null) {
@@ -389,19 +390,26 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       );
     }
     const revision = revisionOf(id, stored, bundle);
+    const secrets = secretValuesOf(bundle);
     if (server.kind === 'remote') {
-      const headers = valuesOf(server.headers, bundle?.secrets?.headers);
+      const headers = valuesOf(
+        server.headers,
+        bundle?.secrets?.headers,
+        secrets,
+      );
       let key = revision;
       if (server.auth === 'oauth') {
         const token = await this.oauth.accessToken(id, server, bundle);
         headers.Authorization = `Bearer ${token}`;
-        key = `${revision}\u0000${createHash('sha256').update(token).digest('hex').slice(0, 16)}`;
+        secrets.push(token);
+        key = signedKey(revision, token);
       }
       return {
         id,
         revision,
         definition: stored.hash,
         key,
+        secrets,
         remote: {
           url: server.url ?? '',
           transport: server.transport ?? 'auto',
@@ -413,7 +421,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       id,
       command: server.command ?? '',
       args: server.args ?? [],
-      env: valuesOf(server.env, bundle?.secrets?.env),
+      env: valuesOf(server.env, bundle?.secrets?.env, secrets),
       folder,
     };
     return {
@@ -421,6 +429,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       revision,
       definition: stored.hash,
       key: `${revision}\u0000${folder}`,
+      secrets,
       command:
         projectId === null ? inOwnFolder(command, this.store.npxDir) : command,
     };
@@ -680,6 +689,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   ): Pick<
     McpRegistryServer,
     | 'status'
+    | 'offered'
     | 'detail'
     | 'secretsMissing'
     | 'cliCopyOff'
@@ -692,6 +702,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   > {
     return {
       status: state.status,
+      offered: isOfferedStatus(state.status),
       detail: state.detail,
       secretsMissing: state.secretsMissing,
       cliCopyOff:
@@ -852,6 +863,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
           at: known.at,
           error: known.reason ?? null,
           unauthorized: known.unauthorized,
+          key: null,
         };
   }
 
@@ -943,19 +955,32 @@ function missingSecrets(
   ];
 }
 
-/** The plain values of the file, their references filled, and the secret ones of the Keychain, merged. */
+/** Every secret a server's Keychain item holds. */
+function secretValuesOf(bundle: McpSecretBundle | null): string[] {
+  return [
+    ...Object.values(bundle?.secrets?.env ?? {}),
+    ...Object.values(bundle?.secrets?.headers ?? {}),
+    bundle?.tokens?.accessToken,
+    bundle?.tokens?.refreshToken,
+    bundle?.client?.clientSecret,
+  ].filter((value) => value !== undefined);
+}
+
+/** The plain values of the file, their references filled, and the secret ones of the Keychain, merged; a secret a reference brought in joins `found`. */
 function valuesOf(
   values: McpServerFile['env'],
   secrets: Record<string, string> | undefined,
+  found: string[],
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const env = buildChildEnv();
   for (const [key, value] of Object.entries(values ?? {})) {
     if (typeof value === 'string') {
       const filled = fillEnvReferences(value, env);
-      for (const found of filled.used) {
-        if (looksSecret(key, found)) {
-          registerSecret(found, 'MCP server secret');
+      for (const used of filled.used) {
+        if (looksSecret(key, used)) {
+          registerSecret(used, 'MCP server secret');
+          found.push(used);
         }
       }
       out[key] = filled.value;
@@ -985,7 +1010,7 @@ function unsetVariablesOf(server: McpServerFile): string[] {
 }
 
 function variablesNotSet(names: readonly string[]): string {
-  return `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not set in Geniro’s environment — edit the server and write ${names.length === 1 ? 'its value' : 'their values'}`;
+  return `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not set in Geniro’s environment — edit the server on your Mac`;
 }
 
 /** Changes with the file's text and its secret values; never holds a value itself. */
@@ -1001,6 +1026,11 @@ function revisionOf(
     .update('\u0000')
     .update(JSON.stringify(bundle?.secrets ?? {}))
     .digest('hex');
+}
+
+/** The launch key of a signed-in server: another token is another connection. */
+function signedKey(revision: string, token: string): string {
+  return `${revision}\u0000${createHash('sha256').update(token).digest('hex').slice(0, 16)}`;
 }
 
 /** Why a server set to keys answered 401, naming each key it was sent. */

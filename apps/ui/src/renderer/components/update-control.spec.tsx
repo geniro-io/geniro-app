@@ -16,7 +16,10 @@ let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
-function render(update: FooterUpdate): {
+function render(
+  update: FooterUpdate,
+  countWorking?: () => Promise<number>,
+): {
   el: HTMLDivElement;
   onInstall: ReturnType<typeof vi.fn>;
   onRelaunch: ReturnType<typeof vi.fn>;
@@ -30,6 +33,7 @@ function render(update: FooterUpdate): {
     root!.render(
       <UpdateControl
         update={update}
+        countWorking={countWorking}
         onInstall={onInstall}
         onRelaunch={onRelaunch}
         onShowDetails={onShowDetails}
@@ -58,29 +62,36 @@ describe('UpdateControl', () => {
     expect(onRelaunch).not.toHaveBeenCalled();
   });
 
-  it('fills only the restart, which relaunches on a press', () => {
-    const restart = render({
-      kind: 'restart',
-      label: 'Restart to update',
-      title: 'Ready',
-    });
-    expect(restart.el.querySelector('button')!.className).toContain(
-      'bg-primary',
+  it('restarts only from its card, which counts the chats the restart cuts off', async () => {
+    const countWorking = vi.fn(() => Promise.resolve(2));
+    const restart = render(
+      {
+        kind: 'restart',
+        label: 'Restart to update',
+        title: 'Ready',
+        version: '1.351.0',
+      },
+      countWorking,
     );
-    press(restart.el);
-    expect(restart.onRelaunch).toHaveBeenCalledTimes(1);
-    expect(restart.onInstall).not.toHaveBeenCalled();
-    act(() => root?.unmount());
-    container?.remove();
+    expect(countWorking).not.toHaveBeenCalled();
+    await act(async () => press(restart.el));
 
-    const offer = render({
-      kind: 'install',
-      label: 'Update 1.351.0',
-      title: 'Update',
-    });
-    expect(offer.el.querySelector('button')!.className).not.toContain(
-      'bg-primary',
-    );
+    const card = document.querySelector('[data-slot="update-ready"]')!;
+    expect(card.textContent).toContain('Geniro 1.351.0 is ready');
+    expect(card.textContent).toContain('2 chats are working');
+    expect(restart.onRelaunch).not.toHaveBeenCalled();
+
+    const button = (label: string): HTMLButtonElement =>
+      [...document.querySelectorAll('button')].find(
+        (node) => node.textContent === label,
+      )!;
+    act(() => button('Later').click());
+    expect(document.querySelector('[data-slot="update-ready"]')).toBeNull();
+    expect(restart.onRelaunch).not.toHaveBeenCalled();
+
+    await act(async () => press(restart.el));
+    act(() => button('Restart now').click());
+    expect(restart.onRelaunch).toHaveBeenCalledTimes(1);
   });
 
   it('marks a failed install with a crimson glyph alone, keeping its words neutral, and opens its details on a press', () => {

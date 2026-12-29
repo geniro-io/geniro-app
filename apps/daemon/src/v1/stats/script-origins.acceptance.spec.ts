@@ -7,7 +7,7 @@ import { metricLedgerDb } from './__tests__/metric-ledger-db';
 import { ToolCallEvent } from './entity/tool-call-event.entity';
 import { UsageEvent } from './entity/usage-event.entity';
 import { ScriptTurnsService } from './services/script-turns.service';
-import { PROMPT_CACHE_WARMUP_SEQ, type ToolUsageRowWire } from './stats.types';
+import { SIDE_SPEND_SEQ, type ToolUsageRowWire } from './stats.types';
 
 type Db = Awaited<ReturnType<typeof metricLedgerDb>>;
 
@@ -612,7 +612,7 @@ describe('ScriptTurnsService', () => {
 
   it('does not count a cache warm-up as a turn, though it is spend', async () => {
     await turn({
-      seq: PROMPT_CACHE_WARMUP_SEQ - 1,
+      seq: SIDE_SPEND_SEQ - 1,
       hoursAgo: 1,
       numTurns: null,
       purpose: 'cache_warmup',

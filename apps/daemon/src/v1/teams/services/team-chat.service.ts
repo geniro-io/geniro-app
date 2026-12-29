@@ -19,9 +19,10 @@ import type {
   KnowledgeFate,
   KnowledgeRenamed,
 } from '../../projects/projects.types';
-import type { StartTeamChatInput } from '../teams.types';
+import type { StartTeamChatInput, TeamWire } from '../teams.types';
 import { composeTeamChatInstructions } from '../utils/team-chat-instructions';
 import { TeamExecutorService } from './team-executor.service';
+import { TeamLibraryService } from './team-library.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -68,6 +69,7 @@ export class TeamChatService implements OnModuleInit {
     private readonly knowledge: KnowledgeService,
     private readonly overlays: TeamOverlayService,
     private readonly executor: TeamExecutorService,
+    private readonly library: TeamLibraryService,
   ) {}
 
   onModuleInit(): void {
@@ -75,8 +77,10 @@ export class TeamChatService implements OnModuleInit {
       this.briefFor(slug, cwd, projectId),
     );
     this.chats.useTeamRunFacts((runId) => this.executor.liveFactsOf(runId));
-    this.memory.useTeamLookup((slug) => this.store.has(slug));
-    this.knowledge.useTeamLookup((slug) => this.store.has(slug));
+    const placeOf = (slug: string): Promise<string | null> =>
+      this.store.baseSlugOf(slug);
+    this.memory.useTeamPlace(placeOf);
+    this.knowledge.useTeamPlace(placeOf);
     this.knowledge.useTeamTexts({
       nameOf: (slug) => this.store.nameOf(slug),
       referencesTo: (handles) => this.knowledgeReferences(handles),
@@ -84,7 +88,7 @@ export class TeamChatService implements OnModuleInit {
   }
 
   /**
-   * The library teams and their project overlays whose text names one of the
+   * The library teams and the teams based on them whose text names one of the
    * knowledge `handles`, each with the runs that read it. A file that cannot
    * be read is said only as "some": whoever hears it may not see that team.
    */
@@ -121,8 +125,8 @@ export class TeamChatService implements OnModuleInit {
           if (mentionsHandle(overlay.source ?? '', handle)) {
             sources.push({
               kind: 'overlay',
-              label: `${name} in ${overlay.projectName}`,
-              id: slug,
+              label: overlay.name,
+              id: overlay.slug,
               audience: { projectId: overlay.projectId, teamSlug: slug },
               handle,
             });
@@ -301,6 +305,17 @@ export class TeamChatService implements OnModuleInit {
    * chat is destroyed for a team that was never there.
    */
   /**
+   * Cut a based team loose: it takes a copy of the documents and memory it
+   * shared, then everything it runs with now.
+   */
+  makeIndependent(slug: string): Promise<TeamWire> {
+    return this.store.makeIndependent(slug, async (basedOn) => {
+      await this.knowledge.copyTeam(basedOn, slug);
+      await this.memory.copyTeam(basedOn, slug);
+    });
+  }
+
+  /**
    * Delete a team with what the user chose for the entries filed under it;
    * the library file goes first, so a refused delete leaves them as they were.
    */
@@ -308,12 +323,13 @@ export class TeamChatService implements OnModuleInit {
     slug: string,
     memories: TeamMemoryFate,
     knowledge: KnowledgeFate = 'global',
+    forgetUpTo?: Date,
   ): Promise<KnowledgeRenamed[]> {
+    await this.library.refuseDeleteInUse(slug);
     await this.store.delete(slug);
-    await this.overlays.deleteForTeam(slug);
     await this.discard(slug);
     await this.analyses.deleteTeamAnalyses(slug);
-    await this.memory.settleDeletedTeam(slug, memories);
+    await this.memory.settleDeletedTeam(slug, memories, forgetUpTo);
     return (await this.knowledge.settleDeletedTeam(slug, knowledge)).renamed;
   }
 }

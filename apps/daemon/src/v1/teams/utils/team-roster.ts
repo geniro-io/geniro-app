@@ -30,22 +30,35 @@ export function onDemandMemberIds(
   );
 }
 
+/** Who may call whom in one run, and what its members are told about it. */
+export interface CallScope {
+  /** A saved team's members call each other freely; in a chat a called agent reaches only those whose box is ticked. */
+  kind: 'team' | 'chat';
+  lead: string | null;
+  /** Members that joined while the run ran, with whether other agents may call them. */
+  joined: ReadonlyMap<string, { callable: boolean }>;
+}
+
 /**
- * {@link calleesOf} for a run whose team lost members while it ran: every
- * member may still call, but a member in `departed` is nobody's callee.
+ * Every member of a run mapped to those it may call; one with nobody to call
+ * maps to none, and still runs the call runtime, since an agent can join.
  */
-export function calleeMapOf(
+export function callMapOf(
   members: readonly TeamMember[],
   departed: ReadonlySet<string>,
+  scope: CallScope,
 ): Map<string, readonly TeamMember[]> {
-  if (departed.size === 0) {
-    return calleesOf(members);
-  }
   const active = members.filter((member) => !departed.has(member.id));
   return new Map(
     members.map((member) => [
       member.id,
-      active.filter((other) => other.id !== member.id),
+      active.filter(
+        (other) =>
+          other.id !== member.id &&
+          (scope.kind === 'team' ||
+            member.id === scope.lead ||
+            scope.joined.get(other.id)?.callable !== false),
+      ),
     ]),
   );
 }

@@ -205,24 +205,6 @@ export function nextWaiting(
   );
 }
 
-/** The states the status line counts, most urgent first. */
-export const OWED_STATES: readonly OwedState[] = (
-  Object.keys(WAIT_RANK) as WaitState[]
-).filter(waitsOnUser);
-
-/** How many threads wait on the user in each state, for the status line. */
-export function waitCounts(
-  ranked: readonly WaitReading[],
-): Record<OwedState, number> {
-  const counts = { asking: 0, deciding: 0, failed: 0, unseen: 0 };
-  for (const { state } of ranked) {
-    if (waitsOnUser(state)) {
-      counts[state] += 1;
-    }
-  }
-  return counts;
-}
-
 /**
  * The threads that wait on the user, by id: the attention bar a row draws, the
  * list's Waiting filter and its count read this set, the title bar and the
@@ -236,9 +218,4 @@ export function owedRunIds(
       .filter((reading) => waitsOnUser(reading.state))
       .map((reading) => reading.runId),
   );
-}
-
-/** How many threads wait on the user. */
-export function owedCount(ranked: readonly WaitReading[]): number {
-  return owedRunIds(ranked).size;
 }

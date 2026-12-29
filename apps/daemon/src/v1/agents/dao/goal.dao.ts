@@ -30,17 +30,31 @@ export class GoalDao extends BaseDao<Goal> {
     return row?.number ?? 0;
   }
 
+  /** The runs with a goal an agent asked the user to change. */
+  async runIdsWithPendingChange(txEm?: EntityManager): Promise<string[]> {
+    const rows = await this.getRepo(txEm ?? this.em.fork()).find(
+      { pendingChange: { $ne: null } },
+      { fields: ['runId'], disableIdentityMap: true },
+    );
+    return [...new Set(rows.map((row) => row.runId))];
+  }
+
   /** The goals of these runs, or of every run of one team, as the stats count them. */
   async statusesOf(
     scope: { teamSlug: string } | { runIds: readonly string[] },
     txEm?: EntityManager,
   ): Promise<
-    { runId: string; status: Goal['status']; memberId: string | null }[]
+    {
+      runId: string;
+      status: Goal['status'];
+      memberId: string | null;
+      unprovenAtTurnEnd: boolean | null;
+    }[]
   > {
     const repo = this.getRepo(txEm ?? this.em.fork());
     const read = (where: FilterQuery<Goal>) =>
       repo.find(where, {
-        fields: ['runId', 'status', 'memberId'],
+        fields: ['runId', 'status', 'memberId', 'unprovenAtTurnEnd'],
         disableIdentityMap: true,
       });
     const rows =
@@ -57,6 +71,7 @@ export class GoalDao extends BaseDao<Goal> {
       runId: row.runId,
       status: row.status,
       memberId: row.memberId,
+      unprovenAtTurnEnd: row.unprovenAtTurnEnd,
     }));
   }
 }

@@ -95,6 +95,7 @@ import {
   type MemoryRunSnapshot,
   type MemorySaveInput,
   type MemorySaveOutcome,
+  type MemoryStatus,
   type MemoryStatusOutcome,
   type MemoryUserStatus,
   parseMemoryHandle,
@@ -194,7 +195,7 @@ const IMPORT_CHECK: MemoryActor = { kind: 'import', importedFrom: '' };
 export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(MemoryService.name);
   private config: MemoryConfig = DEFAULT_MEMORY_CONFIG;
-  private teamExists: ((slug: string) => Promise<boolean>) | null = null;
+  private teamPlace: ((slug: string) => Promise<string | null>) | null = null;
   private configured = false;
   private writes: Promise<unknown> = Promise.resolve();
   private sweepFirst: ReturnType<typeof setTimeout> | null = null;
@@ -215,11 +216,20 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
   ) {}
 
   /**
-   * How the user's own writes learn whether a team exists; registered by the
-   * teams module, which this module may not import.
+   * The team a name's entries are kept with: itself, the team it is based on,
+   * or null for one the library does not hold. Registered by the teams module,
+   * which this module may not import.
    */
-  useTeamLookup(lookup: (slug: string) => Promise<boolean>): void {
-    this.teamExists = lookup;
+  useTeamPlace(lookup: (slug: string) => Promise<string | null>): void {
+    this.teamPlace = lookup;
+  }
+
+  private async onBaseTeam<T extends { teamSlug?: string | null }>(
+    input: T,
+  ): Promise<T> {
+    const slug = input.teamSlug ?? null;
+    const base = slug === null ? null : await this.teamPlace?.(slug);
+    return base ? { ...input, teamSlug: base } : input;
   }
 
   /**
@@ -548,8 +558,23 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     return this.config.removeNotUseful;
   }
 
+  /** A copy of every entry of one team, filed with another: what a team made independent takes along. */
+  copyTeam(from: string, to: string): Promise<number> {
+    return this.serialize(async () => {
+      const copied = await this.memories.copyTeam(from, to, this.em.fork());
+      if (copied > 0) {
+        this.publishSettled('global');
+      }
+      return copied;
+    });
+  }
+
   /** Apply what the user chose for a deleted team's entries. */
-  settleDeletedTeam(slug: string, fate: TeamMemoryFate): Promise<number> {
+  settleDeletedTeam(
+    slug: string,
+    fate: TeamMemoryFate,
+    forgetUpTo?: Date,
+  ): Promise<number> {
     return this.serialize(async () => {
       if (fate === 'keep') {
         return 0;
@@ -559,7 +584,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       const team = { column: 'team_slug', id: slug } as const;
       const changed =
         fate === 'forget'
-          ? await this.memories.forgetFiled(team, now, em)
+          ? await this.memories.forgetFiled(team, now, em, forgetUpTo)
           : await this.memories.refileAsGlobal(team, now, em);
       if (changed > 0) {
         this.publishSettled(fate);
@@ -1043,6 +1068,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     actor: MemoryActor,
     id: string,
     status: MemoryUserStatus,
+    from?: MemoryStatus,
   ): Promise<MemoryStatusOutcome> {
     return this.serialize(async () => {
       if (isAgent(actor)) {
@@ -1052,6 +1078,9 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
       const row = await this.memories.getById(id, em);
       if (!row) {
         return refused('NOT_FOUND', `no memory ${id}`);
+      }
+      if (from !== undefined && row.status !== from) {
+        return { kind: 'stale', current: toEntry(row) };
       }
       const change = applyStatus(row, status, new Date());
       if (change !== null) {
@@ -1205,8 +1234,10 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     };
   }
 
-  /** Which of these lesson proposals own an entry that still waits for the user's review. */
-  pendingLessonProposals(proposalIds: readonly string[]): Promise<Set<string>> {
+  /** Which of these lesson proposals, or of all with null, own an entry that still waits for the user's review. */
+  pendingLessonProposals(
+    proposalIds: readonly string[] | null,
+  ): Promise<Set<string>> {
     return this.memories.pendingLessonProposalIds(proposalIds, this.em.fork());
   }
 
@@ -1235,10 +1266,17 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         (await this.refuseUnknownTeam(input.teamSlug ?? null, null));
       return (
         unknown ??
-        this.writeRow(USER, input, placeOfInput(input), null, em, {
-          viewer: null,
-          lesson,
-        })
+        this.writeRow(
+          USER,
+          input,
+          placeOfInput(await this.onBaseTeam(input)),
+          null,
+          em,
+          {
+            viewer: null,
+            lesson,
+          },
+        )
       );
     });
   }
@@ -1407,9 +1445,16 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
         (await this.refuseUnknownTeam(input.teamSlug ?? null, row.teamSlug));
       return (
         unknown ??
-        this.writeRow(USER, input, placeOfInput(input), row, em, {
-          viewer: null,
-        })
+        this.writeRow(
+          USER,
+          input,
+          placeOfInput(await this.onBaseTeam(input)),
+          row,
+          em,
+          {
+            viewer: null,
+          },
+        )
       );
     });
   }
@@ -1420,7 +1465,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     patch: MemoryPatch,
   ): Promise<MemorySaveOutcome | MemoryStatusOutcome> {
     if (patch.status !== undefined) {
-      return this.setStatus(USER, id, patch.status);
+      return this.setStatus(USER, id, patch.status, patch.from);
     }
     const { rev, title, body, type, projectId, teamSlug, notDuplicateOf } =
       patch;
@@ -1580,7 +1625,7 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
           const outcome = await this.writeRow(
             USER,
             text,
-            placeOfInput(input),
+            placeOfInput(await this.onBaseTeam(input)),
             null,
             tx,
             { viewer: null, announce: false },
@@ -1796,8 +1841,8 @@ export class MemoryService implements OnModuleInit, OnApplicationShutdown {
     if (
       teamSlug === null ||
       teamSlug === current ||
-      this.teamExists === null ||
-      (await this.teamExists(teamSlug))
+      this.teamPlace === null ||
+      (await this.teamPlace(teamSlug)) !== null
     ) {
       return null;
     }

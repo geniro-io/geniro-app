@@ -1300,7 +1300,7 @@ export async function deleteClaudeSession(input: {
     return {
       deleted: false,
       reason:
-        'the conversation began before this chat — it was imported from the CLI, so it was kept',
+        'the conversation began before this chat — it was continued from the terminal, so it was kept',
     };
   }
   try {

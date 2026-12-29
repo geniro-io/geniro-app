@@ -38,6 +38,8 @@ import { AgentAdapterRegistry } from './v1/agents/services/agent-adapter.registr
 import { AnswerOutbox } from './v1/agents/services/answer-outbox.service';
 import { ChatService } from './v1/agents/services/chat.service';
 import { ChatTextIndexService } from './v1/agents/services/chat-text-index.service';
+import { GoalCardsService } from './v1/agents/services/goal-cards.service';
+import { GoalCheckService } from './v1/agents/services/goal-check.service';
 import { HostWakeChatDelivery } from './v1/agents/services/host-wake-chat-delivery.service';
 import { InterruptedSpendService } from './v1/agents/services/interrupted-spend.service';
 import { ItemCallIndexService } from './v1/agents/services/item-call-index.service';
@@ -47,6 +49,7 @@ import { PartialStreamService } from './v1/agents/services/partial-stream.servic
 import { PayloadRefsSweepService } from './v1/agents/services/payload-refs-sweep.service';
 import { ProfileIdentityService } from './v1/agents/services/profile-identity.service';
 import { PullRequestCaptureService } from './v1/agents/services/pull-request-capture.service';
+import { RunNoticeWriter } from './v1/agents/services/run-notice.writer';
 import { StrandedChildReaper } from './v1/agents/services/stranded-child-reaper.service';
 import { StrandedWorkReconcileService } from './v1/agents/services/stranded-work-reconcile.service';
 import { WallWorkService } from './v1/agents/services/wall-work.service';
@@ -73,6 +76,7 @@ import { MemoryUsageBackfillService } from './v1/memory/services/memory-usage-ba
 import { MIGRATION_FAILED_EXIT_CODE } from './v1/migrations/migrations.types';
 import { MigrationRunnerService } from './v1/migrations/services/migration-runner.service';
 import { MigrationFailedError } from './v1/migrations/utils/migration-failed-error';
+import { PullRequestFollowService } from './v1/pull-requests/services/pull-request-follow.service';
 import { ScheduleSettleService } from './v1/schedules/services/schedule-settle.service';
 import { ShareService } from './v1/shares/services/share.service';
 import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
@@ -82,6 +86,7 @@ import { UsageCounterBackfillService } from './v1/stats/services/usage-counter-b
 import { UsageOriginRecountService } from './v1/stats/services/usage-origin-recount.service';
 import { StorageService } from './v1/storage/services/storage.service';
 import { TaskSettleService } from './v1/tasks/services/task-settle.service';
+import { AgentCallsService } from './v1/teams/services/agent-calls.service';
 import { RestartContinuationService } from './v1/teams/services/restart-continuation.service';
 import { TeamCardsService } from './v1/teams/services/team-cards.service';
 import { TeamExecutorService } from './v1/teams/services/team-executor.service';
@@ -172,8 +177,10 @@ let callIndex: ItemCallIndexService | null = null;
 let monitorChats: MonitorChatDelivery | null = null;
 let hostWakeChats: HostWakeChatDelivery | null = null;
 let restartContinuations: RestartContinuationService | null = null;
+let agentCalls: AgentCallsService | null = null;
 let shares: ShareService | null = null;
 let threadDelivery: ThreadDeliveryService | null = null;
+let pullRequestFollows: PullRequestFollowService | null = null;
 let wallWork: WallWorkService | null = null;
 let heldWorkSweep: HeldWorkSweepService | null = null;
 let payloadRefs: PayloadRefsSweepService | null = null;
@@ -254,6 +261,7 @@ bootstrapper.addExtension(
         // above must already be held for the chats it does not continue.
         if (!environment.standMode) {
           void restartContinuations?.drain();
+          void agentCalls?.startOwed();
         }
         // A stand wakes nothing it did not start in this launch: its database
         // may be a copy of a real profile's, identity and all.
@@ -261,6 +269,12 @@ bootstrapper.addExtension(
           void shares?.republishOwedWakes();
           void threadDelivery?.republishOwed();
         }
+        // Off the boot path: pull requests a stop or an older build left without a record.
+        void pullRequestFollows?.fillMissing().catch((err: unknown) => {
+          Logger.warn(
+            `the pull requests of recent threads were not filed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
         // Off the boot path too: it folds every agent of every run settled
         // before the wall ledger existed, and the ledger's per-turn key makes
         // it safe beside the live catch-up.
@@ -319,6 +333,9 @@ bootstrapper.addExtension(
       const orm = app.get<MikroORM, SqliteMikroOrm>(MikroORM);
       await orm.schema.update({ safe: true });
       reportBootStep('schema');
+      // After the sync, since it fills columns the sync adds, and before the
+      // server listens, so nothing reads the library half moved.
+      await app.get(MigrationRunnerService).runLibrary();
       // WAL, so a process READING the database cannot make this daemon's
       // writes fail. Under the default rollback journal a reader holds a lock
       // the writer's commit must wait out, and better-sqlite3 gives up after
@@ -402,6 +419,8 @@ bootstrapper.addExtension(
       // A monitor the user stopped is not one of them, so those are read first.
       await app.get(MonitorStopNotes).restore();
       await app.get(StrandedWorkReconcileService).reconcile(stopCause);
+      // And the goal checks it left running, or passed and never told.
+      await app.get(GoalCheckService).recover();
 
       // Put every STANDING question card back in the approval registry. Unlike
       // the reconciles above this restores something rather than closing it:
@@ -418,6 +437,8 @@ bootstrapper.addExtension(
       await app.get(TeamProposalService).rehydrate();
       // And a team lead's standing project-instructions card.
       await app.get(TeamCardsService).rehydrate();
+      // And the cards goals stand on, in chats and team runs alike.
+      await app.get(GoalCardsService).rehydrate();
 
       // Arm again every continue geniro PROMISED a team run at a
       // usage-limit reset. Its agents were told to wait for it rather than set
@@ -440,6 +461,14 @@ bootstrapper.addExtension(
       await app.get(TeamLedgerService).sweep();
       reportBootStep('team-ledger');
 
+      await app
+        .get(RunNoticeWriter)
+        .rememberShown(
+          [...app.get(AgentAdapterRegistry).all().values()].flatMap(
+            (adapter) => adapter.getConfig().installNoticeIds ?? [],
+          ),
+        );
+
       // Resolved here, STARTED from `onListening` — see that comment. This is
       // the only line of it that may run before the server is up, and it only
       // reads the container.
@@ -447,8 +476,10 @@ bootstrapper.addExtension(
       monitorChats = app.get(MonitorChatDelivery);
       hostWakeChats = app.get(HostWakeChatDelivery);
       restartContinuations = app.get(RestartContinuationService);
+      agentCalls = app.get(AgentCallsService);
       shares = app.get(ShareService);
       threadDelivery = app.get(ThreadDeliveryService);
+      pullRequestFollows = app.get(PullRequestFollowService);
       wallWork = app.get(WallWorkService);
       heldWorkSweep = app.get(HeldWorkSweepService);
       payloadRefs = app.get(PayloadRefsSweepService);

@@ -13,13 +13,19 @@ import {
   RunGroupColorSchema,
   type RunHoldUnit,
   type RunPreview,
+  type RunPullRequestFix,
   type RunWire,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { AgentEventBus } from '../services/agent-events.bus';
 import type { ItemCallIndexService } from '../services/item-call-index.service';
 import type { ItemSeqAllocator } from '../services/item-seq.allocator';
-import { chatTeamSizeOf, readTeamDepartures } from './chat-team';
+import {
+  chatTeamSizeOf,
+  readJoinedAgents,
+  readPendingCalls,
+  readTeamDepartures,
+} from './chat-team';
 import { readCommitAttributionSnapshot } from './commit-identity';
 import { inCallWire, wirePayload } from './item-wire';
 import { threadPreviewOf } from './message-preview';
@@ -245,6 +251,8 @@ export function runToWire(
   monitorsStopped = 0,
   /** The tools of the run's handed-back script calls still running (`ScriptWaits.toolsOf`). */
   scriptWaits: readonly string[] = [],
+  /** Whether geniro fixes the thread's pull requests (`PullRequestNewsService.chatFix`). */
+  pullRequestFix: RunPullRequestFix = { on: true, from: 'app' },
 ): RunWire {
   return {
     id: run.id,
@@ -268,7 +276,26 @@ export function runToWire(
     title: run.title,
     agentKind: run.agentKind,
     teamId: run.teamId,
-    teamOrigin: run.teamOrigin === 'chat' ? 'chat' : null,
+    teamOrigin:
+      run.teamOrigin === 'chat' || run.teamOrigin === 'agent'
+        ? run.teamOrigin
+        : null,
+    teamChild: run.teamChild,
+    agentId: run.agentId,
+    workerName: run.workerName,
+    joinedAgents: readJoinedAgents(run.teamJoined).map((joined) => ({
+      memberId: joined.memberId,
+      agentId: joined.agentId,
+      callable: joined.callable,
+      by: joined.by,
+    })),
+    pendingAgentCalls: readPendingCalls(run.pendingAgentCalls).map((call) => ({
+      callId: call.callId,
+      agentId: call.agentId,
+      name: call.name,
+      title: call.title,
+      waitsFor: call.waitsFor ?? null,
+    })),
     chatTeamSize: chatTeamSizeOf(run),
     departedMembers: readTeamDepartures(run.teamDeparted).map(
       (left) => left.memberId,
@@ -348,5 +375,6 @@ export function runToWire(
       readRunGoals(run.goals),
     ),
     flag: readUserFlag(run.userFlag),
+    pullRequestFix,
   };
 }

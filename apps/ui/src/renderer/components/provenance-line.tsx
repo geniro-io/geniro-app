@@ -44,8 +44,8 @@ function Who({ entry }: { entry: MemoryEntry }): React.ReactNode {
       return (
         <span title={model === null ? undefined : model}>
           {agent === null
-            ? 'filed by a reflection'
-            : `filed by a reflection (${agent})`}
+            ? 'learned from a chat'
+            : `learned from a chat (${agent})`}
         </span>
       );
     case 'import':
@@ -77,7 +77,7 @@ export function ProvenanceLine({
       ? (projectName ?? 'a removed project')
       : entry.teamSlug !== null
         ? (teamName ?? entry.teamSlug)
-        : 'Global';
+        : 'Every chat';
   const type = MEMORY_TYPE_META[entry.type];
   const updated = `${entry.handle} · ${changedLabel(entry.updatedAt)} · ${formatDateTime(entry.updatedAt)}`;
   const readTitle = readNote === null ? updated : `${updated} · ${readNote}`;
@@ -95,10 +95,14 @@ export function ProvenanceLine({
     <p
       data-slot="provenance-line"
       className={cn(
-        'm-0 flex min-w-0 items-center gap-[10px] text-[12px] text-hint',
+        'm-0 flex min-w-0 items-center gap-[10px] text-[12px] text-hint max-sm:text-[13px]',
         compact && 'overflow-hidden whitespace-nowrap',
       )}>
-      <Tag variant="type" hue={type.hue} data-slot="memory-type">
+      <Tag
+        variant="type"
+        hue={type.hue}
+        data-slot="memory-type"
+        className="max-sm:text-[13px]">
         {type.label}
       </Tag>
       {parts.map((part, index) => (

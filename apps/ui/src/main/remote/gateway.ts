@@ -19,7 +19,10 @@ import {
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
 import { answerRemotely } from './after-answer';
-import { isArtifactMediaRequest } from './artifact-media-request';
+import {
+  isArtifactMediaRequest,
+  isPluginPageRequest,
+} from './artifact-media-request';
 import {
   createCompressor,
   encodedHeaders,
@@ -548,11 +551,16 @@ export class RemoteGateway {
       // The pairing gate, on the surface that most needs it: `proxyHttp`
       // injects the daemon's bearer token, so an ungated arm here hands an
       // unpaired stranger the credential the daemon's own guard exists to
-      // demand — and `POST /v1/chats` starts an agent. The one exception is a
-      // page's own audio or video (`isArtifactMediaRequest`), which reaches the
-      // daemon without the token and is gated by the page's own key there.
+      // demand — and `POST /v1/chats` starts an agent. Two exceptions, a
+      // published page's own audio or video (`isArtifactMediaRequest`) and a
+      // plugin's page (`isPluginPageRequest`), reach the daemon without the
+      // token and are gated by the page's own key there.
       const paired = this.pairedDevice(req) !== null;
-      if (!paired && !isArtifactMediaRequest(req.method, url)) {
+      if (
+        !paired &&
+        !isArtifactMediaRequest(req.method, url) &&
+        !isPluginPageRequest(req.method, url)
+      ) {
         res.writeHead(401, { 'content-type': 'text/plain' });
         res.end('pair this device first');
         return;

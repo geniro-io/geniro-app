@@ -653,6 +653,38 @@ describe('McpOAuthService sign-in', () => {
     });
   });
 
+  it('keeps the code and the client secret a provider repeats out of the reason it shows', async () => {
+    await putRemote(h, fake, 'remote-tools', { auth: 'oauth' });
+    await h.oauth.setManualClient(null, 'remote-tools', 'my-client', 'sec-12');
+    vi.stubGlobal(
+      'fetch',
+      async (input: string | URL | Request, init?: RequestInit) => {
+        if (!String(input).endsWith('/token')) {
+          return realFetch(input, init);
+        }
+        const sent = String(init?.body);
+        return Response.json(
+          {
+            error: 'invalid_grant',
+            error_description: `refused sec-12, sent ${sent}`,
+          },
+          { status: 400 },
+        );
+      },
+    );
+    const { signInId, authorizeUrl } = await startSignIn(h, 'remote-tools');
+
+    await h.oauth.complete({
+      state: new URL(authorizeUrl).searchParams.get('state') ?? '',
+      code: 'code-77',
+    });
+
+    const { error } = h.oauth.status(signInId);
+    expect(error).toContain('refused ‹MCP server secret redacted›, sent');
+    expect(error).not.toContain('sec-12');
+    expect(error).not.toContain('code-77');
+  });
+
   it('a sign-in the Keychain cannot keep says so in plain words, quotes nothing security printed, and asks for no client ID', async () => {
     const { h: fragile, attempted, refuse } = fragileHarness();
     await putRemote(fragile, fake, 'remote-tools');
@@ -1159,6 +1191,35 @@ describe('McpOAuthService sign-in', () => {
           (request) => request.authorization === `Bearer ${second.accessToken}`,
         ),
     ).toBe(true);
+  });
+
+  it('keeps a token renewed after a 401 for the next use when the list is read before the server answers it', async () => {
+    await putRemote(h, fake, 'remote-tools');
+    await signIn(h, 'remote-tools');
+    await h.registry.check(null, 'remote-tools');
+    await fetch(`${fake.url}/revoke`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        token: tokensOf(h, 'global/remote-tools').accessToken,
+      }),
+    });
+    const use = h.pool.use.bind(h.pool);
+    const reads: string[] = [];
+    vi.spyOn(h.pool, 'use').mockImplementation(async (...args) => {
+      reads.push((await h.registry.get(null, 'remote-tools')).status);
+      return use(...args);
+    });
+
+    expect(await h.registry.check(null, 'remote-tools')).toMatchObject({
+      status: 'ready',
+    });
+    expect(reads).toEqual(['ready', 'failed']);
+    const renewed = tokensOf(h, 'global/remote-tools').accessToken;
+    fake.forgetRequests();
+    await h.registry.check(null, 'remote-tools');
+
+    expect(fake.seen('/token')).toHaveLength(0);
+    expect(tokensOf(h, 'global/remote-tools').accessToken).toBe(renewed);
   });
 
   it('asks an OpenID provider for offline_access beside the scopes the server names, so the sign-in renews by itself after its access token ends', async () => {

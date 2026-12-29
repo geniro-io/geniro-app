@@ -157,6 +157,51 @@ export interface MenuGroup {
 const flatten = (groups: MenuGroup[]): MenuItem[] =>
   groups.flatMap((group) => group.items);
 
+/** The groups as a search for `query` leaves them, the empty ones dropped. */
+export function matchingGroups(
+  groups: MenuGroup[],
+  query: string,
+): MenuGroup[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    // An EMPTY group is dropped here exactly as the search branch below drops
+    // one it has filtered empty, and for a reason the search branch never had
+    // to state: a group renders as a `<div>` whose only content may be its
+    // rows, and the group AFTER it draws the hairline that separates blocks.
+    // So a caller passing a conditionally-empty group got a blank band with a
+    // rule under it — reported against the context-window chip on a cursor
+    // model that offers one fixed size, where the sizes group is empty and
+    // the `model default` row sits alone beneath an empty box. It reads as a
+    // menu that failed to load, which is exactly what it was taken for.
+    //
+    // Callers compose groups from data, so "this block has nothing in it" is
+    // ordinary rather than a caller mistake; the arithmetic above is already
+    // written against `visible` rather than `groups`, so nothing downstream
+    // notices.
+    return groups.filter((group) => group.items.length > 0);
+  }
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          // An action row is a command, not a match candidate; filtering it
+          // out would strand the user with no way to reach what they were
+          // searching for.
+          item.action ||
+          item.label.toLowerCase().includes(needle) ||
+          // The sub-label is on the row in plain sight, so a filter that
+          // could not see it would hide rows whose visible text matches.
+          (item.subLabel?.toLowerCase().includes(needle) ?? false) ||
+          // `title` where set holds the UNABBREVIATED value — a folder row's
+          // label is elided at the front, so without this a search for
+          // anything in the elided head would find nothing.
+          (item.title?.toLowerCase().includes(needle) ?? false),
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
 /** Breathing room kept between a shortened panel and the window edge. */
 const VIEWPORT_MARGIN = 8;
 
@@ -329,9 +374,15 @@ export function Menu({
   stayOpenOnPick = false,
   labelledBy,
   id,
+  whole = false,
   className,
+  foot,
 }: {
   open: boolean;
+  /** Facts under the rows, read and never pressed. */
+  foot?: React.ReactNode;
+  /** A short fixed set of actions: every row is shown while the window has the room. */
+  whole?: boolean;
   groups: MenuGroup[];
   /** The current value — gets the checkmark. */
   value?: string;
@@ -725,46 +776,10 @@ export function Menu({
     }
   }, [open]);
 
-  const visible = React.useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) {
-      // An EMPTY group is dropped here exactly as the search branch below drops
-      // one it has filtered empty, and for a reason the search branch never had
-      // to state: a group renders as a `<div>` whose only content may be its
-      // rows, and the group AFTER it draws the hairline that separates blocks.
-      // So a caller passing a conditionally-empty group got a blank band with a
-      // rule under it — reported against the context-window chip on a cursor
-      // model that offers one fixed size, where the sizes group is empty and
-      // the `model default` row sits alone beneath an empty box. It reads as a
-      // menu that failed to load, which is exactly what it was taken for.
-      //
-      // Callers compose groups from data, so "this block has nothing in it" is
-      // ordinary rather than a caller mistake; the arithmetic above is already
-      // written against `visible` rather than `groups`, so nothing downstream
-      // notices.
-      return groups.filter((group) => group.items.length > 0);
-    }
-    return groups
-      .map((group) => ({
-        ...group,
-        items: group.items.filter(
-          (item) =>
-            // An action row is a command, not a match candidate; filtering it
-            // out would strand the user with no way to reach what they were
-            // searching for.
-            item.action ||
-            item.label.toLowerCase().includes(needle) ||
-            // The sub-label is on the row in plain sight, so a filter that
-            // could not see it would hide rows whose visible text matches.
-            (item.subLabel?.toLowerCase().includes(needle) ?? false) ||
-            // `title` where set holds the UNABBREVIATED value — a folder row's
-            // label is elided at the front, so without this a search for
-            // anything in the elided head would find nothing.
-            (item.title?.toLowerCase().includes(needle) ?? false),
-        ),
-      }))
-      .filter((group) => group.items.length > 0);
-  }, [groups, query]);
+  const visible = React.useMemo(
+    () => matchingGroups(groups, query),
+    [groups, query],
+  );
 
   const selectable = React.useMemo(() => flatten(visible), [visible]);
 
@@ -1045,12 +1060,15 @@ export function Menu({
           `min-h-0` is what lets a flex CHILD shrink below its content height —
           without it the list keeps its full size and the capped panel clips
           instead of scrolling. `max-h-[320px]` stays as the cap for a panel that
-          fits: a menu is a picker, not a page. A phone's 40px rows keep the
+          fits: a menu is a picker, not a page. A phone's 44px rows keep the
           room the desktop's ten 30px rows have: eleven of them. */}
       <div
         role="listbox"
         aria-labelledby={labelledBy}
-        className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-[4px] max-sm:max-h-[calc(var(--touch-height)*11)]">
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto p-[4px]',
+          !whole && 'max-h-[320px] max-sm:max-h-[calc(var(--touch-height)*11)]',
+        )}>
         {selectable.length === 0 ? (
           <p className="px-[9px] py-[8px] text-[13px] text-muted-foreground">
             {emptyLabel}
@@ -1229,6 +1247,13 @@ export function Menu({
           })
         )}
       </div>
+      {foot === undefined ? null : (
+        <div
+          data-slot="menu-foot"
+          className="shrink-0 border-t border-border px-[13px] py-[8px] text-[12px] leading-[1.5] break-words text-muted-foreground">
+          {foot}
+        </div>
+      )}
       {/* The second level, rendered INSIDE this panel's DOM and OUTSIDE its
           listbox. Inside the panel because the outside-click guard above asks
           `panel.contains(target)`, so a click in the child must be a descendant

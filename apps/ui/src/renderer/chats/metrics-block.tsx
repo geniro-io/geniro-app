@@ -13,9 +13,10 @@ import type { MetricSpec, MetricsSpec, Sentiment } from './metrics-payload';
  * Not behind a disclosure, unlike the chart card beside it: a scorecard is a
  * couple of lines of large text and exists to be read at a glance.
  *
- * The figures sit in one grid split by hairlines, the mock's `.mt`: the hairline
- * is the grid's own ground showing through a 1px gap, so the tiles share one
- * edge and nothing floats in a box of its own. A delta carries its sentiment as
+ * The figures sit three to a line split by hairlines, the mock's `.mt`: the
+ * hairline is the group's own ground showing through a 1px gap, so the tiles
+ * share one edge and nothing floats in a box of its own; a short last line
+ * widens its tiles rather than leave the ground bare. A delta carries its sentiment as
  * the text colour, never as a pill: good is success, bad is destructive, neutral
  * is hint.
  *
@@ -34,7 +35,7 @@ function Figure({ metric }: { metric: MetricSpec }): React.JSX.Element {
     <div
       data-slot="metric"
       data-sentiment={metric.sentiment}
-      className="flex min-w-0 flex-col bg-card px-[12px] py-[10px]">
+      className="flex min-w-0 grow basis-[calc((100%-2px)/3)] flex-col bg-card px-[12px] py-[10px]">
       <span className="text-[12px] break-words text-muted-foreground">
         {metric.label}
       </span>
@@ -77,7 +78,7 @@ export function MetricsCard({
         title={metrics.title ?? 'Figures'}
         meta={`${count} ${count === 1 ? 'figure' : 'figures'}`}
       />
-      <div className="grid grid-cols-3 gap-px border-t border-border bg-border">
+      <div className="flex flex-wrap gap-px border-t border-border bg-border">
         {metrics.metrics.map((metric, index) => (
           <Figure key={index} metric={metric} />
         ))}

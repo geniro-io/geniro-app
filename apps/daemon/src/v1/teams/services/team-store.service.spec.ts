@@ -202,7 +202,7 @@ describe('TeamStoreService', () => {
   });
 
   describe('library change events', () => {
-    it('announces every create, derived-slug create, save, import and delete, and nothing for a refused save', async () => {
+    it('announces every create, derived-slug create, save and delete, and nothing for a refused save', async () => {
       const events = new TeamLibraryEventBus();
       const seen: string[] = [];
       events.allChanges().subscribe(({ slug }) => seen.push(slug));
@@ -218,16 +218,12 @@ describe('TeamStoreService', () => {
       await expect(
         announced.save('named-team', WF, 'stale-hash'),
       ).rejects.toMatchObject({ errorCode: 'TEAM_CHANGED' });
-      const external = join(dir, 'outside.team.yaml');
-      await writeFile(external, SOLO_YAML('Outside'));
-      const imported = await announced.importFrom(external);
       await announced.delete('named-team');
 
       expect(seen).toEqual([
         'named-team',
         'review-team',
         'named-team',
-        imported.slug,
         'named-team',
       ]);
     });
@@ -440,57 +436,12 @@ describe('TeamStoreService', () => {
       expect(created.slug).toBe('import-1');
     });
 
-    it('imports a file named runs.team.yaml under `runs-1`', async () => {
-      const outside = await mkdtemp(join(tmpdir(), 'geniro-import-'));
-      const external = join(outside, 'runs.team.yaml');
-      await writeFile(external, SOLO_YAML('runs'), 'utf8');
-      try {
-        const imported = await store.importFrom(external);
-        expect(imported.slug).toBe('runs-1');
-      } finally {
-        await rm(outside, { recursive: true, force: true });
-      }
-    });
-
-    it('takes the slug from a file named before the rename (`*.geniro.yaml`)', async () => {
-      const outside = await mkdtemp(join(tmpdir(), 'geniro-import-'));
-      const external = join(outside, 'review-squad.geniro.yaml');
-      await writeFile(external, SOLO_YAML('Something Else'), 'utf8');
-      try {
-        const imported = await store.importFrom(external);
-        expect(imported.slug).toBe('review-squad');
-      } finally {
-        await rm(outside, { recursive: true, force: true });
-      }
-    });
-
     it('refuses an EXPLICIT reserved slug rather than landing it elsewhere', async () => {
       await expect(store.create(WF, 'runs')).rejects.toBeInstanceOf(
         BadRequestException,
       );
       expect(await readdir(dir)).toEqual([]);
     });
-  });
-
-  // Import is how a team written by SOMEBODY ELSE arrives, which is the
-  // case the refusal exists for: a NUL in instructions reaches claude's argv and
-  // node refuses to spawn, so the member would fail every run.
-  it('refuses to import a team whose member instructions carry a NUL', async () => {
-    const outside = await mkdtemp(join(tmpdir(), 'geniro-import-'));
-    const external = join(outside, 'hostile.team.yaml');
-    await writeFile(
-      external,
-      SOLO_YAML('hostile', '    instructions: "be \\0 helpful"\n'),
-      'utf8',
-    );
-    try {
-      await expect(store.importFrom(external)).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-      expect(await readdir(dir)).toEqual([]);
-    } finally {
-      await rm(outside, { recursive: true, force: true });
-    }
   });
 
   it('conflicts on an explicit duplicate slug', async () => {
@@ -791,84 +742,6 @@ describe('TeamStoreService', () => {
     ]);
   });
 
-  it('refuses to import a node graph whose converted team would not load', async () => {
-    const outside = await mkdtemp(join(tmpdir(), 'geniro-import-'));
-    const external = join(outside, 'long.team.yaml');
-    await writeFile(
-      external,
-      [
-        'name: Long',
-        'nodes:',
-        '  - { id: t, kind: trigger, trigger: manual }',
-        `  - { id: a, kind: agent, agent: claude, approval: auto, name: ${'x'.repeat(81)} }`,
-        'edges:',
-        '  - { from: t, to: a, kind: data }',
-        '',
-      ].join('\n'),
-      'utf8',
-    );
-    try {
-      await expect(store.importFrom(external)).rejects.toMatchObject({
-        errorCode: 'TEAM_YAML_INVALID',
-      });
-      expect(await readdir(dir)).toEqual([]);
-    } finally {
-      await rm(outside, { recursive: true, force: true });
-    }
-  });
-
-  it('imports an external file verbatim under a unique slug', async () => {
-    const external = join(dir, '..', `external-${Date.now()}.team.yaml`);
-    await writeFile(
-      external,
-      `# imported with comments\n${SOLO_YAML('ext')}`,
-      'utf8',
-    );
-    try {
-      const imported = await store.importFrom(external);
-      expect(imported.team.name).toBe('ext');
-      const path = join(dir, `${imported.slug}.team.yaml`);
-      expect(await readFile(path, 'utf8')).toContain(
-        '# imported with comments',
-      );
-    } finally {
-      await rm(external, { force: true });
-    }
-  });
-
-  it('a second import of the same name lands on the next suffix, never over the first', async () => {
-    const external = join(dir, '..', `twice-${Date.now()}.team.yaml`);
-    await writeFile(external, SOLO_YAML('twice'), 'utf8');
-    try {
-      const first = await store.importFrom(external);
-      const second = await store.importFrom(external);
-      expect(second.slug).not.toBe(first.slug);
-      expect(second.slug).toBe(`${first.slug}-2`);
-    } finally {
-      await rm(external, { force: true });
-    }
-  });
-
-  it('import commits exclusively — a taken path the stat check cannot see still yields a fresh slug', async () => {
-    // A dangling symlink occupies the slug's path but stat() (which follows
-    // symlinks) reports it absent. A check-then-rename import would "verify"
-    // the slug free and silently replace the entry; the exclusive link commit
-    // gets EEXIST and retries the next suffix instead.
-    const external = join(dir, '..', `occupied-${Date.now()}.team.yaml`);
-    await writeFile(external, SOLO_YAML('occupied'), 'utf8');
-    try {
-      const base = external.split('/').pop()!.replace('.team.yaml', '');
-      await symlink(
-        join(dir, 'nowhere-target'),
-        join(dir, `${base}.team.yaml`),
-      );
-      const imported = await store.importFrom(external);
-      expect(imported.slug).toBe(`${base}-2`);
-    } finally {
-      await rm(external, { force: true });
-    }
-  });
-
   it('a failed save leaves no stranded .tmp staging file behind', async () => {
     // Force the rename to fail: the target path is an existing directory. The
     // staged tmp has a unique per-call name, so nothing else ever reclaims it —
@@ -879,15 +752,6 @@ describe('TeamStoreService', () => {
 
     const entries = await readdir(dir);
     expect(entries.filter((e) => e.includes('.tmp'))).toEqual([]);
-  });
-
-  it('exports a team byte-for-byte to a target path', async () => {
-    await store.save('team', WF);
-    const target = join(dir, 'exported-copy.yaml');
-    await store.exportTo('team', target);
-    expect(await readFile(target, 'utf8')).toBe(
-      await readFile(join(dir, 'team.team.yaml'), 'utf8'),
-    );
   });
 
   describe('node-graph files', () => {
@@ -914,41 +778,6 @@ describe('TeamStoreService', () => {
       '    kind: call',
       '',
     ].join('\n');
-
-    it('importFrom converts a graph-shaped .geniro.yaml and writes the team shape', async () => {
-      const outside = await mkdtemp(join(tmpdir(), 'geniro-import-'));
-      const external = join(outside, 'graph-squad.geniro.yaml');
-      await writeFile(external, GRAPH_SOURCE, 'utf8');
-      try {
-        const imported = await store.importFrom(external);
-
-        expect(imported.slug).toBe('graph-squad');
-        expect(imported.team).toMatchObject({
-          name: 'Graph Team',
-          members: [
-            {
-              id: 'coder',
-              name: 'coder',
-              role: 'writes the code',
-              instructions: 'be careful',
-            },
-            { id: 'reviewer', agent: 'cursor-agent' },
-          ],
-          triggers: [{ kind: 'first-message', member: 'coder' }],
-        });
-        const written = await readFile(
-          join(dir, 'graph-squad.team.yaml'),
-          'utf8',
-        );
-        expect(written).toContain('members:');
-        expect(written).not.toContain('nodes:');
-        expect(written).not.toContain('edges:');
-        expect((await store.get('graph-squad')).team).toEqual(imported.team);
-        expect(await readFile(external, 'utf8')).toBe(GRAPH_SOURCE);
-      } finally {
-        await rm(outside, { recursive: true, force: true });
-      }
-    });
 
     it('get() and list() read a graph-shaped library file as the converted team, leaving the file as written', async () => {
       const path = join(dir, 'graph.team.yaml');
@@ -1003,21 +832,6 @@ describe('TeamStoreService', () => {
       await expect(
         readFile(join(dir, 'legacy.team.yaml.bak'), 'utf8'),
       ).rejects.toThrow();
-    });
-
-    it('importFrom rejects a legacy external file and adds nothing to the library', async () => {
-      const external = join(dir, '..', `legacy-ext-${Date.now()}.team.yaml`);
-      await writeFile(external, LEGACY_SOURCE, 'utf8');
-      try {
-        await expect(store.importFrom(external)).rejects.toBeInstanceOf(
-          BadRequestException,
-        );
-        // Nothing landed in the library, and the user's original is untouched.
-        expect((await store.list()).map((s) => s.slug)).toEqual([]);
-        expect(await readFile(external, 'utf8')).toBe(LEGACY_SOURCE);
-      } finally {
-        await rm(external, { force: true });
-      }
     });
   });
 });

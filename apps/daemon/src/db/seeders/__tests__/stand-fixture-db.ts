@@ -16,6 +16,7 @@ import { Memory } from '../../../v1/memory/entity/memory.entity';
 import { Project } from '../../../v1/projects/entity/project.entity';
 import { CallContext } from '../../../v1/runs/entity/call-context.entity';
 import { Goal } from '../../../v1/runs/entity/goal.entity';
+import { GoalCheck } from '../../../v1/runs/entity/goal-check.entity';
 import { Item } from '../../../v1/runs/entity/item.entity';
 import { NodeState } from '../../../v1/runs/entity/node-state.entity';
 import { Run } from '../../../v1/runs/entity/run.entity';
@@ -33,7 +34,11 @@ import { TeamVersion } from '../../../v1/stats/entity/team-version.entity';
 import { ToolCallEvent } from '../../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../../v1/stats/entity/usage-event.entity';
+import { EpicCheck } from '../../../v1/tasks/entity/epic-check.entity';
+import { EpicPlan } from '../../../v1/tasks/entity/epic-plan.entity';
+import { LabelInstruction } from '../../../v1/tasks/entity/label-instruction.entity';
 import { Task } from '../../../v1/tasks/entity/task.entity';
+import { TaskView } from '../../../v1/tasks/entity/task-view.entity';
 import mikroOrmConfig from '../../mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../sqlite.driver';
 
@@ -53,6 +58,10 @@ export async function standFixtureDb() {
         Item,
         NodeState,
         Task,
+        EpicPlan,
+        EpicCheck,
+        TaskView,
+        LabelInstruction,
         ThreadMessage,
         CallContext,
         WallTurn,
@@ -61,6 +70,7 @@ export async function standFixtureDb() {
         LineBaseline,
         ToolCallEvent,
         Goal,
+        GoalCheck,
         Project,
         RunGroup,
         ArtifactShare,

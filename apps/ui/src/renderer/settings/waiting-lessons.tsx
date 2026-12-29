@@ -16,6 +16,7 @@ import {
   type LessonSaveRequest,
   type LessonView,
 } from '../components/lessons-card';
+import { SettingsGroup } from '../components/settings-group';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Tag } from '../components/ui/tag';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -23,11 +24,12 @@ import {
   type LessonsChangeClient,
   useLessonsChanges,
 } from '../components/use-lessons-changes';
-import type { DaemonApis } from '../daemon-api';
+import { type DaemonApis, describeDaemonError } from '../daemon-api';
 
 export interface WaitingLessonsState {
   /** Null until the first read answers; the tab's count is its length. */
   proposals: readonly LessonProposal[] | null;
+  error: string | null;
   reload: () => void;
 }
 
@@ -45,6 +47,7 @@ function useLessonProposals({
   const [proposals, setProposals] = useState<readonly LessonProposal[] | null>(
     null,
   );
+  const [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   const reload = useLatestCallback(
     () => setGeneration((value) => value + 1),
@@ -60,9 +63,14 @@ function useLessonProposals({
       (list) => {
         if (live) {
           setProposals(list.proposals);
+          setError(null);
         }
       },
-      () => undefined,
+      (err: unknown) => {
+        if (live) {
+          setError(describeDaemonError(err));
+        }
+      },
     );
     return () => {
       live = false;
@@ -71,7 +79,7 @@ function useLessonProposals({
 
   useLessonsChanges(client, reload);
 
-  return { proposals, reload };
+  return { proposals, error, reload };
 }
 
 /**
@@ -95,6 +103,7 @@ export function useSavedLessons(options: {
       saved.proposals?.filter(
         (proposal) => proposal.undoable && !proposal.memoryPending,
       ) ?? null,
+    error: saved.error,
     reload: saved.reload,
   };
 }
@@ -130,10 +139,12 @@ function SourceLine({
         </time>
       ) : null}
       <span className="min-w-0 truncate">
-        {proposal.sourceTitle ?? 'Untitled thread'}
+        {proposal.sourceTitle ?? 'Untitled chat'}
       </span>
       {proposal.sourceExists ? null : (
-        <Tag className="px-1.5 py-0 text-[11px]">thread deleted</Tag>
+        <Tag className="px-1.5 py-0 text-[11px] max-sm:text-[13px]">
+          chat deleted
+        </Tag>
       )}
     </span>
   );
@@ -287,19 +298,7 @@ export function SavedLessons({
     return null;
   }
   return (
-    <section
-      aria-label="Saved to memory"
-      data-slot="saved-lessons"
-      className="flex flex-col gap-2">
-      <div className="flex flex-col gap-0.5">
-        <h3 className="m-0 text-sm font-medium">
-          Saved to memory · {proposals.length}
-        </h3>
-        <p className="m-0 text-xs text-muted-foreground">
-          Lessons now in memory. Undo forgets a new entry, or puts back an agent
-          note a lesson changed by itself; Edit makes a new entry yours.
-        </p>
-      </div>
+    <SettingsGroup title="Saved to memory" count={proposals.length}>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {shown.map((proposal) => (
           <li key={proposal.id} data-slot="saved-lesson" className="min-w-0">
@@ -318,6 +317,6 @@ export function SavedLessons({
         noun="lessons"
         onToggle={() => setExpanded(!expanded)}
       />
-    </section>
+    </SettingsGroup>
   );
 }

@@ -45,6 +45,7 @@ export type GeniroCardKind =
   | 'plan'
   | 'team'
   | 'thread-start'
+  | 'thread-answer'
   | 'resource'
   | 'schedule'
   | 'script';
@@ -121,6 +122,13 @@ export const BROWSER_SCREENSHOT = 'browser_screenshot';
 export const START_THREAD = 'start_thread';
 
 /**
+ * `answer_question` — a thread's question answered with the user's words, drawn
+ * from its call and its result as {@link START_THREAD} is. TWIN: the daemon's
+ * `HOST_ANSWER_QUESTION_TOOL` in `chat.types.ts`.
+ */
+export const ANSWER_QUESTION = 'answer_question';
+
+/**
  * The `approval_request` row's `toolName` for the first open of a new host in
  * a chat. TWIN: the daemon's `HOST_BROWSER_HOST_CARD` in `chat.types.ts`.
  */
@@ -132,6 +140,12 @@ export const BROWSER_HOST_CARD = 'browser_host';
  * `HOST_THREAD_QUESTION_CARD` in `chat.types.ts`.
  */
 export const THREAD_QUESTION_CARD = 'thread_question';
+
+/** The permission card for commands an agent set as goal checks. TWIN: the daemon's `HOST_GOAL_CHECK_CARD` in `chat.types.ts`. */
+export const GOAL_CHECK_CARD = 'goal_check';
+
+/** The card for an agent's change of a goal the user protects. TWIN: the daemon's `HOST_GOAL_CHANGE_CARD` in `chat.types.ts`. */
+export const GOAL_CHANGE_CARD = 'goal_change';
 
 /** `propose_team`'s name before the rename, which the rows recorded then still carry. */
 export const LEGACY_PROPOSE_TEAM = 'propose_workflow';
@@ -152,6 +166,7 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   // the way the others' are (`transcript-groups.ts`).
   [BROWSER_SCREENSHOT]: 'screenshot',
   [START_THREAD]: 'thread-start',
+  [ANSWER_QUESTION]: 'thread-answer',
   // Its card is built from the call and its result, as the screenshot's is, and
   // the calls the script made fold into it (`transcript-groups.ts`).
   [EXECUTE]: 'script',
@@ -204,10 +219,15 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   switch_mcp_server: 'resource',
   move_mcp_servers: 'resource',
   knowledge_manage: 'resource',
+  save_agent: 'resource',
   // A read of the settings copy the window pushed: it draws no card, so its row stays hidden.
   read_settings: null,
+  // A copy of a plugin's files for the agent: it draws no card, so its row stays hidden.
+  read_plugin: null,
   // A read of Geniro's MCP list: it draws no card, so its row stays hidden.
   read_mcp_servers: null,
+  // A press shows on the message it answers, a Start asks by a row of its own.
+  plugin_item: null,
 };
 
 /** The bare tool names, for the matching below. */
@@ -472,6 +492,18 @@ export function namesGeniroMonitor(name: string): boolean {
   ).test(name);
 }
 
+/** Whether a tool call NAMES geniro's `list_agents` on this run's own geniro server. */
+export function isGeniroListAgentsCall(name: string, runId: string): boolean {
+  return namesToolOnRunServer(name, runId, 'list_agents');
+}
+
+/** Whether a tool call names geniro's `call_agent`, in the two exact spellings of the daemon's `isHostToolCall`. */
+export function namesGeniroCallAgent(name: string): boolean {
+  return new RegExp(
+    `^(?:mcp__${ANY_GENIRO_SERVER}__call_agent|${ANY_GENIRO_SERVER}-call_agent: call_agent)$`,
+  ).test(name);
+}
+
 /**
  * Whether a tool call names geniro's `show_gallery`, in the same spellings as
  * {@link namesGeniroMonitor} — codex's bare `mcp__<server>` included, which may
@@ -510,8 +542,8 @@ export function geniroCardKindOf(
 
 /**
  * Whether an approval card for this tool stands ACROSS turns — `propose_team`,
- * `run_team` and the browser's new-host card — so it waits on the user only while no turn
- * runs, the daemon's `awaitingOf` rule.
+ * `run_team`, the browser's new-host card and a goal's two cards — so it waits on
+ * the user only while no turn runs, the daemon's `awaitingOf` rule.
  *
  * TWIN PARSER: `PendingApproval.standing` in
  * `apps/daemon/src/v1/agents/services/approval-registry.ts`, set for every card
@@ -523,7 +555,9 @@ export function standsAcrossTurns(toolName: string | null): boolean {
     isTeamProposalTool(toolName) ||
     toolName === BROWSER_HOST_CARD ||
     toolName === THREAD_QUESTION_CARD ||
-    toolName === PROPOSE_SCHEDULE
+    toolName === PROPOSE_SCHEDULE ||
+    toolName === GOAL_CHECK_CARD ||
+    toolName === GOAL_CHANGE_CARD
   );
 }
 

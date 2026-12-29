@@ -1097,6 +1097,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       at: expect.any(String),
       divergesFromGoals: true,
       needsYou: null,
+      action: null,
       mainPage: null,
     });
   });
@@ -1252,6 +1253,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       at: expect.any(String),
       divergesFromGoals: false,
       needsYou: null,
+      action: null,
       mainPage: null,
     });
     expect(answer.mcpServers).toEqual([

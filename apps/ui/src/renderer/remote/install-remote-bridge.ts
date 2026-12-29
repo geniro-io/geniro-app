@@ -298,18 +298,26 @@ function onRemoteDaemonStarting(
   listener: (phase: DaemonStartPhase) => void,
 ): () => void {
   startListeners.add(listener);
+  holdStartStream();
+  return () => {
+    startListeners.delete(listener);
+    releaseStartStream();
+  };
+}
+
+function holdStartStream(): void {
   if (startStream === null && reopenTimer === null && !reopenWhenShown) {
     document.addEventListener('visibilitychange', reopenOnShow);
     openStartStream();
   }
-  return () => {
-    startListeners.delete(listener);
-    if (startListeners.size === 0) {
-      stopStartStream();
-      lastStartPhase = null;
-      startSeen = false;
-    }
-  };
+}
+
+function releaseStartStream(): void {
+  if (startListeners.size === 0) {
+    stopStartStream();
+    lastStartPhase = null;
+    startSeen = false;
+  }
 }
 
 const settingsListeners = new Set<() => void>();
@@ -392,6 +400,7 @@ export function installRemoteBridge(): void {
     onOpenGuide: () => noSubscription(),
     onOpenPractice: () => noSubscription(),
     onMenuCommand: () => noSubscription(),
+    onMenuChord: () => noSubscription(),
     onFlushLineMeasurements: () => noSubscription(),
     onSaveEdits: () => noSubscription(),
     onSettingsChanged: onRemoteSettingsChanged,
@@ -584,6 +593,14 @@ export function installRemoteBridge(): void {
       invoke(IPC.getPullRequestCommits, [refs]) as ReturnType<
         GeniroApi['getPullRequestCommits']
       >,
+    readPullRequestMerge: (ref) =>
+      invoke(IPC.readPullRequestMerge, [ref]) as ReturnType<
+        GeniroApi['readPullRequestMerge']
+      >,
+    mergePullRequest: (request) =>
+      invoke(IPC.mergePullRequest, [request]) as ReturnType<
+        GeniroApi['mergePullRequest']
+      >,
     openInTerminal: (input) =>
       invoke(IPC.openInTerminal, [input]) as ReturnType<
         GeniroApi['openInTerminal']
@@ -627,6 +644,10 @@ export function installRemoteBridge(): void {
     startTaskRun: (press) =>
       invoke(IPC.startTaskRun, [press]) as ReturnType<
         GeniroApi['startTaskRun']
+      >,
+    startEpicRun: (press) =>
+      invoke(IPC.startEpicRun, [press]) as ReturnType<
+        GeniroApi['startEpicRun']
       >,
     getTaskStartPlace: (taskId) =>
       invoke(IPC.getTaskStartPlace, [taskId]) as ReturnType<
@@ -687,6 +708,15 @@ export function installRemoteBridge(): void {
     openNotificationSettings: () =>
       invoke(IPC.openNotificationSettings) as ReturnType<
         GeniroApi['openNotificationSettings']
+      >,
+    getNotificationPermission: () =>
+      invoke(IPC.getNotificationPermission) as ReturnType<
+        GeniroApi['getNotificationPermission']
+      >,
+    onNotificationPermission: noSubscription,
+    setDockBadge: (count) =>
+      invoke(IPC.setDockBadge, [count]) as ReturnType<
+        GeniroApi['setDockBadge']
       >,
     onNotificationActivated: () => noSubscription(),
     getRemoteAccess: () =>

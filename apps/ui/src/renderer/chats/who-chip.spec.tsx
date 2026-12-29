@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CLI_KINDS, type CliDetection } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { aSavedAgent } from '../__fixtures__/saved-agents';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import type {
@@ -185,8 +186,11 @@ const row = (el: HTMLElement, key: string): HTMLButtonElement =>
     `[data-slot="composer-panel-row"][data-key="${key}"]`,
   )!;
 
+/** The team details on screen: the hovered ones where they lie over the chosen ones. */
 const teamPane = (el: HTMLElement): HTMLElement =>
-  el.querySelector<HTMLElement>('[data-slot="team-preview"]')!;
+  (
+    el.querySelector<HTMLElement>('[data-slot="composer-panel-details"]') ?? el
+  ).querySelector<HTMLElement>('[data-slot="team-preview"]')!;
 
 const hiddenBy = (el: HTMLElement, cls: string): string =>
   [...chip(el).children]
@@ -219,7 +223,7 @@ describe('WhoChip', () => {
     container?.remove();
 
     const line = render({ defaultOpen: false, oneLine: true });
-    expect(hiddenBy(line, 'hidden')).toContain('default model');
+    expect(hiddenBy(line, 'hidden')).toContain('Default model');
     expect(hiddenBy(line, 'max-sm:hidden')).toContain('Claude');
     expect(chip(line).querySelector('svg')).not.toBeNull();
   });
@@ -251,6 +255,22 @@ describe('WhoChip', () => {
       },
     });
     expect(chip(el).textContent).toContain('Opus 5·High');
+  });
+
+  it('names the model a saved agent’s own file sets while the chat picks none', () => {
+    const el = render({
+      defaultOpen: false,
+      settings: {
+        ...settings(),
+        inherited: {
+          label: 'As the agent does',
+          model: 'claude-opus-5',
+          effort: null,
+          parameterValues: {},
+        },
+      },
+    });
+    expect(chip(el).textContent).toContain('Opus 5');
   });
 
   it('shows no effort the chosen model refuses, as its menu row reads default', () => {
@@ -399,6 +419,18 @@ describe('WhoChip', () => {
     expect(el.textContent).toContain('No matches');
   });
 
+  it('says how many agents a new chat’s team has, not who takes the first message', () => {
+    const el = render({
+      defaultOpen: false,
+      target: 'team:dev-team',
+      firstMessageOf: 'Mira',
+      settings: undefined,
+    });
+
+    expect(chip(el).textContent).toContain('2 agents');
+    expect(chip(el).textContent).not.toContain('Mira');
+  });
+
   it('a chosen team shows its members, roles, first message and stages', async () => {
     const loadTeam = vi.fn(loadTeamStub);
     const el = render({
@@ -506,9 +538,9 @@ describe('WhoChip', () => {
     });
     const pane = el.textContent ?? '';
     expect(pane).toContain('Model');
-    expect(pane).toContain('Effort');
-    expect(pane).toContain('Approval');
-    expect(pane).toContain('Profile');
+    expect(pane).toContain('Thinking');
+    expect(pane).toContain('Permissions');
+    expect(pane).toContain('Account');
   });
 
   it('lists every other setting with its value on the first level, under Advanced, with no More settings level', () => {
@@ -591,6 +623,68 @@ describe('WhoChip', () => {
     expect(teamPane(el).textContent).not.toContain('Mira');
   });
 
+  const MANY = Array.from({ length: 8 }, (_, index) =>
+    aSavedAgent(`agent${index}`, { name: `Agent ${index}` }),
+  );
+  const agentKeys = (el: ParentNode): string[] =>
+    [
+      ...el.querySelectorAll<HTMLElement>(
+        '[data-slot="composer-panel-row"][data-key^="agent:"]',
+      ),
+    ].map((node) => node.dataset.key!.slice('agent:'.length));
+  const showAll = (el: ParentNode): HTMLButtonElement =>
+    el.querySelector<HTMLButtonElement>(
+      '[data-slot="composer-panel-show-all"]',
+    )!;
+  const press = (key: string): void => {
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+    });
+  };
+
+  it('lists five agents with the chosen one among them, and Show all reveals the rest from the first of them', () => {
+    const el = render({ target: 'agent:agent7', agents: MANY });
+    expect(agentKeys(el)).toEqual([
+      'agent0',
+      'agent1',
+      'agent2',
+      'agent3',
+      'agent7',
+    ]);
+    expect(showAll(el).textContent).toBe('Show all 8 agents');
+
+    act(() => row(el, 'agent:agent7').focus());
+    press('ArrowDown');
+    expect(document.activeElement).toBe(showAll(el));
+
+    act(() => showAll(el).click());
+    expect(agentKeys(el)).toHaveLength(8);
+    expect(document.activeElement).toBe(row(el, 'agent:agent4'));
+    press('End');
+    // Codex, listed last, is not installed here, so End stops at the row before it.
+    expect((document.activeElement as HTMLElement).dataset.key).toBe('grok');
+    press('Home');
+    expect(document.activeElement).toBe(row(el, 'agent:agent0'));
+  });
+
+  it('searches every agent, the folded ones too, with nothing left to unfold', () => {
+    const el = render({ target: 'agent:agent0', agents: MANY });
+    const input = el.querySelector<HTMLInputElement>(
+      'input[placeholder="Search agents, teams…"]',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(input, 'agent 6');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(agentKeys(el)).toEqual(['agent6']);
+    expect(showAll(el)).toBeNull();
+  });
+
   it('opens the same panel from an icon button where a caller asks for one', () => {
     const el = render({
       teams: [],
@@ -610,10 +704,10 @@ describe('WhoChip', () => {
     expect(row(el, 'cursor-agent')).not.toBeNull();
   });
 
-  it('searches agents only where no team can be picked', () => {
+  it('searches the agent apps alone where there is no agent or team to pick', () => {
     const el = render({ teams: [] });
     expect(
-      el.querySelector('input[placeholder="Search agents…"]'),
+      el.querySelector('input[placeholder="Search agent apps…"]'),
     ).not.toBeNull();
   });
 
@@ -688,7 +782,7 @@ describe('WhoChip', () => {
         'axis:approval:',
         'axis:autocompact:',
       ]);
-      expect(row(document.body, 'who').textContent).toContain('Agent');
+      expect(row(document.body, 'who').textContent).toContain('Agent app');
       expect(row(document.body, 'who').textContent).toContain(
         agentDisplayName(PUBLISHED_IDENTITIES, 'claude'),
       );
@@ -708,9 +802,9 @@ describe('WhoChip', () => {
         document.querySelector('input[aria-label="Search agents and teams"]'),
       ).not.toBeNull();
       expect(rowKeys()).toEqual([
-        ...CLI_KINDS,
         'team:dev-team',
         'team:figures',
+        ...CLI_KINDS,
       ]);
 
       act(() => {
@@ -722,6 +816,16 @@ describe('WhoChip', () => {
         document.querySelector('[data-slot="composer-panel-back"]'),
       ).toBeNull();
       expect(chip(container!).getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('folds the agents in the phone sheet the same way', () => {
+      render({ target: 'agent:agent7', agents: MANY });
+      act(() => {
+        row(document.body, 'who').click();
+      });
+      expect(agentKeys(document)).toHaveLength(5);
+      act(() => showAll(document).click());
+      expect(agentKeys(document)).toHaveLength(8);
     });
 
     it('names a chosen team on its row', () => {

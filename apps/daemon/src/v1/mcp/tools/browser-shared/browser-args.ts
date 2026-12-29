@@ -17,7 +17,7 @@ export const browserTabField = z
   .min(1)
   .max(32)
   .describe(
-    'The tab to act on, as browser_open or browser_tabs named it (t1, t2, …).',
+    'The tab to act on, as browser_open or browser_tabs named it (such as t3f9ac21b-1).',
   );
 
 export const browserOptionalTabField = browserTabField

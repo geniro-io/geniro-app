@@ -23,10 +23,7 @@ export class RemoteEvents {
 
   daemonStarting(phase: DaemonStartPhase): void {
     this.daemonStart = phase;
-    const frame = sseFrame(REMOTE_EVENT_DAEMON_STARTING, { phase });
-    for (const stream of this.streams.keys()) {
-      stream.write(frame);
-    }
+    this.tellAll(sseFrame(REMOTE_EVENT_DAEMON_STARTING, { phase }));
   }
 
   open(deviceId: string, stream: RemoteEventStream): () => void {
@@ -47,6 +44,12 @@ export class RemoteEvents {
         this.streams.delete(stream);
         stream.end();
       }
+    }
+  }
+
+  private tellAll(frame: string): void {
+    for (const stream of this.streams.keys()) {
+      stream.write(frame);
     }
   }
 }

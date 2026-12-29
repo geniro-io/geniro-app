@@ -158,6 +158,18 @@ describe('KnowledgeService', () => {
       ]);
     });
 
+    it('makes a name for a title of any script, and one for a title with no letters', async () => {
+      const named = async (title: string, body: string) =>
+        applied(await service.create(doc({ title, body }))).handle;
+
+      expect([
+        await named('Чек-лист релиза', 'a'),
+        await named('发布流程', 'b'),
+        await named('🚀🚀', 'c'),
+        await named('🚀', 'd'),
+      ]).toEqual(['чек-лист-релиза', '发布流程', 'document', 'document-2']);
+    });
+
     it('takes a Cyrillic handle and refuses an uppercase one', async () => {
       expect(
         applied(await service.create(doc({ handle: 'чек-лист' }))).handle,
@@ -171,11 +183,30 @@ describe('KnowledgeService', () => {
       expect(
         refusalOf(await service.create(doc({ place: 'project:nope' }))),
       ).toBe('NO_PROJECT');
-      service.useTeamLookup(async () => false);
+      service.useTeamPlace(async () => null);
       expect(refusalOf(await service.create(doc({ place: 'team:nope' })))).toBe(
         'NO_TEAM',
       );
     });
+  });
+
+  describe('what another team takes along', () => {
+    it('copies a team’s documents to another once, however often asked', async () => {
+      applied(await service.create(doc({ place: 'team:t1' })));
+
+      await service.copyTeam('t1', 't2');
+      await service.copyTeam('t1', 't2');
+
+      expect((await service.list({ place: 'team:t2' })).documents).toHaveLength(
+        1,
+      );
+    });
+  });
+
+  it('puts an imported document up for review even when agent writes apply at once', async () => {
+    service.setConfig({ enabled: true, agentWrites: 'direct' });
+
+    expect((await service.create(doc(), 'import')).kind).toBe('proposed');
   });
 
   describe('visibility', () => {
@@ -798,6 +829,40 @@ describe('KnowledgeService', () => {
       expect(detail?.diff).toContain('+second');
     });
 
+    it('counts what each applied version added and removed, leaving out a change that waits', async () => {
+      const live = applied(await service.create(doc({ body: 'first' })));
+      applied(
+        await service.edit(live.id, {
+          rev: 1,
+          title: live.title,
+          whenToRead: live.whenToRead,
+          body: 'second\nthird',
+        }),
+      );
+      proposed(
+        await service.save(
+          AGENT,
+          {
+            handle: live.handle,
+            rev: 2,
+            edits: [{ find: 'third', replace: 'fourth' }],
+            reason: 'r',
+          },
+          NOWHERE,
+        ),
+      );
+      const { revisions } = await service.revisions(live.id);
+      const idOf = (rev: number): string =>
+        revisions.find((row) => row.rev === rev)!.id;
+
+      const { figures } = await service.revisionFigures(live.id);
+
+      expect(figures).toEqual([
+        { revisionId: idOf(2), added: 2, removed: 1 },
+        { revisionId: idOf(1), added: 5, removed: 0 },
+      ]);
+    });
+
     it('keeps the newest decided revisions and every pending one', async () => {
       let rev = 1;
       const live = applied(await service.create(doc({ body: 'v0' })));
@@ -980,6 +1045,27 @@ describe('KnowledgeService', () => {
       expect((await service.list({ place: 'project:p1' })).documents).toEqual(
         [],
       );
+    });
+
+    it('lists what agents read last, however many documents were edited since', async () => {
+      const early = applied(await service.create(doc({ handle: 'early' })));
+      const late = applied(await service.create(doc({ handle: 'late' })));
+      for (const handle of ['x', 'y', 'z']) {
+        applied(await service.create(doc({ handle })));
+      }
+      await service.read(NOWHERE, early.handle);
+      await new Promise((done) => {
+        setTimeout(done, 2);
+      });
+      await service.read(NOWHERE, late.handle);
+
+      const { documents, next } = await service.list({
+        sort: 'read',
+        limit: 2,
+      });
+
+      expect(documents.map((row) => row.handle)).toEqual(['late', 'early']);
+      expect(next).toBeNull();
     });
 
     it('finds a handle in every place that holds it', async () => {
@@ -1628,9 +1714,9 @@ describe('KnowledgeService', () => {
     });
 
     it('refuses a new document in a team that is gone, from the agent and the user alike', async () => {
-      service.useTeamLookup(async () => true);
+      service.useTeamPlace(async (slug) => slug);
       applied(await service.create(doc({ handle: 'kept', place: 'team:t1' })));
-      service.useTeamLookup(async () => false);
+      service.useTeamPlace(async () => null);
       expect(
         refusalOf(
           await service.save(
@@ -1698,7 +1784,7 @@ describe('KnowledgeService', () => {
       await expect(
         service.placeNamed({ projectId: 'ghost', teamSlug: null }),
       ).resolves.toMatchObject({ kind: 'refused', code: 'NO_PROJECT' });
-      service.useTeamLookup(async () => false);
+      service.useTeamPlace(async () => null);
       await expect(
         service.placeNamed({ projectId: null, teamSlug: 'ghost' }),
       ).resolves.toMatchObject({ kind: 'refused', code: 'NO_TEAM' });

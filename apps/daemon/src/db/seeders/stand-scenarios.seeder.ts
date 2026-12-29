@@ -64,9 +64,14 @@ import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { TeamLedgerService } from '../../v1/stats/services/team-ledger.service';
+import { EpicCheck } from '../../v1/tasks/entity/epic-check.entity';
+import { EpicPlan } from '../../v1/tasks/entity/epic-plan.entity';
+import { LabelInstruction } from '../../v1/tasks/entity/label-instruction.entity';
 import { Task } from '../../v1/tasks/entity/task.entity';
+import { TaskView } from '../../v1/tasks/entity/task-view.entity';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { type Team, TeamSchema } from '../../v1/teams/teams.types';
+import { triggerMemberId } from '../../v1/teams/utils/team-roster';
 import {
   readTeamSnapshot,
   teamSnapshotOf,
@@ -85,6 +90,14 @@ import {
   ANSWERED_CARDS_RUN_ID,
   writeAnsweredCards,
 } from './stand-answered-cards';
+import { EPICS_TEAM, EPICS_TEAM_ID, writeEpics } from './stand-epics';
+import {
+  RICH_GOAL_LINE,
+  writeGoalChecks,
+  writeProvenGoals,
+} from './stand-goal-checks';
+import { savePlugins, writePluginThreads } from './stand-plugins';
+import { writeSavedAgents } from './stand-saved-agents';
 import {
   type BoardCard,
   linkRun,
@@ -148,6 +161,11 @@ export const INBOX_QUESTION_PAGES_RUN_ID =
 /** The artifact-looks thread: a UUID too, since its pages are stored only under a UUID run. */
 export const ARTIFACT_LOOKS_RUN_ID = '5eed0000-0000-4000-8000-000000000008';
 
+/** The thread of goals the user confirms, whose picture and page are stored only under a UUID run. */
+export const GOALS_CONFIRM_RUN_ID = '5eed0000-0000-4000-8000-000000000009';
+
+const GOALS_CONFIRM_PICTURE = '5eed0000-0000-4000-8000-00000000a009.png';
+
 /** The fixture runs whose ids are UUIDs, cleared and stamped by name beside the prefix. */
 export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   RICH_THREAD_RUN_ID,
@@ -158,6 +176,7 @@ export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   ANSWERED_CARDS_RUN_ID,
   README_RELEASE_RUN_ID,
   ARTIFACT_LOOKS_RUN_ID,
+  GOALS_CONFIRM_RUN_ID,
 ];
 
 /** Rows keyed by a run the stand scenarios write: the prefix's, and every UUID fixture run's. */
@@ -178,11 +197,13 @@ export const STAND_SCENARIO_NAMES = [
   'busy-team-thread',
   'pool-big-figures',
   'board-states',
+  'epics',
   'chat-cards',
   'command-center-feed',
   'command-center',
   'inbox-cards',
   'rich-thread',
+  'goal-checks',
   'relay-thread',
   'unsent-answers',
   'crowded-threads',
@@ -194,6 +215,8 @@ export const STAND_SCENARIO_NAMES = [
   'agent-authored',
   'team-analysis-runs',
   'changes-by-pr',
+  'saved-agents',
+  'plugins',
   'readme',
 ] as const;
 
@@ -201,11 +224,12 @@ export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
 /**
  * What `all` leaves out: `readme` is a whole profile rather than a state beside the fixtures,
- * and the analysis team's runs would crowd the chat list.
+ * the analysis team's runs would crowd the chat list, and the plugins stand above every composer.
  */
 const NOT_IN_ALL: readonly StandScenarioName[] = [
   'readme',
   'team-analysis-runs',
+  'plugins',
 ];
 
 /** `teamsDir` is the team library the scenarios write to; unset, it is the profile's own. */
@@ -265,7 +289,14 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await clearFixtureRuns(em, STAND_PREFIX, UUID_FIXTURE_RUN_IDS);
     await em.nativeDelete(UsageEvent, STAND_RUN_ROWS);
     await em.nativeDelete(ArtifactShare, STAND_RUN_ROWS);
-    await em.nativeDelete(Task, { id: { $like: `${STAND_PREFIX}%` } });
+    const ofStandBoard = { projectId: { $like: `${STAND_PREFIX}%` } };
+    const ofStandEpic = { epicId: { $like: `${STAND_PREFIX}%` } };
+    const ownRow = { id: { $like: `${STAND_PREFIX}%` } };
+    await em.nativeDelete(Task, { $or: [ownRow, ofStandBoard] });
+    await em.nativeDelete(EpicPlan, ofStandEpic);
+    await em.nativeDelete(EpicCheck, ofStandEpic);
+    await em.nativeDelete(TaskView, ofStandBoard);
+    await em.nativeDelete(LabelInstruction, { $or: [ownRow, ofStandBoard] });
     await em.nativeDelete(Project, { id: { $like: `${STAND_PREFIX}%` } });
     await em.nativeDelete(UiSurface, STAND_RUN_ROWS);
     await em.nativeDelete(LessonProposal, {
@@ -318,6 +349,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
         WATERFALL_TEAM,
       );
     }
+    if (context.scenarios.includes('epics')) {
+      await saveLibraryTeam(context.teamsDir, EPICS_TEAM_ID, EPICS_TEAM);
+    }
     if (context.scenarios.includes('crowded-threads')) {
       await saveLibraryTeam(context.teamsDir, CROWDED_TEAM_ID, CROWDED_TEAM);
     }
@@ -326,6 +360,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       context.scenarios.includes('agent-authored')
     ) {
       await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
+    }
+    if (context.scenarios.includes('plugins')) {
+      await savePlugins(userDataDir);
     }
     if (context.scenarios.includes('readme')) {
       await finishReadme(em, { teamsDir: context.teamsDir, userDataDir });
@@ -453,14 +490,17 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'busy-team-thread': writeBusyTeamThread,
   'pool-big-figures': writePoolFigures,
   'board-states': writeBoardStates,
+  epics: writeEpics,
   'chat-cards': writeChatCards,
   'command-center-feed': writeCommandCenterFeed,
   'command-center': writeCommandCenter,
   'inbox-cards': writeInboxCards,
   'rich-thread': writeRichThread,
+  'goal-checks': writeGoalThreads,
   'relay-thread': writeRelayThread,
   'unsent-answers': writeUnsentAnswers,
   'crowded-threads': writeCrowdedThreads,
+  'saved-agents': writeSavedAgents,
   'pinned-cards': writePinnedCards,
   'question-above-page': writeQuestionAbovePage,
   'artifact-looks': writeArtifactLooks,
@@ -468,6 +508,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'long-lists': writeLongLists,
   'agent-authored': writeAgentAuthored,
   'changes-by-pr': writeChangesByPullRequest,
+  plugins: writePluginThreads,
   readme: writeReadme,
 };
 
@@ -880,7 +921,7 @@ const BOARD_FAILED_REPORT = [
  * question held on its run, one in review with a report, one in review with an
  * open pull request and its outcome, and one failed with a report, plus cards
  * nobody has run in the other columns; the project has a description and runs
- * as the waterfall team, so its gallery card is a full one. Two more projects
+ * as the waterfall team, so its row in the list is a full one. Two more projects
  * are armed by the autopilot's own fields, so the board draws Stopped and
  * Waits; they stay bare. No run is left running, which a boot would fail.
  */
@@ -946,6 +987,7 @@ function writeBoardStates(
     states,
     {
       key: 'question',
+      type: 'bug',
       number: 1,
       title: 'Choose the login redirect fix',
       status: 'in_progress',
@@ -965,6 +1007,14 @@ function writeBoardStates(
       ),
       turnComplete(),
     ],
+    extra: {
+      goals: writeProvenGoals(
+        em,
+        fixtureId('stand-board-review'),
+        cwd,
+        'failed',
+      ),
+    },
   });
   writeBoardCard(
     em,
@@ -1016,6 +1066,7 @@ function writeBoardStates(
     states,
     {
       key: 'pr',
+      type: 'improvement',
       number: 3,
       title: 'Add the retry to the gateway client',
       status: 'in_review',
@@ -1053,6 +1104,7 @@ function writeBoardStates(
     states,
     {
       key: 'gitlab',
+      type: 'improvement',
       number: 10,
       title: 'Retry the web client on 429',
       status: 'in_review',
@@ -1095,6 +1147,7 @@ function writeBoardStates(
 const UNSTARTED_BOARD_CARDS: readonly BoardCard[] = [
   {
     key: 'todo-limits',
+    type: 'feature',
     number: 5,
     title: 'Add rate limits to the export API',
     status: 'todo',
@@ -1107,18 +1160,21 @@ const UNSTARTED_BOARD_CARDS: readonly BoardCard[] = [
   },
   {
     key: 'backlog-audit',
+    type: 'research',
     number: 7,
     title: 'Audit the admin console permissions',
     status: 'backlog',
   },
   {
     key: 'done-alerts',
+    type: 'feature',
     number: 8,
     title: 'Page on a stuck reconciliation',
     status: 'done',
   },
   {
     key: 'done-logs',
+    type: 'improvement',
     number: 9,
     title: 'Trim the gateway access logs',
     status: 'done',
@@ -2212,6 +2268,7 @@ function writeCommandCenter(
     atlas,
     {
       key: 'checkout',
+      type: 'feature',
       number: 41,
       title: 'Checkout: retry failed payments',
       status: 'in_progress',
@@ -2282,6 +2339,14 @@ function writeCommandCenter(
     title: 'Clean up the stale worktrees',
     minutesAgo: 30,
     cwd: appFolder,
+    extra: {
+      goals: writeProvenGoals(
+        em,
+        fixtureId('stand-cc-lessons'),
+        appFolder,
+        'failed',
+      ),
+    },
     agentKind: AgentKind.Codex,
     items: [
       say('Remove the stale worktrees of this project in one pass.'),
@@ -2409,6 +2474,14 @@ function writeCommandCenter(
       reply('It is safe to merge once the timeout test passes.'),
       turnComplete(),
     ],
+    extra: {
+      goals: writeProvenGoals(
+        em,
+        fixtureId('stand-cc-long-title'),
+        cwd,
+        'waiting',
+      ),
+    },
   });
 
   writeLessonProposal(
@@ -2704,6 +2777,46 @@ function writeSeededPage(
     ...(formatFrom === undefined ? {} : { formatFrom }),
   });
   return key;
+}
+
+function writeGoalThreads(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const runId = GOALS_CONFIRM_RUN_ID;
+  writeScreenshotFile(
+    join(userDataDir, 'attachments', runId),
+    GOALS_CONFIRM_PICTURE,
+  );
+  const page = {
+    artifactId: 'migration-plan',
+    version: 1,
+    title: 'Migration plan',
+  };
+  const kind = 'plan' as const;
+  writeGoalChecks(em, join(userDataDir, 'stand-goals', 'atlas-web'), {
+    runId,
+    picture: {
+      attachmentId: GOALS_CONFIRM_PICTURE,
+      mediaType: 'image/png',
+      name: 'payment-form.png',
+    },
+    page,
+    pageRow: pageRow(
+      page.artifactId,
+      page.title,
+      'The order of the tables and the way back.',
+      writeSeededPage(
+        userDataDir,
+        runId,
+        page.artifactId,
+        ARTIFACT_LOOK_PAGES.journal,
+        kind,
+      ),
+      kind,
+    ),
+  });
 }
 
 /**
@@ -3467,7 +3580,11 @@ function writeCrowdedThreads(
       cwd: project.folder,
       ...(index % 2 === 0 ? { team: CROWDED_TEAM_RUN } : {}),
       items: waitingQuestionItems(requestId),
-      extra: waitingQuestionExtra(requestId, WAITING_QUESTIONS),
+      extra: waitingQuestionExtra(
+        requestId,
+        WAITING_QUESTIONS,
+        index % 2 === 0 ? triggerMemberId(CROWDED_TEAM) : null,
+      ),
     });
     writeBoardCard(
       em,
@@ -6569,6 +6686,7 @@ function richThreadItems(
       ],
       woke: true,
     }),
+    leadOf(RICH_GOAL_LINE),
     lead('system', {
       message:
         'Context compacted: the conversation was summarized to free space.',

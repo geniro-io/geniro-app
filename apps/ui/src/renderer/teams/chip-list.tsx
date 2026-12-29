@@ -1,30 +1,37 @@
 import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { ActionMenu } from '../components/action-menu';
 import { Button } from '../components/ui/button';
-import { Menu, type MenuItem } from '../components/ui/menu';
+import type { MenuItem } from '../components/ui/menu';
 import { cn } from '../components/ui/utils';
 
-/** The "+ Add" chip of a chip list: a menu of what the list can still take. */
+/** A chip that holds a remove press at its end; on a phone both are 44px. */
+export const CHIP_CLASS =
+  'max-w-full pr-[3px] max-sm:h-touch max-sm:gap-[4px] max-sm:pr-0 max-sm:text-[15px]';
+
+/** The "+ Add" chip of a chip list: a menu of what the list can still take; nothing once it holds everything. */
 export function AddChipMenu({
-  id,
   label,
+  text = 'Add',
   items,
   onSelect,
 }: {
-  id?: string;
-  /** The button's accessible name, such as "Add a responsible member". */
+  /** The button's accessible name, such as "Add an agent". */
   label: string;
+  text?: string;
   items: MenuItem[];
   onSelect: (value: string) => void;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  if (items.length === 0) {
+    return null;
+  }
   return (
     <>
       <Button
         ref={triggerRef}
-        id={id}
         type="button"
         variant="ghost"
         size="sm"
@@ -33,16 +40,15 @@ export function AddChipMenu({
         aria-expanded={open}
         aria-label={label}
         title={label}
-        className="gap-[4px] rounded-control"
+        className="gap-[4px] rounded-control max-sm:h-touch max-sm:text-[15px]"
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
         <Plus aria-hidden="true" className="size-[13px]" />
-        Add
+        {text}
       </Button>
-      <Menu
+      <ActionMenu
         open={open}
-        side="bottom"
+        title={label}
         align="start"
-        anchor="viewport"
         triggerRef={triggerRef}
         groups={[{ items }]}
         onSelect={(value) => {
@@ -77,7 +83,7 @@ export function ChipIconButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'inline-flex size-[18px] shrink-0 items-center justify-center rounded-full text-hint focus-outline is-hover:bg-accent/60 is-hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
+        'inline-flex size-[18px] shrink-0 items-center justify-center rounded-full max-sm:size-touch text-hint focus-outline is-hover:bg-accent/60 is-hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
         className,
       )}>
       {icon}

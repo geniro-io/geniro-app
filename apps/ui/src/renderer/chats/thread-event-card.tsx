@@ -2,8 +2,11 @@ import { Mail, Reply } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import { boardAttentionOf } from '../command-center/board-attention';
-import { InboxThreadCard } from '../command-center/inbox-thread-card';
-import { THREAD_STATUS_TEXT } from '../command-center/thread-card';
+import { THREAD_STATUS_TEXT } from '../command-center/card-view';
+import {
+  type ManagerChat,
+  ManagerChatList,
+} from '../command-center/manager-chat-list';
 import {
   ArchivedThreadBadge,
   archiveThreadAction,
@@ -16,7 +19,6 @@ import {
   dismissCardAction,
   ThreadCardActions,
   type ThreadCardSecondaryAction,
-  ThreadPopOutButton,
 } from '../components/thread-card-actions';
 import {
   bareThreadIdentity,
@@ -43,6 +45,7 @@ import {
   ThreadBoardContext,
   ThreadDoneDismissalsContext,
   ThreadDoneFatesContext,
+  type ThreadDoneNewest,
   ThreadDoneNewestContext,
   ThreadFinishKeysContext,
   ThreadReportsContext,
@@ -56,9 +59,8 @@ import {
 import { useThreadReplyParts } from './thread-reply';
 import { rowFateOf, rowFateWords } from './thread-row-fate';
 import {
-  hasOpeners,
   ThreadOpenContext,
-  useThreadCardOpeners,
+  useGoToThread,
   useThreadIdentity,
 } from './thread-title';
 import { useThreadFlag } from './thread-ui-memory';
@@ -113,7 +115,7 @@ function linkPullRequest(url: string, label: React.ReactNode): React.ReactNode {
     <ChatLink
       href={url}
       data-slot="thread-event-pull-request-link"
-      className="shrink-0 rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
+      className="inline-flex shrink-0 rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
       {label}
     </ChatLink>
   );
@@ -162,7 +164,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
 }: ThreadEventCardProps): React.JSX.Element {
   const known = useThreadIdentity(runId);
   const open = useContext(ThreadOpenContext);
-  const openers = useThreadCardOpeners(runId);
+  const goTo = useGoToThread(runId);
   const replyParts = useThreadReplyParts({
     runId,
     title: (known ?? bareThreadIdentity(title)).title,
@@ -197,25 +199,17 @@ export const ThreadEventCard = memo(function ThreadEventCard({
             </p>
           }
           actions={
-            hasOpeners(openers) || unarchive !== null ? (
-              <>
-                <ThreadCardActions
-                  slot="thread-event"
-                  title={name}
-                  onOpen={openers.onOpen}
-                  onGoTo={openers.onGoTo}
-                  secondary={
-                    unarchive === null
-                      ? []
-                      : [unarchiveThreadAction(name, unarchive)]
-                  }
-                />
-                <ThreadPopOutButton
-                  slot="thread-event"
-                  title={name}
-                  onPopOut={openers.onPopOut}
-                />
-              </>
+            goTo !== null || unarchive !== null ? (
+              <ThreadCardActions
+                slot="thread-event"
+                title={name}
+                onGoTo={goTo}
+                secondary={
+                  unarchive === null
+                    ? []
+                    : [unarchiveThreadAction(name, unarchive)]
+                }
+              />
             ) : undefined
           }
           data={{ 'data-run': runId }}
@@ -238,24 +232,12 @@ export const ThreadEventCard = memo(function ThreadEventCard({
     archive === null || kind === 'done' ? null : (
       <ArchiveThreadIcon title={identity.title} onArchive={archive} />
     );
-  const headAside =
-    openers.onPopOut === null && archiveIcon === null ? undefined : (
-      <>
-        <ThreadPopOutButton
-          slot="thread-event"
-          title={identity.title}
-          onPopOut={openers.onPopOut}
-        />
-        {archiveIcon}
-      </>
-    );
   const doneActions = (
     <ThreadCardActions
       slot="thread-event"
       title={identity.title}
       lead={replyParts.button}
-      onOpen={openers.onOpen}
-      onGoTo={openers.onGoTo}
+      onGoTo={goTo}
       secondary={secondary}
     />
   );
@@ -270,7 +252,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       onOpen={open === null ? undefined : () => open(runId)}
       fullHead={kind === 'done'}
       linkPullRequest={linkPullRequest}
-      headAside={headAside}
+      headAside={archiveIcon ?? undefined}
       lead={
         reply === '' ? null : (
           <p
@@ -355,7 +337,7 @@ function ThreadMessageLine({
           data-slot="thread-event-open"
           aria-label={`Open ${name}`}
           onClick={() => open(runId)}
-          className="rounded-sm text-[12.5px] font-medium text-foreground transition-colors duration-fast hover:text-muted-foreground focus-outline">
+          className="rounded-sm text-[12.5px] font-medium text-foreground transition-colors duration-fast hover:text-muted-foreground focus-outline max-sm:min-h-touch max-sm:text-[13px]">
           {from}
         </button>
       )}
@@ -450,13 +432,34 @@ function EarlierFinishCard({
 }
 
 /**
- * One thread of a Done or failure row in the manager chat, drawn from the
- * board's live card of that thread — the record its Inbox card is drawn from:
- * the Inbox card itself while the thread waits on the user — a decision, a
- * failure or a plain finish — and a folded line saying what became of it once
- * the board no longer stands behind this row.
+ * What a chat a Done or failure row names still waits on the user for, read
+ * from the board's live card of it, the record its Needs you card is drawn
+ * from; null once the board no longer stands behind this row.
  */
-function BoardThreadEntry({
+function waitingOf(
+  done: ThreadDone,
+  seq: number,
+  board: ThreadBoard,
+  newest: ThreadDoneNewest | null,
+): ManagerChat | null {
+  const card = board.cards.get(done.runId) ?? null;
+  if (card === null || !isNewestDone(newest, done.runId, seq)) {
+    return null;
+  }
+  const kind = boardAttentionOf(card, board.dismissals, board.dismissalsKnown);
+  const stands =
+    done.failed === true
+      ? kind === 'failed'
+      : kind !== 'failed' &&
+        (done.finishKey === undefined || done.finishKey === card.finishKey);
+  return kind !== null && stands ? { kind, card } : null;
+}
+
+/**
+ * A chat of a Done or failure row that no longer waits: a folded line saying
+ * what became of it, or its archived card.
+ */
+function SettledThreadEntry({
   done,
   seq,
   at,
@@ -466,13 +469,10 @@ function BoardThreadEntry({
   seq: number;
   at: string | null;
   board: ThreadBoard;
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const newest = useContext(ThreadDoneNewestContext);
   const fates = useContext(ThreadDoneFatesContext);
   const archived = useContext(ThreadArchivedContext);
-  if (!board.loaded) {
-    return null;
-  }
   const card = board.cards.get(done.runId) ?? null;
   const isNewest = isNewestDone(newest, done.runId, seq);
   if (
@@ -488,27 +488,6 @@ function BoardThreadEntry({
         handle={done.handle}
         at={at}
         seq={seq}
-      />
-    );
-  }
-  const attention =
-    card === null
-      ? null
-      : boardAttentionOf(card, board.dismissals, board.dismissalsKnown);
-  const current =
-    card !== null &&
-    isNewest &&
-    (done.failed === true
-      ? attention === 'failed'
-      : (attention === 'decision' || attention === 'finished') &&
-        (done.finishKey === undefined || done.finishKey === card.finishKey));
-  if (current && attention !== null) {
-    return (
-      <InboxThreadCard
-        cardKey={`chat:${done.runId}:${seq}`}
-        kind={attention}
-        card={card}
-        onRetry={board.retry}
       />
     );
   }
@@ -584,17 +563,30 @@ export function ThreadEventRow({
       );
     case 'done': {
       if (board !== null && seq !== undefined) {
+        if (!board.loaded) {
+          return null;
+        }
+        const read = row.done.map((done) => ({
+          done,
+          chat: waitingOf(done, seq, board, newest),
+        }));
+        const chats = read.flatMap(({ chat }) => (chat === null ? [] : [chat]));
         return (
           <ThreadEventStack>
-            {row.done.map((done) => (
-              <BoardThreadEntry
-                key={done.runId}
-                done={done}
-                seq={seq}
-                at={at}
-                board={board}
-              />
-            ))}
+            {read.map(({ done, chat }) =>
+              chat !== null ? null : (
+                <SettledThreadEntry
+                  key={done.runId}
+                  done={done}
+                  seq={seq}
+                  at={at}
+                  board={board}
+                />
+              ),
+            )}
+            {chats.length === 0 ? null : (
+              <ManagerChatList chats={chats} board={board} />
+            )}
           </ThreadEventStack>
         );
       }

@@ -1,4 +1,6 @@
+import type * as Dns from 'node:dns';
 import { once } from 'node:events';
+import type * as Http from 'node:http';
 import {
   createServer as createHttpServer,
   get,
@@ -7,22 +9,102 @@ import {
   request,
   type Server as HttpServer,
 } from 'node:http';
+import type * as Net from 'node:net';
 import {
   type AddressInfo,
   connect,
   createServer as createTcpServer,
+  type LookupFunction,
   type Server as TcpServer,
   type Socket,
 } from 'node:net';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ADMIT_RECHECK_MS,
+  ADMIT_TIMEOUT_MS,
+  type AdmitTarget,
   type EgressProxy,
   PROXY_CONNECT_FAILED,
   proxyConnectFailure,
+  reachesThisMac,
   startEgressProxy,
 } from './egress-proxy';
+
+type Resolved = { address: string; family: number }[];
+
+const network = vi.hoisted(() => ({
+  /** What a name resolves to, or null for the machine's own resolver. */
+  resolve: null as ((name: string) => Resolved) | null,
+}));
+
+/** An address no machine has: a connection to it is carried to 127.0.0.1, where the test servers listen. */
+const REMOTE = '192.0.2.10';
+
+vi.mock('node:dns', async (importOriginal) => {
+  const dns = await importOriginal<typeof Dns>();
+  return {
+    ...dns,
+    lookup: (
+      name: string,
+      options: { all?: boolean },
+      callback: (...args: unknown[]) => void,
+    ) => {
+      if (network.resolve === null) {
+        dns.lookup(name, options as { all: true }, callback);
+        return;
+      }
+      const found = network.resolve(name);
+      if (options.all) {
+        callback(null, found);
+      } else {
+        callback(null, found[0]!.address, found[0]!.family);
+      }
+    },
+  };
+});
+
+const carried = vi.hoisted(() => <T>(options: T): T => {
+  const { lookup } = options as { lookup?: LookupFunction };
+  if (lookup === undefined) {
+    return options;
+  }
+  const local = (address: string): string =>
+    address === '192.0.2.10' ? '127.0.0.1' : address;
+  const carry: LookupFunction = (name, asked, callback) =>
+    lookup(name, asked, (error, address, family) =>
+      callback(
+        error,
+        Array.isArray(address)
+          ? address.map((each) => ({
+              ...each,
+              address: local(each.address),
+            }))
+          : address && local(address),
+        family,
+      ),
+    );
+  return { ...options, lookup: carry };
+});
+
+vi.mock('node:net', async (importOriginal) => {
+  const net = await importOriginal<typeof Net>();
+  return {
+    ...net,
+    connect: (options: never, ...rest: never[]) =>
+      net.connect(carried(options), ...rest),
+  };
+});
+
+vi.mock('node:http', async (importOriginal) => {
+  const http = await importOriginal<typeof Http>();
+  return {
+    ...http,
+    request: (options: never, ...rest: never[]) =>
+      http.request(carried(options), ...rest),
+  };
+});
 
 const listen = async <T extends HttpServer | TcpServer>(
   server: T,
@@ -88,6 +170,7 @@ const closedPort = async (): Promise<number> => {
 const sendConnect = (
   proxyPort: number,
   authority: string,
+  headers = '',
 ): Promise<{ socket: Socket; head: string; rest: string }> =>
   new Promise((resolve, reject) => {
     const socket = connect(proxyPort, '127.0.0.1');
@@ -111,7 +194,9 @@ const sendConnect = (
         resolve({ socket, head: received, rest: '' });
       }
     });
-    socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`);
+    socket.write(
+      `CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n${headers}\r\n`,
+    );
   });
 
 const echoThrough = (socket: Socket, text: string): Promise<string> =>
@@ -450,6 +535,40 @@ describe('egress proxy, over real sockets', () => {
     }
   });
 
+  it('passes on a site whose reason phrase holds a control character', async () => {
+    const site = createTcpServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.once('data', () =>
+        socket.end(
+          'HTTP/1.1 200 O\u0001K\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi',
+        ),
+      );
+    });
+    const sitePort = await listen(site);
+    try {
+      const reason = await new Promise<string | undefined>(
+        (resolve, reject) => {
+          get(
+            {
+              host: '127.0.0.1',
+              port: proxy.port,
+              path: `http://127.0.0.1:${sitePort}/`,
+              headers: { Host: `127.0.0.1:${sitePort}` },
+            },
+            (res) => {
+              res.resume();
+              res.on('end', () => resolve(res.statusMessage));
+            },
+          ).on('error', reject);
+        },
+      );
+
+      expect(reason).toBe('O K');
+    } finally {
+      await closeServer(site);
+    }
+  });
+
   it("reads no proxy failure from a site's own response", () => {
     expect(proxyConnectFailure(502, 'Bad Gateway')).toBeNull();
     expect(
@@ -475,5 +594,262 @@ describe('egress proxy, over real sockets', () => {
     await closed;
 
     expect(tunnel.socket.destroyed).toBe(true);
+  });
+});
+
+describe('reachesThisMac', () => {
+  it.each([
+    '127.0.0.1',
+    '127.200.0.9',
+    '0.0.0.0',
+    '::1',
+    '::',
+    '::ffff:127.0.0.1',
+    '::ffff:7f00:1',
+    '::ffff:0.0.0.0',
+    '::127.0.0.1',
+    '::1%lo0',
+    'not an address',
+  ])('holds for %s', (address) => {
+    expect(reachesThisMac(address)).toBe(true);
+  });
+
+  it.each([
+    '192.0.2.10',
+    '10.0.0.5',
+    '192.168.1.20',
+    '::ffff:192.0.2.10',
+    '2001:db8::1',
+    'fe80::2%en0',
+  ])('does not hold for %s', (address) => {
+    expect(reachesThisMac(address)).toBe(false);
+  });
+});
+
+describe('egress proxy with an allow list, over real sockets', () => {
+  const PAGE = 'User-Agent: Chrome\r\n';
+  let proxy: EgressProxy;
+  let echo: TcpServer;
+  let echoPort: number;
+  let reached: number;
+  let resolved: string[];
+  let admit: ReturnType<typeof vi.fn<AdmitTarget>>;
+  const sockets: Socket[] = [];
+
+  const open = async (authority: string, headers = PAGE) => {
+    const tunnel = await sendConnect(proxy.port, authority, headers);
+    sockets.push(tunnel.socket);
+    return tunnel;
+  };
+
+  beforeEach(async () => {
+    resolved = [];
+    network.resolve = (name) => {
+      resolved.push(name);
+      return [{ address: REMOTE, family: 4 }];
+    };
+    admit = vi.fn<AdmitTarget>(async () => true);
+    proxy = await startEgressProxy(admit);
+    reached = 0;
+    echo = createTcpServer((socket) => {
+      reached += 1;
+      socket.on('error', () => socket.destroy());
+      socket.pipe(socket);
+    });
+    echoPort = await listen(echo);
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    network.resolve = null;
+    for (const socket of sockets.splice(0)) {
+      socket.destroy();
+    }
+    await proxy.close();
+    await closeServer(echo);
+  });
+
+  it('tunnels to an admitted site, asked about by its name and port', async () => {
+    const tunnel = await open(`Site.Test.:${echoPort}`);
+
+    expect(tunnel.head).toMatch(/^HTTP\/1\.1 200 /);
+    expect(await echoThrough(tunnel.socket, 'hello')).toBe('hello');
+    expect(admit.mock.calls.map(([host, port]) => [host, port])).toEqual([
+      ['site.test', echoPort],
+    ]);
+  });
+
+  it('refuses a CONNECT without a User-Agent, which is WebRTC’s, to an admitted site too', async () => {
+    const tunnel = await open(`site.test:${echoPort}`, '');
+
+    expect(tunnel.head).toMatch(/^HTTP\/1\.1 403 /);
+    expect(resolved).toEqual([]);
+    expect(reached).toBe(0);
+  });
+
+  it.each<[string, AdmitTarget]>([
+    ['is not admitted', async () => false],
+    ['could not be asked about', () => Promise.reject(new Error('no daemon'))],
+  ])(
+    'refuses a site that %s and never resolves its name',
+    async (_case, answer) => {
+      admit.mockImplementation(answer);
+
+      const tunnel = await open(`site.test:${echoPort}`);
+
+      expect(tunnel.head).toMatch(/^HTTP\/1\.1 403 /);
+      expect(resolved).toEqual([]);
+      expect(reached).toBe(0);
+    },
+  );
+
+  it('refuses a site nobody answered about in time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const asked = new Promise<AbortSignal>((resolve) => {
+      admit.mockImplementation((_host, _port, signal) => {
+        resolve(signal);
+        return new Promise<boolean>(() => {
+          /* never answers */
+        });
+      });
+    });
+    const tunnel = open(`site.test:${echoPort}`);
+    const signal = await asked;
+
+    vi.advanceTimersByTime(ADMIT_TIMEOUT_MS);
+
+    expect((await tunnel).head).toMatch(/^HTTP\/1\.1 403 /);
+    expect(signal.aborted).toBe(true);
+    expect(resolved).toEqual([]);
+  });
+
+  it.each<[string, Resolved]>([
+    ['127.0.0.1', [{ address: '127.0.0.1', family: 4 }]],
+    [
+      'an IPv4-mapped loopback address',
+      [{ address: '::ffff:127.0.0.1', family: 6 }],
+    ],
+    [
+      'loopback beside a public address',
+      [
+        { address: REMOTE, family: 4 },
+        { address: '127.0.0.1', family: 4 },
+      ],
+    ],
+  ])('refuses an admitted name that resolves to %s', async (_case, answer) => {
+    network.resolve = () => answer;
+
+    const tunnel = await open(`site.test:${echoPort}`);
+
+    expect(tunnel.head).toMatch(/^HTTP\/1\.1 502 /);
+    expect(reached).toBe(0);
+  });
+
+  it.each(['127.0.0.1', '[::ffff:127.0.0.1]', '0x7f.1', 'localhost'])(
+    'refuses %s even when it is admitted',
+    async (host) => {
+      const tunnel = await open(`${host}:${echoPort}`);
+
+      expect(tunnel.head).toMatch(/^HTTP\/1\.1 (403|502) /);
+      expect(reached).toBe(0);
+    },
+  );
+
+  it('connects to the very answer it judged, not to a second one', async () => {
+    const answers = [REMOTE, '127.0.0.1'];
+    network.resolve = (name) => {
+      resolved.push(name);
+      return [{ address: answers.shift()!, family: 4 }];
+    };
+
+    const tunnel = await open(`site.test:${echoPort}`);
+
+    expect(tunnel.head).toMatch(/^HTTP\/1\.1 200 /);
+    expect(resolved).toEqual(['site.test']);
+  });
+
+  it('cuts an open tunnel once its site is no longer admitted, and leaves the others', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const removed = await open(`removed.test:${echoPort}`);
+    const kept = await open(`kept.test:${echoPort}`);
+    expect(await echoThrough(removed.socket, 'up')).toBe('up');
+    const cut = once(removed.socket, 'close');
+    admit.mockImplementation(async (host) => host === 'kept.test');
+
+    vi.advanceTimersByTime(ADMIT_RECHECK_MS);
+    await cut;
+
+    expect(await echoThrough(kept.socket, 'still up')).toBe('still up');
+  });
+
+  describe('for a plain http site', () => {
+    let origin: HttpServer;
+    let originPort: number;
+    let hits: string[];
+
+    beforeEach(async () => {
+      hits = [];
+      origin = createHttpServer((req, res) => {
+        hits.push(req.url ?? '');
+        if (req.url === '/stream') {
+          res.write('first');
+        } else {
+          res.end('site data');
+        }
+      });
+      originPort = await listen(origin);
+    });
+
+    afterEach(async () => {
+      await closeServer(origin);
+    });
+
+    /** A GET sent on `socket`, answered with what the proxy wrote back first. */
+    const ask = async (socket: Socket, path: string): Promise<string> => {
+      const answer = once(socket, 'data');
+      socket.write(
+        `GET http://site.test:${originPort}${path} HTTP/1.1\r\nHost: site.test:${originPort}\r\n\r\n`,
+      );
+      return String((await answer)[0]);
+    };
+
+    const client = async (): Promise<Socket> => {
+      const socket = connect({ port: proxy.port, host: '127.0.0.1' });
+      sockets.push(socket);
+      await once(socket, 'connect');
+      return socket;
+    };
+
+    it('asks about every request of a connection kept open', async () => {
+      const socket = await client();
+      expect(await ask(socket, '/one')).toMatch(/^HTTP\/1\.1 200 /);
+      admit.mockImplementation(async () => false);
+      resolved = [];
+
+      expect(await ask(socket, '/two')).toMatch(/^HTTP\/1\.1 403 /);
+
+      expect(hits).toEqual(['/one']);
+      expect(resolved).toEqual([]);
+    });
+
+    it('refuses a name that resolves to loopback', async () => {
+      network.resolve = () => [{ address: '127.0.0.1', family: 4 }];
+
+      expect(await ask(await client(), '/one')).toMatch(/^HTTP\/1\.1 502 /);
+      expect(hits).toEqual([]);
+    });
+
+    it('cuts an answer still arriving once the site is no longer admitted', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const socket = await client();
+      expect(await ask(socket, '/stream')).toMatch(/^HTTP\/1\.1 200 /);
+      const cut = once(socket, 'close');
+      admit.mockImplementation(async () => false);
+
+      vi.advanceTimersByTime(ADMIT_RECHECK_MS);
+
+      await cut;
+      expect(socket.destroyed).toBe(true);
+    });
   });
 });

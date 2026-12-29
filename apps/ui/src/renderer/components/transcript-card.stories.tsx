@@ -99,7 +99,7 @@ export const Kinds: Story = {
         </div>
         <ReceiptRow
           outcome="no"
-          verb="You denied"
+          verb="You didn’t allow"
           detail="rm -rf dist"
           time="15:20"
         />

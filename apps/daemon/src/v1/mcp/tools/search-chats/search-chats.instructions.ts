@@ -9,7 +9,7 @@ export function searchChatsInstructions(): string {
     'Search the saved Geniro chat history across every project — user and assistant messages and reasoning, in chats and team runs, archived ones included. ' +
     'Use it when you need to recall an earlier decision, a fix, or context from another conversation. ' +
     'Every word must appear, and each word also matches longer words it begins (`платеж` finds `платежей`, `idempot` finds `idempotency`; a one-letter word matches only itself). ' +
-    'When search by meaning is on in Settings → Search, user and assistant messages that mean the same in other words, or in another language, are found too; reasoning is matched by its words only. ' +
+    'When search by meaning is on in Settings → Knowledge and search, user and assistant messages that mean the same in other words, or in another language, are found too; reasoning is matched by its words only. ' +
     'Search several times with different phrasings — synonyms, the identifier or error text itself, and the same idea in English AND in Russian — and put `OR` between words to try alternatives in one call (`retry OR backoff OR повтор`). ' +
     '`activeSince` / `activeUntil` keep only the chats whose last activity falls in that window, as list_threads takes them. ' +
     `Each hit carries runId, itemId, title, folder and a snippet; then call ${HOST_READ_CHAT_CONTEXT_TOOL} with a hit's runId and itemId to read the messages around it before relying on it. ` +

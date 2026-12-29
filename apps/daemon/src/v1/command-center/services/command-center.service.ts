@@ -1,16 +1,25 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
+import { ConflictException } from '@packages/common';
 
-import type { RunWire, ThreadContact } from '../../agents/chat.types';
+import {
+  HOST_THREAD_QUESTION_CARD,
+  type RunWire,
+  type ThreadContact,
+} from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { failedTurn } from '../../agents/utils/failed-turn';
 import { previewCut } from '../../agents/utils/message-preview';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
+import { triggerMemberId } from '../../teams/utils/team-roster';
+import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import {
   type CommandCenterBoard,
   type CommandCenterCard,
@@ -20,7 +29,7 @@ import {
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
 import { CommandCenterThreadStartDao } from '../dao/command-center-thread-start.dao';
 import type { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
-import { readAfterOutcome } from '../utils/after-outcome';
+import { outcomeOutdatedBy, readAfterOutcome } from '../utils/after-outcome';
 import { boardColumnOf, finishStands } from '../utils/board-column';
 import { boardFinishKey } from '../utils/finish-key';
 import { cardsByRun, taskRefOf } from '../utils/task-ref';
@@ -88,7 +97,46 @@ export class CommandCenterService {
     private readonly threadStarts: CommandCenterThreadStartDao,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
+    @Optional() private readonly approvals?: ApprovalRegistry,
   ) {}
+
+  /** The failed chats an agent leads whose failed turn holds nothing of the user's to send again. */
+  private async unsendableOf(
+    runs: readonly RunWire[],
+    em: EntityManager,
+  ): Promise<Set<string>> {
+    const unsendable = new Set<string>();
+    for (const run of runs) {
+      if (
+        run.status !== 'failed' ||
+        (run.teamOrigin !== 'agent' && run.teamOrigin !== 'chat')
+      ) {
+        continue;
+      }
+      const stored = await this.runDao.getById(run.id, em);
+      const team = readTeamSnapshot(stored?.teamSnapshot ?? null);
+      const lead = team === null ? null : triggerMemberId(team);
+      if (lead === null) {
+        continue;
+      }
+      const failed = await failedTurn(
+        this.itemDao,
+        run.id,
+        null,
+        em,
+        lead,
+      ).catch((error: unknown) => {
+        if (error instanceof ConflictException) {
+          return null;
+        }
+        throw error;
+      });
+      if (failed === null || failed.hostSeq !== null) {
+        unsendable.add(run.id);
+      }
+    }
+    return unsendable;
+  }
 
   /** The manager chat's run id, or null while there is none. */
   async managerRunId(): Promise<string | null> {
@@ -136,6 +184,15 @@ export class CommandCenterService {
     };
   }
 
+  /** A thread of the board by its id, or the manager's own chat, which no board lists. */
+  async threadOrManager(runId: string): Promise<RunWire | null> {
+    const manager = await this.chats.findCommandCenterChat();
+    if (manager?.id === runId) {
+      return manager;
+    }
+    return (await this.activeThreads([runId])).runs[0] ?? null;
+  }
+
   /** Each run's board column, by run id. */
   async columnsOf(
     runs: readonly RunWire[],
@@ -172,7 +229,7 @@ export class CommandCenterService {
         run,
         column,
         reply: after?.reply ?? null,
-        outcomeOutdated: after !== null,
+        outcomeOutdated: outcomeOutdatedBy(run, after),
         finishKey: boardFinishKey(run, column, after),
       };
     });
@@ -180,26 +237,40 @@ export class CommandCenterService {
 
   async board(runIds?: readonly string[]): Promise<CommandCenterBoard> {
     const now = Date.now();
-    const [{ managerRunId, runs }, manager, pendingStarts, waitingThreads] =
-      await Promise.all([
-        this.activeThreads(runIds),
-        this.chats.findCommandCenterChat(),
-        this.taskDao.listPendingStartRequests(this.em.fork()),
-        this.threadStarts.listWaiting(),
-      ]);
+    const [{ managerRunId, runs }, manager] = await Promise.all([
+      this.activeThreads(runIds),
+      this.chats.findCommandCenterChat(),
+    ]);
     return {
       generatedAt: new Date(now).toISOString(),
       manager,
-      pendingStarts:
+      managerAwaiting:
         managerRunId === null
-          ? 0
-          : pendingStarts.filter(
-              (task) => task.startRequestedByRunId === managerRunId,
-            ).length +
-            waitingThreads.filter((row) => row.managerRunId === managerRunId)
-              .length,
+          ? null
+          : (this.approvals?.awaitingFor(
+              managerRunId,
+              (entry) => entry.toolName === HOST_THREAD_QUESTION_CARD,
+            ) ?? null),
+      managerFailed:
+        manager?.status === 'failed'
+          ? ((await this.cardsOf(managerRunId, [manager], now))[0] ?? null)
+          : null,
+      pendingStarts:
+        managerRunId === null ? 0 : await this.pendingStartsOf(managerRunId),
       cards: await this.cardsOf(managerRunId, runs, now),
     };
+  }
+
+  /** How many starts a chat asked for still wait on the user. */
+  async pendingStartsOf(chatRunId: string): Promise<number> {
+    const [cards, threads] = await Promise.all([
+      this.taskDao.listPendingStartRequests(this.em.fork()),
+      this.threadStarts.listWaiting(),
+    ]);
+    return (
+      cards.filter((task) => task.startRequestedByRunId === chatRunId).length +
+      threads.filter((row) => row.managerRunId === chatRunId).length
+    );
   }
 
   /** Cards for `runs`, newest activity first. */
@@ -228,6 +299,7 @@ export class CommandCenterService {
     const taskOf = cardsByRun(tasks);
     const columnOf = (run: RunWire): CommandCenterColumn =>
       boardColumnOf(run, taskOf.get(run.id)?.status ?? null);
+    const unsendable = await this.unsendableOf(runs, em);
     const [answers, failures, afterOutcome] = await Promise.all([
       this.answers.answersOf(
         runs
@@ -281,6 +353,7 @@ export class CommandCenterService {
         ...reported,
         failure:
           run.status === 'failed' ? (failures.get(run.id) ?? null) : null,
+        ...(unsendable.has(run.id) ? { retryRefused: true } : {}),
         contact: {
           lastAt: lastMail === null ? null : new Date(lastMail).toISOString(),
           awaitingReply: awaiting.has(run.id),
@@ -292,7 +365,7 @@ export class CommandCenterService {
                 at: reply.at,
                 text: cardText(reply.text, THREAD_LINE_MAX_CHARS) ?? '',
               },
-        outcomeOutdated: after !== null,
+        outcomeOutdated: outcomeOutdatedBy(run, after),
         finishKey: boardFinishKey(run, column, after),
       };
     });

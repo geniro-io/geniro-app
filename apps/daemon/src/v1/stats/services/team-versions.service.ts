@@ -12,11 +12,7 @@ import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
-import {
-  backUpTeam,
-  readTeamSource,
-  sameBackupOf,
-} from '../../teams/utils/team-backup';
+import { backUpTeam, sameBackupOf } from '../../teams/utils/team-backup';
 import { diffTeams } from '../../teams/utils/team-diff';
 import {
   canonicalGraphJson,
@@ -26,12 +22,12 @@ import {
   teamVersionOf,
   withVersionedPartOf,
 } from '../../teams/utils/team-version';
-import { parseTeamYaml } from '../../teams/utils/team-yaml';
 import { TeamVersionDao } from '../dao/team-version.dao';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
 import { UsageEventDao } from '../dao/usage-event.dao';
 import type {
   TeamVersionGraph,
+  TeamVersionReachWire,
   TeamVersionRestoredWire,
   TeamVersionsWire,
   VersionChangesWire,
@@ -125,29 +121,11 @@ export class TeamVersionsService {
     version: string,
     baseHash: string | undefined,
   ): Promise<TeamVersionRestoredWire> {
-    const graphs = await this.versionDao.graphsOf(slug, this.em.fork());
-    const recorded = graphs.find((graph) => graph.version === version);
-    if (recorded === undefined) {
-      throw new NotFoundException(
-        'TEAM_VERSION_NOT_FOUND',
-        `Version ${version} of '${slug}' has no recorded team`,
-      );
-    }
-    const graph = teamOfCanonical(recorded.graph);
-    if (graph === null) {
-      throw new BadRequestException(
-        'TEAM_VERSION_UNREADABLE',
-        `Version ${version} of '${slug}' no longer reads as a team`,
-      );
-    }
-    const { path, directory } = this.store.locate(slug);
-    const current = await readTeamSource(path);
-    if (current === null) {
-      throw new NotFoundException(
-        'TEAM_NOT_FOUND',
-        `No team '${slug}' in the library`,
-      );
-    }
+    const { graphs, recorded, current, next } = await this.restoring(
+      slug,
+      version,
+    );
+    const { directory } = this.store.locate(slug);
     if (baseHash !== undefined && baseHash !== current.hash) {
       throw new ConflictException(
         'TEAM_CHANGED',
@@ -157,7 +135,7 @@ export class TeamVersionsService {
     const backup =
       (await sameBackupOf(directory, slug, current.source)) ??
       (await backUpTeam(directory, slug, current.source));
-    const replaced = parseTeamYaml(current.source);
+    const replaced = current.team;
     const replacedVersion = teamVersionOf(replaced);
     const em = this.em.fork();
     if (
@@ -174,11 +152,7 @@ export class TeamVersionsService {
         em,
       );
     }
-    const saved = await this.store.save(
-      slug,
-      withVersionedPartOf(replaced, graph),
-      current.hash,
-    );
+    const saved = await this.store.save(slug, next, current.hash);
     await this.changeLog.record({
       slug,
       source: 'restore',
@@ -192,6 +166,44 @@ export class TeamVersionsService {
       version: teamVersionOf(saved.team),
       hash: saved.hash,
       backup,
+    };
+  }
+
+  /** What restoring `version` would change beside this team. */
+  async reach(slug: string, version: string): Promise<TeamVersionReachWire> {
+    const { next } = await this.restoring(slug, version);
+    return this.store.reachOfSave(slug, next);
+  }
+
+  /** The team restoring `version` writes, over the one the library holds. */
+  private async restoring(slug: string, version: string) {
+    const graphs = await this.versionDao.graphsOf(slug, this.em.fork());
+    const recorded = graphs.find((graph) => graph.version === version);
+    if (recorded === undefined) {
+      throw new NotFoundException(
+        'TEAM_VERSION_NOT_FOUND',
+        `Version ${version} of '${slug}' has no recorded team`,
+      );
+    }
+    const graph = teamOfCanonical(recorded.graph);
+    if (graph === null) {
+      throw new BadRequestException(
+        'TEAM_VERSION_UNREADABLE',
+        `Version ${version} of '${slug}' no longer reads as a team`,
+      );
+    }
+    const current = await this.store.whole(slug);
+    if (current === null) {
+      throw new NotFoundException(
+        'TEAM_NOT_FOUND',
+        `No team '${slug}' in the library`,
+      );
+    }
+    return {
+      graphs,
+      recorded,
+      current,
+      next: withVersionedPartOf(current.team, graph),
     };
   }
 

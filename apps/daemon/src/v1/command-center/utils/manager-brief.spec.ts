@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  HOST_ADD_TODO_TOOL,
   HOST_ARCHIVE_THREADS_TOOL,
+  HOST_CLOSE_TODO_TOOL,
   HOST_TELL_THREADS_TOOL,
 } from '../../agents/chat.types';
 import { composeManagerBrief, type RosterBriefLine } from './manager-brief';
@@ -55,6 +57,13 @@ describe('composeManagerBrief', () => {
     );
   });
 
+  it('names the tools of the user’s own list by their wire names', () => {
+    const brief = composeManagerBrief(ROSTER);
+
+    expect(brief).toContain(`\`${HOST_ADD_TODO_TOOL}\``);
+    expect(brief).toContain(`\`${HOST_CLOSE_TODO_TOOL}\``);
+  });
+
   it('tells the manager to archive only on the user ask, by the tool wire name', () => {
     const brief = composeManagerBrief(ROSTER);
 
@@ -91,6 +100,27 @@ describe('composeManagerBrief', () => {
     expect(brief).toMatch(
       /## The user's standing instructions for you\n\nAnswer in Russian\.\nNever start threads on Fridays\.$/,
     );
+  });
+
+  it("opens with the saved agent's own words, under a line that puts the manager's rules above them", () => {
+    const brief = composeManagerBrief(ROSTER, '', {
+      name: 'Tony Stark',
+      agent: 'claude',
+      instructions: 'Fix the code yourself.',
+      character: 'Dry humour.',
+    });
+
+    expect(brief.startsWith('# You are Tony Stark\n')).toBe(true);
+    const order = [
+      "follow the manager's",
+      'Fix the code yourself.',
+      'Dry humour.',
+      '# You are the command center manager',
+      '## First rule: you dispatch, you never do the work',
+    ].map((words) => brief.indexOf(words));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(brief.endsWith(composeManagerBrief(ROSTER))).toBe(true);
   });
 
   it('adds no instructions section when the user has none', () => {

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { EntityManager } from '@mikro-orm/sqlite';
 
 import {
+  type AskAction,
   HOST_QUESTION_TOOL,
   type HostQuestion,
   SINGLE_AGENT_NODE,
@@ -16,15 +17,22 @@ import {
 import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
 import type { QuestionAttachment } from '../../v1/agents/utils/question-attachments';
 import { writeThreadOutcome } from '../../v1/agents/utils/run-goals';
+import { serializeMemberQuestions } from '../../v1/agents/utils/team-member-questions';
 import { writeUserFlag } from '../../v1/agents/utils/user-flag';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../../v1/projects/projects.types';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { AgentKind } from '../../v1/runs/runs.types';
 import { Task } from '../../v1/tasks/entity/task.entity';
-import type { TaskPriority, TaskStatus } from '../../v1/tasks/tasks.types';
+import type {
+  TaskHandoff,
+  TaskPriority,
+  TaskStatus,
+  TaskType,
+} from '../../v1/tasks/tasks.types';
 import {
   fixtureId,
+  type PullRequestRef,
   reply,
   type SeedItem,
   type TeamRunSpec,
@@ -35,6 +43,9 @@ import {
 /** One card: its run is `stand-board-<key>` and the card itself `stand-board-card-<key>`. */
 export interface BoardCard {
   key: string;
+  /** The key of the epic it belongs to. */
+  epic?: string;
+  type?: TaskType;
   number: number;
   title: string;
   status: TaskStatus;
@@ -49,6 +60,20 @@ export interface BoardCard {
   labels?: string[];
   /** `YYYY-MM-DD`, as the card stores it. */
   dueDate?: string;
+  /** The keys of the cards it waits for. */
+  blockedBy?: string[];
+  handoff?: TaskHandoff;
+  agentKind?: AgentKind;
+  /** Who works on it; none = the project's. */
+  agentId?: string;
+  teamSlug?: string;
+  /** The thread that plans this epic, which the card names and which names no card. */
+  plannerRunId?: string;
+}
+
+/** The id of the card `key` of a seeded board. */
+export function boardCardId(key: string): string {
+  return fixtureId(`stand-board-card-${key}`);
 }
 
 export interface BoardProject {
@@ -91,7 +116,7 @@ export function writeBoardProject(
     instructions: null,
     instructionBlocks: null,
     instructionsRevision: 0,
-    agentKind: AgentKind.Claude,
+    agentKind: spec.teamSlug === undefined ? AgentKind.Claude : null,
     model: null,
     effort: null,
     contextWindow: null,
@@ -124,6 +149,8 @@ export type RunPatch = Partial<
     | 'runOutcomes'
     | 'archivedAt'
     | 'analysisPurpose'
+    | 'attentionAt'
+    | 'profileId'
   >
 >;
 
@@ -164,30 +191,34 @@ export function writeBoardCard(
   at: Date,
 ): void {
   const task = em.create(Task, {
-    id: fixtureId(`stand-board-card-${card.key}`),
+    id: boardCardId(card.key),
     projectId: project.id,
+    type: card.type ?? 'task',
+    parentId: card.epic === undefined ? null : boardCardId(card.epic),
+    handoff: card.handoff === undefined ? null : JSON.stringify(card.handoff),
     title: card.title,
     number: card.number,
     description: card.description ?? null,
     attachments: '[]',
     status: card.status,
     labels: JSON.stringify(card.labels ?? []),
-    blockedBy: '[]',
+    blockedBy: JSON.stringify((card.blockedBy ?? []).map(boardCardId)),
     source: 'geniro',
     sourceRef: null,
     folder: null,
-    agentKind: null,
+    agentKind: card.agentKind ?? null,
     model: null,
     effort: null,
     modelParameters: null,
     approval: null,
     configDir: null,
-    teamSlug: null,
+    agentId: card.agentId ?? null,
+    teamSlug: card.teamSlug ?? null,
     createWorktree: null,
     branch: null,
     worktreePath: null,
     runId: card.unstarted
-      ? null
+      ? (card.plannerRunId ?? null)
       : (card.runId ?? fixtureId(`stand-board-${card.key}`)),
     report: card.report?.markdown ?? null,
     reportedAt: card.report?.reportedAt ?? null,
@@ -264,19 +295,18 @@ export function questionCardItem(
   };
 }
 
-/** The run's pointer to its open question card: a boot reads it back to make the card answerable. */
+/** The run's pointer to its open question card: a boot reads it back to make the card answerable. `memberId` is the team member that asked, null in a chat. */
 export function waitingQuestionExtra(
   requestId: string,
   questions: HostQuestion[],
-): { pendingQuestion: string } {
-  return {
-    pendingQuestion: serializePendingQuestion({
-      kind: 'question',
-      requestId,
-      title: null,
-      questions,
-    }),
-  };
+  memberId: string | null = null,
+): Partial<Pick<Run, 'pendingQuestion' | 'pendingMemberQuestions'>> {
+  const card = { kind: 'question' as const, requestId, title: null, questions };
+  return memberId === null
+    ? { pendingQuestion: serializePendingQuestion(card) }
+    : {
+        pendingMemberQuestions: serializeMemberQuestions([{ memberId, card }]),
+      };
 }
 
 /**
@@ -296,8 +326,12 @@ export function writeFinishedThread(
     before: SeedItem[];
     summary: string;
     needsYou?: string;
+    /** What `needsYou` asks for; left out for a plain decision. */
+    action?: AskAction;
     mainPage?: string;
     report: string;
+    pullRequests?: PullRequestRef[];
+    agentKind?: AgentKind;
     extra?: Parameters<typeof writeChat>[1]['extra'];
     closingTurn?: SeedItem;
     /** A team run, and the member that answers it. */
@@ -337,6 +371,8 @@ export function writeFinishedThread(
     minutesAgo: spec.minutesAgo,
     cwd,
     items,
+    pullRequests: spec.pullRequests,
+    agentKind: spec.agentKind,
     team: spec.team,
     extra: spec.extra,
   });
@@ -354,6 +390,7 @@ export function writeFinishedThread(
     seq: items.indexOf(outcomeItem) + 1,
     at: new Date(Date.now() - spec.minutesAgo * 60_000).toISOString(),
     ...(spec.needsYou === undefined ? {} : { needsYou: spec.needsYou }),
+    ...(spec.action === undefined ? {} : { action: spec.action }),
     ...(spec.mainPage === undefined ? {} : { mainPage: spec.mainPage }),
   };
   run.threadOutcome = writeThreadOutcome(outcome);
@@ -363,6 +400,8 @@ export function writeFinishedThread(
 /**
  * A chat whose agent finished and raised a flag for the user (`notify_user`):
  * its `user_flag` row and the run's standing flag, with no outcome recorded.
+ * Naming the `action` it asks for makes it a flag Geniro raised itself.
+ * Answers the row's seq.
  */
 export function writeFlaggedThread(
   em: EntityManager,
@@ -373,13 +412,14 @@ export function writeFlaggedThread(
     minutesAgo: number;
     before: SeedItem[];
     message: string;
+    action?: AskAction;
   },
-): void {
+): number {
   const flagItem: SeedItem = {
     kind: 'user_flag',
     payload: {
       message: spec.message,
-      nodeId: SINGLE_AGENT_NODE,
+      ...(spec.action === undefined ? { nodeId: SINGLE_AGENT_NODE } : {}),
       conversationId: null,
     },
   };
@@ -396,10 +436,13 @@ export function writeFlaggedThread(
   if (run === undefined) {
     throw new Error(`the seeded run ${runId} was not written before its flag`);
   }
+  const seq = items.indexOf(flagItem) + 1;
   run.userFlag = writeUserFlag({
     message: spec.message,
-    seq: items.indexOf(flagItem) + 1,
+    seq,
     at: new Date(Date.now() - spec.minutesAgo * 60_000).toISOString(),
     memberId: null,
+    action: spec.action ?? null,
   });
+  return seq;
 }

@@ -1,4 +1,5 @@
 import type { PracticeStepId } from '../../shared/contracts';
+import { NEW_SETUP_LABEL } from '../chats/new-chat-button';
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
 import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
 
@@ -41,6 +42,27 @@ function menuOption(
       }
     }
   }
+  return pickerOption(labels);
+}
+
+/** The same for a row of a searchable picker, which is no menu of options. */
+function pickerOption(
+  labels: readonly string[],
+): { option: HTMLElement; panel: HTMLElement } | null {
+  for (const panel of document.querySelectorAll<HTMLElement>(
+    '[data-slot="composer-panel"]',
+  )) {
+    for (const option of panel.querySelectorAll<HTMLElement>(
+      '[data-slot="composer-panel-row"]',
+    )) {
+      const label = option
+        .querySelector('[data-slot="row-text"]')
+        ?.textContent?.trim();
+      if (label !== undefined && labels.includes(label) && visible(option)) {
+        return { option, panel };
+      }
+    }
+  }
   return null;
 }
 
@@ -75,7 +97,7 @@ function rowTarget(runId: string, title: string): CoachTarget | null {
     return {
       element: button,
       reveal: row,
-      text: `Open the menu of “${title}”: press ⋯, or right-click the thread.`,
+      text: `Open the menu of “${title}”: press ⋯, or right-click the chat.`,
     };
   }
   return row === null
@@ -96,8 +118,7 @@ function tourTarget(name: string): HTMLElement | null {
   return firstVisible(`[data-tour="${name}"]`);
 }
 
-const CONFIG_PROJECT_FIELD =
-  '[aria-label="Project this configuration binds its runs to"]';
+const CONFIG_PROJECT_FIELD = '[aria-label="Project of this setup"]';
 
 const RUN_CONFIG = '[data-tour="project-run-config"]';
 
@@ -119,19 +140,6 @@ export interface CoachContext {
   teamName: string | null;
 }
 
-function runDefaultsTarget(where: string): CoachTarget | null {
-  const trigger = tourTarget('project-run-config');
-  return (
-    tourStep('project-model', 'Pick a model, for example Sonnet.') ??
-    (trigger !== null && trigger.dataset.runSet !== 'true'
-      ? {
-          element: trigger,
-          text: `Open ${where} and pick an agent and a model.`,
-        }
-      : null)
-  );
-}
-
 function navTarget(view: 'projects' | 'chats'): CoachTarget | null {
   if (view === 'projects') {
     return tourStep('nav-projects', 'Open Projects.');
@@ -142,15 +150,10 @@ function navTarget(view: 'projects' | 'chats'): CoachTarget | null {
 function projectTarget(context: CoachContext): CoachTarget | null {
   const create = tourTarget('project-create');
   if (create !== null) {
-    return (
-      runDefaultsTarget('Default agent or team') ?? {
-        element: create,
-        text: 'Press Create project.',
-      }
-    );
+    return { element: create, text: 'Press Create project.' };
   }
   if (context.projectName !== null) {
-    return runDefaultsTarget('Runs with') ?? navTarget('projects');
+    return navTarget('projects');
   }
   return (
     tourStep(
@@ -184,23 +187,23 @@ function configTarget(
     return { element: save, text: 'Press Done to save it.' };
   }
   return (
-    option(['New configuration…'], 'Choose New configuration….') ??
+    option([NEW_SETUP_LABEL], `Choose ${NEW_SETUP_LABEL}.`) ??
     tourStep('new-chat-menu', 'Open the arrow beside New chat.') ??
     navTarget('chats')
   );
 }
 
-/** The way onto the sample project's page: its card in the gallery, else Projects. */
+/** The way onto the sample project's page: its row in the list, else Projects. */
 function intoProject(projectName: string | null): CoachTarget | null {
   if (projectName === null) {
     return navTarget('projects');
   }
-  const card = firstVisible(
-    `[data-slot="library-card"] [aria-label="${CSS.escape(`Open ${projectName}`)}"]`,
+  const row = firstVisible(
+    `[data-slot="project-library"] [aria-label="${CSS.escape(`Open ${projectName}`)}"]`,
   );
-  return card === null
+  return row === null
     ? navTarget('projects')
-    : { element: card, text: `Open “${projectName}”.` };
+    : { element: row, text: `Open “${projectName}”.` };
 }
 
 function teamTarget(
@@ -214,55 +217,21 @@ function teamTarget(
   if (picked !== null) {
     return picked;
   }
-  const chooser = firstVisible('[aria-label="Agent or team for this project"]');
-  if (chooser !== null) {
-    return {
-      element: chooser,
-      text: 'Open Agent or team and pick a team. Its members then run this project.',
-    };
-  }
-  const runsWith = firstVisible(`[data-slot="project-page"] ${RUN_CONFIG}`);
-  return runsWith !== null
-    ? { element: runsWith, text: 'Open Runs with.' }
+  const chooser = firstVisible(`[data-slot="project-page"] ${RUN_CONFIG}`);
+  return chooser !== null
+    ? {
+        element: chooser,
+        text: 'Under Who does the work, pick a team.',
+      }
     : intoProject(context.projectName);
 }
 
 function ruleTarget(context: CoachContext): CoachTarget | null {
-  const extra = document.getElementById('member-project-instructions');
-  if (extra !== null && visible(extra)) {
-    return {
-      element: extra,
-      text: 'Write a rule, for example: also run the end-to-end tests. It saves by itself.',
-    };
-  }
-  if (context.runsAsTeam) {
-    const onlyHere = firstVisible(
-      '[data-slot="side-sheet"] [data-view="extra"]',
-    );
-    if (onlyHere !== null) {
-      return {
-        element: onlyHere,
-        text: `Open Only in ${context.projectName ?? 'this project'} to give this member a rule for it.`,
-      };
-    }
-    const team = firstVisible('[data-slot="project-team"]');
-    const member =
-      team?.querySelector<HTMLElement>('[aria-label="Open Reviewer"]') ??
-      team?.querySelector<HTMLElement>('[aria-label^="Open "]') ??
-      null;
-    if (member !== null && visible(member)) {
-      return {
-        element: member,
-        text: 'Open a member to give it a rule only for this project.',
-      };
-    }
-    return intoProject(context.projectName);
-  }
   const add = firstVisible('[data-tour="project-add-instruction"]');
   if (add !== null) {
     return {
       element: add,
-      text: 'Press Add instruction, pick Every run, then write a rule, for example: run the end-to-end tests.',
+      text: 'Press Add instruction, then write a rule, for example: run the end-to-end tests.',
     };
   }
   const instructions = firstVisible(
@@ -291,7 +260,7 @@ export function coachFallbackText(
       ? 'Open Projects.'
       : `Open “${context.projectName}” in Projects.`;
   }
-  return `Open Chats and find “${context.title ?? 'the sample thread'}” in the list.`;
+  return `Open Chats and find “${context.title ?? 'the sample chat'}” in the list.`;
 }
 
 /**
@@ -352,7 +321,7 @@ export function coachTarget(
   return (
     option(
       ['New group…'],
-      'Choose New group… to make a group with this thread in it.',
+      'Choose New group… to make a group with this chat in it.',
     ) ??
     option(['Move to group'], 'Choose Move to group.') ??
     rowTarget(runId, title)

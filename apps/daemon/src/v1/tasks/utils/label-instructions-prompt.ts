@@ -1,32 +1,39 @@
-import type { LabelInstructionWire } from '../tasks.types';
+import type { LabelInstructionWire, TaskType } from '../tasks.types';
+import { expectedResultLine, TASK_TYPE_FACTS } from './task-types';
 
-const LABEL_BLOCK_HEADER = "Instructions attached to this task's labels:";
-const LABEL_BLOCK_SEPARATOR = '\n\n';
-
-/**
- * One block for the turn's composed instructions, or null when the task's
- * labels attach nothing.
- *
- * `rows` is already in the order the caller wants read (see
- * `LabelInstructionsService.forTask`); this only formats it. Every row is sent
- * whole, whatever its length: instruction text carries no size limit.
- */
-export function composeLabelInstructions(
-  rows: readonly LabelInstructionWire[],
-): string | null {
-  if (rows.length === 0) {
-    return null;
-  }
-  return [LABEL_BLOCK_HEADER, ...rows.map(sectionOf)].join(
-    LABEL_BLOCK_SEPARATOR,
-  );
+/** Everything a card's type, labels and epic add to its agent's instructions. */
+export interface TaskInstructionParts {
+  type: TaskType;
+  /** In the order they are read: the most general first. */
+  rows: readonly LabelInstructionWire[];
+  epicBrief: string | null;
 }
 
-/**
- * The heading quotes the label ALONE and puts the scope marker after it
- * (`## Label "bug" (project)`), so the quoted text is exactly the label a user
- * attached.
- */
+const PRECEDENCE =
+  "Instructions for this task, the general ones first. If they disagree, the later one wins; the task's own text wins over all of them.";
+
+export function composeLabelInstructions({
+  type,
+  rows,
+  epicBrief,
+}: TaskInstructionParts): string {
+  return [expectedResultLine(type), composeInstructionRows(rows), epicBrief]
+    .filter((part): part is string => part !== null)
+    .join('\n\n');
+}
+
+export function composeInstructionRows(
+  rows: readonly LabelInstructionWire[],
+): string | null {
+  return rows.length === 0
+    ? null
+    : [PRECEDENCE, ...rows.map(sectionOf)].join('\n\n');
+}
+
 function sectionOf(row: LabelInstructionWire): string {
-  return `## Label "${row.label}"${row.projectId === null ? '' : ' (project)'}\n${row.instructions}`;
+  const name =
+    row.kind === 'type'
+      ? `Type "${TASK_TYPE_FACTS[row.label as TaskType]?.name ?? row.label}"`
+      : `Label "${row.label}"`;
+  return `## ${name}${row.projectId === null ? '' : ' (project)'}\n${row.instructions}`;
 }

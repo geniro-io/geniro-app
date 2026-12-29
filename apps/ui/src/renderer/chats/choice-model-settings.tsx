@@ -6,6 +6,7 @@ import type { PendingTexts } from '../components/committed-text';
 import type { DaemonApis } from '../daemon-api';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { CustomModelField } from './custom-model-field';
+import { listedModel } from './model-options';
 import { withModelParameter } from './model-parameters';
 import {
   type InheritedModelSettings,
@@ -69,12 +70,15 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   autoCompactPercent,
   onAutoCompactChange,
   offersContextWindow = true,
+  modelOnly = false,
+  modelName = null,
   inherited,
   allowCustom = false,
   pending = null,
   onBrowseConfigDir,
   showProfile = false,
   look,
+  own,
   onAgentChange,
 }: {
   value: T;
@@ -89,6 +93,10 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onAutoCompactChange?: (percent: number | null) => void;
   /** False for a surface that stores no context window: the axis is not offered. */
   offersContextWindow?: boolean;
+  /** For a surface that stores a named model and its profile alone: no other axis, and no "default model". */
+  modelOnly?: boolean;
+  /** See `ModelSettingsSelect`. */
+  modelName?: string | null;
   /** What an unset field takes from a level above (a card from its project). */
   inherited?: InheritedModelSettings;
   /** A "Custom…" model row opening free-text entry, for a team that names a model the CLI does not list. Mount with a `key` per member. */
@@ -98,35 +106,32 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   onBrowseConfigDir?: () => void;
   /** Name a non-default profile on the chip itself, as a team member's chip does. */
   showProfile?: boolean;
-  /** See `ModelSettingsSelect`. */
+  /** `row` draws the model and the account as two settings rows; see `ModelSettingsSelect`. */
   look?: 'chip' | 'row';
+  /** What is set here over the values below it, for the `row` look; see `ModelSettingsSelect`'s `own`. */
+  own?: { model?: { below: React.ReactNode } | null; account?: boolean };
   /** Offers the CLI itself in the same menu, for a surface with no `TargetSelect` beside it. */
   onAgentChange?: (agent: CliKind) => void;
 }): React.JSX.Element {
   const { agent: agentKind, model, configDir } = value;
   const runModel = model ?? inherited?.model ?? null;
   const models = useAgentModels(agentsApi, agentKind, configDir, runModel);
-  const efforts = useAgentEfforts(agentsApi, agentKind, runModel, configDir);
+  const axisAgent = modelOnly ? null : agentKind;
+  const offersWindow = offersContextWindow && !modelOnly;
+  const efforts = useAgentEfforts(agentsApi, axisAgent, runModel, configDir);
   const windows = useAgentContextWindows(
     agentsApi,
-    offersContextWindow ? agentKind : null,
+    offersWindow ? agentKind : null,
     runModel,
     configDir,
   );
   const parameters = useAgentModelParameters(
     agentsApi,
-    agentKind,
+    axisAgent,
     runModel,
     configDir,
   );
-  const listedAs =
-    model === null
-      ? null
-      : (models.models.find((entry) => entry.id === model) ??
-        models.models.find(
-          (entry) => entry.id !== 'default' && entry.resolvedModel === model,
-        ) ??
-        null);
+  const listedAs = model === null ? null : listedModel(models.models, model);
   const [custom, setCustom] = useState<boolean | null>(null);
   const [customPicked, setCustomPicked] = useState(false);
   useEffect(() => {
@@ -137,6 +142,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     }
   }, [allowCustom, custom, models.models, model, listedAs]);
   const customMode = allowCustom && (custom ?? false);
+  // A row already names the model, so its field shows only once it is asked for.
+  const customShown = look === 'row' ? customPicked : customMode;
   const ownParameters = Object.keys(value.modelParameters).length > 0;
   const parameterBase = ownParameters
     ? value.modelParameters
@@ -163,14 +170,22 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       modelParameters: {},
     });
 
-  const chip = (
+  const control = (part: 'model' | 'account'): React.JSX.Element => (
     <ModelSettingsSelect
+      part={part}
+      own={part === 'model' ? (own?.model ?? null) : own?.account ? {} : null}
       flexible={look !== 'row'}
       {...(look === undefined ? {} : { look })}
       {...(onAgentChange === undefined ? {} : { onAgentChange })}
       agentKind={agentKind}
-      models={models.models}
-      model={customMode ? model : (listedAs?.id ?? model)}
+      models={
+        modelOnly
+          ? models.models.filter(({ id }) => id !== 'default')
+          : models.models
+      }
+      namedModelOnly={modelOnly}
+      modelName={modelName}
+      model={model}
       onModelChange={(next) => {
         setCustom(false);
         setCustomPicked(false);
@@ -191,7 +206,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       approvalCapability={undefined}
       approval={null}
       onApprovalChange={() => undefined}
-      windows={offersContextWindow ? windows.windows : []}
+      windows={offersWindow ? windows.windows : []}
       contextWindow={value.contextWindow ?? null}
       onContextWindowChange={(next) => patch({ contextWindow: next })}
       parameters={parameters.parameters}
@@ -218,31 +233,43 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       inherited={inherited}
       settingsLoading={
         efforts.loading ||
-        (offersContextWindow && windows.loading) ||
+        (offersWindow && windows.loading) ||
         parameters.loading
       }
     />
   );
+  const account =
+    look === 'row' ? (
+      <div className="border-t border-border empty:hidden">
+        {control('account')}
+      </div>
+    ) : null;
   if (!allowCustom) {
-    return chip;
+    return (
+      <>
+        {control('model')}
+        {account}
+      </>
+    );
   }
   return (
     <>
-      {chip}
+      {control('model')}
       <div
         className={
-          look === 'row' && customMode
+          look === 'row' && customShown
             ? 'px-[14px] py-[9px] max-sm:pb-[15px]'
             : 'contents'
         }>
         <CustomModelField
           value={model}
-          hidden={!customMode}
+          hidden={!customShown}
           focusOnShow={customPicked}
           pending={pending}
           onChange={changeModel}
         />
       </div>
+      {account}
     </>
   );
 }

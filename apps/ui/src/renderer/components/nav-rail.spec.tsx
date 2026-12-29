@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { type AppView, NavRail } from './nav-rail';
+import { type AppView, NAV_ITEMS, NavRail, sectionPages } from './nav-rail';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -49,22 +49,12 @@ const byName = (el: HTMLElement, name: string): HTMLButtonElement =>
   buttons(el).find((button) => button.getAttribute('aria-label') === name)!;
 
 describe('NavRail', () => {
-  it('lists the destinations in the rail’s order, with Settings alone in the bottom group', () => {
+  it('lists the five sections in the rail’s order, with Settings alone in the bottom group', () => {
     const el = rail('chats');
 
     expect(
       buttons(el).map((button) => button.getAttribute('aria-label')),
-    ).toEqual([
-      'Chats',
-      'Command center',
-      'Teams',
-      'Tasks',
-      'Scheduled',
-      'Projects',
-      'Knowledge',
-      'Stats',
-      'Settings',
-    ]);
+    ).toEqual(['Chats', 'Tasks', 'Projects', 'Agents', 'Settings']);
     const settings = byName(el, 'Settings').parentElement!;
     expect(settings.classList.contains('mt-auto')).toBe(true);
     expect(settings.querySelectorAll('button')).toHaveLength(1);
@@ -81,41 +71,64 @@ describe('NavRail', () => {
   });
 
   it('draws a count beside its destination and says so in its name', () => {
-    const el = rail('stats', { counts: { chats: 3 } });
+    const el = rail('settings', { counts: { chats: 3 } });
     const chats = byName(el, 'Chats, 3 waiting');
 
     expect(chats.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
       '3',
     );
     expect(
-      byName(el, 'Teams').querySelector('[data-slot="nav-count"]'),
+      byName(el, 'Agents').querySelector('[data-slot="nav-count"]'),
     ).toBeNull();
   });
 
-  it('reaches every view but More, each through its own destination', () => {
-    const LABELS: Record<Exclude<AppView, 'more'>, string> = {
-      chats: 'Chats',
-      'command-center': 'Command center',
-      teams: 'Teams',
-      tasks: 'Tasks',
-      scheduled: 'Scheduled',
-      projects: 'Projects',
-      knowledge: 'Knowledge',
-      stats: 'Stats',
-      settings: 'Settings',
+  it('marks what waits in Settings with a dot, leaving the one figure to what needs you', () => {
+    const el = rail('chats', { counts: { settings: 2 } });
+    const settings = byName(el, 'Settings, 2 waiting');
+
+    expect(settings.querySelector('[data-slot="nav-dot"]')).not.toBeNull();
+    expect(settings.querySelector('[data-slot="nav-count"]')).toBeNull();
+  });
+
+  it('gives a section the sum of what waits on its pages, and says each part', () => {
+    const el = rail('chats', {
+      counts: { knowledge: 2, mcp: 1 },
+      details: { knowledge: '2 to review', mcp: '1 needs sign-in' },
+    });
+
+    const agents = byName(
+      el,
+      'Agents, 3 waiting: 2 to review · 1 needs sign-in',
+    );
+    expect(agents.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
+      '3',
+    );
+  });
+
+  it('reaches every view through its section: a rail item or one of its tabs', () => {
+    const VIEWS: Record<AppView, true> = {
+      chats: true,
+      agents: true,
+      teams: true,
+      tasks: true,
+      initiatives: true,
+      scheduled: true,
+      projects: true,
+      knowledge: true,
+      mcp: true,
+      settings: true,
     };
-    for (const [view, label] of Object.entries(LABELS) as [
-      Exclude<AppView, 'more'>,
-      string,
-    ][]) {
-      const onNavigate = vi.fn();
-      const el = rail(view === 'chats' ? 'stats' : 'chats', { onNavigate });
 
-      act(() => {
-        byName(el, label).click();
-      });
+    expect(
+      NAV_ITEMS.flatMap((item) =>
+        sectionPages(item.view).map((page) => page.view),
+      ).sort(),
+    ).toEqual(Object.keys(VIEWS).sort());
+  });
 
-      expect(onNavigate).toHaveBeenCalledWith(view);
-    }
+  it('keeps a section selected on each of its pages', () => {
+    const el = rail('knowledge');
+
+    expect(byName(el, 'Agents').getAttribute('aria-current')).toBe('page');
   });
 });

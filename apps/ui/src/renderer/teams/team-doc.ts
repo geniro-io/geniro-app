@@ -10,10 +10,7 @@ import { randomId } from '../random-id';
 import { audienceOf } from './member-schema';
 
 /** The team-level fields the meta form edits, as a save writes them. */
-export type TeamMeta = Pick<
-  Team,
-  'name' | 'description' | 'maxActiveTurns' | 'stages'
->;
+export type TeamMeta = Pick<Team, 'name' | 'description' | 'stages'>;
 
 /**
  * A team as a save writes it: the name trimmed (never empty), a blank
@@ -53,7 +50,7 @@ export function teamSnapshot(team: Team): string {
   return JSON.stringify(sortedKeys(normalizedTeam(team)));
 }
 
-function sortedKeys(value: unknown): unknown {
+export function sortedKeys(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(sortedKeys);
   }

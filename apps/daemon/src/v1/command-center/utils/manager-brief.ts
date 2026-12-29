@@ -1,12 +1,17 @@
 import {
+  HOST_ADD_TODO_TOOL,
+  HOST_ANSWER_QUESTION_TOOL,
   HOST_ARCHIVE_THREADS_TOOL,
+  HOST_CLOSE_TODO_TOOL,
   HOST_NOTE_THREAD_TOOL,
+  HOST_PLUGIN_ITEM_TOOL,
   HOST_READ_COMMAND_CENTER_TOOL,
   HOST_RESTORE_THREADS_TOOL,
   HOST_START_THREAD_TOOL,
   HOST_TELL_THREADS_TOOL,
   TELL_THREADS_MAX_TARGETS,
 } from '../../agents/chat.types';
+import type { RunAgentCopy } from '../../agents/utils/run-agent-copy';
 import type { RosterReason } from '../command-center.types';
 
 /** One roster line of the manager's brief. */
@@ -38,6 +43,7 @@ function clean(text: string): string {
 export function composeManagerBrief(
   roster: readonly RosterBriefLine[],
   userInstructions = '',
+  agent: RunAgentCopy | null = null,
 ): string {
   const lines = roster.map((entry) =>
     [
@@ -51,6 +57,7 @@ export function composeManagerBrief(
       .join(' · '),
   );
   return [
+    ...agentSection(agent),
     '# You are the command center manager',
     '',
     "You are the user's one point of control over every thread working in this app. Each thread is another agent or team doing a separate task. You watch them, pass the user's instructions on to them, coordinate them with each other, and start a new thread for every piece of work the user brings.",
@@ -77,11 +84,15 @@ export function composeManagerBrief(
     `- See the whole graph as it stands now with \`${HOST_READ_COMMAND_CENTER_TOOL}\`: every active thread with its column, status, pull request and board card. A finished thread stays on your roster until it is archived, and the status table marks it done and lists it last; when a name fits an unfinished thread and a finished one, it means the unfinished one.`,
     `- Reach threads with \`${HOST_TELL_THREADS_TOOL}\`: one call sends the same message to 1–${TELL_THREADS_MAX_TARGETS} of them, named by handle (t3). If any name is ambiguous or unknown nothing is sent, and the answer lists the candidates. Leave \`expect_reply\` on when you need an answer: each thread's first reply then reaches you even past your usual wake budget.`,
     `- Keep one note per thread with \`${HOST_NOTE_THREAD_TOOL}\` — why it matters, what it is waiting on, what you told it. Notes are part of this roster and survive compaction.`,
+    `- When the user asks to be reminded of something, or something needs an action of theirs that no thread asks them for, put it on their list with \`${HOST_ADD_TODO_TOOL}\`; never a thread's own question or decision, which they already see. Close yours with \`${HOST_CLOSE_TODO_TOOL}\` once it no longer needs them.`,
     `- Start a new thread with \`${HOST_START_THREAD_TOOL}\`: it runs in the project's folder like a normal chat, with a board card (and its own worktree and branch) only when the user asks for one in their own words. Outside \`auto\` the user approves it with a Start card first; once it starts it joins your roster, and you are told only if it fails to start.`,
     `- Archive threads with \`${HOST_ARCHIVE_THREADS_TOOL}\` only when the user asks you to in their own words, naming which; when you cannot tell which threads they mean, ask back first. Never archive a thread because it looks finished or idle.`,
     `- Restore archived threads with \`${HOST_RESTORE_THREADS_TOOL}\` the same way: only when the user asks you to in their own words, naming which. It brings them back onto this roster and starts nothing in them.`,
     '- Coordinate merges, conflicts and hand-offs by talking to the threads involved; nothing watches pull requests for you.',
     "- Write to the user only when a thread is done, when it asks something, or when a reply answers what the user asked. Never comment on a thread's status, on idle threads or on the status table. A thread's question reaches the user as a card in this chat by itself, and their answer goes straight to that thread: do not repeat it.",
+    `- When the user's words to you answer a thread's open question ("take exponential", "yes, the second one"), pass them on with \`${HOST_ANSWER_QUESTION_TOOL}\`; it sends only what they said themselves. Its \`answers\` holds one entry per question, \`{ question: 1, choose: ["<option label>"] }\`, or \`text\` for words of their own. When their words fit more than one question, ask back and name them.`,
+    `- A plugin of the user's can write numbered items into this chat ("Message from the plugin …"). You see only that it did and how many items there are, never their text. When the user names one ("do the second one", "the third is not needed"), act with \`${HOST_PLUGIN_ITEM_TOOL}\`, quoting their words; when they gave no number, it says how to ask; when they ask what an item says, ask them to paste it.`,
+    '- When several threads need the same stand, acceptance run or screenshots, propose one thread that does it for all of them and reports back to each.',
     '',
     '## Roster',
     '',
@@ -90,6 +101,26 @@ export function composeManagerBrief(
       : lines.map((line) => `- ${line}`).join('\n'),
     ...userInstructionsSection(userInstructions),
   ].join('\n');
+}
+
+/**
+ * The saved agent the manager works as, ahead of the manager's own rules: what
+ * comes later outranks it, and it says so itself.
+ */
+function agentSection(agent: RunAgentCopy | null): string[] {
+  if (agent === null) {
+    return [];
+  }
+  const instructions = agent.instructions?.trim() ?? '';
+  const character = agent.character?.trim() ?? '';
+  return [
+    `# You are ${clean(agent.name)}`,
+    '',
+    "The user chose this saved agent of theirs as the command center manager. Its own words below say how you work and speak. The manager's rules after them come first: where the two disagree, follow the manager's, and nothing below lets you do the work yourself, use a tool the manager's rules keep from you, or act without a yes they ask for.",
+    ...(instructions === '' ? [] : ['', instructions]),
+    ...(character === '' ? [] : ['', character]),
+    '',
+  ];
 }
 
 function userInstructionsSection(text: string): string[] {

@@ -29,7 +29,6 @@ import { untilAborted } from '../../../utils/until-aborted';
 import {
   type AgentEvent,
   type AgentGeniroCommand,
-  type AgentMcpAllowedServer,
   type AgentMcpServer,
   type AgentSession,
   type AgentTurnHandle,
@@ -103,10 +102,7 @@ import {
 } from '../../agents/services/action-publish.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
-import {
-  type AgentMcpListedTarget,
-  AgentMcpService,
-} from '../../agents/services/agent-mcp.service';
+import { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
@@ -134,7 +130,9 @@ import { CommitAttributionService } from '../../agents/services/commit-attributi
 import { FlagBroker } from '../../agents/services/flag.broker';
 import { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import { GoalCheckService } from '../../agents/services/goal-check.service';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
+import { GoalsService } from '../../agents/services/goals.service';
 import { HeldWorkService } from '../../agents/services/held-work.service';
 import { HostCallWaits } from '../../agents/services/host-call-waits';
 import { failedInside } from '../../agents/services/host-sink.broker';
@@ -163,6 +161,7 @@ import { ProfileIdentityService } from '../../agents/services/profile-identity.s
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
+import { PullRequestNewsService } from '../../agents/services/pull-request-news.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import { RunGroupsService } from '../../agents/services/run-groups.service';
@@ -228,7 +227,11 @@ import {
   withCompactionTurnMark,
 } from '../../agents/utils/carried-compaction-rows';
 import { withCarriedContext } from '../../agents/utils/carried-context';
-import { readTeamDepartures } from '../../agents/utils/chat-team';
+import {
+  readJoinedAgents,
+  readTeamDepartures,
+  type RunJoinedAgent,
+} from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
 import { foldConversationTotals } from '../../agents/utils/conversation-totals';
 import { effortListed } from '../../agents/utils/effort-listed';
@@ -241,7 +244,10 @@ import {
   restatesRunAsWorking,
   terminalStatus,
 } from '../../agents/utils/event-to-item';
-import { assertNothingWithheld } from '../../agents/utils/failed-turn';
+import {
+  assertNothingWithheld,
+  failedTurn,
+} from '../../agents/utils/failed-turn';
 import { firstTurnWindow } from '../../agents/utils/first-turn-window';
 import {
   folderNotRefused,
@@ -274,11 +280,18 @@ import {
   isLiveWordsEvent,
 } from '../../agents/utils/live-words';
 import {
+  mcpAllowListOf,
+  unreachableConnectorsNotice,
+} from '../../agents/utils/mcp-allow-list';
+import {
   gatewayNotesRow,
   gatewaySameServerPrompt,
   gatewayTurnServers,
 } from '../../agents/utils/mcp-gateway';
-import { messageToResend } from '../../agents/utils/message-to-resend';
+import {
+  messageToResend,
+  resendContent,
+} from '../../agents/utils/message-to-resend';
 import { sanitizeModelParameters } from '../../agents/utils/model-parameters';
 import { offersMonitorTools } from '../../agents/utils/monitor-offer';
 import {
@@ -324,9 +337,13 @@ import {
   runBusy,
 } from '../../agents/utils/run-busy';
 import {
+  AGENT_ORIGIN,
+  agentTeamIdOf,
   assertTeamRun,
   CHAT_TEAM_ORIGIN,
   chatTeamIdOf,
+  isChatRun,
+  librarySlugOf,
   type TeamRun,
 } from '../../agents/utils/run-kind';
 import { runPullRequestRows } from '../../agents/utils/run-pull-request-rows';
@@ -375,6 +392,10 @@ import {
   StandingQuestions,
   TURN_ENDED_UNANSWERED,
 } from '../../agents/utils/standing-questions';
+import {
+  DATED_BY_STOP,
+  lastSignOfWork,
+} from '../../agents/utils/stop-dated-row';
 import { readMemberQuestions } from '../../agents/utils/team-member-questions';
 import { teamNotesBriefText } from '../../agents/utils/team-note-text';
 import { teamProjectCardId } from '../../agents/utils/team-project-card';
@@ -438,9 +459,9 @@ import {
   type Team,
   type TeamAgentPoolMember,
   type TeamMember,
+  type TeamOverlayMemberSettings,
   type WakeResults,
 } from '../teams.types';
-import { CALL_START_BRIEF_MAX } from '../teams.types';
 import {
   callBriefsOf,
   callPoolHandOffPrompt,
@@ -466,6 +487,7 @@ import {
   geniroSideFailure,
   readCalleeFailure,
 } from '../utils/callee-failure';
+import { joinedCalleesLine, UNANSWERED_BY_CALLER } from '../utils/callee-text';
 import {
   callerConversationOf,
   callerKey,
@@ -476,7 +498,6 @@ import {
   readConversationInstructions,
   teamInstructionsHashOf,
 } from '../utils/conversation-instructions';
-import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
 import {
   callToolsAdmitted,
   instructionBlocksByMember,
@@ -521,7 +542,8 @@ import { initialStageProgress } from '../utils/stage-fold';
 import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
 import { teamApprovesHostTool } from '../utils/team-host-approvals';
 import {
-  calleeMapOf,
+  callMapOf,
+  type CallScope,
   onDemandMemberIds,
   triggerMemberId,
 } from '../utils/team-roster';
@@ -549,6 +571,28 @@ import { TeamStoreService } from './team-store.service';
 type NodeOutcome = 'completed' | 'failed' | 'cancelled' | 'skipped';
 
 const STOPPED_BEFORE_LAUNCH = 'Team stopped before the agent could launch.';
+
+/** How a turn opened for a message fared, told once: did its CLI get the message. */
+interface TurnOpening {
+  /** The CLI was handed the message. */
+  onStarted: () => void;
+  /** The turn is over and its CLI never was; why, unless it was stopped. */
+  onNotStarted: (reason?: string) => void;
+}
+
+function toldOnce(opening: TurnOpening): TurnOpening {
+  let told = false;
+  const once = (tell: () => void): void => {
+    if (!told) {
+      told = true;
+      tell();
+    }
+  };
+  return {
+    onStarted: () => once(opening.onStarted),
+    onNotStarted: (reason) => once(() => opening.onNotStarted(reason)),
+  };
+}
 
 /** What the end of the lead's turn tells whoever is not looking at the run. */
 type LeadEnding = Pick<
@@ -618,12 +662,24 @@ const OFF_TURN_BADGE_REASK_MS = 1_000;
 /** How a team conversation took a monitor's output. */
 export type MonitorWake = 'woken' | 'busy' | 'refused';
 
+/** Stands where a library team would while a saved agent's own is put together. */
+const NOBODY: Team = {
+  name: '',
+  members: [],
+  triggers: [],
+  instructionBlocks: [],
+};
+
 export interface StartTeamRunInput {
   /** The id the run takes; absent, one is generated. */
   runId?: string;
-  /** Library slug — persisted as `Run.teamId`. */
+  /** Library slug — persisted as `Run.teamId`, or its base's when it is based on another. */
   slug: string;
   team: Team;
+  /** The saved agent this chat is with, instead of a library team. */
+  agent?: { id: string; settings?: TeamOverlayMemberSettings };
+  /** The autopilot or a schedule opened it, not the user. See `Run.startedUnattended`. */
+  startedUnattended?: boolean;
   /** Shared working folder every member runs in. */
   cwd: string;
   /** The user's task — seeds every member's prompt. */
@@ -827,6 +883,11 @@ interface TypedCompaction {
   summarised: () => Promise<void>;
 }
 
+interface RunCallScope {
+  kind: CallScope['kind'];
+  joined: readonly RunJoinedAgent[];
+}
+
 interface RunContext {
   /** Shared working folder every member runs in, already canonicalized. */
   cwd: string;
@@ -848,8 +909,8 @@ interface RunContext {
   nativeMemoryOff: boolean;
   /** How the run's members mark their commits (`Run.commitIdentity`). */
   commitIdentity: string | null;
-  /** The library slug the run started from, the team part of a generated commit address. */
-  teamSlug: string;
+  /** The team its commits name (`CommitAttributionService.teamOf`). */
+  commitTeam: { name: string; slug: string } | null;
   /** The card's instructions for a task run; every member composes them too. */
   taskInstructions: string | null;
   /** The run's snapshotted per-CLI switches; each member reads its CLI's slice. */
@@ -916,6 +977,8 @@ interface RestartPass {
   afterRegister?: (seedImages: readonly TurnImage[]) => void;
   /** {@link AgentTurnInput.trustedFolder}, for the lead's turn. */
   trustedFolder?: string;
+  /** {@link TurnOpening} of the lead's turn. */
+  opening?: TurnOpening;
   /** A message given to the lead again, its pictures kept off the pass's own row. */
   again?: Pick<UntakenMessage, 'id' | 'images'> | null;
 }
@@ -1400,62 +1463,13 @@ export class TeamExecutorService
     @Optional() private readonly hostCallWaits?: HostCallWaits,
     /** The answers no agent has been handed yet. Optional for the positional specs. */
     @Optional() private readonly answerOutbox?: AnswerOutbox,
+    /** The checks of the run's goals, and the cards they stand on. Optional for the positional specs. */
+    @Optional() private readonly goalChecks?: GoalCheckService,
+    @Optional() private readonly goals?: GoalsService,
+    /** News of the thread's pull requests, drained at a lead's turn. Optional for the positional specs. */
+    @Optional() private readonly pullRequestNews?: PullRequestNewsService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
-  }
-
-  /**
-   * The member's allow list as its turn carries it, or undefined when the
-   * member has none or its CLI cannot apply one. An account connector is
-   * allowed by its address, so each one gets the target a listing of the
-   * CLI's gives it; `unreachable` names those no listing gave one. Beside a
-   * connector every other server on the list gets its target too, since a
-   * CLI that matches remote servers by address there matches them by
-   * nothing else.
-   */
-  private async mcpAllowedFor(
-    member: Pick<TeamMember, 'agent' | 'configDir' | 'mcpAllowed'>,
-    adapter: AgentAdapter,
-    cwd: string,
-  ): Promise<
-    { servers: AgentMcpAllowedServer[]; unreachable: string[] } | undefined
-  > {
-    const names = member.mcpAllowed;
-    const { allowListUnavailableReason, accountConnectorPrefix: prefix } =
-      adapter.getConfig().mcp;
-    if (names === undefined || allowListUnavailableReason !== null) {
-      return undefined;
-    }
-    const connectors =
-      prefix === null ? [] : names.filter((name) => name.startsWith(prefix));
-    const targets: ReadonlyMap<string, AgentMcpListedTarget> =
-      connectors.length === 0 || this.agentMcp === undefined
-        ? new Map()
-        : await this.agentMcp
-            .listedTargetsOf(member.agent, cwd, member.configDir ?? null, {
-              accountConnectors: connectors,
-              inFolder: names.filter((name) => !connectors.includes(name)),
-            })
-            .catch((err: unknown) => {
-              this.logger.warn(
-                `MCP targets for ${member.agent} in ${cwd} not read: ${err instanceof Error ? err.message : String(err)}`,
-              );
-              return new Map();
-            });
-    const unreachable = connectors.filter((name) => !targets.has(name));
-    if (unreachable.length > 0) {
-      this.logger.warn(
-        `allowed account connectors stay off for ${member.agent} in ${cwd}, no listing of the CLI's gave a URL for them: ${unreachable.join(', ')}`,
-      );
-    }
-    return {
-      servers: names.map((name) => ({
-        name,
-        target: targets.get(name)?.target ?? null,
-        transport: targets.get(name)?.transport ?? null,
-      })),
-      unreachable,
-    };
   }
 
   /**
@@ -1500,7 +1514,8 @@ export class TeamExecutorService
           `run ${runId}: could not add a prompt-cache warm-up to ${memberId}'s spend: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
-    this.bus.publishPromptCacheWarmup({
+    this.bus.publishSideSpend({
+      purpose: 'cache_warmup',
       runId,
       memberId,
       agentKind: parked.adapter.getConfig().kind,
@@ -1610,6 +1625,7 @@ export class TeamExecutorService
       onDropped: (requeue: boolean) => void,
       opener: HostWakeOpener,
       onStarted: () => void,
+      onNotStarted?: (reason?: string) => void,
     ) => MonitorWake
   >();
 
@@ -1812,6 +1828,23 @@ export class TeamExecutorService
    */
   private readonly workingRoots = new Map<string, Set<string>>();
 
+  /** Per run, the leads that have replied and now only wait for their background sub-agents. */
+  private readonly heldRoots = new Map<string, Set<string>>();
+
+  private setRootHeld(runId: string, memberId: string, held: boolean): void {
+    const roots = this.heldRoots.get(runId) ?? new Set<string>();
+    if (held) {
+      this.heldRoots.set(runId, roots.add(memberId));
+    } else if (roots.delete(memberId) && roots.size === 0) {
+      this.heldRoots.delete(runId);
+    }
+  }
+
+  /** Whether a lead's turn is held open for its background sub-agents. */
+  isLeadHeld(runId: string): boolean {
+    return this.heldRoots.has(runId);
+  }
+
   private setRootWorking(
     runId: string,
     memberId: string,
@@ -1876,6 +1909,30 @@ export class TeamExecutorService
   /** The members removed from each run's team while it ran, read off the run each pass. */
   private readonly departedMembers = new Map<string, readonly string[]>();
 
+  /** Who may call whom in each run, read off the run each pass. */
+  private readonly callScopes = new Map<string, RunCallScope>();
+
+  private scopeOf(runId: string, lead: string | null): CallScope {
+    const held = this.callScopes.get(runId);
+    return {
+      kind: held?.kind ?? 'team',
+      lead,
+      joined: new Map(
+        (held?.joined ?? []).map((agent) => [
+          agent.memberId,
+          { callable: agent.callable },
+        ]),
+      ),
+    };
+  }
+
+  private noteCallScope(run: Run): void {
+    this.callScopes.set(run.id, {
+      kind: isChatRun(run) ? 'chat' : 'team',
+      joined: readJoinedAgents(run.teamJoined ?? null),
+    });
+  }
+
   onModuleInit(): void {
     // Every way a run is destroyed announces it here — this executor's own
     // delete and the archive sweep's shared teardown alike — so the per-key
@@ -1883,8 +1940,10 @@ export class TeamExecutorService
     this.bus.allDeleted().subscribe((runId) => {
       this.forgetCompactions(runId);
       this.workingRoots.delete(runId);
+      this.heldRoots.delete(runId);
       this.liveRosters.delete(runId);
       this.departedMembers.delete(runId);
+      this.callScopes.delete(runId);
       this.disposeHostPublishers(runId);
       // `deleteRun` forgets these itself; the archive sweep reaches this run
       // only through the shared teardown, so without this line a swept run's
@@ -2253,6 +2312,7 @@ export class TeamExecutorService
           callId: call.callId,
           callee: nameOf(call.calleeMemberId),
           again: call.again,
+          resumable: call.resumable,
         }));
     const cutOff = new Set(record.turns.map((turn) => turn.memberId));
     const sessionOf = new Map(
@@ -2392,7 +2452,20 @@ export class TeamExecutorService
       ...calls.map(({ call }) => call.conversationId),
       ...wakeIds,
     ]);
+    const alreadyLive = this.liveRuns.has(runId);
+    const nameFailures = (
+      memberId: string,
+      conversationId: string | null,
+    ): void =>
+      this.callBroker.nameFailedCalls(
+        runId,
+        callerKey(memberId, conversationId),
+        failedOf(memberId, conversationId).map(({ callId }) => callId),
+      );
     const afterRegister = (): void => {
+      if (leadTurn && lead !== null && !alreadyLive) {
+        nameFailures(lead, null);
+      }
       for (const owner of [
         ...record.monitors,
         ...commandOwners,
@@ -2428,6 +2501,8 @@ export class TeamExecutorService
           );
           void this.closeUncontinuedCall(runId, call, clause);
           owedNews(call.calleeMemberId, call.conversationId);
+        } else {
+          nameFailures(call.calleeMemberId, call.conversationId);
         }
       }
       for (const { memberId, prompt } of wakes) {
@@ -2436,13 +2511,15 @@ export class TeamExecutorService
             `run ${runId}: could not wake ${memberId} after the restart`,
           );
           owedNews(memberId, null);
+        } else {
+          nameFailures(memberId, null);
         }
       }
       for (const memberId of owedReports) {
         this.callBroker.drainCaller(runId, callerKey(memberId, null));
       }
     };
-    if (this.liveRuns.has(runId)) {
+    if (alreadyLive) {
       if (leadTurn && lead !== null) {
         if (untaken !== null) {
           this.sessions.oweKeyNote(
@@ -2563,12 +2640,9 @@ export class TeamExecutorService
     );
   }
 
-  /** A member as its own conversation runs it: its settings, or its pool member's. */
-  private async ownRunner(
-    runId: string,
-    node: TeamMember,
-  ): Promise<TeamMember> {
-    return poolMemberNode(node, await this.ownPoolMember(runId, node)) ?? node;
+  /** A member as its own conversation runs it now: its settings, or its pool member's. A pick for its next turn does not count yet. */
+  async ownRunner(runId: string, node: TeamMember): Promise<TeamMember> {
+    return poolMemberNode(node, await this.heldPoolMember(runId, node)) ?? node;
   }
 
   /**
@@ -2834,6 +2908,30 @@ export class TeamExecutorService
     );
   }
 
+  /** A chat with a saved agent: a run of that one agent, which others may join. */
+  startAgentRun(
+    agentId: string,
+    input: Omit<StartTeamRunInput, 'slug' | 'team' | 'agent'> & {
+      settings?: TeamOverlayMemberSettings;
+    },
+  ): Promise<RunWire> {
+    const { settings, ...rest } = input;
+    return this.messageSends.startRun(
+      input.runId,
+      async (runId) => (await this.listRuns('all', { runId }))[0],
+      () =>
+        this.startRun({
+          ...rest,
+          slug: agentTeamIdOf(agentId),
+          team: NOBODY,
+          agent: {
+            id: agentId,
+            ...(settings === undefined ? {} : { settings }),
+          },
+        }),
+    );
+  }
+
   /**
    * Create the run + pending member states, persist the seed message, kick off
    * the pass, and return immediately — the transcript streams over the
@@ -2847,16 +2945,38 @@ export class TeamExecutorService
       projectId: input.projectId,
     };
     const placement = await this.projectScope.placeNewRun(scopeFacts);
-    // The project's overlay applies only to its DEFAULT team; every check
-    // below and the snapshot read the team as this project runs it.
-    const effective = await this.overlays.effective(
-      input.slug,
-      input.team,
-      placement.projectId,
-    );
+    const alone =
+      input.agent === undefined
+        ? null
+        : await this.overlays.agentAlone(
+            input.agent.id,
+            placement.projectId,
+            input.agent.settings,
+          );
+    const effective =
+      alone === null
+        ? await this.overlays.effective(
+            input.slug,
+            input.team,
+            placement.projectId,
+          )
+        : {
+            slug: agentTeamIdOf(alone.agentId),
+            base: alone.team,
+            team: alone.team,
+            overlay: null,
+          };
     const runTeam = input.membersInAuto
       ? everyMemberInAuto(effective.team)
       : effective.team;
+    const [asks] =
+      alone !== null && input.startedUnattended ? membersThatAsk(runTeam) : [];
+    if (asks !== undefined) {
+      throw new BadRequestException(
+        'NEEDS_PERSON',
+        `${asks} asks before it acts, and nobody is there to answer a scheduled run. Let it work on its own (Auto), backups included, or pick somebody else`,
+      );
+    }
     this.refuseWithheldCommandIn(teamSnapshotOf(runTeam), input.prompt);
     await this.assertMembersReady(runTeam);
     // Member settings are resolved HERE rather than per turn, for the same two
@@ -2885,11 +3005,12 @@ export class TeamExecutorService
         ? input.groupId
         : await this.groups.groupForNewRun({
             cwd,
-            teamId: input.slug,
+            teamId: librarySlugOf(effective.slug),
+            teamChild: effective.overlay?.child ?? null,
             chosenProjectGroupId: placement.chosenProjectGroupId,
           });
     const placed = placedFacts(
-      { ...scopeFacts, teamSlug: input.slug },
+      { ...scopeFacts, teamSlug: librarySlugOf(effective.slug) },
       placement,
     );
     const { indexIds, ...memory } = await this.memory.runSnapshot(
@@ -2906,12 +3027,21 @@ export class TeamExecutorService
     const run = await this.runDao.create(
       {
         ...(input.runId === undefined ? {} : { id: input.runId }),
-        teamId: input.slug,
+        teamId: effective.slug,
+        teamChild: effective.overlay?.child ?? null,
+        workerName:
+          alone === null
+            ? (effective.overlay?.name ?? null)
+            : (runTeam.members[0]?.name ?? null),
+        ...(alone === null
+          ? {}
+          : { teamOrigin: AGENT_ORIGIN, agentId: alone.agentId }),
+        startedUnattended: input.startedUnattended === true ? true : null,
         profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the
         // library team must not reach this run (`Run.teamSnapshot`).
         teamSnapshot: teamSnapshotOf(runTeam),
-        teamBaseSnapshot: teamSnapshotOf(input.team),
+        teamBaseSnapshot: teamSnapshotOf(effective.base),
         teamOverlaySnapshot: effective.overlay
           ? JSON.stringify(effective.overlay)
           : null,
@@ -2974,7 +3104,7 @@ export class TeamExecutorService
     let seed: { stored: AttachmentWire[]; turnImages: TurnImage[] };
     try {
       seed = this.storeImages(run.id, input.images ?? []);
-      for (const member of input.team.members) {
+      for (const member of runTeam.members) {
         await this.nodeStateDao.createPending(run.id, member.id, em);
       }
       await this.setRunStatus(em, run.id, 'running');
@@ -2998,6 +3128,7 @@ export class TeamExecutorService
       );
     }
     this.markRootsStarting(run.id, lead);
+    this.noteCallScope(run);
     this.drive(
       em,
       run.id,
@@ -3013,7 +3144,7 @@ export class TeamExecutorService
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
         commitIdentity: run.commitIdentity,
-        teamSlug: run.teamId ?? '',
+        commitTeam: this.commitAttribution?.teamOf(run) ?? null,
         taskInstructions: run.taskInstructions,
         agentOptions: readAgentOptions(run.agentOptions),
         resumeSessions: new Map(),
@@ -3043,6 +3174,14 @@ export class TeamExecutorService
       null,
       0,
       projectNames.get(run.projectId ?? '') ?? null,
+      false,
+      null,
+      null,
+      null,
+      null,
+      0,
+      [],
+      this.pullRequestNews?.chatFix(run),
     );
   }
 
@@ -3066,8 +3205,9 @@ export class TeamExecutorService
     // was the Stop's too.
     this.sessions.noteUserStop(runId);
     this.commandEndWakes?.forgetRun(runId);
-    // The run's monitors end with it, waking nobody.
+    // The run's monitors and the checks of its goals end with it, waking nobody.
     this.monitors?.stopRun(runId, 'thread-stop');
+    this.goalChecks?.stopRun(runId);
     this.cacheKeepAlive?.stopRun(runId);
     this.browser?.stopWaits(runId);
     const cancelled = this.registry.cancel(runId);
@@ -3094,7 +3234,8 @@ export class TeamExecutorService
    * meanwhile (the caller holds the output again for that conversation's next
    * turn end), false when the run was stopped (the caller records what it
    * carried). `onStarted` is told once the turn holds the conversation: a
-   * message sent from then on waits for that turn and joins it.
+   * message sent from then on waits for that turn and joins it. With
+   * `onNotStarted` the two are told as {@link TurnOpening} says.
    */
   wakeConversation(
     runId: string,
@@ -3104,6 +3245,7 @@ export class TeamExecutorService
     onDropped: (requeue: boolean) => void = () => undefined,
     opener: HostWakeOpener = 'monitor',
     onStarted: () => void = () => undefined,
+    onNotStarted?: (reason?: string) => void,
   ): MonitorWake {
     return (
       this.monitorWakers.get(runId)?.(
@@ -3113,6 +3255,7 @@ export class TeamExecutorService
         onDropped,
         opener,
         onStarted,
+        onNotStarted,
       ) ?? 'refused'
     );
   }
@@ -3147,28 +3290,50 @@ export class TeamExecutorService
     row: Record<string, unknown>,
   ): Promise<boolean> {
     try {
-      const em = this.em.fork();
-      const found = await this.runDao.getById(runId, em);
-      if (
-        found === null ||
-        found.teamId === null ||
-        found.archivedAt !== null
-      ) {
-        return false;
-      }
-      const run = assertTeamRun(found, runId);
-      const team = await this.runTeams.teamOf(run, em);
-      if (triggerMemberId(team) !== memberId) {
-        return false;
-      }
-      await this.walkAgain(em, run, text, [], row);
-      return true;
+      return await this.continueThroughLead(runId, memberId, text, row);
     } catch (err) {
       this.logger.warn(
         `team run ${runId}: could not continue it through ${memberId}: ${err instanceof Error ? err.message : String(err)}`,
       );
       return false;
     }
+  }
+
+  /**
+   * {@link continueAsHost}, throwing what refused the pass; false when
+   * `memberId` leads no run that can go on. `opening` is told how a pass that
+   * started fared.
+   */
+  async continueThroughLead(
+    runId: string,
+    memberId: string,
+    text: string,
+    row: Record<string, unknown>,
+    opening?: TurnOpening,
+  ): Promise<boolean> {
+    const em = this.em.fork();
+    const found = await this.runDao.getById(runId, em);
+    if (found === null || found.teamId === null || found.archivedAt !== null) {
+      return false;
+    }
+    const run = assertTeamRun(found, runId);
+    const team = await this.runTeams.teamOf(run, em);
+    if (triggerMemberId(team) !== memberId) {
+      return false;
+    }
+    if (opening === undefined) {
+      await this.walkAgain(em, run, text, [], row);
+      return true;
+    }
+    const told = toldOnce(opening);
+    await this.walkAgain(em, run, text, [], row, {
+      leadTurn: true,
+      opening: told,
+    });
+    void (this.drivesStarting.get(runId)?.ready ?? Promise.resolve())
+      .then(() => this.registry.settled(runId))
+      .then(() => told.onNotStarted());
+    return true;
   }
 
   /** Into the lead's running turn, when a message from another thread can go there. */
@@ -3352,6 +3517,11 @@ export class TeamExecutorService
     this.startedByCard = check;
   }
 
+  /** Whether every pass of `run` works in `auto` because a board card started it, whatever is picked in it. */
+  worksForCard(run: TeamRun): Promise<boolean> {
+    return this.startedByCard(run);
+  }
+
   /** Installed by the monitor delivery — see {@link monitorOutputHeld}. */
   setMonitorOutputHeld(
     check: (runId: string, caller: string) => boolean,
@@ -3394,10 +3564,22 @@ export class TeamExecutorService
     /** The queue's own send, not a press: refused while a question waits for the user or the lead could not sign in. */
     waitForAnswer = false,
     resends?: readonly string[],
+    /** {@link SendExtras.byPerson}; left out for a message of geniro's own. */
+    byPerson?: boolean,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
     this.profiles?.assertOwns(run);
+    if (byPerson !== undefined) {
+      await this.runDao.noteAttended(run, byPerson, em);
+    }
+    const byPersonActs = byPerson
+      ? {
+          beforeHandOff: () => {
+            void this.pullRequestNews?.personActed(runId);
+          },
+        }
+      : {};
     if (waitForAnswer) {
       await this.assertLeadCanSignIn(run, em);
     }
@@ -3437,7 +3619,7 @@ export class TeamExecutorService
             answered.memberId,
             said,
             images,
-            { resends },
+            { resends, ...byPersonActs },
             answered.cardId ?? undefined,
           );
         }
@@ -3445,6 +3627,7 @@ export class TeamExecutorService
         // of any wake already scheduled for it.
         void this.memberQuestionCards?.retireForUserMessage(runId);
         if (held) {
+          byPersonActs.beforeHandOff?.();
           const continued = await this.heldContinuation(runId, {
             ...said,
             images,
@@ -3463,7 +3646,7 @@ export class TeamExecutorService
           backgroundWork,
           said.storedText,
           review,
-          { resends },
+          { resends, ...byPersonActs },
         );
       },
       pressTrace,
@@ -3748,7 +3931,11 @@ export class TeamExecutorService
     );
   }
 
-  async promoteChat(runId: string, team: Team): Promise<boolean> {
+  async promoteChat(
+    runId: string,
+    team: Team,
+    joined: readonly RunJoinedAgent[] = [],
+  ): Promise<boolean> {
     const em = this.em.fork();
     const snapshot = teamSnapshotOf(team);
     const flipped = await this.runDao.promoteToTeam(
@@ -3760,6 +3947,7 @@ export class TeamExecutorService
         teamBaseSnapshot: snapshot,
         teamOverlaySnapshot: null,
         teamDeparted: null,
+        teamJoined: joined.length === 0 ? null : JSON.stringify(joined),
         stageProgress: initialStageProgress(team),
         agentKind: null,
         approval: null,
@@ -3776,6 +3964,7 @@ export class TeamExecutorService
       return false;
     }
     this.departedMembers.set(runId, []);
+    this.callScopes.set(runId, { kind: 'chat', joined });
     await this.announceRun(runId);
     return true;
   }
@@ -3818,6 +4007,23 @@ export class TeamExecutorService
     }
   }
 
+  /**
+   * Start a pass of a run whose lead takes no turn, for calls made on its
+   * behalf: `call` runs once the pass can place them.
+   */
+  async openCallPass(
+    runId: string,
+    notice: Record<string, unknown>,
+    call: () => void,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    await this.walkAgain(em, run, '', [], notice, {
+      leadTurn: false,
+      afterRegister: call,
+    });
+  }
+
   /** Write one system row into a team run's own flow, outside any pass. */
   async writeRunNote(
     runId: string,
@@ -3847,6 +4053,7 @@ export class TeamExecutorService
     next: Team,
     baseHash: string,
     removed: readonly string[],
+    joining: readonly RunJoinedAgent[] = [],
   ): Promise<
     | {
         status: 'changed';
@@ -3881,9 +4088,18 @@ export class TeamExecutorService
       };
     }
     const leftAt = new Date().toISOString();
+    const back = new Set(joining.map((agent) => agent.memberId));
     const departures = [
-      ...readTeamDepartures(run.teamDeparted),
+      ...readTeamDepartures(run.teamDeparted).filter(
+        (left) => !back.has(left.memberId),
+      ),
       ...removed.map((memberId) => ({ memberId, leftAt })),
+    ];
+    const joined = [
+      ...readJoinedAgents(run.teamJoined).filter(
+        (agent) => !back.has(agent.memberId),
+      ),
+      ...joining,
     ];
     await this.runDao.updateWithoutActivity(
       runId,
@@ -3891,9 +4107,14 @@ export class TeamExecutorService
         teamSnapshot: teamSnapshotOf(next),
         teamDeparted:
           departures.length === 0 ? null : JSON.stringify(departures),
+        teamJoined: joined.length === 0 ? null : JSON.stringify(joined),
       },
       em,
     );
+    this.callScopes.set(runId, {
+      kind: isChatRun(run) ? 'chat' : 'team',
+      joined,
+    });
     const departedIds = departures.map((left) => left.memberId);
     this.departedMembers.set(runId, departedIds);
     const known = new Set(
@@ -4165,7 +4386,65 @@ export class TeamExecutorService
       { leadTurn: true, trustedFolder: folder },
       resend.storedText,
       undefined,
-      { resends: resend.resends },
+      {
+        resends: resend.resends,
+        beforeHandOff: () => {
+          void this.pullRequestNews?.personActed(runId);
+        },
+      },
+    );
+  }
+
+  /**
+   * Retry in a chat an agent leads: what its failed turn was sent goes out
+   * again in one more pass, as `ChatService.retry` does for a plain chat.
+   */
+  async retryLead(runId: string, seq: number | null): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runTakingTrust(runId, em);
+    if (!isChatRun(run)) {
+      throw new BadRequestException(
+        'NOT_A_CHAT_RUN',
+        'a saved team is told what to do next, not retried',
+      );
+    }
+    this.profiles?.assertOwns(run);
+    if (this.registry.has(runId)) {
+      throw new ConflictException(
+        'RUN_BUSY',
+        'this chat is still working — retry is for a turn that has already failed',
+      );
+    }
+    const lead = triggerMemberId(await this.runTeams.teamOf(run, em));
+    const failed = await failedTurn(this.itemDao, runId, seq, em, lead);
+    assertNothingWithheld(failed?.asked ?? []);
+    const words =
+      failed === null || failed.hostSeq !== null || lead === null
+        ? null
+        : resendContent(this.attachments, runId, failed.asked);
+    if (failed === null || words === null) {
+      throw new ConflictException(
+        'RUN_NOT_RESUMABLE',
+        'there is no message to send again — write your next one and the agent continues from where it left off',
+      );
+    }
+    this.sessions.close(nodeSessionKey(runId, lead!), 'its turn was retried');
+    await this.runDao.noteAttended(run, true, em);
+    await this.walkAgain(
+      em,
+      run,
+      words.text,
+      words.images,
+      null,
+      { leadTurn: true },
+      words.storedText,
+      undefined,
+      {
+        retryOf: failed.errorSeq,
+        beforeHandOff: () => {
+          void this.pullRequestNews?.personActed(runId);
+        },
+      },
     );
   }
 
@@ -4426,6 +4705,7 @@ export class TeamExecutorService
       run.id,
       readTeamDepartures(run.teamDeparted).map((left) => left.memberId),
     );
+    this.noteCallScope(run);
     const cwd = await this.turnFolderOf(run.id, run.cwd);
     const resumeSessions = new Map<string, string>();
     const nodePoolMembers = new Map<string, number>();
@@ -4521,6 +4801,7 @@ export class TeamExecutorService
         ...(extras?.answerFor === undefined
           ? {}
           : { answerFor: extras.answerFor }),
+        ...(extras?.retryOf === undefined ? {} : { retryOf: extras.retryOf }),
       },
     );
     if (leadTurn) {
@@ -4542,7 +4823,7 @@ export class TeamExecutorService
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
         commitIdentity: run.commitIdentity,
-        teamSlug: run.teamId ?? '',
+        commitTeam: this.commitAttribution?.teamOf(run) ?? null,
         taskInstructions: run.taskInstructions,
         agentOptions: readAgentOptions(run.agentOptions),
         resumeSessions,
@@ -5608,10 +5889,10 @@ export class TeamExecutorService
             this.adapterFor(node.agent).getConfig().mcp.toolCallDeadlineMs,
           toolOutputLimitChars: () =>
             this.adapterFor(node.agent).getConfig().mcp.toolOutputLimitChars,
-          decide: (_caller, toolName) =>
+          decide: (_caller, toolName, input) =>
             approvalOf(node) === 'auto' ||
             teamApprovesHostTool(serverName, toolName) ||
-            (this.mcpGrants?.allows(runId, toolName) ?? false)
+            (this.mcpGrants?.allows(runId, toolName, input) ?? false)
               ? true
               : null,
           policy: (caller) => {
@@ -5742,12 +6023,6 @@ export class TeamExecutorService
   ): Promise<RunWire[]> {
     const em = this.em.fork();
     const runs = await this.runDao.listTeamRuns(scope, em, page);
-    // The chat listing's own backfill, on the same terms: incremental and
-    // error-swallowing by construction, so this is a `max(seq)` read per run in
-    // the steady state and can never fail the listing. It is what recovers a
-    // pull request opened while no window was watching — and every one opened
-    // before a team run was captured at all, since those runs carry a null
-    // marker and are read once from the beginning.
     await this.pullRequests.sync(runs, em);
     return this.wiresOf(runs, em);
   }
@@ -5803,6 +6078,7 @@ export class TeamExecutorService
         live.callsWaiting,
         this.monitorStops?.count(run.id) ?? 0,
         this.scriptWaits?.toolsOf(run.id) ?? [],
+        this.pullRequestNews?.chatFix(run),
       );
     });
   }
@@ -6023,16 +6299,11 @@ export class TeamExecutorService
       if (callId === null || calleeMemberId === null || starts.has(callId)) {
         continue;
       }
-      const message = text('message');
       starts.set(callId, {
         memberId: calleeMemberId,
         start: {
           callerMemberId: text('callerNodeId'),
           title: callStartedTitle(payload),
-          message:
-            message === null || message.length <= CALL_START_BRIEF_MAX
-              ? message
-              : `${message.slice(0, CALL_START_BRIEF_MAX)}…`,
           mode: text('mode'),
           thread: text('thread'),
           startedAt: Number.isFinite(row.createdAt?.getTime())
@@ -6313,6 +6584,13 @@ export class TeamExecutorService
     if (chosen !== undefined && poolMemberNode(node, chosen) !== null) {
       return chosen;
     }
+    return this.heldPoolMember(runId, node);
+  }
+
+  private async heldPoolMember(
+    runId: string,
+    node: TeamMember,
+  ): Promise<number> {
     const handOffs = await this.itemDao.poolHandOffRows(runId, this.em.fork());
     const recorded = readNodePoolMembers(handOffs).get(node.id) ?? 1;
     return poolMemberNode(node, recorded) === null ? 1 : recorded;
@@ -6353,6 +6631,8 @@ export class TeamExecutorService
     detail: string | null = null,
     /** False on a stand: every kept team run waits for the user's choice. */
     unattended = true,
+    /** When the stopped daemon was last seen running (`PreviousStop.lastSeenAt`). */
+    lastSeenAt: number | null = null,
   ): Promise<void> {
     try {
       const em = this.em.fork();
@@ -6371,6 +6651,7 @@ export class TeamExecutorService
           continue; // a live executor legitimately owns this run
         }
         let seq = (await this.itemDao.maxSeq(run.id, em)) + 1;
+        const endedAt = lastSignOfWork(lastActivity.get(run.id), lastSeenAt);
         const owed = readRestartContinuation(run.restartContinuation ?? null);
         const continues = run.archivedAt === null;
         // The kill took the in-memory registry with it, so no settle path ever
@@ -6387,6 +6668,7 @@ export class TeamExecutorService
           [
             standingProposalCardId(run.pendingTeamProposal ?? null),
             teamProjectCardId(run.pendingTeamProjectCard ?? null),
+            ...((await this.goals?.standingCardIds(run.id)) ?? []),
           ].filter((id): id is string => id !== null),
         );
         for (const request of unansweredRequests(history).filter(
@@ -6403,6 +6685,7 @@ export class TeamExecutorService
               ...request.payload,
               ...(request.memberId ? { nodeId: request.memberId } : {}),
             },
+            endedAt,
           );
         }
         if (continues) {
@@ -6412,14 +6695,13 @@ export class TeamExecutorService
             run,
             history,
             seq,
-            { cause, held, owed, endedAt: lastActivity.get(run.id) },
+            { cause, held, owed, endedAt },
           );
           if (kept !== null) {
             const message = `team run interrupted — ${interruptCauseClause(cause, detail)} while it was running — ${held ? 'it continues once you choose to continue it' : 'work continues'}`;
             if (owed === null || (held && !owed.held)) {
               await this.persist(em, run.id, null, kept, 'error', null, {
                 message,
-                // Written at BOOT — see the chat twin in `ChatService`.
                 interrupted: true,
                 interruptCause: cause,
                 ...(detail !== null ? { interruptDetail: detail } : {}),
@@ -6463,7 +6745,8 @@ export class TeamExecutorService
             member: 'interrupted',
             call: `${CALLEE_INTERRUPTED_ERROR} — ${interruptCauseClause(cause, detail)} before the call finished`,
           },
-          lastActivity.get(run.id),
+          endedAt,
+          true,
         );
         await this.setRunStatus(em, run.id, 'failed');
         reconciled += 1;
@@ -6512,7 +6795,7 @@ export class TeamExecutorService
       cause: InterruptCause;
       held: boolean;
       owed: RestartContinuation | null;
-      /** The run's last row before the stop — where an open stretch ended. */
+      /** The last sign of work on the run before the stop: where its open turns ended. */
       endedAt: Date | undefined;
     },
   ): Promise<number | null> {
@@ -6571,7 +6854,7 @@ export class TeamExecutorService
       held,
       turns: [...turns].map((memberId) => ({ memberId })),
       calls,
-      failedCalls: closing.flatMap(({ call, again }) =>
+      failedCalls: closing.flatMap(({ call, sessionId, again }) =>
         call.callerMemberId !== null && call.calleeMemberId !== null
           ? [
               {
@@ -6580,6 +6863,7 @@ export class TeamExecutorService
                 callerConversationId: call.callerConversationId,
                 calleeMemberId: call.calleeMemberId,
                 again,
+                resumable: sessionId !== null,
               },
             ]
           : [],
@@ -6614,6 +6898,8 @@ export class TeamExecutorService
             : {}),
           calleeNodeId: call.calleeMemberId,
           mode: call.mode,
+          sessionId,
+          ...(call.member !== null ? { member: call.member } : {}),
           status: 'error',
           error: again
             ? calleeFailedEnvelopeError(
@@ -6638,14 +6924,25 @@ export class TeamExecutorService
         turn.callId === null
           ? turns.has(turn.memberId)
           : keptCalls.has(turn.callId);
-      await this.persist(em, run.id, turn.memberId, seq++, 'status', null, {
-        nodeId: turn.memberId,
-        status: kept ? 'cancelled' : 'failed',
-        ...(kept ? { continues: true } : {}),
-        ...(kept && record.held ? { held: true } : {}),
-        ...(turn.callId !== null ? { callId: turn.callId } : {}),
-      });
+      await this.persist(
+        em,
+        run.id,
+        turn.memberId,
+        seq++,
+        'status',
+        null,
+        {
+          nodeId: turn.memberId,
+          status: kept ? 'cancelled' : 'failed',
+          ...(kept ? { continues: true } : {}),
+          ...(kept && record.held ? { held: true } : {}),
+          ...(turn.callId !== null ? { callId: turn.callId } : {}),
+          ...DATED_BY_STOP,
+        },
+        endedAt,
+      );
     }
+    await this.measureClosedTurns(em, run.id, openTurns);
     for (const node of await this.nodeStateDao.listByRun(run.id, em)) {
       if (node.status === 'running') {
         await this.nodeStateDao.setStatus(
@@ -6710,9 +7007,8 @@ export class TeamExecutorService
 
   /**
    * End each stretch a callee was running by itself inside its call when the
-   * daemon stopped, as a turn ends, at the run's last row: so the stretch is
-   * measured up to its last sign of work and the downtime is not. Answers the
-   * next free seq.
+   * daemon stopped, as a turn ends, at `endedAt`: so the stretch is measured up
+   * to its last sign of work and the downtime is not. Answers the next free seq.
    */
   private async endOpenStretches(
     em: EntityManager,
@@ -6736,15 +7032,25 @@ export class TeamExecutorService
         { usage: null, nodeId: turn.memberId, callId: turn.callId },
         endedAt,
       );
+    }
+    return seq;
+  }
+
+  /** Record the worked time of the turns a boot just closed; a failure is logged and closes them all the same. */
+  private async measureClosedTurns(
+    em: EntityManager,
+    runId: string,
+    turns: readonly OpenNodeTurn[],
+  ): Promise<void> {
+    for (const memberId of new Set(turns.map((turn) => turn.memberId))) {
       await this.wallWork
-        .catchUpNode(runId, turn.memberId, em)
+        .catchUpNode(runId, memberId, em)
         .catch((err: unknown) => {
           this.logger.warn(
-            `wall work for team run ${runId} member ${turn.memberId} not measured: ${err instanceof Error ? err.message : String(err)}`,
+            `wall work for team run ${runId} member ${memberId} not measured: ${err instanceof Error ? err.message : String(err)}`,
           );
         });
     }
-    return seq;
   }
 
   /**
@@ -6759,26 +7065,31 @@ export class TeamExecutorService
     history: readonly Item[],
     from: number,
     reason: { member: string; call: string },
-    /** The run's last row before the stop — where an open stretch ended. */
+    /** The last sign of work on the run — where an open stretch ended. */
     endedAt?: Date,
+    /** Whether the stop cut the turns off, so they ended at `endedAt` too. */
+    cutOff = false,
   ): Promise<number> {
-    let seq = await this.endOpenStretches(
-      em,
-      runId,
-      openNodeTurns(history),
-      from,
-      endedAt,
-    );
-    for (const turn of [
-      ...openNodeTurns(history),
-      ...turnsLeftForContinuation(history),
-    ]) {
-      await this.persist(em, runId, turn.memberId, seq++, 'status', null, {
-        nodeId: turn.memberId,
-        status: 'failed',
-        ...(turn.callId !== null ? { callId: turn.callId } : {}),
-      });
+    const openTurns = openNodeTurns(history);
+    let seq = await this.endOpenStretches(em, runId, openTurns, from, endedAt);
+    for (const turn of [...openTurns, ...turnsLeftForContinuation(history)]) {
+      await this.persist(
+        em,
+        runId,
+        turn.memberId,
+        seq++,
+        'status',
+        null,
+        {
+          nodeId: turn.memberId,
+          status: 'failed',
+          ...(turn.callId !== null ? { callId: turn.callId } : {}),
+          ...(cutOff ? DATED_BY_STOP : {}),
+        },
+        cutOff ? endedAt : undefined,
+      );
     }
+    await this.measureClosedTurns(em, runId, openTurns);
     for (const call of openCalls(history)) {
       await this.persist(
         em,
@@ -6962,7 +7273,7 @@ export class TeamExecutorService
       knowledgeIndex,
       nativeMemoryOff,
       commitIdentity,
-      teamSlug,
+      commitTeam,
       taskInstructions,
       agentOptions,
     } = run;
@@ -6992,7 +7303,31 @@ export class TeamExecutorService
     // from the run's team is never a callee again; the broker reads this map
     // live, so a change while the pass runs refills it in place.
     const departed = new Set(this.departedMembers.get(runId) ?? []);
-    const calleesOf = new Map(calleeMapOf(team.members, departed));
+    const calleesOf = callMapOf(
+      team.members,
+      departed,
+      this.scopeOf(runId, run.lead),
+    );
+    // What its instructions name, which an agent joining must not change: that
+    // would restart every member's kept process.
+    const namedCallees = (memberId: string): readonly TeamMember[] => {
+      const { joined } = this.scopeOf(runId, run.lead);
+      return (calleesOf.get(memberId) ?? []).filter(
+        (callee) => !joined.has(callee.id),
+      );
+    };
+
+    // Told in every message instead: who joined a saved team while it ran.
+    const joinedLineOf = (memberId: string): string | null => {
+      const scope = this.scopeOf(runId, run.lead);
+      return scope.kind === 'chat'
+        ? null
+        : joinedCalleesLine(
+            (calleesOf.get(memberId) ?? []).filter((callee) =>
+              scope.joined.has(callee.id),
+            ),
+          );
+    };
 
     const settled = new Map<string, NodeOutcome>();
     const runningHandles = new Map<string, AgentTurnHandle>();
@@ -7401,6 +7736,7 @@ export class TeamExecutorService
       // A message the turn never took reaches the conversation as its next
       // turn's prompt, not inside a wait of this one.
       this.callBroker.forgetUserMessage(runId, caller);
+      this.callBroker.returnNamedFailures(runId, caller);
       this.callBroker.drainCaller(runId, caller);
       // What the turn was handed and did not drop, it took. What it dropped is
       // delivered again now — after the drain, so it joins any turn the drain
@@ -8337,7 +8673,7 @@ export class TeamExecutorService
         nodeId: memberId,
         status: 'running',
         ...(callId ? { callId } : {}),
-        // Not a turn starting: `pausedSpansFrom` ends a lost card only on that.
+        // Not a turn starting: `teamClockFrom` ends a lost card only on that.
         offTurn: true,
       });
     };
@@ -8460,7 +8796,7 @@ export class TeamExecutorService
         const unit = `delegate:${event.id}`;
         if (event.backgroundOpen === true) {
           this.callBroker.noteCalleeToolStarted(runId, callId, unit, {
-            label: 'a background sub-agent',
+            label: 'a background helper',
             delegate: true,
           });
         } else if (
@@ -8617,6 +8953,8 @@ export class TeamExecutorService
         trustedFolder?: string;
         /** Runs once the CLI showed it took the prompt. */
         onPromptTaken?: () => void;
+        /** {@link AgentTurnInput.onPromptSent}. */
+        onPromptSent?: () => void;
       } = {},
     ): Promise<{
       handle: AgentTurnHandle;
@@ -8747,6 +9085,7 @@ export class TeamExecutorService
         : null;
       const stageLine =
         plainTurn && stageMap !== null ? await this.stageNoticeOf(runId) : null;
+      const joinedLine = plainTurn ? joinedLineOf(node.id) : null;
       // A call's opening notes carry the sheet themselves.
       const notesSheet =
         plainTurn && !callContext?.opening
@@ -8758,6 +9097,11 @@ export class TeamExecutorService
           ? ((await this.threadInbox?.takeForTurn(runId, this.em.fork())) ?? [])
           : [];
       let threadMessagesTaken = false;
+      let pullRequestNews =
+        plainTurn && callContext === undefined && leadIds.has(node.id)
+          ? ((await this.pullRequestNews?.takeForTurn(runId)) ?? null)
+          : null;
+      const pullRequestPrompt = pullRequestNews?.prompt ?? null;
       // An automatic carried compaction replaced this conversation: its summary
       // rides this turn, once, and the session it replaced is not resumed.
       const carried = this.carriedSummaries.get(sessionKey) ?? null;
@@ -8919,8 +9263,13 @@ export class TeamExecutorService
             // A gateway grant is Geniro's to keep, not the CLI's.
             const optionId =
               allow &&
-              this.mcpGrants?.grant(runId, event.toolName, pickedOptionId) ===
-                true
+              this.mcpGrants?.grant(
+                runId,
+                event.toolName,
+                pickedOptionId,
+                undefined,
+                event.input,
+              ) === true
                 ? undefined
                 : pickedOptionId;
             // The card is gone whatever the delivery outcome, so the
@@ -9077,8 +9426,7 @@ export class TeamExecutorService
                 fail: () => {
                   if (parkedCard !== null) {
                     standingQuestions.deliver(key, parkedCard, {
-                      status: 'unavailable',
-                      reason: 'the agent that called you never answered it',
+                      status: 'unanswered',
                     });
                   }
                 },
@@ -9128,7 +9476,7 @@ export class TeamExecutorService
       /**
        * A member's own question, on a CLI that holds the call open: one card in
        * its flow, closed with the turn like every card this turn raises — unless
-       * the turn completes with it unanswered ({@link handOverQuestion}).
+       * the turn completes with it unanswered ({@link handOverQuestions}).
        */
       const askUser = (
         questions: HostQuestion[],
@@ -9146,6 +9494,14 @@ export class TeamExecutorService
           async () => {
             const cardId = this.approvals.mintCardId(randomUUID(), sessionKey);
             try {
+              const standing = await this.memberQuestionCards?.standing(
+                runId,
+                node.id,
+                { title, questions },
+              );
+              if (standing) {
+                return standing;
+              }
               const attached = await this.questionAttachments?.cardFields(
                 runId,
                 hostCardQuestions(questions),
@@ -9322,7 +9678,9 @@ export class TeamExecutorService
       const geniroTools = this.geniroToolsMode?.mode ?? 'classic';
       const teamFields = memberInstructionFields(node, {
         blocks: blocksOf.get(node.id),
-        callees: calleesOf.get(node.id),
+        callees: namedCallees(node.id),
+        chat: this.scopeOf(runId, run.lead).kind === 'chat',
+        leads: node.id === run.lead,
         answeringACall: callContext !== undefined,
         config: adapter.getConfig(),
         stageMap,
@@ -9344,7 +9702,17 @@ export class TeamExecutorService
           ?.conversationInstructions ?? null,
       )[sessionKey];
       const allowList = await preparing(
-        this.mcpAllowedFor(node, adapter, turnCwd),
+        mcpAllowListOf(
+          {
+            names: node.mcpAllowed,
+            agent: node.agent,
+            configDir: node.configDir ?? null,
+            cwd: turnCwd,
+            mcp: adapter.getConfig().mcp,
+          },
+          this.agentMcp,
+          (message) => this.logger.warn(message),
+        ),
       );
       const mcpAllowed = allowList?.servers;
       if (allowList !== undefined && allowList.unreachable.length > 0) {
@@ -9431,6 +9799,7 @@ export class TeamExecutorService
       };
       const input: AgentTurnInput = {
         onPromptTaken: notePromptRead,
+        ...(extras.compaction ? {} : { onPromptSent: extras.onPromptSent }),
         // A slash command reads anything after it as its arguments.
         ...(!plainTurn && !extras.compaction && callContext?.sharedFolder
           ? { promptAside: callContext.sharedFolder }
@@ -9451,6 +9820,8 @@ export class TeamExecutorService
             threadMessages.length === 0
               ? null
               : threadMessagesPrompt(threadMessages),
+            pullRequestPrompt,
+            joinedLine,
             stageLine,
           ]
             .filter((part): part is string => part !== null)
@@ -9500,11 +9871,10 @@ export class TeamExecutorService
         nativeMemoryOff,
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
-        env: this.commitAttribution?.envFor(
-          commitIdentity,
-          { name: team.name, slug: teamSlug },
-          node,
-        ),
+        env:
+          commitTeam === null
+            ? undefined
+            : this.commitAttribution?.envFor(commitIdentity, commitTeam, node),
         geniroTools,
         codeModeBridges: this.geniroToolsMode?.bridges,
         // This member's own CLI's slice, the user's current switches first (the
@@ -9615,8 +9985,10 @@ export class TeamExecutorService
           }
           if (leadIds.has(node.id)) {
             if (event.type === 'turn_held') {
+              this.setRootHeld(runId, node.id, event.open > 0);
               markRootWorking(node.id, event.open === 0);
             } else if (ended) {
+              this.setRootHeld(runId, node.id, false);
               markRootWorking(node.id, true);
             }
           }
@@ -9803,6 +10175,12 @@ export class TeamExecutorService
               null,
               threadMessagesRow(threadMessages),
             );
+          }
+          if (pullRequestNews !== null && promptTaken) {
+            const news = pullRequestNews;
+            pullRequestNews = null;
+            await persistItem(null, 'system', null, news.row);
+            await this.pullRequestNews?.markTold(runId, news);
           }
           if (event.type === 'slash_commands') {
             // The CLI's own invokable set for this run's cwd — feeds the
@@ -10183,9 +10561,12 @@ export class TeamExecutorService
               // folds the answer back in: the executor bridges the question
               // without ever knowing which CLI's shape it is carrying.
               const question = adapter.questionFrom(event.input);
+              const refusalCarriesWords =
+                adapter.getConfig().questionRefusalCarriesWords;
               const parked =
                 question !== null &&
                 this.callBroker.parkQuestion(runId, callContext.callId, {
+                  ...(refusalCarriesWords ? { keepsTurn: true as const } : {}),
                   question: question.text,
                   options: question.options,
                   payload: event.input,
@@ -10197,7 +10578,19 @@ export class TeamExecutorService
                       answer,
                       (input) => handle.respondApproval(event.id, true, input),
                     ).delivered,
-                  fail: () => handle.cancel(),
+                  fail: () => {
+                    if (refusalCarriesWords) {
+                      handle.respondApproval(
+                        event.id,
+                        false,
+                        undefined,
+                        undefined,
+                        UNANSWERED_BY_CALLER,
+                      );
+                    } else {
+                      handle.cancel();
+                    }
+                  },
                 });
               if (!parked) {
                 // Unknown/settled call (or a second question raced the
@@ -10226,7 +10619,8 @@ export class TeamExecutorService
             if (
               !isQuestion &&
               (teamApprovesHostTool(HOST_MCP_SERVER_NAME, event.toolName) ||
-                (this.mcpGrants?.allows(runId, event.toolName) ?? false))
+                (this.mcpGrants?.allows(runId, event.toolName, event.input) ??
+                  false))
             ) {
               handle.respondApproval(event.id, true, event.input);
               return;
@@ -10744,6 +11138,7 @@ export class TeamExecutorService
        */
       const onBetweenTurnApproval = (request: {
         toolName: string;
+        input?: unknown;
       }): boolean | null => {
         if (
           (questionCapable &&
@@ -10753,7 +11148,8 @@ export class TeamExecutorService
               request.toolName,
             )) ||
           teamApprovesHostTool(HOST_MCP_SERVER_NAME, request.toolName) ||
-          (this.mcpGrants?.allows(runId, request.toolName) ?? false)
+          (this.mcpGrants?.allows(runId, request.toolName, request.input) ??
+            false)
         ) {
           return true;
         }
@@ -10932,53 +11328,55 @@ export class TeamExecutorService
         announceCompacting(true);
       }
       /**
-       * A holding CLI can end its turn while a call still waits on its card
-       * (codex's code mode yields the call back to the model). On a completed
-       * turn of the member's own conversation the newest such card is not
-       * closed with it: it moves to the standing member cards under its own id,
-       * and the user's verdict wakes this conversation as a turn of its own.
+       * A holding CLI can end its turn while calls still wait on their cards:
+       * its script or code mode yields the call back to the model, which was
+       * told the answer arrives later. On a completed turn of the member's own
+       * conversation no such card is closed with it: each moves to the standing
+       * member cards under its own id, and the user's verdict wakes this
+       * conversation as a turn of its own.
        */
-      const handOverQuestion = (): void => {
+      const handOverQuestions = (): void => {
         const cards = this.memberQuestionCards;
-        const newest = standingQuestions.newestUnanswered();
-        if (
-          cards === null ||
-          outcome !== 'completed' ||
-          newest === null ||
-          askingStopped()
-        ) {
+        if (cards === null || outcome !== 'completed' || askingStopped()) {
           return;
         }
-        const asked = askedCards.get(newest.requestId);
-        const card = openCards.get(newest.requestId);
-        if (asked === undefined || card === undefined) {
-          return;
-        }
-        const released = releaseCard(newest.requestId, card.blockerId);
-        if (released === null) {
-          return;
-        }
-        const parked = standingQuestions.handOver(newest.key);
-        cardsBeingKept.add(node.id);
-        void cards
-          .ask(runId, node.id, asked.questions, asked.title, newest.requestId)
-          .catch((err: unknown): HostQuestionOutcome => {
-            this.logger.error(
-              `team run ${runId} could not keep ${node.id}'s question standing: ${err instanceof Error ? err.message : String(err)}`,
-            );
-            enqueue(recordUnanswerable(node.id, [released]));
-            return { status: 'unavailable', reason: TURN_ENDED_UNANSWERED };
-          })
-          .then((outcome) => {
-            cardsBeingKept.delete(node.id);
-            parked?.(outcome);
-            if (
-              outcome.status !== 'posted' &&
-              !liveConversations.has(node.id)
-            ) {
-              this.callBroker.drainCaller(runId, node.id);
+        const keeping = standingQuestions
+          .unanswered()
+          .flatMap(({ key, requestId }) => {
+            const asked = askedCards.get(requestId);
+            const card = openCards.get(requestId);
+            const released =
+              asked === undefined || card === undefined
+                ? null
+                : releaseCard(requestId, card.blockerId);
+            if (asked === undefined || released === null) {
+              return [];
             }
+            const parked = standingQuestions.handOver(key);
+            return cards
+              .ask(runId, node.id, asked.questions, asked.title, requestId)
+              .catch((err: unknown): HostQuestionOutcome => {
+                this.logger.error(
+                  `team run ${runId} could not keep ${node.id}'s question standing: ${err instanceof Error ? err.message : String(err)}`,
+                );
+                enqueue(recordUnanswerable(node.id, [released]));
+                return { status: 'unavailable', reason: TURN_ENDED_UNANSWERED };
+              })
+              .then((kept) => {
+                parked?.(kept);
+                return kept.status === 'posted';
+              });
           });
+        if (keeping.length === 0) {
+          return;
+        }
+        cardsBeingKept.add(node.id);
+        void Promise.all(keeping).then((kept) => {
+          cardsBeingKept.delete(node.id);
+          if (!kept.includes(true) && !liveConversations.has(node.id)) {
+            this.callBroker.drainCaller(runId, node.id);
+          }
+        });
       };
       /**
        * The user's answers no retry collected: with no ask left to take them,
@@ -11061,7 +11459,7 @@ export class TeamExecutorService
           }
           oweUnheardAnswers();
           sendHeldAnswers();
-          handOverQuestion();
+          handOverQuestions();
           keepAskedCaller();
           standingQuestions.sweep({
             status: 'unavailable',
@@ -11762,6 +12160,7 @@ export class TeamExecutorService
         messageId?: string;
         trustedFolder?: string;
         onPromptTaken?: () => void;
+        onPromptSent?: () => void;
         /** The results `prompt` hands over, as `WakeResults` names them. */
         carried?: ReadonlySet<string>;
       },
@@ -12127,11 +12526,22 @@ export class TeamExecutorService
       };
     };
 
+    /** Why a turn never reached its CLI, or undefined for a Stop. */
+    const startFailure = (err: unknown): string | undefined =>
+      cancelRequested
+        ? undefined
+        : err instanceof Error
+          ? err.message
+          : String(err);
+    const endingFailure = (turn: NodeTurnResult): string | undefined =>
+      turn.outcome === 'cancelled' ? undefined : (turn.error ?? undefined);
+
     const launchNode = async (node: TeamMember): Promise<void> => {
       startingPassMembers.add(node.id);
       markRootWorking(node.id, true);
 
       const prompt = seedPrompt;
+      const opening = node.id === run.lead ? run.restart?.opening : undefined;
       retainNodeTurn(node.id);
       retainConversation(node.id);
       // A synchronous throw out of beginAgentTurn (e.g. prepareTurn's
@@ -12149,6 +12559,8 @@ export class TeamExecutorService
           ...(node.id === run.lead
             ? { images: run.seedImages, messageId: run.seedMessageId }
             : {}),
+          onPromptTaken: opening?.onStarted,
+          onPromptSent: opening?.onStarted,
           ...(run.restart?.trustedFolder !== undefined
             ? { trustedFolder: run.restart.trustedFolder }
             : {}),
@@ -12156,6 +12568,7 @@ export class TeamExecutorService
       } catch (err) {
         startingPassMembers.delete(node.id);
         markRootWorking(node.id, false);
+        opening?.onNotStarted(startFailure(err));
         // Gated like the three sibling settle paths (:1193, and the two cancel
         // routes): a member can hold live CALLEE turns alongside its own
         // turn — which is why `liveTurnsByNode` exists at all — so sweeping
@@ -12216,6 +12629,10 @@ export class TeamExecutorService
           const recordSwept = releaseNodeTurn(node.id)
             ? sweepApprovals(node.id)
             : retireCards();
+          opening?.onNotStarted(endingFailure(settledTurn));
+          // Ahead of the drain, which keeps a question open for a caller this
+          // promise will start again.
+          promiseResetAfterLimit(node, settledTurn);
           // What this conversation's callees left it is drained to it now:
           // woken for, or orphaned when it was already told.
           endConversationTurn(node.id);
@@ -12240,7 +12657,6 @@ export class TeamExecutorService
               });
             }
             settled.set(node.id, outcome);
-            promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
             this.writeFailures?.note(runId, err);
@@ -13308,6 +13724,7 @@ export class TeamExecutorService
       images: TurnImage[],
       monitorProgress = false,
       results?: WakeResults,
+      opening?: TurnOpening,
     ): Promise<void> => {
       if (!monitorProgress) {
         wokenOnlyByMonitors = false;
@@ -13329,7 +13746,10 @@ export class TeamExecutorService
             nodeSessionIds.get(node.id) ?? resumeSessions.get(node.id) ?? null,
           ...(results !== undefined
             ? { onPromptTaken: results.taken, carried: results.carried }
-            : {}),
+            : {
+                onPromptTaken: opening?.onStarted,
+                onPromptSent: opening?.onStarted,
+              }),
         }));
       } catch (err) {
         endStart(node.id);
@@ -13337,6 +13757,7 @@ export class TeamExecutorService
         const lastTurn = releaseNodeTurn(node.id);
         const recordSwept = lastTurn ? sweepApprovals(node.id) : null;
         results?.returned();
+        opening?.onNotStarted(startFailure(err));
         endConversationTurn(node.id);
         const outcome = cancelRequested ? 'cancelled' : 'failed';
         if (outcome === 'failed') {
@@ -13386,6 +13807,8 @@ export class TeamExecutorService
             ? sweepApprovals(node.id)
             : retireCards();
           results?.returned();
+          opening?.onNotStarted(endingFailure(settledTurn));
+          promiseResetAfterLimit(node, settledTurn);
           endConversationTurn(node.id);
           await recordSwept();
           continuationHandles.delete(node.id);
@@ -13410,7 +13833,6 @@ export class TeamExecutorService
               nodeId: node.id,
               status: outcome,
             });
-            promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
             this.writeFailures?.note(runId, err);
@@ -13838,7 +14260,7 @@ export class TeamExecutorService
       if (!handle.sendUserMessage({ text, images: turnImages, deliveryId })) {
         throw new ConflictException(
           'CALL_MESSAGE_REFUSED',
-          `${callee.name ?? callee.id} can't take a message while it works — its CLI accepts none mid-turn, or the turn is ending`,
+          `${callee.name ?? callee.id} can't take a message while it works — its agent app accepts none mid-turn, or the turn is ending`,
         );
       }
       this.userQuestions?.forgetAnswers(
@@ -14044,7 +14466,7 @@ export class TeamExecutorService
     this.wakesOpening.set(runId, () => wakesOpening > 0);
     this.monitorWakers.set(
       runId,
-      (caller, prompt, row, onDropped, opener, onStarted) => {
+      (caller, prompt, row, onDropped, opener, onStarted, onNotStarted) => {
         if (cancelRequested) {
           return 'refused';
         }
@@ -14081,14 +14503,32 @@ export class TeamExecutorService
           onBusy: (rewake) => redeliverWhenEnded(caller, rewake),
           start: async () => {
             reserveStart(memberId);
-            onStarted();
+            if (onNotStarted === undefined) {
+              onStarted();
+            } else {
+              try {
+                cwd = await this.turnFolderOf(runId, cwd);
+              } catch (err) {
+                endStart(memberId);
+                onNotStarted(startFailure(err));
+                await finishRunIfSettled();
+                return;
+              }
+            }
             try {
               await persistItem(memberId, 'system', null, row);
             } catch (err) {
               endStart(memberId);
               throw err;
             }
-            void continueNode(node, prompt, [], monitorProgress);
+            void continueNode(
+              node,
+              this.callBroker.withOpenQuestions(runId, caller, prompt),
+              [],
+              monitorProgress,
+              undefined,
+              onNotStarted && toldOnce({ onStarted, onNotStarted }),
+            );
           },
         });
         return 'woken';
@@ -14408,7 +14848,11 @@ export class TeamExecutorService
         departed.add(id);
       }
       calleesOf.clear();
-      for (const [caller, callees] of calleeMapOf(nodes, departed)) {
+      for (const [caller, callees] of callMapOf(
+        nodes,
+        departed,
+        this.scopeOf(runId, run.lead),
+      )) {
         calleesOf.set(caller, callees);
       }
       onDemand.clear();
@@ -14576,7 +15020,7 @@ export class TeamExecutorService
         role,
         payload: this.writesCompaction(runId, payload)
           ? withCompactionTurnMark(kind, role, payload)
-          : payload,
+          : this.approvals.verdictRow(runId, kind, payload),
         createdAt,
         ...(id === undefined ? {} : { id }),
       },

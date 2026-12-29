@@ -23,8 +23,10 @@ export function identity(
     summary: '',
     details: [],
     icon,
+    mark: null,
     callerEscalatesQuestions: false,
     lightModel: null,
+    answersOneOff: false,
   };
 }
 

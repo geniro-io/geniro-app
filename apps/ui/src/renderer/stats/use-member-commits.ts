@@ -33,7 +33,7 @@ function isLibraryTeamRun(run: MemberRun): run is MemberRun & {
 } {
   return (
     run.teamId !== null &&
-    run.teamOrigin !== 'chat' &&
+    !run.teamOrigin &&
     Boolean(run.cwd) &&
     Boolean(run.startSha)
   );

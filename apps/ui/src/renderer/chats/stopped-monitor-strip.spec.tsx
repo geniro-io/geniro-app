@@ -75,7 +75,9 @@ describe('a monitor the user stopped', () => {
     expect(
       el.querySelector('[data-slot="monitor-event-status"]')?.textContent,
     ).toBe('stopped by you');
-    expect(strip(el)?.textContent).toContain('The agent was not woken.');
+    expect(strip(el)?.textContent).toContain(
+      'The agent has not been told yet.',
+    );
 
     await act(async () => button(el)!.click());
     expect(tell).toHaveBeenCalledWith('m1');

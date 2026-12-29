@@ -9,7 +9,6 @@ import type { Subscription } from 'rxjs';
 
 import type { ThreadMessageSent } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
-import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { SPAN_ROW_KINDS } from '../../agents/utils/active-spans';
 import type { ItemKind } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
@@ -31,9 +30,8 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * Turns what other modules publish into the command center's two events: a
- * run whose card moved (`command_center_changed`), and a message between the
- * manager and a thread (`command_center_contact`). Subscribing here, never
+ * Turns what other modules publish into the command center's event of a run
+ * whose card moved (`command_center_changed`). Subscribing here, never
  * publishing from those modules, keeps them unaware of the command center.
  */
 @Injectable()
@@ -48,7 +46,6 @@ export class CommandCenterEventsService
     private readonly agents: AgentEventBus,
     private readonly tasks: TaskEventBus,
     private readonly taskDao: TaskDao,
-    private readonly inbox: ThreadInboxService,
     private readonly board: CommandCenterService,
     private readonly events: CommandCenterEventBus,
   ) {}
@@ -114,18 +111,10 @@ export class CommandCenterEventsService
       }
       const threadRunId =
         sent.fromRunId === managerRunId ? sent.toRunId : sent.fromRunId;
-      const awaiting = await this.inbox.awaitingRepliesFrom(managerRunId);
-      this.events.publishContact({
-        messageId: sent.messageId,
-        fromRunId: sent.fromRunId,
-        toRunId: sent.toRunId,
-        at: sent.at.toISOString(),
-        awaitingReply: awaiting.has(threadRunId),
-      });
       this.events.publishChanged([threadRunId], 'items');
     } catch (error) {
       this.logger.warn(
-        `message ${sent.messageId} contact not relayed: ${messageOf(error)}`,
+        `message ${sent.messageId} not relayed: ${messageOf(error)}`,
       );
     }
   }

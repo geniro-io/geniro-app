@@ -394,7 +394,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
   private readonly runUsedAt = new Map<string, number>();
   private shuttingDown = false;
   private owedNotes: OwedNoteSource | null = null;
-  /** Writes a `oncePerRun` notice to its run; installed by `RunNoticeWriter`. */
+  /** Writes a once-only notice to its run; installed by `RunNoticeWriter`. */
   tellRunOnce: ((runId: string, notice: AgentEvent) => void) | null = null;
   /** Every process {@link closeAll} has signalled, until the daemon is gone. */
   private readonly endingForShutdown = new Set<SessionEntry>();
@@ -618,7 +618,9 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     this.noteUsed(runId);
     const emit = onEvent;
     onEvent = (event) =>
-      event.type === 'notice' && event.oncePerRun && this.tellRunOnce
+      event.type === 'notice' &&
+      (event.oncePerRun || event.oncePerInstall) &&
+      this.tellRunOnce
         ? this.tellRunOnce(runIdOfSessionKey(runId), event)
         : emit(event);
     const existing = this.entries.get(runId);
@@ -1151,9 +1153,10 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
   /**
    * Whether a kept process works with no turn of ours in flight, counting a
    * detached command only while its run took a turn within `detachedForMs`:
-   * a dev server nobody has used since is running, not working.
+   * a dev server nobody has used since is running, not working. With `runId`,
+   * only that run's processes are asked.
    */
-  worksBetweenTurns(detachedForMs: number): boolean {
+  worksBetweenTurns(detachedForMs: number, runId?: string): boolean {
     const now = Date.now();
     const runLastUsed = new Map(this.runUsedAt);
     for (const [key, entry] of this.entries) {
@@ -1166,6 +1169,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     for (const [key, entry] of this.entries) {
       if (
         entry.session.alive &&
+        (runId === undefined || runIdOfSessionKey(key) === runId) &&
         (this.worksOffTurn(entry) ||
           (entry.session.shellsRunning > 0 &&
             now - (runLastUsed.get(runIdOfSessionKey(key)) ?? 0) <

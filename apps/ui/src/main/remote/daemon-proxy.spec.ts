@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   PLUGIN_PRESS_TIMEOUT_MS,
   PLUGIN_RUN_TIMEOUT_MS,
+  SYSTEM_ANALYSIS_TIMEOUT_MS,
 } from '../../renderer/daemon-api';
 import type { DaemonHandle } from '../../shared/contracts';
 import {
@@ -364,7 +365,7 @@ describe('responseTimeoutFor', () => {
 
   it('waits for a plugin’s command and its button past the longest time their file may allow, and answers before the renderer gives up', () => {
     const run = responseTimeoutFor('POST', '/v1/plugins/deploys/run');
-    expect(run).toBeGreaterThan(120_000);
+    expect(run).toBeGreaterThan(2 * 120_000);
     expect(run).toBeLessThan(PLUGIN_RUN_TIMEOUT_MS);
     const press = responseTimeoutFor(
       'POST',
@@ -372,6 +373,20 @@ describe('responseTimeoutFor', () => {
     );
     expect(press).toBeGreaterThan(60 * 60_000);
     expect(press).toBeLessThan(PLUGIN_PRESS_TIMEOUT_MS);
+    expect(responseTimeoutFor('POST', '/v1/plugins/deploys/check')).toBe(press);
+    expect(
+      responseTimeoutFor('POST', '/v1/plugin-messages/m1/items/2/press'),
+    ).toBe(press);
+    expect(responseTimeoutFor('POST', '/v1/plugins/deploys/tools')).toBe(run);
+  });
+
+  it('gives a system analysis its whole three minutes to start on a phone, and answers before the renderer gives up', () => {
+    const start = responseTimeoutFor('POST', '/v1/system-analyses');
+    expect(start).toBeGreaterThanOrEqual(3 * 60_000);
+    expect(start).toBeLessThan(SYSTEM_ANALYSIS_TIMEOUT_MS);
+    expect(responseTimeoutFor('GET', '/v1/system-analyses')).toBe(
+      DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
+    );
   });
 
   it('gives the MCP Check more room than the ordinary window, and no other route', () => {

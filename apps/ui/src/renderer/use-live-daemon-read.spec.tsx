@@ -24,6 +24,7 @@ let container: HTMLDivElement;
 let root: Root;
 let latest: LiveDaemonRead<string>;
 let recorded: (() => void)[];
+let reconnected: (() => void)[];
 
 function client(): DaemonClient {
   return {
@@ -31,7 +32,17 @@ function client(): DaemonClient {
       recorded.push(listener);
       return () => undefined;
     },
+    onReconnect: (listener: () => void) => {
+      reconnected.push(listener);
+      return () => undefined;
+    },
   } as unknown as DaemonClient;
+}
+
+function reconnect(): void {
+  act(() => {
+    reconnected.forEach((listener) => listener());
+  });
 }
 
 function Probe(props: {
@@ -79,6 +90,7 @@ function heldReads(): {
 
 beforeEach(() => {
   recorded = [];
+  reconnected = [];
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -153,6 +165,25 @@ describe('useLiveDaemonRead', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('reads again once a dropped connection is back, so a read that failed offline recovers', async () => {
+    const read = vi
+      .fn<(source: object) => Promise<string>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue('table');
+    const live = client();
+    await act(async () => {
+      root.render(<Probe readKey="dev-team" read={read} liveClient={live} />);
+    });
+    expect(latest.error).not.toBeNull();
+
+    await act(async () => {
+      reconnected.forEach((listener) => listener());
+    });
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(latest).toMatchObject({ data: 'table', error: null });
+  });
+
   describe('while its screen is hidden', () => {
     async function mountHidden(
       read: (source: object) => Promise<string>,
@@ -216,6 +247,17 @@ describe('useLiveDaemonRead', () => {
         vi.advanceTimersByTime(5_000);
       });
 
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it('holds a reconnect’s re-read until it is shown again', async () => {
+      const read = vi.fn(async () => 'table');
+      const live = client();
+      await mountHidden(read, live);
+      reconnect();
+      expect(read).toHaveBeenCalledTimes(1);
+
+      await show(read, live);
       expect(read).toHaveBeenCalledTimes(2);
     });
 

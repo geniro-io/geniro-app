@@ -1,169 +1,68 @@
-import { Ellipsis, FolderPlus, History, X } from 'lucide-react';
-import * as React from 'react';
+import { useEffect, useState } from 'react';
 
-import { type QuickFilter, QuickFilters } from '../components/quick-filters';
-import { Button } from '../components/ui/button';
-import { Menu, type MenuGroup } from '../components/ui/menu';
-import {
-  PHONE_TOUCH_BAR_CLASS,
-  PHONE_TOUCH_REACH_TIGHT_CLASS,
-} from '../components/ui/touch-reach';
+import { PHONE_TOUCH_BAR_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
-import { useNarrowViewport } from '../components/use-narrow-viewport';
-
-export type ChatListFilter = 'all' | 'waiting' | 'working';
-
-const NEW_GROUP = 'new-group';
-const CONTINUE_SESSION = 'continue-session';
 
 /**
- * The chat list's 46px header: "Chats", the archive scope as a removable chip
- * beside it, then the filter, the rare actions behind ⋯ and the new-chat split
- * button; under it the quick filters All / Waiting N / Working N. On a phone
- * each action is a 40px tile and the ⋯ sheet also holds the saved
- * configurations, which the new-chat tile there leaves out.
+ * The chat list's header: its title, the list's one menu, and New chat on a
+ * Mac; a phone has Search and the menu, and New chat is the page's pill. A
+ * hairline stands under it while rows are scrolled beneath.
  */
 export function ChatListHeader({
-  archived,
-  onLeaveArchive,
+  list,
   leading,
-  filterControl,
+  menu,
+  hideControl,
   newChat,
-  onNewGroup,
-  onContinueSession,
-  savedConfigurations,
-  filter,
-  onFilter,
-  waitingCount,
-  workingCount,
+  crowded = false,
 }: {
-  /** The list shows the archive: the title carries a removable chip. */
-  archived: boolean;
-  onLeaveArchive: () => void;
-  /** A control before the filter (the browser's chat search). */
+  /** The scroller under the header. */
+  list: React.RefObject<HTMLElement | null>;
+  /** A control before the menu (the browser's chat search). */
   leading?: React.ReactNode;
-  filterControl: React.ReactNode;
+  menu: React.ReactNode;
+  /** Puts the whole column away; a phone's list has none. */
+  hideControl?: React.ReactNode;
   newChat: React.ReactNode;
-  onNewGroup: () => void;
-  onContinueSession: () => void;
-  /** The new-chat button's saved configurations, listed in the ⋯ sheet on a phone. */
-  savedConfigurations?: {
-    groups: readonly MenuGroup[];
-    onPick: (value: string) => void;
-  };
-  filter: ChatListFilter;
-  onFilter: (filter: ChatListFilter) => void;
-  waitingCount: number;
-  workingCount: number;
+  /** The menu names several choices, so on a Mac the title gives them its room. */
+  crowded?: boolean;
 }): React.JSX.Element {
-  const [moreOpen, setMoreOpen] = React.useState(false);
-  const moreRef = React.useRef<HTMLButtonElement | null>(null);
-  const narrow = useNarrowViewport();
-  const phoneConfigs =
-    narrow && savedConfigurations !== undefined
-      ? savedConfigurations.groups
-      : [];
-  const filters: QuickFilter<ChatListFilter>[] = [
-    { id: 'all', label: 'All' },
-    {
-      id: 'waiting',
-      label: 'Waiting',
-      count: waitingCount,
-      attention: true,
-    },
-    { id: 'working', label: 'Working', count: workingCount },
-  ];
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const scroller = list.current;
+    if (scroller === null) {
+      return;
+    }
+    const read = (): void => setScrolled(scroller.scrollTop > 0);
+    read();
+    scroller.addEventListener('scroll', read, { passive: true });
+    return () => scroller.removeEventListener('scroll', read);
+  }, [list]);
   return (
-    <div data-slot="chat-list-header" className="flex shrink-0 flex-col">
-      <div
+    <div
+      data-slot="chat-list-header"
+      data-scrolled={scrolled || undefined}
+      className={cn(
+        'flex h-page-header shrink-0 items-center gap-[2px] border-b border-transparent pr-[8px] pl-[16px] transition-colors duration-fast ease-standard data-scrolled:border-border max-sm:h-[52px]',
+        PHONE_TOUCH_BAR_CLASS,
+      )}>
+      <span
         className={cn(
-          'flex h-page-header items-center gap-[2px] pr-[8px] pl-[16px]',
-          PHONE_TOUCH_BAR_CLASS,
+          'shrink-0 pr-[8px] type-page-header text-foreground max-sm:type-phone-title',
+          crowded && 'sm:sr-only',
         )}>
-        <span className="flex min-w-0 flex-1 items-center gap-[8px]">
-          <span className="truncate text-[14px] font-semibold text-foreground">
-            Chats
-          </span>
-          {archived ? (
-            <span
-              data-slot="archive-scope-chip"
-              className="inline-flex h-[22px] shrink-0 items-center gap-[5px] rounded-[11px] bg-accent pr-[4px] pl-[8px] text-[11.5px] font-medium text-foreground">
-              Archived
-              <button
-                type="button"
-                aria-label="Leave the archive"
-                title="Show active chats"
-                onClick={onLeaveArchive}
-                className={cn(
-                  'flex size-[16px] cursor-pointer items-center justify-center rounded-full text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground',
-                  PHONE_TOUCH_REACH_TIGHT_CLASS,
-                )}>
-                <X aria-hidden="true" className="size-[11px]" />
-              </button>
-            </span>
-          ) : null}
-        </span>
+        Chats
+      </span>
+      <span
+        className={cn(
+          'flex min-w-0 flex-1 items-center justify-end gap-[2px]',
+          crowded && 'sm:-ml-[6px]',
+        )}>
         {leading}
-        {filterControl}
-        <Button
-          ref={moreRef}
-          type="button"
-          variant="ghost"
-          size="icon"
-          data-menu-trigger
-          aria-label="More list actions"
-          aria-haspopup="menu"
-          aria-expanded={moreOpen}
-          title="New group, continue a session"
-          onClick={() => setMoreOpen((open) => !open)}>
-          <Ellipsis className="shrink-0" />
-        </Button>
-        <Menu
-          open={moreOpen}
-          groups={[
-            {
-              items: [
-                {
-                  value: NEW_GROUP,
-                  label: 'New group',
-                  icon: <FolderPlus />,
-                  action: true,
-                },
-                {
-                  value: CONTINUE_SESSION,
-                  label: 'Continue a session…',
-                  icon: <History />,
-                  action: true,
-                },
-              ],
-            },
-            ...phoneConfigs,
-          ]}
-          side="bottom"
-          align="end"
-          anchor="viewport"
-          triggerRef={moreRef}
-          onSelect={(value) => {
-            setMoreOpen(false);
-            if (value === NEW_GROUP) {
-              onNewGroup();
-            } else if (value === CONTINUE_SESSION) {
-              onContinueSession();
-            } else {
-              savedConfigurations?.onPick(value);
-            }
-          }}
-          onClose={() => setMoreOpen(false)}
-        />
+        {menu}
+        {hideControl}
         {newChat}
-      </div>
-      <QuickFilters
-        label="Show chats"
-        filters={filters}
-        value={filter}
-        onSelect={onFilter}
-        className="pr-[10px] pb-[6px] pl-[12px] max-sm:-mt-[3px] max-sm:px-[14px] max-sm:pt-[5px] max-sm:pb-[11px]"
-      />
+      </span>
     </div>
   );
 }

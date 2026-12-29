@@ -32,6 +32,10 @@ export const ANSWERING_A_CALL =
 export const ANSWERING_WITH_CALLS_OUT =
   'Ending your turn while async or sync calls you made are still running does NOT hand back your result: that call stays open, you are started again inside it when they finish or ask, and the reply you end THAT turn with is your result — so put your full answer in the turn that has nothing left running. Fire-and-forget calls are not waited for.';
 
+/** What a callee is told once its question to its caller is released unanswered, whatever CLI asked it. */
+export const UNANSWERED_BY_CALLER =
+  'Nobody answered your question: the agent that called you ended without answering it, or ran out of time. No answer is not permission: do not do what you asked about. Go on with the rest of the work, ask again if you still need the answer, or finish and name in your reply what waits on a decision.';
+
 /**
  * What a caller is told about the pages its callees publish — said in both
  * `call_agent`'s and `await_agent`'s descriptions, since either returns the
@@ -90,4 +94,15 @@ function poolListing(callee: TeamMember): string {
     .map((member, index) => `${index + 1}: ${poolMemberLabel(member)}`)
     .join('; ');
   return `[agent pool — ${members}]`;
+}
+
+/** Who joined a saved team while it ran, told in each message to a member that may call them; null when nobody did. */
+export function joinedCalleesLine(
+  joined: readonly TeamMember[],
+): string | null {
+  return joined.length === 0
+    ? null
+    : `[geniro] Joined this chat since it started, and yours to call with call_agent like any of your team: ${joined
+        .map((callee) => calleeSummary(callee, CALLEE_DESCRIPTION_MAX))
+        .join('; ')}.`;
 }

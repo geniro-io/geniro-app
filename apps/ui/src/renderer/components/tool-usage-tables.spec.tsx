@@ -76,7 +76,30 @@ describe('ToolUsageTables', () => {
     );
 
     expect(rows(el, 'Tools').map((row) => row[2])).toEqual(['3%', '0%', '<1%']);
-    expect(rows(el, 'MCP servers')[0]![2]).toBe('100%');
+    expect(rows(el, 'Connections')[0]![2]).toBe('100%');
+  });
+
+  it('shows a long name whole on a phone, where no hover text can', () => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('639'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const el = render(
+        <ToolUsageTables
+          tools={tools}
+          mcpServers={servers}
+          emptyLabel="none"
+        />,
+      );
+      const [name, calls] = el.querySelectorAll('[role="cell"]');
+      expect(name!.classList.contains('truncate')).toBe(false);
+      expect(name!.classList.contains('wrap-anywhere')).toBe(true);
+      expect(calls!.classList.contains('truncate')).toBe(true);
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    }
   });
 
   it('draws the total time of every recorded call, a dash where the daemon reported none', () => {
@@ -89,7 +112,7 @@ describe('ToolUsageTables', () => {
       '—',
       '1m',
     ]);
-    expect(rows(el, 'MCP servers')[0]![3]).toBe('2m');
+    expect(rows(el, 'Connections')[0]![3]).toBe('2m');
   });
 
   it('cuts a long list at twelve tools and counts the rest', () => {

@@ -24,6 +24,10 @@ function makeApi() {
     readPlugin: vi.fn(),
     approvePlugin: vi.fn(),
     savePluginFile: vi.fn(),
+    readPluginFileContent: vi.fn(),
+    previewPlugin: vi.fn(),
+    picturePluginPreview: vi.fn(),
+    lookAtPluginTools: vi.fn(),
   };
 }
 
@@ -60,11 +64,18 @@ function aPlugin(overrides: Partial<PluginSummary> = {}): PluginSummary {
     folders: [],
     refreshMinutes: 5,
     command: 'gh run list --limit 5',
+    sites: [],
     buttons: [],
+    hasSummary: false,
+    places: [],
+    hasSteps: false,
+    schedule: null,
+    records: 0,
+    dataId: null,
     state: 'approved',
     error: null,
     hash: 'h1',
-    path: '/Users/me/Library/Application Support/Geniro/plugins/deploys.plugin.yaml',
+    path: '/Users/me/Library/Application Support/Geniro/plugins/deploys',
     lastRunAt: null,
     lastRunError: null,
     ...overrides,
@@ -183,13 +194,31 @@ describe('PluginsSettings', () => {
     });
   });
 
+  it('takes a plugin off one place and leaves the other as it was', async () => {
+    api.listPlugins.mockResolvedValue({
+      plugins: [aPlugin({ hasSummary: true, places: ['strip', 'project'] })],
+    });
+    api.updatePlugin.mockResolvedValue(
+      aPlugin({ hasSummary: true, places: ['project'] }),
+    );
+    await mount();
+
+    await openMenu('Prod deploys');
+    await pressOption('Show above the message box');
+
+    expect(api.updatePlugin).toHaveBeenCalledWith({
+      slug: 'deploys',
+      pluginPatchRequestDto: { places: ['project'], baseHash: 'h1' },
+    });
+  });
+
   it('deletes a plugin only after the user confirms the dialog', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     api.deletePlugin.mockResolvedValue({ removed: true });
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Delete');
+    await pressOption('Delete…');
 
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       'Delete plugin Prod deploys?',
@@ -201,7 +230,38 @@ describe('PluginsSettings', () => {
     expect(api.deletePlugin).toHaveBeenCalledWith({ slug: 'deploys' });
   });
 
-  it('lists what runs first, then what is off, then what waits for approval, then an unreadable file', async () => {
+  it('keeps what a deleted plugin saved unless the user ticks that it goes too', async () => {
+    api.listPlugins.mockResolvedValue({
+      plugins: [aPlugin({ records: 124, dataId: 'life-1' })],
+    });
+    api.deletePlugin.mockResolvedValue({ removed: true });
+    await mount();
+
+    await openMenu('Prod deploys');
+    await pressOption('Delete…');
+    const tick = document.querySelector<HTMLElement>(
+      '[role="dialog"] [role="checkbox"]',
+    )!;
+    expect(tick.getAttribute('aria-checked')).toBe('false');
+    expect(tick.textContent).toContain('124 records');
+    await pressDialogButton('Delete');
+    expect(api.deletePlugin).toHaveBeenLastCalledWith({ slug: 'deploys' });
+
+    await openMenu('Prod deploys');
+    await pressOption('Delete…');
+    await act(async () =>
+      document
+        .querySelector<HTMLElement>('[role="dialog"] [role="checkbox"]')!
+        .click(),
+    );
+    await pressDialogButton('Delete');
+    expect(api.deletePlugin).toHaveBeenLastCalledWith({
+      slug: 'deploys',
+      dataId: 'life-1',
+    });
+  });
+
+  it('lists what waits for approval first, then what runs, then what is off, then an unreadable file', async () => {
     api.listPlugins.mockResolvedValue({
       plugins: [
         aPlugin({
@@ -226,31 +286,27 @@ describe('PluginsSettings', () => {
     const order = [...el.querySelectorAll('[data-slot="plugin-row"]')].map(
       (li) => li.getAttribute('data-plugin-slug'),
     );
-    expect(order).toEqual(['on', 'off', 'changed', 'broken']);
+    expect(order).toEqual(['changed', 'on', 'off', 'broken']);
   });
 
-  it('keeps a long name and its warning on one line on a desktop, the name cut first, and lets both wrap below sm', async () => {
+  it('cuts a long name on a desktop, lets it wrap on a phone, and says under it that the plugin waits', async () => {
     const long = 'Deploy log for every staging and production cluster we run';
     api.listPlugins.mockResolvedValue({
       plugins: [aPlugin({ slug: 'long', name: long, state: 'changed' })],
     });
-    const el = await mount();
+    await mount();
 
-    const pill = el.querySelector(
-      '[data-slot="plugin-row"] [data-slot="warn-pill"]',
-    )!;
-    const line = pill.parentElement!;
-    const lineClasses = line.className.split(' ');
-    expect(lineClasses).not.toContain('flex-wrap');
-    expect(lineClasses).toContain('max-sm:flex-wrap');
-    const name = [...line.children].find((node) => node.textContent === long)!;
+    const name = row('long').querySelector(`[title="${long}"]`)!;
     const nameClasses = name.className.split(' ');
     expect(nameClasses).toContain('truncate');
     expect(nameClasses).toContain('max-sm:whitespace-normal');
-    expect(name.getAttribute('title')).toBe(long);
+    expect(
+      row('long').querySelector('[data-slot="plugin-state"]')!.textContent,
+    ).toBe('Changed since approval');
   });
 
-  it('draws a changed or invalid plugin with its switch off and out of reach', async () => {
+  it('switches off a plugin that waits for review or no longer reads, whose block still stands, and holds only the switch of one it cannot write', async () => {
+    api.updatePlugin.mockResolvedValue(aPlugin({ slug: 'changed' }));
     api.listPlugins.mockResolvedValue({
       plugins: [
         aPlugin({
@@ -266,22 +322,34 @@ describe('PluginsSettings', () => {
           enabled: true,
           error: 'x',
         }),
-        aPlugin({ slug: 'on', name: 'On', enabled: true }),
+        aPlugin({
+          slug: 'unwritable',
+          name: null,
+          state: 'invalid',
+          enabled: false,
+          error: 'x',
+        }),
       ],
     });
     await mount();
+    const toggle = (slug: string): HTMLButtonElement =>
+      row(slug).querySelector<HTMLButtonElement>('[role="switch"]')!;
 
-    for (const slug of ['changed', 'broken']) {
-      const toggle = row(slug).querySelector('[role="switch"]');
-      expect(toggle?.getAttribute('aria-checked')).toBe('false');
-      expect(
-        toggle?.hasAttribute('disabled') ||
-          toggle?.getAttribute('aria-disabled') === 'true',
-      ).toBe(true);
-    }
-    expect(
-      row('on').querySelector('[role="switch"]')?.getAttribute('aria-checked'),
-    ).toBe('true');
+    expect(row('changed').querySelector('[role="switch"]')).toBeNull();
+    await openMenu('Changed');
+    await pressOption('Turn off');
+    expect(api.updatePlugin.mock.lastCall?.[0]).toMatchObject({
+      slug: 'changed',
+      pluginPatchRequestDto: { enabled: false },
+    });
+    expect(toggle('broken').getAttribute('aria-checked')).toBe('true');
+    await act(async () => toggle('broken').click());
+    expect(api.updatePlugin.mock.lastCall?.[0]).toMatchObject({
+      slug: 'broken',
+      pluginPatchRequestDto: { enabled: false },
+    });
+    expect(toggle('unwritable').getAttribute('aria-checked')).toBe('false');
+    expect(toggle('unwritable').disabled).toBe(true);
   });
 
   it('shows a failed first read with Retry instead of the empty state', async () => {
@@ -321,7 +389,7 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Edit folders');
+    await pressOption('Where it shows…');
     await act(async () => {
       document
         .querySelector<HTMLButtonElement>(
@@ -344,7 +412,7 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Edit folders');
+    await pressOption('Where it shows…');
     await act(async () => {
       document
         .querySelector<HTMLButtonElement>(
@@ -358,6 +426,147 @@ describe('PluginsSettings', () => {
     expect(api.updatePlugin).toHaveBeenCalledWith({
       slug: 'deploys',
       pluginPatchRequestDto: { folders: [], baseHash: 'h1' },
+    });
+  });
+
+  it('saves over the newer version from the same folders dialog after a conflict', async () => {
+    api.listPlugins
+      .mockResolvedValueOnce({
+        plugins: [aPlugin({ folders: ['/Users/me/Projects/a'] })],
+      })
+      .mockResolvedValue({
+        plugins: [aPlugin({ folders: ['/Users/me/Projects/a'], hash: 'h2' })],
+      });
+    api.updatePlugin
+      .mockRejectedValueOnce(new Error('the plugin changed since you read it'))
+      .mockResolvedValue(aPlugin({ hash: 'h3' }));
+    await mount();
+
+    await openMenu('Prod deploys');
+    await pressOption('Where it shows…');
+    await pressDialogButton('Save');
+    await pressDialogButton('Save');
+
+    expect(api.updatePlugin).toHaveBeenLastCalledWith({
+      slug: 'deploys',
+      pluginPatchRequestDto: {
+        folders: ['/Users/me/Projects/a'],
+        baseHash: 'h2',
+      },
+    });
+  });
+
+  describe('when another client changes the folders under an open dialog', () => {
+    const A = '/Users/me/Projects/a';
+    const B = '/Users/me/Projects/b';
+    const C = '/Users/me/Projects/c';
+
+    const changeElsewhere = async (folders: string[]): Promise<void> => {
+      api.listPlugins.mockResolvedValue({
+        plugins: [aPlugin({ folders, hash: 'h2' })],
+      });
+      await act(async () => {
+        for (const listener of changedListeners) {
+          listener({ slug: 'deploys' });
+        }
+      });
+      await settle();
+    };
+
+    const openDialog = async (folders: string[]): Promise<void> => {
+      api.listPlugins.mockResolvedValue({ plugins: [aPlugin({ folders })] });
+      api.updatePlugin.mockResolvedValue(aPlugin({ hash: 'h3' }));
+      await mount();
+      await openMenu('Prod deploys');
+      await pressOption('Where it shows…');
+    };
+
+    const removeFolder = async (folder: string): Promise<void> => {
+      await act(async () => {
+        document
+          .querySelector<HTMLButtonElement>(
+            `[role="dialog"] button[aria-label="Remove ${folder}"]`,
+          )!
+          .click();
+      });
+    };
+
+    const saveButton = (): HTMLButtonElement =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ].find((node) => node.textContent?.trim() === 'Save')!;
+
+    const removable = (): (string | null)[] =>
+      [...document.querySelectorAll('button[aria-label^="Remove "]')].map(
+        (node) => node.getAttribute('aria-label'),
+      );
+
+    it.each([
+      ['another folder', [], [B]],
+      ['one of the folders named twice', [A, B], [A, A]],
+    ])(
+      'never widens a plugin narrowed to %s from a dialog nobody edited',
+      async (_what, before, after) => {
+        await openDialog(before);
+        await changeElsewhere(after);
+
+        expect(saveButton().disabled).toBe(true);
+        await pressDialogButton('Changed elsewhere…');
+        await pressDialogButton('Use those folders');
+        await pressDialogButton('Save');
+
+        expect(api.updatePlugin).toHaveBeenCalledExactlyOnceWith({
+          slug: 'deploys',
+          pluginPatchRequestDto: {
+            folders: [...new Set(after)],
+            baseHash: 'h2',
+          },
+        });
+      },
+    );
+
+    it('keeps the draft on show until the user picks a list, and saves the one they keep', async () => {
+      await openDialog([A, B]);
+      await removeFolder(A);
+      await changeElsewhere([C]);
+
+      expect(removable()).toEqual([`Remove ${B}`]);
+      expect(saveButton().disabled).toBe(true);
+
+      await pressDialogButton('Changed elsewhere…');
+      expect(document.body.textContent).toContain('Projects/c');
+      await pressDialogButton('Keep my list');
+      await pressDialogButton('Save');
+
+      expect(api.updatePlugin).toHaveBeenCalledExactlyOnceWith({
+        slug: 'deploys',
+        pluginPatchRequestDto: { folders: [B], baseHash: 'h2' },
+      });
+    });
+
+    it('asks again when the folders change once more before the user picks', async () => {
+      await openDialog([A]);
+      await changeElsewhere([B]);
+      await pressDialogButton('Changed elsewhere…');
+      await changeElsewhere([C]);
+
+      await pressDialogButton('Use those folders');
+
+      expect(removable()).toEqual([`Remove ${B}`]);
+      expect(saveButton().disabled).toBe(true);
+    });
+
+    it('says nothing when the other client came to the same folders', async () => {
+      await openDialog([A, B]);
+      await removeFolder(A);
+      await changeElsewhere([B, B]);
+      expect(saveButton().disabled).toBe(false);
+
+      await removeFolder(B);
+
+      expect(saveButton().disabled).toBe(false);
     });
   });
 
@@ -376,7 +585,7 @@ describe('PluginsSettings', () => {
       )!;
 
     await openMenu('Prod deploys');
-    await pressOption('Edit folders');
+    await pressOption('Where it shows…');
     await pressDialogButton('Save');
 
     expect(close().getAttribute('aria-disabled')).toBe('true');
@@ -414,22 +623,26 @@ describe('PluginsSettings', () => {
     expect(api.listPlugins).toHaveBeenCalledTimes(2);
   });
 
-  it('leaves Show file in Finder out of the menu on a paired device', async () => {
+  it('leaves Show in Finder out of the menu on a paired device', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     await mount({ remote: true });
 
     await openMenu('Prod deploys');
 
-    expect(optionLabels()).toEqual(['Edit file', 'Edit folders', 'Delete']);
+    expect(optionLabels()).toEqual([
+      'Edit its file…',
+      'Where it shows…',
+      'Delete…',
+    ]);
   });
 
-  it('offers Show file in Finder on the Mac', async () => {
+  it('offers Show in Finder on the Mac', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     await mount({ remote: false });
 
     await openMenu('Prod deploys');
 
-    expect(optionLabels()).toContain('Show file in Finder');
+    expect(optionLabels()).toContain('Show in Finder');
   });
 
   it('offers Review… first in the menu of a changed plugin only, and never a Run now item', async () => {
@@ -444,32 +657,41 @@ describe('PluginsSettings', () => {
     await openMenu('Changed');
     expect(optionLabels()).toEqual([
       'Review…',
-      'Show file in Finder',
-      'Edit file',
-      'Edit folders',
-      'Delete',
+      'Turn off',
+      'Show in Finder',
+      'Edit its file…',
+      'Where it shows…',
+      'Delete…',
     ]);
     await openMenu('Changed');
     await openMenu('Fine');
     expect(optionLabels()).toEqual([
-      'Show file in Finder',
-      'Edit file',
-      'Edit folders',
-      'Delete',
+      'Show in Finder',
+      'Edit its file…',
+      'Where it shows…',
+      'Delete…',
     ]);
   });
 
-  it('edits the file from Edit file, never approves it, and opens the review once it is saved changed', async () => {
+  it('edits the file from Edit its file…, never approves it, and opens the review once it is saved changed', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     api.readPlugin.mockResolvedValue({
       slug: 'deploys',
       name: 'Prod deploys',
       text: 'name: Prod deploys',
       approvedText: 'name: Prod deploys',
+      files: [],
+      sites: [],
+      hasPage: false,
+      hasSample: false,
+      agent: null,
+      schedule: null,
+      message: null,
+      records: 0,
       hash: 'h1',
       state: 'approved',
       error: null,
-      path: '/Users/me/plugins/deploys.plugin.yaml',
+      path: '/Users/me/plugins/deploys',
     });
     api.savePluginFile.mockResolvedValue(
       aPlugin({ state: 'changed', hash: 'h2' }),
@@ -477,10 +699,10 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Edit file');
+    await pressOption('Edit its file…');
     await settle();
     const field = document.querySelector<HTMLTextAreaElement>(
-      'textarea[aria-label="Plugin file deploys.plugin.yaml"]',
+      'textarea[aria-label="plugin.yaml of deploys"]',
     )!;
     expect(field.value).toBe('name: Prod deploys');
     const setter = Object.getOwnPropertyDescriptor(
@@ -514,6 +736,14 @@ describe('PluginsSettings', () => {
       name: 'Prod deploys',
       text: 'command: echo NEW_COMMAND',
       approvedText: 'command: echo OLD_COMMAND',
+      files: [],
+      sites: [],
+      hasPage: false,
+      hasSample: false,
+      agent: null,
+      schedule: null,
+      message: null,
+      records: 0,
       hash: 'h2',
       state: 'changed',
       error: null,
@@ -524,7 +754,7 @@ describe('PluginsSettings', () => {
 
     await act(async () => {
       [...row('deploys').querySelectorAll('button')]
-        .find((node) => node.textContent === 'Review…')
+        .find((node) => node.textContent === 'Review')
         ?.click();
     });
     await settle();
@@ -553,6 +783,14 @@ describe('PluginsSettings', () => {
       name: 'Prod deploys',
       text: 'command: echo NEW_COMMAND',
       approvedText: 'command: echo OLD_COMMAND',
+      files: [],
+      sites: [],
+      hasPage: false,
+      hasSample: false,
+      agent: null,
+      schedule: null,
+      message: null,
+      records: 0,
       hash: 'h3',
       state: 'changed',
       error: null,
@@ -563,7 +801,7 @@ describe('PluginsSettings', () => {
 
     await act(async () => {
       [...row('deploys').querySelectorAll('button')]
-        .find((node) => node.textContent === 'Review…')
+        .find((node) => node.textContent === 'Review')
         ?.click();
     });
     await settle();

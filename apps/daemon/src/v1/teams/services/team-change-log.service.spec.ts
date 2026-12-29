@@ -82,6 +82,7 @@ describe('TeamChangeLogService.idsWrittenBy (in-memory sqlite)', () => {
     });
     await service.recordOverlay({
       slug: 'dev-team',
+      child: 'dev-team-p1',
       projectId: 'p1',
       source: 'analysis',
       fromHash: null,
@@ -104,6 +105,7 @@ describe('TeamChangeLogService.idsWrittenBy (in-memory sqlite)', () => {
     await projectChange(['P-9'], 'analysis', 3, true);
     await service.recordOverlay({
       slug: 'dev-team',
+      child: 'dev-team-p1',
       projectId: 'p1',
       source: 'analysis',
       fromHash: 'h1',

@@ -227,7 +227,7 @@ export class StorageService {
     ) {
       throw new ConflictException(
         'STORAGE_AGENTS_WORKING',
-        'an agent, or a command or monitor it started, is still running — compact the database once every chat is idle',
+        'An agent, or something it started, is still running. Free up space once every chat is idle.',
       );
     }
     if (target === 'compactDatabase') {
@@ -297,7 +297,7 @@ export class StorageService {
     if (free === null || free >= needed) {
       return null;
     }
-    return `compacting needs about ${Math.ceil(needed / 1024 ** 2)} MB free on the disk and ${Math.floor(free / 1024 ** 2)} MB is — free some first, for instance by removing finished task worktrees`;
+    return `This needs about ${Math.ceil(needed / 1024 ** 2)} MB free on the disk, and ${Math.floor(free / 1024 ** 2)} MB is. Free some first, for instance by removing the separate copies of finished tasks.`;
   }
 
   private markerFile(): string {

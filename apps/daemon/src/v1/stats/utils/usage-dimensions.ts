@@ -2,13 +2,22 @@ import type { TurnMember } from '../../agents/chat.types';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
-import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
+import {
+  baseTeamSnapshotOf,
+  readTeamSnapshot,
+} from '../../teams/utils/team-snapshot';
 import type { UsageEventInput } from '../stats.types';
 
 /** The run columns {@link usageDimensions} reads. */
 export type UsageDimensionRun = Pick<
   Run,
-  'agentKind' | 'model' | 'cwd' | 'teamId' | 'teamSnapshot' | 'analysisPurpose'
+  | 'agentKind'
+  | 'model'
+  | 'cwd'
+  | 'teamId'
+  | 'teamSnapshot'
+  | 'teamBaseSnapshot'
+  | 'analysisPurpose'
 >;
 
 /** The denormalized half of a ledger row — what the turn ran AS. */
@@ -93,7 +102,8 @@ export function forTurn(
  * chat filed in the team breakdown is the one thing that breakdown must not
  * contain.
  *
- * The NAME comes from the run's own copy of the team (`Run.teamSnapshot`)
+ * The NAME comes from the run's own copy of the team, the base's for a team
+ * based on another, whose spend is a share of the base's,
  * and never from the run's TITLE. It was the title, back when the executor
  * stamped every team run with its team's name; since team runs are
  * named after their CONVERSATION like chats are, the title is what the task was
@@ -114,5 +124,5 @@ function teamNameOf(run: UsageDimensionRun | null): string | null {
   if (!run || slug === null) {
     return null;
   }
-  return readTeamSnapshot(run.teamSnapshot)?.name ?? slug;
+  return readTeamSnapshot(baseTeamSnapshotOf(run))?.name ?? slug;
 }

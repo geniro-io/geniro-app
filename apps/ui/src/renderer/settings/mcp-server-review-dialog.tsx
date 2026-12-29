@@ -50,8 +50,8 @@ export function McpServerReviewDialog({
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
           {server.approvedText === null
-            ? 'This server is not approved yet, so Geniro does not use it. Green is the file you would approve.'
-            : 'The server file changed since you approved it, so Geniro does not use it. Red is what you approved, green is the file now.'}
+            ? 'This connection is not approved yet, so agents do not get it. Green is the file you would approve.'
+            : 'Its file changed since you approved it, so agents do not get it. Red is what you approved, green is the file now.'}
         </p>
         <div className="max-h-[50vh] overflow-auto">
           <DiffView oldText={server.approvedText} newText={server.text} />

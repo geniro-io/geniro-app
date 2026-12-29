@@ -136,7 +136,7 @@ describe('prepareFireWorktree', () => {
       writeFileSync(join(path, 'stranger.txt'), 'x');
 
       await expect(prepareFireWorktree(fire())).rejects.toThrow(
-        /not this scheduled run's worktree/,
+        /not this scheduled run's separate copy/,
       );
       expect(existsSync(join(path, 'stranger.txt'))).toBe(true);
     },
@@ -194,6 +194,7 @@ describe('settleFireWorktree', () => {
       await expect(settleFireWorktree('fire-12345678-abcd')).resolves.toEqual({
         removed: true,
         committed: true,
+        kept: null,
       });
 
       expect(existsSync(made.path)).toBe(false);
@@ -217,6 +218,7 @@ describe('settleFireWorktree', () => {
       await expect(settleFireWorktree('fire-12345678-abcd')).resolves.toEqual({
         removed: false,
         committed: false,
+        kept: 'its HEAD is not on a branch, so its commits could be lost',
       });
       expect(existsSync(made.path)).toBe(true);
     },

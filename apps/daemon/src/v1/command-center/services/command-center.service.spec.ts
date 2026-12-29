@@ -1,16 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
-import type { RunWire } from '../../agents/chat.types';
+import {
+  HOST_THREAD_QUESTION_CARD,
+  type RunWire,
+} from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ThreadMessageDao } from '../../agents/dao/thread-message.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { STAGE_REMINDER_ROW } from '../../agents/utils/thread-answer';
-import type { Run } from '../../runs/entity/run.entity';
+import { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
@@ -38,6 +42,7 @@ function wireOf(run: Run, awaiting: ReadonlySet<string>): RunWire {
     lastActivityAt: null,
     createdAt: run.createdAt.toISOString(),
     taskIdentifier: run.taskIdentifier,
+    teamOrigin: run.teamOrigin,
   } as unknown as RunWire;
 }
 
@@ -51,8 +56,10 @@ describe('CommandCenterService.board', () => {
   };
   let executor: { listRuns: ReturnType<typeof vi.fn> };
   let service: CommandCenterService;
+  let approvals: ApprovalRegistry;
 
   beforeEach(async () => {
+    approvals = new ApprovalRegistry();
     db = await commandCenterDb();
     now = Date.now();
     pending = new Set();
@@ -97,6 +104,8 @@ describe('CommandCenterService.board', () => {
       new TaskDao(db.em),
       new CommandCenterRosterDao(db.em),
       new CommandCenterThreadStartDao(db.em),
+      undefined,
+      approvals,
     );
   });
 
@@ -143,6 +152,63 @@ describe('CommandCenterService.board', () => {
       'running-old',
       'two-weeks',
     ]);
+  });
+
+  it('refuses Retry on a failed chat an agent leads only where its failed turn held no message of the user’s', async () => {
+    const ledByRosa: Partial<Run> = {
+      status: 'failed',
+      teamId: 'agent:rosa',
+      teamOrigin: 'agent',
+      teamSnapshot: JSON.stringify({
+        name: 'Rosa',
+        members: [
+          {
+            id: 'rosa',
+            name: 'Rosa',
+            role: 'Answers',
+            agent: 'claude',
+            approval: 'ask',
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'rosa' }],
+        instructionBlocks: [],
+      }),
+    };
+    const rosa = { memberId: 'rosa' };
+    const at = new Date(now - MINUTE);
+    await db.seedRun('asked', ledByRosa);
+    await db.seedItem(
+      'asked',
+      1,
+      at,
+      'message',
+      { text: 'go' },
+      {
+        role: 'user',
+      },
+    );
+    await db.seedItem('asked', 2, at, 'error', { message: 'boom' }, rosa);
+    await db.seedRun('woken', ledByRosa);
+    await db.seedItem(
+      'woken',
+      1,
+      at,
+      'message',
+      { text: 'go' },
+      {
+        role: 'user',
+      },
+    );
+    await db.seedItem('woken', 2, at, 'turn_complete', {}, rosa);
+    await db.seedItem('woken', 3, at, 'error', { message: 'boom' }, rosa);
+
+    const board = await service.board();
+
+    expect(
+      Object.fromEntries(
+        board.cards.map((card) => [card.run.id, card.retryRefused ?? false]),
+      ),
+    ).toEqual({ asked: false, woken: true });
   });
 
   it('never shows the manager or an app-own chat, running or not', async () => {
@@ -452,6 +518,49 @@ describe('CommandCenterService.board', () => {
     expect((await service.board()).pendingStarts).toBe(1);
   });
 
+  it('says what the manager itself waits on, never a question it relays for a thread', async () => {
+    await db.seedRun('manager', { commandCenter: true });
+    const open = (requestId: string, toolName: string): void =>
+      approvals.track({
+        runId: 'manager',
+        memberId: 'chat',
+        requestId,
+        toolName,
+        input: null,
+        question: true,
+        respond: () => true,
+      });
+
+    open('relayed', HOST_THREAD_QUESTION_CARD);
+    expect((await service.board()).managerAwaiting).toBeNull();
+
+    open('own', 'ask_user_question');
+    expect((await service.board()).managerAwaiting).toBe('question');
+  });
+
+  it('hands over the manager’s own chat as a card with the reason once its turn failed, among no threads', async () => {
+    await db.seedRun('manager', { commandCenter: true });
+    expect((await service.board()).managerFailed).toBeNull();
+    const fork = db.em.fork();
+    await fork.nativeUpdate(Run, { id: 'manager' }, { status: 'failed' });
+    await db.seedItem('manager', 1, new Date(now), 'error', {
+      message: 'Rate limited.',
+    });
+
+    const board = await service.board(['some-thread']);
+
+    expect(board.cards).toEqual([]);
+    expect(board.managerFailed).toMatchObject({
+      run: { id: 'manager' },
+      failure: 'Rate limited.',
+      finishKey: expect.any(String),
+    });
+    expect(await service.threadOrManager('manager')).toMatchObject({
+      id: 'manager',
+      status: 'failed',
+    });
+  });
+
   it('counts a cardless start the manager asked for that still waits on the user, and no one else’s', async () => {
     await db.seedRun('manager', { commandCenter: true });
     const requests = new CommandCenterThreadStartDao(db.em);
@@ -460,6 +569,7 @@ describe('CommandCenterService.board', () => {
       title: 'Billing cache',
       brief: 'Clear the cache',
       agentKind: null,
+      agentId: null,
       teamSlug: null,
       note: null,
       watch: false,
@@ -925,14 +1035,24 @@ describe('a Dismiss of the card the board serves', () => {
     seq: 5,
     at,
     needsYou: 'Merge it',
+    action: null,
     mainPage: null,
     divergesFromGoals: false,
   };
 
   it.each([
-    ['a flag', { flag: { message: 'Look', seq: 3, at, memberId: null } }, []],
+    [
+      'a flag',
+      { flag: { message: 'Look', seq: 3, at, memberId: null, action: null } },
+      [],
+    ],
     ['a recorded outcome', { outcome: recorded }, []],
     ['an outcome a later reply closed', { outcome: recorded }, [9]],
+    [
+      'an outcome whose merge happened',
+      { outcome: { ...recorded, mergedAt: at } },
+      [],
+    ],
     [
       'an outcome the goals derived',
       {
@@ -941,6 +1061,7 @@ describe('a Dismiss of the card the board serves', () => {
       },
       [],
     ],
+    ['a failure', { status: 'failed' }, []],
   ])('is taken by its finishKey for %s', async (_what, extra, replies) => {
     const db = await commandCenterDb();
     await db.seedRun('thread');
@@ -1011,6 +1132,9 @@ describe('a Dismiss of the card the board serves', () => {
       {} as never,
     );
     const [card] = (await board.board(['thread'])).cards;
+    expect(card!.outcomeOutdated).toBe(
+      replies.length > 0 || _what === 'an outcome whose merge happened',
+    );
 
     await notices.dismissDone('thread', null, card!.finishKey!);
 

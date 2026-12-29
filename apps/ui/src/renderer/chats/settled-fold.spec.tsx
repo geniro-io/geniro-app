@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { settledLineOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import {
   SettledCardHeader,
@@ -91,10 +92,7 @@ describe('useSettledFold and SettledCardHeader', () => {
   it('starts folded once answered: its summary on the header, the body not drawn', () => {
     act(() => root.render(<Settled verdict={true} />));
     expect(toggleOf()?.getAttribute('aria-expanded')).toBe('false');
-    expect(
-      container.querySelector('[data-slot="settled-card-summary"]')
-        ?.textContent,
-    ).toBe('You approved · Dev team');
+    expect(settledLineOf(container)).toBe('You approved · Dev team');
     expect(container.querySelector('[data-slot="card-body"]')).toBeNull();
   });
 
@@ -140,6 +138,31 @@ describe('useSettledFold and SettledCardHeader', () => {
     expect(toggle().dataset.collapsed).toBe('false');
     act(() => root.render(inThread(true)));
     expect(toggle().dataset.collapsed).toBe('true');
+  });
+
+  it('keeps keyboard focus on the fold control when a press opens the card and when one folds it', () => {
+    act(() => root.render(<Settled verdict={true} />));
+    toggleOf()!.focus();
+    for (const expanded of ['true', 'false']) {
+      pressToggle();
+      expect(toggleOf()?.getAttribute('aria-expanded')).toBe(expanded);
+      expect(document.activeElement).toBe(toggleOf());
+    }
+  });
+
+  it('leaves focus where it is when the press did not come from the fold control', () => {
+    act(() =>
+      root.render(
+        <>
+          <input />
+          <Settled verdict={true} />
+        </>,
+      ),
+    );
+    const field = container.querySelector('input')!;
+    field.focus();
+    pressToggle();
+    expect(document.activeElement).toBe(field);
   });
 
   it('never folds a card in the gallery, which draws it whole', () => {

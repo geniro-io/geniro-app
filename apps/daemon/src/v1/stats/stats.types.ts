@@ -7,6 +7,7 @@ import {
   type MemberVerdict,
   ModelPriceWireSchema,
   type RecommendationEvidence,
+  type SideSpend,
   type StageChangeAction,
   type ThreadOutcomeKind,
 } from '../agents/chat.types';
@@ -18,8 +19,8 @@ import {
 } from '../agents/chat.types';
 import type { AgentKind } from '../runs/runs.types';
 
-/** What a turn's spend was for, beside the user's own work: a lessons reflection. */
-export type UsagePurpose = 'lessons' | 'lessons_check' | 'cache_warmup';
+/** What spend was for, beside the user's own work. */
+export type UsagePurpose = 'lessons' | 'lessons_check' | SideSpend['purpose'];
 
 /**
  * One ledger row as its writers hand it over — the shape both the live recorder
@@ -225,6 +226,8 @@ export interface GoalLedgerRow {
   status: GoalStatus;
   /** The member that recorded it; null for the user or a chat. */
   memberId?: string | null;
+  /** Its check did not hold at the end of the run's last turn. */
+  unprovenAtTurnEnd?: boolean | null;
 }
 
 /** A run's recorded thread outcome as the ledger keeps it. */
@@ -306,6 +309,8 @@ export interface LineSnapshotRow {
 /** What the team ledger writes on a run's thread row when the run is created. */
 export interface ThreadVersionStamp {
   slug: string;
+  /** The team based on it the run worked as; null for the team itself. */
+  child: string | null;
   /** Null when the run kept no team copy it can read. */
   version: string | null;
   inferred: boolean | null;
@@ -316,6 +321,8 @@ export interface ThreadLedgerRow {
   runId: string;
   occurredAt: Date;
   slug: string | null;
+  /** The team based on it the run worked as; the one mark of a based team's share that outlives the run. */
+  child: string | null;
   version: string | null;
   inferred: boolean | null;
   /** Whether the metric ledgers watched the run from its creation. */
@@ -680,10 +687,13 @@ export interface LinesPeak {
 export const POLLED_SPEND_SEQ = -1;
 // A run's polled bill is several rows — one per day and model — numbered
 // downward from this one (`polledSpendRows`), so every seq in
-// (PROMPT_CACHE_WARMUP_SEQ, POLLED_SPEND_SEQ] is polled spend and every one above
+// (SIDE_SPEND_SEQ, POLLED_SPEND_SEQ] is polled spend and every one above
 // POLLED_SPEND_SEQ is a turn.
 
-export const PROMPT_CACHE_WARMUP_SEQ = -1_000_000_000;
+export const SIDE_SPEND_SEQ = -1_000_000_000;
+
+/** The `runId` of spend no thread asked for. */
+export const NO_RUN_ID = '';
 
 /**
  * A ledger row that has just been written — a finished turn, or a run's polled
@@ -1089,6 +1099,7 @@ export const ThreadMetricsSchema = z
     goals: GoalFiguresSchema,
     outcomes: ThreadOutcomeCountsSchema,
     tools: z.array(ToolUseSchema).describe('most called first'),
+    toolCalls: z.number().describe('finished calls of every tool'),
     mcpServers: z.array(McpServerUseSchema).describe('most called first'),
     stages: z.array(StageFiguresSchema),
     calls: z
@@ -1138,16 +1149,19 @@ export const UsageStatsWireSchema = z.object({
   byPurpose: z
     .array(UsageGroupWireSchema)
     .describe(
-      "spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads; the user's own work is in no row",
+      "spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message, `thread_title` the naming of threads, `memory_question` the questions about memory entries, `plugin` the agent steps of plugins; the user's own work is in no row",
     ),
+  ownRequests: ChatTotalsWireSchema.describe(
+    'the rows of `byPurpose` added up, the prompt-cache warm-ups left out: what Geniro asked the agents for on its own',
+  ),
   metrics: ThreadMetricsSchema.describe(
     'the threads started in the period: goals, outcomes, and every tool and MCP server called in it',
   ),
 });
 // No `.meta({ id })`: this is a RESPONSE DTO ROOT, and nestjs-zod would then
 // register the component under the id while the route still points at the DTO
-// class name — the dangling `$ref` `setupSwagger` fails the boot on. The nested
-// shapes above carry ids precisely because they are not roots.
+// class name — the dangling `$ref` `setupSwagger` fails the document request
+// on. The nested shapes above carry ids precisely because they are not roots.
 export type UsageStatsWire = z.infer<typeof UsageStatsWireSchema>;
 
 /**
@@ -1650,6 +1664,23 @@ export const TeamFiguresWireSchema = TeamStatsWireSchema.pick({
 });
 // No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
 export type TeamFiguresWire = z.infer<typeof TeamFiguresWireSchema>;
+
+/** What restoring a version changes beside its own team. */
+export const TeamVersionReachSchema = z.object({
+  teams: z
+    .array(z.string())
+    .describe('the other teams that would read differently, by name'),
+  agents: z
+    .array(z.string())
+    .describe("the agents it changes that are not this team's alone, by name"),
+  unchecked: z
+    .boolean()
+    .describe(
+      'a team that could be reached cannot be read, so more may change',
+    ),
+});
+// No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
+export type TeamVersionReachWire = z.infer<typeof TeamVersionReachSchema>;
 
 /** A version written back to the library as the team. */
 export const TeamVersionRestoredSchema = z.object({

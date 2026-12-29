@@ -2,9 +2,15 @@ import { Clock, GripVertical, Pause, Pencil, Play, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { LiveTextarea } from '../components/live-text-fields';
-import { useOwnLiveValue } from '../components/live-value';
+import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import {
+  DictatedActions,
+  FIELD_KINDS,
+  FieldDictationNotice,
+  useFieldDictation,
+} from '../dictation/field-dictation';
 import { goesByItself } from './queued-message-store';
 import {
   SHELF_ACTION_CLASS,
@@ -176,6 +182,17 @@ export function QueuedStrip({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [explainedId, setExplainedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  /** The whole text is selected because the editor opened so, not by the user. */
+  const openingSelection = useRef(false);
+  const voice = useFieldDictation({
+    id: editingId === null ? null : `queue:${editingId}`,
+    root: editorRef,
+    empty: useLiveValueFact(draft, (text) => text === ''),
+    rewrite: draft.set,
+    appends: () => openingSelection.current,
+    kind: FIELD_KINDS.edit,
+  });
   // The daemon's reason is about the MID-TURN channel, so it can only block a
   // press that would use one. With no turn running, Send-now is an ordinary
   // turn start.
@@ -197,6 +214,7 @@ export function QueuedStrip({
     if (editingId !== null) {
       inputRef.current?.focus();
       inputRef.current?.select();
+      openingSelection.current = true;
     }
   }, [editingId]);
 
@@ -236,7 +254,7 @@ export function QueuedStrip({
       role="group"
       aria-label="Queued messages"
       data-slot="queued-rows"
-      className="flex min-w-0 flex-col">
+      className="@container/queue flex min-w-0 flex-col">
       {messages.map((message, index) => {
         const imageCount = message.images.length;
         const lostCount = message.lostImages ?? 0;
@@ -368,64 +386,95 @@ export function QueuedStrip({
                       ? 'it goes out after you answer the question'
                       : 'it goes out when this turn ends'}
                 </span>
-                <LiveTextarea
-                  ref={inputRef}
-                  text={draft}
-                  rows={3}
-                  aria-label={`Edit queued message ${position}`}
-                  // Sized like the composer it is a draft for, not like the row
-                  // it replaced: real leading, real padding, three lines to
-                  // start and a ceiling past which it scrolls rather than
-                  // pushing the transcript off the screen. `resize-y` because
-                  // the one thing a fixed block cannot know is how long THIS
-                  // message is.
-                  className="max-h-48 min-h-24 resize-y text-sm leading-relaxed"
-                  onKeyDown={(event) => {
-                    // One keystroke commits, so an Enter confirming an IME
-                    // composition must not fire on a half-composed word.
-                    if (event.nativeEvent.isComposing) {
-                      return;
-                    }
-                    // Enter inserts a newline here — the whole point of the
-                    // field — so committing moves to the modifier the composer
-                    // itself uses.
-                    if (
-                      event.key === 'Enter' &&
-                      (event.metaKey || event.ctrlKey)
-                    ) {
-                      event.preventDefault();
-                      commit(message.id);
-                    } else if (event.key === 'Escape') {
-                      event.preventDefault();
-                      setEditingId(null);
-                    }
-                  }}
-                />
-                {/* Committing on BLUR is gone with the one-line field, and the
+                <div ref={editorRef} className="flex flex-col gap-2">
+                  <FieldDictationNotice view={voice} />
+                  <LiveTextarea
+                    ref={inputRef}
+                    text={draft}
+                    rows={3}
+                    aria-label={`Edit queued message ${position}`}
+                    // Sized like the composer it is a draft for, not like the row
+                    // it replaced: real leading, real padding, three lines to
+                    // start and a ceiling past which it scrolls rather than
+                    // pushing the transcript off the screen. `resize-y` because
+                    // the one thing a fixed block cannot know is how long THIS
+                    // message is.
+                    className="max-h-48 min-h-24 resize-y text-sm leading-relaxed"
+                    onPointerDown={({ button }) => {
+                      if (button === 0) {
+                        openingSelection.current = false;
+                      }
+                    }}
+                    onSelect={({ currentTarget: field }) => {
+                      if (
+                        field.selectionStart > 0 ||
+                        field.selectionEnd < field.value.length
+                      ) {
+                        openingSelection.current = false;
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key.toLowerCase() === 'a' &&
+                        (event.metaKey || event.ctrlKey)
+                      ) {
+                        openingSelection.current = false;
+                      }
+                      // One keystroke commits, so an Enter confirming an IME
+                      // composition must not fire on a half-composed word.
+                      if (event.nativeEvent.isComposing) {
+                        return;
+                      }
+                      // Enter inserts a newline here — the whole point of the
+                      // field — so committing moves to the modifier the composer
+                      // itself uses.
+                      if (
+                        event.key === 'Enter' &&
+                        (event.metaKey || event.ctrlKey)
+                      ) {
+                        event.preventDefault();
+                        commit(message.id);
+                      } else if (event.key === 'Escape') {
+                        event.preventDefault();
+                        setEditingId(null);
+                      }
+                    }}
+                  />
+                  {/* Committing on BLUR is gone with the one-line field, and the
                     two changes belong together: a block this size is something
                     a user clicks out of to read the transcript behind it, and
                     silently saving on the way out is only tolerable while the
                     edit is one line nobody can lose track of. With the buttons
                     visible, blur has to mean nothing at all — Cancel would
                     otherwise fire it and save the very draft it is discarding. */}
-                <span className="flex items-center gap-1.5">
-                  <span className="mr-auto">⌘↵ to save · Esc to cancel</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-muted-foreground"
-                    onClick={() => setEditingId(null)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => commit(message.id)}>
-                    Save
-                  </Button>
-                </span>
+                  <DictatedActions view={voice} className="gap-1.5">
+                    {(microphone) => (
+                      <>
+                        <span className="mr-auto">
+                          ⌘↵ to save · Esc to cancel
+                        </span>
+                        {microphone}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-muted-foreground"
+                          onClick={() => setEditingId(null)}>
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-sends=""
+                          aria-disabled={voice?.landed || undefined}
+                          onClick={() => commit(message.id)}>
+                          Save
+                        </Button>
+                      </>
+                    )}
+                  </DictatedActions>
+                </div>
               </>
             ) : (
               <>
@@ -438,7 +487,9 @@ export function QueuedStrip({
                     index > 0 && 'border-t border-border',
                     // A phone's row cannot hold a failed message beside its
                     // words, and Retry is pressed on the whole of it.
-                    failed && 'max-sm:flex-wrap max-sm:gap-y-0 max-sm:pt-1',
+                    failed
+                      ? 'max-sm:min-h-[44px] max-sm:flex-wrap max-sm:gap-y-0 max-sm:pt-1 max-sm:pl-0'
+                      : '@max-[560px]/queue:min-h-[44px] @max-[560px]/queue:pl-0',
                   )}>
                   {/* The grip REPLACES the clock rather than joining it. The
                     clock said "this is waiting", which the strip's own heading,
@@ -479,81 +530,87 @@ export function QueuedStrip({
                     }}>
                     <GripVertical className="size-3 shrink-0" />
                   </Button>
+                  {/* A narrow row has no room for the note beside the words, so
+                      there it stands under them. */}
                   <span
+                    data-slot="queued-words"
                     className={cn(
-                      'min-w-[2.5rem] flex-auto truncate',
-                      failed &&
-                        'max-sm:max-h-[30dvh] max-sm:basis-[calc(100%-3.5rem)] max-sm:overflow-y-auto max-sm:whitespace-pre-wrap max-sm:wrap-anywhere',
-                    )}
-                    title={message.text}>
-                    {label}
-                  </span>
-                  {message.text && imageCount > 0 ? (
-                    <span className="shrink-0 whitespace-nowrap">
-                      +{imageCount}
-                      {/* The word goes on a phone while the row says what is
-                        happening to it, so its buttons stay inside. */}
-                      <span className={cn(stated && 'max-sm:hidden')}>
-                        {imageCount === 1 ? ' image' : ' images'}
-                      </span>
-                    </span>
-                  ) : null}
-                  {/* The standing "sends when…" note gives way first and whole:
-                    once it no longer fits it wraps onto a second line this
-                    one-line box clips, rather than shrinking to an ellipsis
-                    that reads as a stray mark (the empty first item is what
-                    lets it wrap at all). A stated note stays whole. */}
-                  {stated || !rowWaits ? (
+                      'contents',
+                      !failed &&
+                        '@max-[560px]/queue:-ml-[6px] @max-[560px]/queue:flex @max-[560px]/queue:min-w-0 @max-[560px]/queue:flex-1 @max-[560px]/queue:flex-wrap @max-[560px]/queue:items-baseline @max-[560px]/queue:gap-x-2',
+                    )}>
                     <span
-                      data-slot="queued-note"
                       className={cn(
-                        'flex h-4 min-w-0 flex-wrap overflow-hidden text-[11.5px] leading-4 text-hint',
-                        stated ? 'shrink-0' : 'shrink-[1000]',
-                        failed && 'max-sm:mr-auto max-sm:pl-10',
-                        // Never fits a phone's row; the shelf's count says it.
-                        !stated && awaitsAnswer && isHead && 'max-sm:hidden',
-                      )}>
-                      <span aria-hidden="true" className="h-full w-0" />
-                      {/* The outcome of a Send-now outranks the standing "sends
+                        'min-w-[2.5rem] flex-auto truncate',
+                        !failed && '@max-[560px]/queue:flex-1',
+                        failed &&
+                          'max-sm:max-h-[30dvh] max-sm:basis-[calc(100%-3.5rem)] max-sm:overflow-y-auto max-sm:whitespace-pre-wrap max-sm:wrap-anywhere',
+                      )}
+                      title={message.text}>
+                      {label}
+                    </span>
+                    {message.text && imageCount > 0 ? (
+                      <span className="shrink-0 whitespace-nowrap">
+                        +{imageCount}
+                        {/* The word goes on a phone while the row says what is
+                        happening to it, so its buttons stay inside. */}
+                        <span className={cn(stated && 'max-sm:hidden')}>
+                          {imageCount === 1 ? ' image' : ' images'}
+                        </span>
+                      </span>
+                    ) : null}
+                    {stated || !rowWaits ? (
+                      <span
+                        data-slot="queued-note"
+                        className={cn(
+                          'shrink-0 truncate text-[11.5px] leading-4 text-hint',
+                          failed
+                            ? 'max-sm:mr-auto max-sm:pl-10'
+                            : '@max-[560px]/queue:basis-full',
+                          // Never fits a phone's row; the shelf's count says it.
+                          !stated && awaitsAnswer && isHead && 'max-sm:hidden',
+                        )}>
+                        {/* The outcome of a Send-now outranks the standing "sends
                     next": the user just acted on THIS row and is owed the
                     answer, where the position note is only ever ambient.
                     Only the HEAD goes out next — the old strip told every row
                     it was next, which on a three-deep queue was true of one. */}
-                      {steer !== null ? (
-                        <span
-                          className="whitespace-nowrap"
-                          title={
-                            steer === 'held'
-                              ? (heldReason ??
-                                'The run would not take it mid-turn — it goes out when this turn ends')
-                              : undefined
-                          }>
-                          {steer === 'sending' ? 'sending…' : 'still queued'}
-                        </span>
-                      ) : failed ? (
-                        <span className="whitespace-nowrap">
-                          sending failed
-                        </span>
-                      ) : !rowWaits ? (
-                        // The when-note is a PROMISE, and a queue that waits for the
-                        // user — paused, or with no turn running whose ending would
-                        // send it — does not make it. There this note is gone rather
-                        // than reworded: the row carries a labelled Send instead,
-                        // which says which row is next by being the one that offers
-                        // the press — and a note beside a button that names the same
-                        // fact is the queue strip saying it twice on one line.
-                        <span
-                          data-slot="queued-when"
-                          title={isHead ? headNote : 'after the first'}
-                          className={cn(
-                            'whitespace-nowrap',
-                            awaitsAnswer && isHead && 'text-attention',
-                          )}>
-                          {isHead ? headNote : 'after the first'}
-                        </span>
-                      ) : null}
-                    </span>
-                  ) : null}
+                        {steer !== null ? (
+                          <span
+                            className="whitespace-nowrap"
+                            title={
+                              steer === 'held'
+                                ? (heldReason ??
+                                  'The run would not take it mid-turn — it goes out when this turn ends')
+                                : undefined
+                            }>
+                            {steer === 'sending' ? 'sending…' : 'still queued'}
+                          </span>
+                        ) : failed ? (
+                          <span className="whitespace-nowrap">
+                            sending failed
+                          </span>
+                        ) : !rowWaits ? (
+                          // The when-note is a PROMISE, and a queue that waits for the
+                          // user — paused, or with no turn running whose ending would
+                          // send it — does not make it. There this note is gone rather
+                          // than reworded: the row carries a labelled Send instead,
+                          // which says which row is next by being the one that offers
+                          // the press — and a note beside a button that names the same
+                          // fact is the queue strip saying it twice on one line.
+                          <span
+                            data-slot="queued-when"
+                            title={isHead ? headNote : 'after the first'}
+                            className={cn(
+                              'whitespace-nowrap',
+                              awaitsAnswer && isHead && 'text-attention',
+                            )}>
+                            {isHead ? headNote : 'after the first'}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </span>
                   <button
                     type="button"
                     data-slot="queued-send-now"

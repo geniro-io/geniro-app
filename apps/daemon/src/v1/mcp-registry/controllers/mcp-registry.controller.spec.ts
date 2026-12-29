@@ -1,5 +1,9 @@
+import 'reflect-metadata';
+
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import type { McpDiscoveryService } from '../services/mcp-discovery.service';
 import type { McpOAuthService } from '../services/mcp-oauth.service';
 import type { McpRegistryService } from '../services/mcp-registry.service';
@@ -21,5 +25,15 @@ describe('McpRegistryController', () => {
     expect(check).toHaveBeenNthCalledWith(2, 'project-1', 'notion', {
       press: true,
     });
+  });
+
+  it('lets a paired device read every place, and still refuses it an Add', () => {
+    const guardsOf = (handler: object): unknown =>
+      Reflect.getMetadata(GUARDS_METADATA, handler);
+
+    expect(guardsOf(McpRegistryController.prototype.overview)).toBeUndefined();
+    expect(guardsOf(McpRegistryController.prototype.add)).toEqual([
+      DesktopOnlyGuard,
+    ]);
   });
 });

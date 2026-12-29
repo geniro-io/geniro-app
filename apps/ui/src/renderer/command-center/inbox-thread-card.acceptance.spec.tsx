@@ -8,6 +8,7 @@ import { boardCard } from '../__fixtures__/board-cards';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { writeStoredQueueState } from '../chats/queued-message-store';
 import {
   type ThreadDoneDismissals,
   ThreadDoneDismissalsContext,
@@ -22,14 +23,14 @@ import {
   type ThreadReplySender,
 } from '../chats/thread-reply';
 import {
-  type ThreadDestinations,
-  ThreadDestinationsContext,
   ThreadIdentityContext,
   ThreadOpenContext,
 } from '../chats/thread-title';
+import { ASK_AFTER_MS } from '../chats/use-suggested-reply';
 import { ThreadArchiveContext } from '../components/thread-archive';
 import type { ThreadIdentity } from '../components/thread-head';
 import { CardLayoutProvider } from '../components/transcript-card';
+import type { DaemonApis } from '../daemon-api';
 import { AttentionCardBody } from './attention-card';
 import type { AttentionCard } from './use-attention-cards';
 
@@ -50,7 +51,6 @@ const HANDLE: DaemonHandle = {
 type BoardCardOptions = NonNullable<Parameters<typeof boardCard>[1]>;
 
 interface Setup {
-  destinations?: ThreadDestinations;
   reply?: ThreadReplySender | null;
   dismiss?: ThreadDoneDismissals['dismiss'];
   identity?: ThreadIdentity;
@@ -123,38 +123,28 @@ async function draw(
     root.render(
       <CardLayoutProvider value="gallery">
         <ThreadOpenContext.Provider value={vi.fn()}>
-          <ThreadDestinationsContext.Provider
-            value={
-              setup.destinations ?? {
-                openChat: vi.fn(),
-                popOut: vi.fn(),
-                goToPage: vi.fn(),
-              }
-            }>
-            <ThreadReplyContext.Provider value={reply}>
-              <ThreadArchiveContext.Provider value={() => vi.fn()}>
-                <ThreadDoneDismissalsContext.Provider value={dismissals}>
-                  <ThreadFinishKeysContext.Provider
-                    value={new Map([[runId, `fk-${runId}`]])}>
-                    <ThreadIdentityContext.Provider value={identities}>
-                      <ThreadContextReaderContext.Provider
-                        value={
-                          setup.pages === undefined
-                            ? null
-                            : readerOf(setup.pages)
-                        }>
-                        <AttentionCardBody
-                          card={card}
-                          onAnswer={() => undefined}
-                          onRetry={setup.onRetry}
-                        />
-                      </ThreadContextReaderContext.Provider>
-                    </ThreadIdentityContext.Provider>
-                  </ThreadFinishKeysContext.Provider>
-                </ThreadDoneDismissalsContext.Provider>
-              </ThreadArchiveContext.Provider>
-            </ThreadReplyContext.Provider>
-          </ThreadDestinationsContext.Provider>
+          <ThreadReplyContext.Provider value={reply}>
+            <ThreadArchiveContext.Provider value={() => vi.fn()}>
+              <ThreadDoneDismissalsContext.Provider value={dismissals}>
+                <ThreadFinishKeysContext.Provider
+                  value={new Map([[runId, `fk-${runId}`]])}>
+                  <ThreadIdentityContext.Provider value={identities}>
+                    <ThreadContextReaderContext.Provider
+                      value={
+                        setup.pages === undefined ? null : readerOf(setup.pages)
+                      }>
+                      <AttentionCardBody
+                        card={card}
+                        onAnswer={() => undefined}
+                        onCloseItem={() => undefined}
+                        onRetry={setup.onRetry}
+                      />
+                    </ThreadContextReaderContext.Provider>
+                  </ThreadIdentityContext.Provider>
+                </ThreadFinishKeysContext.Provider>
+              </ThreadDoneDismissalsContext.Provider>
+            </ThreadArchiveContext.Provider>
+          </ThreadReplyContext.Provider>
         </ThreadOpenContext.Provider>
       </CardLayoutProvider>,
     );
@@ -202,22 +192,33 @@ function failedCard(
   runId: string,
   teamId: string | null = null,
   options: BoardCardOptions = {},
+  led: { teamOrigin?: 'agent' | 'chat'; retryRefused?: boolean } = {},
 ): AttentionCard {
   const card = boardCard(runId, {
     status: 'failed',
     title: 'Flaky e2e',
     ...options,
   });
+  const { teamOrigin = null, retryRefused } = led;
   return {
     key: `failed:${runId}`,
     at: null,
     kind: 'failed',
-    card: { ...card, run: { ...card.run, teamId } },
+    card: {
+      ...card,
+      run: { ...card.run, teamId, teamOrigin },
+      ...(retryRefused === undefined ? {} : { retryRefused }),
+    },
   };
 }
 
+const mainOf = (el: HTMLElement): (string | null)[] =>
+  [...el.querySelectorAll('[data-form="main"]')].map(
+    (button) => button.textContent,
+  );
+
 describe('the Inbox thread card, as the user meets it', () => {
-  it('a decision card shows Needs decision, its summary, what it needs from the user, and exactly one primary button, Reply', async () => {
+  it('a decision card says it needs your decision, its summary, what it needs from the user, and exactly one main button, Reply', async () => {
     const el = await draw(
       decisionCard(
         'r-decision',
@@ -228,7 +229,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     );
 
     expect(slot(el, 'inbox-card-status').textContent).toContain(
-      'Needs decision',
+      'needs your decision',
     );
     expect(slot(el, 'inbox-card-what-happened').textContent).toContain(
       'The badge fix is merged.',
@@ -236,9 +237,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(slot(el, 'inbox-card-needs-you').textContent).toContain(
       'Decide whether to add the ship label to PR #412.',
     );
-    const primary = slot(el, 'inbox-card-primary');
-    expect(primary.querySelectorAll('button')).toHaveLength(1);
-    expect(slot(primary, 'inbox-card-reply').textContent).toContain('Reply');
+    expect(mainOf(el)).toEqual(['Reply']);
   });
 
   it('a finished card whose agent marked an answer shows that answer whole on the card, and keeps the decision', async () => {
@@ -314,7 +313,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(same.querySelector('[data-slot="inbox-card-report"]')).toBeNull();
   });
 
-  it('Reply opens the reply box inside the card, and sending what is typed calls the thread sender with its run id and text', async () => {
+  it('Reply opens the reply box over the buttons, and sending what is typed calls the thread sender with its run id and text', async () => {
     const send = vi.fn(() => Promise.resolve());
     const el = await draw(
       decisionCard(
@@ -330,7 +329,7 @@ describe('the Inbox thread card, as the user meets it', () => {
       slot(el, 'inbox-card-reply').click();
     });
     const box = slot(el, 'inbox-card-reply-box');
-    expect(box.closest('[data-slot="inbox-thread-card"]')).not.toBeNull();
+    expect(box.closest('[data-slot="attention-card-foot"]')).not.toBeNull();
     const field = box.querySelector<HTMLTextAreaElement>('textarea');
     expect(field).not.toBeNull();
     act(() => {
@@ -358,7 +357,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     });
   });
 
-  it("an open reply box takes the primary Reply's place and closes from its own button, keeping the draft", async () => {
+  it('an open reply box leaves the row in its place and closes from its own button, keeping the draft', async () => {
     const el = await draw(
       decisionCard(
         'r-open',
@@ -369,11 +368,12 @@ describe('the Inbox thread card, as the user meets it', () => {
     );
 
     act(() => {
-      slot(slot(el, 'inbox-card-primary'), 'inbox-card-reply').click();
+      slot(el, 'inbox-card-reply').click();
     });
     const box = slot(el, 'inbox-card-reply-box');
-    expect(el.querySelector('[data-slot="inbox-card-primary"]')).toBeNull();
-    expect(el.querySelector('[data-slot="inbox-card-reply"]')).toBeNull();
+    expect(slot(el, 'inbox-card-reply').getAttribute('aria-expanded')).toBe(
+      'true',
+    );
     const field = box.querySelector<HTMLTextAreaElement>('textarea')!;
     act(() => {
       Object.getOwnPropertyDescriptor(
@@ -387,9 +387,8 @@ describe('the Inbox thread card, as the user meets it', () => {
       slot(box, 'inbox-card-reply-close').click();
     });
     expect(el.querySelector('[data-slot="inbox-card-reply-box"]')).toBeNull();
-    const reply = slot(slot(el, 'inbox-card-primary'), 'inbox-card-reply');
     act(() => {
-      reply.click();
+      slot(el, 'inbox-card-reply').click();
     });
     expect(
       slot(el, 'inbox-card-reply-box').querySelector('textarea')!.value,
@@ -404,55 +403,426 @@ describe('the Inbox thread card, as the user meets it', () => {
     );
     const more = slot(el, 'inbox-card-more');
     const go = slot(el, 'inbox-card-go');
-    expect(more.className).toContain('bg-accent');
-    expect(go.className).toContain('bg-accent');
-    expect(more.className).toContain('h-[52px]');
-    expect(go.className).toContain('h-[52px]');
+    expect(more.className).toContain('max-sm:bg-accent');
+    expect(go.className).toContain('max-sm:bg-accent');
+    expect(more.className).toContain('max-sm:h-touch');
+    expect(go.className).toContain('max-sm:h-touch');
   });
 
-  it('on a phone, a finished card leads with Reply, keeps Open chat and Go to thread on the row, and puts Dismiss and Archive behind ⋯', async () => {
+  it('on a phone, a finished card leads with Reply, keeps Open chat on the row, and puts Archive and Hide behind ⋯', async () => {
     stubPhoneViewport();
     const dismiss = vi.fn();
-    const el = await draw(finishedCard('p-1'), 'p-1', {
-      dismiss,
-      destinations: { openChat: null, popOut: null, goToPage: vi.fn() },
-    });
-    expect(slot(el, 'inbox-card-primary').textContent).toContain('Reply');
+    const el = await draw(finishedCard('p-1'), 'p-1', { dismiss });
+    expect(mainOf(el)).toEqual(['Reply']);
     expect(
       [
         ...slot(el, 'inbox-card-row').querySelectorAll<HTMLButtonElement>(
           'button',
         ),
       ].map((node) => node.dataset.slot),
-    ).toEqual(['inbox-card-open-chat', 'inbox-card-go', 'inbox-card-more']);
-    expect(el.querySelector('[data-slot="inbox-card-apart"]')).toBeNull();
-    expect(el.querySelector('[data-slot="inbox-card-new-popup"]')).toBeNull();
+    ).toEqual(['inbox-card-reply', 'inbox-card-more', 'inbox-card-go']);
     expect(await rowMenuLabels(slot(el, 'inbox-card-more'))).toEqual([
-      'Dismiss',
       'Archive',
+      'Hide',
     ]);
 
-    await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Dismiss');
+    await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Hide');
     expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-1', null);
   });
 
-  it('a solo failed card leads with Retry and keeps Archive apart; a team run has no Retry, leads with Reply and has no apart action', async () => {
+  it.each([
+    ['a saved agent’s chat', 'agent'],
+    ['a chat that became a team', 'chat'],
+  ] as const)(
+    'offers Try again on %s unless the daemon says it would refuse it',
+    async (_what, teamOrigin) => {
+      const onRetry = vi.fn(() => Promise.resolve());
+      const led = await draw(
+        failedCard('l-1', `${teamOrigin}:x`, {}, { teamOrigin }),
+        'l-1',
+        { onRetry },
+      );
+      expect(
+        led.querySelector('[data-slot="inbox-card-retry"]'),
+      ).not.toBeNull();
+
+      const refused = await draw(
+        failedCard(
+          'l-2',
+          `${teamOrigin}:x`,
+          {},
+          { teamOrigin, retryRefused: true },
+        ),
+        'l-2',
+        { onRetry },
+      );
+      expect(
+        refused.querySelector('[data-slot="inbox-card-retry"]'),
+      ).toBeNull();
+    },
+  );
+
+  it('a solo failed card leads with Try again; a team run has none and leads with Reply; both keep Archive and Hide apart', async () => {
     const onRetry = vi.fn(() => Promise.resolve());
     const solo = await draw(failedCard('f-1'), 'f-1', { onRetry });
-    const primary = slot(solo, 'inbox-card-primary');
-    expect(primary.querySelectorAll('button')).toHaveLength(1);
-    expect(slot(primary, 'inbox-card-retry').textContent).toContain('Retry');
-    expect(
-      slot(slot(solo, 'inbox-card-apart'), 'inbox-card-archive').textContent,
-    ).toContain('Archive');
+    expect(mainOf(solo)).toEqual(['Try again']);
+    expect(slot(solo, 'inbox-card-archive').textContent).toBe('Archive');
+    expect(slot(solo, 'inbox-card-dismiss').textContent).toBe('Hide');
 
     const team = await draw(failedCard('f-2', 'team-1'), 'f-2', { onRetry });
-    expect(team.querySelector('[data-slot="inbox-card-retry"]')).toBeNull();
-    expect(
-      slot(slot(team, 'inbox-card-primary'), 'inbox-card-reply').textContent,
-    ).toContain('Reply');
-    expect(
-      team.querySelectorAll('[data-slot="inbox-card-apart"] button'),
-    ).toHaveLength(0);
+    expect(mainOf(team)).toEqual(['Reply']);
+    expect(slot(team, 'inbox-card-dismiss').textContent).toBe('Hide');
+  });
+});
+
+describe("a suggested reply in an Inbox card's Reply", () => {
+  const quiet = (): (() => void) => () => undefined;
+
+  function suggestingSender() {
+    const heard = { changed: () => {}, lost: () => {} };
+    const api = {
+      suggestReply: vi.fn().mockResolvedValue({
+        status: 'ready',
+        id: 'sr_1',
+        text: 'Merge it',
+        reason: null,
+        afterSeq: 3,
+      }),
+      reportSuggestedReply: vi
+        .fn<DaemonApis['suggestedReplies']['reportSuggestedReply']>()
+        .mockResolvedValue({ counted: true }),
+    };
+    return {
+      send: vi.fn(() => Promise.resolve()),
+      upload: vi.fn(() => Promise.resolve('')),
+      heard,
+      suggestions: {
+        api,
+        client: {
+          onReconnect: quiet,
+          onDisconnect: (listener: () => void) => {
+            heard.lost = listener;
+            return () => {};
+          },
+          onSuggestedRepliesChanged: (listener: () => void) => {
+            heard.changed = listener;
+            return () => {};
+          },
+          onSuggestedReplyClosed: quiet,
+        },
+      },
+    };
+  }
+
+  const pause = (): Promise<void> =>
+    act(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ASK_AFTER_MS + 100);
+        }),
+    );
+
+  async function openReply(
+    card: AttentionCard,
+    runId: string,
+  ): Promise<{
+    el: HTMLElement;
+    sender: ReturnType<typeof suggestingSender>;
+    field: HTMLTextAreaElement;
+  }> {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const sender = suggestingSender();
+    const el = await draw(card, runId, { reply: sender });
+    await act(async () => {
+      slot(el, 'inbox-card-reply').click();
+    });
+    return {
+      el,
+      sender,
+      field: slot(el, 'inbox-card-reply-box').querySelector('textarea')!,
+    };
+  }
+
+  const press = async (
+    field: HTMLTextAreaElement,
+    key: string,
+  ): Promise<void> => {
+    await act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key,
+          code: key,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  };
+
+  it.each([
+    ['finished', () => finishedCard('r-done')],
+    ['decision', () => decisionCard('r-done', 'Say which label.', 'Shipped.')],
+  ])(
+    'asks once for a %s card, takes it on Tab and sends it on the Enter after',
+    async (_kind, make) => {
+      const { el, sender, field } = await openReply(make(), 'r-done');
+      await pause();
+
+      expect(
+        sender.suggestions.api.suggestReply,
+      ).toHaveBeenCalledExactlyOnceWith({ runId: 'r-done' });
+      expect(slot(el, 'suggested-reply').textContent).toContain('Merge it');
+      await press(field, 'Tab');
+      expect(field.value).toBe('Merge it');
+      expect(sender.send).not.toHaveBeenCalled();
+
+      await press(field, 'Enter');
+      expect(sender.send).toHaveBeenCalledExactlyOnceWith('r-done', {
+        text: 'Merge it',
+        clientMessageId: expect.any(String),
+      });
+      expect(
+        sender.suggestions.api.reportSuggestedReply.mock.calls.map(
+          ([{ reportSuggestedReplyDto }]) => reportSuggestedReplyDto.outcome,
+        ),
+      ).toEqual(['shown', 'used', 'sent_as_is']);
+    },
+  );
+
+  function teamAtWork(runId: string, rootsWorking: number): AttentionCard {
+    const card = decisionCard(runId, 'Say which label.', 'Shipped.');
+    if (card.kind !== 'decision') {
+      throw new Error('expected a decision card');
+    }
+    return {
+      ...card,
+      card: {
+        ...card.card,
+        run: {
+          ...card.card.run,
+          teamId: 'team-1',
+          status: 'running',
+          rootsWorking,
+        },
+      },
+    };
+  }
+
+  it('asks from a team whose lead has replied while its members work', async () => {
+    const { sender } = await openReply(teamAtWork('r-team', 0), 'r-team');
+    await pause();
+
+    expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a failed team thread', () => failedCard('r-fail', 'team-1')],
+    ['a team whose lead is at work', () => teamAtWork('r-fail', 1)],
+    [
+      'a chat back at work',
+      () => finishedCard('r-fail', { status: 'running' }),
+    ],
+  ])('asks nothing from %s', async (_name, make) => {
+    const { el, sender } = await openReply(make(), 'r-fail');
+    await pause();
+
+    expect(sender.suggestions.api.suggestReply).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-slot="suggested-reply"]')).toBeNull();
+  });
+
+  it.each([
+    ['a paused queue', true, 0],
+    ['no queue', false, 1],
+  ])('reads a thread with %s as it opens', async (_name, queued, asks) => {
+    if (queued) {
+      writeStoredQueueState({
+        queues: {
+          'r-queued': [{ id: 'q1', text: 'also the tests', images: [] }],
+        },
+        paused: new Set(['r-queued']),
+        sending: {},
+      });
+    }
+    const { sender } = await openReply(finishedCard('r-queued'), 'r-queued');
+    await pause();
+
+    expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(asks);
+  });
+
+  it('asks nothing of a field the user left before the pause passed', async () => {
+    const { sender, field } = await openReply(finishedCard('r-left'), 'r-left');
+    await act(async () => field.blur());
+    await pause();
+
+    expect(sender.suggestions.api.suggestReply).not.toHaveBeenCalled();
+    await act(async () => field.focus());
+    await pause();
+    expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(1);
+  });
+
+  async function shownThenLeft(runId: string) {
+    const opened = await openReply(finishedCard(runId), runId);
+    await pause();
+    await act(async () => opened.field.blur());
+    expect(slot(opened.el, 'suggested-reply').textContent).toContain(
+      'Merge it',
+    );
+    return opened;
+  }
+
+  it('takes a shown reply away when suggestions are switched off while focus is off the field', async () => {
+    const { el, sender } = await shownThenLeft('r-off');
+    sender.suggestions.api.suggestReply.mockResolvedValue({
+      status: 'none',
+      id: null,
+      text: null,
+      reason: 'off',
+      afterSeq: 3,
+    });
+    await act(async () => sender.heard.changed());
+    await pause();
+
+    expect(el.querySelector('[data-slot="suggested-reply"]')).toBeNull();
+  });
+
+  it('keeps a ready reply while the daemon is out of reach', async () => {
+    const { el, sender } = await shownThenLeft('r-away');
+    await act(async () => {
+      sender.heard.lost();
+      sender.heard.changed();
+    });
+    await pause();
+
+    expect(slot(el, 'suggested-reply').textContent).toContain('Merge it');
+    expect(sender.suggestions.api.suggestReply).toHaveBeenCalledTimes(1);
+  });
+
+  const outcomesOf = (sender: ReturnType<typeof suggestingSender>): string[] =>
+    sender.suggestions.api.reportSuggestedReply.mock.calls.map(
+      ([{ reportSuggestedReplyDto }]) => reportSuggestedReplyDto.outcome,
+    );
+
+  const type = (field: HTMLTextAreaElement, value: string): Promise<void> =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+  const closeInbox = (): void => {
+    const { root, container } = mounted.pop()!;
+    act(() => root.unmount());
+    container.remove();
+  };
+
+  async function reopen(
+    card: AttentionCard,
+    runId: string,
+    sender: ReturnType<typeof suggestingSender>,
+  ): Promise<HTMLTextAreaElement> {
+    const el = await draw(card, runId, { reply: sender });
+    return slot(el, 'inbox-card-reply-box').querySelector('textarea')!;
+  }
+
+  async function takeAndClose(
+    runId: string,
+  ): Promise<ReturnType<typeof suggestingSender>> {
+    const { sender, field } = await openReply(finishedCard(runId), runId);
+    await pause();
+    await press(field, 'Tab');
+    closeInbox();
+    return sender;
+  }
+
+  it.each([
+    ['as it was', null, 'sent_as_is'],
+    ['rewritten', 'Merge it tomorrow', 'sent_edited'],
+  ])(
+    'counts a reply taken before the Inbox closed and sent %s after',
+    async (_how, rewritten, outcome) => {
+      const runId = `r-${outcome}`;
+      const sender = await takeAndClose(runId);
+      const field = await reopen(finishedCard(runId), runId, sender);
+      expect(sender.send).not.toHaveBeenCalled();
+      if (rewritten !== null) {
+        await type(field, rewritten);
+      }
+      await press(field, 'Enter');
+
+      expect(sender.send).toHaveBeenCalledTimes(1);
+      expect(outcomesOf(sender)).toEqual(['shown', 'used', outcome]);
+    },
+  );
+
+  it('counts nothing as sent when the reply taken was erased and the Reply opened again on other words', async () => {
+    const { sender, field } = await openReply(
+      finishedCard('r-erased'),
+      'r-erased',
+    );
+    await pause();
+    await press(field, 'Tab');
+    await type(field, '');
+    closeInbox();
+
+    const el = await draw(finishedCard('r-erased'), 'r-erased', {
+      reply: sender,
+    });
+    await act(async () => slot(el, 'inbox-card-reply').click());
+    const again = slot(el, 'inbox-card-reply-box').querySelector('textarea')!;
+    await type(again, 'Hold it until Monday');
+    await press(again, 'Enter');
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    expect(outcomesOf(sender)).toEqual(['shown', 'used']);
+  });
+
+  it('counts a reply on its way as sent, though the field was erased for the next words meanwhile', async () => {
+    const { sender, field } = await openReply(finishedCard('r-out'), 'r-out');
+    await pause();
+    await press(field, 'Tab');
+    let land!: () => void;
+    sender.send.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        land = resolve;
+      }),
+    );
+    await press(field, 'Enter');
+    await type(field, '');
+    await type(field, 'And tell me when it is out');
+    await act(async () => land());
+
+    expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
+    await press(field, 'Enter');
+    expect(sender.send).toHaveBeenCalledTimes(2);
+    expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
+  });
+
+  it('counts it once when the send is refused and retried from the Not sent card', async () => {
+    const sender = await takeAndClose('r-refused');
+    sender.send.mockRejectedValueOnce(new Error('the thread refused it'));
+    await press(
+      await reopen(finishedCard('r-refused'), 'r-refused', sender),
+      'Enter',
+    );
+    expect(outcomesOf(sender)).toEqual(['shown', 'used']);
+    closeInbox();
+
+    const finished = finishedCard('r-refused');
+    if (finished.kind !== 'finished') {
+      throw new Error('expected a finished card');
+    }
+    const notSent: AttentionCard = {
+      key: 'unsent-reply:r-refused',
+      at: null,
+      kind: 'unsent-reply',
+      card: finished.card,
+    };
+    await press(await reopen(notSent, 'r-refused', sender), 'Enter');
+
+    expect(sender.send).toHaveBeenCalledTimes(2);
+    expect(sender.send.mock.calls[1]).toEqual(sender.send.mock.calls[0]);
+    expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
   });
 });

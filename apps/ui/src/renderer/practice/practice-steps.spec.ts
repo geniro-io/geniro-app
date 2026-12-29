@@ -40,8 +40,6 @@ function project(
     id: 'p1',
     name: 'Shop',
     folder: '/practice/shop-website',
-    agentKind: null,
-    model: null,
     teamSlug: null,
     instructionBlocks: [],
     ...overrides,
@@ -53,7 +51,7 @@ function facts(overrides: Partial<PracticeFacts> = {}): PracticeFacts {
     runs: [run()],
     project: null,
     runConfigs: [],
-    overlay: null,
+    teamChanges: null,
     ...overrides,
   };
 }
@@ -90,23 +88,15 @@ describe('reachedSteps', () => {
     ]).toEqual(['group']);
   });
 
-  it('ticks project only with an agent and a model, or a team, not an agent alone', () => {
-    const agentOnly = project({ agentKind: 'claude', model: null });
-    const modelOnly = project({ agentKind: null, model: 'sonnet' });
-    const withModel = project({ agentKind: 'claude', model: 'sonnet' });
-    const withTeam = project({ teamSlug: 'support' });
-
+  it('ticks project for any project in the sample folder, and team once it works as one', () => {
     expect([
-      ...reachedSteps(facts({ project: agentOnly }), EMPTY_PRACTICE_SAMPLE),
-    ]).toEqual([]);
-    expect([
-      ...reachedSteps(facts({ project: modelOnly }), EMPTY_PRACTICE_SAMPLE),
-    ]).toEqual([]);
-    expect([
-      ...reachedSteps(facts({ project: withModel }), EMPTY_PRACTICE_SAMPLE),
+      ...reachedSteps(facts({ project: project() }), EMPTY_PRACTICE_SAMPLE),
     ]).toEqual(['project']);
     expect([
-      ...reachedSteps(facts({ project: withTeam }), EMPTY_PRACTICE_SAMPLE),
+      ...reachedSteps(
+        facts({ project: project({ teamSlug: 'support' }) }),
+        EMPTY_PRACTICE_SAMPLE,
+      ),
     ]).toEqual(['project', 'team']);
   });
 
@@ -118,7 +108,7 @@ describe('reachedSteps', () => {
         facts({ project: project(), runConfigs: configs }),
         EMPTY_PRACTICE_SAMPLE,
       ),
-    ]).toEqual([]);
+    ]).toEqual(['project']);
     expect([
       ...reachedSteps(
         facts({
@@ -127,7 +117,7 @@ describe('reachedSteps', () => {
         }),
         EMPTY_PRACTICE_SAMPLE,
       ),
-    ]).toEqual(['config']);
+    ]).toEqual(['project', 'config']);
     expect([
       ...reachedSteps(
         facts({ project: null, runConfigs: [{ id: 'c2', projectId: 'p1' }] }),
@@ -197,7 +187,7 @@ describe('withReachedSteps', () => {
     const next = withReachedSteps(
       practice(),
       facts({
-        project: project({ agentKind: 'claude', model: 'sonnet' }),
+        project: project(),
         runConfigs: [{ id: 'c1', projectId: 'p1' }],
       }),
     );
@@ -212,7 +202,7 @@ describe('withReachedSteps', () => {
       sample: { ...EMPTY_PRACTICE_SAMPLE, projectId: 'p1' },
     });
     const withProject = facts({
-      project: project({ agentKind: 'claude', model: 'sonnet' }),
+      project: project(),
       runConfigs: [{ id: 'c1', projectId: 'p1' }],
     });
 
@@ -228,7 +218,7 @@ describe('withReachedSteps', () => {
     const added = withReachedSteps(
       next as PracticeProgress,
       facts({
-        project: project({ agentKind: 'claude', model: 'sonnet' }),
+        project: project(),
         runConfigs: [
           { id: 'c1', projectId: 'p1' },
           { id: 'c2', projectId: 'p1' },
@@ -507,7 +497,7 @@ describe('the team and project rule steps', () => {
             teamSlug: 'crew',
             instructionBlocks: [{ id: 'b1', title: 'Empty', text: '   ' }],
           }),
-          overlay: {
+          teamChanges: {
             members: { reviewer: { extraInstructions: '  ' } },
             instructionBlocks: [
               { id: 'o1', title: 'x', text: '', audience: 'everyone' },
@@ -520,7 +510,7 @@ describe('the team and project rule steps', () => {
     expect(
       reachedSteps(
         facts({
-          overlay: { members: { reviewer: { extraInstructions: 'x' } } },
+          teamChanges: { members: { reviewer: { extraInstructions: 'x' } } },
         }),
         EMPTY_PRACTICE_SAMPLE,
       ).has('rule'),

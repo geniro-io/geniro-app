@@ -72,7 +72,7 @@ describe('thread message rows in the transcript', () => {
       '[data-slot="thread-event-card"]',
     );
     expect(card?.dataset.kind).toBe('woken');
-    expect(card?.textContent).toContain('Woken by a message from');
+    expect(card?.textContent).toContain('Went on after a message from');
     expect(card?.textContent).toContain('Pelican');
     expect(el.textContent).not.toContain('Woken by a message from Pelican.');
   });
@@ -83,7 +83,7 @@ describe('thread message rows in the transcript', () => {
         item={systemRow({
           severity: 'info',
           message:
-            'Message to "Otter" waits, because the user stopped that thread.',
+            'Message to "Otter" waits, because the user stopped that chat.',
           threadMessageSent: {
             toRunId: 'r-otter',
             title: 'Otter',
@@ -100,7 +100,7 @@ describe('thread message rows in the transcript', () => {
     expect(sent?.dataset.kind).toBe('sent');
     expect(
       sent?.querySelector('[data-slot="thread-event-outcome"]')?.textContent,
-    ).toBe('Waits, because the user stopped that thread');
+    ).toBe('Waits, because the user stopped that chat');
   });
 
   it('draws a finished thread as its card, not as the bare done line', () => {

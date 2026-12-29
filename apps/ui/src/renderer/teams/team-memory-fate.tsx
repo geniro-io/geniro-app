@@ -29,21 +29,39 @@ const FATES: readonly {
 /** The most entries one read counts before the dialog says "or more". */
 const COUNT_LIMIT = 200;
 
-/** How many memories are filed under one team or project, waiting ones included and forgotten ones only when asked for, as its delete dialog words it; null when the count failed. */
+type Filed = (
+  { scope: 'team'; teamSlug: string } | { scope: 'project'; projectId: string }
+) & { status?: 'forgotten' };
+
+export interface FiledMemories {
+  /** As a delete dialog words it; null when the count failed. */
+  count: string | null;
+  /** When the newest of them was last saved; the daemon lists that one first. */
+  newestSavedAt: string | null;
+}
+
+/** The memories filed under one team or project, waiting ones included and forgotten ones only when asked for. */
+export function readFiledMemories(
+  memoriesApi: DaemonApis['memories'],
+  filed: Filed,
+): Promise<FiledMemories> {
+  return memoriesApi.listMemories({ ...filed, limit: COUNT_LIMIT }).then(
+    (list) => ({
+      count:
+        list.next === null
+          ? String(list.memories.length)
+          : `${list.memories.length} or more`,
+      newestSavedAt: list.memories[0]?.updatedAt ?? null,
+    }),
+    () => ({ count: null, newestSavedAt: null }),
+  );
+}
+
 export function countMemories(
   memoriesApi: DaemonApis['memories'],
-  filed: (
-    | { scope: 'team'; teamSlug: string }
-    | { scope: 'project'; projectId: string }
-  ) & { status?: 'forgotten' },
+  filed: Filed,
 ): Promise<string | null> {
-  return memoriesApi.listMemories({ ...filed, limit: COUNT_LIMIT }).then(
-    (list) =>
-      list.next === null
-        ? String(list.memories.length)
-        : `${list.memories.length} or more`,
-    () => null,
-  );
+  return readFiledMemories(memoriesApi, filed).then((read) => read.count);
 }
 
 /**

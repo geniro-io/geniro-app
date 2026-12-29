@@ -6,12 +6,23 @@ import { AddPersonCard, PersonCard, PersonGrid } from './person-card';
 
 const PEOPLE: readonly {
   name: string;
+  aside?: string;
   job: string;
   mark?: string;
   foot: string;
 }[] = [
-  { name: 'Mira', job: 'Manager', foot: 'Opus 5.6 · high' },
-  { name: 'Kenji', job: 'Senior Engineer', foot: 'Opus 5.6 · xhigh' },
+  {
+    name: 'Mira',
+    aside: 'Manager',
+    job: 'Routes the work and reports back.',
+    foot: 'Claude · Opus 5.6',
+  },
+  {
+    name: 'Kenji',
+    aside: 'Senior Engineer',
+    job: 'Builds the hard changes: reproduces a failure first, keeps every step small and hands over only what the tests prove, whoever asked for it.',
+    foot: 'Claude · Opus 5.6',
+  },
   { name: 'Tess', job: '', foot: 'Codex · high' },
   {
     name: 'Dmitri-Alexander the Third of the Platform Team',
@@ -30,13 +41,14 @@ function face(name: string) {
 function Grid(): React.JSX.Element {
   return (
     <PersonGrid label="Members">
-      {PEOPLE.map(({ name, job, mark, foot }, index) => (
+      {PEOPLE.map(({ name, aside, job, mark, foot }, index) => (
         <PersonCard
           key={name}
           label={`Open ${name}`}
           onOpen={() => {}}
           avatar={face(name)}
           name={name}
+          aside={aside}
           job={job}
           mark={mark}
           selected={index === 1}
@@ -61,7 +73,7 @@ const meta = {
   },
   decorators: [
     (story) => (
-      <div className="w-[240px]">
+      <div className="w-[520px]">
         <PersonGrid label="Members">{story()}</PersonGrid>
       </div>
     ),

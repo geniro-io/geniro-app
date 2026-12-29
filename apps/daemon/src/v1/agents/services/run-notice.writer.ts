@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { appendFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import { environment } from '../../../environments';
 import type { ItemKind } from '../../runs/runs.types';
 import type { AgentEvent } from '../adapters/adapter.types';
 import type { AttachmentWire, HostRowWire } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
-import { mapEventToItem } from '../utils/event-to-item';
+import { mapEventToItem, type MappedItem } from '../utils/event-to-item';
 import { literalAnswer, literalMark } from '../utils/literal-answer';
 import { persistItemAndEmit } from '../utils/persist-item';
 import { AgentEventBus } from './agent-events.bus';
@@ -16,12 +19,15 @@ import { AgentSessionRegistry } from './agent-session.registry';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 
+export const SHOWN_NOTICES_FILE = 'shown-notices';
+
 /** Writes a run-level row for something geniro did outside any turn. */
 @Injectable()
 export class RunNoticeWriter {
   private readonly logger = new Logger(RunNoticeWriter.name);
-  /** The `oncePerRun` notices of this launch: a team's members start at once. */
-  private readonly told = new Set<string>();
+  /** The once-only notices of this launch, each with the newest try at its row: a team's members start at once. */
+  private readonly tries = new Map<string, Promise<boolean>>();
+  private readonly shownPath: string;
 
   constructor(
     private readonly em: EntityManager,
@@ -31,35 +37,99 @@ export class RunNoticeWriter {
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
     @Optional() sessions?: AgentSessionRegistry,
+    @Optional() shownPath?: string,
   ) {
+    this.shownPath =
+      shownPath ?? join(environment.userDataDir, SHOWN_NOTICES_FILE);
     if (sessions !== undefined) {
       sessions.tellRunOnce = (runId, notice) => void this.once(runId, notice);
     }
   }
 
-  /** Never throws. The thread is asked too, so a restarted daemon does not repeat the row. */
-  private async once(runId: string, notice: AgentEvent): Promise<void> {
+  private once(runId: string, notice: AgentEvent): Promise<boolean> {
+    const perInstall =
+      notice.type === 'notice' && notice.oncePerInstall !== undefined;
     const row = mapEventToItem(notice)!;
     const { id } = row.payload as { id: string };
-    const key = `${runId} ${id}`;
-    if (this.told.has(key)) {
-      return;
-    }
-    this.told.add(key);
+    const key = perInstall ? id : `${runId} ${id}`;
+    const attempt = (this.tries.get(key) ?? Promise.resolve(false)).then(
+      (told) => told || this.tell(runId, row, id, perInstall),
+    );
+    this.tries.set(key, attempt);
+    return attempt;
+  }
+
+  /** Never rejects, so the next in line still gets its try. The rows are asked too, so a restarted daemon does not repeat the row. */
+  private async tell(
+    runId: string,
+    row: MappedItem,
+    id: string,
+    perInstall: boolean,
+  ): Promise<boolean> {
+    const report = (err: unknown): false => {
+      this.logger.error(
+        `run ${runId} ${id} notice: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
+    };
     try {
-      const rows = await this.itemDao.rowsByPayloadId(runId, ['system'], [id]);
       if (
-        rows.length > 0 ||
-        (await this.write(runId, row.kind, row.role, row.payload))
+        perInstall
+          ? await this.shownOnThisMac(id)
+          : (await this.itemDao.rowsByPayloadId(runId, ['system'], [id]))
+              .length > 0
       ) {
-        return;
+        return true;
+      }
+      if (!(await this.write(runId, row.kind, row.role, row.payload))) {
+        return false;
       }
     } catch (err) {
-      this.logger.error(
-        `run ${runId} could not look for its ${id} notice: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      return report(err);
     }
-    this.told.delete(key);
+    if (perInstall) {
+      await this.markShown(id).catch(report);
+    }
+    return true;
+  }
+
+  /** Never throws: a launch carries what was already told before anything can delete the rows, and must not stop on it. */
+  async rememberShown(ids: readonly string[]): Promise<void> {
+    for (const id of ids) {
+      try {
+        await this.shownOnThisMac(id);
+      } catch (err) {
+        this.logger.error(
+          `notice ${id} could not be carried over: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  }
+
+  private async shownOnThisMac(id: string): Promise<boolean> {
+    if ((await this.markedShown()).includes(id)) {
+      return true;
+    }
+    if (!(await this.itemDao.openableRunHoldsPayloadId('system', id))) {
+      return false;
+    }
+    await this.markShown(id);
+    return true;
+  }
+
+  private async markedShown(): Promise<string[]> {
+    try {
+      return (await readFile(this.shownPath, 'utf8')).split('\n');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        return [];
+      }
+      throw err;
+    }
+  }
+
+  private async markShown(id: string): Promise<void> {
+    await appendFile(this.shownPath, `${id}\n`);
   }
 
   /** Never throws; a deleted run gets no row. */
@@ -113,7 +183,13 @@ export class RunNoticeWriter {
     message: string,
     fields?: Pick<
       HostRowWire,
-      'threadDone' | 'waitingItems' | 'settingsNotice' | 'startFailed'
+      | 'threadDone'
+      | 'waitingItems'
+      | 'settingsNotice'
+      | 'startFailed'
+      | 'goalEvent'
+      | 'pluginMessage'
+      | 'pluginStart'
     >,
   ): Promise<boolean> {
     const payload: HostRowWire = {

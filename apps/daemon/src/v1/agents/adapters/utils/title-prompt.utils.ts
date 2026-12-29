@@ -14,6 +14,9 @@ import type { AgentTitleInput } from '../adapter.types';
  * name a conversation, and the rest is detail nobody titles by.
  */
 
+export const TITLE_SYSTEM_PROMPT =
+  'You name conversations for a list of chats, and answer with the title alone.';
+
 /** How much of each side of the exchange the prompt quotes. */
 export const TITLE_EXCERPT_MAX_CHARS = 1_200;
 

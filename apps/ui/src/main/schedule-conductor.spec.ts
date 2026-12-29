@@ -46,6 +46,9 @@ function daemon(fires: ReturnType<typeof dueFire>[], anyEnabled = true) {
   const fetchMock = vi.fn(
     async (url: string | URL, init?: RequestInit): Promise<Response> => {
       const path = new URL(String(url)).pathname;
+      if (path === '/v1/plugins/schedules/waiting') {
+        return reply(200, '{"waiting":true}');
+      }
       if (path === '/v1/schedules/due') {
         dueCalls += 1;
         return reply(200, JSON.stringify({ fires, anyEnabled }));
@@ -92,7 +95,9 @@ function deps(
     agentOptions: () => ({ claude: { browserTools: true } }),
     customInstructions: () => '',
     replyLanguage: () => '',
+    twelveHourClock: () => true,
     holdDaemon: vi.fn(),
+    holdForPlugins: vi.fn(),
     log: vi.fn(),
     intervalMs: 5,
     ...over,
@@ -105,6 +110,20 @@ afterEach(() => {
 });
 
 describe('ScheduleConductor', () => {
+  it('holds the daemon up for a plugin’s schedule with no schedule of a project, and through an unread answer', async () => {
+    const { fetchMock } = daemon([], false);
+    vi.stubGlobal('fetch', fetchMock);
+    const d = deps();
+    const conductor = new ScheduleConductor(d);
+
+    await conductor.tick();
+    fetchMock.mockRejectedValue(new Error('busy'));
+    await conductor.tick();
+
+    expect(d.holdDaemon).toHaveBeenLastCalledWith(false);
+    expect(vi.mocked(d.holdForPlugins).mock.calls).toEqual([[true]]);
+  });
+
   it('prepares a worktree and starts the claimed fire on its branch with the snapshot', async () => {
     const { fetchMock, starts } = daemon([dueFire('f1')]);
     vi.stubGlobal('fetch', fetchMock);
@@ -126,6 +145,7 @@ describe('ScheduleConductor', () => {
           branch: 'geniro/sched-nightly-20261204-0300',
           startSha: START_SHA,
           startDirty: false,
+          twelveHourClock: true,
         }),
       },
     ]);

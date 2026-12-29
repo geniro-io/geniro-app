@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { type GitInfo } from '../../shared/contracts';
 import { aProject } from '../__fixtures__/projects';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { WherePill, type WhereProject } from './where-pill';
 
@@ -89,7 +90,42 @@ const rowNamed = (el: HTMLElement, label: string): HTMLElement =>
   ].find((row) => row.textContent?.includes(label))!;
 
 describe('WherePill on a narrow screen', () => {
+  it('leaves the branch to its sheet, so the folder keeps its name', () => {
+    stubPhoneViewport();
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const el = render({ projects: [], projectId: null });
+
+    expect(pill(el).textContent).not.toContain('main');
+    expect(pill(el).title).toContain('main');
+    press(pill(el));
+    expect(rowNamed(document.body, 'Branch').textContent).toContain('main');
+  });
+
   const classes = (el: Element): string[] => el.className.split(' ');
+
+  it('names the branch on a paired phone, where it can only be read', () => {
+    stubPhoneViewport();
+    runtime.remote = true;
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      runtime.remote = false;
+    });
+    const branch = 'feature/sign-in-redirect-loop-on-mobile';
+    const onSwitchBranch = vi.fn();
+    const el = render({ git: { ...GIT, branch }, onSwitchBranch });
+    press(pill(el));
+    const row = rowNamed(document.body, 'Branch') as HTMLButtonElement;
+    const name = row.querySelector('[data-slot="composer-panel-row-hint"]')!;
+
+    expect(name.textContent).toBe(branch);
+    expect(row.textContent).toContain('On your Mac');
+    expect(row.disabled).toBe(true);
+    press(row);
+    expect(onSwitchBranch).not.toHaveBeenCalled();
+    expect(
+      document.querySelector('[data-slot="composer-panel-back"]'),
+    ).toBeNull();
+  });
 
   it('can shrink with its container, so long folder and branch names truncate instead of spilling off', () => {
     const el = render({
@@ -112,7 +148,7 @@ describe('WherePill on a narrow screen', () => {
         (node) => node.textContent === name,
       )!;
     expect(classes(span('acme-platform-web-frontend-monorepo'))).toEqual(
-      expect.arrayContaining(['truncate', 'max-sm:shrink-0']),
+      expect.arrayContaining(['truncate', 'min-w-0']),
     );
     expect(classes(span('feature/sign-in-redirect-loop-on-mobile'))).toEqual(
       expect.arrayContaining(['truncate', 'min-w-0']),
@@ -133,7 +169,7 @@ describe('WherePill', () => {
     const name = [...pill(el).querySelectorAll('span')].find(
       (node) => node.textContent === 'Atlas',
     )!;
-    expect(pill(el).textContent).toBe('inAtlas·geniro-app·main');
+    expect(pill(el).textContent).toBe('Atlas·geniro-app·main');
     expect(name.className.split(' ')).toContain('max-sm:max-w-[80px]');
   });
 

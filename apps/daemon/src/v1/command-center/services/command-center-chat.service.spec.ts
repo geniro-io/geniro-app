@@ -14,14 +14,19 @@ import {
 import type { RunWire } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ChatService } from '../../agents/services/chat.service';
+import type { RunAgentCopy } from '../../agents/utils/run-agent-copy';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
+import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import type { TeamMember } from '../../teams/teams.types';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import type { StartCommandCenterChatInput } from '../command-center.types';
 import { CommandCenterRosterDao } from '../dao/command-center-roster.dao';
+import { UserItemDao } from '../dao/user-item.dao';
 import { managerFolderPath } from '../utils/manager-folder';
 import type { CommandCenterService } from './command-center.service';
 import { CommandCenterChatService } from './command-center-chat.service';
 import type { CommandCenterEventBus } from './command-center-events.bus';
+import { UserItemsService } from './user-items.service';
 
 const MANAGER = 'manager-1';
 const START = { agentKind: 'claude' } as StartCommandCenterChatInput;
@@ -37,6 +42,8 @@ describe('CommandCenterChatService', () => {
     createChat: ReturnType<typeof vi.fn>;
     refreshTeamInstructions: ReturnType<typeof vi.fn>;
     offeredApproval: ReturnType<typeof vi.fn>;
+    initialApproval: Mock;
+    followSavedAgent: Mock;
     deleteCommandCenterChats: ReturnType<typeof vi.fn>;
     moveChatFolder: Mock;
   };
@@ -46,6 +53,7 @@ describe('CommandCenterChatService', () => {
   };
   let events: { publishChanged: ReturnType<typeof vi.fn> };
   let roster: CommandCenterRosterDao;
+  let agentAlone: Mock;
   let service: CommandCenterChatService;
 
   async function handlesOf(): Promise<
@@ -76,7 +84,13 @@ describe('CommandCenterChatService', () => {
         return Promise.resolve(created);
       }),
       refreshTeamInstructions: vi.fn(() => Promise.resolve()),
-      offeredApproval: vi.fn(() => undefined),
+      offeredApproval: vi.fn(
+        (_: string, approval: string | undefined) => approval,
+      ),
+      initialApproval: vi.fn(
+        (_: string, approval: string | undefined) => approval ?? 'ask',
+      ),
+      followSavedAgent: vi.fn(() => Promise.resolve(null)),
       deleteCommandCenterChats: vi.fn(() => Promise.resolve({ deleted: 2 })),
       moveChatFolder: vi.fn(() => Promise.resolve(false)),
     };
@@ -88,6 +102,7 @@ describe('CommandCenterChatService', () => {
     };
     events = { publishChanged: vi.fn() };
     roster = new CommandCenterRosterDao(db.em);
+    agentAlone = vi.fn();
 
     service = new CommandCenterChatService(
       db.em,
@@ -99,6 +114,7 @@ describe('CommandCenterChatService', () => {
       roster,
       board as unknown as CommandCenterService,
       events as unknown as CommandCenterEventBus,
+      { agentAlone } as unknown as TeamOverlayService,
     );
   });
 
@@ -119,7 +135,7 @@ describe('CommandCenterChatService', () => {
         expect.objectContaining({
           commandCenter: true,
           projectId: null,
-          title: 'Command center',
+          title: 'Manager',
           cwd: managerFolderPath(),
         }),
       );
@@ -206,6 +222,122 @@ describe('CommandCenterChatService', () => {
       );
       expect(opened).toBe(moved);
       expect(chats.createChat).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('with a saved agent', () => {
+    const TONY: TeamMember = {
+      id: 'tony',
+      name: 'Tony Stark',
+      agent: 'codex',
+      approval: 'auto',
+      instructions: 'Keep a decision log.',
+      character: 'Dry humour.',
+      model: 'gpt-5.4',
+      configDir: '/profiles/tony',
+      mcpDisabled: ['figma'],
+      mcpAllowed: ['linear'],
+      mcpRegistryDisabled: ['global/sentry'],
+    };
+    const WITH_TONY = {
+      ...START,
+      agentId: 'tony',
+      model: 'opus',
+      configDir: '/profiles/mine',
+    } as StartCommandCenterChatInput;
+    const agentIs = (member: TeamMember): void => {
+      agentAlone.mockResolvedValue({
+        agentId: member.id,
+        team: { name: member.name, members: [member] },
+      });
+    };
+
+    it("runs on the agent's own CLI, model and account, keeps its switches and briefs it under the manager's rules", async () => {
+      agentIs(TONY);
+
+      await service.open(WITH_TONY);
+
+      const [made] = chats.createChat.mock.calls[0]!;
+      expect(made).toMatchObject({
+        commandCenter: true,
+        agentKind: 'codex',
+        model: 'gpt-5.4',
+        configDir: '/profiles/tony',
+        agent: {
+          id: 'tony',
+          copy: {
+            name: 'Tony Stark',
+            mcpDisabled: ['figma'],
+            mcpAllowed: ['linear'],
+            mcpRegistryDisabled: ['global/sentry'],
+          },
+        },
+      });
+      const brief = (made as { teamInstructions: string }).teamInstructions;
+      expect(brief.indexOf('Keep a decision log.')).toBeGreaterThan(-1);
+      expect(brief.indexOf('Keep a decision log.')).toBeLessThan(
+        brief.indexOf('# You are the command center manager'),
+      );
+    });
+
+    it.each([
+      ['auto', undefined, 'ask'],
+      ['auto', 'auto', 'auto'],
+      ['ask', 'auto', 'ask'],
+      ['acceptEdits', 'auto', 'acceptEdits'],
+    ] as const)(
+      'an agent on %s under a manager set to %s runs on %s',
+      async (own, picked, runs) => {
+        agentIs({ ...TONY, approval: own });
+
+        await service.open({ ...WITH_TONY, approval: picked });
+
+        expect(chats.createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ approval: runs }),
+        );
+      },
+    );
+
+    it.each([
+      ['with a saved agent', WITH_TONY],
+      ['with none', START],
+    ] as const)(
+      'asks for a manager that only reads as it was sent, %s, so a CLI without that mode refuses it',
+      async (_who, input) => {
+        agentIs({ ...TONY, approval: 'auto' });
+        chats.offeredApproval.mockReturnValue('ask');
+
+        await service.open({ ...input, approval: 'plan' });
+
+        expect(chats.createChat).toHaveBeenCalledWith(
+          expect.objectContaining({ approval: 'plan' }),
+        );
+      },
+    );
+
+    it('starts nothing when the agent cannot work outside its project', async () => {
+      agentAlone.mockRejectedValue(new Error('AGENT_NOT_HERE'));
+
+      await expect(service.open(WITH_TONY)).rejects.toThrow('AGENT_NOT_HERE');
+
+      expect(agentAlone).toHaveBeenCalledWith('tony', null);
+      expect(chats.createChat).not.toHaveBeenCalled();
+    });
+
+    it("re-briefs a running manager from the agent's file as it reads now", async () => {
+      current = { id: MANAGER, cwd: managerFolderPath() } as unknown as RunWire;
+      agentIs({ ...TONY, instructions: 'Report twice a day.' });
+      chats.followSavedAgent.mockImplementation(
+        (_: string, read: (id: string) => Promise<RunAgentCopy>) =>
+          read('tony'),
+      );
+
+      await service.open(START);
+
+      expect(chats.refreshTeamInstructions).toHaveBeenCalledWith(
+        MANAGER,
+        expect.stringContaining('Report twice a day.'),
+      );
     });
   });
 
@@ -323,6 +455,25 @@ describe('CommandCenterChatService', () => {
         { thread: 'thread-2', handle: 't2', left: true },
       ]);
     });
+
+    it("holds a project's threads alone on the roster of its own chat, numbered apart from the manager's", async () => {
+      board.activeThreads.mockResolvedValue({
+        managerRunId: MANAGER,
+        runs: [
+          { id: 'thread-1', project: { id: 'api', name: 'API' } },
+          { id: 'thread-2', project: { id: 'web', name: 'Web' } },
+          { id: 'thread-3', project: null },
+        ] as unknown as RunWire[],
+      });
+      await service.rosterThreads(MANAGER);
+
+      const own = await service.rosterThreads('project-chat', 'web');
+
+      expect(own.map(({ entry }) => [entry.threadRunId, entry.handle])).toEqual(
+        [['thread-2', 't1']],
+      );
+    });
+
     it('marks the roster threads whose board column is done, a failed one excepted', async () => {
       const runs = [
         { id: 'thread-1', title: 'Billing cache', status: 'completed' },
@@ -349,6 +500,24 @@ describe('CommandCenterChatService', () => {
   });
 
   describe('reset', () => {
+    it("leaves the user's list as it was, the manager's own items included", async () => {
+      const items = new UserItemsService(db.em, new UserItemDao(db.em), {
+        publishItemsChanged: vi.fn(),
+      } as unknown as CommandCenterEventBus);
+      await items.addForManager({
+        text: 'Merge it',
+        action: 'merge',
+        runId: 'thread-1',
+        prUrl: null,
+      });
+
+      await service.reset();
+
+      expect(await items.list()).toEqual([
+        expect.objectContaining({ text: 'Merge it', runId: 'thread-1' }),
+      ]);
+    });
+
     it('discards the manager chat through the chat service and answers what it deleted', async () => {
       await expect(service.reset()).resolves.toEqual({ deleted: 2 });
       expect(chats.deleteCommandCenterChats).toHaveBeenCalledTimes(1);

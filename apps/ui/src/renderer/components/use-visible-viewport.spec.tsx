@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   keepTypedFieldInView,
+  useVisiblePage,
   useVisibleViewport,
 } from './use-visible-viewport';
 
@@ -62,6 +63,7 @@ afterEach(() => {
   document.documentElement.style.removeProperty('--visible-viewport-top');
   document.documentElement.style.removeProperty('--visible-viewport-height');
   document.documentElement.style.removeProperty('--keyboard-actions-room');
+  document.documentElement.style.removeProperty('--keyboard-actions-pad');
   document.documentElement.style.removeProperty('--keyboard-actions-lift');
   document.documentElement.style.removeProperty('--keyboard-actions-ground');
   document.documentElement.removeAttribute('data-keyboard-actions-docked');
@@ -156,12 +158,13 @@ describe('useVisibleViewport', () => {
   function formIn(body: {
     clientHeight: number;
     scrolls?: boolean;
+    paddingBottom?: number;
   }): HTMLTextAreaElement {
     const surface = document.createElement('div');
     surface.setAttribute('data-visible-viewport', '');
     const scroller = document.createElement('div');
     scroller.style.overflowY = 'auto';
-    scroller.style.paddingBottom = '14px';
+    scroller.style.paddingBottom = `${body.paddingBottom ?? 14}px`;
     Object.defineProperty(scroller, 'scrollHeight', {
       value: body.scrolls === false ? body.clientHeight : 900,
     });
@@ -195,6 +198,49 @@ describe('useVisibleViewport', () => {
 
     expect(room()).toBe(`${40 + 8 + 14}px`);
     expect(rootValue('--keyboard-actions-lift')).toBe('8px');
+  });
+
+  it("docks the row 14px over the body's edge however much padding the body ends with", () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300, paddingBottom: 80 });
+
+    act(() => {
+      field.focus();
+    });
+
+    expect(room()).toBe(`${40 + 8 + 14}px`);
+    expect(rootValue('--keyboard-actions-pad')).toBe('80px');
+
+    act(() => {
+      field.blur();
+    });
+    expect(rootValue('--keyboard-actions-pad')).toBe('');
+  });
+
+  it("keeps the row docked while a tap on its button moves the focus to the dialog's card, so the click lands on the button", () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300 });
+    const card = field.closest<HTMLElement>('[data-visible-viewport]')!;
+    card.tabIndex = -1;
+    act(() => {
+      field.focus();
+    });
+
+    act(() => {
+      card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      card.focus();
+    });
+    expect(marked()).toBe(true);
+
+    vi.useFakeTimers();
+    act(() => {
+      card.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      vi.runAllTimers();
+    });
+    vi.useRealTimers();
+    expect(marked()).toBe(false);
   });
 
   it('publishes nothing on a phone while no field takes typing', () => {
@@ -354,5 +400,113 @@ describe('keepTypedFieldInView', () => {
     act(() => {
       root!.unmount();
     });
+  });
+});
+
+describe('the app’s page while a chat’s field is typed in', () => {
+  function Page(): React.JSX.Element {
+    useVisibleViewport();
+    const { className, style } = useVisiblePage(0);
+    return (
+      <main className={className} style={style}>
+        <textarea data-slot="composer-field" />
+        <div data-slot="pinned-request-cards">
+          <textarea aria-label="Answer" />
+        </div>
+        <input aria-label="Search" />
+        <div data-visible-viewport="">
+          <textarea data-slot="composer-field" aria-label="In a dialog" />
+        </div>
+      </main>
+    );
+  }
+
+  function openPage({
+    ios = true,
+    phone = true,
+  }: { ios?: boolean; phone?: boolean } = {}): FakeViewport {
+    stubDevice({ touch: true, phone });
+    vi.stubGlobal('CSS', { supports: () => ios });
+    const viewport = new FakeViewport();
+    vi.stubGlobal('visualViewport', viewport);
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(<Page />);
+    });
+    return viewport;
+  }
+
+  const page = (): HTMLElement => container!.querySelector('main')!;
+  const placed = (): boolean => page().className !== '';
+  const at = (selector: string): HTMLElement =>
+    container!.querySelector<HTMLElement>(selector)!;
+
+  function typeIn(viewport: FakeViewport, selector: string): void {
+    act(() => at(selector).focus());
+    act(() => {
+      viewport.height = 369;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+  }
+
+  it.each(['[data-slot="composer-field"]', '[aria-label="Answer"]'])(
+    'stands over the visible part once the keyboard has its room: %s',
+    (selector) => {
+      const viewport = openPage();
+      act(() => at(selector).focus());
+      expect(placed()).toBe(false);
+
+      typeIn(viewport, selector);
+      expect(page().className).toContain('var(--visible-viewport-height');
+
+      act(() => at(selector).blur());
+      expect(placed()).toBe(false);
+    },
+  );
+
+  it.each(['[aria-label="Search"]', '[aria-label="In a dialog"]'])(
+    'stays as it is for a field of another page or of a dialog: %s',
+    (selector) => {
+      typeIn(openPage(), selector);
+
+      expect(placed()).toBe(false);
+    },
+  );
+
+  it('stays as it is on a tablet', () => {
+    typeIn(openPage({ phone: false }), '[aria-label="Answer"]');
+
+    expect(placed()).toBe(false);
+  });
+
+  const press = (selector: string): void => {
+    at(selector).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  };
+
+  it('hides a tapped chat field from iOS for a painted frame, so it scrolls no page to it', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    openPage();
+
+    press('[aria-label="Answer"]');
+    expect(at('[aria-label="Answer"]').style.opacity).toBe('0');
+
+    frames.shift()!(0);
+    expect(at('[aria-label="Answer"]').style.opacity).toBe('0');
+    frames.shift()!(0);
+    expect(at('[aria-label="Answer"]').style.opacity).toBe('');
+  });
+
+  it('leaves every field in sight on other systems, and one outside a chat on iOS', () => {
+    openPage();
+    press('[aria-label="Search"]');
+    expect(at('[aria-label="Search"]').style.opacity).toBe('');
+    act(() => root!.unmount());
+
+    openPage({ ios: false });
+    press('[aria-label="Answer"]');
+    expect(at('[aria-label="Answer"]').style.opacity).toBe('');
   });
 });

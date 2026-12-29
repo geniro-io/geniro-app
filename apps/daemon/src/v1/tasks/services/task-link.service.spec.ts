@@ -41,6 +41,7 @@ import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
+import { instructionParts } from '../__tests__/fixtures';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
 import { attachedTaskLine } from '../utils/task-prompt';
@@ -154,7 +155,7 @@ describe('TaskLinkService (in-memory sqlite)', () => {
     } as unknown as AgentAdapterRegistry;
     const processes = { has: hasProcess } as unknown as ProcessRegistry;
     const labelInstructions = {
-      forTask: vi.fn(async () => []),
+      forTask: vi.fn(async () => instructionParts([])),
     } as unknown as LabelInstructionsService;
     const broker = { install } as unknown as TaskLinkBroker;
     service = new TaskLinkService(

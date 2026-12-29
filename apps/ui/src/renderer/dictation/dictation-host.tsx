@@ -17,6 +17,11 @@ import { dictation, setDictationSurroundings } from './window-dictation';
 /** Long enough to come back to: these words are nowhere else. */
 const HOMELESS_NOTICE_MS = 10 * 60_000;
 
+/** A field for a secret, its characters shown or not: a person in it never means to be heard. */
+const isSecret = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.matches('input[type="password"], [data-secret]');
+
 /** A press of the microphone button or the shortcut on one field. */
 export function pressDictation(place: DictationPlace, at: number): void {
   if (dictation.state.get().active !== null || isVoiceInputReady()) {
@@ -71,7 +76,8 @@ export function DictationHost({
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         !matchesShortcut(event, 'dictate') ||
-        voiceSettingsNow().mode === 'off'
+        voiceSettingsNow().mode === 'off' ||
+        (isSecret(event.target) && dictation.state.get().active === null)
       ) {
         return;
       }

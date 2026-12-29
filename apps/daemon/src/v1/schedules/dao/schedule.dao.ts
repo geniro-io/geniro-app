@@ -33,6 +33,13 @@ export class ScheduleDao extends BaseDao<Schedule> {
     });
   }
 
+  naming(kind: 'team' | 'agent', id: string): Promise<Schedule[]> {
+    return this.getRepo(this.em.fork()).find(
+      kind === 'team' ? { teamSlug: id } : { agentId: id },
+      { disableIdentityMap: true },
+    );
+  }
+
   /** Schedules a clock can fire: switched on and not Manual. */
   listTimed(em: EntityManager): Promise<Schedule[]> {
     return this.getRepo(em).find({
@@ -60,7 +67,11 @@ export class ScheduleDao extends BaseDao<Schedule> {
     return doomed.map((row) => row.id);
   }
 
-  async remove(id: string): Promise<boolean> {
-    return (await this.getRepo(this.em.fork()).nativeDelete({ id })) === 1;
+  /** Delete a schedule, in one statement with the check that its columns are still `standing`. */
+  async remove(id: string, standing: Partial<Schedule> = {}): Promise<boolean> {
+    return (
+      (await this.getRepo(this.em.fork()).nativeDelete({ ...standing, id })) ===
+      1
+    );
   }
 }

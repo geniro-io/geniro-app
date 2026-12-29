@@ -21,6 +21,7 @@ import {
   useMemoryChanges,
 } from '../components/use-memory-changes';
 import { describeDaemonError } from '../daemon-api';
+import { readPagesTo } from '../read-pages';
 import type { AutoForgetFigure } from './memory-auto-forget';
 
 export type CleanupClient = Pick<
@@ -42,6 +43,8 @@ export const CLEANUP_MIN_AGE_DAYS = 14;
 const CLEANUP_PAGE = 30;
 /** TWIN: `MEMORY_REVIEW_LIMIT_MAX` in `apps/daemon/src/v1/memory/memory.types.ts`. */
 const CLEANUP_PAGE_MAX = 100;
+/** TWIN: `MEMORY_REVIEW_IDS_MAX` in `apps/daemon/src/v1/memory/memory.types.ts`. */
+const TICKED_MAX = 1000;
 
 export const DEFAULT_CLEANUP_FILTERS: MemoryCleanupFilters = {
   sort: 'leastUsed',
@@ -59,8 +62,8 @@ const TYPES: readonly ListMemoryReviewTypeEnum[] = [
   'reference',
 ];
 
-export function entries(n: number): string {
-  return `${n.toLocaleString('en-US')} ${n === 1 ? 'entry' : 'entries'}`;
+export function notes(n: number): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? 'note' : 'notes'}`;
 }
 
 function figureOf(summary: MemoryReviewSummaryDto): AutoForgetFigure | null {
@@ -104,18 +107,25 @@ async function listEveryRow(
   api: Pick<CleanupClient, 'listMemoryReview'>,
   query: MemoriesApiListMemoryReviewRequest,
 ): Promise<MemoryReviewRow[]> {
-  const rows: MemoryReviewRow[] = [];
-  let cursor: string | null = null;
-  do {
-    const page = await api.listMemoryReview({
-      ...query,
-      limit: CLEANUP_PAGE_MAX,
-      ...(cursor === null ? {} : { cursor }),
-    });
-    rows.push(...page.rows);
-    cursor = page.next;
-  } while (cursor !== null);
-  return rows;
+  return (await readRows(api, query, Infinity)).rows;
+}
+
+function readRows(
+  api: Pick<CleanupClient, 'listMemoryReview'>,
+  query: MemoriesApiListMemoryReviewRequest,
+  atLeast: number,
+) {
+  const limit = Math.min(Math.max(atLeast, CLEANUP_PAGE), CLEANUP_PAGE_MAX);
+  return readPagesTo(
+    atLeast,
+    (cursor: string | null) =>
+      api.listMemoryReview({
+        ...query,
+        limit,
+        ...(cursor === null ? {} : { cursor }),
+      }),
+    (page) => ({ rows: page.rows, next: page.next }),
+  );
 }
 
 /**
@@ -151,6 +161,7 @@ export function useMemoryCleanup(
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [warned, setWarned] = useState<ReadonlySet<string>>(new Set());
   const [tickSkipped, setTickSkipped] = useState<number | null>(null);
+  const [tickCut, setTickCut] = useState(false);
   const [ticking, setTicking] = useState(false);
   const [batches, setBatches] = useState<MemoryForgetBatch[]>([]);
   const [notice, setNotice] = useState<MemoryCleanupNotice | null>(null);
@@ -185,24 +196,21 @@ export function useMemoryCleanup(
     }
     const listed = tab;
     const mine = ++generation.current;
-    const limit = Math.min(
-      Math.max(depth.current, CLEANUP_PAGE),
-      CLEANUP_PAGE_MAX,
-    );
     setLoading(true);
     void Promise.all([
-      api.listMemoryReview({ ...reviewRequest(listed, filters), limit }),
+      readRows(api, reviewRequest(listed, filters), depth.current),
       listed === 'forgotten' ? api.listMemoryBatches() : Promise.resolve(null),
     ])
       .then(([page, recent]) => {
         if (mine !== generation.current) {
           return;
         }
+        const [first] = page.pages;
         setRows(page.rows);
         setAnswered(true);
         depth.current = page.rows.length;
-        setTotal(page.total);
-        setYounger(page.younger);
+        setTotal(first?.total ?? 0);
+        setYounger(first?.younger ?? null);
         setNext(page.next);
         if (recent !== null) {
           setBatches(recent.batches);
@@ -276,6 +284,7 @@ export function useMemoryCleanup(
     setSelected(new Set());
     setWarned(new Set());
     setTickSkipped(null);
+    setTickCut(false);
   };
 
   const dropEvery = (): void => {
@@ -384,6 +393,7 @@ export function useMemoryCleanup(
         }
         setSelected((before) => new Set([...before, ...ids]));
         setTickSkipped(warnedSkipped);
+        setTickCut(ids.length >= TICKED_MAX && total > ids.length);
       })
       .catch(failed)
       .finally(() => setTicking(false));
@@ -412,9 +422,9 @@ export function useMemoryCleanup(
     const skipped =
       result.skipped.length === 0
         ? ''
-        : ` ${entries(result.skipped.length)} changed meanwhile and stayed as ${result.skipped.length === 1 ? 'it was' : 'they were'}.`;
+        : ` ${notes(result.skipped.length)} changed meanwhile and stayed as ${result.skipped.length === 1 ? 'it was' : 'they were'}.`;
     setNotice({
-      text: `Forgot ${entries(result.forgotten)}.${skipped}`,
+      text: `Forgot ${notes(result.forgotten)}.${skipped}`,
       batchId: result.batchId,
     });
     untick(ids);
@@ -451,8 +461,8 @@ export function useMemoryCleanup(
         setNotice({
           text:
             restored === 0
-              ? 'Nothing to restore: every entry of that cleanup was changed since.'
-              : `Restored ${entries(restored)}. Each is back as it was.`,
+              ? 'Nothing to restore: every note of that clean-up was changed since.'
+              : `Restored ${notes(restored)}. Each is back as it was.`,
           batchId: null,
         });
       })
@@ -515,7 +525,7 @@ export function useMemoryCleanup(
       () =>
         api.updateMemory({
           memoryId: entry.id,
-          updateMemoryDto: { status: 'active' },
+          updateMemoryDto: { status: 'active', from: 'forgotten' },
         }),
       `Restored ${entry.handle}.`,
     );
@@ -568,6 +578,7 @@ export function useMemoryCleanup(
     selected,
     tickSkipped:
       tickSkipped === null ? null : Math.max(0, tickSkipped - warned.size),
+    tickCut,
     ticking,
     toggle,
     tickShown,

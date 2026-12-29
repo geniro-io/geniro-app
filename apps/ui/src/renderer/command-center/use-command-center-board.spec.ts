@@ -14,6 +14,7 @@ import type {
 } from '../daemon-client';
 import { rosterPullRequestGroupsOf } from './shelf-roster';
 import {
+  ANSWERED_MARK_MS,
   BOARD_CHANGES_GATHER_MS,
   type CommandCenterBoardState,
   useCommandCenterBoard,
@@ -232,6 +233,17 @@ describe('useCommandCenterBoard — a thread the user just answered', () => {
     await act(async () => seen!.markAnswered('run-1'));
     return fake;
   }
+
+  it('gives a second answer its own full wait, past the moment the first mark would have gone', async () => {
+    await answeredBoard();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ANSWERED_MARK_MS - 1000);
+      seen!.markAnswered('run-1');
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(cardOf().run.awaiting).toBeNull();
+  });
 
   it('stops waiting on the user at once, back at work, before any board read', async () => {
     const { readCommandCenterBoard } = await answeredBoard();

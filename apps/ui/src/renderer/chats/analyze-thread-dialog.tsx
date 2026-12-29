@@ -37,6 +37,7 @@ import { AttachmentStrip } from './attachment-strip';
 import { isChatApprovalMode, targetAgentKind } from './composer-values';
 import { shortenPath } from './directory-select';
 import { setupFieldsOf } from './improvement-chat-setup';
+import { isTeamThread } from './thread-row-parts';
 import { formatDuration } from './turn-duration';
 import {
   ACCEPTED_IMAGE_TYPES,
@@ -162,6 +163,7 @@ export function AnalyzeThreadDialog({
     maxRuns: number | null;
     answer: AnalysisRunsCountDto | null;
   } | null>(null);
+  const picked = useRef(false);
   const [folder, setFolder] = useState<string | null>(null);
   const [folderGone, setFolderGone] = useState(false);
   const macOnly = isRemoteRuntime();
@@ -178,6 +180,7 @@ export function AnalyzeThreadDialog({
     if (!open) {
       return;
     }
+    picked.current = false;
     setConfig(composerSetup);
     focus.set('');
     setDays(DEFAULT_ANALYSED_DAYS);
@@ -191,7 +194,7 @@ export function AnalyzeThreadDialog({
     void window.geniro
       .getSettings()
       .then((settings) => {
-        if (live && settings.lastAnalysisConfig) {
+        if (live && !picked.current && settings.lastAnalysisConfig) {
           setConfig(settings.lastAnalysisConfig);
         }
       })
@@ -205,13 +208,23 @@ export function AnalyzeThreadDialog({
 
   const kind = config.agent;
   const isTeam =
-    team !== null || (source?.teamId !== null && source?.teamId !== undefined);
+    team !== null ||
+    (source !== null && source !== undefined && isTeamThread(source));
   const approval: ChatApprovalMode = isChatApprovalMode(config.approval)
     ? config.approval
     : ANALYSIS_DEFAULT_APPROVAL;
 
-  const set = (patch: Partial<AnalysisConfig>): void =>
+  const set = (patch: Partial<AnalysisConfig>): void => {
+    picked.current = true;
     setConfig((current) => ({ ...current, ...patch }));
+  };
+
+  const readAnother = (): void => {
+    if (folderGone) {
+      setFolderGone(false);
+      setError(null);
+    }
+  };
 
   const teamSlug = team?.slug ?? null;
   const teamApi = team?.api ?? null;
@@ -379,7 +392,7 @@ export function AnalyzeThreadDialog({
       // whether it started at all.
       closeHeld={starting}
       initialFocus={cancelRef}
-      title={team === null ? 'Analyze thread' : 'Analyze team'}
+      title={team === null ? 'Analyze chat' : 'Analyze team'}
       className="max-w-[480px]">
       <div data-slot="analyze-thread" className="flex flex-col gap-3.5">
         <div className="flex flex-col gap-1">
@@ -399,8 +412,8 @@ export function AnalyzeThreadDialog({
           </p>
           {!replaces ? null : team === null ? (
             <p className="text-[12.5px] text-warning" data-slot="replaces-note">
-              Starting replaces this thread's current analysis — its
-              conversation and card are deleted.
+              Starting replaces this chat's current analysis — its conversation
+              and card are deleted.
             </p>
           ) : (
             <p
@@ -483,7 +496,10 @@ export function AnalyzeThreadDialog({
                     })),
                   },
                 ]}
-                onValueChange={(next) => setDays(Number(next))}
+                onValueChange={(next) => {
+                  setDays(Number(next));
+                  readAnother();
+                }}
               />
               <Select
                 variant="ghost"
@@ -521,7 +537,7 @@ export function AnalyzeThreadDialog({
             </Button>
             <span className="text-[12px] text-muted-foreground">
               {team === null
-                ? 'The thread’s folder no longer exists.'
+                ? 'The chat’s folder no longer exists.'
                 : 'The newest run’s folder no longer exists.'}
             </span>
           </div>

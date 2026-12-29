@@ -33,10 +33,21 @@ describe('managerStartRequest', () => {
       effort: 'high',
       contextWindow: '272k',
       modelParameters: { fast: 'on' },
+      savedAgentId: null,
       approval: 'auto',
       autoCompactPercent: 80,
     };
 
+    expect(
+      await managerStartRequest({ ...choice, savedAgentId: 'tony' }),
+    ).toEqual({
+      agentKind: 'codex',
+      agentId: 'tony',
+      approval: 'auto',
+      customInstructions: 'Be brief.',
+      replyLanguage: 'Russian',
+      agentOptions: { claude: { thinking: true } },
+    });
     expect(await managerStartRequest(choice)).toEqual({
       agentKind: 'codex',
       configDir: '/Users/me/codex-work',
@@ -60,6 +71,7 @@ describe('managerStartRequest', () => {
       effort: null,
       contextWindow: null,
       modelParameters: {},
+      savedAgentId: null,
       approval: null,
       autoCompactPercent: null,
     };

@@ -52,6 +52,24 @@ export const CHAT_TEAM_ORIGIN = 'chat';
 
 const CHAT_TEAM_ID_PREFIX = 'chat:';
 
+/** `Run.teamOrigin` of a chat started as a saved agent: a run of that one agent, which others may join. */
+export const AGENT_ORIGIN = 'agent';
+
+const AGENT_TEAM_ID_PREFIX = 'agent:';
+
+export function agentTeamIdOf(agentId: string): string {
+  return `${AGENT_TEAM_ID_PREFIX}${agentId}`;
+}
+
+export function isAgentChatRun(run: Pick<Run, 'teamOrigin'>): boolean {
+  return run.teamOrigin === AGENT_ORIGIN;
+}
+
+/** Whether a run is a conversation a person has with one agent, alone or with agents it called: never a run of a saved team. */
+export function isChatRun(run: Pick<Run, 'teamId' | 'teamOrigin'>): boolean {
+  return run.teamId === null || isChatTeamRun(run) || isAgentChatRun(run);
+}
+
 /**
  * Whether a run's `teamId` names a chat team rather than a library slug —
  * for readers that hold the id but not the run's `teamOrigin`.
@@ -61,10 +79,12 @@ export function isChatTeamId(teamId: string | null): boolean {
 }
 
 /**
- * The library team a run's `teamId` names, or null for a chat and for a chat
- * team, whose team lives only in that run — what every reader that files,
- * scopes or counts by a library slug takes.
+ * The library team a run's `teamId` names, or null for a chat, a chat team and
+ * a saved agent's chat, whose team lives only in that run — what every reader
+ * that files, scopes or counts by a library slug takes.
  */
 export function librarySlugOf(teamId: string | null): string | null {
-  return isChatTeamId(teamId) ? null : teamId;
+  return isChatTeamId(teamId) || teamId?.startsWith(AGENT_TEAM_ID_PREFIX)
+    ? null
+    : teamId;
 }

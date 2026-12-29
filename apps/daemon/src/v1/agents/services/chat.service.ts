@@ -74,6 +74,7 @@ import {
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
+  HOST_PROPOSE_SCHEDULE_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_QUESTION_TOOL,
   type HostArtifact,
@@ -184,6 +185,7 @@ import { refusedFolderAt } from '../utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../utils/follow-up-background-work';
 import { joinsRunningTurn } from '../utils/follow-up-joins';
 import { isHostActionCall } from '../utils/host-action';
+import { isHostAboutCallsCall } from '../utils/host-agent-calls';
 import {
   isHostAnalysisReadCall,
   isHostLessonsCall,
@@ -199,9 +201,11 @@ import { isHostChartCall } from '../utils/host-chart';
 import {
   isCommandCenterChat,
   isHostCommandCenterCall,
+  speaksForUser,
 } from '../utils/host-command-center';
 import { isHostComparisonCall } from '../utils/host-comparison';
 import { hostEndpointPath } from '../utils/host-endpoint';
+import { isHostEpicCall } from '../utils/host-epic';
 import { isHostExecuteCall } from '../utils/host-execute';
 import { isHostFlagIssueCall } from '../utils/host-flag-issue';
 import { hostGalleryDownloads, isHostGalleryCall } from '../utils/host-gallery';
@@ -261,6 +265,10 @@ import {
 } from '../utils/literal-answer';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
+  mcpAllowListOf,
+  unreachableConnectorsNotice,
+} from '../utils/mcp-allow-list';
+import {
   gatewayNotesRow,
   gatewaySameServerPrompt,
   gatewayTurnServers,
@@ -292,12 +300,12 @@ import {
   strandedShells,
 } from '../utils/open-shells';
 import {
-  pendingCardRequestId,
+  pendingCardRequestIds,
   type PendingCardSnapshot,
   type PendingQuestionSnapshot,
   QUESTION_ALREADY_STANDING,
-  readPendingQuestion,
-  serializePendingQuestion,
+  readPendingCards,
+  serializePendingCards,
 } from '../utils/pending-question';
 import { persistItemAndEmit, runToWire } from '../utils/persist-item';
 import { isProjectChat } from '../utils/project-chat';
@@ -306,6 +314,12 @@ import { reopenableSession } from '../utils/reopenable-session';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { originFields } from '../utils/row-origin';
+import {
+  followedAgentCopy,
+  readRunAgentCopy,
+  type RunAgentCopy,
+  writeRunAgentCopy,
+} from '../utils/run-agent-copy';
 import { awaitsAnswer, commandNeedsIdle, runBusy } from '../utils/run-busy';
 import { assertChatRun } from '../utils/run-kind';
 import {
@@ -322,11 +336,14 @@ import {
 } from '../utils/session-replacement-notes';
 import { createSessionIdSaver } from '../utils/session-saver';
 import {
+  type AskedQuestions,
   askThroughStanding,
   hostQuestionOutcomeOf,
+  sameQuestions,
   StandingQuestions,
   TURN_ENDED_UNANSWERED,
 } from '../utils/standing-questions';
+import { DATED_BY_STOP, lastSignOfWork } from '../utils/stop-dated-row';
 import { withoutBreakdown } from '../utils/stored-reading';
 import { memberQuestionIds } from '../utils/team-member-questions';
 import {
@@ -392,6 +409,9 @@ import { EffortsService } from './efforts.service';
 import { FlagBroker } from './flag.broker';
 import { GalleryBroker } from './gallery.broker';
 import { GeniroToolsModeService } from './geniro-tools-mode.service';
+import { GoalCardsService } from './goal-cards.service';
+import { GoalCheckService } from './goal-check.service';
+import { GoalsService } from './goals.service';
 import { HeldWorkService } from './held-work.service';
 import { HostCallWaits } from './host-call-waits';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
@@ -417,6 +437,7 @@ import { ProjectChatBroker } from './project-chat.broker';
 import { ProjectInstructionsBroker } from './project-instructions.broker';
 import { ProjectInstructionsChangeService } from './project-instructions-change.service';
 import { PullRequestCaptureService } from './pull-request-capture.service';
+import { PullRequestNewsService } from './pull-request-news.service';
 import { QuestionAttachmentsService } from './question-attachments.service';
 import { ResourceCardBroker } from './resource-card.broker';
 import { ResourceCardService } from './resource-card.service';
@@ -609,17 +630,19 @@ function deferredCardTool(snapshot: PendingCardSnapshot): string {
   }
 }
 
-/**
- * Whether `key` is the card already standing. A question's key is every word
- * it shows; a plan's and a project card's are prefixed so they
- * cannot collide with it.
- */
+/** Whether a standing card puts this very question to the user. */
+function asksTheSame(
+  standing: PendingCardSnapshot,
+  asked: AskedQuestions,
+): boolean {
+  return standing.kind === 'question' && sameQuestions(standing, asked);
+}
+
+/** Whether `key` is the plan, project, plugin or resource card already standing. */
 function adoptsStanding(standing: PendingCardSnapshot, key: string): boolean {
   switch (standing.kind) {
     case 'question':
-      return (
-        StandingQuestions.keyFor(standing.title, standing.questions) === key
-      );
+      return false;
     case 'plan':
       return (
         deferredPlanKey({ title: standing.title, steps: standing.steps }) ===
@@ -1085,6 +1108,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private cardCloser: CardCloser | null = null;
   private projectChatSource: ProjectChatSource | null = null;
   private commandCenterSource: CommandCenterSource | null = null;
+  /** The account connectors each chat was last told its turns go without. */
+  private readonly connectorWarnings = new Map<string, string>();
 
   constructor(
     private readonly em: EntityManager,
@@ -1217,7 +1242,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly hostCallWaits?: HostCallWaits,
     /** The answers no agent has been handed yet. Optional for the positional specs. */
     @Optional() private readonly answerOutbox?: AnswerOutbox,
-  ) {}
+    /** The checks of the chat's goals and their cards. Optional for the positional specs. */
+    @Optional() private readonly goalChecks?: GoalCheckService,
+    @Optional() private readonly goalCards?: GoalCardsService,
+    @Optional() private readonly goals?: GoalsService,
+    /** News of the thread's pull requests, drained at a turn's start. Optional for the positional specs. */
+    @Optional() private readonly pullRequestNews?: PullRequestNewsService,
+  ) {
+    // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
+    this.goalCards?.useHost('chat', this);
+  }
 
   /**
    * One attachment's bytes for the renderer, base64 in JSON — an `<img src>`
@@ -1250,6 +1284,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     detail: string | null = null,
     /** False on a stand: no chat continues by itself after any stop. */
     unattended = true,
+    /** When the stopped daemon was last seen running (`PreviousStop.lastSeenAt`). */
+    lastSeenAt: number | null = null,
   ): Promise<void> {
     try {
       const em = this.em.fork();
@@ -1258,6 +1294,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const stale = this.profiles
         ? await this.profiles.ownedOf(listed)
         : listed;
+      const lastActivity = await this.itemDao.latestItemAtPerRun(
+        stale.map((run) => run.id),
+        em,
+      );
       let reconciled = 0;
       for (const run of stale) {
         if (this.registry.has(run.id)) {
@@ -1270,7 +1310,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           unattended &&
           continuesUnattended(cause) &&
           run.archivedAt === null &&
-          readPendingQuestion(run.pendingQuestion ?? null) === null;
+          readPendingCards(run.pendingQuestion ?? null).length === 0;
         if (!continues || owed === null) {
           await this.persist(
             em,
@@ -1280,16 +1320,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             null,
             {
               message: `run interrupted — ${interruptCauseClause(cause, detail)} while this turn was running${continues ? ' — work continues' : ''}`,
-              // Written at BOOT, which can be hours after the work stopped — so
-              // a clock reading this row as the turn's end must not (the
-              // renderer's wall-clock fallback ends such a turn at its last
-              // real row).
               interrupted: true,
               interruptCause: cause,
               ...(detail !== null ? { interruptDetail: detail } : {}),
               ...(continues ? { continues: true } : {}),
+              ...DATED_BY_STOP,
             },
+            null,
+            lastSignOfWork(lastActivity.get(run.id), lastSeenAt),
           );
+          await this.catchUpWallWork(run.id);
         }
         // The kill took the in-memory registry with it, so no settle path ever
         // swept these — without this the cards come back looking answerable.
@@ -1299,8 +1339,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // drawn expired that the registry still holds open.
         const standing = new Set(
           [
-            readPendingQuestion(run.pendingQuestion ?? null)?.requestId,
+            ...readPendingCards(run.pendingQuestion ?? null).map(
+              ({ requestId }) => requestId,
+            ),
             standingProposalCardId(run.pendingTeamProposal ?? null),
+            ...((await this.goals?.standingCardIds(run.id)) ?? []),
           ].filter((id): id is string => typeof id === 'string'),
         );
         for (const request of unansweredRequests(
@@ -1824,29 +1867,42 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     void this.sendCardReply(runId, reply);
   }
 
-  /**
-   * Clear the run's deferred-card column if it still points at `requestId`.
-   *
-   * The delivery reaches this only after awaiting its own write (a project
-   * card's Apply). In that window the user may have typed on and a
-   * new turn put up a DIFFERENT card, which must keep its pointer. Read on a
-   * fresh fork (the delivery's own may have the row cached from before), and
-   * cleared only if the text is still what was read.
-   */
-  private async clearOwnPendingCard(
+  /** Take `requestId` off the cards this run is parked on; the others keep their place. */
+  private clearOwnPendingCard(
     runId: string,
     requestId: string,
     em: EntityManager,
   ): Promise<void> {
-    const run = await this.runDao.getById(runId, this.em.fork());
-    const column = run?.pendingQuestion ?? null;
-    if (
-      column === null ||
-      readPendingQuestion(column)?.requestId !== requestId
-    ) {
-      return;
+    return this.changePendingCards(
+      runId,
+      (cards) => cards.filter((card) => card.requestId !== requestId),
+      em,
+    );
+  }
+
+  /**
+   * Rewrite the cards this run is parked on. Read on a fresh fork, and read
+   * again when another card was put up or answered before the write.
+   */
+  private async changePendingCards(
+    runId: string,
+    change: (cards: PendingCardSnapshot[]) => PendingCardSnapshot[],
+    em: EntityManager,
+  ): Promise<void> {
+    for (;;) {
+      const run = await this.runDao.getById(runId, this.em.fork());
+      if (run === null) {
+        return;
+      }
+      const column = run.pendingQuestion ?? null;
+      const next = serializePendingCards(change(readPendingCards(column)));
+      if (
+        next === column ||
+        (await this.runDao.replacePendingQuestionIf(runId, column, next, em))
+      ) {
+        return;
+      }
     }
-    await this.runDao.clearPendingQuestionIf(runId, column, em);
   }
 
   /**
@@ -1914,14 +1970,21 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const runs = this.profiles ? await this.profiles.ownedOf(listed) : listed;
       let restored = 0;
       for (const run of runs) {
-        const snapshot = readPendingQuestion(run.pendingQuestion);
-        if (snapshot === null) {
-          await this.closeUnreadableCard(run.id, run.pendingQuestion, em);
-          await this.runDao.setPendingQuestion(run.id, null, em);
-          continue;
+        const cards = readPendingCards(run.pendingQuestion);
+        for (const requestId of pendingCardRequestIds(run.pendingQuestion)) {
+          if (!cards.some((card) => card.requestId === requestId)) {
+            await this.closeUnreadableCard(run.id, requestId, em);
+          }
         }
-        this.trackDeferredCard(run.id, snapshot);
-        restored += 1;
+        await this.runDao.setPendingQuestion(
+          run.id,
+          serializePendingCards(cards),
+          em,
+        );
+        for (const card of cards) {
+          this.trackDeferredCard(run.id, card);
+        }
+        restored += cards.length;
       }
       if (restored > 0) {
         this.logger.log(`restored ${restored} standing card(s)`);
@@ -1935,13 +1998,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
 
   private async closeUnreadableCard(
     runId: string,
-    column: string | null,
+    requestId: string,
     em: EntityManager,
   ): Promise<void> {
-    const requestId = pendingCardRequestId(column);
-    if (requestId === null) {
-      return;
-    }
     const rows = await this.itemDao.rowsByPayloadId(
       runId,
       ['approval_request', 'approval_verdict', 'unanswerable'],
@@ -2054,7 +2113,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       requestId,
       toolName: card.toolName,
       input: card.input,
-      question: false,
+      question: card.question ?? false,
       deferred: true,
       standing: true,
       respond: (allow, answer, optionId) => {
@@ -2347,9 +2406,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     reason?: string,
   ): void {
     const answers = replies.flatMap((reply) => reply.answers);
-    // A deleted chat's rows are going, so none is written for it.
     const recorded = this.deleting.has(runId)
-      ? this.answerOutbox?.handedOver(runId, answers)
+      ? this.answerOutbox?.drop(runId)
       : this.answerOutbox?.notSent(runId, answers, reason);
     void Promise.resolve(recorded).finally(() => {
       for (const reply of replies) {
@@ -2412,9 +2470,27 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ]);
   }
 
+  /** Run `action` at the end of this chat's NEXT turn, never now. Dropped when the chat is archived or deleted first. */
+  atNextTurnEnd(runId: string, action: () => Promise<void>): void {
+    this.heldActions.set(runId, [
+      ...(this.heldActions.get(runId) ?? []),
+      action,
+    ]);
+  }
+
+  /** Take this chat's turn slot without starting a turn, so none begins until {@link releaseTurn}; false while one runs. */
+  claimTurn(runId: string): boolean {
+    return this.registry.tryClaim(runId);
+  }
+
+  releaseTurn(runId: string): void {
+    this.registry.release(runId);
+  }
+
   private releaseHeldActions(runId: string): void {
     const held = this.heldActions.get(runId);
-    if (held === undefined || this.registry.has(runId)) {
+    // One a shutdown finds waiting is picked up by the next launch.
+    if (held === undefined || this.shuttingDown || this.registry.has(runId)) {
       return;
     }
     this.heldActions.delete(runId);
@@ -2474,7 +2550,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const delegates = this.backgroundWork.subagentsOut(runId);
     if (delegates > 0) {
       causes.push(
-        `${delegates} background sub-agent${delegates === 1 ? ' is' : 's are'} still working — wait for ${delegates === 1 ? 'it' : 'them'} to finish`,
+        `${delegates} background helper${delegates === 1 ? ' is' : 's are'} still working — wait for ${delegates === 1 ? 'it' : 'them'} to finish`,
       );
     }
     const otherCards = this.approvals
@@ -2597,6 +2673,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    */
   private async retireStandingCard(runId: string): Promise<void> {
     try {
+      await this.goalCards?.retireRun(runId);
       // Read again, after the stop: a proposal raised while the turn was being
       // cancelled is the one standing now.
       const em = this.em.fork();
@@ -2626,20 +2703,27 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (memberQuestions.length > 0) {
         await this.runDao.setPendingMemberQuestions(runId, null, em);
       }
-      for (const entry of this.approvals.listByRun(runId)) {
-        if (entry.toolName === HOST_BROWSER_HOST_CARD) {
-          await this.retireOwnedCard(
-            runId,
-            entry.requestId,
-            HOST_BROWSER_HOST_CARD,
-          );
-        }
-      }
     } catch (err) {
-      this.logger.error(
-        `run ${runId} could not close its standing card on archive: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      this.logCardLeftOpen(runId, err);
     }
+    for (const entry of this.approvals.listByRun(runId)) {
+      if (
+        entry.toolName === HOST_BROWSER_HOST_CARD ||
+        entry.toolName === HOST_PROPOSE_SCHEDULE_TOOL
+      ) {
+        await this.retireOwnedCard(
+          runId,
+          entry.requestId,
+          entry.toolName,
+        ).catch((err: unknown) => this.logCardLeftOpen(runId, err));
+      }
+    }
+  }
+
+  private logCardLeftOpen(runId: string, err: unknown): void {
+    this.logger.error(
+      `run ${runId} could not close its standing card on archive: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 
   /**
@@ -2680,34 +2764,32 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
 
   /**
    * A card a holding CLI's turn ended on, already drawn under `requestId`,
-   * kept standing as the run's deferred question. Refused while the run
-   * stands on, or is raising, any other card.
+   * kept standing as a deferred question of the run, beside any other.
    */
   private keepQuestionStanding(
     em: EntityManager,
     runId: string,
-    key: string,
-    asked: { questions: HostQuestion[]; title: string | null },
+    asked: AskedQuestions,
     requestId: string,
   ): Promise<HostQuestionOutcome> {
-    if (this.deferredAsks.has(runId)) {
-      return Promise.resolve({
-        status: 'unavailable',
-        reason: QUESTION_ALREADY_STANDING,
-      });
-    }
-    return this.withDeferredClaim(runId, key, async () => {
-      if ((await this.standingCard(em, runId, key)) !== null) {
-        return { status: 'unavailable', reason: QUESTION_ALREADY_STANDING };
-      }
-      return this.commitDeferredCard(
-        em,
-        runId,
-        { kind: 'question', requestId, ...asked },
-        null,
-        'the question card could not be kept',
-      );
-    });
+    return this.commitDeferredCard(
+      em,
+      runId,
+      { kind: 'question', requestId, ...asked },
+      null,
+      'the question card could not be kept',
+    );
+  }
+
+  /** Whether a card of an earlier turn still puts this question to the user. */
+  private async standsAlready(
+    runId: string,
+    asked: AskedQuestions,
+  ): Promise<boolean> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    return readPendingCards(run?.pendingQuestion ?? null).some((card) =>
+      asksTheSame(card, asked),
+    );
   }
 
   private proposePlanDeferred(
@@ -2834,20 +2916,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     });
   }
 
-  /** The card already in the column, or null when the run is parked on none. */
+  /** What the cards already in the column answer a new one, or null when the run is parked on none. */
   private async standingCard(
     em: EntityManager,
     runId: string,
-    key: string,
+    adopts: (standing: PendingCardSnapshot) => boolean,
   ): Promise<
     { status: 'posted' } | { status: 'unavailable'; reason: string } | null
   > {
     const run = await this.runDao.getById(runId, em);
-    const standing = readPendingQuestion(run?.pendingQuestion ?? null);
-    if (standing === null) {
+    const standing = readPendingCards(run?.pendingQuestion ?? null);
+    if (standing.length === 0) {
       return null;
     }
-    return adoptsStanding(standing, key)
+    return standing.some(adopts)
       ? { status: 'posted' }
       : { status: 'unavailable', reason: QUESTION_ALREADY_STANDING };
   }
@@ -2869,7 +2951,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     origin: RowOrigin | undefined,
     stopped: () => boolean,
   ): Promise<HostQuestionOutcome> {
-    const standing = await this.standingCard(em, runId, key);
+    const standing = await this.standingCard(em, runId, (card) =>
+      asksTheSame(card, { title, questions }),
+    );
     if (standing !== null) {
       return standing;
     }
@@ -2917,7 +3001,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     snapshotOf: (requestId: string) => Promise<PendingCardSnapshot>,
     origin: RowOrigin | undefined,
   ): Promise<{ status: 'posted' } | HostSinkUnavailable> {
-    const standing = await this.standingCard(em, runId, key);
+    const standing = await this.standingCard(em, runId, (card) =>
+      adoptsStanding(card, key),
+    );
     if (standing !== null) {
       return standing;
     }
@@ -2963,11 +3049,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           row,
         );
       }
-      await this.runDao.setPendingQuestion(
-        runId,
-        serializePendingQuestion(snapshot),
-        em,
-      );
+      await this.changePendingCards(runId, (cards) => [...cards, snapshot], em);
       if (stopped?.() === true) {
         await this.clearOwnPendingCard(runId, snapshot.requestId, em);
         await this.closeUnraisedCard(
@@ -3066,6 +3148,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     /** Marks the command center's manager chat (`Run.commandCenter`). */
     commandCenter?: boolean;
     teamInstructions?: string;
+    /** The saved agent this chat works as. Its settings are the ones above; the copy is what only its file says. */
+    agent?: { id: string; copy: RunAgentCopy };
     /**
      * The user's per-CLI switches, snapshotted like the instructions above;
      * an option absent from it reads as that option's declared default.
@@ -3140,6 +3224,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }): Promise<RunWire> {
     const cwd = resolveValidCwd(input.cwd);
     this.assertApprovalSupported(input.agentKind, input.approval);
+    this.assertAllowListHeld(input.agentKind, input.agent?.copy ?? null);
     this.assertEffortSupported(
       input.agentKind,
       input.effort ?? null,
@@ -3229,6 +3314,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         editsProjectId: input.editsProjectId ?? null,
         commandCenter: input.commandCenter === true ? true : null,
         teamInstructions: input.teamInstructions?.trim() || null,
+        agentId: input.agent?.id ?? null,
+        workerName: input.agent?.copy.name ?? null,
+        agentCopy:
+          input.agent === undefined
+            ? null
+            : writeRunAgentCopy(input.agent.copy),
         agentOptions: writeAgentOptions(input.agentOptions),
         groupId,
         taskId: input.taskId ?? null,
@@ -3747,7 +3838,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       throw new ConflictException(
         'RUN_BUSY',
-        'this thread is still working — switching account moves its conversation and restarts its agent, so wait until the turn and its sub-agents have finished',
+        'this chat is still working — switching account moves its conversation and restarts its agent, so wait until the reply and its helpers have finished',
       );
     }
     const node = await this.nodeStateDao.getByRunNode(
@@ -3833,6 +3924,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
+  /** Refuse a saved agent whose list of allowed MCP servers the run's CLI cannot hold it to: without the list its turns would reach every server of the CLI's. */
+  private assertAllowListHeld(
+    agentKind: AgentKind,
+    copy: RunAgentCopy | null,
+  ): void {
+    const reason =
+      this.adapterFor(agentKind).getConfig().mcp.allowListUnavailableReason;
+    if (copy?.mcpAllowed === undefined || reason === null) {
+      return;
+    }
+    throw new BadRequestException(
+      'MCP_ALLOW_LIST_UNSUPPORTED',
+      `${copy.name} may use only the MCP servers on its list, and ${agentKind} cannot be held to one: ${reason}. Take the list off the agent or run it on another agent app.`,
+    );
+  }
+
   /**
    * A stored approval mode, kept only when the CLI offers it — what a caller
    * that did not just pick the mode (a board card, the builder's default)
@@ -3861,7 +3968,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * without a permission channel lands there by construction instead of by an
    * `if` naming it.
    */
-  private initialApproval(
+  initialApproval(
     kind: AgentKind,
     picked: ChatApprovalMode | undefined,
   ): ChatApprovalMode {
@@ -3947,28 +4054,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       throw new BadRequestException('CONFIG_DIR_UNSUPPORTED', reason);
     }
     return resolveValidConfigDir(configDir);
-  }
-
-  /**
-   * Forget the custom instructions every existing run snapshotted.
-   *
-   * The escape hatch the snapshot design otherwise lacks: a user who pasted
-   * something they regret into the global box can clear it, but every chat
-   * opened beforehand still carries the old text and would send it again on
-   * its next turn. Nothing else purges that short of deleting the chat.
-   *
-   * Deliberately NOT wired to clearing the settings box — it discards a real
-   * guarantee (a chat keeps what it started with), so it is an explicit action
-   * with its own control, not a side effect of an edit the user might be
-   * halfway through.
-   *
-   * A task run's `taskInstructions` are untouched: they are the card's, not
-   * the user's standing text.
-   */
-  async forgetCustomInstructions(): Promise<{ cleared: number }> {
-    const em = this.em.fork();
-    const cleared = await this.runDao.forgetCustomInstructions(em);
-    return { cleared };
   }
 
   /**
@@ -4268,6 +4353,43 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
+   * The chat's copy of its saved agent, brought in line with the agent's file
+   * as `read` finds it; null for a chat with no saved agent. An agent that was
+   * deleted, moved into one project or no longer reads leaves the copy as it is.
+   */
+  async followSavedAgent(
+    runId: string,
+    read: (agentId: string) => Promise<RunAgentCopy>,
+  ): Promise<RunAgentCopy | null> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    const held = readRunAgentCopy(run?.agentCopy ?? null);
+    if (!run || held === null || run.agentId === null) {
+      return null;
+    }
+    const agentId = run.agentId;
+    const file = await read(agentId).catch((err: unknown) => {
+      this.logger.warn(
+        `chat ${runId} keeps its copy of agent ${agentId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    });
+    if (file === null) {
+      return held;
+    }
+    const next = followedAgentCopy(held, file);
+    const agentCopy = writeRunAgentCopy(next);
+    if (agentCopy !== run.agentCopy) {
+      await this.runDao.updateWithoutActivity(
+        runId,
+        { agentCopy, workerName: next.name },
+        em,
+      );
+    }
+    return next;
+  }
+
+  /**
    * Move an idle chat to another working folder. A CLI keeps its conversation
    * per folder, so the next turn starts a fresh one there; the transcript
    * stays. Answers false when nothing moved: already there, or mid-turn.
@@ -4542,8 +4664,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   ): Promise<RunWire[]> {
     const em = this.em.fork();
     const runs = await this.runDao.listChats(scope, em, page, reach);
-    // Incremental and error-swallowing by construction, so this is a `max(seq)`
-    // read per run in the steady state and can never fail the listing.
     await this.pullRequests.sync(runs, em);
     const previews = await this.wireReads(runs, em);
     return mapInSlices(runs, (run) => this.toRunWire(run, previews.of(run.id)));
@@ -4826,11 +4946,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * displacement — which also makes the write idempotent, where a relative
    * move replayed moves twice.
    *
-   * A pinned run the client did not name is APPENDED in its current order
-   * rather than dropped: the list is a snapshot of what one window could see,
-   * and a thread pinned in another window (or by a request still in flight
-   * when the drag started) must not lose its place because a stale client
-   * failed to mention it. An id naming nothing pinned in THIS scope is
+   * A pinned run the client did not name KEEPS ITS PLACE, and the named ones
+   * take the places they already hold between them: a list narrowed by date or
+   * read a page at a time shows part of the band, and a thread pinned in
+   * another window is not in it either. An id naming nothing pinned in THIS scope is
    * ignored for the same reason — a thread unpinned or re-filed mid-drag is
    * not a reason to refuse the arrangement, and it is also what keeps the
    * write inside one band when a client names a run from another.
@@ -4846,7 +4965,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       .map((id) => byId.get(id))
       .filter((run): run is Run => run !== undefined);
     const namedIds = new Set(named.map((run) => run.id));
-    const ordered = [...named, ...band.filter((run) => !namedIds.has(run.id))];
+    const arranged = namedIds.values();
+    const ordered = band.map((run) =>
+      namedIds.has(run.id) ? byId.get(arranged.next().value!)! : run,
+    );
     await this.runDao.applyPinnedOrder(ordered, em);
     const previews = await this.wireReads(ordered, em);
     return this.announceRefiled(
@@ -4970,7 +5092,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (unclosed !== null) {
         throw new BadRequestException(
           ARCHIVED_CARD_NOT_CLOSED,
-          `The thread is archived, but its card was not closed: ${
+          `The chat is archived, but its card was not closed: ${
             unclosed instanceof Error ? unclosed.message : String(unclosed)
           }`,
         );
@@ -5127,6 +5249,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // whether or not a turn was in flight, and wakes nobody — what they had
     // already printed is dropped too.
     this.monitors?.stopRun(runId, 'thread-stop');
+    this.goalChecks?.stopRun(runId);
     this.commandEndWakes?.forgetRun(runId);
     this.notify(this.stopListeners, runId, 'stop');
     this.browser?.stopWaits(runId);
@@ -5309,6 +5432,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // Same rule, same one place: nothing can read a deleted run's context.
       this.contexts.forget(runId);
       this.compactionBaselines.delete(runId);
+      this.connectorWarnings.delete(runId);
       // Nor send a notification about it.
       this.dropKeptHostTools(runId);
     }
@@ -5810,8 +5934,26 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // of this arm: a chat carries one now, and filing it under the default
       // account's key both starves the profile's panel and poisons the default
       // one with another subscription's servers.
-      this.mcpHarvest.record(agent, cwd, configDir, event.servers);
-      this.noteMcpMismatch(runId, agent, cwd, configDir, event.servers, null);
+      const copy = readRunAgentCopy(
+        (await this.runDao.getById(runId, this.em.fork()))?.agentCopy ?? null,
+      );
+      const allowListed =
+        copy?.mcpAllowed !== undefined &&
+        this.adapterFor(agent).getConfig().mcp.allowListUnavailableReason ===
+          null;
+      if (!allowListed) {
+        this.mcpHarvest.record(agent, cwd, configDir, event.servers);
+      }
+      this.noteMcpMismatch(
+        runId,
+        agent,
+        cwd,
+        configDir,
+        event.servers,
+        copy === null
+          ? null
+          : { allowListed, disabled: copy.mcpDisabled ?? [] },
+      );
       return;
     }
     if (event.type === 'session') {
@@ -7326,6 +7468,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ...trust,
         ...retryOf,
         ownTurn: true,
+        byPerson: true,
         ...(resend.hostRow === undefined ? {} : { hostRow: resend.hostRow }),
         storedText: resend.storedText,
       });
@@ -7351,6 +7494,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.sessions.close(runId, 'its turn was retried');
     await this.sendMessage(runId, '', [], {
       resumeOnly: true,
+      byPerson: true,
       ...retryOf,
       ...trust,
     });
@@ -7466,6 +7610,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (options.hostRow === undefined) {
       this.commandEndWakes?.userSpoke(runId);
     }
+    if (options.byPerson !== undefined) {
+      await this.runDao.noteAttended(run, options.byPerson, em);
+    }
     const { storedText, resends } = options;
     const said =
       resends === undefined
@@ -7479,6 +7626,14 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         this.sendMessageOnce(em, run, said.text, images, {
           ...options,
           storedText: said.storedText,
+          ...(options.byPerson === true
+            ? {
+                beforeHandOff: () => {
+                  options.beforeHandOff?.();
+                  void this.pullRequestNews?.personActed(runId);
+                },
+              }
+            : {}),
         }),
       options.pressTrace,
       options.resends,
@@ -7548,7 +7703,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (
       options.waitForAnswer === true &&
       (this.awaitsCardAnswer(runId) ||
-        this.approvals.awaitingFor(runId) === 'question')
+        this.approvals.awaitingFor(runId, isStandingCard) === 'question')
     ) {
       throw awaitsAnswer();
     }
@@ -7675,7 +7830,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // It is a no-op on the commonest path by construction (nothing standing,
     // nothing swept) and, on the answer's own turn, has already been cleared by
     // `deliverDeferredAnswer` before it called in here.
-    await this.retireDeferredQuestions(runId);
+    if (options.cardIds === undefined) {
+      await this.retireDeferredQuestions(runId);
+    }
     if (this.hasStandingCard(runId)) {
       this.announceAwaiting(runId);
     }
@@ -7801,7 +7958,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ): boolean =>
         isHostQuestionCall(hostServerName, toolName) ||
         // A gateway call the user allowed for the rest of this chat.
-        (this.mcpGrants?.allows(runId, toolName) ?? false) ||
+        (this.mcpGrants?.allows(runId, toolName, input) ?? false) ||
+        isHostAboutCallsCall(hostServerName, toolName) ||
         // A step writes one line into this run's own history: `isHostMilestoneCall`.
         isHostMilestoneCall(hostServerName, toolName) ||
         // The run's own outcome, goals and team notes: `isHostRunRecordCall`.
@@ -7809,6 +7967,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // Called only on the user's own words; the link service refuses what
         // this chat's mode may not do: `isHostTaskLinkCall`.
         isHostTaskLinkCall(hostServerName, toolName) ||
+        isHostEpicCall(hostServerName, toolName) ||
         isHostChartCall(hostServerName, toolName) ||
         // Running a script decides nothing: each Geniro call it makes is held
         // to this same rule on its own (`CodeModeService`).
@@ -7864,11 +8023,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           isHostBuilderTeamCall(hostServerName, toolName)) ||
         ((isProjectChat(run) || isAnalysisRun(run)) &&
           isHostLibraryReadCall(hostServerName, toolName)) ||
-        // The manager's own tools: the user delegated messaging the threads it
-        // manages by opening the command center (user decision), each send is
-        // a row on both transcripts, and `start_thread`'s Start card is the
-        // one approval of a start. Never `message_thread`, in any chat.
-        (isCommandCenterChat(run) &&
+        // The manager's own tools, and a project chat's: the user delegated
+        // messaging their threads by opening the chat (user decision), each
+        // send is a row on both transcripts, and `start_thread`'s Start card is
+        // the one approval of a start. Never `message_thread`, in any chat.
+        (speaksForUser(run) &&
           isHostCommandCenterCall(hostServerName, toolName)) ||
         // The board tools: a card filed or changed is on the board in front of
         // the user and one click to undo. The writes that would hand an
@@ -7912,6 +8071,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const configDir = settings.configDir
         ? resolveValidConfigDir(settings.configDir)
         : undefined;
+      const agentCopy = readRunAgentCopy(settings.agentCopy);
+      this.assertAllowListHeld(agentKind, agentCopy);
       // The threshold handed to the CLI itself, where it has a control for one
       // — see `turnAutoCompact`. Resolved per turn rather than once per chat,
       // because the window it is a share of is learned from the turn that just
@@ -8069,6 +8230,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         isSlashCommand(text)
           ? []
           : ((await this.threadInbox?.takeForTurn(runId, em)) ?? []);
+      const pullRequestNews =
+        options.resumeOnly === true ||
+        geniroCommand !== null ||
+        isSlashCommand(text)
+          ? null
+          : ((await this.pullRequestNews?.takeForTurn(runId)) ?? null);
       /**
        * What the CLI is actually asked this turn.
        *
@@ -8099,11 +8266,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 runId,
                 em,
               )),
-              threadMessages.length === 0
-                ? geniroCommand
-                  ? geniroCommand.prompt
-                  : promptText
-                : `${promptText}\n\n${threadMessagesPrompt(threadMessages)}`,
+              geniroCommand
+                ? geniroCommand.prompt
+                : [
+                    promptText,
+                    ...(threadMessages.length === 0
+                      ? []
+                      : [threadMessagesPrompt(threadMessages)]),
+                    ...(pullRequestNews === null
+                      ? []
+                      : [pullRequestNews.prompt]),
+                  ].join('\n\n'),
             );
 
       const node = await this.nodeStateDao.getByRunNode(
@@ -8519,6 +8692,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           async () => {
             const requestId = randomUUID();
             try {
+              if (await this.standsAlready(runId, { title, questions })) {
+                return { status: 'posted' };
+              }
               const attached = await this.questionAttachments?.cardFields(
                 runId,
                 hostCardQuestions(questions),
@@ -9134,11 +9310,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             })
           : null;
       const disposeCommandCenter =
-        mcpEndpoint &&
-        isCommandCenterChat(run) &&
-        this.commandCenters !== undefined
+        mcpEndpoint && speaksForUser(run) && this.commandCenters !== undefined
           ? this.commandCenters.register(runId, SINGLE_AGENT_NODE, {
               managerRunId: runId,
+              ...(isProjectChat(run) ? { projectId: run.editsProjectId } : {}),
             })
           : null;
       const disposeProjectCards =
@@ -9194,6 +9369,39 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // would leave the figure blank for the whole gap between turns, which is
       // exactly when a reader is looking at what the last one cost.
       this.partials.startTurn(runId, SINGLE_AGENT_NODE);
+      const allowList = await untilAborted(
+        mcpAllowListOf(
+          {
+            names: agentCopy?.mcpAllowed,
+            agent: agentKind,
+            configDir: configDir ?? null,
+            cwd,
+            mcp: adapter.getConfig().mcp,
+          },
+          this.agentMcp,
+          (message) => this.logger.warn(message),
+        ),
+        startStop.signal,
+        STOPPED_BEFORE_LAUNCH,
+      );
+      const unreachable = allowList?.unreachable ?? [];
+      if (
+        unreachable.length > 0 &&
+        this.connectorWarnings.get(runId) !== unreachable.join(', ')
+      ) {
+        this.connectorWarnings.set(runId, unreachable.join(', '));
+        await this.persist(
+          this.em.fork(),
+          runId,
+          await this.seqs.reserve(runId),
+          'system',
+          null,
+          {
+            message: unreachableConnectorsNotice(unreachable),
+            severity: 'warning',
+          },
+        );
+      }
       const gateway =
         mcpEndpoint === null || port === null || callToken === null
           ? null
@@ -9206,7 +9414,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   agent: agentKind,
                   configDir: configDir ?? null,
                   cwd,
-                  memberDisabled: [],
+                  memberDisabled: agentCopy?.mcpRegistryDisabled ?? [],
                   readOnly: runsReadOnly(run),
                 }),
               ),
@@ -9238,6 +9446,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               toolsHidden: (this.geniroToolsMode?.mode ?? 'classic') === 'code',
               sameServers: gateway.sameServers,
             });
+      const mcpDisabled = [
+        ...new Set([
+          ...(agentCopy?.mcpDisabled ?? []),
+          ...(gateway?.cliOff ?? []),
+        ]),
+      ];
       const sameServers = gatewaySameServerPrompt(
         mcpGateway.length > 0 ? (gateway?.sameServers ?? []) : [],
         (this.geniroToolsMode?.mode ?? 'classic') === 'code',
@@ -9301,9 +9515,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // publish.
           ...(mcpEndpoint === null ? {} : { mcpEndpoint }),
           ...(mcpGateway.length > 0 ? { mcpGateway } : {}),
-          // A chat's only switches: the CLI's own copies of the servers moved
-          // into Geniro, while Geniro's copy is ready (D13, D19).
-          ...(gateway?.cliOff.length ? { mcpDisabled: gateway.cliOff } : {}),
+          // The saved agent's own switches, and the CLI's own copies of the
+          // servers moved into Geniro, while Geniro's copy is ready (D13, D19).
+          ...(mcpDisabled.length > 0 ? { mcpDisabled } : {}),
+          ...(allowList === undefined ? {} : { mcpAllowed: allowList.servers }),
           streamPartials: liveStream.partials,
           streamReasoning: liveStream.reasoning,
           images: attachments.map((attachment) => ({
@@ -9547,19 +9762,25 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // machine — a panel listing 15 servers belonging to
               // `.claude-work-personal` where the default profile's own
               // dial found 10.
-              this.mcpHarvest.record(
-                adapter.getConfig().kind,
-                cwd,
-                configDir ?? null,
-                event.servers,
-              );
+              // An allow-listed turn reports only its list, not the folder's servers.
+              if (allowList === undefined) {
+                this.mcpHarvest.record(
+                  adapter.getConfig().kind,
+                  cwd,
+                  configDir ?? null,
+                  event.servers,
+                );
+              }
               this.noteMcpMismatch(
                 runId,
                 adapter.getConfig().kind,
                 cwd,
                 configDir ?? null,
                 event.servers,
-                { allowListed: false, disabled: gateway?.cliOff ?? [] },
+                {
+                  allowListed: allowList !== undefined,
+                  disabled: mcpDisabled,
+                },
               );
               return;
             }
@@ -9898,6 +10119,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                       runId,
                       event.toolName,
                       pickedOptionId,
+                      undefined,
+                      event.input,
                     ) === true
                       ? undefined
                       : pickedOptionId;
@@ -10238,6 +10461,19 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           );
         });
       }
+      if (pullRequestNews !== null && owningSession !== null) {
+        enqueue(async () => {
+          await this.persist(
+            em,
+            runId,
+            await this.seqs.reserve(runId),
+            'system',
+            null,
+            pullRequestNews.row,
+          );
+          await this.pullRequestNews?.markTold(runId, pullRequestNews);
+        });
+      }
       // How a mid-turn approval change reaches THIS turn's own seam. The
       // closure variable above is what the auto-approve branch reads on every
       // `approval_request`, so telling the CLI alone would leave the daemon
@@ -10259,36 +10495,44 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       });
 
       /**
-       * A holding CLI can end its turn while a call still waits on its card
-       * (codex's code mode yields the call back to the model). On a completed
-       * turn the newest such card is not closed with it: it becomes the run's
-       * deferred question under its own id, and the user's verdict starts a
-       * turn of its own.
+       * A holding CLI can end its turn while calls still wait on their cards:
+       * its script or code mode yields the call back to the model, which was
+       * told the answer arrives later. On a completed turn no such card is
+       * closed with it: each becomes a deferred question of the run under its
+       * own id, and the user's verdict starts a turn of its own.
        */
-      const handOverQuestion = async (): Promise<void> => {
-        const newest = standingQuestions.newestUnanswered();
-        if (
-          settledStatus !== 'completed' ||
-          newest === null ||
-          askingStopped()
-        ) {
+      const handOverQuestions = async (): Promise<void> => {
+        if (settledStatus !== 'completed') {
           return;
         }
-        const asked = askedCards.get(newest.requestId);
+        for (const open of standingQuestions.unanswered()) {
+          if (askingStopped()) {
+            return;
+          }
+          await handOverQuestion(open);
+        }
+      };
+      const handOverQuestion = async ({
+        key,
+        requestId,
+      }: {
+        key: string;
+        requestId: string;
+      }): Promise<void> => {
+        const asked = askedCards.get(requestId);
         if (asked === undefined) {
           return;
         }
-        const approval = this.approvals.abandon(runId, newest.requestId);
+        const approval = this.approvals.abandon(runId, requestId);
         if (approval === null) {
           return;
         }
-        const parked = standingQuestions.handOver(newest.key);
+        const parked = standingQuestions.handOver(key);
         const outcome = await this.keepQuestionStanding(
           em,
           runId,
-          newest.key,
           asked,
-          newest.requestId,
+          requestId,
         ).catch((err: unknown): HostQuestionOutcome => {
           this.logger.error(
             `run ${runId} could not keep its question standing: ${err instanceof Error ? err.message : String(err)}`,
@@ -10342,7 +10586,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // reserve a seq against a turn that has finished writing.
           disposeHostTools();
           sendHeldAnswers();
-          await handOverQuestion();
+          await handOverQuestions();
           standingQuestions.sweep({
             status: 'unavailable',
             reason: TURN_ENDED_UNANSWERED,
@@ -11528,6 +11772,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
      * which today is a stranded delegate's close.
      */
     memberId: string | null = null,
+    createdAt?: Date,
   ): Promise<ItemWire> {
     return persistItemAndEmit(
       {
@@ -11545,7 +11790,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         role,
         payload: this.compactingRuns.has(runId)
           ? withCompactionTurnMark(kind, role, payload)
-          : payload,
+          : this.approvals.verdictRow(runId, kind, payload),
+        createdAt,
       },
     );
   }
@@ -11611,6 +11857,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       team?.callsWaiting ?? null,
       this.monitorStops?.count(run.id) ?? 0,
       this.scriptWaits?.toolsOf(run.id) ?? [],
+      this.pullRequestNews?.chatFix(run),
     );
   }
 

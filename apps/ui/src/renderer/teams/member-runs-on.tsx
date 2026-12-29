@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 
-import type { ProfileColor } from '../../shared/contracts';
 import type {
   AgentKind,
   ApprovalMode as TeamApproval,
@@ -17,45 +16,18 @@ import {
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
 import type { PendingTexts } from '../components/committed-text';
-import { ValueRow, ValueRows } from '../components/ui/value-row';
+import { OwnValue, ValueRow, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
 import { MemberModelName } from './member-model-name';
 import { memberChoice, memberChoicePatch } from './member-schema';
 import type { MemberView } from './member-sheet';
-import {
-  approvalWords,
-  backupsWords,
-  settingsApart,
-  toolsWords,
-} from './member-words';
-import { ProjectDot } from './project-mark';
+import { backupsWords, connectionsWords } from './member-words';
 import { rememberMemberAgent } from './team-doc';
-import {
-  type MemberDifference,
-  type MemberPart,
-  OVERLAY_MODEL_FIELDS,
-  type OverlaySettingsField,
-} from './team-overlay-doc';
-import { TeamValueLine } from './team-value-line';
+import { ownPartsOf } from './team-overlay-doc';
+import { UnofferedApprovalNote } from './unoffered-approval-note';
 import type { MemberProfileSources } from './use-member-profile-sources';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
-
-/** What the Model row of a project's member sets: the CLI and every model setting under it. */
-export const RUNS_ON_FIELDS: readonly OverlaySettingsField[] = [
-  'agent',
-  ...OVERLAY_MODEL_FIELDS.filter((field) => field !== 'approval'),
-];
-
-/** One project's copy of the member, and how it stands beside the team's. */
-export interface MemberRunsOnScope {
-  color: ProfileColor | null | undefined;
-  /** The member as the shared team holds it. */
-  teamMember: TeamMember;
-  difference: MemberDifference;
-  /** Back to the team's value for one part. */
-  onReset: (part: MemberPart) => void;
-}
 
 /** Another CLI for the member: its model, profile and server switches belong to the one it leaves. */
 export function agentSwitchPatch(agent: AgentKind): MemberPatch {
@@ -73,17 +45,17 @@ export function agentSwitchPatch(agent: AgentKind): MemberPatch {
 }
 
 /**
- * What a member runs on, as the first block of its panel: its model with the
- * CLI, effort and profile behind one menu, its backups, its approvals and its
- * tools. With `scope` the rows are one project's copy: a changed one names the
- * team's value under it and brings it back.
+ * What a member runs on, as one block of its panel: its model with the app
+ * and the thinking behind one menu, its account, its backups, its permissions
+ * and its connections. With `below`, what differs from it is bold, a model after the one
+ * it replaced.
  */
 export function MemberRunsOn({
   agentsApi,
   capabilities,
   capabilitiesLoading,
   member,
-  scope = null,
+  below = null,
   sources,
   onBrowseConfigDir,
   onPatch,
@@ -93,9 +65,10 @@ export function MemberRunsOn({
   agentsApi: DaemonApis['agents'] | null;
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
-  /** The member as it runs here — the shared team's, or with the project's changes applied. */
+  /** The member as it runs here. */
   member: TeamMember;
-  scope?: MemberRunsOnScope | null;
+  /** The member as it would run without what is set here. */
+  below?: TeamMember | null;
   sources: Pick<MemberProfileSources, 'recentConfigDirs' | 'configProfiles'>;
   onBrowseConfigDir: () => void;
   onPatch: (patch: MemberPatch) => void;
@@ -108,35 +81,29 @@ export function MemberRunsOn({
     [capabilities, member.agent],
   );
   const choice = memberChoice(member);
-  const changed = (part: MemberPart): boolean =>
-    scope?.difference.parts.includes(part) ?? false;
-  const resetOf = (part: MemberPart): { onReset?: () => void } =>
-    scope?.difference.resettable.includes(part)
-      ? { onReset: () => scope.onReset(part) }
-      : {};
-  const teamSettings =
-    scope === null
-      ? []
-      : settingsApart(scope.teamMember, member, sources.configProfiles).map(
-          ([team]) => team,
-        );
-  const valueOf = (part: MemberPart, words: string): React.ReactNode =>
-    changed(part) ? (
-      <>
-        <ProjectDot color={scope?.color} />
-        <span className="min-w-0 truncate tabular-nums">{words}</span>
-        <span className="sr-only">changed for this project</span>
-      </>
-    ) : (
-      words
-    );
+  const own = ownPartsOf(below, member);
 
   return (
-    <ValueRows>
+    <ValueRows title="Runs on">
       <div data-slot="member-model">
         <ChoiceModelSettings
           key={member.id}
           look="row"
+          own={{
+            model:
+              below !== null && own.has('model')
+                ? {
+                    below: (
+                      <MemberModelName
+                        agentsApi={agentsApi}
+                        runsOn={below}
+                        withAgent={below.agent !== member.agent}
+                      />
+                    ),
+                  }
+                : null,
+            account: own.has('account'),
+          }}
           value={choice}
           onChange={(next) => {
             onPatch(memberChoicePatch(changedChoice(choice, next)));
@@ -152,28 +119,18 @@ export function MemberRunsOn({
             onPatch({ autoCompactPercent: percent ?? undefined })
           }
           onBrowseConfigDir={onBrowseConfigDir}
-          showProfile
           allowCustom
           pending={pendingTexts}
         />
-        {scope !== null && changed('model') ? (
-          <TeamValueLine
-            color={scope.color}
-            resetLabel="Use the team’s model"
-            {...resetOf('model')}>
-            <MemberModelName
-              agentsApi={agentsApi}
-              runsOn={scope.teamMember}
-              withAgent
-            />
-            {teamSettings.map((words) => ` · ${words}`).join('')}
-          </TeamValueLine>
-        ) : null}
       </div>
       <ValueRow
         label="Backups"
         data-view="backups"
-        value={valueOf('backups', backupsWords(member.pool))}
+        value={
+          <OwnValue own={own.has('backups')}>
+            {backupsWords(member.pool)}
+          </OwnValue>
+        }
         onClick={() => onOpen({ name: 'backups' })}
       />
       {approvalOptions(approvalCapability, member.approval, PLAN_WITHHELD)
@@ -183,25 +140,25 @@ export function MemberRunsOn({
             capability={approvalCapability}
             withheld={PLAN_WITHHELD}
             value={member.approval}
-            rowLabel="Approvals"
+            rowLabel="Permissions"
+            own={own.has('approvals')}
             onChange={(approval) =>
               onPatch({ approval: approval as TeamApproval })
             }
           />
-          {scope !== null && changed('approvals') ? (
-            <TeamValueLine
-              color={scope.color}
-              resetLabel="Use the team’s approvals"
-              {...resetOf('approvals')}>
-              {approvalWords(scope.teamMember.approval)}
-            </TeamValueLine>
-          ) : null}
+          <UnofferedApprovalNote
+            slot="member-approval-note"
+            capability={approvalCapability}
+            mode={member.approval}
+          />
         </div>
       )}
       <ValueRow
-        label="Tools"
+        label="Connections"
         data-view="tools"
-        value={valueOf('tools', toolsWords(member))}
+        value={
+          <OwnValue own={own.has('tools')}>{connectionsWords(member)}</OwnValue>
+        }
         onClick={() => onOpen({ name: 'tools' })}
       />
     </ValueRows>

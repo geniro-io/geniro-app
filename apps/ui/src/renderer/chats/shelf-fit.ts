@@ -13,6 +13,11 @@ import { SHELF_NEEDS_USER_SELECTOR } from './shelf-chip';
 
 /** Set on a shelf too narrow for every chip's words; its chips then draw their glyphs. */
 export const SHELF_COMPACT_ATTR = 'data-shelf-compact';
+/** Set before that, on a shelf that fits once the pull request chip drops its words. */
+const SHELF_BRIEF_ATTR = 'data-shelf-brief';
+/** Set after that, on a folded row that still does not fit. */
+const SHELF_TIGHT_ATTR = 'data-shelf-tight';
+const FIT_ATTRS = [SHELF_BRIEF_ATTR, SHELF_COMPACT_ATTR, SHELF_TIGHT_ATTR];
 
 const ShelfCompactContext = createContext(false);
 export const ShelfCompactProvider = ShelfCompactContext.Provider;
@@ -71,27 +76,15 @@ function focusedChip(shelf: HTMLElement): FocusedChip | null {
 
 /**
  * Focuses the chip's other form, when folding or unfolding took the focused one
- * off the page, or its stand-in, when folding only hides it. A wide reading has
- * nothing to press, so it takes focus itself until focus moves on: a neighbour
- * would act on the next Enter.
+ * off the page. A wide reading has nothing to press, so it takes focus itself
+ * until focus moves on: a neighbour would act on the next Enter.
  */
 function refocus(shelf: HTMLElement, chip: FocusedChip): void {
   const active = document.activeElement;
-  const standIn =
-    chip.node.isConnected && shelf.hasAttribute(SHELF_COMPACT_ATTR)
-      ? (chip.node as HTMLElement).dataset.shelfStandIn
-      : undefined;
-  const lost =
-    standIn === undefined
-      ? !chip.node.isConnected && focusOnNothing(active)
-      : active === chip.node || focusOnNothing(active);
-  if (!lost) {
+  if (chip.node.isConnected || !focusOnNothing(active)) {
     return;
   }
-  const next =
-    standIn === undefined
-      ? slotted(shelf, chip.slot)[chip.index]
-      : slotted(shelf, standIn)[0];
+  const next = slotted(shelf, chip.slot)[chip.index];
   if (next === undefined) {
     return;
   }
@@ -111,11 +104,12 @@ function refocus(shelf: HTMLElement, chip: FocusedChip): void {
 
 /**
  * Whether the shelf has room for every chip's words, read by drawing them and
- * measuring, so the answer never depends on the mode it is in. A shelf already
- * folded stays folded while a chip's panel is open, which unfolding would
- * remount; focus follows a chip the change of mode does remount. Folded chips
- * that still do not fit scroll sideways; a wheel turns the row too, for a mouse
- * that has no sideways one.
+ * measuring, so the answer never depends on the mode it is in. The pull request
+ * chip's words give way first, so they never fold a neighbour; only then do all
+ * fold. A shelf already folded stays folded while a chip's panel is open, which
+ * unfolding would remount; focus follows a chip the change of mode does remount.
+ * Folded chips that still do not fit scroll sideways; a wheel turns the row too,
+ * for a mouse that has no sideways one.
  */
 export function useShelfFit(
   row: RefObject<HTMLElement | null>,
@@ -180,11 +174,12 @@ export function useShelfFit(
         shelf.querySelector(POPOVER_PANEL_SELECTOR) !== null;
       if (!held) {
         const scrolled = box.scrollLeft;
-        shelf.removeAttribute(SHELF_COMPACT_ATTR);
-        shelf.toggleAttribute(
-          SHELF_COMPACT_ATTR,
-          box.scrollWidth > box.clientWidth,
-        );
+        for (const attr of FIT_ATTRS) {
+          shelf.removeAttribute(attr);
+        }
+        for (const attr of FIT_ATTRS) {
+          shelf.toggleAttribute(attr, box.scrollWidth > box.clientWidth);
+        }
         box.scrollLeft = scrolled;
       }
       publish(chip);
@@ -244,7 +239,9 @@ export function useShelfFit(
       resize?.disconnect();
       box.removeEventListener('scroll', scrolled);
       area.removeEventListener('wheel', turn);
-      shelf.removeAttribute(SHELF_COMPACT_ATTR);
+      for (const attr of FIT_ATTRS) {
+        shelf.removeAttribute(attr);
+      }
     };
   }, [row, scroller]);
   return fit;

@@ -375,7 +375,7 @@ function ScriptLinkRow({
     link.kind === 'question'
       ? 'Asked you a question'
       : link.kind === 'call'
-        ? `Called ${callee} — open in Team activity`
+        ? `Called ${callee} — open the call`
         : 'Raised a card — open it';
   return (
     <WorkRow
@@ -387,7 +387,7 @@ function ScriptLinkRow({
           onClick={() => jump?.(link.seq)}
           className={cn(
             ROW_TEXT_PRESS_CLASS,
-            '[font:inherit] text-foreground underline-offset-2 transition-colors is-hover:underline focus-outline disabled:no-underline',
+            'text-foreground underline-offset-2 transition-colors is-hover:underline focus-outline disabled:no-underline',
           )}>
           {words}
         </button>
@@ -454,7 +454,7 @@ const REF_ICON: Record<ScriptRef['kind'], LucideIcon> = {
 };
 
 const REF_NOUN: Record<ScriptRef['kind'], string> = {
-  thread: 'Thread',
+  thread: 'Chat',
   task: 'Board card',
   pr: 'Pull request',
 };

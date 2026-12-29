@@ -104,6 +104,14 @@ function harness(
     },
     mcpRegistryDisabled: (id: string) =>
       Promise.resolve(disabled.get(id) ?? []),
+    mcpRegistryPlaces: () =>
+      Promise.resolve(
+        [...projects.values()].map(({ id, name }) => ({
+          id,
+          name,
+          disabled: disabled.get(id) ?? [],
+        })),
+      ),
     setMcpRegistryDisabled: (id: string, names: readonly string[]) => {
       const stored = [...names];
       disabled.set(id, stored);
@@ -1069,6 +1077,7 @@ describe('McpRegistryService', () => {
       expect(await service.check(null, 'loopback')).toMatchObject({
         name: 'loopback',
         status: 'ready',
+        offered: true,
         toolCount: 3,
       });
       await expect(service.check(null, 'ghost')).rejects.toMatchObject({
@@ -1216,6 +1225,94 @@ describe('McpRegistryService', () => {
     await expect(service.list('p-missing')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('answers every place at once, says which servers agents are given, and never a key', async () => {
+    const { service, store, secrets, events, runtime } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder: tempDir('mcp-project-') },
+      { id: 'p-2', name: 'Beta', folder: tempDir('mcp-project-') },
+    ]);
+    const command: McpServerInput = {
+      kind: 'command',
+      command: 'node',
+      auth: 'none',
+      enabled: true,
+    };
+    await service.add(null, 'keyed', NOTION);
+    await service.add(null, 'keyless', NOTION);
+    await secrets.delete('global/keyless');
+    events.publish({ scope: 'global', reason: 'changed' });
+    await service.add('p-1', 'signed-out', {
+      kind: 'remote',
+      url: 'https://mcp.linear.app/mcp',
+      transport: 'auto',
+      auth: 'oauth',
+      enabled: true,
+    });
+    await service.add('p-1', 'off', { ...command, enabled: false });
+    await service.add('p-2', 'keyed', {
+      ...command,
+      env: { ROOT: { value: '${MCP_OVERVIEW_UNSET}', secret: false } },
+    });
+    await store
+      .files('p-2')
+      .write(
+        'unread',
+        mcpServerFileText(
+          McpServerFileSchema.parse({ name: 'unread', ...command }),
+        ),
+        { approve: false },
+      );
+    writeFileSync(
+      join(store.root, 'projects', 'p-2', 'broken.mcp.yaml'),
+      'kind: [',
+    );
+    await service.setProjectDisabled('p-2', ['keyless']);
+    const connect = vi.spyOn(runtime, 'use');
+
+    const overview = await service.overview();
+
+    expect(
+      overview.servers.map(({ id, status, offered }) => [id, status, offered]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['global/keyed', 'not_checked', true],
+        ['global/keyless', 'keys_missing', false],
+        ['project/p-1/signed-out', 'needs_sign_in', false],
+        ['project/p-1/off', 'disabled', false],
+        ['project/p-2/keyed', 'failed', true],
+        ['project/p-2/unread', 'not_approved', false],
+        ['project/p-2/broken', 'invalid', false],
+      ]),
+    );
+    expect(overview.servers).toHaveLength(7);
+    expect(overview.projects).toEqual([
+      { id: 'p-1', name: 'Alpha', disabled: [] },
+      { id: 'p-2', name: 'Beta', disabled: ['keyless'] },
+    ]);
+    expect(JSON.stringify(overview)).not.toContain('notion-secret-0123');
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('leaves out a project deleted while the places are read', async () => {
+    const { service, store, projects } = harness(home, [
+      { id: 'p-1', name: 'Alpha', folder: tempDir('mcp-project-') },
+      { id: 'p-2', name: 'Beta', folder: tempDir('mcp-project-') },
+    ]);
+    await service.add('p-1', 'notion', NOTION);
+    await service.add('p-2', 'notion', NOTION);
+    const files = store.files.bind(store);
+    vi.spyOn(store, 'files').mockImplementation((projectId) => {
+      projects.delete('p-1');
+      return files(projectId);
+    });
+
+    const overview = await service.overview();
+
+    expect(overview.projects.map((project) => project.id)).toEqual(['p-2']);
+    expect(overview.servers.map((server) => server.id)).toEqual([
+      'project/p-2/notion',
+    ]);
   });
 
   it('skips a server whose command line holds a key, and copies nothing', async () => {

@@ -85,7 +85,7 @@ export const ReadTeamsArgsSchema = z
       .boolean()
       .optional()
       .describe(
-        "With `slug`, true reads every project's overlay of that team as its file stands, under the project's id — what an `overlay` change on propose_team starts from. A project it does not name has none yet.",
+        "With `slug`, true reads what every team based on that one changes (its overlay), under its slug and its project's id — what an `overlay` change on propose_team starts from. A project it does not name has none yet.",
       ),
     projects: z
       .boolean()
@@ -232,18 +232,28 @@ export function teamOrOutlineText(wire: TeamWire): string {
 /** A project that runs a team by default, as a search reads it. */
 type SearchedProject = Pick<ProjectWire, 'id' | 'name' | 'instructionBlocks'>;
 
-/** A project's overlay of a team, as a search reads it. */
-interface SearchedOverlay {
-  projectId: string;
-  projectName: string;
-  active: boolean;
+/** A team based on the one read, with what it changes. */
+interface BasedTeamSource {
+  slug: string;
+  name: string;
+  projectId: string | null;
+  projectName: string | null;
   source: string | null;
+}
+
+/** Where a based team lives, as an `overlay` change names it. */
+function basedTeamPath(team: BasedTeamSource): string {
+  return `overlay ${team.name} (team ${team.slug}, ${
+    team.projectId === null
+      ? 'every project'
+      : `project ${team.projectName ?? team.projectId}, id ${team.projectId}`
+  })`;
 }
 
 /** What a search reads beside the team itself: the projects that run it and its overlays. */
 export interface TeamSearchPlaces {
   projects: readonly SearchedProject[];
-  overlays: readonly SearchedOverlay[];
+  overlays: readonly BasedTeamSource[];
 }
 
 /** Each project block and overlay as a text under the path its own read names. */
@@ -264,7 +274,7 @@ function placeTexts(
         ? []
         : [
             {
-              path: `overlay ${overlay.projectName} (${overlay.projectId})${overlay.active ? '' : ' · inactive'}`,
+              path: basedTeamPath(overlay),
               text,
             },
           ];
@@ -311,31 +321,25 @@ export function teamReadText(
   );
 }
 
-/** One team's project overlays, each as its file stands with every profile path as a token. */
+/** Every team based on this one, with what it changes and every profile path as a token. */
 export function teamOverlaysText(
   wire: Pick<TeamWire, 'slug' | 'hash'>,
-  overlays: readonly {
-    projectId: string;
-    projectName: string;
-    active: boolean;
-    source: string | null;
-  }[],
+  overlays: readonly BasedTeamSource[],
   offset: number,
 ): string {
   if (overlays.length === 0) {
-    return `${TEAM_RESULT_PREFACE}\nNo project has an overlay of the team \`${wire.slug}\`.`;
+    return `${TEAM_RESULT_PREFACE}\nNo team is based on \`${wire.slug}\`.`;
   }
   const body = overlays
     .map((overlay) => {
-      const name = `overlay ${overlay.projectName} (${overlay.projectId})`;
       const source =
         overlay.source === null ? null : redactOverlaySource(overlay.source);
-      return `=== ${name} · ${overlay.active ? 'its runs apply it' : 'inactive: the project defaults to another team'} ===\n${
-        source?.trimEnd() ?? '(the file cannot be read)'
-      }\n=== end ${name} ===`;
+      return `=== ${basedTeamPath(overlay)} ===\n${
+        source ?? '(what it changes cannot be read)'
+      }`;
     })
     .join('\n\n');
-  return teamPage(wire, `${overlays.length} project overlays`, body, offset);
+  return teamPage(wire, `${overlays.length} teams based on it`, body, offset);
 }
 
 /** The projects that run a team by default, each with its instruction blocks written out. */

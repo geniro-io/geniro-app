@@ -4,11 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
-import {
-  isBusyButton,
-  isHeldButton,
-  unsettled,
-} from '../__tests__/busy-button';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
+import { pressRowMenuItem } from '../__tests__/row-menu';
 import { sharePanelsStub } from '../__tests__/share-panels';
 import { downloadInBrowser } from '../browser-download';
 import { ArtifactDialog } from './artifact-dialog';
@@ -106,6 +103,56 @@ describe('ArtifactDialog — a link the full-screen page opens', () => {
       'noopener',
     );
     expect(openUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('ArtifactDialog — the keyboard', () => {
+  it('brings focus back to the header when Tab leaves the page', async () => {
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactDialog artifact={ARTIFACT} open onClose={vi.fn()} />
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    act(() => document.querySelector('iframe')!.focus());
+
+    act(() =>
+      document
+        .querySelector<HTMLElement>('[data-slot="artifact-page-end"]')!
+        .focus(),
+    );
+
+    expect(document.activeElement).toBe(
+      document.querySelector('[role="dialog"] button'),
+    );
+  });
+
+  it('leaves Shift+Tab from the header to the browser, which goes on into the page', async () => {
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactDialog artifact={ARTIFACT} open onClose={vi.fn()} />
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    const first = document.querySelector<HTMLElement>(
+      '[role="dialog"] button',
+    )!;
+    act(() => first.focus());
+    const press = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    act(() => void first.dispatchEvent(press));
+
+    expect(press.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-slot="artifact-page-end"]'),
+    );
   });
 });
 
@@ -209,6 +256,28 @@ describe('ArtifactDialog — the footer', () => {
     );
   }
 
+  it('reads no answers while it is closed', async () => {
+    const read = vi.fn(() => Promise.resolve({}));
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactAnswersContext.Provider
+            value={{ ...storeHolding({}), read }}>
+            <ArtifactDialog
+              artifact={ARTIFACT}
+              open={false}
+              onClose={vi.fn()}
+            />
+          </ArtifactAnswersContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+
+    expect(read).not.toHaveBeenCalled();
+    await mountWith({ ...storeHolding({}), read });
+    expect(read).toHaveBeenCalled();
+  });
+
   it('counts the answers the page holds, and says the update time is not recorded', async () => {
     await mountWith(storeHolding({ choice: 'second', note: 'keep it' }));
 
@@ -263,13 +332,10 @@ describe('ArtifactDialog — the header', () => {
       [...document.body.querySelectorAll('button')].find(
         (button) => button.textContent === name,
       );
-    await act(async () =>
-      document.body
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Save Migration plan as an HTML file"]',
-        )!
-        .click(),
-    );
+    const more = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="More for Migration plan"]',
+    )!;
+    await pressRowMenuItem(more, 'Save as an HTML file');
     const retry = named('Try again')!;
     expect(retry).toBeDefined();
     retry.focus();
@@ -281,11 +347,8 @@ describe('ArtifactDialog — the header', () => {
     expect(retry.textContent).toBe('Try again');
     expect(document.activeElement).toBe(retry);
     expect(buildArtifactFile).toHaveBeenCalledTimes(2);
-    const headerSave = document.body.querySelector<HTMLButtonElement>(
-      'button[aria-label="Save Migration plan as an HTML file"]',
-    )!;
-    expect(headerSave.hasAttribute('aria-busy')).toBe(false);
-    expect(isHeldButton(headerSave)).toBe(true);
+    await pressRowMenuItem(more, 'Save as an HTML file');
+    expect(buildArtifactFile).toHaveBeenCalledTimes(2);
 
     await act(async () => read.settle('<html></html>'));
     expect(downloadInBrowser).toHaveBeenCalledTimes(1);

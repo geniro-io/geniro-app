@@ -4,8 +4,7 @@ import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { labelDotClass } from './task-labels';
 
-/** The bordered pill a label is drawn with in the label editor. */
-export function TaskChip({
+function TaskChip({
   tone,
   title,
   className,
@@ -50,9 +49,13 @@ export function TaskLabel({
   children?: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <TaskChip className={cn('text-foreground/80', className)}>
+    <TaskChip
+      className={cn(
+        'max-w-full gap-[6px] border-transparent bg-transparent px-0 text-[13px] text-foreground max-sm:text-[15px]',
+        className,
+      )}>
       <span
-        className={cn('size-1.5 shrink-0 rounded-full', labelDotClass(label))}
+        className={cn('size-[7px] shrink-0 rounded-full', labelDotClass(label))}
         aria-hidden
       />
       <span className="truncate">{label}</span>
@@ -61,7 +64,7 @@ export function TaskLabel({
   );
 }
 
-/** The ✕ at the end of a label in the label editor: a 40px press on a phone, as wide as the ✕ and 6px either side. */
+/** The ✕ at the end of a label in the label editor: a 44px press on a phone, as wide as the ✕ and 6px either side. */
 export function TaskLabelRemove({
   label,
   onRemove,
@@ -81,53 +84,5 @@ export function TaskLabelRemove({
       onClick={onRemove}>
       <X className="size-3" aria-hidden />
     </button>
-  );
-}
-
-/**
- * One fact on a card's meta row: a glyph, a dot or a word, with no border, so
- * the row reads as text beside the title rather than as a row of pills.
- */
-export function TaskMetaItem({
-  tone,
-  title,
-  className,
-  children,
-}: {
-  tone?: 'alarm';
-  title?: string;
-  className?: string;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  return (
-    <span
-      data-slot="task-meta"
-      title={title}
-      className={cn(
-        'inline-flex min-w-0 shrink-0 items-center gap-[4px] text-[11.5px] leading-none text-muted-foreground',
-        tone === 'alarm' && 'text-destructive',
-        className,
-      )}>
-      {children}
-    </span>
-  );
-}
-
-/** A label on a card's meta row: its colour dot, then its name. */
-export function TaskMetaLabel({
-  label,
-  className,
-}: {
-  label: string;
-  className?: string;
-}): React.JSX.Element {
-  return (
-    <TaskMetaItem className={className}>
-      <span
-        aria-hidden
-        className={cn('size-[6px] shrink-0 rounded-full', labelDotClass(label))}
-      />
-      <span className="min-w-0 truncate">{label}</span>
-    </TaskMetaItem>
   );
 }

@@ -262,10 +262,13 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
 
     await this.writeTaskInstructions(
       run,
-      composeTaskInstructions(labels, run.teamId === null ? 'agent' : 'team', {
-        identifier,
-        title: task.title,
-      }),
+      composeTaskInstructions(
+        labels,
+        run.teamId === null ? 'agent' : 'team',
+        { identifier, title: task.title },
+        null,
+        task.parentId !== null,
+      ),
     );
     const landed = await this.moveAttached(task, from, to);
     await this.announceRun(run);
@@ -323,6 +326,11 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
     label: string,
     em: EntityManager,
   ): Promise<void> {
+    if (task.type === 'epic') {
+      throw new TaskLinkRefusal(
+        `${label} is an initiative: no thread works it as a task. Attach the thread to one of its tasks.`,
+      );
+    }
     if (run.projectId !== task.projectId) {
       throw new TaskLinkRefusal(
         `${label} belongs to project ${project.name}, and this thread does not — a card is attached only to a thread of its own project.`,

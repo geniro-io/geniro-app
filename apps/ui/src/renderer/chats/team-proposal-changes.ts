@@ -104,13 +104,13 @@ const LABELS: Record<ChangeScope, Readonly<Record<string, string>>> = {
     avatar: 'Picture',
     agent: 'Agent',
     model: 'Model',
-    effort: 'Effort',
-    approval: 'Approval',
-    pool: 'Pool',
-    mcpDisabled: 'MCP servers off',
-    mcpAllowed: 'MCP servers allowed',
+    effort: 'Thinking',
+    approval: 'Permissions',
+    pool: 'Backups',
+    mcpDisabled: 'Connections off',
+    mcpAllowed: 'Connections allowed',
     modelParameters: 'Model parameters',
-    configDir: 'Profile',
+    configDir: 'Account',
     contextWindow: 'Context window',
     autoCompactPercent: 'Auto-compact',
   },
@@ -221,7 +221,7 @@ function poolWords(value: unknown, namer: Namer): string | null {
         typeof seat.model === 'string' ? seat.model : null,
         typeof seat.effort === 'string' ? seat.effort : null,
         typeof seat.configDir === 'string'
-          ? `Profile ${namer.profile(seat.configDir)}`
+          ? `Account ${namer.profile(seat.configDir)}`
           : null,
       ]
         .filter((part): part is string => part !== null)
@@ -549,10 +549,10 @@ export function phraseLibraryChanges(
 const RUN_FIELD_LABEL: Record<RunChangeField, string> = {
   role: 'Role',
   instructions: 'Instructions',
-  agent: 'CLI',
+  agent: 'Agent app',
   model: 'Model',
-  effort: 'Effort',
-  profile: 'Profile',
+  effort: 'Thinking',
+  profile: 'Account',
 };
 
 /** How much unchanged text an excerpt keeps on each side of a change. */

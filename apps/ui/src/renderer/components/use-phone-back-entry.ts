@@ -8,11 +8,17 @@ const PAGE = 'geniroPhonePage';
 const UNDER = 'geniroPhoneUnder';
 /** The page tokens of the entries a stack of pages pushed, bottom first. */
 const STACK = 'geniroPhoneStack';
+const UNDER_ADDRESSES = 'geniroPhoneUnderAddresses';
 
 /** The kinds a tab press closes as overlays rather than as pages. */
 export const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
 export const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 const OVERLAY_OWNERS = [BOTTOM_SHEET_BACK_OWNER, FULL_SCREEN_BACK_OWNER];
+
+function isLayer(token: string): boolean {
+  return OVERLAY_OWNERS.some((kind) => token.startsWith(`${kind}:`));
+}
+
 /** The kind of the entry a tab press gives the next view: no page ever holds it. */
 const VIEW_OWNER = 'tab-view';
 
@@ -25,6 +31,56 @@ function stackOf(state: EntryState): string[] {
   return typeof page === 'string' ? [page] : [];
 }
 
+function marksOf(state: EntryState): string[] {
+  return [state?.[UNDER], state?.[PAGE]].filter(
+    (token): token is string => typeof token === 'string',
+  );
+}
+
+let arrivedAt: string | null = null;
+let landedOnLayer: string | null = null;
+let arrivalsHeard = false;
+
+function hearArrivals(): void {
+  if (arrivalsHeard) {
+    return;
+  }
+  arrivalsHeard = true;
+  const arrive = (): void => {
+    arrivedAt = location.hash;
+    landedOnLayer =
+      marksOf(entryState()).find(
+        (token) => isLayer(token) && held.has(token),
+      ) ?? null;
+  };
+  const press = (): void => {
+    arrivedAt = null;
+  };
+  arrive();
+  window.addEventListener('popstate', arrive, true);
+  window.addEventListener('pointerdown', press, true);
+  window.addEventListener('keydown', press, true);
+}
+
+function underAddressesOf(state: EntryState): unknown[] {
+  const addresses = state?.[UNDER_ADDRESSES];
+  return Array.isArray(addresses) ? (addresses as unknown[]) : [];
+}
+
+function stateAbove(current: EntryState, token: string): EntryState {
+  const addresses = underAddressesOf(current);
+  const stack = stackOf(current);
+  return {
+    ...current,
+    [PAGE]: token,
+    [STACK]: [...stack, token],
+    [UNDER_ADDRESSES]: [
+      ...stack.map((_, i) => addresses[i] ?? null),
+      location.hash,
+    ],
+  };
+}
+
 type EntryState = Record<string, unknown> | null;
 
 /** Whether `token` names a page of one of the `stacked` kinds (space-separated). */
@@ -32,6 +88,22 @@ function isStacked(stacked: string, token: string): boolean {
   return stacked
     .split(' ')
     .some((kind) => kind !== '' && token.startsWith(`${kind}:`));
+}
+
+/** How long a close waits for its traversal to land before it closes the page without it. */
+export const LANDING_MS = 300;
+
+/** The Navigation API that took a traversal and never made it. */
+let ignored: Navigation | undefined;
+
+/**
+ * The Navigation API, until it ignores a traversal: in a tab iOS restored after
+ * putting the browser away, `traverseTo` neither moves nor fails, on every
+ * press, while `history.back()` still works.
+ */
+function navigationApi(): Navigation | undefined {
+  const { navigation } = window as { navigation?: Navigation };
+  return navigation === ignored ? undefined : navigation;
 }
 
 /** The page tokens whose entries an open page holds right now. */
@@ -43,6 +115,34 @@ const held = new Set<string>();
  * oldest entries, these among them; a close over a frame writes them back.
  */
 const written: { token: string; under: EntryState; page: EntryState }[] = [];
+
+function leftoverOf(
+  current: EntryState,
+  owner: string,
+  stacked: string,
+  own: string | null,
+): string | undefined {
+  const addresses = underAddressesOf(current);
+  const stack = stackOf(current);
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const token = stack[i]!;
+    const address = addresses[i];
+    const elsewhere =
+      typeof address === 'string' &&
+      address !== location.hash &&
+      address !== arrivedAt;
+    if (token.startsWith(`${owner}:`)) {
+      const taken = held.has(token) && token !== own;
+      return taken || (elsewhere && OVERLAY_OWNERS.includes(owner))
+        ? undefined
+        : token;
+    }
+    if (elsewhere || (held.has(token) && !isStacked(stacked, token))) {
+      return undefined;
+    }
+  }
+  return undefined;
+}
 
 function forget(token: string): void {
   const index = written.findIndex((entry) => entry.token === token);
@@ -73,7 +173,7 @@ function rewriteUnder(token: string): void {
 
 /** Whether the entries under the page now current hold fewer than the pages open under `token`'s need. */
 function underDropped(token: string): boolean {
-  const navigation = (window as { navigation?: Navigation }).navigation;
+  const navigation = navigationApi();
   const index = navigation?.currentEntry?.index;
   if (index === undefined) {
     return true;
@@ -94,7 +194,7 @@ function underDropped(token: string): boolean {
  * {@link usePhoneBackEntry}). A negative depth goes forward.
  */
 function goBack(depth: number): void {
-  const navigation = (window as { navigation?: Navigation }).navigation;
+  const navigation = navigationApi();
   const index = navigation?.currentEntry?.index ?? -1;
   const target =
     index >= depth ? navigation?.entries()[index - depth] : undefined;
@@ -202,7 +302,7 @@ let returning = false;
 
 /** How many entries the current one is under the hold's top spare. */
 function underTopSpare(): number {
-  const navigation = (window as { navigation?: Navigation }).navigation;
+  const navigation = navigationApi();
   const index = navigation?.currentEntry?.index;
   if (index !== undefined && topSpare !== null) {
     const top = navigation!.entries().findIndex((e) => e.key === topSpare);
@@ -242,16 +342,19 @@ function holdsMark(state: EntryState): boolean {
 }
 
 /**
- * Whether a hash change is a held dialog's own traversal, never a navigation:
- * the shell reads no route from it. On an entry of the hold, `address` (the
- * one the app is on) is written back.
+ * Whether a hash change is a held dialog's own traversal, or one onto an entry
+ * of a layer open as it landed (the one under it included), never a navigation:
+ * the shell reads no route from it. On such an entry `address` (the one the app
+ * is on) is written back: the app may have moved since the layer opened.
  */
 export function keepsHeldAddress(address: string | null): boolean {
   const state = entryState();
-  if (!holdsEntry(state)) {
+  const ofLayer =
+    landedOnLayer !== null && marksOf(state).includes(landedOnLayer);
+  if (!ofLayer && !holdsEntry(state)) {
     return false;
   }
-  if (address !== null && holdsMark(state)) {
+  if (address !== null && (ofLayer || holdsMark(state))) {
     history.replaceState(state, '', address);
   }
   return true;
@@ -315,7 +418,7 @@ export function usePhoneBackHold(active: boolean): void {
       for (let place = 1; place <= HELD_SPARES; place++) {
         history.pushState({ ...current, [HELD]: token, place }, '');
       }
-      const navigation = (window as { navigation?: Navigation }).navigation;
+      const navigation = navigationApi();
       topSpare = navigation?.currentEntry?.key ?? null;
       window.addEventListener('popstate', returnToTopSpare);
     });
@@ -390,8 +493,33 @@ function endHold(token: string): void {
  * one step further, so the Back that popped the closed sheet's entry closes
  * the page under it.
  */
-const passing = new Map<string, string>();
+const passing = new Map<string, { href: string; withinView: boolean }>();
 let passingHeard = false;
+
+/** Whether `token`'s entry is current, or under nothing but those of sheets already closed by a pick. */
+function onlyPassingAbove(token: string): boolean {
+  const stack = stackOf(entryState());
+  const at = stack.lastIndexOf(token);
+  return at >= 0 && stack.slice(at + 1).every((above) => passing.has(above));
+}
+
+/** The open pages whose address names what is picked on them (`addressFollowsPicks`). */
+const pickedByAddress = new Set<string>();
+
+function viewOf(href: string): string {
+  return /#\/[^/]*/.exec(href)?.[0] ?? '';
+}
+
+/** Whether `href` is still the page a sheet closed on. */
+function stillOn(
+  href: string,
+  step: { href: string; withinView: boolean },
+): boolean {
+  return (
+    href === step.href ||
+    (step.withinView && viewOf(href) === viewOf(step.href))
+  );
+}
 
 /**
  * The address of the entry a Back just popped, where the browser lists this
@@ -400,7 +528,7 @@ let passingHeard = false;
  * the pick) is that view's entry now, and its Back takes no step further.
  */
 function poppedHref(): string | null | false {
-  const navigation = (window as { navigation?: Navigation }).navigation;
+  const navigation = navigationApi();
   const index = navigation?.currentEntry?.index;
   if (navigation === undefined || index === undefined) {
     return null;
@@ -431,20 +559,12 @@ export function pushViewOverPage(): void {
   }
   const current = entryState();
   const stack = stackOf(current);
-  const page = stack.some(
-    (token) =>
-      held.has(token) &&
-      !OVERLAY_OWNERS.some((kind) => token.startsWith(`${kind}:`)),
-  );
+  const page = stack.some((token) => held.has(token) && !isLayer(token));
   if (!page) {
     return;
   }
   const view = `${VIEW_OWNER}:${randomId()}`;
-  const entry: Record<string, unknown> = {
-    ...current,
-    [PAGE]: view,
-    [STACK]: [...stack, view],
-  };
+  const entry: Record<string, unknown> = { ...stateAbove(current, view) };
   Reflect.deleteProperty(entry, UNDER);
   history.pushState(entry, '');
 }
@@ -461,10 +581,10 @@ function hearPassing(): void {
     if (typeof under !== 'string' || !passing.has(under) || holdsEntry(state)) {
       return;
     }
-    const href = passing.get(under);
+    const step = passing.get(under)!;
     passing.delete(under);
     const popped = poppedHref();
-    if (popped === null || popped === href) {
+    if (popped === null || (popped !== false && stillOn(popped, step))) {
       goBack(1);
     }
   });
@@ -533,6 +653,7 @@ export function usePhoneBackEntry(
     overFrame = false,
     onLeaving,
     passWhenClosed = false,
+    addressFollowsPicks = false,
   }: {
     stackedOwners?: readonly string[];
     /**
@@ -545,6 +666,12 @@ export function usePhoneBackEntry(
      * the address, it leaves the Back to land where it lands.
      */
     passWhenClosed?: boolean;
+    /**
+     * The page's address names what is picked on it, so a sheet's pick that
+     * changes it within the page's view is still a pick, not a navigation: the
+     * Back that pops that sheet's entry closes the page under it too.
+     */
+    addressFollowsPicks?: boolean;
     /**
      * A frame inside the page may add entries above the page's own. Where the
      * browser has no Navigation API, every way back steps back over as many
@@ -559,21 +686,26 @@ export function usePhoneBackEntry(
   const stacked = stackedOwners.join(' ');
   const passWhenClosedRef = useRef(passWhenClosed);
   passWhenClosedRef.current = passWhenClosed;
+  const addressFollowsPicksRef = useRef(addressFollowsPicks);
+  addressFollowsPicksRef.current = addressFollowsPicks;
   useEffect(() => {
     if (passWhenClosed) {
       hearPassing();
     }
   }, [passWhenClosed]);
+  useEffect(hearArrivals, []);
   const openRef = useRef(open);
   const pushedRef = useRef(false);
   /** The token the entry under the page carries. */
   const tokenRef = useRef<string | null>(null);
   /** The app's own back asked for a pop that has not been delivered yet. */
   const poppingRef = useRef(false);
+  const landingRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   /** A stacked page's entry this page reopened under, while it stays on top. */
   const aboveRef = useRef<string | null>(null);
-  /** An open page above took the Back under way: it ends on this page's entry and closes nothing more. */
-  const takenAboveRef = useRef(false);
+  const aheadRef = useRef(false);
   const onBackRef = useRef(onBack);
   useEffect(() => {
     onBackRef.current = onBack;
@@ -595,6 +727,7 @@ export function usePhoneBackEntry(
   const cappedRef = useRef(false);
   const closed = (): void => {
     const token = tokenRef.current;
+    clearTimeout(landingRef.current);
     settled(token);
     poppingRef.current = false;
     if (cappedRef.current && token !== null) {
@@ -635,10 +768,9 @@ export function usePhoneBackEntry(
         clearTimeout(steps.timer);
       }
       stepsRef.current = null;
+      clearTimeout(landingRef.current);
       settled(tokenRef.current);
-      if (tokenRef.current !== null) {
-        forget(tokenRef.current);
-      }
+      leave();
     },
     [],
   );
@@ -654,6 +786,9 @@ export function usePhoneBackEntry(
     pushedRef.current = true;
     heldLengthRef.current = history.length;
     held.add(token);
+    if (addressFollowsPicksRef.current) {
+      pickedByAddress.add(token);
+    }
   };
   // Every hook's popstate listener sees one pop: a token is let go after the
   // dispatch, unless this page has taken it again by then.
@@ -664,38 +799,54 @@ export function usePhoneBackEntry(
       return;
     }
     setTimeout(() => {
-      if (!pushedRef.current || tokenRef.current !== token) {
-        held.delete(token);
-        forget(token);
+      if (pushedRef.current && tokenRef.current === token) {
+        return;
+      }
+      held.delete(token);
+      pickedByAddress.delete(token);
+      forget(token);
+      if (tokenRef.current === token) {
+        tokenRef.current = null;
       }
     }, 0);
+  };
+
+  const leave = (): void => {
+    const token = tokenRef.current;
+    if (
+      passWhenClosedRef.current &&
+      pushedRef.current &&
+      !poppingRef.current &&
+      token !== null &&
+      onlyPassingAbove(token)
+    ) {
+      const href = hrefRef.current;
+      setTimeout(() => {
+        const stack = stackOf(entryState());
+        if (pushedRef.current || !stack.includes(token)) {
+          return;
+        }
+        const page = stack
+          .slice(0, stack.indexOf(token))
+          .findLast((under) => held.has(under));
+        const step = {
+          href,
+          withinView: page !== undefined && pickedByAddress.has(page),
+        };
+        if (stillOn(location.href, step)) {
+          passing.set(token, step);
+        }
+      }, 0);
+    }
+    letGo();
+    aboveRef.current = null;
+    aheadRef.current = false;
   };
 
   useEffect(() => {
     openRef.current = open;
     if (!open) {
-      const token = tokenRef.current;
-      if (
-        passWhenClosedRef.current &&
-        pushedRef.current &&
-        !poppingRef.current &&
-        token !== null &&
-        entryState()?.[PAGE] === token
-      ) {
-        const href = hrefRef.current;
-        setTimeout(() => {
-          if (
-            !pushedRef.current &&
-            stackOf(entryState()).includes(token) &&
-            location.href === href
-          ) {
-            passing.set(token, href);
-          }
-        }, 0);
-      }
-      letGo();
-      aboveRef.current = null;
-      takenAboveRef.current = false;
+      leave();
       return;
     }
     queueMicrotask(() => {
@@ -705,37 +856,20 @@ export function usePhoneBackEntry(
         return;
       }
       const current = withoutHoldMarks(entryState());
-      const adopted = current?.[PAGE];
+      const top = current?.[PAGE];
       const stack = stackOf(current);
-      const under =
-        typeof adopted === 'string' && isStacked(stacked, adopted)
-          ? stack.findLast((token) => token.startsWith(`${owner}:`))
-          : undefined;
-      const left =
-        typeof adopted === 'string' && !held.has(adopted)
-          ? stack.findLast(
-              (token) => token.startsWith(`${owner}:`) && !held.has(token),
-            )
-          : undefined;
-      if (
-        typeof adopted === 'string' &&
-        adopted.startsWith(`${owner}:`) &&
-        (!held.has(adopted) || tokenRef.current === adopted)
-      ) {
-        hold(adopted);
-      } else if (under !== undefined && typeof adopted === 'string') {
-        aboveRef.current = adopted;
-        hold(under);
-      } else if (left !== undefined && typeof adopted === 'string') {
-        for (const token of stack.slice(stack.lastIndexOf(left) + 1)) {
+      const leftover = leftoverOf(current, owner, stacked, tokenRef.current);
+      if (leftover !== undefined) {
+        for (const token of stack.slice(stack.lastIndexOf(leftover) + 1)) {
           passing.delete(token);
         }
-        aboveRef.current = adopted;
-        hold(left);
+        aboveRef.current =
+          typeof top === 'string' && top !== leftover ? top : null;
+        hold(leftover);
       } else {
         const token = `${owner}:${randomId()}`;
         const under = { ...current, [UNDER]: token };
-        const page = { ...current, [PAGE]: token, [STACK]: [...stack, token] };
+        const page = stateAbove(current, token);
         history.replaceState(under, '');
         history.pushState(page, '');
         forget(token);
@@ -753,8 +887,10 @@ export function usePhoneBackEntry(
       if (holdsEntry(entryState())) {
         return;
       }
+      const marked = entryState()?.[UNDER];
       const landedUnder =
-        tokenRef.current !== null && entryState()?.[UNDER] === tokenRef.current;
+        tokenRef.current !== null && marked === tokenRef.current;
+      const poppedOpenPage = typeof marked === 'string' && held.has(marked);
       if (poppingRef.current) {
         const steps = stepsRef.current;
         if (steps !== null) {
@@ -777,44 +913,46 @@ export function usePhoneBackEntry(
         tokenRef.current !== null &&
         entryState()?.[PAGE] === tokenRef.current
       ) {
-        const marked = entryState()?.[UNDER];
         const above =
           aboveRef.current ??
           (typeof marked === 'string' && isStacked(stackedRef.current, marked)
             ? marked
             : null);
-        const takenAbove = takenAboveRef.current;
         aboveRef.current = null;
-        takenAboveRef.current = false;
+        aheadRef.current = false;
         // A stacked page popped, and this page's own entry is current again.
         // When no open page held the entry popped, the back was meant for
         // this page: pop its own entry too.
-        if (!takenAbove && above !== null && !held.has(above)) {
+        if (!poppedOpenPage && above !== null && !held.has(above)) {
           pushedRef.current = false;
           poppingRef.current = true;
           goBack(1);
         }
         return;
       }
-      if (
-        tokenRef.current !== null &&
-        stackOf(entryState()).includes(tokenRef.current)
-      ) {
+      const stack = stackOf(entryState());
+      if (tokenRef.current !== null && stack.includes(tokenRef.current)) {
         const page = entryState()?.[PAGE];
         const above = aboveRef.current;
         if (above === null || typeof page !== 'string') {
           return;
         }
-        if (held.has(page)) {
-          if (!stackOf(entryState()).includes(above)) {
-            aboveRef.current = page;
+        const onTop = stack.findLast((token) => held.has(token));
+        if (onTop !== undefined && onTop !== tokenRef.current) {
+          if (!stack.includes(above)) {
+            aboveRef.current = onTop;
           }
           return;
         }
-        if (held.has(above)) {
-          takenAboveRef.current = true;
+        const returned = page === above && aheadRef.current;
+        aheadRef.current =
+          !poppedOpenPage && page !== above && stack.includes(above);
+        if (poppedOpenPage) {
+          aboveRef.current = page;
         }
-        goBack(1);
+        if (!poppedOpenPage && !returned && !aheadRef.current) {
+          goBack(1);
+        }
         return;
       }
       letGo();
@@ -846,7 +984,11 @@ export function usePhoneBackEntry(
           ? top.place
           : 0;
       const depth = (index < 0 ? 1 : stack.length - index) + spares;
-      const navigation = (window as { navigation?: Navigation }).navigation;
+      if (spares > 0) {
+        // This step leaves the spares too: the hold's own step back must not follow it.
+        holding = null;
+      }
+      const navigation = navigationApi();
       const capped = overFrameRef.current && history.length >= HISTORY_CAP;
       cappedRef.current = capped;
       const current = navigation?.currentEntry?.index ?? -1;
@@ -865,10 +1007,17 @@ export function usePhoneBackEntry(
         stepBack();
       } else {
         goBack(depth);
+        landingRef.current = setTimeout(() => {
+          if (poppingRef.current && openRef.current) {
+            ignored = navigation ?? ignored;
+            closed();
+          }
+        }, LANDING_MS);
       }
     } else {
       // Also a press while an earlier pop has not landed: a frame's own entry
       // took it, so the page closes without one.
+      clearTimeout(landingRef.current);
       settled(tokenRef.current);
       poppingRef.current = false;
       onBackRef.current();

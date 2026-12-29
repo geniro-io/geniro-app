@@ -9,11 +9,14 @@ import type { ChatArtifactsService } from '../../agents/services/chat-artifacts.
 import type { CommandCenterBroker } from '../../agents/services/command-center.broker';
 import type { CommandCenterOpsBroker } from '../../agents/services/command-center-ops.broker';
 import type { ComparisonBroker } from '../../agents/services/comparison.broker';
+import type { EpicToolsBroker } from '../../agents/services/epic-tools.broker';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { GalleryBroker } from '../../agents/services/gallery.broker';
 import type { GalleryImageService } from '../../agents/services/gallery-image.service';
 import type { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import type { GlobalChatSearchService } from '../../agents/services/global-chat-search.service';
+import type { GoalCheckService } from '../../agents/services/goal-check.service';
+import type { GoalEvidenceService } from '../../agents/services/goal-evidence.service';
 import type { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { GoalsService } from '../../agents/services/goals.service';
 import type { KnowledgeItemsService } from '../../agents/services/knowledge-items.service';
@@ -44,11 +47,13 @@ import type { LessonCheckService } from '../../lessons/services/lesson-check.ser
 import type { LessonFilingService } from '../../lessons/services/lesson-filing.service';
 import type { McpAgentToolsService } from '../../mcp-registry/services/mcp-agent-tools.service';
 import type { MemoryService } from '../../memory/services/memory.service';
+import type { PluginItemsService } from '../../plugins/services/plugin-items.service';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
 import type { ScheduleProposalsService } from '../../schedules/services/schedule-proposals.service';
 import type { ShareService } from '../../shares/services/share.service';
 import type { TeamHistoryService } from '../../stats/services/team-history.service';
 import type { SystemAnalysisHistoryService } from '../../system-analysis/services/system-analysis-history.service';
+import type { AgentCallsService } from '../../teams/services/agent-calls.service';
 import type { CallBroker } from '../../teams/services/call-broker.service';
 import type { ChatTeamService } from '../../teams/services/chat-team.service';
 import type { StageService } from '../../teams/services/stage.service';
@@ -60,8 +65,11 @@ import type { TeamProposalService } from '../../teams/services/team-proposal.ser
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import type { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
 import type { CodeModeService } from '../code-mode/code-mode.service';
+import type { GoalCommandPolicy } from '../code-mode/goal-command-policy';
 import type { McpTool } from '../mcp.types';
+import { AddTodoTool } from './add-todo/add-todo.tool';
 import { AnswerAgentTool } from './answer-agent/answer-agent.tool';
+import { AnswerQuestionTool } from './answer-question/answer-question.tool';
 import { AnswerReviewCommentTool } from './answer-review-comment/answer-review-comment.tool';
 import { ArchiveThreadsTool } from './archive-threads/archive-threads.tool';
 import { ArtifactAnswersTool } from './artifact-answers/artifact-answers.tool';
@@ -74,6 +82,7 @@ import { CallAgentTool } from './call-agent/call-agent.tool';
 import { CancelAgentTool } from './cancel-agent/cancel-agent.tool';
 import { CheckLessonsTool } from './check-lessons/check-lessons.tool';
 import { CheckMcpServerTool } from './check-mcp-server/check-mcp-server.tool';
+import { CloseTodoTool } from './close-todo/close-todo.tool';
 import { DeleteGroupTool } from './delete-group/delete-group.tool';
 import { DeleteLabelInstructionsTool } from './delete-label-instructions/delete-label-instructions.tool';
 import { DeleteMcpServerTool } from './delete-mcp-server/delete-mcp-server.tool';
@@ -92,6 +101,7 @@ import { KnowledgeReadTool } from './knowledge-read/knowledge-read.tool';
 import { KnowledgeSaveTool } from './knowledge-save/knowledge-save.tool';
 import { KnowledgeSearchTool } from './knowledge-search/knowledge-search.tool';
 import { ListAgentThreadsTool } from './list-agent-threads/list-agent-threads.tool';
+import { ListAgentsTool } from './list-agents/list-agents.tool';
 import { ListMonitorsTool } from './list-monitors/list-monitors.tool';
 import { ListSchedulesTool } from './list-schedules/list-schedules.tool';
 import { ListThreadsTool } from './list-threads/list-threads.tool';
@@ -109,6 +119,8 @@ import { MoveMcpServersTool } from './move-mcp-servers/move-mcp-servers.tool';
 import { MoveStageTool } from './move-stage/move-stage.tool';
 import { NoteThreadTool } from './note-thread/note-thread.tool';
 import { NotifyUserTool } from './notify-user/notify-user.tool';
+import { PlanEpicTool } from './plan-epic/plan-epic.tool';
+import { PluginItemTool } from './plugin-item/plugin-item.tool';
 import { ProposeLessonsTool } from './propose-lessons/propose-lessons.tool';
 import { ProposePlanTool } from './propose-plan/propose-plan.tool';
 import { ProposeScheduleTool } from './propose-schedule/propose-schedule.tool';
@@ -118,13 +130,16 @@ import { ReadAnalyzedThreadTool } from './read-analyzed-thread/read-analyzed-thr
 import { ReadChatContextTool } from './read-chat-context/read-chat-context.tool';
 import { ReadCommandCenterTool } from './read-command-center/read-command-center.tool';
 import { ReadMcpServersTool } from './read-mcp-servers/read-mcp-servers.tool';
+import { ReadPluginTool } from './read-plugin/read-plugin.tool';
 import { ReadSettingsTool } from './read-settings/read-settings.tool';
 import { ReadTeamsTool } from './read-teams/read-teams.tool';
 import { RecordOutcomeTool } from './record-outcome/record-outcome.tool';
 import { RemoveActionTool } from './remove-action/remove-action.tool';
+import { ReportEpicCheckTool } from './report-epic-check/report-epic-check.tool';
 import { ReportRecommendationsTool } from './report-recommendations/report-recommendations.tool';
 import { RestoreThreadsTool } from './restore-threads/restore-threads.tool';
 import { RunTeamTool } from './run-team/run-team.tool';
+import { SaveAgentTool } from './save-agent/save-agent.tool';
 import { SaveGroupTool } from './save-group/save-group.tool';
 import { SaveLabelInstructionsTool } from './save-label-instructions/save-label-instructions.tool';
 import { SaveMcpServerTool } from './save-mcp-server/save-mcp-server.tool';
@@ -154,6 +169,7 @@ export const MCP_TOOLS = Symbol('MCP_TOOLS');
 /** What the tools answer through — the brokers they sit in front of. */
 export interface McpToolDeps {
   calls: CallBroker;
+  agentCalls: AgentCallsService;
   questions: UserQuestionBroker;
   charts: ChartBroker;
   metrics: MetricsBroker;
@@ -173,6 +189,10 @@ export interface McpToolDeps {
   flags: FlagBroker;
   milestones: MilestoneBroker;
   goals: GoalsService;
+  /** The commands that prove goals. Absent in specs of goals with none. */
+  goalChecks?: GoalCheckService;
+  goalCommands?: GoalCommandPolicy;
+  goalEvidence?: GoalEvidenceService;
   goalWriters: GoalWritersBroker;
   reviewComments: ReviewCommentsService;
   stages: StageService;
@@ -180,6 +200,8 @@ export interface McpToolDeps {
   notices: NotifyBroker;
   board: TaskBoardBroker;
   taskLinks: TaskLinkBroker;
+  /** Optional for the positional specs. */
+  epics?: EpicToolsBroker;
   history: GlobalChatSearchService;
   memory: MemoryService;
   knowledge: KnowledgeService;
@@ -194,6 +216,7 @@ export interface McpToolDeps {
   projectInstructionCards: ProjectInstructionsBroker;
   pluginCards: PluginProposalBroker;
   pluginProposals: PluginProposalService;
+  pluginItems: PluginItemsService;
   teamHistory: TeamHistoryService;
   systemHistory: SystemAnalysisHistoryService;
   teamGate: TeamProposalBroker;
@@ -250,18 +273,25 @@ export function createMcpTools(deps: McpToolDeps): McpTool[] {
 
 function allMcpTools(deps: McpToolDeps): McpTool[] {
   return [
-    new CallAgentTool(deps.calls),
-    new AwaitAgentTool(deps.calls),
-    new AnswerAgentTool(deps.calls),
-    new CancelAgentTool(deps.calls),
-    new MessageAgentTool(deps.calls),
-    new ListAgentThreadsTool(deps.calls),
+    new CallAgentTool(deps.calls, deps.agentCalls),
+    new AwaitAgentTool(deps.calls, deps.agentCalls),
+    new AnswerAgentTool(deps.calls, deps.agentCalls),
+    new CancelAgentTool(deps.calls, deps.agentCalls),
+    new MessageAgentTool(deps.calls, deps.agentCalls),
+    new ListAgentThreadsTool(deps.calls, deps.agentCalls),
+    new ListAgentsTool(deps.agentCalls),
     new TeamNoteTool(deps.teamNotes),
     new TeamNotesTool(deps.teamNotes),
     new RecordOutcomeTool(deps.runOutcomes),
     new MoveStageTool(deps.stages, deps.calls),
     new MilestoneTool(deps.milestones),
-    new GoalsTool(deps.goals, deps.goalWriters),
+    new GoalsTool(
+      deps.goals,
+      deps.goalWriters,
+      deps.goalChecks,
+      deps.goalCommands,
+      deps.goalEvidence,
+    ),
     new AnswerReviewCommentTool(deps.reviewComments),
     new FlagIssueTool(deps.flags),
     new AskUserQuestionTool(deps.questions, deps.questionPages),
@@ -287,6 +317,9 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new BoardTools(deps.board),
     new AttachTaskTool(deps.taskLinks),
     new DetachTaskTool(deps.taskLinks),
+    ...(deps.epics === undefined
+      ? []
+      : [new PlanEpicTool(deps.epics), new ReportEpicCheckTool(deps.epics)]),
     new SearchChatsTool(deps.history),
     new ReadChatContextTool(deps.history),
     new ListThreadsTool(deps.threadDelivery, deps),
@@ -297,6 +330,10 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new ArchiveThreadsTool(deps.commandCenters, deps.commandCenterOps),
     new RestoreThreadsTool(deps.commandCenters, deps.commandCenterOps),
     new ReadCommandCenterTool(deps.commandCenters, deps.commandCenterOps),
+    new AddTodoTool(deps.commandCenters, deps.commandCenterOps),
+    new CloseTodoTool(deps.commandCenters, deps.commandCenterOps),
+    new AnswerQuestionTool(deps.commandCenters, deps.commandCenterOps),
+    new PluginItemTool(deps.commandCenters, deps.pluginItems),
     new MemorySearchTool(deps.memory),
     new MemoryReadTool(deps.memory),
     new MemorySaveTool(deps.memory),
@@ -362,6 +399,7 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
       deps.projectInstructionCards,
     ),
     new SavePluginTool(deps.pluginCards, deps.pluginProposals),
+    new ReadPluginTool(deps.pluginCards, deps.pluginProposals),
     ...resourceTools(deps),
     ...mcpServerTools(deps),
     new NotifyUserTool(deps.notices),
@@ -404,6 +442,7 @@ function resourceTools(deps: McpToolDeps): McpTool[] {
     new DeleteLabelInstructionsTool(cards, resources),
     new SaveGroupTool(cards, resources),
     new DeleteGroupTool(cards, resources),
+    new SaveAgentTool(cards, resources),
     new DeleteTeamTool(cards, resources),
     new ImportTeamTool(cards, resources),
     new ExportTeamTool(cards, resources),

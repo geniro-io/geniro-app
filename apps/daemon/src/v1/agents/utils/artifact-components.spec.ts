@@ -55,6 +55,19 @@ describe('ARTIFACT_COMPONENT_STYLE', () => {
     expect(shows).toBeGreaterThan(print);
   });
 
+  it('lifts a tab row’s fade while a tab in it holds keyboard focus', () => {
+    const rules = ARTIFACT_COMPONENT_STYLE.split('\n');
+    const fade = rules.findIndex((line) =>
+      line.startsWith(':where(g-tabs[data-g-over] [data-g="tablist"]) {'),
+    );
+    const lifted = rules.indexOf(
+      ':where(g-tabs[data-g-over] [data-g="tablist"]:has(:focus-visible)) { -webkit-mask-image: none; mask-image: none; }',
+    );
+
+    expect(fade).toBeGreaterThan(-1);
+    expect(lifted).toBeGreaterThan(fade);
+  });
+
   it('gives running text and lists the same width as the boxes beside them', () => {
     const capped = ARTIFACT_COMPONENT_STYLE.split('\n').filter(
       (line) =>

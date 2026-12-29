@@ -30,7 +30,13 @@ export const KNOWLEDGE_REVISION_STATUSES = [
 export type KnowledgeRevisionStatus =
   (typeof KNOWLEDGE_REVISION_STATUSES)[number];
 
-export const KNOWLEDGE_ACTOR_KINDS = ['user', 'agent', 'analysis'] as const;
+/** `import`: a document that came with a team's file from another Mac. */
+export const KNOWLEDGE_ACTOR_KINDS = [
+  'user',
+  'agent',
+  'analysis',
+  'import',
+] as const;
 export type KnowledgeActorKind = (typeof KNOWLEDGE_ACTOR_KINDS)[number];
 
 export const KNOWLEDGE_AGENT_WRITES = ['review', 'direct', 'off'] as const;
@@ -105,7 +111,7 @@ export type KnowledgeActor =
       agentKind: AgentKind | null;
       model: string | null;
     }
-  | { kind: 'user' };
+  | { kind: 'user' | 'import' };
 
 /** One document without its body: what lists, the index and visibility read. */
 export interface KnowledgeHead {
@@ -208,6 +214,8 @@ export const KnowledgeListQuerySchema = z.object({
     .optional(),
   /** `next` from the previous page. */
   cursor: z.string().min(1).max(300).optional(),
+  /** `read`: only what agents have read, latest read first, in one page. */
+  sort: z.enum(['edited', 'read']).optional(),
 });
 export type KnowledgeListQuery = z.infer<typeof KnowledgeListQuerySchema>;
 
@@ -412,6 +420,20 @@ export const KnowledgeRevisionListSchema = z.object({
   revisions: z.array(KnowledgeRevisionHeadSchema),
 });
 export type KnowledgeRevisionList = z.infer<typeof KnowledgeRevisionListSchema>;
+
+/** The size of each applied version's change; one that cannot be compared is left out. */
+export const KnowledgeRevisionFiguresSchema = z.object({
+  figures: z.array(
+    z.object({
+      revisionId: z.string(),
+      added: z.number().int(),
+      removed: z.number().int(),
+    }),
+  ),
+});
+export type KnowledgeRevisionFigures = z.infer<
+  typeof KnowledgeRevisionFiguresSchema
+>;
 
 /** One revision whole, with the unified diff against what it was made from. */
 export const KnowledgeRevisionDetailSchema = z.object({

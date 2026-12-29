@@ -1,6 +1,8 @@
 import { TriangleAlert } from 'lucide-react';
+import { useRef } from 'react';
 
 import { Button } from '../components/ui/button';
+import { useFocusHandOff } from '../components/ui/return-focus';
 
 /**
  * Changed elsewhere where the header's one line is too short for it, on a phone
@@ -9,12 +11,19 @@ import { Button } from '../components/ui/button';
 export function ChangedElsewhereNotice({
   label,
   onReload,
+  action = 'Reload',
+  busy = false,
 }: {
   label: string;
   onReload: () => void;
+  action?: string;
+  busy?: boolean;
 }): React.JSX.Element {
+  const root = useRef<HTMLDivElement | null>(null);
+  useFocusHandOff(root);
   return (
     <div
+      ref={root}
       role="status"
       data-slot="changed-elsewhere-notice"
       className="flex items-center gap-[10px] type-meta text-attention">
@@ -24,8 +33,9 @@ export function ChangedElsewhereNotice({
         type="button"
         variant="secondary"
         className="shrink-0"
+        busy={busy}
         onClick={onReload}>
-        Reload
+        {action}
       </Button>
     </div>
   );

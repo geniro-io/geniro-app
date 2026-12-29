@@ -207,7 +207,7 @@ export class LocalFileService {
    * folder and the other worktrees of its repository its tool calls name, its
    * project's folder, and the temp folders agents write scratch files to.
    */
-  private async rootsOfRun(runId: string): Promise<string[]> {
+  async rootsOfRun(runId: string): Promise<string[]> {
     const em = this.em.fork();
     const run = await this.runs.getById(runId, em);
     if (run === null) {
@@ -361,16 +361,24 @@ function readUpTo(fd: number, limit: number): Buffer {
   return buffer.subarray(0, filled);
 }
 
+function wideEncodingOf(bytes: Buffer): 'utf-16le' | 'utf-16be' | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return bytes[2] === 0 && bytes[3] === 0 ? null : 'utf-16le';
+  }
+  return bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : null;
+}
+
 /**
- * The bytes as UTF-8 text, or null when they are not text. A head cut inside a
- * character loses that character's first bytes rather than calling the file
- * binary.
+ * The bytes as UTF-8 text, or as the UTF-16 their byte order mark names, or
+ * null when they are not text. A head cut inside a character loses that
+ * character's first bytes rather than calling the file binary.
  */
 export function textOf(bytes: Buffer, cut: boolean): string | null {
-  if (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
+  const wide = wideEncodingOf(bytes);
+  if (wide === null && bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
     return null;
   }
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const decoder = new TextDecoder(wide ?? 'utf-8', { fatal: true });
   for (let drop = 0; drop <= (cut ? 3 : 0); drop += 1) {
     try {
       return decoder.decode(bytes.subarray(0, bytes.length - drop));

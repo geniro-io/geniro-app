@@ -24,13 +24,15 @@ import { LineBaselineDao } from '../dao/line-baseline.dao';
 import { MetricLedgerDao } from '../dao/metric-ledger.dao';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
 import { UsageEventDao, type UsageRunRow } from '../dao/usage-event.dao';
-import type {
-  LineBaselineRequest,
-  LineBaselineWire,
-  LineSnapshotInput,
-  ThreadMetricsWire,
-  UsageGroupWire,
-  UsageStatsWire,
+import {
+  type LineBaselineRequest,
+  type LineBaselineWire,
+  type LineSnapshotInput,
+  NO_RUN_ID,
+  type ThreadMetricsWire,
+  type UsageGroupWire,
+  type UsagePurpose,
+  type UsageStatsWire,
 } from '../stats.types';
 import { ActivityFold, linesIncrements } from '../utils/activity-fold';
 import { folderKeyOf, lineKeyOf } from '../utils/line-keys';
@@ -42,6 +44,16 @@ import {
 import { foldThreadMetrics } from '../utils/thread-metrics-fold';
 import { eachLocalDay, localDateKey } from '../utils/usage-fold';
 import { UsageEventBus } from './usage-events.bus';
+
+/** The purposes the Usage page lists as Geniro's own requests. */
+const OWN_REQUEST_PURPOSES: ReadonlySet<string> = new Set<UsagePurpose>([
+  'lessons',
+  'lessons_check',
+  'suggested_reply',
+  'thread_title',
+  'memory_question',
+  'plugin',
+]);
 
 /** What a range resolves to when the caller names neither end and the ledger is empty. */
 const EMPTY_RANGE_DAYS = 30;
@@ -117,6 +129,7 @@ export class StatsService {
     const byThread = new Map<string | null, ChatTotalsWire>();
     const byTeam = new Map<string | null, ChatTotalsWire>();
     const byPurpose = new Map<string | null, ChatTotalsWire>();
+    const ownRequests = emptyTotals();
     // A thread with no team slug is in no team bucket.
     const threadRows = await this.activityDao.threadRowsByRuns(
       [...new Set(events.map((event) => event.runId))],
@@ -169,6 +182,9 @@ export class StatsService {
       }
       if (event.purpose !== null && event.purpose !== undefined) {
         addUsage(bucket(byPurpose, event.purpose), event);
+        if (OWN_REQUEST_PURPOSES.has(event.purpose)) {
+          addUsage(ownRequests, event);
+        }
       }
       tallyUnpricedTurn(unpricedTurns, event);
     }
@@ -197,28 +213,60 @@ export class StatsService {
         continue;
       }
       const { turns, agentTurns } = credit.next(event);
-      addPolledSpend(totals, costUsd, turns);
+      const { estimatedCostUsd } = event;
+      addPolledSpend(totals, costUsd, turns, estimatedCostUsd);
       addPolledSpend(
         bucket(byDay, localDateKey(event.occurredAt)),
         costUsd,
         turns,
+        estimatedCostUsd,
       );
       // The agent's own divisor is that agent's unpriced turns alone: the row
       // names the one CLI whose money this is, so a team's other agents'
       // turns are not part of what it is spread over.
-      addPolledSpend(bucket(byAgent, event.agentKind), costUsd, agentTurns);
-      addPolledSpend(bucket(byModel, event.model), costUsd, turns);
+      addPolledSpend(
+        bucket(byAgent, event.agentKind),
+        costUsd,
+        agentTurns,
+        estimatedCostUsd,
+      );
+      addPolledSpend(
+        bucket(byModel, event.model),
+        costUsd,
+        turns,
+        estimatedCostUsd,
+      );
       noteModelAgent(modelAgents, event);
-      addPolledSpend(bucket(byProject, projectOf(event.cwd)), costUsd, turns);
+      addPolledSpend(
+        bucket(byProject, projectOf(event.cwd)),
+        costUsd,
+        turns,
+        estimatedCostUsd,
+      );
       // The polled row is keyed by its own run, so a run's bill lands on that
       // thread's row with the turns it was spread over.
-      addPolledSpend(bucket(byThread, event.runId), costUsd, turns);
+      if (event.runId !== NO_RUN_ID) {
+        addPolledSpend(
+          bucket(byThread, event.runId),
+          costUsd,
+          turns,
+          estimatedCostUsd,
+        );
+      }
       const team = teamOf(event.runId);
       if (team !== null) {
-        addPolledSpend(bucket(byTeam, team), costUsd, turns);
+        addPolledSpend(bucket(byTeam, team), costUsd, turns, estimatedCostUsd);
       }
       if (event.purpose !== null && event.purpose !== undefined) {
-        addPolledSpend(bucket(byPurpose, event.purpose), costUsd, turns);
+        addPolledSpend(
+          bucket(byPurpose, event.purpose),
+          costUsd,
+          turns,
+          estimatedCostUsd,
+        );
+        if (OWN_REQUEST_PURPOSES.has(event.purpose)) {
+          addPolledSpend(ownRequests, costUsd, turns, estimatedCostUsd);
+        }
       }
     }
 
@@ -298,6 +346,7 @@ export class StatsService {
       byThread: await this.titled(rank(byThread), em),
       byTeam: rank(byTeam),
       byPurpose: rank(byPurpose),
+      ownRequests,
       metrics,
     };
   }
@@ -369,6 +418,7 @@ export class StatsService {
     return {
       ...started,
       tools: happened.tools,
+      toolCalls: happened.toolCalls,
       mcpServers: happened.mcpServers,
       stages: happened.stages,
       calls: happened.calls,

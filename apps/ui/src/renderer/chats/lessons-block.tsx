@@ -14,6 +14,7 @@ import {
   type LessonView,
   namesMemoryEntry,
 } from '../components/lessons-card';
+import { useUnread } from '../components/use-retried-read';
 import type { DaemonApis } from '../daemon-api';
 import { formatDuration } from '../stats/stats-format';
 import { formatUsd } from './agent-activity';
@@ -46,20 +47,24 @@ function useRunFacts(
   runId: string | null,
 ): LessonReflectionFactsDto | null {
   const [facts, setFacts] = useState<LessonReflectionFactsDto | null>(null);
+  const { unread, attempt } = useUnread();
 
   useEffect(() => {
+    unread.current = api !== null && runId !== null;
     if (api === null || runId === null) {
       return;
     }
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = (): void => {
+      unread.current = true;
       api
         .getLessonReflection({ reflectionRunId: runId })
         .then((next) => {
           if (!live) {
             return;
           }
+          unread.current = false;
           setFacts(next);
           if (next.working) {
             timer = setTimeout(read, REFLECTION_POLL_MS);
@@ -72,7 +77,7 @@ function useRunFacts(
       live = false;
       clearTimeout(timer);
     };
-  }, [api, runId]);
+  }, [api, runId, attempt]);
 
   return facts;
 }
@@ -109,8 +114,10 @@ function useLiveEntryFacts(
     .map((lesson) => lesson.id);
   const key = asked.filter((id) => !(id in answered.scopes)).join(',');
   const canAsk = api !== null && sourceRunId !== null;
+  const { unread, attempt } = useUnread();
 
   useEffect(() => {
+    unread.current = canAsk && key !== '';
     if (api === null || sourceRunId === null || key === '') {
       return;
     }
@@ -122,6 +129,7 @@ function useLiveEntryFacts(
           if (!live) {
             return;
           }
+          unread.current = false;
           setAnswered((before) => {
             const scopes: Record<string, LessonEntryScope> = {
               ...before.scopes,
@@ -149,7 +157,7 @@ function useLiveEntryFacts(
     return () => {
       live = false;
     };
-  }, [api, sourceRunId, key]);
+  }, [api, sourceRunId, key, attempt]);
 
   if (asked.length === 0) {
     return null;

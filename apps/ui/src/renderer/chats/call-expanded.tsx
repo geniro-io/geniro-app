@@ -10,14 +10,6 @@ import { cn } from '../components/ui/utils';
 import { useSecondClock } from '../components/use-second-tick';
 import type { DaemonClient } from '../daemon-client';
 import {
-  CONTEXT_ESTIMATE_NOTE,
-  costEstimateTitle,
-  formatExactUsd,
-  formatTokens,
-  markContextEstimate,
-  markEstimate,
-} from './agent-activity';
-import {
   BlockRequest,
   BlockResult,
   resultAccent,
@@ -717,48 +709,19 @@ export function NestedWorkBox({
 export function CallFiguresLine({
   toolCount,
   toolsTitle,
-  contextTokens,
-  contextWindowTokens,
-  contextEstimated,
-  costUsd,
-  estimatedCostUsd,
   onShowWhole,
 }: {
   toolCount: number;
   toolsTitle?: string;
-  contextTokens: number | null;
-  contextWindowTokens: number | null;
-  contextEstimated: boolean;
-  costUsd: number | null;
-  estimatedCostUsd: number | null;
   onShowWhole?: () => void;
 }): React.JSX.Element {
   return (
     <div
       data-slot="call-figures-line"
-      className="flex flex-wrap items-center gap-x-[12px] gap-y-[4px] text-[11.5px] text-hint tabular-nums">
+      className="flex flex-wrap items-center gap-x-[12px] gap-y-[4px] text-[11.5px] text-hint tabular-nums max-sm:text-[13px]">
       <span data-slot="call-figures-tools" title={toolsTitle}>
         {toolCount} {toolCount === 1 ? 'tool' : 'tools'}
       </span>
-      {contextTokens === null ? null : (
-        <span
-          data-slot="call-figures-context"
-          title={contextEstimated ? CONTEXT_ESTIMATE_NOTE : undefined}>
-          {markContextEstimate(
-            contextWindowTokens === null
-              ? `context ${formatTokens(contextTokens)}`
-              : `context ${formatTokens(contextTokens)} / ${formatTokens(contextWindowTokens)}`,
-            contextEstimated,
-          )}
-        </span>
-      )}
-      {costUsd === null ? null : (
-        <span
-          data-slot="call-figures-cost"
-          title={costEstimateTitle(costUsd, estimatedCostUsd)}>
-          {markEstimate(formatExactUsd(costUsd), estimatedCostUsd)}
-        </span>
-      )}
       {onShowWhole === undefined ? null : (
         <Button
           type="button"

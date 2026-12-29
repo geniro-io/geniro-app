@@ -10,7 +10,11 @@ import { connect, type Socket as NetSocket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { defineConfig, MikroORM } from '@mikro-orm/sqlite';
+import {
+  defineConfig,
+  MikroORM,
+  UnderscoreNamingStrategy,
+} from '@mikro-orm/sqlite';
 import { io, type Socket } from 'socket.io-client';
 import { describe, expect, it } from 'vitest';
 
@@ -22,6 +26,7 @@ import {
 import {
   afterAllDaemon,
   beforeAllDaemon,
+  BOOT_TIMEOUT_MS,
   bootDaemon,
   STOP_TIMEOUT_MS,
   stopDaemon,
@@ -36,6 +41,8 @@ import {
   MIGRATING_LINE_PREFIX,
 } from './v1/migrations/migrations.types';
 import { MIGRATIONS } from './v1/migrations/utils/migration-registry';
+import { Item } from './v1/runs/entity/item.entity';
+import { Run } from './v1/runs/entity/run.entity';
 
 /**
  * Boots the REAL daemon — the whole Nest container, compiled from source as its
@@ -48,6 +55,7 @@ import { MIGRATIONS } from './v1/migrations/utils/migration-registry';
 
 /** How long a socket step may take, counted in this worker's heartbeats. */
 const SOCKET_TIMEOUT_MS = 5_000;
+const DOCUMENT_BUILD_TIMEOUT_MS = 60_000;
 
 let child: ChildProcess;
 let userData: string;
@@ -143,8 +151,9 @@ describe('the daemon boots and serves', () => {
   });
 
   it('runs the migrations before the schema sync', async () => {
+    const beforeSync = MIGRATIONS.filter(({ kind }) => kind !== 'library');
     expect(output()).toContain(
-      `${MIGRATING_LINE_PREFIX} {"id":"0001-app-migrations-journal","step":1,"of":${MIGRATIONS.length}}`,
+      `${MIGRATING_LINE_PREFIX} {"id":"0001-app-migrations-journal","step":1,"of":${beforeSync.length}}`,
     );
     const orm = await MikroORM.init(
       defineConfig({
@@ -222,6 +231,7 @@ describe('the daemon boots and serves', () => {
       'backgroundWorkNote',
       'customInstructions',
       'instructions',
+      'callSurface',
     ]);
   });
 
@@ -245,31 +255,35 @@ describe('the daemon boots and serves', () => {
     }
   });
 
-  it('renders the OpenAPI document — and only for the launch token', async () => {
-    // Every mount the gate covers: the UI, both documents (siblings of the
-    // UI path, not children) and the Scalar reference.
-    for (const path of [
-      '/swagger-api',
-      '/swagger-api-json',
-      '/swagger-api-yaml',
-      '/swagger-api/reference',
-    ]) {
-      expect((await request(`${base()}${path}`)).status).toBe(403);
-      const wrong = await request(`${base()}${path}`, {
-        headers: { authorization: 'Bearer wrong' },
+  it(
+    'renders the OpenAPI document — and only for the launch token',
+    withHeartbeatLimit(DOCUMENT_BUILD_TIMEOUT_MS, async () => {
+      // Every mount the gate covers: the UI, both documents (siblings of the
+      // UI path, not children) and the Scalar reference.
+      for (const path of [
+        '/swagger-api',
+        '/swagger-api-json',
+        '/swagger-api-yaml',
+        '/swagger-api/reference',
+      ]) {
+        expect((await request(`${base()}${path}`)).status).toBe(403);
+        const wrong = await request(`${base()}${path}`, {
+          headers: { authorization: 'Bearer wrong' },
+        });
+        expect(wrong.status).toBe(403);
+        expect(
+          (await request(`${base()}${path}`, { headers: auth() })).status,
+        ).toBe(200);
+      }
+      const res = await request(`${base()}/swagger-api-json`, {
+        headers: auth(),
       });
-      expect(wrong.status).toBe(403);
-      expect(
-        (await request(`${base()}${path}`, { headers: auth() })).status,
-      ).toBe(200);
-    }
-    const res = await request(`${base()}/swagger-api-json`, {
-      headers: auth(),
-    });
-    expect(res.status).toBe(200);
-    const doc = (await res.json()) as { paths?: Record<string, unknown> };
-    expect(Object.keys(doc.paths ?? {}).length).toBeGreaterThan(50);
-  });
+      expect(res.status).toBe(200);
+      const doc = (await res.json()) as { paths?: Record<string, unknown> };
+      expect(Object.keys(doc.paths ?? {}).length).toBeGreaterThan(50);
+    }),
+    Infinity,
+  );
 
   it(
     'runs a gateway message handler for an authenticated socket',
@@ -372,6 +386,49 @@ describe('the daemon boots and serves', () => {
       expect(child.signalCode).toBe('SIGTERM');
       expect(existsSync(join(userData, 'daemon.json'))).toBe(false);
       expect(existsSync(join(userData, 'daemon.lock'))).toBe(false);
+    }),
+    Infinity,
+  );
+
+  it(
+    'saves a notice told before this launch before it answers, so a clean-up cannot lose it',
+    withHeartbeatLimit(BOOT_TIMEOUT_MS + STOP_TIMEOUT_MS, async () => {
+      const id = 'answering-plugin-off:gitkraken-hooks@gitkraken';
+      const orm = await MikroORM.init(
+        defineConfig({
+          ...GENIRO_ORM_RUNTIME,
+          dbName: join(userData, 'geniro.db'),
+          entities: [Run, Item],
+          namingStrategy: UnderscoreNamingStrategy,
+          discovery: { checkDuplicateFieldNames: false },
+        }),
+      );
+      try {
+        const em = orm.em.fork();
+        em.persist(
+          Object.assign(new Run(), {
+            id: 'told-before',
+            status: 'completed',
+          } as Run),
+        );
+        em.persist(
+          Object.assign(new Item(), {
+            runId: 'told-before',
+            seq: 1,
+            kind: 'system',
+            payload: JSON.stringify({ id }),
+          }),
+        );
+        await em.flush();
+      } finally {
+        await orm.close(true);
+      }
+
+      const next = await bootDaemon(userData);
+      const saved = readFileSync(join(userData, 'shown-notices'), 'utf8');
+      await stopDaemon(next.child);
+
+      expect(saved.split('\n')).toContain(id);
     }),
     Infinity,
   );

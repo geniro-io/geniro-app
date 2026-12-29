@@ -3,14 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { ChatListHeader } from '../chats/chat-list-header';
-import { ChatScopeFilter } from '../chats/chat-scope-filter';
-import { NewChatButton } from '../chats/new-chat-button';
+import { ChatListMenu } from '../chats/chat-list-menu';
 import { ExpandableTextarea } from './expandable-textarea';
 import { QuickFilters } from './quick-filters';
 import { RowActionsMenu } from './row-actions-menu';
 import { ThreadHeadIcon } from './thread-head';
 import {
-  PHONE_TOUCH_BAR_CLASS,
   PHONE_TOUCH_REACH_CLASS,
   PHONE_TOUCH_REACH_TALL_CLASS,
 } from './ui/touch-reach';
@@ -33,69 +31,48 @@ function wearsTallReach(el: Element | null | undefined, what: string): void {
   expect(names, what).not.toContain('max-sm:after:min-w-touch');
 }
 
-describe('the 40px phone press box of a dense toolbar', () => {
-  it("draws the chat list header's ⋯ and new chat as 40px tiles on a phone, the saved configurations' arrow only from sm up", () => {
-    const el = render(
-      <ChatListHeader
-        archived={false}
-        onLeaveArchive={() => {}}
-        filterControl={
-          <ChatScopeFilter
-            scope="active"
-            onChange={() => {}}
-            window={null}
-            preset="any"
-            onWindowChange={() => {}}
-          />
-        }
-        newChat={
-          <NewChatButton
-            configs={[]}
-            projects={[]}
-            onNewChat={() => {}}
-            onApply={() => {}}
-            onCreate={() => {}}
-            onManage={() => {}}
-          />
-        }
-        onNewGroup={() => {}}
-        onContinueSession={() => {}}
-        filter="all"
-        onFilter={() => {}}
-        waitingCount={0}
-        workingCount={0}
-      />,
-    );
+describe('the 44px phone press box of a dense toolbar', () => {
+  it("gives the chat list's one button, its words and its ✕ 44px on a phone", () => {
+    const header = (show: 'all' | 'waiting'): HTMLElement =>
+      render(
+        <ChatListHeader
+          list={{ current: null }}
+          newChat={null}
+          menu={
+            <ChatListMenu
+              show={show}
+              onShow={() => {}}
+              waitingCount={2}
+              waitingFailed={false}
+              workingCount={0}
+              preset="any"
+              onWindowChange={() => {}}
+              projects={[]}
+              projectId={null}
+              onProjectChange={() => {}}
+              onReset={() => {}}
+              card={null}
+              onNewGroup={() => {}}
+              onContinueSession={() => {}}
+            />
+          }
+        />,
+      );
 
-    const chipRow = el.querySelector('[data-slot="quick-filters"]')!;
-    expect(chipRow.className).toContain('max-sm:-mt-[3px]');
-    expect(chipRow.className).toContain('max-sm:pt-[5px]');
-    expect(chipRow.className).toContain('max-sm:pb-[11px]');
-    const bar = el.querySelector(
-      'button[aria-label="More list actions"]',
-    )!.parentElement!;
-    expect(bar.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(PHONE_TOUCH_BAR_CLASS.split(' ')),
+    const all = header('all').querySelector(
+      'button[aria-label="Filter chats"]',
+    )!;
+    expect(all.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['max-sm:h-touch', 'max-sm:min-w-touch']),
     );
-    expect(
-      el
-        .querySelector('button[aria-label="More list actions"]')!
-        .getAttribute('data-size'),
-    ).toBe('icon');
+    const waiting = header('waiting');
     wearsTallReach(
-      el.querySelector('button[aria-label="Filter chats"]'),
-      'Filter chats',
+      waiting.querySelector('button[aria-label="Filter chats: Needs you"]'),
+      'the choice in words',
     );
-    const newChat = el
-      .querySelector('button[aria-label="New chat"]')!
-      .className.split(/\s+/);
-    expect(newChat).toContain('max-sm:size-touch');
-    expect(newChat).toContain('max-sm:focus-visible:outline-offset-[-2px]');
-    const saved = el
-      .querySelector('button[aria-label="Saved configurations"]')!
-      .className.split(/\s+/);
-    expect(saved).toContain('max-sm:hidden');
-    expect(saved).toEqual(expect.arrayContaining(TALL));
+    const reset = waiting.querySelector('button[aria-label="Show all chats"]');
+    wearsTallReach(reset, 'its ✕');
+    expect(reset!.className).toContain('max-sm:w-touch');
   });
 
   it('stands under every quick filter chip and gives the scrolling row the room to hold it', () => {
@@ -120,8 +97,8 @@ describe('the 40px phone press box of a dense toolbar', () => {
     }
     const row = el.querySelector('[data-slot="quick-filters"]')!;
     expect(row.className).toContain('overflow-x-auto');
-    expect(row.className).toContain('max-sm:-my-[5px]');
-    expect(row.className).toContain('max-sm:py-[5px]');
+    expect(row.className).toContain('max-sm:-my-[7px]');
+    expect(row.className).toContain('max-sm:py-[7px]');
   });
 
   it('stands under a row ⋯ and a thread card icon, but not under the tile of a stacked footer', () => {

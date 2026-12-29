@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Bot,
   Download,
   FileText,
   FolderPlus,
@@ -38,9 +39,11 @@ import {
 } from '../settings/setting-choices';
 import { taskStatusMeta } from '../tasks/task-status';
 import { setThemePreference } from '../theme/apply-theme';
+import { namedAgentCard } from './agent-resource-card';
 import { AgentsApiContext } from './agents-api-context';
 import { MODE_LABELS } from './approval-mode-select';
 import { isResourceChangeTool } from './geniro-tool';
+import { SavedAgentsContext } from './run-agents-context';
 import { recordOf } from './tool-result-text';
 import { useModelNameLookup } from './use-model-display-name';
 
@@ -68,7 +71,8 @@ export type ResourceCardResource =
   | 'plugin'
   | 'settings'
   | 'mcp_server'
-  | 'knowledge';
+  | 'knowledge'
+  | 'agent';
 export type ResourceCardAction =
   'create' | 'change' | 'delete' | 'import' | 'export';
 type ChangeTag = 'added' | 'changed' | 'removed';
@@ -167,8 +171,9 @@ const RESOURCE_NOUNS: Readonly<Record<ResourceCardResource, string>> = {
   team: 'team',
   plugin: 'plugin',
   settings: 'settings',
-  mcp_server: 'MCP server',
+  mcp_server: 'connection',
   knowledge: 'knowledge document',
+  agent: 'agent',
 };
 const RESOURCE_KINDS: readonly ResourceCardResource[] = [
   'project',
@@ -179,6 +184,7 @@ const RESOURCE_KINDS: readonly ResourceCardResource[] = [
   'settings',
   'mcp_server',
   'knowledge',
+  'agent',
 ];
 const RESOURCE_ACTIONS: readonly ResourceCardAction[] = [
   'create',
@@ -540,6 +546,8 @@ const RESOURCE_ICON_OF: Readonly<Partial<Record<string, LucideIcon>>> = {
   'mcp_server:change': Plug,
   'mcp_server:import': Plug,
   'knowledge:change': BookOpen,
+  'agent:create': Bot,
+  'agent:change': Bot,
 };
 const ACTION_ICON_OF: Readonly<Record<ResourceCardAction, LucideIcon>> = {
   create: FolderPlus,
@@ -668,7 +676,7 @@ function ChangeValues({
 
 /** The body a resource card draws under its header: what it would write, and the notices it must carry. */
 export function ResourceChangeBody({
-  card,
+  card: written,
   pending,
 }: {
   card: ResourceCard;
@@ -676,6 +684,11 @@ export function ResourceChangeBody({
   pending: boolean;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
+  const savedAgents = useContext(SavedAgentsContext);
+  const card =
+    written.resource === 'agent'
+      ? namedAgentCard(written, identities, savedAgents)
+      : written;
   const modelNameOf = useModelNameLookup(useContext(AgentsApiContext), [
     ...card.members.map((member) => member.agent),
     ...card.rows.flatMap((row) =>
@@ -802,10 +815,10 @@ export function ResourceChangeBody({
                   </span>
                 ) : null}
                 {member.profile === null ? null : (
-                  <span>Profile {member.profile}</span>
+                  <span>Account {member.profile}</span>
                 )}
                 {member.mcpServers.length === 0 ? null : (
-                  <span>MCP {member.mcpServers.join(', ')}</span>
+                  <span>Connections {member.mcpServers.join(', ')}</span>
                 )}
               </span>
             </li>

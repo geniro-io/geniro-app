@@ -9,13 +9,13 @@ import { ComparisonCard } from './comparison-block';
 import { DockedCardsContext } from './docked-cards-context';
 import { GalleryCard } from './gallery-block';
 import { LessonsBlock } from './lessons-block';
-import { MessageBubble } from './message-bubble';
 import { MetricsCard } from './metrics-block';
-import { waitingNoteOf } from './pinned-requests';
+import { DockedRowAnchor } from './pinned-requests';
 import { RecommendationsBlock } from './recommendations-block';
 import { ScriptBlock } from './script-block';
 import { TaskListCard } from './task-list';
 import { TeamNotesRun } from './team-note-row';
+import { ThreadAnswerCard } from './thread-answer-card';
 import { ThreadStartCard } from './thread-start-card';
 import type { CardEntry } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-payload';
@@ -57,11 +57,7 @@ export const EntryCard = memo(function EntryCard({
     (entry.type === 'recommendations' || entry.type === 'lessons') &&
     docked.has(entry.id)
   ) {
-    return (
-      <MessageBubble variant="note">
-        {waitingNoteOf({ id: entry.id, kind: entry.type })}
-      </MessageBubble>
-    );
+    return <DockedRowAnchor />;
   }
   switch (entry.type) {
     case 'task-list':
@@ -95,6 +91,8 @@ export const EntryCard = memo(function EntryCard({
       );
     case 'thread-start':
       return <ThreadStartCard pair={entry.pair} closed={entry.closed} />;
+    case 'thread-answer':
+      return <ThreadAnswerCard pair={entry.pair} closed={entry.closed} />;
     case 'script':
       return (
         <ScriptBlock

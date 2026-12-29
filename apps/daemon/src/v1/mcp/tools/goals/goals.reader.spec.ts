@@ -72,7 +72,9 @@ describe('readGoals, a goal with no source', () => {
   });
 
   it('keeps naming source on the index line, though a goal may leave it out', () => {
-    expect(goalsIndexHint().input).toBe('{action, goals?: [{text, source}]}');
+    expect(goalsIndexHint().input).toBe(
+      '{action, goals?: [{text, source: "user"|"agent", check?}]}',
+    );
   });
 });
 
@@ -129,6 +131,42 @@ describe('readGoals', () => {
       action: 'reopen',
       id: 'g1',
     });
+  });
+
+  it('takes a check off with null sent alone, and leaves it where null only fills a field', () => {
+    expect(readGoals({ action: 'update', id: 'g1', check: null })).toEqual({
+      action: 'update',
+      id: 'g1',
+      check: null,
+    });
+    expect(
+      readGoals({ action: 'update', id: 'g1', text: 'b', check: null }),
+    ).toEqual({ action: 'update', id: 'g1', text: 'b' });
+  });
+
+  it.each([
+    [{ kind: 'picture', command: 'true' }],
+    [{ kind: 'person', timeout_minutes: 5 }],
+    [{ kind: 'command' }],
+    [{}],
+  ])('refuses the check %o, whose fields do not go together', (check) => {
+    expect(
+      readGoals({ action: 'add', goals: [{ text: 'a', check }] }),
+    ).toHaveProperty('error');
+  });
+
+  it('takes a picture and a page beside achieved alone', () => {
+    const close = { action: 'complete', id: 'g1', evidence: 'the new screen' };
+    expect(
+      readGoals({ ...close, status: 'achieved', picture: 'a.png' }),
+    ).toEqual({
+      ...close,
+      status: 'achieved',
+      attachments: { picture: 'a.png' },
+    });
+    expect(
+      readGoals({ ...close, status: 'dropped', page: 'plan' }),
+    ).toHaveProperty('error');
   });
 
   it('reads outcome as the status a goal is closed with, on complete only', () => {
@@ -218,7 +256,7 @@ describe('readGoals', () => {
     const read = readGoals({ action: 'add', title: 'Ship the migration' });
     expect(read).toEqual({
       error: expect.stringMatching(
-        /^unknown argument 'title' — this tool takes 'action', 'goals', 'id', 'text', 'status', 'evidence'; for example \{.*\}$/,
+        /^unknown argument 'title' — this tool takes 'action', 'goals', 'id', 'text', 'check', 'status', 'evidence', 'picture', 'page'; for example \{.*\}$/,
       ),
     });
     const error = 'error' in read ? read.error : '';

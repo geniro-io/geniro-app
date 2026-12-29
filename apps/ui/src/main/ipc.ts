@@ -89,6 +89,8 @@ import {
   commitShaSchema,
   configProfileNameSchema,
   detectClisOptionsSchema,
+  dockBadgeSchema,
+  epicPressSchema,
   epochMsSchema,
   fileLinesRequestSchema,
   finderPathSchema,
@@ -101,6 +103,8 @@ import {
   openTerminalSchema,
   pickFolderStartSchema,
   pullRequestChangesRefsSchema,
+  pullRequestMergeRequestSchema,
+  pullRequestRefSchema,
   pullRequestRefsSchema,
   retractNotificationSchema,
   revealPathSchema,
@@ -128,6 +132,8 @@ import {
   lineMeasurementFlush,
 } from './line-measurement-flush';
 import { applyTheme } from './native-appearance';
+import { dockBadge } from './notifications/dock-badge';
+import { appPermissionAnswer } from './notifications/notification-permission';
 import { openNotificationSettings } from './notifications/notification-settings';
 import {
   NotificationService,
@@ -140,6 +146,7 @@ import {
   practiceFolderNames,
   removePracticeFolder,
 } from './practice-folder';
+import type { PullRequestMerger } from './pull-request-merge';
 import {
   readPullRequestChanges,
   readPullRequestCommits,
@@ -166,11 +173,13 @@ import {
 import { showInFinder } from './show-in-finder';
 import type { SpeechModelService } from './speech-model/speech-model.service';
 import { readStandLaunch } from './stand-launch';
+import { currentTwelveHourClock } from './system-clock';
 import {
   readStartPlace,
   refusalTextOf,
   type RunStartDeps,
   startCardPress,
+  startEpicPress,
 } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
 import { unsavedEdits } from './unsaved-edits';
@@ -318,11 +327,19 @@ export function registerIpc(
   /** Sweeps the armed projects now; the window asks on every project change it hears. */
   nudgeAutopilot?: () => void,
   voiceInput?: VoiceInputDeps,
+  merger?: () => PullRequestMerger,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
   // always the file's current state, never a value captured at registration.
   const notifications = new NotificationService(readSettings);
+  appPermissionAnswer.onChange(() => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IPC.onNotificationPermission);
+      }
+    }
+  });
   const cliUpdates = createCliUpdateService({
     run: (kind) => {
       const settings = readSettings();
@@ -419,6 +436,7 @@ export function registerIpc(
       isPackaged: app.isPackaged,
       appVersion: app.getVersion(),
       standLaunch: readStandLaunch(process.env),
+      twelveHourClock: currentTwelveHourClock(),
     };
   });
 
@@ -519,9 +537,9 @@ export function registerIpc(
   );
 
   handle(IPC.getSettings, ALLOW_REMOTELY, () => readSettings());
-  // A settings card's Apply. Its patch is refused remotely by the same list as
-  // updateSettings, and written only while each patched field still holds what
-  // the card showed (`expected`).
+  // A settings card's Apply, and the app's own edits of shared lists and picks.
+  // The patch is refused remotely by the same list as updateSettings, and
+  // written only while each patched field still holds `expected`.
   const applySettingsChangeRemotePolicy: RemotePolicy = {
     remote: 'allow',
     refuseRemoteArgs: (args) => {
@@ -568,7 +586,7 @@ export function registerIpc(
       ) {
         return moved;
       }
-      // The switch runs first, through the write Settings → Search uses, so a
+      // The switch runs first, through the write Settings → Knowledge and search uses, so a
       // failed download leaves every other field as it was.
       if (semanticSearch !== undefined) {
         const state = await searchModel.setEnabled(semanticSearch.enabled);
@@ -1008,6 +1026,19 @@ export function registerIpc(
   handle(IPC.getPullRequestCommits, ALLOW_REMOTELY, (_event, refs: unknown) =>
     readPullRequestCommits(pullRequestChangesRefsSchema.parse(refs)),
   );
+  // A paired phone merges with the same confirmation as the Mac (user decision).
+  const pullRequestMerger = (): PullRequestMerger => {
+    if (merger === undefined) {
+      throw new Error('merging is not available');
+    }
+    return merger();
+  };
+  handle(IPC.readPullRequestMerge, ALLOW_REMOTELY, (_event, ref: unknown) =>
+    pullRequestMerger().read(pullRequestRefSchema.parse(ref)),
+  );
+  handle(IPC.mergePullRequest, ALLOW_REMOTELY, (_event, request: unknown) =>
+    pullRequestMerger().merge(pullRequestMergeRequestSchema.parse(request)),
+  );
 
   // Shape-validated here rather than trusted: this ends in an executable
   // script the main process writes and hands to LaunchServices.
@@ -1130,6 +1161,16 @@ export function registerIpc(
     return startCardPress(cardRuns, daemon, parsed, (line) => {
       void reportMainLog(daemon, 'warn', line, { source: 'worktree' });
     });
+  });
+
+  // ALLOW_REMOTELY: a phone plans and checks an epic too; the press names only the card.
+  handle(IPC.startEpicRun, ALLOW_REMOTELY, async (_event, press: unknown) => {
+    const parsed = epicPressSchema.parse(press);
+    const daemon = supervisor.getHandle();
+    if (daemon === null || cardRuns === undefined) {
+      return { ok: false, error: SERVICE_UNREACHABLE };
+    }
+    return startEpicPress(cardRuns, daemon, parsed);
   });
 
   // ALLOW_REMOTELY: read before the press above, and names only the card too.
@@ -1378,6 +1419,18 @@ export function registerIpc(
       'opens the macOS Notifications settings pane on the computer running geniro',
     ),
     () => openNotificationSettings((url) => shell.openExternal(url)),
+  );
+
+  handle(
+    IPC.getNotificationPermission,
+    denyRemotely('reads what macOS answered on the computer running geniro'),
+    () => notifications.readPermission(),
+  );
+
+  handle(
+    IPC.setDockBadge,
+    denyRemotely('draws on the Dock icon of the computer running geniro'),
+    (_event, count: unknown) => dockBadge.set(dockBadgeSchema.parse(count)),
   );
 
   // Throws rather than answering a fabricated empty state: a call reaching

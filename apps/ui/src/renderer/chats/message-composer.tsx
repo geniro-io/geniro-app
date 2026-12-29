@@ -1,6 +1,14 @@
 import { Paperclip } from 'lucide-react';
-import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 
+import { focusRaisesKeyboard } from '../components/hardware-keyboard';
 import { LiveTextarea } from '../components/live-text-fields';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
@@ -26,6 +34,11 @@ import {
 } from './composer-text';
 import { insertPastedFilePaths } from './paste-file-paths';
 import { SendHeldContext } from './send-button';
+import {
+  type SuggestedReply,
+  SuggestedReplyLayer,
+  takeSuggestionKey,
+} from './suggested-reply';
 import type { StagedAttachment } from './use-attachments';
 
 type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
@@ -33,9 +46,10 @@ type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
 /** The same message input, attachments and control row on every chat surface. */
 /**
  * The composer's four shapes: the new-chat box and a thread's box share one
- * look, the phone's new-chat page docks a rounder one at the bottom, and a
- * thread with a question pinned above it keeps one line — on a phone two: the
- * field across the card, its controls in one row under it.
+ * look, the phone's new-chat page docks one round line at the bottom, + and
+ * Send on either side of its field, and a phone's thread and a small window
+ * keep one line until something is typed, when the field takes the card's
+ * width and its controls a row under it.
  */
 export type ComposerLook = 'start' | 'thread' | 'dock' | 'line';
 
@@ -44,8 +58,8 @@ export const CARD_CLASS: Record<ComposerLook, string> = {
     'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
   thread:
     'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
-  dock: 'rounded-[20px] bg-card pt-[12px] pr-[8px] pb-[8px] pl-[14px] shadow-[0_0_0_1px_var(--border)]',
-  line: 'flex flex-wrap items-center gap-[4px] max-sm:gap-y-[5px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)]',
+  dock: 'flex flex-wrap items-end rounded-[24px] bg-card p-[6px] shadow-[0_0_0_1px_var(--border)] [&_[data-slot=composer-add]]:size-[36px]',
+  line: 'flex flex-wrap items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)] max-sm:min-h-[48px] max-sm:gap-x-[8px] max-sm:gap-y-[6px] max-sm:rounded-[20px] max-sm:py-[8px] max-sm:pr-[10px] max-sm:pl-[10px]',
 };
 
 /**
@@ -69,13 +83,24 @@ export const FIELD_RESET_CLASS =
 export const FIELD_CLASS: Record<ComposerLook, string> = {
   start: 'min-h-[52px] text-[14px]/[21px]',
   thread: 'min-h-[44px] text-[14px]/[21px]',
-  dock: 'min-h-[30px] text-[16px]/[24px]',
-  line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px] not-placeholder-shown:order-first not-placeholder-shown:basis-full not-placeholder-shown:px-[6px] max-sm:order-first max-sm:basis-full max-sm:px-[6px]',
+  dock: 'min-h-[36px] min-w-0 flex-1 px-[8px] py-[6px] text-[16px]/[24px]',
+  line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px] not-placeholder-shown:order-first not-placeholder-shown:basis-full not-placeholder-shown:px-[6px] max-sm:text-[16px]/[24px]',
 };
 
 /** While a one-line card is dictated into, its empty field gives the row its place and keeps the focus. */
 const LINE_FIELD_YIELDS_CLASS =
   'sm:placeholder-shown:order-first sm:placeholder-shown:-mr-[5px] sm:placeholder-shown:h-[24px] sm:placeholder-shown:w-px sm:placeholder-shown:flex-none sm:placeholder-shown:overflow-hidden sm:placeholder-shown:opacity-0';
+
+/** The field's box while grey text lies over it: it takes the field's place in the card, whose size stays the field's own. */
+const SUGGESTED_FIELD_CLASS: Record<ComposerLook, string> = {
+  start: 'relative',
+  thread: 'relative',
+  dock: 'relative min-w-0 flex-1',
+  line: 'relative min-w-0 flex-1',
+};
+
+/** While a docked card is dictated into, its field stands over the recording's row. */
+const DOCK_FIELD_ABOVE_CLASS = 'order-first basis-full';
 
 const NO_TEXT = createComposerText('');
 
@@ -86,23 +111,23 @@ export function MessageComposer({
   attachments,
   onRemoveAttachment,
   onAttachFiles,
+  add,
   onPasteImages,
   text,
   textareaProps,
   actions,
   stop,
   dictation: dictated,
-  notice,
-  shelf,
-  alert,
   queued,
   look = 'thread',
-  fastActions,
+  suggestion = null,
   children,
 }: {
   attachments: StagedAttachment[];
   onRemoveAttachment: (key: string) => void;
   onAttachFiles: (files: File[]) => void;
+  /** Stands in the paperclip's place: a "+" that also picks files. */
+  add?: ReactNode;
   onPasteImages: (data: DataTransfer | null) => boolean;
   text?: ComposerText;
   textareaProps: TextareaProps;
@@ -111,34 +136,53 @@ export function MessageComposer({
   stop?: ReactNode;
   /** Where dictated words go; left out, the field has no microphone. */
   dictation?: ComposerDictation;
-  notice?: ReactNode;
-  /** The chips over the field (pull requests, goals, the queue line), under any staged pictures. */
-  shelf?: ReactNode;
-  /** The strip saying what went wrong, right above the field at its width. */
-  alert?: ReactNode;
   /** The messages queued for this thread, drawn inside the card above the field. */
   queued?: ReactNode;
   look?: ComposerLook;
-  fastActions?: ReactNode;
+  /** The user's likely next message, for an empty field: its owner passes null once the field holds anything. */
+  suggestion?: SuggestedReply | null;
   children: ReactNode;
 }): React.JSX.Element {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const storeEmpty = useComposerTextFact(text ?? NO_TEXT, (now) => now === '');
-  const voice = useComposerDictation(
-    dictated,
-    root,
-    text === undefined ? textareaProps.value === '' : storeEmpty,
-  );
+  const empty = text === undefined ? textareaProps.value === '' : storeEmpty;
+  const voice = useComposerDictation(dictated, root, empty);
   const phase = voice?.phase ?? null;
+  const suggestionId = useId();
+  const onShown = suggestion?.onShown ?? null;
+  useEffect(() => onShown?.(), [onShown]);
+  const takeSuggestion = (): void => {
+    suggestion?.take();
+    const input = root.current?.querySelector<HTMLTextAreaElement>(
+      'textarea[data-slot="composer-field"]',
+    );
+    if (input && !focusRaisesKeyboard(input)) {
+      input.focus();
+    }
+  };
   const fieldProps: TextareaProps = {
     ...textareaProps,
+    ...(suggestion === null
+      ? {}
+      : {
+          'aria-describedby': [textareaProps['aria-describedby'], suggestionId]
+            .filter(Boolean)
+            .join(' '),
+          onKeyDown: (event) => {
+            if (!takeSuggestionKey(event, suggestion)) {
+              textareaProps.onKeyDown?.(event);
+            }
+          },
+        }),
     className: cn(
       COMPOSER_TEXTAREA_GROWTH,
       FIELD_RESET_CLASS,
       FIELD_CLASS[look],
       look === 'line' && phase !== null && LINE_FIELD_YIELDS_CLASS,
+      look === 'dock' && phase !== null && DOCK_FIELD_ABOVE_CLASS,
+      suggestion !== null && 'placeholder:text-transparent',
       textareaProps.className,
     ),
   };
@@ -150,7 +194,8 @@ export function MessageComposer({
     }
   };
   const droppable = textareaProps.disabled !== true;
-  const field =
+  const oneRow = look === 'line' || look === 'dock';
+  const input =
     text === undefined ? (
       <Textarea {...fieldProps} data-slot="composer-field" onPaste={onPaste} />
     ) : (
@@ -161,24 +206,33 @@ export function MessageComposer({
         onPaste={onPaste}
       />
     );
-  const attach = (
+  // Always the same wrapper, or the field would be mounted anew and lose the focus.
+  const field = (
+    <div
+      data-slot="composer-field-box"
+      className={
+        suggestion === null ? 'contents' : SUGGESTED_FIELD_CLASS[look]
+      }>
+      {input}
+      {suggestion === null ? null : (
+        <SuggestedReplyLayer
+          text={suggestion.text}
+          describedById={suggestionId}
+          oneLine={oneRow}
+          onUse={takeSuggestion}
+        />
+      )}
+    </div>
+  );
+  const attach = add ?? (
     <AttachFilesButton
       onFiles={onAttachFiles}
       disabled={textareaProps.disabled}
     />
   );
-  const bar = (
-    <>
-      {attach}
-      {fastActions}
-      {children}
-    </>
-  );
   const presses = (
     <>
-      {voice === null ? null : (
-        <DictationAnnouncer phase={phase} textAtEnd={voice.textAtEnd} />
-      )}
+      {voice === null ? null : <DictationAnnouncer view={voice} />}
       {phase === null ? (
         <>
           {voice === null ? null : (
@@ -196,7 +250,7 @@ export function MessageComposer({
       ) : (
         <DictationInsertButton
           phase={phase}
-          className={cn(look === 'dock' && 'size-[34px] rounded-[17px]')}
+          className={cn(look === 'dock' && 'size-[36px] rounded-[18px]')}
         />
       )}
       {stop}
@@ -247,23 +301,13 @@ export function MessageComposer({
           </span>
         </div>
       ) : null}
-      {look === 'line' ? (
+      {oneRow ? (
         <AttachmentStrip
           attachments={attachments}
           onRemove={onRemoveAttachment}
           className="px-0 pt-0 pb-[8px]"
         />
       ) : null}
-      {shelf === undefined || shelf === null ? null : (
-        <div data-slot="composer-shelf-slot" className="pb-[4px]">
-          {shelf}
-        </div>
-      )}
-      {alert === undefined || alert === null ? null : (
-        <div data-slot="composer-alert" className="pb-[8px]">
-          {alert}
-        </div>
-      )}
       {voice === null || voice.notice === null ? null : (
         <div data-slot="composer-dictation-alert" className="pb-[8px]">
           <DictationAlert view={voice} />
@@ -272,12 +316,13 @@ export function MessageComposer({
       <div
         data-slot="composer-card"
         data-look={look}
+        data-empty={empty || undefined}
         className={cn(
           CARD_FOCUS_CLASS,
           CARD_CLASS[look],
           dragging && 'hidden',
         )}>
-        {look === 'line' ? (
+        {oneRow ? (
           <>
             {queued === undefined ? null : (
               <div
@@ -293,13 +338,19 @@ export function MessageComposer({
             {voice?.textAtEnd ? (
               <DictationAtEndNote className="basis-full px-[6px]" />
             ) : null}
-            {phase === null ? null : <DictationRow phase={phase} />}
+            {phase === null ? null : (
+              <DictationRow phase={phase} sends={voice?.sends} />
+            )}
             <div
               className={cn(
-                'flex min-w-0 shrink-0 items-center gap-[2px] max-sm:shrink max-sm:grow max-sm:basis-0 max-sm:[&>*]:min-w-0',
+                look === 'dock'
+                  ? 'contents'
+                  : 'flex min-w-0 shrink-0 items-center gap-[2px]',
+                look === 'line' &&
+                  !empty &&
+                  'max-sm:shrink max-sm:grow max-sm:basis-0 max-sm:justify-end max-sm:[&>*]:min-w-0',
                 phase !== null && 'hidden',
               )}>
-              {fastActions}
               {children}
             </div>
             <span
@@ -325,20 +376,30 @@ export function MessageComposer({
               className="px-0 pt-0 pb-[12px]"
             />
             {field}
-            {notice}
             {voice?.textAtEnd ? (
               <DictationAtEndNote className="mt-[4px]" />
             ) : null}
             <div className="mt-[4px] flex items-center gap-[2px] max-sm:mt-[5px]">
               {phase === null ? null : (
-                <DictationRow phase={phase} className="-ml-[8px]" />
+                <DictationRow
+                  phase={phase}
+                  sends={voice?.sends}
+                  className="-ml-[8px]"
+                />
               )}
               <div
                 className={cn(
                   '-ml-[8px] flex min-w-0 flex-1 items-center gap-[2px] [&>*]:min-w-0',
                   phase !== null && 'hidden',
                 )}>
-                {bar}
+                {attach}
+                {look === 'thread' ? (
+                  <span className="ml-auto flex min-w-0 items-center gap-[2px] [&>*]:min-w-0">
+                    {children}
+                  </span>
+                ) : (
+                  children
+                )}
               </div>
               <span
                 className={cn(

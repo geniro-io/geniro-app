@@ -237,7 +237,7 @@ export function artifactPreviewResultText(
 function shotLines(shot: PreviewShot, path: string | null): string[] {
   const where = path === null ? '' : ` — ${path}`;
   const cut = shot.clipped
-    ? ` The picture shows the first ${shot.height}px of a taller page.`
+    ? ` The picture shows the first ${shot.height}px of a taller page. A block sized by 100vh or height:100% grows with the preview, so if one takes up the picture, give it a height of its own.`
     : '';
   const head = `${capitalized(shot.theme)} theme${where}.${cut}`;
   const { unsettled } = shot;

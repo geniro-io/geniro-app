@@ -17,7 +17,7 @@ const EFFECT_BADGE: Record<Effect, { label: string; tone: TagTone }> = {
   worse: { label: 'Worse', tone: { variant: 'type', hue: 'crimson' } },
   mixed: { label: 'Mixed', tone: { variant: 'neutral' } },
   'no-change': { label: 'No change', tone: { variant: 'neutral' } },
-  'too-few-runs': { label: 'Too few runs', tone: { variant: 'neutral' } },
+  'too-few-runs': { label: 'Too few chats', tone: { variant: 'neutral' } },
 };
 
 const EFFECT_ORDER: readonly Effect[] = [
@@ -54,7 +54,7 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 const EFFECT_TITLE =
-  'Measured by Geniro over the runs of either version: a figure counts once it moved by a tenth or more';
+  'Measured by Geniro over the chats of either version: a figure counts once it moved by a tenth or more';
 
 function versionLabel(ref: MemberChange['from']): string {
   return ref.number === null ? 'unnumbered' : `v${ref.number}`;
@@ -216,7 +216,7 @@ function ChangeCard({ change }: { change: MemberChange }): React.JSX.Element {
       )}
       {judged ? null : (
         <p className="m-0 text-xs text-muted-foreground">
-          Under two runs on one side, so these figures are not judged.
+          Under two chats on one side, so these figures are not judged.
         </p>
       )}
     </li>
@@ -246,8 +246,8 @@ export function MemberChangesDialog({
       <div data-slot="member-changes" className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <p className="m-0 text-xs text-muted-foreground">
-            How this member’s figures per run moved after each change to the
-            team that touched it, measured over the runs of either version.
+            How this agent’s figures per chat moved after each change to the
+            team that touched it, measured over the chats of either version.
           </p>
           <div
             data-slot="member-changes-summary"

@@ -46,6 +46,8 @@ import {
   ReviewSendSchema,
   ReviewSendWireSchema,
   RunArtifactsWireSchema,
+  RunGoalCheckOutputSchema,
+  RunGoalCheckRunSchema,
   RunGoalCloseSchema,
   RunGoalCreateSchema,
   RunGoalEditSchema,
@@ -575,6 +577,12 @@ export const historyQuerySchema = z
      */
     probe: z.enum(['true', 'false']).optional(),
     /**
+     * What a client catching up from `afterSeq` asks: every row past it, or,
+     * when more than `limit` came, the `newest` page of the run's own flow in
+     * their place (`ChatHistoryWire.newest`) — one read, whichever it is.
+     */
+    overflow: z.enum(['newest']).optional(),
+    /**
      * Only the run's OWN flow — its agents' turns, every call's start and the
      * cards a person answers, never a callee's rows. Absent reads the whole run,
      * which is what the reconnect replay wants; a chat, whose agent calls no one,
@@ -603,6 +611,12 @@ export const historyQuerySchema = z
       message:
         'conversation, call and delegate each name a different conversation',
     },
+  )
+  .refine(
+    (query) =>
+      query.overflow === undefined ||
+      (query.afterSeq !== undefined && query.limit !== undefined),
+    { message: 'overflow needs afterSeq and limit' },
   );
 export class HistoryQueryDto extends createZodDto(historyQuerySchema) {}
 
@@ -994,22 +1008,6 @@ export class TrustFolderDto extends createZodDto(
 ) {}
 
 /**
- * How many runs had their snapshotted custom instructions forgotten.
- *
- * A COUNT rather than a bare ack because the action is silent otherwise: the
- * user is told what their press actually reached, which is also the only way
- * "nothing to forget" is distinguishable from "it did not work".
- */
-export class ForgottenInstructionsDto extends createZodDto(
-  z.object({
-    cleared: z
-      .number()
-      .int()
-      .describe('Runs whose snapshotted custom instructions were cleared'),
-  }),
-) {}
-
-/**
  * How long a chat may sit in the archive before the sweep destroys it.
  *
  * The POLICY is the user's and lives in `settings.json`, which this process
@@ -1038,7 +1036,7 @@ export class SweepArchivedDto extends createZodDto(sweepArchivedSchema) {}
 /**
  * How many archived chats the sweep destroyed.
  *
- * A COUNT for {@link ForgottenInstructionsDto}'s reason and one of its own: the
+ * A COUNT rather than a bare ack so the user is told what was reached: the
  * sweep steps over a run it cannot tear down, so this is what was ACTUALLY
  * destroyed rather than what was eligible, and a caller comparing the two can
  * tell a partial sweep from a complete one.
@@ -1173,6 +1171,9 @@ export class NamedPathsResultDto extends createZodDto(
 ) {}
 
 export class RunGoalsDto extends createZodDto(RunGoalsWireSchema) {}
+export class RunGoalCheckOutputDto extends createZodDto(
+  RunGoalCheckOutputSchema,
+) {}
 export class WaitingMessageDto extends createZodDto(WaitingMessageSchema) {}
 export class DeliveredWaitingMessageDto extends createZodDto(
   DeliveredWaitingMessageSchema,
@@ -1181,6 +1182,8 @@ export class DeliveredWaitingMessageDto extends createZodDto(
 export class CreateRunGoalDto extends createZodDto(RunGoalCreateSchema) {}
 
 export class EditRunGoalDto extends createZodDto(RunGoalEditSchema) {}
+
+export class RunGoalCheckRunDto extends createZodDto(RunGoalCheckRunSchema) {}
 
 export class CloseRunGoalDto extends createZodDto(RunGoalCloseSchema) {}
 

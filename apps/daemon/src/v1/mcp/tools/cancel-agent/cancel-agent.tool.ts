@@ -23,6 +23,11 @@ export class CancelAgentTool extends CallMcpTool {
   ): Promise<CallEnvelope> {
     return (
       validateCancelAgentArgs(args) ??
+      (await this.agents.aboutPending(
+        context.runId,
+        'cancel',
+        args.call_id as string,
+      )) ??
       this.calls.cancelAgent(context.runId, context.caller, {
         call_id: args.call_id as string,
         reason: (args.reason as string).trim(),

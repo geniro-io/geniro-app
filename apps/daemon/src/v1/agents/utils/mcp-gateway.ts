@@ -41,6 +41,19 @@ export function gatewayEndpointPath(
   return `${hostEndpoint}/servers/${encodeURIComponent(serverName)}`;
 }
 
+/**
+ * A plugin's agent step reaches the gateway as a run of its own that no table
+ * knows: its key opens the registry servers it was offered, and nothing of
+ * Geniro's own endpoint.
+ */
+const MCP_STEP_RUN_PREFIX = 'plugin-step-';
+export const MCP_STEP_MEMBER = 'step';
+
+export const mcpStepRunId = (id: string): string =>
+  `${MCP_STEP_RUN_PREFIX}${id}`;
+export const isMcpStepRun = (runId: string): boolean =>
+  runId.startsWith(MCP_STEP_RUN_PREFIX);
+
 /** The query a code-mode turn's gateway URL carries: its tools are reached through `execute` only. */
 export const MCP_GATEWAY_TOOLS_HIDDEN_QUERY = 'tools=hidden';
 
@@ -117,7 +130,7 @@ export function gatewayNotesRow(
   const keptSentence =
     kept.length === 0
       ? ''
-      : ` The CLI’s own copy stays on for ${kept.join(', ')}.`;
+      : ` The agent app’s own copy stays on for ${kept.join(', ')}.`;
   return {
     message: `Not working this turn: ${namedServers(notes)}.${keptSentence}`,
     severity: 'warning',

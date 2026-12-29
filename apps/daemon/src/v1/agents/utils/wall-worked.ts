@@ -1,6 +1,7 @@
 import type { ItemKind } from '../../runs/runs.types';
 import { asRecord, parseJsonColumn, payloadString } from './json-util';
 import { positive } from './positive-figure';
+import { isDatedByStop } from './stop-dated-row';
 import { carriesUsage, usageFiguresFrom } from './usage-figures';
 
 /**
@@ -18,6 +19,10 @@ import { carriesUsage, usageFiguresFrom } from './usage-figures';
  * - a turn opens on a team member's `running` status row, or on a chat's
  *   USER message, and a row of that kind arriving inside an open turn does not
  *   restart it (`startedAt ??=`);
+ * - a member's conversation is keyed by member AND the row's `callId`, as
+ *   `teamClockFrom` keys it — parallel calls run one member in several
+ *   conversations at once. A card's close is paired by its `id` within the
+ *   member, because a verdict row carries no `callId`;
  * - an approval card parks the clock from its `approval_request` to the
  *   `approval_verdict` / `unanswerable` with the same `id`, and a card still
  *   open at the settle is parked up to the settle;
@@ -29,28 +34,24 @@ import { carriesUsage, usageFiguresFrom } from './usage-figures';
  * A key renamed on either side must be renamed on both. Where this deliberately
  * differs from the renderer:
  *
- * - Nodes: a conversation is keyed by member AND the row's `callId`, as
- *   `activeSpansFrom` keys it — parallel calls run one member in several
- *   conversations at once, and the renderer's node-only key measures the
- *   second call's turn from the first call's start. A card's close is paired by
- *   its `id` within the member rather than by conversation, because a verdict
- *   row carries no `callId`.
  * - Nodes: a terminal `status` row (`completed` / `failed` / `cancelled` /
- *   `skipped`) closes an open turn UNMEASURED, as `activeSpansFrom` does. On
+ *   `skipped`) closes an open turn UNMEASURED, as `teamClockFrom` does for a
+ *   member's own conversation. On
  *   ACP an off-turn stretch (`running` with `offTurn`) never gets a terminal
  *   row of its own — the executor answers it with a `completed` status when
  *   the next turn starts — so without this the next turn was measured from the
  *   stretch's start, idle gap included. A normal turn writes its
  *   `turn_complete` before its ending status, so nothing it measures moves. A
  *   chat writes no status rows, so this has nothing to act on there. The
- *   renderer now closes a member's open turn the same way, but only on an
- *   ending of the call that opened it, since its scan keys by member alone.
+ *   renderer closes a member's open turn the same way.
  * - Only a `turn_complete` is measured. A turn ending in `error` or
  *   `turn_cancelled` closes unmeasured, which is the CLI-timed path's rule for
  *   claude (only a `turn_complete` carries a duration to add).
- * - The renderer's `interrupted` rule (a boot-closed turn ends at its last
- *   row) has nothing to act on: only an `error` row carries the flag (both boot
- *   reconciles write `error`), and an `error` row is never measured here.
+ * - A turn a killed daemon left open is measured by both, up to the row the boot
+ *   closed it with when that row is dated by the stop (`stop-dated-row.ts`): a
+ *   member's `status`, a chat's `error`.
+ * - The renderer's rule for a boot-closed row from before that mark (the turn
+ *   ends at its last row) has nothing to act on: such a row is not measured here.
  */
 
 /** One row of the projection {@link wallMeasuredTurns} folds, in seq order. */
@@ -102,7 +103,7 @@ export type WallScope = 'nodes' | 'chat';
 
 /** One settled turn measured by the wall clock, keyed by its `turn_complete`. */
 export interface MeasuredTurn {
-  /** The seq of the `turn_complete` that ended the turn. */
+  /** The seq of the row that ended the turn. */
   seq: number;
   /** The team member that took it; null for a chat's agent. */
   memberId: string | null;
@@ -232,6 +233,25 @@ export function wallMeasuredTurns(
     clocks.set(key, fresh);
     return fresh;
   };
+  const measure = (
+    row: WallClockRow,
+    clock: ConversationClock,
+    at: number,
+  ): void => {
+    if (clock.startedAt !== null) {
+      measured.push({
+        seq: row.seq,
+        memberId: row.memberId,
+        ms: Math.max(0, at - clock.startedAt - clock.parkedMs),
+      });
+    }
+  };
+  // A card still open at the settle was never answered: parked to the settle.
+  const parkOpenCards = (clock: ConversationClock, at: number): void => {
+    for (const since of clock.parkedSince.values()) {
+      clock.parkedMs += Math.max(0, at - since);
+    }
+  };
   const reset = (owner: string, clock: ConversationClock): void => {
     for (const id of clock.parkedSince.keys()) {
       cardOwners.delete(`${owner}\u0000${id}`);
@@ -271,6 +291,10 @@ export function wallMeasuredTurns(
       } else if (ENDING_STATUSES.has(status)) {
         const clock = clocks.get(key);
         if (clock !== undefined) {
+          if (at !== null && isDatedByStop(body)) {
+            parkOpenCards(clock, at);
+            measure(row, clock, at);
+          }
           reset(owner, clock);
         }
       }
@@ -321,27 +345,17 @@ export function wallMeasuredTurns(
       }
       continue;
     }
-    // A card still open at the settle was never answered: parked to the settle.
-    if (at !== null) {
-      for (const since of clock.parkedSince.values()) {
-        clock.parkedMs += Math.max(0, at - since);
-      }
-    }
     const answeredInside =
       asRecord(body)?.answeredByContinuation === true &&
       clock.continuationMeasured;
     if (
-      row.kind === 'turn_complete' &&
+      (row.kind === 'turn_complete' || isDatedByStop(body)) &&
       cli === null &&
       !answeredInside &&
-      clock.startedAt !== null &&
       at !== null
     ) {
-      measured.push({
-        seq: row.seq,
-        memberId: row.memberId,
-        ms: Math.max(0, at - clock.startedAt - clock.parkedMs),
-      });
+      parkOpenCards(clock, at);
+      measure(row, clock, at);
     }
     reset(owner, clock);
   }

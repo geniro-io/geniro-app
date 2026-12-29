@@ -11,7 +11,7 @@ import { atomicWrite } from '../../../../utils/atomic-file';
 import { AgentKind } from '../../../runs/runs.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
 import { SessionContextDelivery } from '../../utils/host-context';
-import { asRecord } from '../../utils/json-util';
+import { asRecord, asString } from '../../utils/json-util';
 import {
   ModelVocabularyCache,
   volatile,
@@ -22,7 +22,6 @@ import type {
   AdapterQuestion,
   AgentApprovalMode,
   AgentApprovalProbeState,
-  AgentAskInput,
   AgentCommandOptions,
   AgentContextUsage,
   AgentEvent,
@@ -42,13 +41,21 @@ import type {
   AgentModelParameter,
   AgentModelParameterListing,
   AgentModelsInput,
+  AgentPlainAnswer,
+  AgentPlainAskInput,
   AgentPlanLimits,
+  AgentPlanWindow,
   AgentSessionHistory,
   AgentSessionImportInput,
   AgentSessionListing,
   AgentSessionReadInput,
   AgentSessionsInput,
-  AgentTitleInput,
+  AgentStepAnswer,
+  AgentStepFailure,
+  AgentStepInput,
+  AgentStepServerReading,
+  AgentStepServersInput,
+  AgentStepTool,
   AgentTurnInput,
   ApprovalOption,
   CarrySessionInput,
@@ -58,6 +65,7 @@ import type {
   DeleteSessionTranscriptResult,
   FollowUpMessage,
   InstalledApprovalSupport,
+  LoadedHooks,
   LoadedPlugin,
   NativeMemoryReading,
   NextTurnExtras,
@@ -77,7 +85,7 @@ import type {
   TurnDriver,
   TurnImage,
 } from '../adapter.types';
-import { AGENT_OPTION_TIMING } from '../adapter.types';
+import { AGENT_OPTION_TIMING, PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
 import { AgentAdapter } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
@@ -89,14 +97,14 @@ import {
   readMcpServersKey,
 } from '../utils/mcp-config.utils';
 import { readConfigForRewrite } from '../utils/strict-json.utils';
-import { titlePrompt } from '../utils/title-prompt.utils';
 import {
   CLAUDE_AI_CONNECTOR_NAME_PREFIX,
+  CLAUDE_ALLOWED_TOOLS_FLAG,
+  CLAUDE_ANSWERING_PLUGINS,
   CLAUDE_APPEND_SYSTEM_PROMPT_FILE_FLAG,
   CLAUDE_APPEND_SYSTEM_PROMPT_FLAG,
   CLAUDE_ARTIFACT_ENV,
   CLAUDE_ASK_DIR_PREFIX,
-  CLAUDE_ASK_TIMEOUT_MS,
   CLAUDE_AUTH_EXPIRED_MARKERS,
   CLAUDE_AUTH_LOGIN_ARGS,
   CLAUDE_AUTH_LOGOUT_ARGS,
@@ -114,6 +122,7 @@ import {
   CLAUDE_CONFIG_FILE_FALLBACK_MODE,
   CLAUDE_CONFIG_LOCK_RETRIES,
   CLAUDE_CONFIG_LOCK_SUFFIX,
+  CLAUDE_CONNECTION_FAILED,
   CLAUDE_CONTEXT_USAGE_TIMEOUT_MS,
   CLAUDE_CONTROL_PROBE_ARGS,
   CLAUDE_CONTROL_REQUEST_ID_PREFIX,
@@ -123,6 +132,7 @@ import {
   CLAUDE_DEFAULT_PROFILE_DIR,
   CLAUDE_DENY_MESSAGE,
   CLAUDE_DISABLE_AUTO_MEMORY_ENV,
+  CLAUDE_DISALLOWED_TOOLS_FLAG,
   CLAUDE_EFFORT_FLAG,
   CLAUDE_EMPTY_MCP_CONFIG,
   CLAUDE_HOME_SETTINGS_FILE,
@@ -130,10 +140,14 @@ import {
   CLAUDE_INSTALLED_PLUGINS_FILE,
   CLAUDE_INSTALLED_PLUGINS_KEY,
   CLAUDE_INTERRUPT_SUBTYPE,
+  CLAUDE_JSON_SCHEMA_FLAG,
   CLAUDE_KEYCHAIN_SERVICE,
+  CLAUDE_LIGHT_MODEL,
   CLAUDE_LOCAL_SETTINGS_FILE,
   CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
   CLAUDE_MANAGED_SETTINGS_FILE,
+  CLAUDE_MAX_TURNS_FLAG,
+  CLAUDE_MAX_TURNS_SUBTYPE,
   CLAUDE_MCP_ADD_ARGS,
   CLAUDE_MCP_ADD_ENV_FLAG,
   CLAUDE_MCP_ADD_HEADER_FLAG,
@@ -152,6 +166,7 @@ import {
   CLAUDE_MCP_LOGIN_FAILURE_MARKERS,
   CLAUDE_MCP_NEEDS_AUTH_CACHE_FILE,
   CLAUDE_MCP_SERVERS_KEY,
+  CLAUDE_MCP_TOOL_PREFIX,
   CLAUDE_MCP_TOOL_TIMEOUT_ENV,
   CLAUDE_MCP_TOOL_TIMEOUT_MS,
   CLAUDE_MODEL_CACHE_FILE,
@@ -166,6 +181,8 @@ import {
   CLAUDE_PERMISSION_MODE_FLAG,
   CLAUDE_PERMISSION_PROMPT_TOOL_FLAG,
   CLAUDE_PERMISSION_PROMPT_TOOL_STDIO,
+  CLAUDE_PLAIN_ASK_ARGS,
+  CLAUDE_PLAIN_ASK_ENV,
   CLAUDE_PLAN_LIMITS_TIMEOUT_MS,
   CLAUDE_PLUGIN_HOOKS_FILE,
   CLAUDE_PROBE_CACHE_FILE,
@@ -184,22 +201,25 @@ import {
   CLAUDE_SET_PERMISSION_MODE_SUBTYPE,
   CLAUDE_SETTINGS_FLAG,
   CLAUDE_SKIP_PERMISSIONS_FLAG,
+  CLAUDE_STEP_ARGS,
+  CLAUDE_STEP_ENV,
+  CLAUDE_STEP_MAX_OUTPUT_CHARS,
+  CLAUDE_STEP_SCOPES,
+  CLAUDE_STEP_SERVERS_TIMEOUT_MS,
   CLAUDE_STRICT_MCP_CONFIG_FLAG,
+  CLAUDE_SYSTEM_PROMPT_FLAG,
   CLAUDE_SYSTEM_PROMPT_INLINE_MAX_BYTES,
   CLAUDE_TASK_LIST_TOOLS,
   CLAUDE_THINKING_DISPLAY_ACCEPTED,
   CLAUDE_THINKING_DISPLAY_ARGS,
   CLAUDE_THINKING_DISPLAY_PROBE_ARGS,
-  CLAUDE_TITLE_ARGS,
-  CLAUDE_TITLE_DIR_PREFIX,
-  CLAUDE_TITLE_MODEL,
-  CLAUDE_TITLE_TIMEOUT_MS,
   CLAUDE_TODO_TOOLS_ENV,
   CLAUDE_TOOLS_FLAG,
   CLAUDE_URL_MATCHED_MCP_TRANSPORTS,
   CLAUDE_USER_DATA_TMP_DIR_NAME,
   claudeMcpOutputLimitChars,
 } from './claude.const';
+import { CLAUDE_MARK } from './claude.mark';
 import type { ClaudeAdapterOptions, ClaudeModeProbe } from './claude.types';
 import {
   CLAUDE_UNPROBED_VERDICT,
@@ -212,6 +232,7 @@ import {
 } from './claude-turn.driver';
 import {
   answeringPluginNotices,
+  answeringPluginOffId,
   answeringPluginsOn,
   mainLocalSettingsPath,
 } from './utils/claude-answering-plugins.utils';
@@ -245,7 +266,9 @@ import {
 import { buildImageBlocks } from './utils/claude-images.utils';
 import { ClaudeLoadedHooks } from './utils/claude-loaded-hooks.utils';
 import {
+  gatewayMcpEntries,
   sweepStaleTurnMcpConfigs,
+  writePrivateMcpConfig,
   writeTurnMcpConfig,
 } from './utils/claude-mcp-config.utils';
 import {
@@ -262,6 +285,7 @@ import {
 } from './utils/claude-mcp-toggle.utils';
 import {
   claudeDisallowedToolArgs,
+  claudeMcpServerSegment,
   claudeSwitchedOffServers,
 } from './utils/claude-mcp-tool-name.utils';
 import { claudeToolCallMetric } from './utils/claude-mcp-tool-name.utils';
@@ -280,9 +304,11 @@ import {
   type ClaudeSettingsFile,
   permissionRulesOf,
 } from './utils/claude-permission-rules.utils';
+import { readClaudePlainAnswer } from './utils/claude-plain-answer.utils';
 import {
   readPlanLimitsReply,
   readPlanLimitsStdout,
+  scopedWindowModel,
   usageRequestLine,
 } from './utils/claude-plan-limits.utils';
 import {
@@ -317,15 +343,12 @@ import {
   claudeSettingsArgs,
 } from './utils/claude-settings.utils';
 import { ClaudeCodeModeNotice } from './utils/claude-start-refusal.utils';
+import { ClaudeStepDialogue, stepServerNames } from './utils/claude-step.utils';
 import { recoverClaudeSubagent } from './utils/claude-subagent-recovery.utils';
 import {
   sweepStaleTurnSystemPrompts,
   writeTurnSystemPrompt,
 } from './utils/claude-system-prompt.utils';
-import {
-  readClaudeResultText,
-  readClaudeTitleReply,
-} from './utils/claude-title.utils';
 import {
   type ClaudePluginHooks,
   hookingPolicyOf,
@@ -334,6 +357,7 @@ import {
 import {
   ClaudeSessionCostLedger,
   listPricedUsage,
+  readClaudeOneShotUsage,
 } from './utils/claude-usage.utils';
 
 /**
@@ -367,10 +391,8 @@ import {
  * geniro drives this CLI headlessly only, so there is nothing on disk to read.
  * Re-check by running one `-p` turn and grepping its JSONL for `ai-title`.
  *
- * What it has instead is a `generateTitle` override: the title is ASKED for on
- * a throwaway turn rather than read, which is the only route to an LLM-written
- * name for a CLI that writes none. See that method for what the turn costs and
- * why it runs where it does.
+ * The title is therefore ASKED for (`generateTitle`) rather than read, which is
+ * the only route to an LLM-written name for a CLI that writes none.
  */
 export class ClaudeAdapter extends AgentAdapter {
   getConfig(): AdapterConfig {
@@ -385,6 +407,9 @@ export class ClaudeAdapter extends AgentAdapter {
         state: [CLAUDE_COST_TOTALS_FILE],
         leftovers: ['claude-skills.json'],
       },
+      installNoticeIds: Object.keys(CLAUDE_ANSWERING_PLUGINS).map(
+        answeringPluginOffId,
+      ),
       ollama: {
         args: [],
         env: {
@@ -419,8 +444,9 @@ export class ClaudeAdapter extends AgentAdapter {
           'Model is configurable per member (empty = the CLI default).',
         ],
         icon: 'bot',
+        mark: CLAUDE_MARK,
       },
-      lightModel: CLAUDE_TITLE_MODEL,
+      lightModel: CLAUDE_LIGHT_MODEL,
       /**
        * This CLI compacts ITSELF, inside the agent loop — which is the only
        * place a threshold can be held, and it was already visible in geniro's
@@ -478,6 +504,8 @@ export class ClaudeAdapter extends AgentAdapter {
        * that must be able to ask has to be moved off the bypass.
        */
       questionsCostAskPosture: true,
+      // `{behavior: 'deny', message}` is the tool's result, and the turn goes on.
+      questionRefusalCarriesWords: true,
       /**
        * Null: this CLI hands its model AskUserQuestion itself wherever a
        * permission-prompt channel is wired, which every user-facing turn has
@@ -597,6 +625,7 @@ export class ClaudeAdapter extends AgentAdapter {
       /** Null: the list above is non-empty, so there is nothing to explain. */
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason: null,
+      agentStepUnavailableReason: null,
       options: [
         {
           id: CLAUDE_BROWSER_TOOLS_OPTION,
@@ -1474,6 +1503,11 @@ export class ClaudeAdapter extends AgentAdapter {
     });
   }
 
+  override planWindowCovers(window: AgentPlanWindow, model: string): boolean {
+    const only = scopedWindowModel(window);
+    return only === null || model.toLowerCase().includes(only.toLowerCase());
+  }
+
   private async probePlanLimits(
     configDir: string | null,
   ): Promise<AgentPlanLimits | typeof NO_PLAN_LIMITS | null> {
@@ -1892,6 +1926,22 @@ export class ClaudeAdapter extends AgentAdapter {
     ];
   }
 
+  override startingHooks(
+    place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
+  ): LoadedHooks | null {
+    return this.loadedHooksOf(place).asOf(null);
+  }
+
+  private loadedHooksOf(
+    place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
+  ): ClaudeLoadedHooks {
+    return new ClaudeLoadedHooks(
+      this.scriptPolicyFiles(place),
+      place.cwd,
+      this.profileDir(place.configDir),
+    );
+  }
+
   /** Claude's settings files for a turn in `place`, the administrator's first. */
   private scriptPolicyFiles(
     place: Pick<ScriptPolicyPlace, 'cwd' | 'configDir'>,
@@ -2203,109 +2253,259 @@ export class ClaudeAdapter extends AgentAdapter {
     return forgotten;
   }
 
-  /**
-   * Name the conversation by asking the CLI, since it writes no title itself.
-   *
-   * A throwaway `-p` turn, in its own temporary folder and with the user's MCP
-   * servers withheld. The folder matters as much as the flags: a project's
-   * `CLAUDE.md` — or, where it has none, its `AGENTS.md` — is loaded from the
-   * cwd, and this repository's is 40KB that would be billed to every chat that
-   * gets named — so the naming turn is
-   * rooted nowhere in particular, which is also why it can be told nothing
-   * about the run beyond the words it is titling.
-   *
-   * On the run's OWN profile (`configDir`), because that is which account is
-   * billed and which one is signed in.
-   *
-   * Never throws: `runCommand` answers null for a missing binary, a timeout and
-   * a non-zero exit alike, and an unreadable reply is null too.
-   */
-  override async generateTitle(
-    input: AgentTitleInput,
-    options: AgentCommandOptions = {},
-  ): Promise<string | null> {
-    const dir = await mkdtemp(join(tmpdir(), CLAUDE_TITLE_DIR_PREFIX));
-    try {
-      await this.validateModel(input.model);
-      const local = this.modelConfiguration(input.model);
-      const stdout = await this.runCommand(
-        [
-          ...CLAUDE_TITLE_ARGS,
-          CLAUDE_MODEL_FLAG,
-          local.args.length ? local.model! : CLAUDE_TITLE_MODEL,
-          ...local.args,
-          ...claudeSettingsArgs({
-            env: local.env,
-            pluginsOff: this.pluginsOff(dir, input.configDir),
-          }),
-          titlePrompt(input),
-        ],
-        {
-          ...options,
-          cwd: dir,
-          timeoutMs: options.timeoutMs ?? CLAUDE_TITLE_TIMEOUT_MS,
-          endStdin: true,
-          env: {
-            ...options.env,
-            ...this.configDirEnv(input.configDir),
-            ...local.env,
-          },
-        },
-      );
-      return readClaudeTitleReply(stdout);
-    } catch {
-      return null;
-    } finally {
-      // Best-effort, like every other scratch removal here: a directory left
-      // behind costs a few bytes in the system temp dir, and a throw would turn
-      // a title that WORKED into a logged failure.
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-    }
-  }
-
-  /** A throwaway `-p` turn isolated like {@link generateTitle}'s. */
-  override async askOnce(
-    input: AgentAskInput,
-    options: AgentCommandOptions = {},
-  ): Promise<string | null> {
+  protected override async askNamedModel(
+    input: AgentPlainAskInput,
+    options: AgentCommandOptions,
+  ): Promise<AgentPlainAnswer> {
     const dir = await mkdtemp(join(tmpdir(), CLAUDE_ASK_DIR_PREFIX));
     try {
       await this.validateModel(input.model);
       const local = this.modelConfiguration(input.model);
       const stdout = await this.runCommand(
         [
-          ...CLAUDE_TITLE_ARGS,
+          ...CLAUDE_PLAIN_ASK_ARGS,
+          CLAUDE_SYSTEM_PROMPT_FLAG,
+          input.system,
           CLAUDE_MODEL_FLAG,
-          local.args.length
-            ? local.model!
-            : (input.model ?? CLAUDE_TITLE_MODEL),
+          local.model ?? input.model,
           ...(input.effort ? [CLAUDE_EFFORT_FLAG, input.effort] : []),
           ...local.args,
           ...claudeSettingsArgs({
             modelParameters: input.modelParameters,
             env: local.env,
-            pluginsOff: this.pluginsOff(dir, input.configDir),
+            hooksOff: true,
           }),
           input.prompt,
         ],
         {
           ...options,
           cwd: dir,
-          timeoutMs: options.timeoutMs ?? CLAUDE_ASK_TIMEOUT_MS,
+          timeoutMs: options.timeoutMs ?? PLAIN_ASK_TIMEOUT_MS,
           endStdin: true,
+          captureDiagnosis: true,
           env: {
             ...options.env,
+            ...CLAUDE_PLAIN_ASK_ENV,
             ...this.configDirEnv(input.configDir),
             ...local.env,
           },
         },
       );
-      return readClaudeResultText(stdout);
+      return this.localAnswer(
+        input.model,
+        readClaudePlainAnswer(stdout, this.costLedger.prices, (message) =>
+          this.plainFailureFrom(message),
+        ),
+      );
     } catch {
-      return null;
+      return { text: null, usage: null, failure: 'refused' };
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
+  }
+
+  override async readStepServers(
+    input: AgentStepServersInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentStepServerReading[] | null> {
+    const dialogue = new ClaudeStepDialogue(stepServerNames(input), null);
+    await this.holdStepDialogue(dialogue, input, [], {
+      ...options,
+      timeoutMs: options.timeoutMs ?? CLAUDE_STEP_SERVERS_TIMEOUT_MS,
+    });
+    return dialogue.servers;
+  }
+
+  override async runStep(
+    input: AgentStepInput,
+    options: AgentCommandOptions = {},
+  ): Promise<AgentStepAnswer> {
+    const failed = (
+      failure: AgentStepFailure,
+      detail: string | null = null,
+      resetsAt: string | null = null,
+    ) => ({ usage: null, asked: false, failure, detail, resetsAt });
+    try {
+      await this.validateModel(input.model);
+    } catch (error) {
+      return failed('failed', (error as Error).message);
+    }
+    const names = (tools: readonly AgentStepTool[]): string[] =>
+      tools.map(
+        ({ server, tool }) =>
+          `${CLAUDE_MCP_TOOL_PREFIX}${claudeMcpServerSegment(server)}__${tool}`,
+      );
+    const allowed = names(input.allowed);
+    const refused = names(input.refused);
+    const local = this.modelConfiguration(input.model);
+    const dialogue = new ClaudeStepDialogue(stepServerNames(input), {
+      line: this.userMessageLine(input.prompt, undefined),
+      refusal: input.refusal,
+      tools: new Set(allowed),
+    });
+    const stdout = await this.holdStepDialogue(
+      dialogue,
+      input,
+      [
+        CLAUDE_MODEL_FLAG,
+        local.model ?? input.model,
+        ...local.args,
+        CLAUDE_SYSTEM_PROMPT_FLAG,
+        input.system,
+        CLAUDE_JSON_SCHEMA_FLAG,
+        JSON.stringify(input.schema),
+        CLAUDE_MAX_TURNS_FLAG,
+        String(input.maxTurns),
+        CLAUDE_ALLOWED_TOOLS_FLAG,
+        allowed.join(','),
+        ...(refused.length === 0
+          ? []
+          : [CLAUDE_DISALLOWED_TOOLS_FLAG, refused.join(',')]),
+      ],
+      { ...options, env: { ...options.env, ...local.env } },
+    );
+    if (dialogue.refused !== null) {
+      return failed('servers', dialogue.refused);
+    }
+    if (dialogue.otherTools !== null) {
+      return { ...failed('other_tools', dialogue.otherTools), asked: true };
+    }
+    const row = dialogue.result;
+    if (row === null) {
+      return {
+        ...failed(
+          'failed',
+          dialogue.servers === null
+            ? 'Claude did not say which connections it has'
+            : stdout === null
+              ? 'Claude gave no answer in time'
+              : 'Claude stopped before it answered',
+        ),
+        asked: dialogue.asked,
+      };
+    }
+    const usage =
+      asRecord(row.usage) === null
+        ? null
+        : readClaudeOneShotUsage(row, this.costLedger.prices);
+    if (row.is_error !== true && row.structured_output !== undefined) {
+      return {
+        usage,
+        asked: true,
+        data: row.structured_output,
+        failure: null,
+      };
+    }
+    const said = asString(row.result) ?? '';
+    const { class: cause, resetsAt } = this.failureFrom(said);
+    const failure: AgentStepFailure =
+      row.subtype === CLAUDE_MAX_TURNS_SUBTYPE
+        ? 'too_many_turns'
+        : row.api_error === CLAUDE_CONNECTION_FAILED
+          ? 'unreachable'
+          : cause === 'rate_limited'
+            ? 'limited'
+            : cause === 'auth_expired'
+              ? 'signed_out'
+              : row.is_error === true
+                ? 'failed'
+                : 'no_answer';
+    return { ...failed(failure, said || null, resetsAt), usage, asked: true };
+  }
+
+  /** One step's process: its named servers in a private config file, its dialogue to the end. */
+  private async holdStepDialogue(
+    dialogue: ClaudeStepDialogue,
+    input: AgentStepServersInput,
+    args: readonly string[],
+    options: AgentCommandOptions,
+  ): Promise<string | null> {
+    const defined = await this.stepDefinitions(input);
+    const config = writePrivateMcpConfig(
+      this.claudeOptions.mcpConfigDir ??
+        join(tmpdir(), CLAUDE_MCP_CONFIG_DIR_NAME),
+      { ...gatewayMcpEntries(input.gateway), ...defined },
+    );
+    try {
+      return await this.runCommand(
+        [
+          ...CLAUDE_STEP_ARGS,
+          CLAUDE_MCP_CONFIG_FLAG,
+          config,
+          ...claudeSettingsArgs({
+            env: options.env,
+            hooksOff: true,
+            allowedMcpServers: this.allowedServers({
+              mcpGateway: input.gateway,
+              mcpAllowed: input.own.map(({ name, address }) => {
+                const own = asRecord(defined[name]);
+                return {
+                  name,
+                  target: address ?? asString(own?.url),
+                  transport:
+                    asString(own?.url) === null
+                      ? null
+                      : own?.type === 'sse'
+                        ? 'sse'
+                        : 'http',
+                };
+              }),
+            }),
+          }),
+          ...args,
+        ],
+        {
+          ...options,
+          cwd: input.cwd,
+          maxOutputChars: CLAUDE_STEP_MAX_OUTPUT_CHARS,
+          onStdin: (write) => dialogue.open(write),
+          converse: (stdout) => {
+            dialogue.take(stdout);
+            return [];
+          },
+          settleWhen: () => dialogue.done,
+          env: {
+            ...options.env,
+            ...CLAUDE_STEP_ENV,
+            ...this.configDirEnv(input.configDir),
+          },
+        },
+      );
+    } finally {
+      rmSync(config, { force: true });
+    }
+  }
+
+  /** The definitions of a step's own servers, the folder's before the profile's; a connector has none. */
+  private async stepDefinitions({
+    configDir,
+    cwd,
+    own,
+  }: AgentStepServersInput): Promise<Record<string, unknown>> {
+    const wanted = own.filter(
+      ({ name }) => !name.startsWith(CLAUDE_AI_CONNECTOR_NAME_PREFIX),
+    );
+    if (wanted.length === 0) {
+      return {};
+    }
+    const { sources } = await this.readMcpServerSources({
+      configDir,
+      folders: [cwd],
+    });
+    const here = new Set([cwd, await claudeProjectKey(cwd)]);
+    return Object.fromEntries(
+      wanted.flatMap(({ name }) => {
+        const found = CLAUDE_STEP_SCOPES.map((scope) =>
+          sources.find(
+            (source) =>
+              source.name === name &&
+              source.scope === scope &&
+              (source.folder === null || here.has(source.folder)),
+          ),
+        ).find((source) => source !== undefined);
+        return found === undefined ? [] : [[name, found.definition]];
+      }),
+    );
   }
 
   /**
@@ -2544,7 +2744,7 @@ export class ClaudeAdapter extends AgentAdapter {
     let refusal: string | null = null;
     const changed = await this.rewriteHomeConfig(
       file,
-      'editing its MCP servers',
+      'editing its connections',
       (config) => {
         const section = readMcpServersKey(config, CLAUDE_MCP_SERVERS_KEY, file);
         if (!section.ok) {
@@ -2752,6 +2952,7 @@ export class ClaudeAdapter extends AgentAdapter {
     } else {
       const sessionId = randomUUID();
       this.assignedSessionIds.set(input, sessionId);
+      this.costLedger.expectFresh(sessionId);
       args.push(CLAUDE_SESSION_ID_FLAG, sessionId);
     }
     const systemPromptPath = this.systemPromptPaths.get(input);
@@ -3026,7 +3227,7 @@ export class ClaudeAdapter extends AgentAdapter {
    * of `sessionKey`.
    */
   private allowedServers(
-    input: AgentTurnInput,
+    input: Pick<AgentTurnInput, 'mcpAllowed' | 'mcpEndpoint' | 'mcpGateway'>,
   ): ClaudeAllowedMcpServer[] | undefined {
     if (input.mcpAllowed === undefined) {
       return undefined;
@@ -3321,12 +3522,10 @@ export class ClaudeAdapter extends AgentAdapter {
     input: AgentTurnInput,
   ): (obj: unknown) => AgentEvent[] {
     const mapLine = this.lineMapperFor(input);
-    const configDir = input.configDir ?? null;
-    const loadedHooks = new ClaudeLoadedHooks(
-      this.scriptPolicyFiles({ cwd: input.cwd, configDir }),
-      input.cwd,
-      this.profileDir(configDir),
-    );
+    const loadedHooks = this.loadedHooksOf({
+      cwd: input.cwd,
+      configDir: input.configDir ?? null,
+    });
     const opened =
       input.resumeSessionId || this.assignedSessionIds.get(input) || null;
     const env = { ...process.env, ...input.env };
@@ -3354,7 +3553,9 @@ export class ClaudeAdapter extends AgentAdapter {
       const profileDir = this.profileDir(input.configDir ?? null);
       return (obj) => [
         ...codeModeNotice.onMessage(obj, this.mapMessage(obj)),
-        ...answeringPluginNotices(pluginsOff, profileDir, obj),
+        ...(input.readOnly === true
+          ? []
+          : answeringPluginNotices(pluginsOff, profileDir, obj)),
       ];
     }
     const prices = this.costLedger.prices;

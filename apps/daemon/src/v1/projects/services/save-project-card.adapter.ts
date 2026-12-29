@@ -12,7 +12,6 @@ import type {
 } from '../../agents/services/resource-card.service';
 import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
 import type { TaskStatus } from '../../tasks/tasks.types';
-import { CONFIG_DIR_TOKEN_PREFIX } from '../../teams/utils/config-dir-redaction';
 import {
   type ExpectableProjectField,
   type ProjectCardSeams,
@@ -26,7 +25,6 @@ import {
   type CardNames,
   changeRows,
   createRows,
-  folderOfToken,
   noticesOf,
 } from '../utils/project-card';
 import type { ProjectPatch, ProjectsService } from './projects.service';
@@ -36,14 +34,8 @@ const CHANGE_FIELDS: readonly ExpectableProjectField[] = [
   'name',
   'folder',
   'groupId',
-  'agentKind',
   'teamSlug',
-  'approval',
-  'model',
-  'effort',
-  'contextWindow',
-  'modelParameters',
-  'configDir',
+  'agentId',
   'createWorktree',
   'autopilotEnabled',
   'autopilotIntakeStatus',
@@ -154,12 +146,11 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
           JSON.stringify(project[field as ExpectableProjectField] ?? null) !==
           JSON.stringify(shown ?? null),
       )
-      .map(([field]) =>
-        field === 'configDir'
-          ? 'configDir changed'
-          : field +
-            ' is now ' +
-            JSON.stringify(project[field as ExpectableProjectField] ?? null),
+      .map(
+        ([field]) =>
+          field +
+          ' is now ' +
+          JSON.stringify(project[field as ExpectableProjectField] ?? null),
       );
     return moved.length === 0
       ? 'the project changed after this card was shown'
@@ -167,27 +158,25 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
   }
 
   private async planOf(args: SaveProjectArgs): Promise<ResourceCardPrepared> {
-    let configDir: string | undefined;
-    if (args.configDir !== undefined) {
-      const folder = await this.folderOf(args.configDir);
-      if (folder === null) {
-        return refusal(
-          'CONFIG_DIR_UNKNOWN',
-          'configDir "' +
-            args.configDir +
-            '" names no CLI profile: pass the token from list_projects or read_teams',
-        );
-      }
-      configDir = folder;
-    }
-    if (
-      args.teamSlug !== undefined &&
-      !(await this.seams.teamExists(args.teamSlug))
-    ) {
+    const { teamSlug, agentId } = args;
+    if (teamSlug !== undefined && agentId !== undefined) {
       return refusal(
-        'TEAM_NOT_FOUND',
-        'no team named ' + args.teamSlug + ' in the library',
+        'ONE_WORKER',
+        'name a team or an agent, not both: one of them works here by default',
       );
+    }
+    const worker =
+      teamSlug !== undefined
+        ? { teamSlug }
+        : agentId !== undefined
+          ? { agentId }
+          : null;
+    const refused =
+      worker === null
+        ? null
+        : await this.seams.workerRefusal(worker, args.projectId ?? null);
+    if (refused !== null) {
+      return refusal('WORKER_NOT_FOUND', refused);
     }
     const wanted = definedOnly({
       name: args.name,
@@ -199,14 +188,8 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
               noun: 'project folder',
             }),
       groupId: args.groupId,
-      agentKind: args.agentKind,
-      model: args.model,
-      effort: args.effort,
-      contextWindow: args.contextWindow,
-      modelParameters: args.modelParameters,
-      approval: args.approval,
-      configDir,
-      teamSlug: args.teamSlug,
+      teamSlug,
+      agentId,
       createWorktree: args.createWorktree,
       autopilotEnabled: args.autopilotEnabled,
       autopilotIntakeStatus: args.autopilotIntakeStatus,
@@ -215,20 +198,6 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
     return args.projectId === undefined
       ? this.createCard(wanted)
       : this.changeCard(args.projectId, wanted);
-  }
-
-  /** The folder a token names: a profile the user has, or a project's own run configuration. */
-  private async folderOf(token: string): Promise<string | null> {
-    if (!token.startsWith(CONFIG_DIR_TOKEN_PREFIX)) {
-      return null;
-    }
-    const known = [
-      ...this.seams.profileDirs(),
-      ...(await this.projects.list())
-        .map((project) => project.configDir)
-        .filter((dir): dir is string => dir !== null),
-    ];
-    return folderOfToken(token, known);
   }
 
   private async createCard(
@@ -253,7 +222,6 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
           autopilotMaxConcurrent:
             input.autopilotMaxConcurrent ??
             AUTOPILOT_CREATE_DEFAULTS.maxConcurrent,
-          approval: input.approval ?? null,
         },
         fields,
       ),
@@ -311,20 +279,12 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
           becomes: wanted[field],
         })),
         names,
-        {
-          was: current.agentKind,
-          becomes:
-            wanted.agentKind === undefined
-              ? current.agentKind
-              : wanted.agentKind,
-        },
       ),
       notices: noticesOf(
         {
           autopilotEnabled: merged('autopilotEnabled') === true,
           autopilotIntakeStatus: merged('autopilotIntakeStatus') as TaskStatus,
           autopilotMaxConcurrent: Number(merged('autopilotMaxConcurrent')),
-          approval: (merged('approval') as string | null) ?? null,
         },
         new Set<CardField>(changed),
       ),
@@ -339,7 +299,7 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
     };
   }
 
-  /** The names a card shows for the group and profile it names. */
+  /** The names a card shows for the groups it names. */
   private async namesFor(
     groupIds: readonly (string | null)[],
   ): Promise<CardNames> {
@@ -352,7 +312,6 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
     }
     return {
       groupName: (groupId) => groupNames.get(groupId) ?? groupId,
-      profileName: (configDir) => this.seams.profileName(configDir),
     };
   }
 }

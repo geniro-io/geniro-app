@@ -22,6 +22,7 @@ import { readThreadFlag, ThreadUiMemoryContext } from '../thread-ui-memory';
 import { BrowserColumn } from './browser-column';
 import { BrowserGrid } from './browser-grid';
 import { BrowserPane } from './browser-pane';
+import { useBrowserPane } from './browser-pane-context';
 import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
 import { BrowserToggleButton } from './browser-toggle-button';
 
@@ -115,7 +116,7 @@ beforeEach(() => {
   showState(run([tab()]));
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
     function (this: Element) {
-      const placeholder = this.getAttribute('role') === 'tabpanel';
+      const placeholder = this.getAttribute('data-slot') === 'browser-page';
       const box = placeholder
         ? PLACEHOLDER
         : { left: 0, top: 0, width: 0, height: 0 };
@@ -168,6 +169,13 @@ async function doubleClickTab(): Promise<void> {
     tabButton?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })),
   );
 }
+
+async function openBrowserMenu(): Promise<void> {
+  await act(async () => button('More in the browser').click());
+}
+
+/** A second tab, which is what brings the row of tabs up. */
+const SECOND = tab({ id: 't2', title: 'Second', url: 'https://b.test/' });
 
 async function render(element: React.ReactElement): Promise<void> {
   await act(async () => {
@@ -297,7 +305,7 @@ describe('BrowserPane', () => {
         </>,
       );
       const button = container.querySelector<HTMLElement>(
-        '[aria-label="Page menu"]',
+        '[aria-label="More in the browser"]',
       )!;
       button.getBoundingClientRect = () => new DOMRect(100, top, 20, 10);
       act(() => {
@@ -573,8 +581,8 @@ describe('BrowserPane', () => {
     showState(run([tab({ url: PASSKEY_URL })]));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
-    expect(passkeyHint()?.nextElementSibling?.getAttribute('role')).toBe(
-      'tabpanel',
+    expect(passkeyHint()?.nextElementSibling?.getAttribute('data-slot')).toBe(
+      'browser-page',
     );
     expect(setBounds).toHaveBeenLastCalledWith(RUN, {
       x: 10,
@@ -590,7 +598,7 @@ describe('BrowserPane', () => {
 
     expect(
       passkeyHint()?.querySelector('button')?.getAttribute('aria-label'),
-    ).toBe('Dismiss');
+    ).toBe('Hide');
     await dismissPasskeyHint();
     expect(passkeyHint()).toBeNull();
 
@@ -678,7 +686,6 @@ describe('BrowserPane', () => {
     expect(
       container.querySelector('button[aria-label="Close browser"]'),
     ).toBeNull();
-    expect(container.querySelector('[role="tablist"]')).not.toBeNull();
   });
 
   it('asks for a sign-in in the pane while the tabs are popped out', async () => {
@@ -697,7 +704,7 @@ describe('BrowserPane', () => {
   it('keeps the tabs and history buttons working while popped out', async () => {
     const history = vi.fn(() => Promise.resolve());
     overrides.browserHistory = history;
-    showState(run([tab({ canGoBack: true })], { poppedOut: true }));
+    showState(run([tab({ canGoBack: true }), SECOND], { poppedOut: true }));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
     expect(container.querySelector('[role="tablist"]')).not.toBeNull();
@@ -706,10 +713,42 @@ describe('BrowserPane', () => {
     expect(history).toHaveBeenCalledExactlyOnceWith(RUN, 't1', 'back');
   });
 
+  it('shows no row of tabs for one tab, and renames it from the menu', async () => {
+    const label = vi.fn(() => Promise.resolve());
+    overrides.browserLabelTab = label;
+    showState(run([tab({ openedBy: 'Ada' })]));
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+    expect(container.querySelector('[role="tablist"]')).toBeNull();
+
+    await openBrowserMenu();
+    expect(document.body.textContent).toContain('Opened by Ada');
+    await act(async () => option('Rename tab…')!.click());
+    await act(async () => setValue(renameField(), 'API docs'));
+    await act(async () => press(renameField(), 'Enter'));
+
+    expect(label).toHaveBeenCalledExactlyOnceWith(RUN, 't1', {
+      name: 'API docs',
+    });
+    expect(container.querySelector('[role="tablist"]')).toBeNull();
+    expect(document.activeElement).toBe(button('More in the browser'));
+  });
+
+  it('opens a new tab from the menu', async () => {
+    const openTab = vi.fn(() => Promise.resolve('t2'));
+    overrides.browserOpenTab = openTab;
+    showState(run([tab()]));
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+
+    await openBrowserMenu();
+    await act(async () => option('New tab')!.click());
+
+    expect(openTab).toHaveBeenCalledExactlyOnceWith(RUN, null);
+  });
+
   it('renames a tab from Rename tab… with Enter', async () => {
     const label = vi.fn(() => Promise.resolve());
     overrides.browserLabelTab = label;
-    showState(run([tab()]));
+    showState(run([tab(), SECOND]));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
     await act(async () => button('Options for tab Example').click());
@@ -727,7 +766,7 @@ describe('BrowserPane', () => {
   it('drops an edited name on Escape and closes the field', async () => {
     const label = vi.fn(() => Promise.resolve());
     overrides.browserLabelTab = label;
-    showState(run([tab()]));
+    showState(run([tab(), SECOND]));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
     await doubleClickTab();
@@ -918,6 +957,57 @@ describe('the chat grid and the pane it hosts', () => {
     ).not.toBeNull();
   });
 
+  it('marks an agent tab opened while no thread is on show', async () => {
+    await render(
+      <ThreadUiMemoryContext.Provider value={null}>
+        <BrowserGrid runId={null} offered>
+          <span />
+        </BrowserGrid>
+      </ThreadUiMemoryContext.Provider>,
+    );
+    emit({
+      state: { ...run([tab()]), runId: 'run-3' },
+      agentOpenedTabId: 't1',
+      dockedBack: false,
+    });
+
+    await render(
+      <ThreadUiMemoryContext.Provider value="run-3">
+        <BrowserToggleButton runId="run-3" />
+      </ThreadUiMemoryContext.Provider>,
+    );
+
+    expect(
+      container.querySelector('[data-slot="browser-unseen-dot"]'),
+    ).not.toBeNull();
+  });
+
+  it('opens a link in the system browser when the pane cannot take it', async () => {
+    overrides.browserOpenTab = () => Promise.reject(new Error('no browser'));
+    window.geniro = createPreloadStub(overrides);
+    const system = vi.spyOn(window, 'open').mockImplementation(() => null);
+    let open: ((url: string) => void) | null = null;
+    const Link = (): null => {
+      open = useBrowserPane()?.openUrl ?? null;
+      return null;
+    };
+    await render(
+      <ThreadUiMemoryContext.Provider value={RUN}>
+        <BrowserGrid runId={RUN}>
+          <Link />
+        </BrowserGrid>
+      </ThreadUiMemoryContext.Provider>,
+    );
+
+    await act(async () => open!('https://a.test/'));
+
+    expect(system).toHaveBeenCalledWith(
+      'https://a.test/',
+      '_blank',
+      'noopener',
+    );
+  });
+
   it('reopens the column closed during the pop-out once the browser docks back', async () => {
     await render(grid());
     emit({
@@ -994,8 +1084,8 @@ describe('BrowserPane — closing a tab', () => {
   });
 });
 
-describe('BrowserPane — the expand and page menus', () => {
-  it('offers a new window and full screen from Expand, not the page tools', async () => {
+describe('BrowserPane — the menu beside the address', () => {
+  it('offers a new window and full screen', async () => {
     const popOut = vi.fn(() => Promise.resolve());
     overrides.browserPopOut = popOut;
     showState(run([tab()]));
@@ -1010,26 +1100,24 @@ describe('BrowserPane — the expand and page menus', () => {
       />,
     );
 
-    await act(async () => button('Expand').click());
-    expect(option('Open DevTools')).toBeUndefined();
+    await openBrowserMenu();
     expect(option('Open full screen')).toBeDefined();
 
     await act(async () => option('Open in new window')!.click());
     expect(popOut).toHaveBeenCalledExactlyOnceWith(RUN, 'My chat');
 
-    await act(async () => button('Expand').click());
+    await openBrowserMenu();
     await act(async () => option('Open full screen')!.click());
     expect(onFullScreen).toHaveBeenLastCalledWith(true);
   });
 
-  it('keeps the page tools in the page menu beside the address', async () => {
+  it('keeps the page tools', async () => {
     const tabAction = vi.fn(() => Promise.resolve());
     overrides.browserTabAction = tabAction;
     showState(run([tab()]));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
-    await act(async () => button('Page menu').click());
-    expect(option('Open in new window')).toBeUndefined();
+    await openBrowserMenu();
     await act(async () => option('Open DevTools')!.click());
 
     expect(tabAction).toHaveBeenCalledExactlyOnceWith(RUN, 't1', 'devtools');
@@ -1039,7 +1127,7 @@ describe('BrowserPane — the expand and page menus', () => {
     showState(run([tab()]));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
-    await act(async () => button('Expand').click());
+    await openBrowserMenu();
 
     expect(option('Open in new window')).toBeDefined();
     expect(option('Open full screen')).toBeUndefined();
@@ -1075,7 +1163,7 @@ describe('BrowserColumn — full screen', () => {
   it('moves the live page into a full-screen dialog and back', async () => {
     await openPane();
 
-    await act(async () => button('Expand').click());
+    await openBrowserMenu();
     setBounds.mockClear();
     capture.mockClear();
     await act(async () => option('Open full screen')!.click());

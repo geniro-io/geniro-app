@@ -13,6 +13,10 @@ import { BadRequestException, NotFoundException } from '@packages/common';
 
 import { environment } from '../../../environments';
 import { atomicWrite } from '../../../utils/atomic-file';
+import {
+  AGENT_SUFFIX,
+  AGENTS_DIR_NAME,
+} from '../../agent-library/agent-library.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import {
   type ArtifactFileKind,
@@ -41,6 +45,7 @@ export interface AvatarStoreOptions {
   root?: string;
   /** Team library directory (test seam); default `<userData>/teams`. */
   teamsDir?: string;
+  agentsDir?: string;
   /** Clock (test seam). */
   now?: () => number;
 }
@@ -93,6 +98,7 @@ export class AvatarStoreService
   private readonly logger = new Logger(AvatarStoreService.name);
   private readonly root: string;
   private readonly teamsDir: string;
+  private readonly agentsDir: string;
   private readonly now: () => number;
   private sweeping: Promise<unknown> = Promise.resolve();
   private bootTimer: NodeJS.Timeout | null = null;
@@ -107,6 +113,11 @@ export class AvatarStoreService
     this.root = options.root ?? join(environment.userDataDir, AVATARS_DIR_NAME);
     this.teamsDir =
       options.teamsDir ?? join(environment.userDataDir, TEAMS_DIR_NAME);
+    this.agentsDir =
+      options.agentsDir ??
+      (options.teamsDir === undefined
+        ? join(environment.userDataDir, AGENTS_DIR_NAME)
+        : `${options.teamsDir}-agents`);
     this.now = options.now ?? Date.now;
   }
 
@@ -309,7 +320,12 @@ export class AvatarStoreService
   /** Every library team file and every backup, as text; a file that cannot be read stops the sweep. */
   private async libraryTexts(): Promise<string[]> {
     const backups = join(this.teamsDir, TEAM_BACKUP_DIR);
+    const agentBackups = join(this.agentsDir, TEAM_BACKUP_DIR);
     const paths = [
+      ...(await this.namesIn(this.agentsDir, (name) =>
+        name.endsWith(AGENT_SUFFIX),
+      )),
+      ...(await this.namesIn(agentBackups, (name) => name.endsWith('.yaml'))),
       ...(await this.namesIn(this.teamsDir, (name) =>
         name.endsWith(TEAM_SUFFIX),
       )),

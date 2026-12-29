@@ -8,7 +8,6 @@ import {
 
 import type { Run } from '../../runs/entity/run.entity';
 import type { AgentKind } from '../../runs/runs.types';
-import { readTeamSnapshot } from '../../teams/utils/team-snapshot';
 import {
   CHAT_TITLE_MAX_CHARS,
   CHAT_TITLE_UPGRADE_TURNS,
@@ -17,9 +16,9 @@ import {
 import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
+import { publishAskSpend } from '../utils/ask-spend';
 import { titleFromText } from '../utils/derive-title';
-import { pooledOwnProfile } from '../utils/node-pool-members';
-import { snapshotNodePoolProfiles } from '../utils/snapshot-config-dirs';
+import { memberProfileOf, type MemberStamp } from '../utils/member-profile';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
 
@@ -69,13 +68,6 @@ const EARLY_NAMING_COOLDOWN_MS = 2 * 60_000;
 function derivedTitle(text: string | null): string | null {
   const title = text === null ? '' : titleFromText(text, CHAT_TITLE_MAX_CHARS);
   return title === '' ? null : title;
-}
-
-/** The member a team run's title is asked of, as its turn stamped it. */
-interface TitleMember {
-  memberId: string;
-  agentKind: AgentKind;
-  model: string | null;
 }
 
 /** Which naming a caller is asking for — see {@link ChatTitleService.name}. */
@@ -544,7 +536,7 @@ export class ChatTitleService implements OnModuleInit {
      * member and its title describes that member's thread rather than the
      * run — see the team branch in {@link name}.
      */
-    teamMember?: TitleMember,
+    teamMember?: MemberStamp,
   ): Promise<string | null> {
     const readNative = teamMember === undefined;
     const tried = this.upgradesTried.get(run.id) ?? 0;
@@ -608,7 +600,7 @@ export class ChatTitleService implements OnModuleInit {
     agentKind: AgentKind,
     em: EntityManager,
     opening: string,
-    teamMember?: TitleMember,
+    teamMember?: MemberStamp,
   ): Promise<string | null> {
     const asked = this.generationTried.get(run.id) ?? 0;
     if (asked >= CHAT_TITLE_UPGRADE_TURNS) {
@@ -633,14 +625,29 @@ export class ChatTitleService implements OnModuleInit {
       const { model, configDir } =
         teamMember === undefined
           ? { model: run.model, configDir: run.configDir }
-          : await this.memberProfile(run, teamMember, em);
-      const title = await this.adapters.for(agentKind).generateTitle({
+          : ((await memberProfileOf(run, teamMember, () =>
+              this.itemDao.poolHandOffRows(run.id, em),
+            )) ?? { model: teamMember.model, configDir: null });
+      const answer = await this.adapters.for(agentKind).generateTitle({
         opening,
         reply: await this.itemDao.firstAssistantMessageText(run.id, em),
         latest,
         model,
         configDir,
       });
+      publishAskSpend(
+        this.bus,
+        {
+          purpose: 'thread_title',
+          runId: run.id,
+          memberId: teamMember?.memberId ?? null,
+          agentKind,
+          model: answer.model,
+          cwd: run.cwd,
+        },
+        answer.usage,
+      );
+      const { title } = answer;
       if (title === null) {
         // SAID OUT LOUD, because until now it was not. An adapter answering
         // null — the CLI could not be run, its reply would not parse, or the
@@ -671,35 +678,6 @@ export class ChatTitleService implements OnModuleInit {
         titlePending: false,
       });
     }
-  }
-
-  /**
-   * The model and profile a team member's title is asked under: those of the
-   * configuration its conversation runs on now. A pooled member that fell
-   * through to another pool member runs under that member's CLI, model and
-   * account, and member 1's profile is another CLI's directory.
-   */
-  private async memberProfile(
-    run: Run,
-    member: TitleMember,
-    em: EntityManager,
-  ): Promise<{ model: string | null; configDir: string | null }> {
-    if (snapshotNodePoolProfiles(run.teamSnapshot).has(member.memberId)) {
-      const own = await pooledOwnProfile(
-        run.teamSnapshot,
-        member.memberId,
-        member,
-        () => this.itemDao.poolHandOffRows(run.id, em),
-      );
-      return { model: member.model, configDir: own?.configDir ?? null };
-    }
-    const node = readTeamSnapshot(run.teamSnapshot)?.members.find(
-      (entry) => entry.id === member.memberId,
-    );
-    return {
-      model: member.model ?? node?.model ?? null,
-      configDir: node === undefined ? run.configDir : (node.configDir ?? null),
-    };
   }
 
   /**

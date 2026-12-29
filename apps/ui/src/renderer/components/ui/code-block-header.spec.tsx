@@ -27,7 +27,7 @@ describe('CodeBlock Copy code on a phone', () => {
   const copyOf = (): HTMLElement | null =>
     container.querySelector('button[aria-label="Copy code"]');
 
-  it('takes a 40px press in the header row and keeps 28px on a desktop', () => {
+  it('takes a 44px press in the header row and keeps 28px on a desktop', () => {
     act(() =>
       root.render(
         <CodeBlock code="const key = 1;" language="typescript" header />,

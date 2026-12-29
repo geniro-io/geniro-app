@@ -80,7 +80,9 @@ export class BackgroundJobsRegistry implements OnModuleDestroy {
         finished.length > query.limit && last !== undefined
           ? `${last.startedAt}${CURSOR_SEPARATOR}${last.id}`
           : null,
-      running: active.length,
+      running: active.filter(
+        (job) => job.status === 'running' || job.error === null,
+      ).length,
     };
   }
 

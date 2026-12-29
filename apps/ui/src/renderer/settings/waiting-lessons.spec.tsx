@@ -295,15 +295,17 @@ describe('LessonProposalRow row layout', () => {
       'Run tests through pnpm --filter <pkg> test:unit.',
     );
     expect(row.textContent).toContain(
-      'Synthetic: release thread·User correction·Memory · project',
+      'Synthetic: release thread·User correction·Memory · this project',
     );
     expect(row.querySelector('[data-slot="split-button"]')).toBeNull();
-    expect(buttonNamed(row, 'Save').title).toBe('Save to Memory · project');
+    expect(buttonNamed(row, 'Save').title).toBe(
+      'Save to Memory · this project',
+    );
     expect(buttonNamed(row, 'Reject')).toBeDefined();
     expect(row.querySelector('button[aria-label^="Edit "]')).not.toBeNull();
     expect(await memoryRowActions(row)).toEqual([
-      'Save to Memory · team',
-      'Save to Memory · global',
+      'Save to Memory · this team',
+      'Save to Memory · every chat',
       'Save to Project instructions',
       'Save to Instructions of Reviewer',
       'Save to Knowledge · new document',
@@ -331,7 +333,7 @@ describe('LessonProposalRow row layout', () => {
     await press(
       row.querySelector<HTMLButtonElement>('button[aria-label^="Edit "]')!,
     );
-    await press(buttonNamed(row, 'Save to Memory · project'));
+    await press(buttonNamed(row, 'Save to Memory · this project'));
 
     expect(api.saveLesson).toHaveBeenCalledWith({
       proposalId: 'p-1',
@@ -380,10 +382,10 @@ describe('LessonProposalRow row layout', () => {
     });
 
     expect(() => buttonNamed(row, 'Update')).toThrow();
-    expect(row.textContent).toContain('Refines m12 (another scope)');
+    expect(row.textContent).toContain('Refines m12 (read by others)');
     const actions = await memoryRowActions(row);
     expect(actions.some((label) => label.startsWith('Update'))).toBe(false);
-    expect(actions).toContain('Save to Memory · global');
+    expect(actions).toContain('Save to Memory · every chat');
     await press(buttonNamed(row, 'Save'));
 
     expect(api.saveLesson).toHaveBeenCalledWith({
@@ -395,14 +397,14 @@ describe('LessonProposalRow row layout', () => {
     expect(api.updateLessonRule).not.toHaveBeenCalled();
   });
 
-  it('moves a broken-again lesson up into the memory index from the row’s Move up button', async () => {
+  it('moves a broken-again lesson up into the memory index from the row’s own button', async () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row', { moveUp: 'memory_index' });
 
-    expect(buttonNamed(row, 'Move up').title).toBe(
-      'Move up to the memory index',
+    expect(buttonNamed(row, 'Put in new chats').title).toBe(
+      'Put it in new chats’ memory',
     );
-    await press(buttonNamed(row, 'Move up'));
+    await press(buttonNamed(row, 'Put in new chats'));
 
     expect(api.moveLessonUp).toHaveBeenCalledWith(
       expect.objectContaining({ proposalId: 'p-1' }),
@@ -421,7 +423,7 @@ describe('LessonProposalRow row layout', () => {
     );
     expect(buttonNamed(row, 'Save').disabled).toBe(true);
     expect(api.saveLesson).not.toHaveBeenCalled();
-    await pressMemoryRowAction(row, 'Save to Memory · project');
+    await pressMemoryRowAction(row, 'Save to Memory · this project');
 
     expect(api.saveLesson).toHaveBeenCalledWith({
       proposalId: 'p-1',
@@ -445,7 +447,7 @@ describe('LessonProposalRow row layout', () => {
     await press(buttonNamed(row, 'Save'));
     await flush();
     expect(row.textContent).toContain('178 over');
-    await press(buttonNamed(row, 'Save to Memory · project instead'));
+    await press(buttonNamed(row, 'Save to Memory · this project instead'));
 
     expect(api.saveLesson).toHaveBeenLastCalledWith({
       proposalId: 'p-1',
@@ -566,7 +568,7 @@ describe('LessonProposalRow with a title past 160 characters', () => {
     );
     await press(buttonNamed(el, 'Save to Project instructions'));
     await flush();
-    const wayOut = buttonNamed(el, 'Save to Memory · project instead');
+    const wayOut = buttonNamed(el, 'Save to Memory · this project instead');
     typeTitle(el, tooLong);
 
     expect(wayOut.disabled).toBe(true);

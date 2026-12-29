@@ -1,11 +1,13 @@
 ---
-description: Chats page — calls, instances and delegates, the header's working members, system chats (analyses, builder and project chats), the run waterfall
+description: Chats page — calls, instances and delegates, the agents a chat called, system chats (analyses, builder and project chats), the run waterfall
 paths:
   - "apps/ui/src/renderer/chats/call-*"
   - "apps/ui/src/renderer/chats/use-call-*"
   - "apps/ui/src/renderer/chats/use-recent-call-messages*"
   - "apps/ui/src/renderer/chats/working-agent*"
+  - "apps/ui/src/renderer/chats/called-agents*"
   - "apps/ui/src/renderer/chats/working-card-parts*"
+  - "apps/ui/src/renderer/chats/agents-tile*"
   - "apps/ui/src/renderer/chats/conversation-work*"
   - "apps/ui/src/renderer/chats/agent-instances*"
   - "apps/ui/src/renderer/chats/subagent-*"
@@ -38,6 +40,7 @@ paths:
 - A title is the one the daemon serves (`startedCallTitle`); the renderer never writes one from the brief.
 - A member working only in calls never opens a block of its own; the transcript's tail is the lead's.
 - A stopped call is the quiet Stopped line with who stopped it and its bill, never the red failure.
+- A call an update or a restart cut off again (`wasCutOffAgain`) is said by its row alone: no ending card, and a wake for it is left out of the fold (`withQuietEndings`), though its caller is still given the report. A call that failed for a reason of its own keeps its card.
 - Never time a wait from the agent's last row.
 - The call-message queue is keyed by call block id, because call ids restart per pass. It retries only `CALL_MESSAGE_REFUSED`. A text the daemon refuses for good goes back into the box with its reason; any other failed send may have arrived, so it keeps its row and id and stops the queue there with Retry, and nothing promises a send until it is retried or removed. The queues are stored like the composer's (`queued-message-store.ts`, scope `calls`, `calls:<queueScope>` for a hosted surface), written before the POST goes out: after a reload a message that was ever posted and not confirmed (on its way, failed, or waiting to be retried) comes back `held` with Retry under the same id: only a press on it (Retry, Send now) sends it, never the drain another send starts; a text handed back to the box is stored too until the box that took it is emptied (a second one stays in the queue instead). Each change is applied to its call as stored at that moment and never writes this window's copy back, so what another window queued or delivered stays so; a deleted thread's queues go (`forgetRun`). As in the composer's queue, a pause ends with the queue it was set on, and a message that lost its pictures goes only on its own Send now (`goesByItself`). What is typed and not sent in that box is kept over a reload too (`call-draft.ts`, through the composer's draft store, scope `calls`, box `<runId>:<blockId>`). A `user` row is never the block's summary or result.
 - What is typed or attached to a callee is a draft per call held outside its row (`callDraftOf`): folding the row, leaving the thread or Escape never drops it. Files go through `useFileAttach`, as in the composer.
@@ -45,17 +48,17 @@ paths:
 
 ## What an agent is doing
 
-- ONE reading, `AgentStanding` (`chats/agent-standing.ts`), in the words a thread says of itself, on every surface that shows an agent: call rows, the inspector, the Agents chip, the conversation dialog, the header's faces (user decision 2026-12-14). Never a second vocabulary.
+- ONE reading, `AgentStanding` (`chats/agent-standing.ts`), in the words a thread says of itself, on every surface that shows an agent: call rows, the inspector, Called agents, the conversation dialog (user decision 2026-12-14). Never a second vocabulary.
 - `callStanding` reads the callee's own rows first, else the daemon's (`withDaemonCallActivity`). It reads the callee's own thread, never a sub-agent's. A card over several conversations shows the one that says most.
 - A call that returned with a command still running reads `Waiting on a command`; a failed or stopped one stays so. A callee that works again after its call reads working again on the conversation's newest call card only.
 - A working call offers Stop call under its message box, asked first (user decision 2026-12-18). A stalled call's strip has Resume and Stop call, neither asked first.
 
 ## Surfaces (user decisions)
 
-- Calls are rows of ONE Team activity block, never a card per call. The row states its own call's figures; the header only the total over every call (overlapping time counts once).
-- Who works is the header's member avatars. The composer shelf's Agents chip appears only once a member has been called, never for the lead alone (2026-12-21), and rests once every called member has settled. There is no floating working-agents card.
-- An opened row shows the brief, the callee's newest three steps (never a tool result or a delegate's row; folded once a result stands), the result or the failure's reason, nested calls, sub-agents, a message box and Show the whole conversation, whose dialog reads its own rows without moving the window (`use-call-pages.ts`).
-- A row's figures keep one line on a phone: the chip gives way first (`useCallModelRoom`). Never measure inside a `ResizeObserver` callback that can grow the row.
+- The calls of a turn are rows of ONE card with no header, never a card per call. A row is one line: the face, the name, what it was asked, the state glyph and the call's time; words stand by the glyph only where they say more than working or done. The totals over every call stand at the foot when there are several (overlapping time counts once).
+- What the row does not say stands under it unopened only where the user acts on it: what the call waits for, why it failed or was stopped, a pool hand-off, a stalled call's buttons.
+- Who works is said by the Agents chip at the end of the shelf (`working-agents-chip.tsx`: a face in its spinning ring and the count of live agents, user decision 2026-12-28) and in Details under Called agents. Both draw the same rows (`called-agents.tsx`), only once a member has been called, never for the lead alone. The header has no member faces.
+- An opened row starts with its facts (`CallFacts`: who called, role, CLI and model, context, folder, task), then shows the brief, the callee's newest three steps (never a tool result or a delegate's row; folded once a result stands), the result or the failure's reason, nested calls, helpers, a message box and Show the whole conversation, whose dialog reads its own rows without moving the window (`use-call-pages.ts`).
 - A work block draws the phone's layout in a narrow column too, by container query, never by a measurement in script: opt a `BlockShell` in with `fitsColumn` and write `compact:` / `roomy:` / `tight:` (variants in `global.css`).
 
 ## Delegates
@@ -63,12 +66,12 @@ paths:
 - One order (`orderSubagentThreads`) and one row (`SubagentRow` / `SubagentFacts`) everywhere; a figure nothing measured is not drawn.
 - A delegate's generic title is its id tail. `resultIsOwn` is decided structurally, never by matching a CLI's prose. A `SendMessage` is not a delegation.
 - Shells listed in the panel are the main thread's only.
-- Adjacent sub-agent cards of a turn are one Sub-agents block of rows (user decision; `groupSubagentRuns`, `SubagentActivityBlock`): any other entry breaks the run, each row keeps its own jump anchor, and the New messages line is drawn between rows. Inside a call row a sub-agent is a boxed row with no header.
+- Adjacent sub-agent cards of a turn are one Helpers block of rows (user decision; `groupSubagentRuns`, `SubagentActivityBlock`): any other entry breaks the run, each row keeps its own jump anchor, and the New messages line is drawn between rows. Inside a call row a sub-agent is a boxed row with no header.
 - A sub-agent row's type is cut to a share of the block so its title never collapses; under a 720px block the plate keeps one figure.
 
 ## System chats
 
-- An analysis, a team builder chat and a project chat open as ordinary chats, never popups or docks (user decision), told apart by `RunDto.systemKind`. Only the Chats screen passes `includeSystem`; they stand in one **System** section that takes no drop, and their rows never move into a group. The command center's manager stays a hosted dock; lessons reflections are never listed. A system chat offers no Analyze or Reflect.
+- An analysis, a team builder chat and a project chat open as ordinary chats, never popups or docks (user decision), told apart by `RunDto.systemKind`. Only the Chats screen passes `includeSystem`; they stand in one **System** section that takes no drop, and their rows never move into a group. The manager's chat is hosted in the Chats page (`ui-chats-layout.md` → _The manager on Chats_); lessons reflections are never listed. A system chat offers no Analyze or Reflect.
 - Entry points go through `openSystemChat`. A thread's Analyze opens its analysis when it has one (brought back from the archive first), else the setup dialog. A team's analysis and Change with chat, when there are earlier ones, let the user continue or start new, and there an archived one comes back only by its own Restore. Start over asks first, starts the new chat, and only then deletes this one, never the team's or project's others. Header actions are one list, `systemChatActions`, for desktop and phone.
 - A page whose file a system chat edits follows it (`useFollowedChat`) and registers a before-send guard (`BeforeSendGuardsContext`). Chats awaits that guard before EVERY turn it starts there (typed, queued, a button, an Apply, a Retry), so the agent reads what the page holds.
 

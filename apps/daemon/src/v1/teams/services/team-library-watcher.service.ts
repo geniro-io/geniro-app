@@ -7,6 +7,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 
+import { AGENT_SUFFIX } from '../../agent-library/agent-library.types';
 import { TEAM_SUFFIX } from '../utils/team-library-paths';
 import type { TeamStoreService } from './team-store.service';
 
@@ -31,7 +32,7 @@ const watchDirectory: DirectoryWatch = (dir, onChange, onError) => {
 @Injectable()
 export class TeamLibraryWatcher implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TeamLibraryWatcher.name);
-  private watching?: { close(): void };
+  private watching: { close(): void }[] = [];
   private pending?: NodeJS.Timeout;
 
   constructor(
@@ -42,19 +43,25 @@ export class TeamLibraryWatcher implements OnModuleInit, OnModuleDestroy {
   async onModuleInit(): Promise<void> {
     try {
       await this.store.noteLibraryFiles();
-      this.watching = this.watchDir(
-        this.store.directory,
-        (name) => {
-          if (name === null || name.endsWith(TEAM_SUFFIX)) {
-            this.readSoon();
-          }
-        },
-        (err) => {
-          this.warnNotWatched(err);
-          this.watching?.close();
-          this.watching = undefined;
-        },
-      );
+      for (const [directory, suffix] of [
+        [this.store.directory, TEAM_SUFFIX],
+        [this.store.agents.directory, AGENT_SUFFIX],
+      ] as const) {
+        this.watching.push(
+          this.watchDir(
+            directory,
+            (name) => {
+              if (name === null || name.endsWith(suffix)) {
+                this.readSoon();
+              }
+            },
+            (err) => {
+              this.warnNotWatched(err);
+              this.close();
+            },
+          ),
+        );
+      }
     } catch (err) {
       this.warnNotWatched(err);
     }
@@ -62,7 +69,13 @@ export class TeamLibraryWatcher implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy(): void {
     clearTimeout(this.pending);
-    this.watching?.close();
+    this.close();
+  }
+
+  private close(): void {
+    for (const watch of this.watching.splice(0)) {
+      watch.close();
+    }
   }
 
   private warnNotWatched(err: unknown): void {

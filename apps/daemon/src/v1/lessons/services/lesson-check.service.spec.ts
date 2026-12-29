@@ -118,6 +118,7 @@ function build(
     checker?: LessonModelChoice | null;
     source?: Partial<Run> | null;
     rows?: LessonProposal[];
+    existing?: string[];
     segment?: LessonSegment | null;
     project?: { id: string; folder: string } | null;
     createFails?: Error;
@@ -140,6 +141,7 @@ function build(
           : source,
       ),
     ),
+    existingIds: vi.fn(() => Promise.resolve(new Set(options.existing ?? []))),
   };
   const itemDao = { getByRun: vi.fn(() => Promise.resolve([])) };
   const chats = {
@@ -173,7 +175,9 @@ function build(
         Promise.resolve(),
     ),
     ofReflection: vi.fn(() => Promise.resolve(rows)),
+    list: vi.fn(() => Promise.resolve(rows)),
   };
+  const deleted = new Subject<string>();
   const filing = {
     useCheck: vi.fn(() => () => undefined),
     deliver: vi.fn(
@@ -203,7 +207,10 @@ function build(
     runDao as unknown as RunDao,
     itemDao as unknown as ItemDao,
     chats as unknown as ChatService,
-    { allStatuses: () => statuses.asObservable() } as unknown as AgentEventBus,
+    {
+      allStatuses: () => statuses.asObservable(),
+      allDeleted: () => deleted.asObservable(),
+    } as unknown as AgentEventBus,
     { enabled: true } as MemoryService,
     {
       projectOfRun: vi.fn(() => Promise.resolve(options.project ?? null)),
@@ -214,7 +221,17 @@ function build(
     config,
     new LessonsEventBus(),
   );
-  return { service, rows, chats, segments, proposals, filing, statuses, flush };
+  return {
+    service,
+    rows,
+    chats,
+    segments,
+    proposals,
+    filing,
+    statuses,
+    deleted,
+    flush,
+  };
 }
 
 function verdicts(...list: CheckLessonsCall['verdicts']): CheckLessonsCall {
@@ -647,6 +664,30 @@ describe('LessonCheckService check runs that settle without verdicts', () => {
 
     expect(built.chats.createChat).not.toHaveBeenCalled();
     expect(built.filing.deliverUnchecked).not.toHaveBeenCalled();
+    built.service.onModuleDestroy();
+  });
+
+  it('leaves the lessons of a deleted thread for the user, and those of a live one under check', async () => {
+    const built = build({
+      rows: [
+        proposalOf('gone', { sourceRunId: 'deleted-run' }),
+        proposalOf('live', { sourceRunId: 'live-run' }),
+      ],
+      existing: ['live-run'],
+    });
+    built.service.onModuleInit();
+
+    built.deleted.next('deleted-run');
+
+    await vi.waitFor(() =>
+      expect(built.proposals.updateById.mock.calls).toEqual([
+        ['gone', { status: 'check_failed' }, expect.anything()],
+      ]),
+    );
+    expect(built.proposals.list).toHaveBeenCalledWith(
+      { statuses: ['checking'] },
+      expect.anything(),
+    );
     built.service.onModuleDestroy();
   });
 

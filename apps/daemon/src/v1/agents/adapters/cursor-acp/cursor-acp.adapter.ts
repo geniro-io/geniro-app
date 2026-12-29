@@ -96,6 +96,7 @@ import type {
 import {
   ACCOUNT_SIGNED_OUT,
   AGENT_OPTION_TIMING,
+  agentStepUnmeasured,
   type ScriptPermissionRulesReading,
   type ScriptPolicyPlace,
 } from '../adapter.types';
@@ -183,6 +184,7 @@ import {
   CURSOR_USAGE_METHOD,
   CURSOR_USAGE_REQUEST_TIMEOUT_MS,
 } from './cursor-acp.const';
+import { CURSOR_MARK } from './cursor-acp.mark';
 import {
   cursorProfileAccountEnv,
   cursorProfileRunEnv,
@@ -421,6 +423,7 @@ export class CursorAcpAdapter extends AgentAdapter {
           'Signs itself in — Settings offers the sign-in; no API key to enter.',
         ],
         icon: 'terminal',
+        mark: CURSOR_MARK,
       },
       lightModel: null,
       /**
@@ -438,8 +441,7 @@ export class CursorAcpAdapter extends AgentAdapter {
        */
       autoCompact: {
         kind: 'unavailable',
-        reason:
-          'Cursor offers no auto-compaction window control — neither a CLI flag nor an ACP session field (measured 2026-12-16)',
+        reason: 'Cursor offers no control over when it summarizes a chat',
       },
       /**
        * Baseline ACP has permission requests and no question channel, but
@@ -471,6 +473,9 @@ export class CursorAcpAdapter extends AgentAdapter {
        * permission dialogue to keep the tool wired at all.
        */
       questionsCostAskPosture: false,
+      // The `skipped` arm has a `reason`, but no question of this CLI has been
+      // seen on the wire, so nothing shows what its model reads of it.
+      questionRefusalCarriesWords: false,
       /**
        * Non-null — and it reads as a contradiction of the line above until the
        * two questions are separated. `questionToolName` says geniro can ANSWER
@@ -617,6 +622,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason:
         'Geniro drives Cursor through ACP sessions only and keeps no one-off print-mode turn for it, as it asks Cursor for no chat titles either.',
+      agentStepUnavailableReason: agentStepUnmeasured('Cursor'),
       options: [
         {
           id: CURSOR_MAX_MODE_OPTION,
@@ -848,7 +854,8 @@ export class CursorAcpAdapter extends AgentAdapter {
          * measurement and what else that directory must link).
          */
         turnToggleUnavailableReason: null,
-        allowListUnavailableReason: 'this CLI has no per-turn allow list',
+        allowListUnavailableReason:
+          'this agent app cannot limit the connections of one agent',
         accountConnectorPrefix: null,
         /**
          * Null here because the gap is the machine's installed PLUGINS, which

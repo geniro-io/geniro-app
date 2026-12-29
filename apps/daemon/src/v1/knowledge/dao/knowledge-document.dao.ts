@@ -33,6 +33,8 @@ export interface KnowledgePageFilter {
   /** Active documents with a change waiting; proposed ones always count. */
   waitingIds?: readonly string[];
   before?: { updatedAt: number; id: string };
+  /** Only what agents have read, latest read first. */
+  byRead?: boolean;
   limit: number;
 }
 
@@ -273,7 +275,7 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
     };
   }
 
-  /** One page of the user's list, newest edit first. */
+  /** One page of the user's list, newest edit first unless `byRead`. */
   async page(
     filter: KnowledgePageFilter,
     em: EntityManager = this.em,
@@ -318,6 +320,11 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
           ]),
         ]),
       );
+    }
+    if (filter.byRead === true) {
+      query = query
+        .where('last_read_at', 'is not', null)
+        .orderBy('last_read_at', 'desc');
     }
     const rows = await query
       .orderBy('updated_at', 'desc')

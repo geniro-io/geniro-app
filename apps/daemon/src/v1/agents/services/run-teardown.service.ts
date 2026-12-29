@@ -5,6 +5,7 @@ import { CallTokenRegistry } from '../../../auth/call-token.registry';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
 import { CallContextDao } from '../dao/call-context.dao';
+import { GoalCheckDao } from '../dao/goal-check.dao';
 import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { ReviewCommentDao } from '../dao/review-comment.dao';
@@ -15,9 +16,11 @@ import { WallTurnDao } from '../dao/wall-turn.dao';
 import { ActionCommandRegistry } from './action-command.registry';
 import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
+import { AnswerOutbox } from './answer-outbox.service';
 import { ArtifactStoreService } from './artifact-store.service';
 import { AttachmentStoreService } from './attachment-store.service';
 import { ChatUploadStoreService } from './chat-upload-store.service';
+import { GoalCheckService } from './goal-check.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { MonitorRegistry } from './monitor.registry';
 import { MonitorStopNotes } from './monitor-stop-notes.service';
@@ -100,6 +103,10 @@ export class RunTeardownService {
     @Optional() private readonly monitorStops?: MonitorStopNotes,
     /** The run's `execute` scripts still working. Optional for the positional specs. */
     @Optional() private readonly scripts?: RunScripts,
+    /** The commands that prove its goals. Optional for the positional specs. */
+    @Optional() private readonly goalChecks?: GoalCheckService,
+    @Optional() private readonly goalCheckRows?: GoalCheckDao,
+    @Optional() private readonly answers?: AnswerOutbox,
   ) {}
 
   /**
@@ -123,11 +130,13 @@ export class RunTeardownService {
    * command actions the user ran in it, its agents' monitors and the browser
    * requests still waiting on the Mac's window are ended here too, and the hosts
    * the user allowed in its browser are forgotten. Its agents' `execute`
-   * scripts are stopped too, with what they run, handed-back calls included.
+   * scripts are stopped too, with what they run, handed-back calls included,
+   * and so are the checks of its goals.
    */
   endProcesses(runId: string): void {
     this.ended.add(runId);
     this.scripts?.abortRun(runId);
+    this.goalChecks?.stopRun(runId);
     this.commands.abortRun(runId);
     this.monitors?.abortRun(runId);
     this.browserBridge?.rejectRun(runId, 'The chat was archived or deleted.');
@@ -184,6 +193,7 @@ export class RunTeardownService {
     runId: string,
     settled: Promise<void> | undefined,
   ): Promise<{ deleted: boolean }> {
+    this.answers?.drop(runId);
     this.registry.cancel(runId);
     // Cancel only SIGNALS; the caller's work keeps writing until it settles.
     // Wait for it before destroying anything, or it persists a terminal item
@@ -263,6 +273,7 @@ export class RunTeardownService {
       await this.wallTurns.hardDeleteIncludingSoftDeleted({ runId }, em);
       await this.surfaces?.hardDeleteIncludingSoftDeleted({ runId }, em);
       await this.reviewComments?.hardDeleteIncludingSoftDeleted({ runId }, em);
+      await this.goalCheckRows?.hardDeleteIncludingSoftDeleted({ runId }, em);
       await this.monitorStops?.forgetRun(runId, em);
       await this.contextReadings?.hardDeleteIncludingSoftDeleted({ runId }, em);
       await this.runDao.hardDeleteIncludingSoftDeleted({ id: runId }, em);

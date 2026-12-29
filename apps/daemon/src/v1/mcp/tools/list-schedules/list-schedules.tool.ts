@@ -9,15 +9,16 @@ import type {
 import { BaseMcpTool } from '../base-mcp-tool';
 import { readToolArgs } from '../tool-args';
 import { listSchedulesInstructions } from './list-schedules.instructions';
-import { listSchedulesText } from './list-schedules.reader';
+import { listSchedulesText, readScheduleText } from './list-schedules.reader';
 import {
   ListSchedulesArgsSchema,
   listSchedulesSchema,
 } from './list-schedules.schema';
 
 /**
- * `list_schedules` — the user's scheduled tasks, read by any chat. Offered to
- * the chats `TeamProposalBroker` offers the team tools to.
+ * `list_schedules` — the user's scheduled tasks, or one of them with its whole
+ * prompt. Offered where `TeamProposalBroker` offers the team tools: a chat, and
+ * a team run's lead in its own conversation.
  */
 export class ListSchedulesTool extends BaseMcpTool {
   readonly name = HOST_LIST_SCHEDULES_TOOL;
@@ -50,16 +51,24 @@ export class ListSchedulesTool extends BaseMcpTool {
     context: McpCallContext,
   ): Promise<McpToolResult> {
     if (!this.isOffered(context)) {
-      return this.text('Not listed: schedules are read from a chat.', true);
+      return this.text(
+        "Not listed: schedules are read from a chat, or by a team run's lead during its own turn.",
+        true,
+      );
     }
     const read = readToolArgs(ListSchedulesArgsSchema, args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const outcome = await this.proposals.list(
-      context.runId,
-      read.query.projectId,
-    );
+    const { projectId, scheduleId } = read.query;
+    if (scheduleId !== undefined) {
+      if (projectId !== undefined) {
+        return this.invalidArgs('name a scheduleId or a projectId, not both');
+      }
+      const one = await this.proposals.readOne(scheduleId);
+      return this.text(readScheduleText(one), one.status === 'refused');
+    }
+    const outcome = await this.proposals.list(context.runId, projectId);
     return this.text(listSchedulesText(outcome), outcome.status === 'refused');
   }
 }

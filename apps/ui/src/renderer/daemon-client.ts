@@ -5,11 +5,20 @@ import {
   type DisplayedPullRequest,
   type ItemDto as ChatItem,
   PromptCacheTtlReason,
+  type PullRequestFixState,
+  PullRequestFixStateFromEnum,
+  type PullRequestFollowView,
+  PullRequestFollowViewNeedsUserEnum,
+  PullRequestFollowViewPhaseEnum,
+  PullRequestFollowViewProblemEnum,
+  PullRequestFollowViewWaitsForEnum,
   type PullRequestOutcome,
   RunAwaiting,
   RunCallsWait,
   type RunDto,
   type RunGoal,
+  type RunPullRequestFix,
+  RunPullRequestFixFromEnum,
   type RunResetWake,
   RunStatus,
   type RunTaskGroup,
@@ -264,6 +273,112 @@ function readStageProgress(raw: unknown): StageProgress | null {
     entries.push(entry);
   }
   return { rev, current, position: { index, total }, stages: entries };
+}
+
+function isOneOf<T extends string>(
+  values: Record<string, T>,
+  value: unknown,
+): value is T {
+  return (Object.values(values) as unknown[]).includes(value);
+}
+
+function readFixState(raw: unknown): PullRequestFixState | null {
+  if (raw === null || typeof raw !== 'object') {
+    return null;
+  }
+  const { on, from } = raw as Record<string, unknown>;
+  return typeof on === 'boolean' && isOneOf(PullRequestFixStateFromEnum, from)
+    ? { on, from }
+    : null;
+}
+
+function readRunPullRequestFix(raw: unknown): RunPullRequestFix | null {
+  if (raw === null || typeof raw !== 'object') {
+    return null;
+  }
+  const { on, from } = raw as Record<string, unknown>;
+  return typeof on === 'boolean' && isOneOf(RunPullRequestFixFromEnum, from)
+    ? { on, from }
+    : null;
+}
+
+function isNullOr<T extends string>(
+  values: Record<string, T>,
+  value: unknown,
+): value is T | null {
+  return value === null || isOneOf(values, value);
+}
+
+function isStringOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function readPullRequestFollow(raw: unknown): PullRequestFollowView | null {
+  if (raw === null || typeof raw !== 'object') {
+    return null;
+  }
+  const {
+    id,
+    url,
+    headSha,
+    toldSha,
+    phase,
+    waitsFor,
+    needsUser,
+    problem,
+    tries,
+    maxTries,
+    fix,
+    elsewhere,
+  } = raw as Record<string, unknown>;
+  const state = readFixState(fix);
+  if (
+    !isStringOrNull(id) ||
+    typeof url !== 'string' ||
+    !isStringOrNull(headSha) ||
+    !isStringOrNull(toldSha) ||
+    !isOneOf(PullRequestFollowViewPhaseEnum, phase) ||
+    !isNullOr(PullRequestFollowViewWaitsForEnum, waitsFor) ||
+    !isNullOr(PullRequestFollowViewNeedsUserEnum, needsUser) ||
+    !isNullOr(PullRequestFollowViewProblemEnum, problem) ||
+    !isOutcomeCount(tries) ||
+    !isOutcomeCount(maxTries) ||
+    typeof elsewhere !== 'boolean' ||
+    state === null
+  ) {
+    return null;
+  }
+  return {
+    id,
+    url,
+    headSha,
+    toldSha,
+    phase,
+    waitsFor,
+    needsUser,
+    problem,
+    tries,
+    maxTries,
+    fix: state,
+    elsewhere,
+  };
+}
+
+/**
+ * What geniro does about each pull request a run opened, replacing the list.
+ *
+ * TWIN PARSER: `PullRequestFollowViewSchema` in the daemon's
+ * `v1/agents/chat.types.ts`. An unreadable entry drops the whole list, so a
+ * skewed daemon never leaves half of it standing.
+ */
+export function readPullRequestFollows(
+  raw: unknown,
+): PullRequestFollowView[] | null {
+  if (!Array.isArray(raw)) {
+    return null;
+  }
+  const follows = raw.map(readPullRequestFollow);
+  return follows.every((follow) => follow !== null) ? follows : null;
 }
 
 /**
@@ -576,6 +691,12 @@ export interface RunStatusEvent {
   taskList?: RunTaskGroup[];
   /** TWIN PARSER: RunStatusEvent.stages in the daemon. */
   stages?: StageProgress;
+  /** TWIN PARSER: RunStatusEvent.pullRequestFollows in the daemon; the list is replaced whole. */
+  pullRequestFollows?: PullRequestFollowView[];
+  /** TWIN PARSER: RunStatusEvent.pullRequestFix in the daemon, sent with the list above. */
+  pullRequestFix?: RunPullRequestFix;
+  /** TWIN PARSER: RunStatusEvent.pullRequestMerged in the daemon: the URL of one geniro just merged. */
+  pullRequestMerged?: string;
   /** TWIN PARSER: RunStatusEvent.goals in the daemon (`chats/run-goals.ts`). */
   goals?: RunGoal[];
   /** TWIN PARSER: RunStatusEvent.outcome in the daemon (`chats/run-goals.ts`). */
@@ -685,8 +806,8 @@ export interface RunStatusEvent {
   restored?: boolean;
   /**
    * True when geniro started the turn itself with output of monitors still
-   * running — a settle that posts no banner (one per batch would be noise),
-   * though it still marks the thread unread. A turn a monitor's end or a host
+   * running — a settle reported as a `monitor` event, off by default (one per
+   * batch would be noise), though it still marks the thread unread. A turn a monitor's end or a host
    * wake opened carries it only on the put-back after a failed start. Also
    * carried by a team's leads-idle announce (`rootsWorking: 0`) that is no news.
    */
@@ -823,6 +944,9 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     pullRequests,
     taskList,
     stages,
+    pullRequestFollows,
+    pullRequestFix,
+    pullRequestMerged,
     goals,
     outcome,
     flag,
@@ -853,6 +977,8 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     return null;
   }
   const readStages = readStageProgress(stages);
+  const readFollows = readPullRequestFollows(pullRequestFollows);
+  const readFix = readRunPullRequestFix(pullRequestFix);
   const readGoals = readRunGoals(goals);
   const readOutcome = readThreadOutcome(outcome);
   const readFlag = readUserFlag(flag);
@@ -974,6 +1100,9 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // snapshot that cleared it) is a real reading the chip has to act on.
     ...(Array.isArray(taskList) ? { taskList: readTaskGroups(taskList) } : {}),
     ...(readStages === null ? {} : { stages: readStages }),
+    ...(readFollows === null ? {} : { pullRequestFollows: readFollows }),
+    ...(readFix === null ? {} : { pullRequestFix: readFix }),
+    ...(typeof pullRequestMerged === 'string' ? { pullRequestMerged } : {}),
     ...(readGoals === undefined ? {} : { goals: readGoals }),
     ...(readOutcome === undefined ? {} : { outcome: readOutcome }),
     ...(readFlag === undefined ? {} : { flag: readFlag }),
@@ -1282,6 +1411,27 @@ export function parseTeamsChanged(data: unknown): TeamsChangedEvent | null {
   return typeof slug === 'string' ? { slug } : null;
 }
 
+/** One saved agent created, saved, imported or deleted. */
+export interface SavedAgentsChangedEvent {
+  id: string;
+}
+
+/**
+ * Read a `saved_agents_changed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `SavedAgentsChangedEvent`
+ * (`apps/daemon/src/v1/agent-library/services/agent-library-events.bus.ts`).
+ */
+export function parseSavedAgentsChanged(
+  data: unknown,
+): SavedAgentsChangedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { id } = data as Record<string, unknown>;
+  return typeof id === 'string' ? { id } : null;
+}
+
 /** What a schedule write was. */
 export type ScheduleChangeReason =
   | 'saved'
@@ -1377,9 +1527,11 @@ export function parseKnowledgeChanged(
   return { documentId, change, place };
 }
 
-/** A plugin file geniro wrote; `slug` is null for several at once. */
+/** A plugin file geniro wrote, or a run of a plugin that moved; `slug` is null for several at once. */
 export interface PluginsChangedEvent {
   slug: string | null;
+  /** A message the plugin has just left in the manager's chat; no items for a notice of Geniro's own. */
+  message?: { id: string; name: string; items: number };
 }
 
 /**
@@ -1392,8 +1544,18 @@ export function parsePluginsChanged(data: unknown): PluginsChangedEvent | null {
   if (typeof data !== 'object' || data === null) {
     return null;
   }
-  const { slug } = data as Record<string, unknown>;
-  return slug === null || typeof slug === 'string' ? { slug } : null;
+  const { slug, message } = data as Record<string, unknown>;
+  if (slug !== null && typeof slug !== 'string') {
+    return null;
+  }
+  const { id, name, items } = (
+    typeof message === 'object' && message !== null ? message : {}
+  ) as Record<string, unknown>;
+  return typeof id === 'string' &&
+    typeof name === 'string' &&
+    typeof items === 'number'
+    ? { slug, message: { id, name, items } }
+    : { slug };
 }
 
 /** A change to the MCP server registry: `scope` is `global`, a project id, or null for many. */
@@ -1634,6 +1796,27 @@ export function parseReviewCommentsChanged(
   return typeof runId === 'string' ? { runId } : null;
 }
 
+/** A suggested reply was taken or hidden on one device: every other takes it down. */
+export interface SuggestedReplyClosedEvent {
+  id: string;
+}
+
+/**
+ * Read a `suggested_reply_closed` payload, or null when it is not one.
+ *
+ * TWIN PARSER: mirrors the daemon's `SuggestedReplyClosed`
+ * (`apps/daemon/src/v1/agents/chat.types.ts`). Change one and change the other.
+ */
+export function parseSuggestedReplyClosed(
+  data: unknown,
+): SuggestedReplyClosedEvent | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+  const { id } = data as Record<string, unknown>;
+  return typeof id === 'string' ? { id } : null;
+}
+
 /** A thread's waiting messages changed: its chip re-reads them. */
 export interface ThreadMessagesChangedEvent {
   runId: string;
@@ -1699,41 +1882,6 @@ export function parseCommandCenterChanged(
   };
 }
 
-/** A message between the command center's manager and a thread: its graph edge lights. */
-export interface CommandCenterContactEvent {
-  messageId: string;
-  fromRunId: string;
-  toRunId: string;
-  at: string;
-  awaitingReply: boolean;
-}
-
-/**
- * Read a `command_center_contact` payload, or null when it is not one.
- *
- * TWIN PARSER: mirrors the daemon's `CommandCenterContactEvent`
- * (`apps/daemon/src/v1/command-center/command-center.types.ts`). Change one
- * and change the other.
- */
-export function parseCommandCenterContact(
-  data: unknown,
-): CommandCenterContactEvent | null {
-  if (typeof data !== 'object' || data === null) {
-    return null;
-  }
-  const { messageId, fromRunId, toRunId, at, awaitingReply } = data as Record<
-    string,
-    unknown
-  >;
-  return typeof messageId === 'string' &&
-    typeof fromRunId === 'string' &&
-    typeof toRunId === 'string' &&
-    typeof at === 'string' &&
-    typeof awaitingReply === 'boolean'
-    ? { messageId, fromRunId, toRunId, at, awaitingReply }
-    : null;
-}
-
 const JOIN_TIMEOUT_MS = 5_000;
 export const RESYNC_AFTER_HIDDEN_MS = 15_000;
 const RESYNC_COALESCE_MS = 2_000;
@@ -1781,8 +1929,10 @@ export class DaemonClient {
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
   private readonly appSettingsChangedListeners = new Set<() => void>();
+  private readonly suggestedRepliesChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
+  private readonly userItemsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
     (event: TaskChangedEvent) => void
   >();
@@ -1819,11 +1969,11 @@ export class DaemonClient {
   private readonly reviewCommentsChangedListeners = new Set<
     (event: ReviewCommentsChangedEvent) => void
   >();
+  private readonly suggestedReplyClosedListeners = new Set<
+    (event: SuggestedReplyClosedEvent) => void
+  >();
   private readonly commandCenterChangedListeners = new Set<
     (event: CommandCenterChangedEvent) => void
-  >();
-  private readonly commandCenterContactListeners = new Set<
-    (event: CommandCenterContactEvent) => void
   >();
   private readonly projectsChangedListeners = new Set<
     (event: ProjectsChangedEvent) => void
@@ -1831,6 +1981,10 @@ export class DaemonClient {
   private readonly schedulesChangedListeners = new Set<
     (event: SchedulesChangedEvent) => void
   >();
+  private readonly savedAgentsChangedListeners = new Set<
+    (event: SavedAgentsChangedEvent) => void
+  >();
+
   private readonly teamsChangedListeners = new Set<
     (event: TeamsChangedEvent) => void
   >();
@@ -2038,6 +2192,13 @@ export class DaemonClient {
           listener();
         }
       }
+      if (event === 'suggested_replies_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s
+        // `suggested_replies_changed` emit: no payload.
+        for (const listener of this.suggestedRepliesChangedListeners) {
+          listener();
+        }
+      }
       if (event === 'pull_request_standings_changed') {
         // TWIN PARSER of `notifications.gateway.ts`'s emit: no payload — the
         // listener re-reads what it draws from them.
@@ -2074,6 +2235,14 @@ export class DaemonClient {
         if (team) {
           for (const listener of this.teamsChangedListeners) {
             listener(team);
+          }
+        }
+      }
+      if (event === 'saved_agents_changed') {
+        const agent = parseSavedAgentsChanged(data);
+        if (agent) {
+          for (const listener of this.savedAgentsChangedListeners) {
+            listener(agent);
           }
         }
       }
@@ -2149,6 +2318,11 @@ export class DaemonClient {
           }
         }
       }
+      if (event === 'user_items_changed') {
+        for (const listener of this.userItemsChangedListeners) {
+          listener();
+        }
+      }
       if (event === 'resource_alerts_changed') {
         for (const listener of this.resourceAlertsChangedListeners) {
           listener();
@@ -2170,6 +2344,14 @@ export class DaemonClient {
           }
         }
       }
+      if (event === 'suggested_reply_closed') {
+        const closed = parseSuggestedReplyClosed(data);
+        if (closed) {
+          for (const listener of this.suggestedReplyClosedListeners) {
+            listener(closed);
+          }
+        }
+      }
       if (event === 'thread_messages_changed') {
         const change = parseThreadMessagesChanged(data);
         if (change) {
@@ -2183,14 +2365,6 @@ export class DaemonClient {
         if (change) {
           for (const listener of this.commandCenterChangedListeners) {
             listener(change);
-          }
-        }
-      }
-      if (event === 'command_center_contact') {
-        const contact = parseCommandCenterContact(data);
-        if (contact) {
-          for (const listener of this.commandCenterContactListeners) {
-            listener(contact);
           }
         }
       }
@@ -2326,6 +2500,14 @@ export class DaemonClient {
     };
   }
 
+  /** Subscribe to every change of whether replies can be suggested, read over HTTP. */
+  onSuggestedRepliesChanged(listener: () => void): () => void {
+    this.suggestedRepliesChangedListeners.add(listener);
+    return () => {
+      this.suggestedRepliesChangedListeners.delete(listener);
+    };
+  }
+
   /** Subscribe to every move of the Mac's settings, whichever window or device wrote them. */
   onAppSettingsChanged(listener: () => void): () => void {
     this.appSettingsChangedListeners.add(listener);
@@ -2379,6 +2561,14 @@ export class DaemonClient {
     };
   }
 
+  /** Subscribe to changes of the user's own to-do items; the list is read over HTTP. */
+  onUserItemsChanged(listener: () => void): () => void {
+    this.userItemsChangedListeners.add(listener);
+    return () => {
+      this.userItemsChangedListeners.delete(listener);
+    };
+  }
+
   /**
    * Subscribe to every change of the daemon's resource alert list, client-wide:
    * the alert names a thread the window may not have open.
@@ -2408,6 +2598,16 @@ export class DaemonClient {
     this.teamsChangedListeners.add(listener);
     return () => {
       this.teamsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every saved agent's write, client-wide like {@link onProjectsChanged}. */
+  onSavedAgentsChanged(
+    listener: (event: SavedAgentsChangedEvent) => void,
+  ): () => void {
+    this.savedAgentsChangedListeners.add(listener);
+    return () => {
+      this.savedAgentsChangedListeners.delete(listener);
     };
   }
 
@@ -2509,6 +2709,15 @@ export class DaemonClient {
     };
   }
 
+  onSuggestedReplyClosed(
+    listener: (event: SuggestedReplyClosedEvent) => void,
+  ): () => void {
+    this.suggestedReplyClosedListeners.add(listener);
+    return () => {
+      this.suggestedReplyClosedListeners.delete(listener);
+    };
+  }
+
   onThreadMessagesChanged(
     listener: (event: ThreadMessagesChangedEvent) => void,
   ): () => void {
@@ -2525,16 +2734,6 @@ export class DaemonClient {
     this.commandCenterChangedListeners.add(listener);
     return () => {
       this.commandCenterChangedListeners.delete(listener);
-    };
-  }
-
-  /** Subscribe to messages between the manager and its threads, client-wide. */
-  onCommandCenterContact(
-    listener: (event: CommandCenterContactEvent) => void,
-  ): () => void {
-    this.commandCenterContactListeners.add(listener);
-    return () => {
-      this.commandCenterContactListeners.delete(listener);
     };
   }
 
@@ -2793,7 +2992,7 @@ export class DaemonClient {
     }
     this.lastResyncAt = now;
     if (!socket.connected) {
-      socket.connect();
+      this.reconnectNow();
       return;
     }
     for (const listener of this.reconnectListeners) {

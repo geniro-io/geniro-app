@@ -13,6 +13,7 @@ import { HOST_LESSONS_TOOL } from '../../agents/chat.types';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
 import { existingDirectory } from '../../agents/utils/resolve-directory';
@@ -26,6 +27,7 @@ import { LessonProposalDao } from '../dao/lesson-proposal.dao';
 import { LessonSegmentDao } from '../dao/lesson-segment.dao';
 import type { LessonSegment } from '../entity/lesson-segment.entity';
 import {
+  LESSON_LIMIT_WAITS_MS,
   LESSON_REJECTED_BRIEF_MAX,
   LESSON_ROW_KINDS,
   LESSON_SEEN_ENTRIES_BRIEF_MAX,
@@ -36,6 +38,7 @@ import {
   type ReflectLessons,
   type ThreadLessonsState,
 } from '../lessons.types';
+import { failureCauseOf } from '../utils/failure-cause';
 import { placesOfRun } from '../utils/lesson-places';
 import {
   lessonsReflectionBrief,
@@ -93,6 +96,7 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
     private readonly proposals: LessonProposalDao,
     private readonly config: LessonsConfigService,
     private readonly events: LessonsEventBus,
+    private readonly adapters: AgentAdapterRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -372,7 +376,12 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
       }
     }
     this.nudged.delete(runId);
-    await this.failAttempt(segment, reason, em);
+    const { cause } = failureCauseOf(
+      this.adapters,
+      run?.agentKind ?? null,
+      reason,
+    );
+    await this.failAttempt(segment, reason, em, cause === 'limit');
   }
 
   /** Back to the queue for another attempt, or `failed` with the reason once the attempts are spent. */
@@ -380,15 +389,20 @@ export class LessonReflectionService implements OnModuleInit, OnModuleDestroy {
     segment: LessonSegment,
     reason: string,
     em: EntityManager,
+    limited = false,
   ): Promise<void> {
     const spent = segment.attempts >= LESSON_SEGMENT_MAX_ATTEMPTS;
+    const wait = limited ? LESSON_LIMIT_WAITS_MS[segment.attempts - 1] : null;
     await this.segments
       .updateById(
         segment.id,
         {
           status: spent ? 'failed' : 'queued',
           failReason: reason,
-          leaseUntil: null,
+          leaseUntil:
+            spent || wait === null || wait === undefined
+              ? null
+              : new Date(Date.now() + wait),
         },
         em,
       )

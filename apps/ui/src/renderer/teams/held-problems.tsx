@@ -10,6 +10,8 @@ export interface HeldProblem {
   message: string;
   level: 'error' | 'warning';
   fix?: { label: string; run: () => void };
+  /** The control that settles it in place, where one press is not enough. */
+  control?: React.ReactNode;
 }
 
 /**
@@ -92,7 +94,11 @@ export function HeldProblems({
           <li
             key={problem.key}
             data-level={problem.level}
-            className="flex items-center gap-[8px]">
+            className={cn(
+              'flex items-center gap-[8px]',
+              problem.control !== undefined &&
+                'max-sm:flex-col max-sm:items-stretch',
+            )}>
             <span className="min-w-0 flex-1">{problem.message}</span>
             {problem.fix ? (
               <Button
@@ -104,6 +110,11 @@ export function HeldProblems({
                 {problem.fix.label}
               </Button>
             ) : null}
+            {problem.control === undefined ? null : (
+              <div className="w-[160px] shrink-0 max-sm:w-full max-sm:[&_button]:h-touch">
+                {problem.control}
+              </div>
+            )}
           </li>
         ))}
       </ul>

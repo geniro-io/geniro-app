@@ -28,11 +28,7 @@ import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
-import {
-  activeSpansFrom,
-  pausedSpansFrom,
-  SPAN_ROW_KINDS,
-} from '../utils/active-spans';
+import { SPAN_ROW_KINDS, teamClockFrom } from '../utils/active-spans';
 import {
   CALL_RECORDS,
   callConversation,
@@ -746,18 +742,20 @@ export class ChatMetricsService implements OnModuleInit {
 
   /**
    * The merged wall-clock stretches in which some agent of this run worked,
-   * and those in which it waited on the user — the chat header's clock on a
-   * team (`utils/active-spans.ts`).
+   * those in which it waited on the user, and since when it works now — the
+   * chat header's clock on a team (`utils/active-spans.ts`).
    */
   async readClockSpans(
     runId: string,
-  ): Promise<Pick<ChatTotalsResponse, 'activeSpans' | 'pausedSpans'>> {
+  ): Promise<
+    Pick<ChatTotalsResponse, 'activeSpans' | 'pausedSpans' | 'workingSince'>
+  > {
     const rows = await this.kindRows.rowsOf(runId, SPAN_ROW_KINDS, 'fresh');
-    const paused = pausedSpansFrom(rows);
+    const clock = teamClockFrom(rows);
     return {
-      activeSpans: activeSpansFrom(rows, paused),
+      ...clock,
       // JSON has no Infinity: a stretch still running goes out open-ended.
-      pausedSpans: paused.map((span) => ({
+      pausedSpans: clock.pausedSpans.map((span) => ({
         startMs: span.startMs,
         endMs: Number.isFinite(span.endMs) ? span.endMs : null,
       })),
@@ -776,7 +774,7 @@ export class ChatMetricsService implements OnModuleInit {
     const totals = await this.totalsOf(runId, run, em);
     const spans =
       run.teamId === null
-        ? { activeSpans: [], pausedSpans: [] }
+        ? { activeSpans: [], pausedSpans: [], workingSince: null }
         : await this.readClockSpans(runId);
     return { totals, ...spans };
   }
@@ -1283,6 +1281,60 @@ export class ChatMetricsService implements OnModuleInit {
       // The agent's own answer only — the stored reading offered in its place
       // is no fresher than what the ledger already holds.
       reading.refresh && reading.plan !== null,
+    );
+  }
+
+  /** When a spent window of this account opens again, as far as it was read; null while none is spent. */
+  knownPlanSpent(
+    agentKind: AgentKind,
+    configDir: string | null,
+    model: string,
+  ): { resetsAt: string | null } | null {
+    const spent = this.knownWindows(agentKind, configDir, model).filter(
+      (window) => window.percent >= 100,
+    );
+    return spent.length === 0
+      ? null
+      : {
+          resetsAt:
+            spent
+              .flatMap(({ resetsAt }) => resetsAt ?? [])
+              .sort()
+              .at(-1) ?? null,
+        };
+  }
+
+  /**
+   * How much of its allowance this account has used, in percent of the fullest
+   * plan window that covers `model`, by the newest reading any chat took; null
+   * when nobody has read it. Asks no CLI.
+   */
+  knownPlanUse(
+    agentKind: AgentKind,
+    configDir: string | null,
+    model: string,
+  ): number | null {
+    const used = this.knownWindows(agentKind, configDir, model).map(
+      (window) => window.percent,
+    );
+    return used.length === 0 ? null : Math.max(...used);
+  }
+
+  private knownWindows(
+    agentKind: AgentKind,
+    configDir: string | null,
+    model: string,
+  ) {
+    const known = this.planLedger.settle(
+      this.accountIn(agentKind, configDir, null)?.key ?? null,
+      null,
+      Date.now(),
+    );
+    const adapter = this.adapters.for(agentKind);
+    return (known?.plan.windows ?? []).filter(
+      (window) =>
+        adapter.planWindowCovers(window, model) &&
+        !(Date.parse(window.resetsAt ?? '') <= Date.now()),
     );
   }
 

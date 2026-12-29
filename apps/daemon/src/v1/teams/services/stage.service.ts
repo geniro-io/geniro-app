@@ -19,6 +19,7 @@ import {
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { GoalCheckService } from '../../agents/services/goal-check.service';
 import { GoalsService } from '../../agents/services/goals.service';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -87,6 +88,7 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly monitors?: MonitorRegistry,
     @Optional() private readonly goals?: GoalsService,
     @Optional() private readonly monitorStops?: MonitorStopNotes,
+    @Optional() private readonly goalChecks?: GoalCheckService,
   ) {}
 
   onModuleInit(): void {
@@ -159,6 +161,7 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
       readPersistedResetWakes(run.resetWakes).length > 0 ||
       readRestartContinuation(run.restartContinuation) !== null ||
       this.monitors?.isRunning(runId) === true ||
+      this.goalChecks?.isBusy(runId) === true ||
       // The user stopped what the lead waited on: a reminder would start the
       // turn that Stop does not.
       (this.monitorStops?.count(runId) ?? 0) > 0

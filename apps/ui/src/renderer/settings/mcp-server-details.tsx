@@ -1,5 +1,14 @@
-import { ChevronDown } from 'lucide-react';
-import { Fragment, useContext, useId, useRef, useState } from 'react';
+import {
+  Ellipsis,
+  FolderInput,
+  IdCard,
+  KeyRound,
+  LogIn,
+  LogOut,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
+import { useContext, useId, useState } from 'react';
 
 import {
   agentIconName,
@@ -47,7 +56,7 @@ import { ShowAllButton } from '../components/show-all';
 import { SideSheet } from '../components/side-sheet';
 import { Button } from '../components/ui/button';
 import { Expand } from '../components/ui/expand';
-import { Menu } from '../components/ui/menu';
+import type { MenuGroup, MenuItem } from '../components/ui/menu';
 import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
@@ -56,133 +65,30 @@ import {
   CLIENT_ID_NEEDED,
   saveSignInClient,
 } from '../components/use-mcp-sign-in';
+import { ON_YOUR_MAC } from '../remote/on-your-mac';
+import { BoardMenu } from '../tasks/board-menu';
 import { holdsKeys, type McpKeyClient, McpKeyPanel } from './mcp-key-panel';
 import { GeniroSwitch, type McpServerActions } from './mcp-registry-row';
-import {
-  checkedAgo,
-  type McpNeed,
-  needOf,
-  signInPress,
-} from './mcp-server-needs';
+import { ServerFact, ServerFacts } from './mcp-server-facts';
+import { checkedAgo, needOf, problemOf, signInPress } from './mcp-server-needs';
 import type { McpPlace } from './use-mcp-registry-controller';
 
 const GLOBAL_PLACE = 'global';
+const GLYPH = 'size-[16px]';
 
-/** Moves the server to the global list or into a project, picked from a menu. */
-/** A button whose menu picks a place for the server: where it moves, or which project gets its own. */
-function PlaceMenuButton({
-  label,
-  title,
-  groups,
-  onPick,
-}: {
-  label: string;
-  title: string;
-  groups: readonly {
-    label: string;
-    items: readonly { value: string; label: string }[];
-  }[];
-  onPick: (value: string) => void;
-}): React.JSX.Element {
-  const shown = groups
-    .filter((group) => group.items.length > 0)
-    .map((group) => ({ label: group.label, items: [...group.items] }));
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return (
-    <>
-      <Button
-        ref={trigger}
-        type="button"
-        variant="ghost"
-        size="sm"
-        disabled={shown.length === 0}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        data-menu-trigger
-        title={title}
-        onClick={() => setOpen((held) => !held)}>
-        {label}
-        <ChevronDown aria-hidden="true" />
-      </Button>
-      <Menu
-        open={open}
-        groups={shown}
-        triggerRef={trigger}
-        align="start"
-        side="bottom"
-        onSelect={(value) => {
-          setOpen(false);
-          onPick(value);
-        }}
-        onClose={() => setOpen(false)}
-      />
-    </>
-  );
-}
-
-/** Where the server works, in words: nowhere while it is off in Geniro, else the global list or the one project it belongs to. */
+/** Where the server works, in words: nowhere while it is off, else every project or the one it belongs to. */
 function placeOf(
   server: McpRegistryServer,
   places: readonly McpPlace[] | null,
 ): string {
   if (isOffEverywhere(server)) {
-    return 'Nowhere — it is off in Geniro';
+    return 'Nowhere, it is off';
   }
   if (server.scope === 'global') {
-    return 'Global — every project, unless one switches it off';
+    return 'Every project';
   }
   const name = places?.find((place) => place.id === server.projectId)?.name;
-  return name === undefined ? 'One project only' : `${name} only`;
-}
-
-/** A path or a command with a line break after each "/", so a long one wraps on its separators. */
-function breakAfterSlashes(value: string): React.ReactNode {
-  return value.split(/(?<=\/)/).map((part, index) => (
-    <Fragment key={index}>
-      {part}
-      {part.endsWith('/') ? <wbr /> : null}
-    </Fragment>
-  ));
-}
-
-function Fact({
-  label,
-  value,
-  copy = null,
-  mono = false,
-}: {
-  label: string;
-  value: string;
-  /** What the copy button puts on the clipboard, with its label; no button when null. */
-  copy?: { text: string; label: string } | null;
-  mono?: boolean;
-}): React.JSX.Element {
-  return (
-    <div className="flex min-h-[28px] min-w-0 items-baseline gap-[12px] py-[5px] text-[12.5px] [&+&]:shadow-[inset_0_1px_0_var(--border)] max-sm:text-[13.5px]">
-      <dt className="w-[96px] shrink-0 text-hint">{label}</dt>
-      <dd
-        title={value}
-        className={cn(
-          'min-w-0 flex-1 break-words',
-          mono && 'font-mono text-[11.5px]',
-        )}>
-        {mono ? breakAfterSlashes(value) : value}
-      </dd>
-      {copy === null ? null : (
-        <CopyButton
-          text={copy.text}
-          label={copy.label}
-          className="-my-[4px] shrink-0 self-start"
-        />
-      )}
-    </div>
-  );
-}
-
-/** A problem's line ends with a full stop, unless its own text already ends one. */
-function sentence(text: string): string {
-  return /[.!?…]$/.test(text) ? text : `${text}.`;
+  return name === undefined ? 'Only in one project' : `Only in ${name}`;
 }
 
 /** What a registry server offers, counting only what it has: `24 tools · 3 prompts`. */
@@ -196,36 +102,6 @@ function offersOf(server: McpRegistryServer): string {
     server.resourceCount ? resourcesLabel(server.resourceCount) : '',
   ].filter((part) => part !== '');
   return parts.join(' · ');
-}
-
-/** The press that settles a problem, in its button's words; none where the problem already says to sign in. */
-function problemPress(
-  problem: string | null,
-  need: McpNeed | null,
-  keyNeeded: boolean,
-  signInWord: string,
-  remote: boolean,
-  signing: boolean,
-): string {
-  if (signing) {
-    return '';
-  }
-  if (need === 'invalid') {
-    return 'Fix its file, then press Check now.';
-  }
-  if (keyNeeded) {
-    return remote ? 'Change the key on your Mac.' : '';
-  }
-  if (need === 'sign_in') {
-    if (remote) {
-      return 'Sign in on your Mac.';
-    }
-    if (problem !== null && /\bsign in\b/i.test(problem)) {
-      return '';
-    }
-    return `Press ${signInWord}.`;
-  }
-  return 'Press Check now.';
 }
 
 /** An agent's place in the list Geniro shows its agents in; one it does not know comes after all of them. */
@@ -497,8 +373,7 @@ function LoadedTwice({
   const count = sorted.length + found.length;
   return (
     <SettingsGroup
-      title="Loaded twice"
-      count={count}
+      title="Duplicates"
       description={`These also load their own ${server.name}, so they get it twice.`}
       actions={
         count >= 2 ? (
@@ -506,7 +381,6 @@ function LoadedTwice({
             type="button"
             variant="secondary"
             size="sm"
-            className="max-sm:h-touch"
             title="Switch off every copy listed here"
             onClick={() =>
               actions.switchOffCopies(
@@ -543,7 +417,7 @@ function LoadedTwice({
   );
 }
 
-/** The copies that stay in the agents' own settings, folded; switching one on here moves it up into Loaded twice. */
+/** The copies that stay in the agents' own settings, folded; switching one on here moves it up into Duplicates. */
 function CopyGroups({
   server,
   copies,
@@ -562,7 +436,7 @@ function CopyGroups({
   const bodyId = useId();
   return (
     <SettingsGroup
-      title="In your agents’ own settings"
+      title="In your agent apps’ own settings"
       count={copies.length}
       actions={
         <ShowAllButton
@@ -620,10 +494,165 @@ function CopyGroups({
   );
 }
 
+/** Everything that is done to a connection now and then, behind its ⋯. */
+function MoreMenu({
+  server,
+  places,
+  remote,
+  canSignIn,
+  canChange,
+  keyWord,
+  redirectKnown,
+  actions,
+  onKey,
+  onClientId,
+}: {
+  server: McpRegistryServer;
+  places: readonly McpPlace[] | null;
+  remote: boolean;
+  canSignIn: boolean;
+  /** The daemon can be asked. */
+  canChange: boolean;
+  /** The words of its key's row; null for one without a key. */
+  keyWord: string | null;
+  redirectKnown: boolean;
+  actions: McpServerActions;
+  onKey: () => void;
+  onClientId: () => void;
+}): React.JSX.Element {
+  const onMac = remote ? { disabled: true, hint: ON_YOUR_MAC } : {};
+  const others = (places ?? []).filter(
+    (place) => place.id !== server.projectId,
+  );
+  const placeRows = (verb: string): MenuItem[] =>
+    others.map((place) => ({
+      value: `${verb}:${place.id}`,
+      label: place.name,
+      wrap: true,
+    }));
+  const moves: MenuGroup[] = [
+    {
+      label: 'Move to',
+      items: [
+        ...(server.scope === 'global'
+          ? []
+          : [{ value: `move:${GLOBAL_PLACE}`, label: 'Every project' }]),
+        ...placeRows('move'),
+      ],
+    },
+    { label: 'Add its own copy to', items: placeRows('add') },
+  ].filter((group) => group.items.length > 0);
+  const pick = (value: string): void => {
+    const [verb, ...rest] = value.split(':');
+    const place = rest.join(':');
+    switch (verb) {
+      case 'edit':
+        return actions.edit(server);
+      case 'key':
+        return onKey();
+      case 'client':
+        return onClientId();
+      case 'signout':
+        return actions.signOut(server);
+      case 'delete':
+        return actions.remove(server);
+      case 'move':
+        return actions.move(server, place === GLOBAL_PLACE ? null : place);
+      case 'add':
+        return actions.addToProject(server, place);
+      default:
+        return undefined;
+    }
+  };
+  return (
+    <BoardMenu
+      label={server.name}
+      groups={[
+        {
+          items: [
+            {
+              value: 'edit',
+              label: 'Edit…',
+              icon: <Pencil aria-hidden="true" className={GLYPH} />,
+              ...onMac,
+            },
+            ...(moves.length === 0
+              ? []
+              : [
+                  {
+                    value: 'place',
+                    label: 'Move or add a copy',
+                    icon: <FolderInput aria-hidden="true" className={GLYPH} />,
+                    submenu: moves,
+                  },
+                ]),
+            ...(keyWord === null
+              ? []
+              : [
+                  {
+                    value: 'key',
+                    label: `${keyWord}…`,
+                    icon: <KeyRound aria-hidden="true" className={GLYPH} />,
+                    disabled: !canChange,
+                    ...onMac,
+                  },
+                ]),
+            ...(server.signIn === 'oauth'
+              ? [
+                  {
+                    value: 'client',
+                    label: 'Client ID…',
+                    icon: <IdCard aria-hidden="true" className={GLYPH} />,
+                    disabled: !canChange || !redirectKnown,
+                    ...onMac,
+                  },
+                ]
+              : []),
+            ...(canSignIn && server.signedIn
+              ? [
+                  {
+                    value: 'signout',
+                    label: 'Sign out',
+                    icon: <LogOut aria-hidden="true" className={GLYPH} />,
+                  },
+                ]
+              : []),
+          ],
+        },
+        {
+          items: [
+            {
+              value: 'delete',
+              label: 'Delete…',
+              tone: 'destructive' as const,
+              icon: <Trash2 aria-hidden="true" className={GLYPH} />,
+            },
+          ],
+        },
+      ]}
+      onSelect={pick}
+      trigger={(props) => (
+        <Button
+          {...props}
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`More for ${server.name}`}
+          title="More">
+          <Ellipsis
+            aria-hidden="true"
+            className="size-[14px] max-sm:size-[20px]"
+          />
+        </Button>
+      )}
+    />
+  );
+}
+
 /**
- * One server in the side panel: what it is, how it signs in, where it came
- * from and when it was checked, the copies that load it beside Geniro's own,
- * and everything that can be done to it.
+ * One connection in the side panel: its state with what fixes it on top, then
+ * where it works, what it is and gives agents, and the copies that load it
+ * beside Geniro's own; the rest is behind its ⋯.
  */
 export function McpServerDetails({
   server,
@@ -635,6 +664,8 @@ export function McpServerDetails({
   redirectUri,
   actions,
   places = null,
+  scrim = false,
+  worksIn = null,
   onClose,
 }: {
   server: McpRegistryServer;
@@ -650,24 +681,22 @@ export function McpServerDetails({
   /** Geniro's sign-in return address, for a client registered by hand; null while it is not known. */
   redirectUri: string | null;
   actions: McpServerActions;
+  /** Dims the page behind the panel. */
+  scrim?: boolean;
+  /** Drawn in place of the "Where it works" line of a global server that is on. */
+  worksIn?: React.ReactNode;
   onClose: () => void;
 }): React.JSX.Element {
   const [signing, setSigning] = useState(false);
   const [keying, setKeying] = useState(false);
-  const otherPlaces = (places ?? [])
-    .filter((place) => place.id !== server.projectId)
-    .map((place) => ({ value: place.id, label: place.name }));
   const [clientOpen, setClientOpen] = useState(false);
   const identities = useContext(AgentIdentityContext);
   const agentOf = (cli: string): string => agentShortName(identities, cli);
+  const works =
+    server.scope === 'global' && !isOffEverywhere(server) ? worksIn : null;
   const status = registryStatus(server);
   const need = needOf(server);
-  const problem =
-    server.status === 'failed' ||
-    server.status === 'invalid' ||
-    server.status === 'needs_sign_in'
-      ? (server.detail ?? status.word)
-      : null;
+  const problem = problemOf(server);
   const signIn = signInLabel(server.signIn);
   const offers = offersOf(server);
   const dropsLine = gatewayDropsLine(server.gatewayDrops);
@@ -677,8 +706,9 @@ export function McpServerDetails({
   const keyNeeded = need === 'key' || keyRefused(server);
   const manyKeys =
     server.secretNames.env.length + server.secretNames.headers.length > 1;
-  const keyWord =
-    server.secretsMissing.length > 0
+  const keyWord = !holdsKeys(server)
+    ? null
+    : server.secretsMissing.length > 0
       ? server.secretsMissing.length > 1
         ? 'Add keys'
         : 'Add key'
@@ -702,214 +732,203 @@ export function McpServerDetails({
           item.blocked === null && item.sources.some((source) => !source.moved),
       )
     : [];
-  const pressLine = problemPress(
-    problem,
-    need,
-    keyNeeded,
-    signInPress(server),
-    remote,
-    signing,
-  );
-  const accessActions = [
-    holdsKeys(server) && !keying ? (
-      remote ? (
-        keyNeeded ? (
-          <span
-            key="key-on-mac"
-            className="px-[8px] text-[12.5px] text-muted-foreground">
-            Change the key on your Mac
-          </span>
-        ) : null
-      ) : (
-        <Button
-          key="key"
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={api === null}
-          title={`Type a new key for ${server.name}; it goes to the Keychain`}
-          onClick={() => setKeying(true)}>
-          {keyWord}
-        </Button>
-      )
-    ) : null,
+  const panelOpen = (keying || signing) && api !== null;
+  const fix =
     need === 'approve' ? (
       <Button
-        key="review"
         type="button"
-        variant="secondary"
         size="sm"
-        title="Read this server’s file and approve it"
+        title="Read its file and approve it"
         onClick={() => actions.review(server)}>
         Review…
       </Button>
-    ) : null,
-    need === 'key' && clis !== '' ? (
+    ) : need === 'key' && clis !== '' ? (
       <Button
-        key="copy-key"
         type="button"
-        variant="secondary"
         size="sm"
         busy={busy.copying}
-        title={`Copy its keys from ${clis}’s settings into the macOS Keychain`}
+        title={`Copy from ${clis}’s settings, stored safely on your Mac`}
         onClick={() => actions.copyKeys(server)}>
         {`Copy ${server.secretsMissing.length > 1 ? 'keys' : 'key'} from ${clis}`}
       </Button>
-    ) : null,
-    offersSignIn && !signing ? (
-      remote ? (
-        <span
-          key="sign-in-on-mac"
-          className="px-[8px] text-[12.5px] text-muted-foreground">
-          Sign in on your Mac
-        </span>
-      ) : (
-        <Button
-          key="sign-in"
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={api === null}
-          title={`Sign in to ${server.name} in your browser`}
-          onClick={() => setSigning(true)}>
-          {signInPress(server)}
-        </Button>
-      )
-    ) : null,
-    offersSignIn && server.signedIn ? (
+    ) : remote ? null : keyNeeded && keyWord !== null ? (
       <Button
-        key="sign-out"
         type="button"
-        variant="secondary"
         size="sm"
-        busy={busy.signingOut}
-        title={`Forget Geniro’s sign-in to ${server.name}`}
-        onClick={() => actions.signOut(server)}>
-        Sign out
+        disabled={api === null}
+        title={`Type a new key for ${server.name}, stored safely on your Mac`}
+        onClick={() => setKeying(true)}>
+        {keyWord}
       </Button>
-    ) : null,
-    server.signIn === 'oauth' && !remote ? (
+    ) : need === 'sign_in' ? (
       <Button
-        key="client-id"
         type="button"
-        variant="secondary"
         size="sm"
-        disabled={api === null || redirectUri === null}
-        title={`Set the client ID ${server.name} signs in with`}
-        onClick={() => setClientOpen(true)}>
-        Client ID…
+        disabled={api === null}
+        title={`Sign in to ${server.name} in your browser`}
+        onClick={() => setSigning(true)}>
+        <LogIn aria-hidden="true" />
+        {signInPress(server)}
       </Button>
-    ) : null,
-  ];
+    ) : null;
+  const macLine = !remote
+    ? null
+    : need === 'sign_in'
+      ? 'Sign in to it on your Mac.'
+      : keyNeeded && fix === null
+        ? 'Give it its key on your Mac.'
+        : null;
   return (
     <SideSheet
       open
       onClose={onClose}
       width={420}
-      title={server.name}
+      title={
+        <span
+          title={server.name}
+          className="block truncate max-sm:whitespace-normal max-sm:wrap-anywhere">
+          {server.name}
+        </span>
+      }
+      label={server.name}
       lead={<McpServerIcon name={server.name} size={40} />}
       sub={
         <McpStatusWord
-          tone={checking ? 'busy' : status.tone}
-          word={checking ? 'Checking…' : status.word}
+          tone={checking || busy.signingOut ? 'busy' : status.tone}
+          word={
+            checking
+              ? 'Checking…'
+              : busy.signingOut
+                ? 'Signing out…'
+                : status.word
+          }
         />
       }
-      actions={<GeniroSwitch server={server} actions={actions} />}
-      phoneBar={{ title: 'MCP servers' }}
-      footer={
-        <Row
-          gap={2}
-          className="flex-wrap max-sm:gap-[6px] max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:px-[8px]">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            busy={checking}
-            title={`Connect to ${server.name} and list what it offers`}
-            onClick={() => actions.check(server)}>
-            Check now
-          </Button>
-          {remote ? null : (
+      actions={
+        <>
+          <GeniroSwitch server={server} actions={actions} />
+          <MoreMenu
+            server={server}
+            places={places}
+            remote={remote}
+            canSignIn={offersSignIn}
+            canChange={api !== null}
+            keyWord={keyWord}
+            redirectKnown={redirectUri !== null}
+            actions={actions}
+            onKey={() => setKeying(true)}
+            onClientId={() => setClientOpen(true)}
+          />
+        </>
+      }
+      scrim={scrim}
+      phoneBar={{ title: 'Connections' }}>
+      <div data-slot="mcp-server-fix" className="flex flex-col gap-[10px]">
+        {problem.text === null ? null : (
+          <p className="text-[13px] leading-[18px] wrap-anywhere max-sm:text-[15px] max-sm:leading-[22px]">
+            {problem.text}
+          </p>
+        )}
+        {macLine === null ? null : (
+          <p className="text-[13px] leading-[18px] max-sm:text-[15px] max-sm:leading-[22px]">
+            {macLine}
+          </p>
+        )}
+        {panelOpen ? null : (
+          <Row
+            gap={2}
+            className="flex-wrap max-sm:[&_[data-slot=button][data-size=sm]]:h-touch">
+            {fix}
             <Button
               type="button"
               variant="secondary"
               size="sm"
-              title={`Change what ${server.name} runs, its address or its keys — as a form or as JSON`}
-              onClick={() => actions.edit(server)}>
-              Edit…
+              busy={checking}
+              title={`Connect to ${server.name} and list what it gives`}
+              onClick={() => actions.check(server)}>
+              Check now
             </Button>
-          )}
-          {places === null ? null : (
-            <PlaceMenuButton
-              label="Move or add…"
-              title={`Move ${server.name} to another place, or give a project its own copy`}
-              groups={[
-                {
-                  label: 'Move to',
-                  items: [
-                    ...(server.scope === 'global'
-                      ? []
-                      : [
-                          {
-                            value: GLOBAL_PLACE,
-                            label: 'Global — every project',
-                          },
-                        ]),
-                    ...otherPlaces.map((place) => ({
-                      ...place,
-                      value: `move:${place.value}`,
-                    })),
-                  ],
-                },
-                {
-                  label: 'Add its own copy to',
-                  items: otherPlaces.map((place) => ({
-                    ...place,
-                    value: `add:${place.value}`,
-                  })),
-                },
-              ]}
-              onPick={(value) => {
-                if (value === GLOBAL_PLACE) {
-                  actions.move(server, null);
-                } else if (value.startsWith('move:')) {
-                  actions.move(server, value.slice('move:'.length));
-                } else if (value.startsWith('add:')) {
-                  actions.addToProject(server, value.slice('add:'.length));
-                }
-              }}
-            />
-          )}
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            className="ml-auto"
-            title={`Delete ${server.name} from Geniro’s list`}
-            onClick={() => actions.remove(server)}>
-            Delete
-          </Button>
-        </Row>
-      }>
-      {problem === null ? null : (
-        <p
-          data-slot="mcp-server-problem"
-          className="text-[13px] leading-[18px]">
-          <span
-            className={
-              status.tone === 'bad' ? 'text-destructive' : 'text-attention'
-            }>
-            {sentence(problem)}
-          </span>
-          {pressLine === '' ? null : (
-            <span className="text-muted-foreground"> {pressLine}</span>
-          )}
-        </p>
-      )}
+            {problem.raw === null ? null : (
+              <CopyButton text={problem.raw} label="Copy details" showLabel />
+            )}
+          </Row>
+        )}
+        {keying && api !== null ? (
+          <McpKeyPanel
+            api={api}
+            server={server}
+            onSaved={() => {
+              setKeying(false);
+              actions.reread();
+            }}
+            onCancel={() => setKeying(false)}
+            className="rounded-card bg-card p-[12px]"
+          />
+        ) : null}
+        {signing && api !== null ? (
+          <McpSignInPanel
+            api={api}
+            scope={registryScopeOf(server)}
+            name={server.name}
+            onDone={() => {
+              setSigning(false);
+              actions.reread();
+            }}
+            onCancel={() => setSigning(false)}
+            className="rounded-card bg-card p-[12px]"
+          />
+        ) : null}
+      </div>
+      <ServerFacts>
+        {works ?? (
+          <ServerFact label="Where it works" value={placeOf(server, places)} />
+        )}
+        {server.target === null ? null : (
+          <ServerFact
+            label={server.kind === 'command' ? 'Program' : 'Address'}
+            value={
+              server.kind === 'command'
+                ? server.target
+                : addressOf(server.target)
+            }
+            copy={{
+              text: server.target,
+              label:
+                server.kind === 'command' ? 'Copy command' : 'Copy address',
+            }}
+          />
+        )}
+        {signIn === '' ? null : (
+          <ServerFact
+            label="Sign-in"
+            value={
+              offersSignIn && server.signedIn ? `${signIn}, signed in` : signIn
+            }
+          />
+        )}
+        {offers === '' ? null : (
+          <ServerFact label="Gives agents" value={offers} />
+        )}
+        {clis === '' ? null : (
+          <ServerFact label="Brought in from" value={clis} />
+        )}
+        {server.cliCopyOff ? (
+          <ServerFact
+            label="The apps’ own copies"
+            value="Off in Geniro’s chats"
+          />
+        ) : null}
+        {checked === '' ? null : (
+          <ServerFact
+            label="Last checked"
+            value={checked.replace(/^checked /, '')}
+          />
+        )}
+      </ServerFacts>
       {dropsLine === null ? null : (
         <p
           data-slot="mcp-server-gateway-drops"
-          className="text-[13px] leading-[18px] text-attention">
+          className="text-[13px] leading-[18px] text-muted-foreground">
           {dropsLine}
         </p>
       )}
@@ -921,49 +940,6 @@ export function McpServerDetails({
           actions={actions}
         />
       )}
-      <dl data-slot="mcp-server-facts" className="flex flex-col">
-        <Fact label="Works in" value={placeOf(server, places)} />
-        {server.target === null ? null : (
-          <Fact
-            label={server.kind === 'command' ? 'Runs' : 'Address'}
-            value={
-              server.kind === 'command'
-                ? server.target
-                : addressOf(server.target)
-            }
-            copy={{
-              text: server.target,
-              label:
-                server.kind === 'command' ? 'Copy command' : 'Copy address',
-            }}
-            mono
-          />
-        )}
-        {signIn === '' ? null : (
-          <Fact
-            label="Sign-in"
-            value={
-              offersSignIn && server.signedIn ? `${signIn} · signed in` : signIn
-            }
-          />
-        )}
-        {offers === '' ? null : <Fact label="Offers" value={offers} />}
-        {clis === '' ? null : <Fact label="Moved from" value={clis} />}
-        {server.cliCopyOff ? (
-          <Fact label="Agents’ copies" value="Off in Geniro’s chats" />
-        ) : null}
-        {checked === '' ? null : (
-          <Fact label="Checked" value={checked.replace(/^checked /, '')} />
-        )}
-      </dl>
-      {accessActions.some((action) => action !== null) ? (
-        <Row
-          data-slot="mcp-server-access"
-          gap={1.5}
-          className="flex-wrap max-sm:[&_[data-slot=button][data-size=sm]]:h-touch">
-          {accessActions}
-        </Row>
-      ) : null}
       {foldedCopies.length === 0 ? null : (
         <CopyGroups
           key={server.id}
@@ -972,31 +948,6 @@ export function McpServerDetails({
           actions={actions}
         />
       )}
-      {keying && api !== null ? (
-        <McpKeyPanel
-          api={api}
-          server={server}
-          onSaved={() => {
-            setKeying(false);
-            actions.reread();
-          }}
-          onCancel={() => setKeying(false)}
-          className="rounded-card bg-card p-[12px]"
-        />
-      ) : null}
-      {signing && api !== null ? (
-        <McpSignInPanel
-          api={api}
-          scope={registryScopeOf(server)}
-          name={server.name}
-          onDone={() => {
-            setSigning(false);
-            actions.reread();
-          }}
-          onCancel={() => setSigning(false)}
-          className="rounded-card bg-card p-[12px]"
-        />
-      ) : null}
       {clientOpen && api !== null && redirectUri !== null ? (
         <McpClientIdDialog
           name={server.name}

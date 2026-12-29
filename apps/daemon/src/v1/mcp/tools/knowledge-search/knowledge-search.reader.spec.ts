@@ -57,7 +57,7 @@ describe('knowledgeSearchResultText', () => {
 
   it('ends with the note saying search by meaning left knowledge to words, with or without hits', () => {
     const note =
-      'Search by meaning is off for knowledge documents in Settings → Search, so only word matches are listed.';
+      'Search by meaning is off for knowledge documents in Settings → Knowledge and search, so only word matches are listed.';
 
     expect(
       knowledgeSearchResultText({ hits: [HIT], total: 1 }, 'commit', [note])

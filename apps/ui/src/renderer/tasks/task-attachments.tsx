@@ -36,6 +36,7 @@ export function TaskAttachments({
   onAttach,
   onDetach,
   onUpload,
+  compact = false,
   remote = isRemoteRuntime(),
 }: {
   files: readonly TaskFile[];
@@ -55,6 +56,8 @@ export function TaskAttachments({
    * is then listed with a spinner until it lands, and the button is withheld.
    */
   onUpload?: (files: readonly File[]) => void | Promise<void>;
+  /** A row of facts: "None" while there are none, and a + in place of the worded button. */
+  compact?: boolean;
   /** Whether this is a browser on another device. A prop for the specs. */
   remote?: boolean;
 }): React.JSX.Element {
@@ -146,11 +149,14 @@ export function TaskAttachments({
         PHONE_TOUCH_REACH_LIST_CLASS,
         over && 'bg-accent/40 ring-1 ring-primary',
       )}>
+      {compact && files.length + stillUploading.length === 0 ? (
+        <span className="text-hint">None</span>
+      ) : null}
       {files.map((file) => (
         <span
           key={file.id}
           data-slot="task-attachment"
-          className="group flex h-control min-w-0 max-w-full items-center gap-[6px] rounded-md px-[6px] text-[12px] is-hover:bg-accent">
+          className="group flex h-control min-w-0 max-w-full items-center gap-[6px] rounded-md text-[13px] max-sm:text-[15px]">
           <Paperclip
             className="size-[12px] shrink-0 text-muted-foreground"
             aria-hidden
@@ -191,7 +197,7 @@ export function TaskAttachments({
           // By position: two picked files may share a name.
           key={`uploading-${index}`}
           data-slot="task-attachment-uploading"
-          className="flex h-control min-w-0 max-w-full items-center gap-[6px] rounded-md px-[6px] text-[12px] text-muted-foreground">
+          className="flex h-control min-w-0 max-w-full items-center gap-[6px] text-[13px] text-muted-foreground max-sm:text-[15px]">
           <Spinner className="size-[12px]" />
           <span className="min-w-0 truncate">{name}</span>
         </span>
@@ -218,9 +224,15 @@ export function TaskAttachments({
             />
           ) : null}
           <Button
-            variant="ghost"
-            size="sm"
-            className="w-fit px-[6px] text-[12px] text-muted-foreground"
+            variant={compact ? 'ghost' : 'secondary'}
+            size={compact ? 'icon' : 'default'}
+            {...(compact
+              ? {
+                  'aria-label': 'Attach files',
+                  title: 'Attach files',
+                  className: PHONE_TOUCH_REACH_CLASS,
+                }
+              : {})}
             busy={uploading !== null || attaching > 0}
             onClick={() => {
               if (remote) {
@@ -235,15 +247,15 @@ export function TaskAttachments({
                 }),
               );
             }}>
-            <Plus className="size-[12px]" aria-hidden />
-            Attach
+            <Plus className="size-[14px]" aria-hidden />
+            {compact ? null : 'Attach files'}
           </Button>
         </>
       )}
-      {files.length < 2 ? null : (
+      {compact || files.length < 2 ? null : (
         <span
           data-slot="task-attachments-count"
-          className="ml-auto px-[6px] text-[11px] tabular-nums text-muted-foreground">
+          className="ml-auto text-[12px] tabular-nums text-muted-foreground max-sm:text-[13px]">
           {files.length} files
         </span>
       )}

@@ -696,3 +696,143 @@ describe('the frame wrapper — a step through the page’s own history', () => 
     expect(traversed()).toBe(1);
   });
 });
+
+describe('the frame wrapper — the height it reports', () => {
+  function layout(size: {
+    content: number | null;
+    viewport: number;
+    quirks?: boolean;
+    bodyMargin?: number;
+  }): void {
+    const content = (): number => size.content ?? size.viewport;
+    const box = (): number =>
+      size.quirks === true ? Math.max(content(), size.viewport) : content();
+    const outer = (): number => content() + (size.bodyMargin ?? 0);
+    const read = (
+      element: Element,
+      property: string,
+      get: () => number,
+    ): void => {
+      Object.defineProperty(element, property, { configurable: true, get });
+      cleanups.push(() => Reflect.deleteProperty(element, property));
+    };
+    read(document.body, 'scrollHeight', box);
+    read(document.body, 'offsetHeight', box);
+    read(document.documentElement, 'clientHeight', () => size.viewport);
+    read(document.documentElement, 'scrollHeight', () =>
+      Math.max(outer(), size.viewport),
+    );
+    if (size.bodyMargin !== undefined) {
+      Object.defineProperty(document.documentElement, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ height: outer() }),
+      });
+      cleanups.push(() =>
+        Reflect.deleteProperty(
+          document.documentElement,
+          'getBoundingClientRect',
+        ),
+      );
+    }
+    if (size.quirks === true) {
+      Object.defineProperty(document, 'compatMode', {
+        configurable: true,
+        get: () => 'BackCompat',
+      });
+      Object.defineProperty(document, 'createRange', {
+        configurable: true,
+        value: () => ({
+          selectNode: () => undefined,
+          getBoundingClientRect: () => ({
+            height: content(),
+            bottom: content(),
+          }),
+        }),
+      });
+      cleanups.push(() => {
+        Reflect.deleteProperty(document, 'compatMode');
+        Reflect.deleteProperty(document, 'createRange');
+      });
+    }
+  }
+
+  const resize = (): boolean => window.dispatchEvent(new Event('resize'));
+  const heights = (): unknown[] =>
+    ofType('height').map((message) => message.height);
+
+  it('follows a page that shrinks to its content, not one frame border at a time', () => {
+    const size = { content: 900 as number | null, viewport: 238 };
+    layout(size);
+    runWrapper('<p>page</p>');
+    resize();
+    size.viewport = 898;
+    size.content = 100;
+    resize();
+    size.viewport = 98;
+    resize();
+
+    expect(heights()).toEqual([900, 100]);
+  });
+
+  it('follows a quirks page whose body is stretched to the frame', () => {
+    const size = { content: 900, viewport: 238, quirks: true };
+    layout(size);
+    runWrapper('<p>page</p>');
+    resize();
+    size.viewport = 898;
+    size.content = 100;
+    resize();
+
+    expect(heights()).toEqual([900, 100]);
+
+    size.viewport = 98;
+    resize();
+
+    expect(heights()).toEqual([900, 100]);
+  });
+
+  it('never reports the frame’s own height back as a smaller page', () => {
+    const size = { content: 900 as number | null, viewport: 238 };
+    layout(size);
+    runWrapper('<p>page</p>');
+    resize();
+    size.content = null;
+    size.viewport = 900;
+    resize();
+
+    expect(heights()).toEqual([900]);
+  });
+
+  it('reports a page that shrinks to exactly the height the frame shows', () => {
+    const size = { content: 900, viewport: 238 };
+    layout(size);
+    runWrapper('<p>page</p>');
+    resize();
+    size.viewport = 518;
+    size.content = 518;
+    resize();
+
+    expect(heights()).toEqual([900, 518]);
+  });
+
+  it('counts the body’s own margin, so the page holds one height', () => {
+    const size = { content: 100, viewport: 238, bodyMargin: 80 };
+    layout(size);
+    runWrapper('<p>page</p>');
+    resize();
+    for (let step = 0; step < 3; step += 1) {
+      size.viewport = heights().at(-1) as number;
+      resize();
+    }
+
+    expect(heights()).toEqual([180]);
+  });
+
+  it('gives a page with nothing in flow the frame’s height', () => {
+    layout({ content: 0, viewport: 238 });
+    runWrapper('<p>page</p>');
+    resize();
+
+    expect(heights()).toEqual([238]);
+  });
+});

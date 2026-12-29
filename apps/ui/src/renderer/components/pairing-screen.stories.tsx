@@ -16,7 +16,7 @@ type Story = StoryObj<typeof meta>;
 
 const noop = () => undefined;
 
-/** The screen as it opens: no code yet, the button disabled. */
+/** The screen as it opens: no number yet, the button disabled. */
 export const Playground: Story = {};
 
 /** Nothing typed: the field is empty and the button is disabled. */
@@ -64,7 +64,7 @@ export const IncorrectCode: Story = {
     <PairingView
       code={createLiveValue('482913')}
       submitting={false}
-      error="Incorrect code."
+      error="Wrong or old number. Type the one on the Mac."
       onCodeChange={noop}
       onSubmit={noop}
     />
@@ -77,7 +77,7 @@ export const TooManyAttempts: Story = {
     <PairingView
       code={createLiveValue('482913')}
       submitting={false}
-      error="Too many attempts — try again later. Try again in 30 minutes."
+      error="Too many tries. Try again in 5 minutes."
       locked
       onCodeChange={noop}
       onSubmit={noop}
@@ -85,7 +85,7 @@ export const TooManyAttempts: Story = {
   ),
 };
 
-/** A phone's width: the card fills the screen between its margins. */
+/** A phone's width. */
 export const PhoneWidth: Story = {
   decorators: [(story) => <div className="h-[700px] w-[390px]">{story()}</div>],
   render: () => (

@@ -2,7 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { BadRequestException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
 import { readModelParameters } from '../../agents/utils/model-parameters';
@@ -13,6 +17,11 @@ import {
   resolveRunTarget,
   RUN_TARGET_PROBLEM_REASON,
 } from '../../tasks/utils/run-target';
+import {
+  namedWorker,
+  projectLevel,
+  settleWorker,
+} from '../../tasks/utils/worker';
 import { ScheduleDao } from '../dao/schedule.dao';
 import { ScheduleFireDao } from '../dao/schedule-fire.dao';
 import type {
@@ -27,6 +36,7 @@ import {
   type ScheduleRepeat,
   type ScheduleTarget,
   type ScheduleWire,
+  type ShownSchedule,
 } from '../schedules.types';
 import { nextFireAfter } from '../utils/next-fire';
 import { currentTimeZone } from '../utils/schedule-names';
@@ -59,6 +69,7 @@ function targetOfInput(input: CreateScheduleInput['target']): ScheduleTarget {
   return {
     agentKind: input?.agentKind ?? null,
     teamSlug: input?.teamSlug ?? null,
+    agentId: input?.agentId ?? null,
     model: input?.model ?? null,
     effort: input?.effort ?? null,
     contextWindow: input?.contextWindow ?? null,
@@ -72,6 +83,7 @@ export function targetOf(row: Schedule): ScheduleTarget {
   return {
     agentKind: row.agentKind,
     teamSlug: row.teamSlug,
+    agentId: row.agentId,
     model: row.model,
     effort: row.effort,
     contextWindow: row.contextWindow,
@@ -79,6 +91,39 @@ export function targetOf(row: Schedule): ScheduleTarget {
     approval: row.approval,
     configDir: row.configDir,
   };
+}
+
+/** Refusal of an approval whose card showed another prompt, project or target than the schedule has now. */
+export class ScheduleChangedException extends ConflictException {
+  constructor() {
+    super(
+      'SCHEDULE_CHANGED',
+      'its prompt or run settings changed after the card was shown',
+    );
+  }
+}
+
+/** Refusal of an approved run whose schedule, or its project, was deleted before the run started. */
+export class ScheduleGoneException extends NotFoundException {
+  constructor() {
+    super('SCHEDULE_NOT_FOUND', 'its schedule or project was deleted');
+  }
+}
+
+export function standsAsShown(row: Schedule, shown: ShownSchedule): boolean {
+  return (
+    row.projectId === shown.projectId &&
+    row.prompt === shown.prompt &&
+    isDeepStrictEqual(targetOf(row), shown.target)
+  );
+}
+
+/** The columns {@link standsAsShown} reads, as `row` holds them. */
+function shownColumns(row: Schedule): Partial<Schedule> {
+  const target = Object.keys(targetOf(row)) as (keyof ScheduleTarget)[];
+  return Object.fromEntries(
+    (['projectId', 'prompt', ...target] as const).map((key) => [key, row[key]]),
+  );
 }
 
 /**
@@ -274,10 +319,21 @@ export class SchedulesService implements OnModuleInit {
     return (await this.fireDao.latestOf([row.id])).has(row.id);
   }
 
-  /** Delete a schedule. Its chats, their branches and its history stay. */
-  async remove(id: string): Promise<void> {
-    if (!(await this.dao.remove(id))) {
-      throw new NotFoundException('SCHEDULE_NOT_FOUND', `no schedule ${id}`);
+  /** Delete a schedule, only as `shown` when an approval covers that. Its chats, their branches and its history stay. */
+  async remove(id: string, shown?: ShownSchedule): Promise<void> {
+    if (shown === undefined) {
+      if (!(await this.dao.remove(id))) {
+        throw new NotFoundException('SCHEDULE_NOT_FOUND', `no schedule ${id}`);
+      }
+    } else {
+      const row = await this.require(id);
+      if (
+        !standsAsShown(row, shown) ||
+        !(await this.dao.remove(id, shownColumns(row)))
+      ) {
+        await this.require(id);
+        throw new ScheduleChangedException();
+      }
     }
     this.events.publish({ scheduleId: id, reason: 'deleted' });
   }
@@ -374,17 +430,31 @@ export class SchedulesService implements OnModuleInit {
       fire.runId === null ? [] : [fire.runId],
     );
     const live = await this.runDao.existingIds(runIds);
+    const missedReasons = await this.fireDao.missedReasonsOf(
+      rows.flatMap((row) =>
+        row.missedDueAt === null
+          ? []
+          : [{ scheduleId: row.id, dueAt: row.missedDueAt }],
+      ),
+    );
     const holding = await Promise.all(
       rows.map((row) => this.runs.busyOf(row.id)),
     );
     return rows.map((row, index) =>
-      this.toWire(row, latest.get(row.id), live, holding[index]!),
+      this.toWire(
+        row,
+        latest.get(row.id),
+        missedReasons.get(row.id) ?? null,
+        live,
+        holding[index]!,
+      ),
     );
   }
 
   private toWire(
     row: Schedule,
     last: ScheduleFire | undefined,
+    missedReason: string | null,
     liveRuns: ReadonlySet<string>,
     { busy, busyRun }: Pick<ScheduleWire, 'busy' | 'busyRun'>,
   ): ScheduleWire {
@@ -405,6 +475,7 @@ export class SchedulesService implements OnModuleInit {
           : {
               dueAt: row.missedDueAt.toISOString(),
               count: row.missedCount,
+              reason: missedReason,
               notifiedAt: row.missedNotifiedAt?.toISOString() ?? null,
             },
       pausedNotifiedAt: row.pausedNotifiedAt?.toISOString() ?? null,
@@ -418,6 +489,7 @@ export class SchedulesService implements OnModuleInit {
                   ? last.runId
                   : null,
               state: last.state,
+              reason: last.reason,
               at: last.dueAt.toISOString(),
             },
       busy,
@@ -446,7 +518,7 @@ export class SchedulesService implements OnModuleInit {
           ...target,
           modelParameters: JSON.stringify(target.modelParameters),
         },
-        project,
+        projectLevel(project),
       ],
       'schedule',
     );
@@ -468,6 +540,7 @@ export class SchedulesService implements OnModuleInit {
   private applyTarget(row: Schedule, target: ScheduleTarget): void {
     row.agentKind = target.agentKind;
     row.teamSlug = target.teamSlug;
+    row.agentId = target.agentId;
     row.model = target.model;
     row.effort = target.effort;
     row.contextWindow = target.contextWindow;
@@ -477,6 +550,11 @@ export class SchedulesService implements OnModuleInit {
         : JSON.stringify(target.modelParameters);
     row.approval = target.approval;
     row.configDir = target.configDir;
+    const named = namedWorker(target);
+    if (named === 'teamSlug' || named === 'agentId') {
+      settleWorker(row, named);
+      row.contextWindow = null;
+    }
   }
 
   private applyRepeat(row: Schedule, repeat: ScheduleRepeat): void {

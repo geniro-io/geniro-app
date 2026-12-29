@@ -8,6 +8,7 @@ import {
   type QuestionPage,
   tooManyQuestionPagesText,
 } from '../../../agents/utils/question-attachments';
+import { UNANSWERED_BY_CALLER } from '../../../teams/utils/callee-text';
 
 export const MAX_QUESTION_ARTIFACT_ID_LENGTH = 200;
 
@@ -139,6 +140,9 @@ export function hostQuestionResultText(outcome: HostQuestionOutcome): string {
   }
   if (outcome.status === 'posted') {
     return POSTED_QUESTION_RESULT;
+  }
+  if (outcome.status === 'unanswered') {
+    return UNANSWERED_BY_CALLER;
   }
   return `The question could not be put to the user (${outcome.reason}). Go on without the answer, or ask again with this tool once it can be put to them — never as text in your reply, where it waits on nobody.`;
 }

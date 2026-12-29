@@ -53,6 +53,8 @@ export function systemSourceRef(
  */
 @Injectable()
 export class SystemAnalysisApplyService {
+  private readonly applying = new Set<string>();
+
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
@@ -66,9 +68,17 @@ export class SystemAnalysisApplyService {
   ) {}
 
   async apply(runId: string, input: SystemApply): Promise<SystemApplyResult> {
+    if (this.applying.has(runId)) {
+      throw new ConflictException(
+        'RUN_BUSY',
+        'this report is already being applied',
+      );
+    }
+    this.applying.add(runId);
     try {
       return await this.applyOnce(runId, input);
     } finally {
+      this.applying.delete(runId);
       this.events.publishChanged(runId);
     }
   }
@@ -201,7 +211,7 @@ export class SystemAnalysisApplyService {
     }
     if (
       input.action === 'implement' &&
-      project.agentKind === null &&
+      project.agentId === null &&
       project.teamSlug === null
     ) {
       throw new ConflictException(
@@ -336,7 +346,7 @@ function toolDataLines(tool: CardRecommendationItem['tool']): string[] {
     `## Data (from the counters as of ${figures.asOf})`,
     head,
     ...line('Calls', figures.calls),
-    ...line('Of them by sub-agents', figures.subagent),
+    ...line('Of them by helpers', figures.subagent),
     ...line('Errors', figures.errors),
     ...line('Refused', figures.refused),
     ...line('Average time, ms', figures.avgMs),

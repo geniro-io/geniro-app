@@ -36,8 +36,10 @@ const CLAUDE: AgentIdentityCapability = {
   summary: 'Test identity',
   details: [],
   icon: 'terminal',
+  mark: null,
   callerEscalatesQuestions: false,
   lightModel: null,
+  answersOneOff: false,
 };
 
 const stepLines = (count: number): string =>
@@ -82,6 +84,24 @@ describe('AgentEventCard', () => {
     );
     expect(el.querySelector('[data-slot="probe-label"]')?.textContent).toBe(
       'Custom label',
+    );
+  });
+});
+
+describe('AgentEventCard with a member on its label’s line', () => {
+  it('moves a member with no room there under the label instead of cutting its name to nothing', () => {
+    const el = render(
+      <AgentEventCard
+        kind="no-answer"
+        slot="probe"
+        identity={bareThreadIdentity('Probe')}
+        member="woke Nick Fury · Manager"
+      />,
+    );
+    const member = el.querySelector('[data-slot="probe-member"]');
+    expect(member?.textContent).toBe('· woke Nick Fury · Manager');
+    expect(member?.parentElement?.className.split(/\s+/)).toContain(
+      'flex-wrap',
     );
   });
 });
@@ -146,7 +166,7 @@ describe('MemberEventCard', () => {
     ).toBe(label);
   });
 
-  it('heads the event with the member it is about, its face and the call it belongs to', () => {
+  it('heads the event with the member it is about and its face, the call id kept off screen', () => {
     const el = render(
       <MemberEventCard
         kind="finished"
@@ -162,8 +182,11 @@ describe('MemberEventCard', () => {
       el.querySelector<HTMLElement>('[data-slot="agent-event-face"]')?.dataset
         .face,
     ).toBe('member');
+    expect(el.querySelector('[data-slot="agent-event-handle"]')).toBeNull();
     expect(
-      el.querySelector('[data-slot="agent-event-handle"]')?.textContent,
+      el
+        .querySelector('[data-slot="agent-event-card"]')
+        ?.getAttribute('data-call'),
     ).toBe('call-7');
   });
 
@@ -412,7 +435,7 @@ describe('MemberEventCard', () => {
     const title = el.querySelector('[data-slot="agent-event-title"]');
     const labels = el.querySelector('[data-slot="agent-event-labels"]');
     expect(labels).not.toBeNull();
-    expect(labels?.parentElement).toBe(title?.parentElement);
+    expect(title?.parentElement?.contains(labels)).toBe(true);
     expect(
       el.querySelector<HTMLElement>('[data-slot="agent-event-face"]')?.dataset
         .size,

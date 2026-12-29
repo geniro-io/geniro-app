@@ -45,3 +45,31 @@ export function useCoalescedRead(
     })();
   }, []);
 }
+
+/**
+ * {@link useCoalescedRead} whose caller can wait: `refresh` settles once a read
+ * begun after the call has ended, and says whether that read landed. `run`
+ * answers the same.
+ */
+export function useAwaitedRead(
+  run: (live: () => boolean) => Promise<boolean>,
+): { read: () => void; refresh: () => Promise<boolean> } {
+  const waiting = useRef<((landed: boolean) => void)[]>([]);
+  const read = useCoalescedRead(async (live) => {
+    const asked = waiting.current;
+    waiting.current = [];
+    const landed = await run(live);
+    for (const settle of asked) {
+      settle(landed);
+    }
+  });
+  const refresh = useLatestCallback(
+    (): Promise<boolean> =>
+      new Promise((resolve) => {
+        waiting.current.push(resolve);
+        read();
+      }),
+    [read],
+  );
+  return { read, refresh };
+}

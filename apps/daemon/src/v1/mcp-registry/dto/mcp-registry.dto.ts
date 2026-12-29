@@ -12,6 +12,7 @@ import {
   McpOAuthClientRequestSchema,
   McpProjectDisabledRequestSchema,
   McpRegistryListSchema,
+  McpRegistryOverviewSchema,
   McpRegistryServerSchema,
   McpServerAddRequestSchema,
   McpServerAddToProjectRequestSchema,
@@ -27,6 +28,10 @@ import {
 } from '../mcp-registry.types';
 
 export class McpRegistryListDto extends createZodDto(McpRegistryListSchema) {}
+
+export class McpRegistryOverviewDto extends createZodDto(
+  McpRegistryOverviewSchema,
+) {}
 
 export class McpRegistryServerDto extends createZodDto(
   z.object(McpRegistryServerSchema.shape),

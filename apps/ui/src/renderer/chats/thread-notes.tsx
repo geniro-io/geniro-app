@@ -292,8 +292,8 @@ export function ThreadNotes({
   return (
     <div className="flex flex-col gap-2">
       <ExpandableTextarea
-        title="Thread notes"
-        ariaLabel="Thread notes"
+        title="Chat notes"
+        ariaLabel="Chat notes"
         placeholder="Notes for yourself — the agent never sees them"
         value={held?.mine ?? stored}
         maxLength={MAX_THREAD_NOTES_LENGTH}
@@ -321,7 +321,11 @@ export function ThreadNotes({
       {error === null ? null : (
         <ErrorText className="text-xs">{error}</ErrorText>
       )}
-      {conflict === null ? null : (
+      {conflict === null ? (
+        <p data-slot="thread-notes-hint" className="m-0 type-meta text-hint">
+          Saved as you type · never sent to the agent
+        </p>
+      ) : (
         <NotesConflictCard conflict={conflict} onSettle={settle} />
       )}
     </div>

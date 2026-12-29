@@ -11,6 +11,9 @@ const team = (slug: string, updatedAt: string): LibraryEntry => ({
   agentCounts: [],
   portrait: [],
   updatedAt,
+  projectId: null,
+  basedOn: null,
+  insteadOf: null,
 });
 const broken = (slug: string, updatedAt: string): LibraryEntry => ({
   slug,

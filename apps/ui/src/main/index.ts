@@ -29,13 +29,18 @@ import {
   shareAccountReadings,
 } from './account-readings-push';
 import { AgentOptionsPush } from './agent-options-push';
-import { installApplicationMenu, showInMainWindow } from './app-menu';
+import {
+  installApplicationMenu,
+  sendPageChord,
+  showInMainWindow,
+} from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import {
-  ARTIFACT_PREVIEW_WIDTH,
+  type ArtifactPreviewDeps,
   renderArtifactPreview,
+  renderPluginPicture,
 } from './artifact-preview';
 import { AutopilotConductor } from './autopilot-conductor';
 import { BrowserService } from './browser/browser-service';
@@ -46,6 +51,7 @@ import {
 } from './browser/browser-sessions';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
 import { readClis } from './cli-detect';
+import { sweepCodeStampLeftovers } from './code-stamp';
 import { CommandCenterInstructionsPush } from './command-center-instructions-push';
 import { installContextMenu } from './context-menu';
 import { DaemonKeepAlive } from './daemon-keepalive';
@@ -86,10 +92,20 @@ import {
 import { pinTopFrame } from './navigation-policy';
 import {
   applyNetworkLockdownSwitches,
-  blackHoleProxy,
+  installSessionProxy,
   installWebContentsLockdown,
+  refuseClientCertificates,
 } from './network-lockdown';
+import { dockBadge } from './notifications/dock-badge';
+import { NotificationService } from './notifications/notifications.service';
+import { daemonAdmitsSite } from './plugin-site-admission';
 import { adoptLoginShellPath } from './process-path';
+import {
+  pullRequestFixConfigOf,
+  PullRequestFixConfigPush,
+} from './pull-request-fix-config-push';
+import { PullRequestFollowWatcher } from './pull-request-follow-watcher';
+import { PullRequestMerger } from './pull-request-merge';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { PullRequestStateWatcher } from './pull-request-state-watcher';
 import { teardownThenQuit } from './quit-teardown';
@@ -107,7 +123,13 @@ import {
   releaseBaseUrl,
   SearchModelDownloader,
 } from './search-model/search-model-downloader';
-import { onSettingsWritten, readSettings, updateSettings } from './settings';
+import {
+  onSettingsWritten,
+  readSettings,
+  rememberMergeMethod,
+  stampFollowSince,
+  updateSettings,
+} from './settings';
 import { migrateSettingsFile } from './settings-migrations';
 import {
   settingsWritten,
@@ -121,6 +143,11 @@ import {
 } from './speech-config-push';
 import speechModelManifest from './speech-model/speech-model.manifest.json';
 import { SpeechModelService } from './speech-model/speech-model.service';
+import {
+  suggestedRepliesConfigOf,
+  SuggestedRepliesConfigPush,
+} from './suggested-replies-config-push';
+import { currentTwelveHourClock } from './system-clock';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
@@ -211,6 +238,7 @@ applyNetworkLockdownSwitches(app.commandLine);
 const fakeMicrophone = readFakeMicrophone(process.env, app.isPackaged);
 applyFakeMicrophone(app.commandLine, fakeMicrophone);
 installWebContentsLockdown(app);
+refuseClientCertificates(app, () => session.defaultSession);
 
 /** Absolute path to the app icon (the lightbulb-robot mascot). */
 const ICON_PATH = join(app.getAppPath(), 'resources', 'icon.png');
@@ -325,6 +353,11 @@ const lessonsConfigPush = new LessonsConfigPush((message) => {
     source: 'lessons-config',
   });
 });
+const suggestedRepliesConfigPush = new SuggestedRepliesConfigPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'suggested-replies-config',
+  });
+});
 const knowledgeConfigPush = new KnowledgeConfigPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
     source: 'knowledge-config',
@@ -333,6 +366,11 @@ const knowledgeConfigPush = new KnowledgeConfigPush((message) => {
 const resourceAlertsConfigPush = new ResourceAlertsConfigPush((message) => {
   void reportMainLog(supervisor.getHandle(), 'warn', message, {
     source: 'resource-alerts-config',
+  });
+});
+const pullRequestFixConfigPush = new PullRequestFixConfigPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'pull-request-follow',
   });
 });
 const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
@@ -369,11 +407,23 @@ const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
   (settings, handle) =>
     lessonsConfigPush.pushIfChanged(handle, settings.lessons),
   (settings, handle) =>
+    suggestedRepliesConfigPush.pushIfChanged(
+      handle,
+      suggestedRepliesConfigOf(settings.suggestedReplies),
+    ),
+  (settings, handle) =>
     knowledgeConfigPush.pushIfChanged(handle, settings.knowledge),
   (settings, handle) =>
     resourceAlertsConfigPush.pushIfChanged(handle, settings.resourceAlerts),
+  (settings, handle) => {
+    const config = pullRequestFixConfigOf(settings);
+    return config === null
+      ? undefined
+      : pullRequestFixConfigPush.pushIfChanged(handle, config);
+  },
   () => pushSearchConfig(),
   (settings) => keepAwake.setEnabled(settings.preventSleepWhileWorking),
+  () => dockBadge.refresh(),
 ];
 onSettingsWritten((settings) => {
   settingsWritten(settings, {
@@ -562,6 +612,10 @@ const schedules = new ScheduleConductor({
     keepAlive.useDaemon(supervisor.getHandle());
     keepAlive.hold('schedules', held);
   },
+  holdForPlugins: (held) => {
+    keepAlive.useDaemon(supervisor.getHandle());
+    keepAlive.hold('plugin-schedules', held);
+  },
   prepareFireWorktree: (input) =>
     prepareFireWorktree(input, {
       log: (level, message) => {
@@ -572,6 +626,7 @@ const schedules = new ScheduleConductor({
     }),
   discardFireWorktree: pruneFireWorktree,
   settleFireWorktree,
+  twelveHourClock: currentTwelveHourClock,
   standingFireIds: () => readFireRegistry().map((row) => row.fireId),
   finishedFires: readFinishedScheduleFires,
   log: (message) => {
@@ -601,12 +656,38 @@ const mergeWatcher = new PullRequestMergeWatcher({
   },
 });
 
+const pullRequestMerger = new PullRequestMerger({
+  handle: () => supervisor.getHandle(),
+  onMerged: () => void mergeWatcher.sweepAgain(),
+  lastMethod: (repository) =>
+    readSettings().pullRequests.mergeMethods[repository] ?? null,
+  rememberMethod: rememberMergeMethod,
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'pull-request-merge',
+    });
+  },
+});
+
 /** Reads where the team threads' pull requests stand, for the daemon's notes. */
 const stateWatcher = new PullRequestStateWatcher({
   handle: () => supervisor.getHandle(),
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'warn', message, {
       source: 'pull-request-states',
+    });
+  },
+});
+
+const followWatcher = new PullRequestFollowWatcher({
+  handle: () => supervisor.getHandle(),
+  holdDaemon: (held) => {
+    keepAlive.useDaemon(supervisor.getHandle());
+    keepAlive.hold('pull-requests', held);
+  },
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'pull-request-follow',
     });
   },
 });
@@ -668,6 +749,7 @@ let teardownDone = false;
 let remoteAccess: RemoteAccess | null = null;
 
 let egressProxy: EgressProxy | null = null;
+let sessionProxy: EgressProxy | null = null;
 let browser: BrowserService | null = null;
 let browserSweepStarted = false;
 let releaseBrowserReady: () => void = () => undefined;
@@ -874,9 +956,12 @@ function createBrowserPopout(runId: string, title: string): BrowserWindow {
   return win;
 }
 
-function createArtifactPreviewWindow(theme: ThemeId): BrowserWindow {
+function createArtifactPreviewWindow(
+  theme: ThemeId,
+  width: number,
+): BrowserWindow {
   return new BrowserWindow({
-    width: ARTIFACT_PREVIEW_WIDTH,
+    width,
     height: 900,
     useContentSize: true,
     show: false,
@@ -890,6 +975,12 @@ function createArtifactPreviewWindow(theme: ThemeId): BrowserWindow {
     },
   });
 }
+
+const hiddenPageDeps: ArtifactPreviewDeps = {
+  daemonOrigin: daemonOriginNow,
+  openWindow: createArtifactPreviewWindow,
+  load: loadRenderer,
+};
 
 /** Whether the main window may go: its edits are on disk, or the user discards what is not. */
 async function mayLeaveEdits(leaving: Leaving): Promise<boolean> {
@@ -970,8 +1061,11 @@ function createWindow(): void {
   win.on('closed', () => {
     if (mainWindow === win) {
       mainWindow = null;
+      dockBadge.set(0);
     }
   });
+  // Its page alone counts what waits; a reloaded one counts it again.
+  win.webContents.on('render-process-gone', () => dockBadge.set(0));
   // On macOS ⌘W HIDES the window rather than destroying it. The app stays in
   // the Dock either way, but every notification is decided in the RENDERER
   // (`renderer/notifications/use-run-notifications.ts`) — a destroyed window
@@ -1127,8 +1221,16 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   void searchConfigPush.push(handle, searchConfigNow());
   void speechConfigPush.push(handle, speechConfigNow());
   void lessonsConfigPush.push(handle, settings.lessons);
+  void suggestedRepliesConfigPush.push(
+    handle,
+    suggestedRepliesConfigOf(settings.suggestedReplies),
+  );
   void knowledgeConfigPush.push(handle, settings.knowledge);
   void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
+  const pullRequestFixes = pullRequestFixConfigOf(settings);
+  if (pullRequestFixes !== null) {
+    void pullRequestFixConfigPush.push(handle, pullRequestFixes);
+  }
   void appSettingsSnapshotPush.push(handle, appSettingsSnapshotOf(settings));
   void pushFirstAccountReading(handle, settings);
 }
@@ -1169,6 +1271,7 @@ function daemonCameUp(handle: DaemonHandle): void {
   reapWorktrees(handle);
   void schedules.tick();
   void stateWatcher.tick();
+  void followWatcher.tick();
   keepAwake.poke();
 }
 
@@ -1252,15 +1355,13 @@ function focusMainWindow(): void {
   }
 }
 
+function createMainWindow(): BrowserWindow | null {
+  createWindow();
+  return mainWindow;
+}
+
 function showInMain(channel: string): void {
-  showInMainWindow(
-    mainWindow,
-    () => {
-      createWindow();
-      return mainWindow;
-    },
-    channel,
-  );
+  showInMainWindow(mainWindow, createMainWindow, channel);
 }
 
 function main(): void {
@@ -1274,6 +1375,7 @@ function main(): void {
     // Before the first `readSettings`, which keeps only the keys this build
     // knows: a key a migration carries over must still be in the raw file.
     migrateSettingsOnLaunch();
+    stampFollowSince();
     // Started first and never awaited here: CLI detection and the daemon spawn
     // each wait for it themselves, and the window has no reason to.
     if (app.isPackaged) {
@@ -1309,6 +1411,7 @@ function main(): void {
       isDev,
       openGuide: () => showInMain(IPC.onOpenGuide),
       openPractice: () => showInMain(IPC.onOpenPractice),
+      pageChord: (chord) => sendPageChord(mainWindow, createMainWindow, chord),
       reload: (ignoreCache) => {
         reloadFocused({ browser: () => browser, terminals }, ignoreCache).catch(
           (err: unknown) => {
@@ -1360,6 +1463,7 @@ function main(): void {
         openMicrophoneSettings: () =>
           shell.openExternal(MICROPHONE_SETTINGS_URL),
       },
+      () => pullRequestMerger,
     );
     const access = new RemoteAccess({
       ipcRegistry,
@@ -1400,6 +1504,7 @@ function main(): void {
     // running. Not gated on the auto-check setting: a user who switched checks
     // off still has whatever the last update left on their disk.
     void updates.sweepDebris();
+    void sweepCodeStampLeftovers();
     // Worktrees are collected once a daemon is up to say which cards are
     // finished — `reapWorktrees`, from `ensureDaemon`. The autopilot never
     // starts a card whose work is finished, so the two cannot meet over one
@@ -1409,6 +1514,7 @@ function main(): void {
     schedules.start();
     mergeWatcher.start();
     stateWatcher.start();
+    followWatcher.start();
     installMicrophonePermission(
       session.defaultSession,
       () => mainWindow?.webContents ?? null,
@@ -1417,32 +1523,49 @@ function main(): void {
     // failure is logged and does not hold the window: the resolver rules were
     // measured to refuse a TCP connect to an address literal as well, so this
     // is the second lock on that door, not the only one.
-    await blackHoleProxy(session.defaultSession).catch((err: unknown) => {
+    const lockdownFailed = (what: string, err: unknown): void => {
       void reportMainLog(
         supervisor.getHandle(),
         'error',
-        `could not install the black-hole proxy: ${err instanceof Error ? err.message : String(err)}`,
+        `${what}: ${err instanceof Error ? err.message : String(err)}`,
         { source: 'network-lockdown' },
       );
+    };
+    sessionProxy = await installSessionProxy(session.defaultSession, {
+      admitsSite: (host, port, signal) =>
+        daemonAdmitsSite(supervisor.getHandle(), host, port, signal),
+      onFallback: (err) =>
+        lockdownFailed(
+          "could not start the window's proxy, so plugin sites and page libraries will not load",
+          err,
+        ),
+    }).catch((err: unknown) => {
+      lockdownFailed('could not install the black-hole proxy', err);
+      return null;
     });
     try {
       egressProxy = await startEgressProxy();
+      const downloadNotices = new NotificationService(readSettings);
       browser = new BrowserService({
+        onDownload: (download) => {
+          downloadNotices.announceDownload(download, () =>
+            shell.showItemInFolder(download.path),
+          );
+          void download.done.then((state) => {
+            if (state === 'completed') {
+              app.dock?.downloadFinished(download.path);
+            }
+          });
+        },
         proxyPort: egressProxy.port,
         tunnelFailure: (url) => egressProxy?.tunnelFailure(url) ?? null,
         ready: browserReady,
         mainWindow: () => mainWindow,
         createPopout: createBrowserPopout,
         previewArtifact: (pages, signal) =>
-          renderArtifactPreview(
-            {
-              daemonOrigin: daemonOriginNow,
-              openWindow: createArtifactPreviewWindow,
-              load: loadRenderer,
-            },
-            pages,
-            signal,
-          ),
+          renderArtifactPreview(hiddenPageDeps, pages, signal),
+        picturePlugin: (page, signal) =>
+          renderPluginPicture(hiddenPageDeps, page, signal),
         hasJarOnDisk: (runId) =>
           existsSync(chatPartitionDir(app.getPath('userData'), runId)),
         log: (message) => {
@@ -1544,11 +1667,13 @@ function main(): void {
         () => schedules.stop(),
         () => mergeWatcher.stop(),
         () => stateWatcher.stop(),
+        () => followWatcher.stop(),
         () => keepAlive.dispose(),
         () => keepAwake.dispose(),
         () => terminals.disposeAll(),
         () => browser?.shutdown(),
         () => egressProxy?.close(),
+        () => sessionProxy?.close(),
         // The daemon and the gateway together, not one after the other:
         // neither owns the other, and the app must not quit while either is
         // still tearing down. The daemon stops once every window has posted the

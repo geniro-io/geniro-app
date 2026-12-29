@@ -16,8 +16,8 @@ where the Electron binary is installed, under host Node where it is not) with
 onboarded state.
 
 What this harness produces is exploration and automation evidence. It is NOT
-"verified" in the sense of `.geniro/instructions/global.md`, which requires
-observing the instance the user runs.
+"verified" in the sense of `AGENTS.md` (_Before finishing any work_), which
+requires observing the instance the user runs.
 
 The REPL driver is `.claude/skills/run-desktop/driver.mjs`. Launch takes about
 15s (daemon boot + the claude modes probe). Screenshots land in `/tmp/shots/`

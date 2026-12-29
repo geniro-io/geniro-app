@@ -478,6 +478,21 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(await dao.projectChatProjectIds()).toEqual(['p1']);
     });
 
+    it('counts the chats a project delete keeps apart from the project’s own, which go with it', async () => {
+      await dao.create({ projectId: 'p1' });
+      await dao.create({ projectId: 'p1', archivedAt: new Date(9_000) });
+      await dao.create({
+        projectId: 'p1',
+        editsProjectId: 'p1',
+        editsTeamSlug: 'review-team',
+      });
+      await dao.create({ projectId: 'p1', editsProjectId: 'p1' });
+      await dao.create({ projectId: 'p2' });
+
+      expect(await dao.countKeptWithoutProject('p1')).toBe(3);
+      expect(await dao.countEditingProject('p1')).toBe(1);
+    });
+
     it('leaves a thread’s analysis out of EVERY scope, and finds it by its source', async () => {
       // Opened from its source thread's popup, never from the sidebar: only
       // `analysisSourceRunId` tells it from an ordinary chat.
@@ -1358,49 +1373,26 @@ describe('RunDao (in-memory sqlite)', () => {
     });
   });
 
-  describe('forgetCustomInstructions', () => {
-    it('clears the user’s own text and leaves a task run’s task instructions intact', async () => {
-      // The two columns exist so this purge — the user retracting their OWN
-      // standing text — cannot take a card's label block and report ask with
-      // it. Read back through a fresh fork: `nativeUpdate` bypasses the
-      // writing fork's identity map.
-      const taskRun = await dao.create({
-        customInstructions: 'REGRETTED',
-        taskInstructions: 'LABEL BLOCK\n\nREPORT ASK',
-      });
-      const cardOnly = await dao.create({
-        taskInstructions: 'ANOTHER CARD',
-      });
-
-      await expect(dao.forgetCustomInstructions()).resolves.toBe(1);
-
-      const reader = new RunDao(orm.em.fork());
-      const stored = await reader.getById(taskRun.id);
-      expect(stored?.customInstructions).toBeNull();
-      expect(stored?.taskInstructions).toBe('LABEL BLOCK\n\nREPORT ASK');
-      expect((await reader.getById(cardOnly.id))?.taskInstructions).toBe(
-        'ANOTHER CARD',
-      );
-    });
-  });
-
-  describe('clearPendingQuestionIf', () => {
-    it('clears the column only while it still holds the expected card', async () => {
-      // The compare-and-swap a deferred verdict clears its own card with: a
-      // different card that went up meanwhile must survive the clear.
+  describe('replacePendingQuestionIf', () => {
+    it('rewrites the column only while it still holds what was read', async () => {
+      const empty = await dao.create({});
       const mine = await dao.create({ pendingQuestion: 'MINE' });
       const other = await dao.create({ pendingQuestion: 'OTHER' });
 
-      await expect(dao.clearPendingQuestionIf(mine.id, 'MINE')).resolves.toBe(
-        true,
-      );
-      await expect(dao.clearPendingQuestionIf(other.id, 'MINE')).resolves.toBe(
-        false,
-      );
+      await expect(
+        dao.replacePendingQuestionIf(mine.id, 'MINE', null),
+      ).resolves.toBe(true);
+      await expect(
+        dao.replacePendingQuestionIf(other.id, 'MINE', null),
+      ).resolves.toBe(false);
+      await expect(
+        dao.replacePendingQuestionIf(empty.id, null, 'FIRST'),
+      ).resolves.toBe(true);
 
       const reader = new RunDao(orm.em.fork());
       expect((await reader.getById(mine.id))?.pendingQuestion).toBeNull();
       expect((await reader.getById(other.id))?.pendingQuestion).toBe('OTHER');
+      expect((await reader.getById(empty.id))?.pendingQuestion).toBe('FIRST');
     });
   });
 

@@ -73,6 +73,9 @@ function chatRun(overrides: Partial<Run> = {}): Run {
     agentKind: 'claude',
     model: 'sonnet',
     effort: 'high',
+    modelParameters: null,
+    contextWindow: null,
+    autoCompactPercent: null,
     configDir: null,
     editsTeamSlug: null,
     editsProjectId: null,
@@ -342,7 +345,7 @@ describe('ChatTeamService.prepareStart', () => {
     expect(result).toEqual({
       ok: false,
       code: 'CLI_NOT_INSTALLED',
-      message: 'not installed on this Mac: codex — pick an installed CLI',
+      message: 'not installed on this Mac: codex — pick an installed agent app',
     });
   });
 

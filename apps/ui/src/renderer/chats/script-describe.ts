@@ -422,7 +422,7 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   },
   start_thread: (input, answer) => ({
     kind: 'create',
-    phrase: named('Started thread', input.title),
+    phrase: named('Started chat', input.title),
     note:
       str(input.project) === null ? null : `in ${clip(String(input.project))}`,
     refs: taskRef(recordOf(answer)),
@@ -453,6 +453,22 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
       kind: 'read',
       phrase: `Read card ${taskKeyOf(input, card)}`,
       refs: taskRef(card),
+    };
+  },
+  plan_epic: (input, answer) => {
+    const revision = recordOf(answer)?.revision;
+    return {
+      kind: 'create',
+      phrase: named('Proposed a plan for', input.epic),
+      note: typeof revision === 'number' ? `revision ${revision}` : null,
+    };
+  },
+  report_epic_check: (input, answer) => {
+    const unmet = recordOf(answer)?.unmet;
+    return {
+      kind: 'change',
+      phrase: named('Reported the check of', input.epic),
+      note: typeof unmet === 'number' && unmet > 0 ? `${unmet} not met` : null,
     };
   },
   delete_task: (input) => ({
@@ -486,19 +502,30 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
         : sent.length;
     return {
       kind: 'send',
-      phrase: `Messaged ${counted(sent.length || asked, 'thread')}`,
+      phrase: `Messaged ${counted(sent.length || asked, 'chat')}`,
       refs: threadRefs(sent),
     };
   },
+  answer_question: (input, answer) => {
+    const record = recordOf(answer);
+    const words = str(record?.answer);
+    return words === null
+      ? { kind: 'send', phrase: named('Not answered', input.thread) }
+      : {
+          kind: 'send',
+          phrase: `Answered for you: ${clip(words)}`,
+          refs: threadRefs(record === null ? [] : [record]),
+        };
+  },
   note_thread: (input) => ({
     kind: 'change',
-    phrase: named('Noted thread', input.thread),
+    phrase: named('Noted chat', input.thread),
   }),
   archive_threads: (_input, answer) => {
     const archived = listOf(answer, 'archived');
     return {
       kind: 'change',
-      phrase: `Archived ${counted(archived.length, 'thread')}`,
+      phrase: `Archived ${counted(archived.length, 'chat')}`,
       refs: threadRefs(archived),
     };
   },
@@ -506,7 +533,7 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
     const restored = listOf(answer, 'restored');
     return {
       kind: 'change',
-      phrase: `Restored ${counted(restored.length, 'thread')}`,
+      phrase: `Restored ${counted(restored.length, 'chat')}`,
       refs: threadRefs(restored),
     };
   },
@@ -517,7 +544,7 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   }),
   list_threads: (_input, answer) => ({
     kind: 'read',
-    phrase: 'Listed threads',
+    phrase: 'Listed chats',
     note: counted(listOf(answer, 'threads').length, 'thread'),
   }),
   call_agent: (input) => ({
@@ -573,6 +600,12 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
     kind: 'send',
     phrase: named('Notified you', input.title ?? input.message),
   }),
+  list_agents: (_input, answer) => ({
+    kind: 'read',
+    phrase: 'Looked at the agents',
+    note: counted(listOf(answer, 'agents').length, 'agent'),
+  }),
+  save_agent: resource('change', 'Saved', 'agent'),
   save_project: resource('change', 'Saved', 'project'),
   delete_project: resource('delete', 'Deleted', 'project'),
   save_label_instructions: resource('change', 'Saved', 'label instructions'),
@@ -587,6 +620,17 @@ const DESCRIBERS: Readonly<Record<string, Describer>> = {
   import_team: resource('create', 'Imported', 'team'),
   export_team: resource('read', 'Exported', 'team'),
   delete_plugin: resource('delete', 'Deleted', 'plugin'),
+  plugin_item: (input) => ({
+    kind: input.action === undefined ? 'read' : 'change',
+    phrase:
+      input.action === undefined
+        ? 'Looked at the plugins’ messages'
+        : `Answered item ${typeof input.number === 'number' ? input.number : '?'} of a plugin’s message`,
+  }),
+  read_plugin: (input) => ({
+    kind: 'read',
+    phrase: named('Read plugin', input.slug),
+  }),
   save_settings: () => ({ kind: 'change', phrase: 'Changed settings' }),
   Read: (input, answer) => {
     const read = recordOf(answer);

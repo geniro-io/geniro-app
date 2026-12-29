@@ -10,6 +10,7 @@ import { Dialog } from '../components/ui/dialog';
 import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { Spinner } from '../components/ui/spinner';
+import { useUnread } from '../components/use-retried-read';
 import { useSecondNow } from '../components/use-second-tick';
 import { formatElapsed } from './live-row';
 import { RUN_STATUS_META } from './run-status';
@@ -70,6 +71,7 @@ export function ShellOutputDialog({
   const now = useSecondNow(shell !== null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const wasLive = useRef(live);
+  const { unread, attempt } = useUnread();
 
   useLayoutEffect(() => {
     const ended = wasLive.current && !live;
@@ -95,6 +97,7 @@ export function ShellOutputDialog({
   }, [callId]);
 
   useEffect(() => {
+    unread.current = callId !== null;
     if (callId === null) {
       return;
     }
@@ -106,6 +109,7 @@ export function ShellOutputDialog({
         if (cancelled) {
           return;
         }
+        unread.current = false;
         setText(output.text);
         setTruncated(output.truncated);
         setReason(output.unavailableReason);
@@ -131,7 +135,7 @@ export function ShellOutputDialog({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [callId, live, load]);
+  }, [callId, live, load, attempt]);
 
   useEffect(() => {
     shownRef.current = callId;

@@ -3,11 +3,13 @@ import {
   Injectable,
   type OnModuleDestroy,
   type OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 
 import type { ItemKind } from '../../runs/runs.types';
 import type {
+  AskAction,
   HostNotifyOutcome,
   HostRowWire,
   ItemWire,
@@ -15,14 +17,19 @@ import type {
   UserFlag,
   UserFlagPayload,
 } from '../chat.types';
+import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { ThreadMessageDao } from '../dao/thread-message.dao';
+import { speaksForUser } from '../utils/host-command-center';
 import { asRecord } from '../utils/json-util';
 import { KeyedChain } from '../utils/keyed-chain';
+import { persistItemAndEmit } from '../utils/persist-item';
 import { originFields } from '../utils/row-origin';
 import { readUserFlag, writeUserFlag } from '../utils/user-flag';
 import { AgentEventBus } from './agent-events.bus';
 import { HostSinkBroker } from './host-sink.broker';
+import { ItemCallIndexService } from './item-call-index.service';
+import { ItemSeqAllocator } from './item-seq.allocator';
 
 /** The conversation behind a `notify_user` call. */
 export interface NotifyRaiser {
@@ -47,6 +54,15 @@ export interface NotifySink {
     payload: unknown,
   ): Promise<ItemWire>;
   recorder(caller: string): NotifyRaiser;
+}
+
+/** Why a flag came down: the user dismissed it, a message answered it, what it was about is over, or an agent raised another. */
+export type FlagLoweredBy = 'dismiss' | 'message' | 'resolved' | 'replaced';
+
+export interface LoweredFlag {
+  runId: string;
+  seq: number;
+  by: FlagLoweredBy;
 }
 
 /** Whether a row is the user writing to the thread itself — the reading the board's reply-after-outcome takes. */
@@ -89,12 +105,17 @@ export class NotifyBroker
 {
   private readonly writes = new KeyedChain();
   private subscription: Subscription | null = null;
+  private readonly loweredListeners = new Set<(lowered: LoweredFlag) => void>();
 
   constructor(
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly bus: AgentEventBus,
     private readonly messages: ThreadMessageDao,
+    /** Writes the row of a flag geniro raises itself. Optional for the positional specs. */
+    @Optional() private readonly itemDao?: ItemDao,
+    @Optional() private readonly calls?: ItemCallIndexService,
+    @Optional() private readonly seqs?: ItemSeqAllocator,
   ) {
     super();
   }
@@ -102,7 +123,7 @@ export class NotifyBroker
   onModuleInit(): void {
     this.subscription = this.bus.all().subscribe(({ runId, item }) => {
       if (isUserMessageToThread(item)) {
-        void this.clear(runId);
+        void this.lower(runId, null, 'message');
         return;
       }
       const messageIds = receivedMessageIds(item);
@@ -138,6 +159,7 @@ export class NotifyBroker
     caller: string,
     message: string,
     origin?: RowOrigin,
+    action: AskAction | null = null,
   ): Promise<HostNotifyOutcome> {
     return this.deliver(
       runId,
@@ -146,17 +168,81 @@ export class NotifyBroker
       'raise a flag for the user',
       (sink) =>
         this.writes.run(runId, () =>
-          this.raiseNow(runId, memberId, caller, message, sink, origin),
+          this.raiseNow(runId, memberId, caller, message, action, sink, origin),
         ),
     );
   }
 
   /** Lower the run's flag, if one stands (only the one raised at `seq`, when given), and announce it. Never throws. */
-  async clear(runId: string, seq?: number): Promise<void> {
+  async clear(
+    runId: string,
+    seq?: number,
+    by: FlagLoweredBy = 'dismiss',
+  ): Promise<void> {
     await this.lower(
       runId,
       seq === undefined ? null : async (flag) => flag?.seq === seq,
+      by,
     );
+  }
+
+  /** Hear every flag that came down, with why. */
+  onLowered(listener: (lowered: LoweredFlag) => void): () => void {
+    this.loweredListeners.add(listener);
+    return () => {
+      this.loweredListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Raise a flag of geniro's own, with no agent behind it. Answers its row's
+   * seq, or null when another flag stands (unless `replaces`), or when it could
+   * not be written.
+   */
+  async raiseByGeniro(
+    runId: string,
+    message: string,
+    {
+      action = null,
+      replaces = false,
+    }: { action?: AskAction | null; replaces?: boolean } = {},
+  ): Promise<number | null> {
+    const { itemDao, calls, seqs } = this;
+    if (!itemDao || !calls || !seqs) {
+      return null;
+    }
+    try {
+      return await this.writes.run(runId, async () => {
+        const em = this.em.fork();
+        const standing = readUserFlag(await this.runDao.userFlagOf(runId, em));
+        if (standing !== null && !replaces) {
+          return null;
+        }
+        const payload: UserFlagPayload = { message, conversationId: null };
+        const item = await persistItemAndEmit(
+          { itemDao, bus: this.bus, calls, seqs },
+          em,
+          {
+            runId,
+            memberId: null,
+            seq: await seqs.reserve(runId),
+            kind: 'user_flag',
+            role: null,
+            payload,
+          },
+        );
+        await this.stand(runId, message, action, item);
+        if (standing !== null) {
+          this.tellLowered({ runId, seq: standing.seq, by: 'replaced' });
+        }
+        return item.seq;
+      });
+    } catch (err) {
+      this.logger.warn(
+        `run ${runId} could not be flagged for the user: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
   }
 
   /**
@@ -168,47 +254,62 @@ export class NotifyBroker
     runId: string,
     messageIds: readonly string[],
   ): Promise<void> {
-    await this.lower(runId, async (flag) => {
-      if (flag === null) {
-        return false;
-      }
-      const em = this.em.fork();
-      const raisedAt = Date.parse(flag.at);
-      for (const message of await this.messages.listByIds(messageIds, em)) {
-        const sender = await this.runDao.getById(message.fromRunId, em);
-        if (
-          sender?.commandCenter === true &&
-          message.createdAt.getTime() >= raisedAt
-        ) {
-          return true;
+    await this.lower(
+      runId,
+      async (flag) => {
+        if (flag === null) {
+          return false;
         }
-      }
-      return false;
-    });
+        const em = this.em.fork();
+        const raisedAt = Date.parse(flag.at);
+        for (const message of await this.messages.listByIds(messageIds, em)) {
+          const sender = await this.runDao.getById(message.fromRunId, em);
+          if (
+            sender !== null &&
+            speaksForUser(sender) &&
+            message.createdAt.getTime() >= raisedAt
+          ) {
+            return true;
+          }
+        }
+        return false;
+      },
+      'message',
+    );
   }
 
   private async lower(
     runId: string,
     only: ((flag: UserFlag | null) => Promise<boolean>) | null,
+    by: FlagLoweredBy,
   ): Promise<void> {
     try {
-      const cleared = await this.writes.run(runId, async () => {
+      const lowered = await this.writes.run(runId, async () => {
         const em = this.em.fork();
-        if (
-          only !== null &&
-          !(await only(readUserFlag(await this.runDao.userFlagOf(runId, em))))
-        ) {
-          return false;
+        const flag = readUserFlag(await this.runDao.userFlagOf(runId, em));
+        if (only !== null && !(await only(flag))) {
+          return null;
         }
-        return this.runDao.clearUserFlag(runId, em);
+        return (await this.runDao.clearUserFlag(runId, em))
+          ? { seq: flag?.seq ?? null }
+          : null;
       });
-      if (cleared) {
+      if (lowered !== null) {
         this.bus.publishRunStatus({ runId, status: null, flag: null });
+        if (lowered.seq !== null) {
+          this.tellLowered({ runId, seq: lowered.seq, by });
+        }
       }
     } catch (err) {
       this.logger.warn(
         `run ${runId} could not lower its flag: ${err instanceof Error ? err.message : String(err)}`,
       );
+    }
+  }
+
+  private tellLowered(lowered: LoweredFlag): void {
+    for (const listener of this.loweredListeners) {
+      listener(lowered);
     }
   }
 
@@ -221,6 +322,7 @@ export class NotifyBroker
     memberId: string,
     caller: string,
     message: string,
+    action: AskAction | null,
     sink: NotifySink,
     origin: RowOrigin | undefined,
   ): Promise<HostNotifyOutcome> {
@@ -232,12 +334,29 @@ export class NotifyBroker
       ...(raiser.callId === null ? {} : { callId: raiser.callId }),
       ...originFields(origin),
     };
+    const replaced = readUserFlag(
+      await this.runDao.userFlagOf(runId, this.em.fork()).catch(() => null),
+    );
     const item = await sink.persistItem(memberId, 'user_flag', null, payload);
+    await this.stand(runId, message, action, item);
+    if (replaced !== null) {
+      this.tellLowered({ runId, seq: replaced.seq, by: 'replaced' });
+    }
+    return { status: 'sent', seq: item.seq };
+  }
+
+  private async stand(
+    runId: string,
+    message: string,
+    action: AskAction | null,
+    item: ItemWire,
+  ): Promise<void> {
     const flag: UserFlag = {
       message,
       seq: item.seq,
       at: item.createdAt,
       memberId: item.memberId,
+      action,
     };
     try {
       await this.runDao.updateWithoutActivity(
@@ -251,6 +370,5 @@ export class NotifyBroker
       );
     }
     this.bus.publishRunStatus({ runId, status: null, notify: message, flag });
-    return { status: 'sent', seq: item.seq };
   }
 }

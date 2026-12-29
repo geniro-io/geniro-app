@@ -12,6 +12,7 @@ import { TimestampsEntity } from '@packages/mikroorm';
 import type {
   ChatApprovalMode,
   PromptCacheTtlReason,
+  PullRequestFixChoice,
   RunGroupColor,
 } from '../../agents/chat.types';
 import { PAYLOAD_REFS_VERSION } from '../../agents/utils/payload-refs';
@@ -404,11 +405,9 @@ export class Run extends TimestampsEntity {
    *
    * Its own column rather than joined into {@link customInstructions}, because
    * the two have different owners and different lifetimes. That column is the
-   * USER's standing text, and `POST /v1/chats/forget-custom-instructions`
-   * exists to purge it — a purge that must not take a task run's label block
-   * and report ask with it. And this one is REFRESHED when a card is continued
-   * in its existing thread (`TaskRunsService.resume`), so a label instruction
-   * edited or added since the first press reaches the next turn; the user's own
+   * USER's standing text. This one is REFRESHED when a card is continued in its
+   * existing thread (`TaskRunsService.resume`), so a label instruction edited
+   * or added since the first press reaches the next turn; the user's own
    * snapshot is never re-read that way.
    *
    * Composed onto the turn right after {@link customInstructions}
@@ -530,10 +529,8 @@ export class Run extends TimestampsEntity {
    *
    * Its own column beside {@link taskInstructions} rather than folded into it,
    * because the two describe different jobs and a run is only ever one of
-   * them; and NOT folded into {@link customInstructions} for that field's own
-   * reason — `POST /v1/chats/forget-custom-instructions` purges the user's
-   * text, and a purge that also erased which file this agent edits would leave
-   * it editing nothing.
+   * them; and NOT folded into {@link customInstructions}, which is the user's
+   * own text.
    *
    * SNAPSHOTTED rather than re-derived per turn, on `customInstructions`'
    * terms: `AgentAdapter.sessionKey` hashes it, so a brief that changed under
@@ -661,6 +658,14 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'boolean', nullable: true })
   startedUnattended: boolean | null = null;
+
+  /**
+   * Who had the last word here: true once the user wrote into a chat they did
+   * not open, false once the autopilot wrote into one they did. Null follows
+   * how the run was started.
+   */
+  @Property({ type: 'boolean', nullable: true })
+  attended: boolean | null = null;
 
   /**
    * The run this chat was started to ANALYSE ("Analyze thread"), or null for
@@ -841,6 +846,13 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'string', nullable: true })
   profileId: string | null = null;
+
+  /** The user's own switch for fixing this thread's pull requests; null follows the general one. */
+  @Property({ type: 'string', nullable: true })
+  pullRequestFix: PullRequestFixChoice | null = null;
+
+  @Property({ type: 'string', nullable: true })
+  pullRequestFixAt: string | null = null;
 
   /**
    * How far {@link pullRequests} has been scanned — the highest item `seq` the
@@ -1068,6 +1080,51 @@ export class Run extends TimestampsEntity {
    */
   @Property({ type: 'text', nullable: true })
   teamOverlaySnapshot: string | null = null;
+
+  /**
+   * Slug of the team based on {@link teamId}'s that this run works as; null
+   * when it runs the base team itself. Memory, versions and figures stay
+   * filed under the base; this names the thread and its share of them.
+   */
+  @Property({ type: 'string', nullable: true })
+  teamChild: string | null = null;
+
+  /** The name the {@link teamChild} or the saved agent had when this run started (the manager's follows its file); what a deleted one is still called. */
+  @Property({ type: 'string', nullable: true })
+  workerName: string | null = null;
+
+  /** The saved agent this chat works as, or that a card named, when it runs one. */
+  @Property({ type: 'string', nullable: true })
+  agentId: string | null = null;
+
+  /**
+   * JSON `RunAgentCopy`: what a plain chat with a saved agent keeps of its
+   * file, followed before each turn; null for every other run.
+   */
+  @Property({ type: 'text', nullable: true })
+  agentCopy: string | null = null;
+
+  /**
+   * JSON `RunJoinedAgent[]`: the saved agents that joined this run while it
+   * ran. They are members of {@link teamSnapshot} too; the saved team is not
+   * changed by them.
+   */
+  @Property({ type: 'text', nullable: true })
+  teamJoined: string | null = null;
+
+  /**
+   * JSON `PendingAgentCall[]`: calls this plain chat's agent made and geniro
+   * accepted, which start once its turn ends and it leads their agents.
+   */
+  @Property({ type: 'text', nullable: true })
+  pendingAgentCalls: string | null = null;
+
+  /**
+   * JSON `CallsPause`: where this chat's count of calls since the user last
+   * spoke starts, when the user let it go on, or that they told it to finish.
+   */
+  @Property({ type: 'text', nullable: true })
+  callsPause: string | null = null;
 
   /**
    * `'chat'` for a chat promoted in place into a team run it leads (a chat

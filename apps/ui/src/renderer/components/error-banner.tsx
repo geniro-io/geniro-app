@@ -75,6 +75,7 @@ export function ErrorBanner({
   detail = null,
   announce = 'alert',
   size = 'default',
+  fullDismissReach = false,
   onDismiss,
   className,
   ...rest
@@ -100,6 +101,7 @@ export function ErrorBanner({
    * (the composer's cache warning) rather than across a screen.
    */
   size?: 'default' | 'sm';
+  fullDismissReach?: boolean;
   /** Left out where closing the strip would lose something, so its action says what. */
   onDismiss?: () => void;
   className?: string;
@@ -174,15 +176,17 @@ export function ErrorBanner({
               sm
                 ? cn(
                     '-mx-[calc((24px-1.25rem)/2)] size-[24px] focus-visible:outline-offset-[-2px]',
-                    PHONE_TOUCH_REACH_TALL_CLASS,
+                    fullDismissReach
+                      ? PHONE_TOUCH_REACH_CLASS
+                      : PHONE_TOUCH_REACH_TALL_CLASS,
                   )
                 : cn('size-6', PHONE_TOUCH_REACH_CLASS)
             }
-            // The accessible name follows the tone: "Dismiss error" on a strip that
+            // The accessible name follows the tone: "Hide error" on a strip that
             // reports no error is the kind of small lie a screen-reader user has no
             // way to check.
-            aria-label={warning ? 'Dismiss warning' : 'Dismiss error'}
-            title="Dismiss"
+            aria-label={warning ? 'Hide warning' : 'Hide error'}
+            title="Hide"
             onClick={onDismiss}>
             <X className={sm ? 'size-3' : 'size-3.5'} />
           </Button>

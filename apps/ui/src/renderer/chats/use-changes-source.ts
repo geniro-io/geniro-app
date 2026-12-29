@@ -3,6 +3,7 @@ import {
   type GitChanges,
   type GitChangesPullRequest,
   MAX_PULL_REQUEST_CHANGES,
+  MAX_PULL_REQUEST_REPOSITORIES,
   type PullRequestRef,
   type PullRequestRefResult,
 } from '../../shared/contracts';
@@ -182,6 +183,9 @@ function whyUncounted(root: PullRequestRoot): string {
   if (!root.answered) {
     return `${host} has not answered about ${heading} yet.`;
   }
+  if (result.unread === 'too-many') {
+    return `${heading} was not read: only ${MAX_PULL_REQUEST_REPOSITORIES} repositories are read at once.`;
+  }
   if (result.pullRequest === null) {
     return `${host} did not answer about ${heading}.`;
   }
@@ -212,7 +216,7 @@ export function rootFiguresOf(root: ChangesRoot): RootFigures {
 export function rootTitleOf(root: ChangesRoot): string {
   return root.kind === 'folder'
     ? root.reading.primary
-      ? 'This thread’s folder'
+      ? 'This chat’s folder'
       : folderName(root.reading.folder)
     : pullRequestHeading(root.result.ref);
 }

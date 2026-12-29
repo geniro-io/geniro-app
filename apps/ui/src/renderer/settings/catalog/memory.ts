@@ -2,65 +2,98 @@ import { defineSettings } from '../settings-catalog';
 
 export const MEMORY_SETTINGS = defineSettings('memory', {
   waitingForReview: {
-    label: 'Waiting for review',
-    hint: 'What agents saved and reflections found that waits for your approval before any agent sees it.',
+    label: 'Waiting for you',
+    words: 'waiting for review approve lessons notes',
   },
   sharedMemory: {
-    label: 'Shared memory',
-    description: 'Agents keep notes and find them in later chats.',
-    hint: 'On: agents can save notes and look them up in later chats. Off: agents get no memory tools at all, so they neither read nor write it. Your entries stay on this Mac and you can still edit them here.',
+    label: 'Remember things between chats',
+    words: 'shared memory agents keep notes',
+    why: 'On: agents can save notes and look them up in later chats. Off: agents get no memory tools at all, so they neither read nor write it. Your notes stay on this Mac and you can still edit them in Settings.',
   },
   agentNotes: {
-    label: 'Agent notes',
-    description: 'Whether an agent’s note is saved at once or waits for you.',
-    hint: 'Saved at once: a note an agent writes is added straight away and agents can find it by searching. Wait for my review: the note is held under Waiting for review, and no agent sees it until you approve it; agents can then only add notes, not change or forget them. The same choice applies to notes made from lessons.',
+    label: 'New notes from agents',
+    description: 'Ask me first holds each note until you approve it.',
+    words: 'agent notes saved at once wait for my review ask me first',
+    why: 'Saved at once: a note an agent writes is added straight away and agents can find it by searching. Ask me first: the note waits for you, and no agent sees it until you approve it; agents can then only add notes, not change or forget them. The same choice applies to notes made from lessons.',
+  },
+  learn: {
+    label: 'Learn from finished chats',
+    words: 'reflections lessons cost',
   },
   nativeMemoryOff: {
-    label: "Each CLI's own memory off",
-    description: 'Agents use only this shared memory, never two notebooks.',
-    hint: 'Some agent programs keep a notebook of their own. On: new chats ignore those and use only this shared memory, so an agent never has two notebooks that disagree. Import the old notes first so you do not lose them; a successful import turns this on for you.',
-  },
-  cleanUp: {
-    label: 'Rarely used entries',
-    hint: 'Review… opens a list with four tabs: entries agents have not used for a while, pairs that repeat or contradict each other, entries you chose to keep, and forgotten ones. Nothing is forgotten until you tick entries and confirm.',
-  },
-  removeNotUseful: {
-    label: 'Remove entries agents mark as not useful',
-    desktopOnly: true,
-    hint: 'After a chat, agents say whether each entry they read helped. When an entry has three more not-useful marks than helpful ones, Geniro forgets it by itself, even one you chose to keep. You can restore it from Forgotten for 30 days; after that it is deleted for good.',
-  },
-  import: {
-    label: 'Import',
-    description:
-      'Bring the notes each CLI kept in its own memory into this one. You pick which.',
-    desktopOnly: true,
-    hint: "Claude and other CLIs keep their own notes in files on this Mac. Import shows you those notes and lets you pick which ones to copy into this memory. The originals are only read, never changed. A successful import also turns on Each CLI's own memory off.",
-  },
-  export: {
-    label: 'Export',
-    desktopOnly: true,
-    hint: 'Saves your entries as one Markdown text file wherever you choose, to keep a copy or move them elsewhere. Entries you forgot are not in it.',
-  },
-  forgetAll: {
-    label: 'Forget all',
-    hint: 'Hides every entry from every agent at once, so memory starts empty. Nothing is deleted: each entry moves to Forgotten and Restore brings it back. You are asked to confirm first.',
+    label: 'Turn off the agent apps’ own memory',
+    description: 'New chats use only these notes, never two notebooks.',
+    words: "each CLI's own memory off native memory",
+    why: 'Some agent apps keep a notebook of their own. On: new chats ignore those and use only this shared memory, so an agent never has two notebooks that disagree. Import the old notes first so you do not lose them; a successful import turns this on for you.',
   },
   reflections: {
-    label: 'Reflections',
-    description: 'Archiving a chat files lessons from what went wrong.',
-    hint: "A reflection is a model reading one finished chat to find lessons. Automatically means it happens by itself whenever you archive a chat, and it uses your agent's account, so it costs a little each time. Off stops that. You can still press Reflect now on any chat.",
+    label: 'When',
+    within: 'Learn from finished chats',
+    description: 'Up to three lessons from what went wrong in a chat.',
+    words: 'reflections automatically when a thread is archived lessons',
+    why: "A model reads one finished chat to find lessons. When I archive a chat means it happens by itself each time you archive one, and it uses your agent's account, so it costs a little each time. Off stops that. You can still save lessons from any chat yourself.",
   },
   memoryModel: {
-    label: 'Memory model',
-    hint: 'Which agent and model do the memory work. Same as the thread uses exactly what that chat ran with, so you need to set nothing. Choose an agent lets you pick a cheaper or different one for all reflections; the list shows only agents installed on this Mac.',
+    label: 'Who reads them',
+    within: 'Learn from finished chats',
+    words: 'memory model same as the thread agent effort thinking lessons',
   },
   checkFoundLessons: {
-    label: 'Check found lessons with',
-    hint: "Off, or the agent and model that double-check each lesson before it is saved. It catches weak or wrong lessons but adds a small cost per lesson, counted apart from the reflection's. Leave it off if you review lessons yourself anyway.",
+    label: 'Second check',
+    within: 'Learn from finished chats',
+    description: 'Another model checks each lesson before it is saved.',
+    words: 'check found lessons with model effort thinking',
+  },
+  lessonsCost: {
+    label: 'Cost',
+    within: 'Learn from finished chats',
+    words: 'spend lessons today this month',
+  },
+  lessonsHistory: {
+    label: 'Past lessons',
+    within: 'Learn from finished chats',
+    words: 'history lessons history undo saved to memory',
+  },
+  cleanUp: {
+    label: 'Notes nobody uses',
+    words:
+      'rarely used entries clean up least used conflicts duplicates kept forgotten review',
   },
   forgetColdEntries: {
-    label: 'Forget cold entries automatically',
+    label: 'Forget them automatically',
+    words: 'forget cold entries automatically after days clean up',
     desktopOnly: true,
-    hint: 'Entries nobody has read, edited or restored for the chosen number of days are moved to Forgotten once a day, so the memory does not fill up with stale notes. Nothing is deleted, entries you marked Keep are left alone, and every run can be undone from Clean up. Off does nothing on its own.',
+  },
+  removeNotUseful: {
+    label: 'Drop notes agents call not useful',
+    description:
+      'Once three more chats say so than found it helpful. Restore it for 30 days.',
+    words: 'remove entries agents mark as not useful clean up',
+    desktopOnly: true,
+  },
+  lastCleanUp: {
+    label: 'Last clean-up',
+    words: 'last cleanup undo forgotten',
+  },
+  notes: {
+    label: 'Notes',
+    words:
+      'entries new entry new note search memory in every chat search only forgotten type scope who can read it',
+  },
+  import: {
+    label: 'Import notes',
+    description: 'Bring in what each agent app kept in its own memory.',
+    words: 'import from claude cli notes',
+    desktopOnly: true,
+    why: "Claude and other agent apps keep their own notes in files on this Mac. Import shows you those notes and lets you pick which ones to copy into this memory. The originals are only read, never changed. A successful import also turns off the agent apps' own memory.",
+  },
+  export: {
+    label: 'Export notes',
+    words: 'export markdown file copy',
+    desktopOnly: true,
+  },
+  forgetAll: {
+    label: 'Forget all notes',
+    words: 'forget all reset delete every entry',
   },
 });

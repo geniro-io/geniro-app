@@ -96,14 +96,20 @@ function readAt(head: KnowledgeHead): number {
   return (head.lastReadAt ?? head.updatedAt).getTime();
 }
 
+/** The first `count` characters, never half of one outside the basic plane. */
+function cutTo(text: string, count: number): string {
+  return [...text].slice(0, count).join('');
+}
+
 /** A title as a handle; never empty. */
 export function handleFromTitle(title: string): string {
-  const handle = title
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{Ll}\p{Lm}\p{Lo}\p{M}\p{N}]+/gu, '-')
-    .slice(0, KNOWLEDGE_HANDLE_MAX_CHARS)
-    .replace(/^-+|-+$/g, '');
+  const handle = cutTo(
+    title
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{Ll}\p{Lm}\p{Lo}\p{M}\p{N}]+/gu, '-'),
+    KNOWLEDGE_HANDLE_MAX_CHARS,
+  ).replace(/^-+|-+$/g, '');
   return handle.length > 0 ? handle : 'document';
 }
 
@@ -114,11 +120,24 @@ export function freeHandle(handle: string, taken: ReadonlySet<string>): string {
   }
   for (let suffix = 2; ; suffix += 1) {
     const tail = `-${suffix}`;
-    const candidate = `${handle.slice(0, KNOWLEDGE_HANDLE_MAX_CHARS - tail.length)}${tail}`;
+    const candidate = `${cutTo(handle, KNOWLEDGE_HANDLE_MAX_CHARS - tail.length).replace(/-+$/, '')}${tail}`;
     if (!taken.has(candidate)) {
       return candidate;
     }
   }
+}
+
+/** The handle each imported document gets, in order: its own, else the next free one. */
+export function importedHandles(
+  wanted: readonly string[],
+  taken: ReadonlySet<string>,
+): string[] {
+  const held = new Set(taken);
+  return wanted.map((handle) => {
+    const given = freeHandle(handleFromTitle(handle), held);
+    held.add(given);
+    return given;
+  });
 }
 
 export type EditsResult =

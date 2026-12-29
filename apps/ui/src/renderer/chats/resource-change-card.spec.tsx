@@ -8,7 +8,7 @@ import type {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { openFold, verdictOf } from '../__tests__/receipt';
+import { openFold, settledLineOf, verdictOf } from '../__tests__/receipt';
 import type { VerdictAck } from '../daemon-client';
 import { setThemePreference } from '../theme/apply-theme';
 import { ApprovalCard } from './approval-card';
@@ -22,6 +22,7 @@ import {
   settingsApplyOfRow,
   type SettingsApplyPort,
 } from './resource-change-card';
+import { SavedAgentsContext } from './run-agents-context';
 
 const remote = vi.hoisted(() => ({ phone: false }));
 vi.mock('../remote/remote-session', async (importOriginal) => ({
@@ -316,9 +317,9 @@ describe('a settled card', () => {
       verdict: true,
       outcome: 'saved',
     });
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('Deleted');
+    expect(settledLineOf(el)).toContain('Deleted');
+    // The line also names what was deleted, not only how it went.
+    expect(settledLineOf(el)).toContain('wants to delete');
     openFold(el);
     expect(verdictOf(el).textContent).toContain('Deleted');
     expect(verdictOf(el).textContent).not.toContain('Saved');
@@ -330,6 +331,12 @@ describe('a settled card', () => {
       outcome: 'not-saved',
       answer: 'the project changed since claude read it',
     });
+    // A refusal is never cut: the line reads it whole, the title gives way.
+    const verb = el.querySelector('[data-slot="receipt-verb"]')!;
+    expect(verb.getAttribute('data-whole')).toBe('true');
+    expect(verb.textContent).toContain(
+      'the project changed since claude read it',
+    );
     openFold(el);
     expect(verdictOf(el).textContent).toContain('Not deleted');
     expect(verdictOf(el).textContent).not.toContain('Not saved');
@@ -549,7 +556,7 @@ describe('applySettingsWhenAcked', () => {
 describe('resourceHeaderOf', () => {
   it('names one MCP server moved into Geniro by its name', () => {
     expect(resourceHeaderOf('Agent', resourceCardOf(moveInput)!).title).toBe(
-      'Agent wants to move MCP server linear into Geniro',
+      'Agent wants to move connection linear into Geniro',
     );
   });
 });
@@ -659,5 +666,60 @@ describe('a settings card this window applied', () => {
       verdictTime: null,
     });
     expect(el.textContent).not.toContain('Applied by this window.');
+  });
+});
+
+describe('a save_agent card', () => {
+  const input = {
+    resource: 'agent',
+    action: 'create',
+    name: 'Grace',
+    summary: 'Create agent Grace',
+    primary: 'Create agent',
+    rows: [
+      { label: 'Name', value: 'Grace' },
+      { label: 'Role', value: 'Reviews changes' },
+      { label: 'CLI', value: 'claude' },
+    ],
+  };
+
+  it('opens the agent it saved', async () => {
+    const onOpenAgent = vi.fn();
+    const el = await render(
+      <SavedAgentsContext
+        value={[
+          {
+            id: 'grace',
+            hash: 'h',
+            projectId: null,
+            basedOn: null,
+            insteadOf: null,
+            callable: true,
+            agent: { name: 'Grace', agent: 'claude', approval: 'ask' },
+            changes: null,
+            settingsAsleep: false,
+          },
+        ]}>
+        <ApprovalCard
+          toolName="save_agent"
+          input={input}
+          verdict={true}
+          outcome="saved"
+          requestId="r1"
+          onRespond={vi.fn()}
+          onOpenAgent={onOpenAgent}
+        />
+      </SavedAgentsContext>,
+    );
+    openFold(el);
+    const open = [...el.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Open agent',
+    );
+
+    act(() => {
+      open!.click();
+    });
+
+    expect(onOpenAgent).toHaveBeenCalledWith('grace');
   });
 });

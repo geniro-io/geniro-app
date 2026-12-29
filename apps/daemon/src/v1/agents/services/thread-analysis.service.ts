@@ -142,7 +142,7 @@ export class ThreadAnalysisService
   async sweepOrphans(): Promise<void> {
     const orphans = await this.runDao.listOrphanedAnalyses(this.em.fork());
     await this.deleteRuns(
-      'a deleted thread',
+      'a deleted chat',
       orphans.map((run) => run.id),
     );
   }
@@ -168,7 +168,7 @@ export class ThreadAnalysisService
     if (isAnalysisRun(source)) {
       throw new ConflictException(
         'ANALYSIS_OF_ANALYSIS',
-        'this thread is itself an analysis — analyse the thread it reads instead',
+        'this chat is itself an analysis — analyse the chat it reads instead',
       );
     }
     // The source's own folder, unless it is gone: repo recommendations are
@@ -188,7 +188,7 @@ export class ThreadAnalysisService
     if (cwd === null) {
       throw new ConflictException(
         'ANALYSIS_FOLDER_GONE',
-        "the thread's folder no longer exists — pick a folder to run the analysis in",
+        "the chat's folder no longer exists — pick a folder to run the analysis in",
       );
     }
     const { snapshotSeq, working } = await runSnapshotOf(
@@ -198,7 +198,7 @@ export class ThreadAnalysisService
     if (snapshotSeq < 0) {
       throw new ConflictException(
         'ANALYSIS_SOURCE_EMPTY',
-        'the thread has nothing in it to analyse yet',
+        'the chat has nothing in it to analyse yet',
       );
     }
     // The analyses this start replaces, read BEFORE it creates its own: a
@@ -227,7 +227,7 @@ export class ThreadAnalysisService
       customInstructions: input.customInstructions,
       replyLanguage: input.replyLanguage,
       agentOptions: input.agentOptions,
-      title: `Analysis: ${source.title ?? 'untitled thread'}`,
+      title: `Analysis: ${source.title ?? 'untitled chat'}`,
       taskInstructions: threadAnalysisGuide(
         kind,
         input.focus ?? null,

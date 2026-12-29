@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react';
 
-import { matchesShortcut, type ShortcutId } from '../../shared/shortcuts';
+import {
+  type Chord,
+  matchesShortcut,
+  type ShortcutId,
+} from '../../shared/shortcuts';
 
 const CHORD_FREE_SCOPES =
   '[data-slot="inline-rename"], [data-inline-rename], [role="dialog"][aria-modal="true"]';
@@ -45,6 +49,20 @@ const TYPING_SCOPES =
 /** Focus is where a key edits text or goes to a shell or a page, so caret keys keep their own meaning. */
 export function typingAt(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(TYPING_SCOPES) !== null;
+}
+
+export function replayChord({ code, meta, ctrl, alt, shift }: Chord): void {
+  (document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent('keydown', {
+      code,
+      metaKey: meta === true,
+      ctrlKey: ctrl === true,
+      altKey: alt === true,
+      shiftKey: shift === true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
 }
 
 /** A handler that answers `false` leaves the key to whatever has focus. */

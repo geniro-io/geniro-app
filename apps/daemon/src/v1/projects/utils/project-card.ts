@@ -6,8 +6,6 @@ import {
 } from '../../agents/chat.types';
 import type { TaskStatus } from '../../tasks/tasks.types';
 import { takesCardsFrom } from '../../tasks/utils/armed-intake';
-import { configDirToken } from '../../teams/utils/config-dir-redaction';
-import { isUnattendedApproval } from '../../teams/utils/unattended';
 import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../projects.types';
 
 /** The fields a project card shows, each under the label its row carries. */
@@ -15,14 +13,8 @@ export type CardField =
   | 'name'
   | 'folder'
   | 'groupId'
-  | 'agentKind'
   | 'teamSlug'
-  | 'approval'
-  | 'model'
-  | 'effort'
-  | 'contextWindow'
-  | 'modelParameters'
-  | 'configDir'
+  | 'agentId'
   | 'createWorktree'
   | 'autopilotEnabled'
   | 'autopilotIntakeStatus'
@@ -32,32 +24,22 @@ export const CARD_FIELD_LABELS: Readonly<Record<CardField, string>> = {
   name: 'Name',
   folder: 'Default folder',
   groupId: 'Group',
-  agentKind: 'Default agent',
-  teamSlug: 'Default team',
-  approval: 'Approval mode',
-  model: 'Model',
-  effort: 'Effort',
-  contextWindow: 'Context window',
-  modelParameters: 'Model parameters',
-  configDir: 'CLI profile',
-  createWorktree: 'A worktree for each task',
+  teamSlug: 'Who does the work (team)',
+  agentId: 'Who does the work (agent)',
+  createWorktree: 'Separate copy per task',
   autopilotEnabled: 'Autopilot',
-  autopilotIntakeStatus: 'Autopilot intake',
-  autopilotMaxConcurrent: 'Autopilot runs at once',
+  autopilotIntakeStatus: 'Autopilot takes tasks from',
+  autopilotMaxConcurrent: 'Autopilot tasks at the same time',
 };
 
 /** The fields a create card lists after its eight rows, each only once it is set. */
 const CREATE_EXTRA_FIELDS: readonly CardField[] = [
-  'effort',
-  'contextWindow',
-  'modelParameters',
   'createWorktree',
   'autopilotIntakeStatus',
   'autopilotMaxConcurrent',
 ];
 
 const FIELD_VOCABULARY: Partial<Record<CardField, ResourceCardVocabulary>> = {
-  approval: 'approval',
   autopilotIntakeStatus: 'taskStatus',
 };
 
@@ -76,7 +58,6 @@ function markOf(field: CardField): {
 /** Names a card shows in place of an id or a path. */
 export interface CardNames {
   groupName(groupId: string): string;
-  profileName(configDir: string): string;
 }
 
 /** A field's value as the card shows it, or null for one that holds nothing. */
@@ -91,31 +72,12 @@ export function displayValue(
   switch (field) {
     case 'groupId':
       return names.groupName(String(value));
-    case 'configDir':
-      return names.profileName(String(value));
     case 'autopilotEnabled':
     case 'createWorktree':
       return value === true ? 'on' : 'off';
-    case 'modelParameters': {
-      const entries = Object.entries(value as Record<string, string>);
-      return entries.length === 0
-        ? null
-        : entries.map(([key, text]) => key + '=' + text).join(', ');
-    }
     default:
       return String(value);
   }
-}
-
-/** The agent whose model list names a project's model, or null when it runs a team or no model. */
-function modelAgentOf(agentKind: unknown, model: unknown): string | null {
-  return typeof agentKind === 'string' &&
-    agentKind !== '' &&
-    model !== null &&
-    model !== undefined &&
-    model !== ''
-    ? agentKind
-    : null;
 }
 
 /** The rows of a create card: every field a project is created with, an unset one as its default. */
@@ -125,7 +87,6 @@ export function createRows(
 ): ResourceCardRow[] {
   const shown = (field: CardField): string | null =>
     displayValue(field, values[field], names);
-  const modelAgent = modelAgentOf(values.agentKind, values.model);
   const rows: ResourceCardRow[] = [
     { label: CARD_FIELD_LABELS.name, value: shown('name') ?? '' },
     {
@@ -134,22 +95,8 @@ export function createRows(
       ...markOf('folder'),
     },
     {
-      label: 'Default agent or team',
-      value: shown('teamSlug') ?? shown('agentKind') ?? RESOURCE_CARD_UNSET,
-    },
-    {
-      label: CARD_FIELD_LABELS.approval,
-      value: shown('approval') ?? 'default',
-      ...(shown('approval') === null ? {} : markOf('approval')),
-    },
-    {
-      label: CARD_FIELD_LABELS.model,
-      value: shown('model') ?? 'default',
-      ...(modelAgent === null ? {} : { modelAgent }),
-    },
-    {
-      label: CARD_FIELD_LABELS.configDir,
-      value: shown('configDir') ?? 'default',
+      label: 'Who does the work',
+      value: shown('teamSlug') ?? shown('agentId') ?? RESOURCE_CARD_UNSET,
     },
     {
       label: CARD_FIELD_LABELS.groupId,
@@ -169,46 +116,33 @@ export function createRows(
   return rows;
 }
 
-/** The was → becomes rows of a change card, one per changed field; `agents` are the project's agent before and after. */
+/** The was → becomes rows of a change card, one per changed field. */
 export function changeRows(
   changes: readonly { field: CardField; was: unknown; becomes: unknown }[],
   names: CardNames,
-  agents: { was: unknown; becomes: unknown } = { was: null, becomes: null },
 ): ResourceCardChange[] {
   return changes.map(({ field, was, becomes }) => {
     const before = displayValue(field, was, names);
     const after = displayValue(field, becomes, names);
-    const modelAgents =
-      field === 'model'
-        ? {
-            was: modelAgentOf(agents.was, was),
-            becomes: modelAgentOf(agents.becomes, becomes),
-          }
-        : null;
     return {
       label: CARD_FIELD_LABELS[field],
       was: before,
       becomes: after,
       tag: before === null ? 'added' : after === null ? 'removed' : 'changed',
       ...markOf(field),
-      ...(modelAgents === null ||
-      (modelAgents.was === null && modelAgents.becomes === null)
-        ? {}
-        : { modelAgents }),
     };
   });
 }
 
 /**
  * The info strip: only what changes rights or spending — autopilot turned on
- * or set to a new intake or concurrency, and approval that runs without asking.
+ * or set to a new intake or concurrency.
  */
 export function noticesOf(
   next: {
     autopilotEnabled: boolean;
     autopilotIntakeStatus: TaskStatus;
     autopilotMaxConcurrent: number;
-    approval: string | null;
   },
   changed: ReadonlySet<CardField>,
 ): string[] {
@@ -220,17 +154,12 @@ export function noticesOf(
   if (next.autopilotEnabled && autopilotMoved) {
     notices.push(
       takesCardsFrom(next.autopilotIntakeStatus)
-        ? 'Autopilot starts agents on the cards in ' +
+        ? 'Autopilot starts the tasks in ' +
             next.autopilotIntakeStatus +
             ' by itself, ' +
             String(next.autopilotMaxConcurrent) +
             ' at a time.'
-        : 'Autopilot starts nothing: it takes no cards from done. Pick another intake column.',
-    );
-  }
-  if (isUnattendedApproval(next.approval) && changed.has('approval')) {
-    notices.push(
-      'Runs without asking: the agent runs every tool without a question.',
+        : 'Autopilot starts nothing: it takes no tasks from done. Pick another list.',
     );
   }
   return notices;
@@ -241,16 +170,3 @@ export const AUTOPILOT_CREATE_DEFAULTS = {
   intake: 'todo',
   maxConcurrent: PROJECT_DEFAULT_MAX_CONCURRENT,
 } as const;
-
-/** The folder a `<set:…>` token names among the given folders, or null when none does. */
-export function folderOfToken(
-  token: string,
-  folders: readonly string[],
-): string | null {
-  return folders.find((folder) => configDirToken(folder) === token) ?? null;
-}
-
-/** A profile folder's own name: what a card shows when the user named no profile for it. */
-export function folderNameOf(configDir: string): string {
-  return configDir.split('/').filter(Boolean).at(-1) ?? configDir;
-}

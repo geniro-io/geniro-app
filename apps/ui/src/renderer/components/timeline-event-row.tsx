@@ -50,7 +50,7 @@ export interface TimelineEventRowProps {
 const ROW_CLASS = 'gap-3 px-2 py-2 [&+&]:shadow-[inset_0_1px_0_var(--border)]';
 
 const railDotVariants = cva(
-  'relative z-[1] flex size-[24px] shrink-0 items-center justify-center rounded-full border border-border bg-card',
+  'relative z-[1] flex size-[24px] shrink-0 max-sm:mt-[10px] items-center justify-center rounded-full border border-border bg-card',
   {
     variants: {
       tone: {
@@ -83,7 +83,7 @@ function RailRow({
   const Icon = icon;
   const text = (
     <>
-      <span className="flex min-w-0 items-baseline gap-[6px] text-[12.5px] leading-[18px] text-foreground">
+      <span className="flex min-w-0 items-baseline gap-[6px] text-[12.5px] leading-[18px] text-foreground max-sm:text-[15px] max-sm:leading-[20px]">
         {sentence}
         {badge}
         {live ? (
@@ -96,29 +96,30 @@ function RailRow({
         <time
           dateTime={at}
           title={new Date(at).toLocaleString()}
-          className="ml-auto shrink-0 pl-[6px] text-[11.5px] text-hint tabular-nums">
+          className="ml-auto shrink-0 pl-[6px] text-[12px] text-hint tabular-nums max-sm:text-[13px]">
           {formatClockTime(at)}
         </time>
       </span>
       {meta === undefined || meta === null ? null : (
         <span
           data-slot="timeline-event-meta"
-          className="block min-w-0 truncate text-[12px] leading-[17px] text-hint">
+          className="block min-w-0 truncate text-[12px] leading-[17px] text-hint max-sm:text-[13px]">
           {meta}
         </span>
       )}
       {detail === undefined || detail === null ? null : (
-        <span className="mt-[1px] line-clamp-2 text-[12.5px] leading-[17px] break-words text-muted-foreground">
+        <span className="mt-[1px] line-clamp-2 text-[12.5px] leading-[17px] break-words text-muted-foreground max-sm:text-[14px] max-sm:leading-[19px]">
           {detail}
         </span>
       )}
     </>
   );
-  const textClass = 'flex w-full min-w-0 flex-col rounded-md px-[6px] py-[3px]';
+  const textClass =
+    'flex w-full min-w-0 flex-col rounded-md px-[6px] py-[3px] max-sm:py-[12px]';
   return (
     <li
       {...data}
-      className="relative flex min-w-0 gap-[6px] pb-[8px] before:absolute before:top-[24px] before:bottom-0 before:left-[11.5px] before:w-px before:bg-border last:pb-0 last:before:hidden">
+      className="relative flex min-w-0 gap-[6px] pb-[8px] before:absolute before:top-[24px] before:bottom-0 before:left-[11.5px] before:w-px before:bg-border last:pb-0 last:before:hidden max-sm:pb-0 max-sm:before:top-[34px] max-sm:before:-bottom-[10px]">
       <span aria-hidden="true" className={railDotVariants({ tone })}>
         <Icon className="size-[13px]" />
       </span>

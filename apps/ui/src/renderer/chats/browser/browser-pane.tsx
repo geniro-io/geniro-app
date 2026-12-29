@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   ArrowRight,
-  Maximize2,
   MoreHorizontal,
   PictureInPicture2,
   Plus,
@@ -42,7 +41,7 @@ import { useBrowserState } from './use-browser-state';
 import { useBrowserView } from './use-browser-view';
 import { usePaneInUse } from './use-pane-in-use';
 
-/** Below this width the toolbar keeps only back and the address. */
+/** Below this width the toolbar keeps back and the address; Forward and Reload move into the menu. */
 const COMPACT_WIDTH_PX = 380;
 
 const TAB_LABEL_MAX = 22;
@@ -78,43 +77,52 @@ function isBlank(tab: BrowserTabState): boolean {
   return tab.url === '' || tab.url === 'about:blank';
 }
 
-function pageMenuGroups(tab: BrowserTabState | null): MenuGroup[] {
-  const forTab = tab === null;
+/** Everything the toolbar has no room for: the tab, the window it stands in and the page itself. */
+function browserMenuGroups({
+  tab,
+  poppedOut,
+  fullScreen,
+  compact,
+  stripShown,
+}: {
+  tab: BrowserTabState | null;
+  poppedOut: boolean;
+  /** Null where the host offers no full-screen view. */
+  fullScreen: boolean | null;
+  /** The toolbar is too narrow for Forward and Reload. */
+  compact: boolean;
+  stripShown: boolean;
+}): MenuGroup[] {
+  const noTab = tab === null;
+  const noPage = noTab || isBlank(tab);
   return [
     {
+      note:
+        stripShown || noTab || tab.openedBy === null
+          ? undefined
+          : `Opened by ${tab.openedBy}`,
       items: [
-        { value: 'devtools', label: 'Open DevTools', disabled: forTab },
-        { value: 'clearCookies', label: 'Clear cookies', disabled: forTab },
-        {
-          value: 'openExternal',
-          label: 'Open in system browser',
-          disabled: forTab || isBlank(tab),
-        },
-        {
-          value: 'copyUrl',
-          label: 'Copy address',
-          disabled: forTab || isBlank(tab),
-        },
+        ...(compact
+          ? [
+              {
+                value: 'forward',
+                label: 'Forward',
+                disabled: noTab || !tab.canGoForward,
+              },
+              {
+                value: 'reload',
+                label: tab?.loading ? 'Stop loading' : 'Reload',
+                disabled: noTab,
+              },
+            ]
+          : []),
+        { value: 'newTab', label: 'New tab' },
+        ...(stripShown || noTab
+          ? []
+          : [{ value: 'rename', label: 'Rename tab…' }]),
+        { value: 'close', label: 'Close tab', disabled: noTab },
       ],
     },
-    {
-      items: [
-        {
-          value: 'close',
-          label: 'Close tab',
-          tone: 'destructive',
-          disabled: forTab,
-        },
-      ],
-    },
-  ];
-}
-
-function expandMenuGroups(
-  poppedOut: boolean,
-  fullScreen: boolean | null,
-): MenuGroup[] {
-  return [
     {
       items: [
         {
@@ -130,6 +138,18 @@ function expandMenuGroups(
                 disabled: poppedOut && !fullScreen,
               },
             ]),
+        {
+          value: 'openExternal',
+          label: 'Open in system browser',
+          disabled: noPage,
+        },
+      ],
+    },
+    {
+      items: [
+        { value: 'copyUrl', label: 'Copy address', disabled: noPage },
+        { value: 'devtools', label: 'Open DevTools', disabled: noTab },
+        { value: 'clearCookies', label: 'Clear cookies', disabled: noTab },
       ],
     },
   ];
@@ -155,8 +175,9 @@ const EMPTY_RUN = (runId: string): BrowserRunState => ({
 });
 
 /**
- * One chat's in-app browser: tabs, address bar and the page itself, which is a
- * native view main places over this pane's placeholder. Anything the pane must
+ * One chat's in-app browser: the address bar and the page itself, which is a
+ * native view main places over this pane's placeholder, with a row of tabs
+ * from the second one on. Anything the pane must
  * draw over the page (a failure, a sign-in, the start page) hides the view.
  */
 export function BrowserPane({
@@ -186,7 +207,6 @@ export function BrowserPane({
   const active =
     tabs.find((tab) => tab.id === state.activeTabId) ?? tabs[0] ?? null;
   const [menuOpen, setMenuOpen] = useState(false);
-  const [expandOpen, setExpandOpen] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [passkeyDismissed, setPasskeyDismissed] = useState<ReadonlySet<string>>(
@@ -198,7 +218,6 @@ export function BrowserPane({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const placeholderRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const expandTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const startPage = active === null || (isBlank(active) && !active.error);
   const noticeShown =
@@ -251,35 +270,49 @@ export function BrowserPane({
     [runId, active, tabs],
   );
 
+  const history = (action: 'back' | 'forward' | 'reload' | 'stop'): void => {
+    if (active !== null) {
+      attempt(window.geniro.browserHistory(runId, active.id, action));
+    }
+  };
+
   const onMenuSelect = useLatestCallback(
     (value: string): void => {
       setMenuOpen(false);
+      switch (value) {
+        case 'newTab':
+          attempt(window.geniro.browserOpenTab(runId, null));
+          return;
+        case 'popOut':
+          onFullScreen?.(false);
+          attempt(window.geniro.browserPopOut(runId, chatTitle));
+          return;
+        case 'dock':
+          attempt(window.geniro.browserDock(runId));
+          return;
+        case 'fullScreen':
+          onFullScreen?.(true);
+          return;
+        case 'exitFullScreen':
+          onFullScreen?.(false);
+          return;
+      }
       if (active === null) {
         return;
-      } else if (value === 'close') {
+      }
+      if (value === 'close') {
         attempt(window.geniro.browserCloseTab(runId, active.id));
+      } else if (value === 'rename') {
+        setRenaming(active.id);
+      } else if (value === 'forward') {
+        history('forward');
+      } else if (value === 'reload') {
+        history(active.loading ? 'stop' : 'reload');
       } else if (isTabAction(value)) {
         attempt(window.geniro.browserTabAction(runId, active.id, value));
       }
     },
-    [runId, active],
-  );
-
-  const onExpandSelect = useLatestCallback(
-    (value: string): void => {
-      setExpandOpen(false);
-      if (value === 'popOut') {
-        onFullScreen?.(false);
-        attempt(window.geniro.browserPopOut(runId, chatTitle));
-      } else if (value === 'dock') {
-        attempt(window.geniro.browserDock(runId));
-      } else if (value === 'fullScreen') {
-        onFullScreen?.(true);
-      } else if (value === 'exitFullScreen') {
-        onFullScreen?.(false);
-      }
-    },
-    [runId, chatTitle, onFullScreen],
+    [runId, active, chatTitle, onFullScreen],
   );
 
   if (!visible) {
@@ -290,79 +323,70 @@ export function BrowserPane({
     attempt(window.geniro.browserLabelTab(runId, tabId, label));
   };
 
-  const history = (action: 'back' | 'forward' | 'reload' | 'stop'): void => {
-    if (active !== null) {
-      attempt(window.geniro.browserHistory(runId, active.id, action));
-    }
-  };
-
-  const header = (
+  const stripShown = tabs.length > 1 || renaming !== null;
+  const header = stripShown ? (
     <div className="flex h-[38px] shrink-0 items-center gap-[4px] pr-[6px] pl-[8px]">
-      {tabs.length === 0 ? (
-        <span className="min-w-0 flex-1 text-[12px] font-medium text-muted-foreground">
-          Browser
-        </span>
-      ) : (
-        <TabStrip
-          className="min-w-0 flex-1 border-b-0 pb-0 [&_[data-slot=tab-pill]]:h-[26px] [&_[role=tab]]:text-[12px]"
-          label="Browser tabs"
-          idPrefix={`browser-${runId}`}
-          tabs={tabs.map((tab) => ({
-            id: tab.id,
-            label: tabLabel(tab),
-            title: tabTitle(tab),
-            leading: (
-              <ColorRenameMenu
-                color={tab.color}
-                onRecolor={(color) => labelTab(tab.id, { color })}
-                onRename={() => setRenaming(tab.id)}
-                ariaLabel={`Options for tab ${tabLabel(tab)}`}
-                emptyIcon={
-                  <span
-                    aria-hidden="true"
-                    className="block size-[8px] shrink-0 rounded-full bg-hint"
+      <TabStrip
+        className="min-w-0 flex-1 border-b-0 pb-0 [&_[data-slot=tab-pill]]:h-[26px] [&_[role=tab]]:text-[12px]"
+        label="Browser tabs"
+        idPrefix={`browser-${runId}`}
+        tabs={tabs.map((tab) => ({
+          id: tab.id,
+          label: tabLabel(tab),
+          title: tabTitle(tab),
+          leading: (
+            <ColorRenameMenu
+              color={tab.color}
+              onRecolor={(color) => labelTab(tab.id, { color })}
+              onRename={() => setRenaming(tab.id)}
+              ariaLabel={`Options for tab ${tabLabel(tab)}`}
+              emptyIcon={
+                <span
+                  aria-hidden="true"
+                  className="block size-[8px] shrink-0 rounded-full bg-hint"
+                />
+              }
+              side="bottom"
+              triggerSlot="browser-tab-color"
+              focusable={false}
+            />
+          ),
+          ...(renaming === tab.id
+            ? {
+                editor: (
+                  <InlineRenameInput
+                    value={tab.name ?? pageLabel(tab)}
+                    maxLength={BROWSER_TAB_NAME_MAX}
+                    ariaLabel={`Rename tab ${tabLabel(tab)}`}
+                    className="w-36"
+                    returnFocus={() =>
+                      tabs.length > 1
+                        ? document.getElementById(
+                            tabButtonId(`browser-${runId}`, tab.id),
+                          )
+                        : menuTriggerRef.current
+                    }
+                    onCommit={(name) => {
+                      setRenaming(null);
+                      labelTab(tab.id, {
+                        name: name.trim().slice(0, BROWSER_TAB_NAME_MAX),
+                      });
+                    }}
+                    onCancel={() => setRenaming(null)}
                   />
-                }
-                side="bottom"
-                triggerSlot="browser-tab-color"
-                focusable={false}
-              />
-            ),
-            ...(renaming === tab.id
-              ? {
-                  editor: (
-                    <InlineRenameInput
-                      value={tab.name ?? pageLabel(tab)}
-                      maxLength={BROWSER_TAB_NAME_MAX}
-                      ariaLabel={`Rename tab ${tabLabel(tab)}`}
-                      className="w-36"
-                      returnFocus={() =>
-                        document.getElementById(
-                          tabButtonId(`browser-${runId}`, tab.id),
-                        )
-                      }
-                      onCommit={(name) => {
-                        setRenaming(null);
-                        labelTab(tab.id, {
-                          name: name.trim().slice(0, BROWSER_TAB_NAME_MAX),
-                        });
-                      }}
-                      onCancel={() => setRenaming(null)}
-                    />
-                  ),
-                }
-              : {}),
-          }))}
-          value={active?.id ?? ''}
-          onSelect={(tabId) =>
-            attempt(window.geniro.browserSelectTab(runId, tabId))
-          }
-          onDoubleClick={setRenaming}
-          onClose={(tabId) =>
-            attempt(window.geniro.browserCloseTab(runId, tabId))
-          }
-        />
-      )}
+                ),
+              }
+            : {}),
+        }))}
+        value={active?.id ?? ''}
+        onSelect={(tabId) =>
+          attempt(window.geniro.browserSelectTab(runId, tabId))
+        }
+        onDoubleClick={setRenaming}
+        onClose={(tabId) =>
+          attempt(window.geniro.browserCloseTab(runId, tabId))
+        }
+      />
       <Button
         type="button"
         variant="ghost"
@@ -373,49 +397,8 @@ export function BrowserPane({
         onClick={() => attempt(window.geniro.browserOpenTab(runId, null))}>
         <Plus />
       </Button>
-      <span className="relative inline-flex">
-        <Button
-          ref={expandTriggerRef}
-          type="button"
-          variant="ghost"
-          size="icon"
-          data-menu-trigger
-          aria-haspopup="menu"
-          aria-expanded={expandOpen}
-          className="text-muted-foreground"
-          aria-label="Expand"
-          title="Expand"
-          onClick={() => setExpandOpen((wasOpen) => !wasOpen)}>
-          <Maximize2 />
-        </Button>
-        <Menu
-          open={expandOpen}
-          side="bottom"
-          align="end"
-          anchor="viewport"
-          triggerRef={expandTriggerRef}
-          groups={expandMenuGroups(
-            state.poppedOut,
-            onFullScreen === undefined ? null : fullScreen,
-          )}
-          onSelect={onExpandSelect}
-          onClose={() => setExpandOpen(false)}
-        />
-      </span>
-      {fullScreen || onClose === undefined ? null : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="text-muted-foreground"
-          aria-label="Close browser"
-          title="Close browser"
-          onClick={onClose}>
-          <X />
-        </Button>
-      )}
     </div>
-  );
+  ) : null;
 
   const drivingBanner =
     active === null || active.drivenBy === null ? null : (
@@ -459,8 +442,8 @@ export function BrowserPane({
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         className="text-muted-foreground"
-        aria-label="Page menu"
-        title="Page menu"
+        aria-label="More in the browser"
+        title="More in the browser"
         onClick={() => setMenuOpen((wasOpen) => !wasOpen)}>
         <MoreHorizontal />
       </Button>
@@ -470,7 +453,13 @@ export function BrowserPane({
         align="end"
         anchor="viewport"
         triggerRef={menuTriggerRef}
-        groups={pageMenuGroups(active)}
+        groups={browserMenuGroups({
+          tab: active,
+          poppedOut: state.poppedOut,
+          fullScreen: onFullScreen === undefined ? null : fullScreen,
+          compact,
+          stripShown,
+        })}
         onSelect={onMenuSelect}
         onClose={() => setMenuOpen(false)}
       />
@@ -498,7 +487,7 @@ export function BrowserPane({
       data-slot="browser-pane"
       className="flex h-full min-h-0 flex-col bg-background">
       {header}
-      <div className="flex h-[38px] shrink-0 items-center gap-[4px] border-b border-border px-[8px]">
+      <div className="flex h-page-header shrink-0 items-center gap-[4px] border-b border-border px-[8px]">
         <Button
           type="button"
           variant="ghost"
@@ -535,6 +524,18 @@ export function BrowserPane({
           trailing={drivingBanner}
         />
         {pageMenu}
+        {fullScreen || onClose === undefined ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground"
+            aria-label="Close browser"
+            title="Close browser"
+            onClick={onClose}>
+            <X />
+          </Button>
+        )}
       </div>
       {active === null || active.ownCookiesLabel === null ? null : (
         <div
@@ -563,9 +564,10 @@ export function BrowserPane({
       )}
       <div
         ref={placeholderRef}
-        role="tabpanel"
+        data-slot="browser-page"
+        role={stripShown ? 'tabpanel' : undefined}
         id={
-          active === null
+          active === null || !stripShown
             ? undefined
             : tabPanelId(`browser-${runId}`, active.id)
         }

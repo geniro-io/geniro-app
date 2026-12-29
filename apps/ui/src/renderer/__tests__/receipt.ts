@@ -51,9 +51,22 @@ export function verdictOf(el: HTMLElement): HTMLElement {
   return el.querySelector<HTMLElement>('[data-slot="card-verdict"]')!;
 }
 
-/** The answer buttons a card draws: its footer's, not the Show raw of its input. */
+/** The answer buttons a card draws: its footer's, not the Show details of its input. */
 export function answerButtonsOf(el: HTMLElement): HTMLButtonElement[] {
   return [
     ...el.querySelectorAll<HTMLButtonElement>('[data-slot="button"]'),
-  ].filter((button) => button.textContent !== 'Show raw');
+  ].filter((button) => button.textContent !== 'Show details');
+}
+
+/** What a folded card's line says: what happened, then what it was about. */
+export function settledLineOf(el: HTMLElement): string {
+  const line = el.querySelector(
+    '[data-slot="settled-card-toggle"], [data-slot="question-card-toggle"]',
+  )!;
+  return [
+    line.querySelector('[data-slot="receipt-verb"]')?.textContent,
+    line.querySelector('[data-receipt="detail"]')?.textContent,
+  ]
+    .filter((part) => part !== undefined && part !== null)
+    .join(' · ');
 }

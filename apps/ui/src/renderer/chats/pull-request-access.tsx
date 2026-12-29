@@ -23,8 +23,8 @@ export function pullRequestAccessText(access: PullRequestAccess): string {
       return `${what} state is not shown: ${cli} is not installed.`;
     case 'signed-out':
       return cli === 'glab'
-        ? `Not signed in to ${host} in glab.`
-        : 'Not signed in to GitHub in gh.';
+        ? `Not signed in to ${host} on this Mac.`
+        : 'Not signed in to GitHub on this Mac.';
     case 'no-access':
       return `No access to ${path ?? 'this project'} on ${host}.`;
     case 'outdated-cli':

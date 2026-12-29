@@ -290,6 +290,21 @@ describe('CapabilitiesService — the light model', () => {
     expect(rows.get('claude')).toBe('a-model-only-this-test-names');
     expect(rows.get('cursor-agent')).toBeNull();
   });
+
+  it('says which CLIs answer a one-off question, as the asking itself reads it', () => {
+    const adapters = [
+      new ClaudeAdapter(),
+      new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }),
+    ];
+    const rows = new CapabilitiesService(new AgentAdapterRegistry(adapters))
+      .capabilitiesWire()
+      .agents.map((row) => [row.agent, row.answersOneOff]);
+
+    expect(rows).toEqual([
+      ['claude', true],
+      ['cursor-agent', false],
+    ]);
+  });
 });
 
 describe('CapabilitiesService — the interactive terminal', () => {

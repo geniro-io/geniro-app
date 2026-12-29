@@ -477,7 +477,7 @@ export const STANDING_ACTIVITY = 'Working…';
  * "background work" rather than "sub-agents", which it said until a SECOND
  * thing could hold a run: a detached command outliving its turn now reads
  * `held` too (see `shellsRunning`), and the daemon names no activity for that
- * case at all — so the sub-agent wording was the sentence a shell-held run
+ * case at all — so the helper wording was the sentence a shell-held run
  * would always have shown, and it would have been false every time. The
  * daemon's own phrase still wins wherever it has one, so nothing that could
  * name the count stops naming it.
@@ -490,25 +490,33 @@ export const HELD_ACTIVITY = 'waiting on background work';
  */
 export function heldActivityOf(unit: RunDto['holdingUnit']): string {
   return unit === 'subagent'
-    ? 'waiting on sub-agents'
+    ? 'waiting on helpers'
     : unit === 'command'
       ? 'waiting on background commands'
       : HELD_ACTIVITY;
 }
 
 const WAITING_ACTIVITY_PREFIX = 'waiting on ';
+const SUBAGENT_WORD = /\bsub-agent/;
 
 /**
  * The daemon's activity phrase as a status label when it says the agent only
- * waits (`waiting on 2 sub-agents` → `Waiting on 2 sub-agents`); null for any
+ * waits (`waiting on 2 sub-agents` → `Waiting on 2 helpers`); null for any
  * other activity.
  */
 export function waitingStatusOf(
   activity: string | null | undefined,
 ): string | null {
   return activity?.startsWith(WAITING_ACTIVITY_PREFIX) === true
-    ? `W${activity.slice(1)}`
+    ? `W${activity.slice(1)}`.replace(SUBAGENT_WORD, 'helper')
     : null;
+}
+
+/** The daemon's activity phrase in the words the screen uses. */
+export function helperWords(
+  activity: string | null | undefined,
+): string | null {
+  return activity?.replace(SUBAGENT_WORD, 'helper') ?? null;
 }
 
 /** A hold unit read off a live row's payload; anything else names none. */
@@ -532,7 +540,7 @@ export function heldWaitPhrase(
 }
 
 function subagentsPhrase(count: number): string {
-  return `Waiting on ${count} sub-agent${count === 1 ? '' : 's'}`;
+  return `Waiting on ${count} helper${count === 1 ? '' : 's'}`;
 }
 
 function commandsPhrase(count: number): string {
@@ -596,10 +604,15 @@ export function threadWaitsOf(
   };
 }
 
-/** What a thread waits for while a script it handed back still runs. */
+/** The tool a run of goal checks holds its thread under. TWIN: `GoalCheckService`'s wait in the daemon. */
+const GOAL_CHECK_WAIT = 'goals';
 
+/** What a thread waits for while a script it handed back, or a goal check, still runs. */
 export function scriptWaitPhrase(tools: readonly string[]): string {
   const names = [...new Set(tools)];
+  if (names.length === 1 && names[0] === GOAL_CHECK_WAIT) {
+    return 'Checking goals';
+  }
   return names.length === 1 && tools.length === 1
     ? `Waiting for the result of ${scriptCallName(names[0]!)}`
     : names.length === 1
@@ -678,6 +691,45 @@ export function threadStatusPhrase({
   }
 }
 
+/** The longest wait the phone's header names; a longer one reads Waiting. */
+const SHORT_PHRASE_CHARS = 16;
+
+/**
+ * {@link threadStatusPhrase} for the phone's header, whose one line holds the
+ * worked time beside it; null where the whole phrase leaves it room.
+ */
+export function threadStatusShortPhrase(
+  reading: ThreadStatusReading,
+): string | null {
+  if (reading.status === 'needs-input') {
+    switch (reading.awaiting) {
+      case 'continue':
+        return 'Paused';
+      case 'approval':
+        return 'Needs approval';
+      default:
+        return 'Needs answer';
+    }
+  }
+  const waitsOn = /^Waiting (?:on|for) (.+)$/.exec(
+    threadStatusPhrase(reading),
+  )?.[1];
+  if (waitsOn === undefined) {
+    return null;
+  }
+  if (reading.waitsFor === 'usage-limit') {
+    return 'Usage limit';
+  }
+  const scripts = reading.scripts?.length ?? 0;
+  const short =
+    reading.status === 'held' && reading.waitsFor !== 'agents' && scripts > 0
+      ? scripts === 1
+        ? 'On a script'
+        : `On ${scripts} scripts`
+      : `On ${waitsOn}`;
+  return short.length <= SHORT_PHRASE_CHARS ? short : 'Waiting';
+}
+
 /**
  * The phrase under a chat-list row's glyph while the thread is not settled, or
  * null for a settled one (the row then shows its last message). The waiting
@@ -694,7 +746,7 @@ export function threadRowPhrase(reading: ThreadStatusReading): string | null {
       return uncapitalised(threadStatusPhrase(reading));
     case 'running':
       return (
-        reading.activity ??
+        helperWords(reading.activity) ??
         ((reading.subagents ?? 0) > 0 || reading.waitsFor === 'sub-agents'
           ? uncapitalised(threadStatusPhrase(reading))
           : STANDING_ACTIVITY)
@@ -702,6 +754,31 @@ export function threadRowPhrase(reading: ThreadStatusReading): string | null {
     default:
       return null;
   }
+}
+
+/**
+ * A chat row's state as its word and one sentence, or null for a settled chat,
+ * whose glyph and last message say enough. A wait keeps the header's words,
+ * its first one standing as the word.
+ */
+export function rowStateOf(
+  reading: ThreadStatusReading,
+): { word: string; text: string | null } | null {
+  const phrase = threadRowPhrase(reading);
+  if (phrase === null) {
+    return null;
+  }
+  const sentence = capitalised(
+    phrase.startsWith('on ') ? `waiting ${phrase}` : phrase,
+  );
+  const [first = ''] = sentence.split(/\s/);
+  if (reading.status !== 'running' || first === 'Waiting') {
+    return { word: first.replace(/…$/, ''), text: sentence };
+  }
+  return {
+    word: 'Working',
+    text: phrase === STANDING_ACTIVITY ? null : phrase,
+  };
 }
 
 function uncapitalised(text: string): string {
@@ -760,7 +837,7 @@ export function isSettledRunStatus(status: RunStatusKind): boolean {
 export function untrackedExplanation(processEnded: boolean): string {
   return processEnded
     ? 'Its process ended before it reported how it finished.'
-    : 'Tracking was lost. This sub-agent may still be running.';
+    : 'Tracking was lost. This helper may still be running.';
 }
 
 /** {@link untrackedExplanation} in a few words, for a shut card's summary. */
@@ -823,9 +900,9 @@ export const STATUS_GROUND: Partial<Record<RunStatusKind, string>> = {
   'needs-input': 'bg-attention-soft',
   stalled: 'bg-attention-soft',
   failed: 'bg-destructive-soft',
-  running: 'bg-accent',
-  held: 'bg-accent',
-  monitoring: 'bg-accent',
+  running: 'bg-info-soft',
+  held: 'bg-info-soft',
+  monitoring: 'bg-info-soft',
 };
 
 /** The status glyph alone — spinning only while running. */

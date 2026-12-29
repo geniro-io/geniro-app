@@ -273,6 +273,42 @@ describe('ArtifactShareButton', () => {
     expect(fake.calls.readShareLink).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps showing a page as shared when the list cannot be read again', async () => {
+    const fake = fakeApi([share()]);
+    await render(fake.api, 1);
+    fake.calls.listShares.mockRejectedValue(new Error('daemon gone'));
+
+    await render(fake.api, 2);
+
+    expect(trigger()?.getAttribute('aria-label')).toContain('is shared');
+  });
+
+  it('says it could not check a page whose first read failed, and offers to try again instead of a new link', async () => {
+    const fake = fakeApi([share()]);
+    fake.calls.listShares.mockRejectedValue(new Error('daemon 503'));
+    await render(fake.api);
+
+    expect(trigger()?.getAttribute('aria-label')).toBe(
+      'Share Report — could not check whether it is shared',
+    );
+    await press(trigger()!);
+    const panel = document.querySelector('[data-slot="artifact-share"]');
+    expect(panel?.textContent).toContain(
+      'Could not check whether this page is shared.',
+    );
+    expect(panel?.textContent).not.toContain('Create link');
+
+    fake.calls.listShares.mockResolvedValue({
+      shares: [share()],
+      configReceivedAt: '2026-10-15T00:00:00Z',
+    });
+    await press(button('Retry'));
+
+    expect(trigger()?.getAttribute('aria-label')).toContain('is shared');
+    expect(linkField()?.value).toBe(URL_WITH_KEY);
+    expect(button('Revoke')).toBeTruthy();
+  });
+
   it('revokes after confirming in the dialog', async () => {
     const fake = fakeApi([share()]);
     await render(fake.api);

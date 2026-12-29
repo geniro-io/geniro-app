@@ -40,7 +40,7 @@ paths:
 
 ## Snapshots
 
-- `Run.replyLanguage`, `Run.customInstructions`, `Run.projectInstructions` and `Run.memoryIndex` are snapshotted when the run is made, never read live: they join `sessionKey`, so a live read would respawn the kept CLI mid-conversation. An edit reaches the next chat; `POST /v1/chats/forget-custom-instructions` is the one purge.
+- `Run.replyLanguage`, `Run.customInstructions`, `Run.projectInstructions` and `Run.memoryIndex` are snapshotted when the run is made, never read live: they join `sessionKey`, so a live read would respawn the kept CLI mid-conversation. An edit reaches the next chat; nothing rewrites what a run already holds.
 - claude also gets the reply language in the turn's own `--settings`. A later `--settings` replaces an earlier one, so the last carries every key (`claudeSettingsArgs`).
 - Custom instructions have no length limit. What characters they refuse: `apps/daemon/AGENTS.md` → _Daemon endpoints_.
 - The memory index opens with `MEMORY_INDEX_PREFACE` (data, not instructions), carries titles only, only the entries `daemon-memory.md` lets in, is masked again on every turn, and is composed only where the MCP tools were delivered.

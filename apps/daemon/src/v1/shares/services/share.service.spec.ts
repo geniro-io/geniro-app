@@ -831,7 +831,7 @@ describe('ShareService', () => {
       nextResult = () => ok({ code: null, spawnError: 'spawn gcloud ENOENT' });
       expect(await service.check(GCS)).toMatchObject({
         state: 'check-failed',
-        detail: expect.stringContaining('is its CLI installed'),
+        detail: expect.stringContaining('is that program installed'),
       });
     });
 

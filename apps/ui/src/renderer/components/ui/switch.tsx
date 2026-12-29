@@ -1,7 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
-import { PHONE_TOUCH_REACH_CLASS } from './touch-reach';
+import { DESKTOP_REACH_CLASS, PHONE_TOUCH_REACH_CLASS } from './touch-reach';
 import { cn } from './utils';
 
 /**
@@ -19,8 +19,8 @@ const switchVariants = cva(
   {
     variants: {
       size: {
-        default: 'h-[16px] w-[28px] max-sm:h-[24px] max-sm:w-[40px]',
-        sm: 'h-[16px] w-[28px]',
+        default: `h-[16px] w-[28px] max-sm:h-[24px] max-sm:w-[40px] ${DESKTOP_REACH_CLASS}`,
+        sm: `h-[16px] w-[28px] ${DESKTOP_REACH_CLASS}`,
         touch: 'h-[24px] w-[40px]',
       },
     },
@@ -96,4 +96,20 @@ function Switch({
   );
 }
 
-export { Switch };
+/** The switch's drawing for a row that is itself the press, where a second button may not stand. */
+function SwitchMark({ checked }: { checked: boolean }): React.JSX.Element {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="switch-mark"
+      data-state={checked ? 'checked' : 'unchecked'}
+      className={cn(
+        'pointer-events-none inline-flex h-[16px] w-[28px] shrink-0 items-center rounded-full transition-colors duration-fast ease-standard max-sm:h-[24px] max-sm:w-[40px]',
+        checked ? 'bg-primary' : 'bg-accent',
+      )}>
+      <span className={cn(switchThumbVariants({ checked }))} />
+    </span>
+  );
+}
+
+export { Switch, SwitchMark };

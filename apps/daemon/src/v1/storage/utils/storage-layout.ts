@@ -1,5 +1,9 @@
 import { DAEMON_PIDFILE_NAME } from '../../../utils/handshake';
 import { DAEMON_LOCK_FILE_NAME } from '../../../utils/instance-lock';
+import {
+  AGENT_LIBRARY_REPORT_FILE,
+  AGENTS_DIR_NAME,
+} from '../../agent-library/agent-library.types';
 import type { AdapterConfig } from '../../agents/adapters/adapter.types';
 import { ARTIFACTS_DIR_NAME } from '../../agents/services/artifact-store.service';
 import { ATTACHMENTS_DIR_NAME } from '../../agents/services/attachment-store.service';
@@ -9,6 +13,7 @@ import { CALL_MEMBERSHIP_MARKER_FILE } from '../../agents/services/item-call-ind
 import { MCP_HARVEST_FILE_NAME } from '../../agents/services/mcp-harvest.store';
 import { MODEL_PRICES_FILE_NAME } from '../../agents/services/model-price-catalog.service';
 import { MODEL_VOCABULARIES_FILE_NAME } from '../../agents/services/model-vocabulary.store';
+import { SHOWN_NOTICES_FILE } from '../../agents/services/run-notice.writer';
 import { SKILL_HARVEST_FILE_NAME } from '../../agents/services/skill-harvest.store';
 import { WALL_WORK_MARKER_FILE } from '../../agents/services/wall-work.service';
 import { CHILD_JOURNAL_FILE_NAME } from '../../agents/utils/child-journal';
@@ -69,6 +74,7 @@ const NAMED: Readonly<Record<string, StorageGroupId>> = {
   [CHAT_UPLOADS_DIR_NAME]: 'chatFiles',
   [TASK_ATTACHMENTS_DIR_NAME]: 'taskFiles',
   [TEAMS_DIR_NAME]: 'teams',
+  [AGENTS_DIR_NAME]: 'teams',
   [AVATARS_DIR_NAME]: 'teams',
   [PLUGINS_DIR_NAME]: 'plugins',
   [MCP_SERVERS_DIR_NAME]: 'mcpServers',
@@ -87,10 +93,12 @@ const NAMED: Readonly<Record<string, StorageGroupId>> = {
   [CALL_MEMBERSHIP_MARKER_FILE]: 'appState',
   [WALL_WORK_MARKER_FILE]: 'appState',
   [MEMORY_USAGE_MARKER_FILE]: 'appState',
+  [SHOWN_NOTICES_FILE]: 'appState',
   [COMPACTION_MARKER_FILE]: 'appState',
   [MANAGER_DIR_NAME]: 'appState',
   [SYSTEM_ANALYSIS_DIR_NAME]: 'appState',
   [MIGRATION_ERROR_FILE]: 'appState',
+  [AGENT_LIBRARY_REPORT_FILE]: 'appState',
   [MIGRATION_BACKUPS_DIR]: 'appState',
   [LEGACY_LIBRARY_DIR]: 'appState',
   'task-reports': 'leftovers',

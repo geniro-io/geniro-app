@@ -91,7 +91,7 @@ describe('TaskAttachments', () => {
     const onAttach = vi.fn(() => bound.promise);
     const el = render({ onAttach });
     const attach = [...el.querySelectorAll('button')].find(
-      (node) => node.textContent === 'Attach',
+      (node) => node.textContent === 'Attach files',
     )!;
     attach.focus();
 
@@ -99,7 +99,7 @@ describe('TaskAttachments', () => {
 
     expect(onAttach).toHaveBeenCalledWith(['/u/a.zip']);
     expect(isBusyButton(attach)).toBe(true);
-    expect(attach.textContent).toBe('Attach');
+    expect(attach.textContent).toBe('Attach files');
     expect(document.activeElement).toBe(attach);
     await act(async () => attach.click());
     expect(onAttach).toHaveBeenCalledTimes(1);
@@ -132,7 +132,7 @@ describe('TaskAttachments — on a phone', () => {
 
     act(() => {
       [...el.querySelectorAll('button')]
-        .find((b) => b.textContent === 'Attach')!
+        .find((b) => b.textContent === 'Attach files')!
         .click();
     });
     expect(clicked).toHaveBeenCalled();
@@ -189,7 +189,7 @@ describe('TaskAttachments — on a phone', () => {
     expect(pending()).toEqual([]);
     expect(
       [...el.querySelectorAll('button')].some(
-        (b) => b.textContent === 'Attach',
+        (b) => b.textContent === 'Attach files',
       ),
     ).toBe(true);
   });

@@ -3,7 +3,12 @@ import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
+import {
+  openFold,
+  pressFold,
+  settledLineOf,
+  verdictOf,
+} from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
@@ -191,12 +196,8 @@ describe('PlanCard', () => {
 
   it('folds a settled plan to its summary; one press opens its steps on screen', () => {
     const el = render(card({ verdict: true }));
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('You approved');
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('Make the queue test deterministic');
+    expect(settledLineOf(el)).toContain('You approved');
+    expect(settledLineOf(el)).toContain('Make the queue test deterministic');
     expect(el.textContent).not.toContain('Reproduce it');
     pressFold(el);
     expect(el.textContent).toContain('Reproduce it');
@@ -216,7 +217,7 @@ describe('PlanCard', () => {
     // A malformed call is still answerable — the same rule a question row
     // carrying no card obeys.
     const el = render(card({ input: { title: 'no steps here' } }));
-    expect(buttonNamed(el, 'Deny')).toBeTruthy();
+    expect(buttonNamed(el, 'Don’t allow')).toBeTruthy();
     expect(el.querySelector('ol')).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 
+import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentVersionService } from '../../agents/services/agent-version.service';
 import { EffortsService } from '../../agents/services/efforts.service';
@@ -19,12 +20,13 @@ import { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
-import type { BoardVocabulary } from '../tasks.types';
+import { type BoardVocabulary, TASK_TYPES } from '../tasks.types';
 import { parseLabels } from '../utils/task-labels';
+import { TASK_TYPE_FACTS } from '../utils/task-types';
 
 /**
  * The `board_vocabulary` answer: the card values that belong to this machine
- * — labels in use, teams, CLIs, models, efforts, config directories — so an
+ * — labels in use, teams, saved agents, CLIs, models, efforts, config directories — so an
  * agent filing a card spells them exactly instead of guessing.
  *
  * Every listing is read from where the app itself reads it (the board's rows,
@@ -40,6 +42,7 @@ export class TaskBoardVocabularyService {
     private readonly projectDao: ProjectDao,
     private readonly labelInstructionDao: LabelInstructionDao,
     private readonly teams: TeamStoreService,
+    private readonly savedAgents: AgentLibraryStore,
     private readonly adapters: AgentAdapterRegistry,
     private readonly versions: AgentVersionService,
     private readonly processes: ProcessRegistry,
@@ -78,12 +81,18 @@ export class TaskBoardVocabularyService {
         found.projects.add(nameOf.get(task.projectId) ?? task.projectId);
       }
     }
+    const instructedTypes = new Map<string, Set<string>>();
     for (const row of await this.labelInstructionDao.listForScope(null, em)) {
-      entry(row.label).instructionsFor.add(
+      const scope =
         row.projectId === null
           ? 'every project'
-          : (nameOf.get(row.projectId) ?? row.projectId),
-      );
+          : (nameOf.get(row.projectId) ?? row.projectId);
+      if (row.kind === 'label') {
+        entry(row.label).instructionsFor.add(scope);
+        continue;
+      }
+      const scopes = instructedTypes.get(row.label) ?? new Set();
+      instructedTypes.set(row.label, scopes.add(scope));
     }
 
     const configDirs = new Set<string>();
@@ -97,8 +106,9 @@ export class TaskBoardVocabularyService {
 
     // Independent and each possibly slow (a `--version` spawn, a CLI
     // handshake for the models), so they are awaited together.
-    const [teams, agents, models] = await Promise.all([
+    const [teams, saved, agents, models] = await Promise.all([
       this.teams.list(),
+      this.savedAgents.list(),
       Promise.all(
         [...this.adapters.all()].map(async ([kind, adapter]) => {
           const config = adapter.getConfig();
@@ -128,10 +138,24 @@ export class TaskBoardVocabularyService {
           instructionsFor: [...found.instructionsFor].sort(),
         }))
         .sort((a, b) => b.cards - a.cards || a.label.localeCompare(b.label)),
+      types: TASK_TYPES.map((type) => ({
+        type,
+        name: TASK_TYPE_FACTS[type].name,
+        meaning: TASK_TYPE_FACTS[type].meaning,
+        endsWith: TASK_TYPE_FACTS[type].result,
+        instructionsFor: [...(instructedTypes.get(type) ?? [])].sort(),
+      })),
       teams: teams.map((team) => ({
         slug: team.slug,
         name: team.name,
         description: team.description,
+      })),
+      savedAgents: saved.agents.map(({ id, agent, projectId }) => ({
+        id,
+        name: agent.name,
+        role: agent.role ?? null,
+        project:
+          projectId === null ? null : (nameOf.get(projectId) ?? projectId),
       })),
       agents,
       configDirs: [...configDirs].sort(),

@@ -219,7 +219,8 @@ export class ReviewCommentsService implements OnModuleInit {
   }
 
   /**
-   * Every draft as ONE message to the run's agent. Drafts become sent only once
+   * The oldest {@link REVIEW_MAX_COMMENTS} drafts as ONE message to the run's
+   * agent; the rest wait for the next review. Drafts become sent only once
    * `deliver` accepted the message; a refusal (`RUN_BUSY`) leaves them drafts,
    * and a retry with the same `clientMessageId` replays the stored row.
    */
@@ -259,17 +260,13 @@ export class ReviewCommentsService implements OnModuleInit {
         this.bus.publishReviewCommentsChanged(runId);
         return { seq: replayed.seq, sent: numbers.length };
       }
-      const drafts = comments.filter((comment) => comment.status === 'draft');
+      const drafts = comments
+        .filter((comment) => comment.status === 'draft')
+        .slice(0, REVIEW_MAX_COMMENTS);
       if (drafts.length === 0) {
         throw new BadRequestException(
           'REVIEW_EMPTY',
           'there are no draft comments to send',
-        );
-      }
-      if (drafts.length > REVIEW_MAX_COMMENTS) {
-        throw new BadRequestException(
-          'REVIEW_TOO_LARGE',
-          `a review carries at most ${REVIEW_MAX_COMMENTS} comments — delete some drafts or send them in two reviews`,
         );
       }
       const note = input.note?.trim() || null;

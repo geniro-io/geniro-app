@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -14,6 +15,7 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 export const SLOT_COUNT = 10;
@@ -24,10 +26,15 @@ export function slotPorts(slot) {
   return { daemon: 47625 + 10 * slot, cdp: 9333 + 10 * slot };
 }
 
-export function pickSlot(hasListener) {
+/** The lowest slot whose ports are free and that `claim` could take (`slot-claim.mjs`). */
+export function pickSlot(hasListener, claim = () => true) {
   for (let slot = 0; slot < SLOT_COUNT; slot++) {
     const ports = slotPorts(slot);
-    if (!hasListener(ports.daemon) && !hasListener(ports.cdp)) {
+    if (
+      !hasListener(ports.daemon) &&
+      !hasListener(ports.cdp) &&
+      claim(slot)
+    ) {
       return slot;
     }
   }
@@ -466,6 +473,31 @@ export function forgetLoginProfiles(worktree, profiles) {
   }
 }
 
+export function profilesOfOtherStands(
+  worktree,
+  table,
+  states = readAllStandStates(),
+) {
+  return new Set(
+    states
+      .filter(
+        (state) => state.worktree !== worktree && isStandAlive(state, table),
+      )
+      .map((state) => state.profile),
+  );
+}
+
+export function standProfilesToStop(worktree, state) {
+  return [
+    ...new Set([
+      ...Array.from({ length: SLOT_COUNT }, (_, slot) =>
+        defaultProfile(worktree, slot),
+      ),
+      ...standProfilesOf(worktree, state),
+    ]),
+  ];
+}
+
 /** Every profile of a worktree that may hold login links: the one a record names, the default one of each slot and every one a boot remembered. */
 export function standProfilesOf(worktree, state) {
   const prefix = `${worktreeKey(worktree)}-slot`;
@@ -623,6 +655,55 @@ export function readProcessTable() {
       },
     ),
   );
+}
+
+export function readEnvironments() {
+  let text = '';
+  try {
+    text = runProbe('ps', ['axeww', '-o', 'pid=,command='], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch (error) {
+    text = error.stdout ?? '';
+  }
+  return new Map(
+    text.split('\n').flatMap((line) => {
+      const match = line.match(/^\s*(\d+)\s(.*)$/);
+      return match ? [[Number(match[1]), match[2]]] : [];
+    }),
+  );
+}
+
+const namesEntry = (text, entry) =>
+  `${text} `.includes(` ${entry} `);
+
+export function standOwnedPids(
+  table,
+  environments,
+  { profiles = [], launchIds = [] },
+) {
+  const entries = [
+    ...profiles.flatMap((profile) => [
+      `HOME=${standHomeDir(profile)}`,
+      `GENIRO_USER_DATA=${profile}`,
+      `GENIRO_UI_USER_DATA=${profile}`,
+    ]),
+    ...launchIds.map((id) => `${STAND_LAUNCH_ENV}=${id}`),
+  ];
+  return [...table.values()]
+    .filter((proc) => {
+      const environment = environments.get(proc.pid) ?? '';
+      return (
+        entries.some((entry) => namesEntry(environment, entry)) ||
+        (proc.ppid === 1 &&
+          profiles.some((profile) =>
+            proc.command.includes(join(profile, 'geniro.db')),
+          ))
+      );
+    })
+    .map((proc) => proc.pid);
 }
 
 export function parseLsofCwd(text, worktree) {
@@ -1020,24 +1101,38 @@ export const textFinder = (text) => `() => {
   return [...found.filter((e) => e.matches(clickable)), ...found.filter((e) => !e.matches(clickable))];
 }`;
 
+/** What a click prints: what was pressed, and how many the selector matched. */
+export function clickLine({ tag, label, x, y, match, matches }, nth) {
+  const pressed = `clicked ${tag}${label ? ` "${label}"` : ''} at ${Math.round(x)},${Math.round(y)} (match ${match} of ${matches})`;
+  return matches > 1 && nth === null
+    ? `${pressed}; ${matches} elements matched: pass a narrower selector or --nth <1-${matches}> to choose`
+    : pressed;
+}
+
 /**
- * The page-side probe behind `cdp.mjs click`: scroll the first match into
- * view, then read its centre again until it holds still across reads, so a
- * layout that moves after the scroll (a transcript snapping back to its last
- * message) is not clicked where the element used to be. Resolves to the point
- * to press, `{ covered }` when every match is under something, or null.
+ * The page-side probe behind `cdp.mjs click`. A match with a point on screen
+ * that a press reaches is pressed there, so nothing moves. Only when there is
+ * none are the matches scrolled into view one at a time, what a covered one
+ * scrolled being put back before the next. Each centre is read again until it
+ * holds still, so a layout that moves after the scroll (a transcript snapping
+ * back to its last message) is not clicked where the element used to be.
+ * `nth` (from 1) takes that match alone. Resolves to the point to press with
+ * the match pressed and how many there were, `{ covered }` when every match
+ * is under something, `{ outOfRange }` for an `nth` past them, or null.
  */
-export function clickTargetProbe(finder) {
+export function clickTargetProbe(finder, { nth = null } = {}) {
   return `(async () => {
-  const candidates = (${finder})();
+  const found = (${finder})();
+  const nth = ${JSON.stringify(nth)};
+  if (found.length === 0) return null;
+  if (nth !== null && nth > found.length) return { outOfRange: found.length };
+  const candidates = nth === null ? found : [found[nth - 1]];
   const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, ${CLICK_SETTLE_STEP_MS})));
   const centre = (el) => {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   };
-  let covered = null;
-  for (const el of candidates) {
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+  const settle = async (el) => {
     let at = centre(el);
     let still = 0;
     for (let read = 0; read < ${CLICK_SETTLE_READS} && still < 2; read += 1) {
@@ -1046,17 +1141,71 @@ export function clickTargetProbe(finder) {
       still = Math.abs(next.x - at.x) < 0.5 && Math.abs(next.y - at.y) < 0.5 ? still + 1 : 0;
       at = next;
     }
-    const top = document.elementFromPoint(at.x, at.y);
-    if (top && (el === top || el.contains(top))) {
-      return { x: at.x, y: at.y, tag: el.tagName.toLowerCase() };
+    return at;
+  };
+  const parts = [0.5, 0.3, 0.7, 0.1, 0.9];
+  // What the viewport and every scroller around the element leave of it.
+  const shownBox = (el) => new Promise((done) => {
+    const observer = new IntersectionObserver(([entry]) => {
+      observer.disconnect();
+      done(entry.intersectionRect);
+    });
+    observer.observe(el);
+  });
+  const openPoint = async (el) => {
+    const { left, top, width, height } = await shownBox(el);
+    if (width <= 0 || height <= 0) return null;
+    for (const across of parts) {
+      for (const down of parts) {
+        const at = { x: left + width * across, y: top + height * down };
+        const hit = document.elementFromPoint(at.x, at.y);
+        if (hit && (el === hit || el.contains(hit))) return at;
+      }
     }
-    covered ??= top ? (top.closest('[role="dialog"]')?.getAttribute('aria-label') ?? top.tagName.toLowerCase() + (top.className ? '.' + String(top.className).split(' ')[0] : '')) : 'nothing';
+    return null;
+  };
+  const coverAt = (at) => {
+    const top = document.elementFromPoint(at.x, at.y);
+    return top ? (top.closest('[role="dialog"]')?.getAttribute('aria-label') ?? top.tagName.toLowerCase() + (top.className ? '.' + String(top.className).split(' ')[0] : '')) : 'nothing';
+  };
+  const press = (el, at) => ({
+    x: at.x,
+    y: at.y,
+    tag: el.tagName.toLowerCase(),
+    label: (el.getAttribute?.('aria-label') ?? el.innerText ?? '').replace(/\\s+/g, ' ').trim().slice(0, 40),
+    match: found.indexOf(el) + 1,
+    matches: found.length,
+  });
+  for (const el of candidates) {
+    if (!(await openPoint(el))) continue;
+    await settle(el);
+    const at = await openPoint(el);
+    if (at) return press(el, at);
   }
-  return covered === null ? null : { covered };
+  const scrollsOf = (el) => {
+    const held = [];
+    for (let node = el.parentElement ?? el.getRootNode?.().host; node; node = node.parentElement ?? node.getRootNode?.().host) {
+      held.push([node, node.scrollLeft, node.scrollTop]);
+    }
+    return held;
+  };
+  let covered = null;
+  for (const el of candidates) {
+    const held = scrollsOf(el);
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    const rest = await settle(el);
+    const at = await openPoint(el);
+    if (at) return press(el, at);
+    covered ??= coverAt(rest);
+    for (const [node, left, top] of held) {
+      if (node.scrollLeft !== left || node.scrollTop !== top) node.scrollTo({ left, top, behavior: 'instant' });
+    }
+  }
+  return { covered };
 })()`;
 }
 
-export const REACH_MIN_PX = 40;
+export const REACH_MIN_PX = 44;
 
 /**
  * The page-side probe behind `cdp.mjs reach`: every visible control's press
@@ -1122,7 +1271,7 @@ export const REACH_PROBE = `(() => {
   return { url: location.hash, theme: document.documentElement.dataset.theme ?? null, vw: W, vh: H, items };
 })()`;
 
-/** What `cdp.mjs reach` prints: the controls whose press area is under 40px either way, the fields apart, and every box that takes a neighbour's. */
+/** What `cdp.mjs reach` prints: the controls whose press area is under 44px either way, the fields apart, and every box that takes a neighbour's. */
 export function summarizeReach(probe, min = REACH_MIN_PX) {
   const open = probe.items.filter((item) => !item.covered);
   const short = (item) => item.pressW < min - 0.5 || item.pressH < min - 0.5;
@@ -1151,11 +1300,55 @@ export function summarizeReach(probe, min = REACH_MIN_PX) {
 export const CLICK_SETTLE_STEP_MS = 50;
 export const CLICK_SETTLE_READS = 40;
 
-export const isRendererTarget = (target) =>
-  target.type === 'page' &&
-  (target.url.startsWith('http://localhost:') ||
-    target.url.startsWith('http://127.0.0.1:') ||
-    /^file:\/\/.*\/renderer\/index\.html(?:[?#]|$)/.test(target.url));
+const realOr = (path) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
+/**
+ * The page the app's own window loads, as a launch records it: the dev
+ * server's URL, the built `renderer/index.html`, or, for a packaged app, the
+ * folder of its bundle.
+ */
+export function rendererUrlOf(mode, { worktree, bundle, viteUrl }) {
+  if (mode === 'dev') {
+    return viteUrl;
+  }
+  if (mode === 'app') {
+    return pathToFileURL(`${realOr(bundle)}/`).href;
+  }
+  const page = join(worktree, 'apps', 'ui', 'out', 'renderer', 'index.html');
+  return pathToFileURL(realOr(page)).href;
+}
+
+/**
+ * Whether a CDP target is the main window `renderer` (`rendererUrlOf`) names,
+ * whose route is `#/…`: the app's pop-out and hidden windows load `#<view>?…`.
+ */
+export function isRendererTarget(target, renderer) {
+  if (target.type !== 'page' || !renderer || !URL.canParse(target.url)) {
+    return false;
+  }
+  const url = new URL(target.url);
+  const own = new URL(renderer);
+  if (url.hash !== '' && !url.hash.startsWith('#/')) {
+    return false;
+  }
+  if (own.protocol !== 'file:') {
+    return url.origin === own.origin && url.pathname === own.pathname;
+  }
+  if (url.protocol !== 'file:') {
+    return false;
+  }
+  const page = realOr(fileURLToPath(url));
+  const path = fileURLToPath(own);
+  return path.endsWith('/')
+    ? page.startsWith(path) && page.endsWith('/renderer/index.html')
+    : page === path;
+}
 
 export async function pageTargets(port) {
   let response;

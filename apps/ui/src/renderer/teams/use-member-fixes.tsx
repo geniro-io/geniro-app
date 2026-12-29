@@ -78,7 +78,7 @@ function McpFixDialog({
     <McpDialogButton
       variant="chip"
       className="hidden"
-      title="MCP servers"
+      title="Connections"
       open
       onOpenChange={(open) => {
         if (!open) {
@@ -163,16 +163,22 @@ function AccountSignInDialog({
 export function useMemberFixes({
   apis,
   client = null,
+  agentLabelOf,
   openMember,
-  openSettings,
+  openAgentSettings,
+  openMcpServers,
   openMemberMcp,
   poolMcpWindowOf,
   onFixed,
 }: {
   apis: DaemonApis | null;
   client?: DaemonClient | null;
-  openMember: (memberId: string) => void;
-  openSettings: (section: 'agents' | 'mcp') => void;
+  /** What an app is called on screen. */
+  agentLabelOf: (agent: CliKind) => string;
+  openMember: (memberId: string, poolMember: number | null) => void;
+  openAgentSettings: () => void;
+  /** Opens the MCP servers page, where Geniro's own servers are fixed. */
+  openMcpServers: () => void;
   /** Opens the member's own MCP window on its screen; a named server's sign-in starts there. */
   openMemberMcp: (request: MemberMcpOpen) => void;
   /** The switches and Geniro servers of the pool member a problem belongs to. */
@@ -241,53 +247,56 @@ export function useMemberFixes({
         return agent === null || apis === null
           ? undefined
           : {
-              label: 'Open MCP',
+              label: 'Open Connections',
               run: () => openMcp(problem, agent, null),
             };
       case 'mcp_needs_auth':
         return agent === null || apis === null
           ? undefined
           : {
-              label: problem.server === null ? 'Open MCP' : 'Sign in',
+              label:
+                problem.server === null
+                  ? 'Open Connections'
+                  : `Sign in to ${problem.server}`,
               run: () => openMcp(problem, agent, problem.server),
             };
       case 'mcp_duplicate':
         return agent === null || apis === null
           ? undefined
           : {
-              label: 'Open MCP',
+              label: 'Open Connections',
               run: () => openMcp(problem, agent, problem.server),
             };
       case 'mcp_geniro_problem':
-        return { label: 'Open Settings', run: () => openSettings('mcp') };
+        return { label: 'Open Connections', run: openMcpServers };
       case 'signed_out':
       case 'sign_in_unknown':
         if (problem.loginUnreadable === true) {
-          return { label: 'Open Settings', run: () => openSettings('agents') };
+          return { label: 'Open Settings', run: openAgentSettings };
         }
         return agent === null || apis === null
           ? undefined
           : {
-              label: 'Sign in',
+              label: `Sign in to ${agentLabelOf(agent)}`,
               run: () => void login.start(agent, problem.configDir),
             };
       case 'cli_missing':
       case 'cli_unknown':
-        return { label: 'Open Settings', run: () => openSettings('agents') };
+        return { label: 'Open Settings', run: openAgentSettings };
       case 'profile_missing':
         return {
-          label: 'Choose profile',
-          run: () => openMember(problem.memberId),
+          label: 'Choose account',
+          run: () => openMember(problem.memberId, problem.poolMember),
         };
       case 'model_not_offered':
         return {
           label: 'Choose model',
-          run: () => openMember(problem.memberId),
+          run: () => openMember(problem.memberId, problem.poolMember),
         };
       case 'effort_not_offered':
         return {
-          label: 'Choose effort',
-          run: () => openMember(problem.memberId),
+          label: 'Choose thinking',
+          run: () => openMember(problem.memberId, problem.poolMember),
         };
       case 'no_trigger':
       case 'stage_member_missing':

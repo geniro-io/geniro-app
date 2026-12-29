@@ -1,6 +1,7 @@
-import { X } from 'lucide-react';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Globe, X } from 'lucide-react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import type { ProfileColor } from '../../shared/contracts';
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   McpDiscoveredSource,
@@ -25,12 +26,16 @@ import { Checkbox } from '../components/ui/checkbox';
 import { CodeEditor } from '../components/ui/code-editor';
 import { JSON_LANGUAGE } from '../components/ui/code-language';
 import { Dialog } from '../components/ui/dialog';
+import { Expand } from '../components/ui/expand';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { FieldError, Input } from '../components/ui/input';
 import { Row } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import { Textarea } from '../components/ui/textarea';
 import { describeDaemonError } from '../daemon-api';
+import { ProjectDot } from '../teams/project-mark';
 import type { CliProfileDir } from './cli-profile-dirs';
 import {
   checkDraft,
@@ -56,10 +61,14 @@ import {
 
 type View = 'form' | 'json';
 
-const VIEW_OPTIONS: readonly { id: View; label: string }[] = [
-  { id: 'form', label: 'Form' },
-  { id: 'json', label: 'JSON' },
-];
+const GLOBAL_PLACE = 'global';
+
+/** Every place a new server can be added to, for a page that shows them all. */
+export interface McpAddPlaces {
+  projects: readonly { id: string; name: string; color?: ProfileColor }[];
+  /** The names a place's own list already holds; null is the global one. */
+  takenIn: (projectId: string | null) => ReadonlySet<string>;
+}
 
 const NO_STORED: StoredSecrets = { env: [], headers: [] };
 
@@ -107,14 +116,14 @@ function draftOfBody(
 }
 
 const KIND_OPTIONS: readonly { id: DraftKind; label: string }[] = [
-  { id: 'remote', label: 'Remote · URL' },
-  { id: 'command', label: 'Command' },
+  { id: 'remote', label: 'Web address' },
+  { id: 'command', label: 'Program on this Mac' },
 ];
 
 const SIGN_IN_OPTIONS: readonly { id: DraftSignIn; label: string }[] = [
-  { id: 'oauth', label: 'OAuth' },
-  { id: 'key', label: 'Key in a header' },
-  { id: 'none', label: 'None' },
+  { id: 'oauth', label: 'In the browser' },
+  { id: 'key', label: 'With a key' },
+  { id: 'none', label: 'No sign-in' },
 ];
 
 /** How long an address is typed before its CLI copies are looked up. */
@@ -124,7 +133,7 @@ const NO_COPIES: readonly McpDiscoveredSource[] = [];
 
 const SIGN_IN_HINT: Record<DraftSignIn, string> = {
   oauth: 'After adding, Sign in opens its page in your browser.',
-  key: 'The key goes straight to the macOS Keychain.',
+  key: 'The key is stored safely on your Mac.',
   none: 'Anyone who can reach the address can use it.',
 };
 
@@ -144,10 +153,13 @@ export function McpAddServerSheet({
   initial,
   editing = null,
   onSaved,
-  project = null,
+  project: startProject = null,
+  places,
 }: {
+  /** Offers the place as a field, starting from `project`; without it the place is `project` alone. */
+  places?: McpAddPlaces;
   /** The project a new server is added to, for its chats alone; null adds it to the global list. */
-  project?: { id: string; name: string } | null;
+  project?: { id: string; name: string; color?: ProfileColor } | null;
   api: Pick<
     McpRegistryApi,
     | 'addMcpRegistryServer'
@@ -174,6 +186,11 @@ export function McpAddServerSheet({
   const [draft, setDraft] = useState<McpServerDraft>(() =>
     editing === null ? { ...EMPTY_DRAFT, ...initial } : draftOfServer(editing),
   );
+  const [placeId, setPlaceId] = useState(startProject?.id ?? GLOBAL_PLACE);
+  const project =
+    places === undefined
+      ? startProject
+      : (places.projects.find((place) => place.id === placeId) ?? null);
   const [view, setView] = useState<View>(() =>
     editing === null || formFits(editing) ? 'form' : 'json',
   );
@@ -259,7 +276,9 @@ export function McpAddServerSheet({
 
   const check = checkDraft(
     draft,
-    editing === null ? takenNames : new Set<string>(),
+    editing === null
+      ? (places?.takenIn(project?.id ?? null) ?? takenNames)
+      : new Set<string>(),
     stored,
   );
   const trimmedName = draft.name.trim();
@@ -413,34 +432,40 @@ export function McpAddServerSheet({
     });
 
   const heading =
-    editing === null ? 'Add an MCP server' : `Edit ${editing.name}`;
+    editing === null ? 'Add a connection' : `Edit ${editing.name}`;
   const subline =
     editing !== null
       ? 'You review the change before agents get it'
-      : project === null
-        ? 'Every agent can use it once it’s ready'
-        : `Only ${project.name}’s chats and cards get it`;
+      : places === undefined && project !== null
+        ? `Only ${project.name}’s chats and cards get it`
+        : null;
   const guardedClose = busy ? () => undefined : onClose;
   const actions = (
     <div
       data-keyboard-actions={editing === null ? '' : undefined}
-      className="flex justify-end gap-2">
+      className="flex flex-wrap items-center justify-end gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={busy}
+        className="mr-auto -ml-[8px] text-muted-foreground"
+        onClick={() => switchView(view === 'form' ? 'json' : 'form')}>
+        {view === 'json'
+          ? 'Back to the form'
+          : editing === null
+            ? 'Paste JSON instead'
+            : 'Edit as JSON'}
+      </Button>
       <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
         Cancel
       </Button>
       <Button type="button" busy={busy} disabled={searching} onClick={submit}>
-        {editing === null ? 'Add server' : 'Save'}
+        {editing === null ? 'Add' : 'Save'}
       </Button>
     </div>
   );
   const content = (
     <div className="flex flex-col gap-4">
-      <SegmentedControl
-        ariaLabel="Edit as"
-        options={VIEW_OPTIONS}
-        value={view}
-        onSelect={switchView}
-      />
       {viewError === null ? null : <ErrorText>{viewError}</ErrorText>}
       {editing !== null ? null : (
         <Field
@@ -449,7 +474,7 @@ export function McpAddServerSheet({
           hint={
             check.errors.name === undefined && trimmedName !== ''
               ? `Agents call it mcp.${trimmedName}`
-              : 'mcp.<name>'
+              : 'Agents call it by this name'
           }>
           <Input
             id="mcp-server-name"
@@ -465,15 +490,14 @@ export function McpAddServerSheet({
           <DraftError message={shown.name} />
         </Field>
       )}
-
       {view === 'json' ? (
         <Field
-          label="Definition"
+          label="JSON"
           htmlFor="mcp-server-json"
           hint={
             editing === null
-              ? 'A header or env value that looks like a key goes to the Keychain, and so does one written as {"secret": "…"}.'
-              : '{"secret": true} keeps the value the Keychain holds; write a new value to replace it.'
+              ? 'A header or env value that looks like a key is stored safely on your Mac, and so is one written as {"secret": "…"}.'
+              : '{"secret": true} keeps the value stored on your Mac; write a new value to replace it.'
           }>
           <CodeEditor
             id="mcp-server-json"
@@ -492,9 +516,9 @@ export function McpAddServerSheet({
         </Field>
       ) : (
         <>
-          <Field label="Runs as">
+          <Field label="Where is it?">
             <SegmentedControl
-              ariaLabel="Runs as"
+              ariaLabel="Where is it?"
               options={KIND_OPTIONS}
               value={draft.kind}
               onSelect={(kind) => update({ kind })}
@@ -503,7 +527,7 @@ export function McpAddServerSheet({
 
           {draft.kind === 'remote' ? (
             <>
-              <Field label="URL" htmlFor="mcp-server-url">
+              <Field label="Address" htmlFor="mcp-server-url">
                 <Input
                   id="mcp-server-url"
                   type="url"
@@ -518,9 +542,11 @@ export function McpAddServerSheet({
                 <DraftError message={shown.url} />
               </Field>
 
-              <Field label="Sign-in" hint={SIGN_IN_HINT[draft.signIn]}>
+              <Field
+                label="How do agents sign in?"
+                hint={SIGN_IN_HINT[draft.signIn]}>
                 <SegmentedControl
-                  ariaLabel="Sign-in"
+                  ariaLabel="How do agents sign in?"
                   options={SIGN_IN_OPTIONS}
                   value={draft.signIn}
                   onSelect={(signIn) => update({ signIn })}
@@ -529,19 +555,6 @@ export function McpAddServerSheet({
 
               {draft.signIn === 'key' ? (
                 <>
-                  <Field label="Header name" htmlFor="mcp-server-header">
-                    <Input
-                      id="mcp-server-header"
-                      value={draft.headerName}
-                      autoComplete="off"
-                      spellCheck={false}
-                      aria-invalid={shown.headerName !== undefined}
-                      onChange={(event) =>
-                        update({ headerName: event.target.value })
-                      }
-                    />
-                    <DraftError message={shown.headerName} />
-                  </Field>
                   <Field label="Key" htmlFor="mcp-server-key">
                     <SecretField
                       id="mcp-server-key"
@@ -558,6 +571,23 @@ export function McpAddServerSheet({
                     />
                     <DraftError message={shown.headerValue} />
                   </Field>
+                  <ForDevelopers
+                    startOpen={draft.headerName !== EMPTY_DRAFT.headerName}
+                    held={shown.headerName !== undefined}>
+                    <Field label="Header name" htmlFor="mcp-server-header">
+                      <Input
+                        id="mcp-server-header"
+                        value={draft.headerName}
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-invalid={shown.headerName !== undefined}
+                        onChange={(event) =>
+                          update({ headerName: event.target.value })
+                        }
+                      />
+                      <DraftError message={shown.headerName} />
+                    </Field>
+                  </ForDevelopers>
                 </>
               ) : null}
             </>
@@ -589,34 +619,78 @@ export function McpAddServerSheet({
                 />
               </Field>
 
-              <Field label="Environment">
-                {draft.env.map((row) => (
-                  <EnvRow
-                    key={row.id}
-                    row={row}
-                    missing={missing.has(row.storedAs ?? row.name.trim())}
-                    onChange={(patch) => editEnv(row.id, patch)}
-                    onRemove={() => removeEnv(row.id)}
-                  />
-                ))}
-                <DraftError message={shown.env} />
-                <div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={addEnv}>
-                    Add variable
-                  </Button>
-                </div>
-              </Field>
+              <ForDevelopers
+                startOpen={draft.env.length > 0}
+                held={shown.env !== undefined}>
+                <Field label="Environment">
+                  {draft.env.map((row) => (
+                    <EnvRow
+                      key={row.id}
+                      row={row}
+                      missing={missing.has(row.storedAs ?? row.name.trim())}
+                      onChange={(patch) => editEnv(row.id, patch)}
+                      onRemove={() => removeEnv(row.id)}
+                    />
+                  ))}
+                  <DraftError message={shown.env} />
+                  <div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={addEnv}>
+                      Add variable
+                    </Button>
+                  </div>
+                </Field>
+              </ForDevelopers>
             </>
           )}
         </>
       )}
 
+      {editing !== null ||
+      places === undefined ||
+      places.projects.length === 0 ? null : (
+        <Field label="Where it works" htmlFor="mcp-server-place">
+          <Select
+            id="mcp-server-place"
+            aria-label="Where it works"
+            className="h-field"
+            value={project?.id ?? GLOBAL_PLACE}
+            onValueChange={setPlaceId}
+            leadingIcon={
+              project === null ? (
+                <Globe aria-hidden="true" className="size-[14px] shrink-0" />
+              ) : (
+                <ProjectDot color={project.color} />
+              )
+            }
+            groups={[
+              {
+                items: [
+                  {
+                    value: GLOBAL_PLACE,
+                    label: 'Every project',
+                    icon: <Globe aria-hidden="true" />,
+                  },
+                ],
+              },
+              {
+                label: 'Only one project',
+                items: places.projects.map((place) => ({
+                  value: place.id,
+                  label: place.name,
+                  icon: <ProjectDot color={place.color} />,
+                })),
+              },
+            ]}
+          />
+        </Field>
+      )}
+
       {shownCopies.length === 0 || view === 'json' ? null : (
-        <Field label="Also in your CLIs">
+        <Field label="Also in your agent apps">
           {shownCopies.map((copy) => (
             <Checkbox
               key={copy.id}
@@ -650,9 +724,11 @@ export function McpAddServerSheet({
         initialFocus={nameRef}
         className="max-w-[560px]">
         <div className="flex flex-col gap-4">
-          <p className="text-[13px] leading-[1.5] text-muted-foreground">
-            {subline}
-          </p>
+          {subline === null ? null : (
+            <p className="text-[13px] leading-[1.5] text-muted-foreground">
+              {subline}
+            </p>
+          )}
           {content}
           {actions}
         </div>
@@ -667,7 +743,7 @@ export function McpAddServerSheet({
       width={420}
       title={heading}
       sub={subline}
-      phoneBar={{ title: heading, sub: 'MCP servers' }}
+      phoneBar={{ title: heading, sub: 'Connections' }}
       footer={actions}>
       {content}
     </SideSheet>
@@ -697,17 +773,48 @@ function keyHint(
 ): { placeholder: string | undefined; caption?: string | null } {
   if (marked && !missing) {
     return {
-      placeholder: 'Kept in the Keychain — type to replace',
+      placeholder: 'Stored on your Mac. Type to replace',
       caption: null,
     };
   }
   if (marked) {
     return {
       placeholder: fresh,
-      caption: 'Not in the Keychain yet — what you paste is stored there',
+      caption: 'Missing. What you paste is stored safely on your Mac',
     };
   }
   return { placeholder: fresh };
+}
+
+/** What only a service's own page asks for; it stands open while it holds something or is wrong. */
+function ForDevelopers({
+  startOpen,
+  held,
+  children,
+}: {
+  startOpen: boolean;
+  held: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(startOpen);
+  const bodyId = useId();
+  const shown = open || held;
+  return (
+    <div className="flex flex-col gap-[8px]">
+      <button
+        type="button"
+        aria-expanded={shown}
+        aria-controls={bodyId}
+        onClick={() => setOpen(!shown)}
+        className="flex min-h-[28px] cursor-pointer items-center gap-[6px] self-start rounded-control text-[13px] text-muted-foreground focus-outline is-hover:text-foreground max-sm:min-h-touch max-sm:text-[14px]">
+        <FoldChevron open={shown} className="size-[14px] text-hint" />
+        For developers
+      </button>
+      <Expand open={shown} id={bodyId}>
+        <div className="flex flex-col gap-4">{children}</div>
+      </Expand>
+    </div>
+  );
 }
 
 function EnvRow({
@@ -753,22 +860,15 @@ function EnvRow({
           <X aria-hidden="true" />
         </Button>
       </Row>
-      {row.secret ? (
-        <SecretField
-          aria-label="Secret value"
-          {...keyHint(row.storedAs !== undefined, missing, undefined)}
-          value={row.value}
-          onChange={(event) => onChange({ value: event.target.value })}
-        />
-      ) : (
-        <Input
-          aria-label="Value"
-          autoComplete="off"
-          spellCheck={false}
-          value={row.value}
-          onChange={(event) => onChange({ value: event.target.value })}
-        />
-      )}
+      <SecretField
+        secret={row.secret}
+        aria-label={row.secret ? 'Secret value' : 'Value'}
+        {...(row.secret
+          ? keyHint(row.storedAs !== undefined, missing, undefined)
+          : {})}
+        value={row.value}
+        onChange={(event) => onChange({ value: event.target.value })}
+      />
     </div>
   );
 }

@@ -4,14 +4,15 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boardCard } from '../__fixtures__/board-cards';
-import { openRequest, questionRequest } from '../__fixtures__/open-requests';
+import {
+  openRequest,
+  questionRequest,
+  scheduleProposalInput,
+} from '../__fixtures__/open-requests';
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { readReplyDraft, ThreadReplyContext } from '../chats/thread-reply';
-import {
-  ThreadDestinationsContext,
-  ThreadOpenContext,
-} from '../chats/thread-title';
+import { ThreadOpenContext } from '../chats/thread-title';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { AttentionCardBody } from './attention-card';
 
@@ -42,27 +43,61 @@ function drawGalleryQuestion(onOpen: (runId: string) => void): HTMLElement {
   return mountCard(
     <CardLayoutProvider value="gallery">
       <ThreadOpenContext.Provider value={onOpen}>
-        <ThreadDestinationsContext.Provider
-          value={{ openChat: null, popOut: null, goToPage: () => undefined }}>
-          <AttentionCardBody
-            card={{
-              key: 'request:q:q-1',
-              at: null,
-              kind: 'question',
-              request: questionRequest('q', 'q-1', {
-                title: 'Fix the login redirect',
-              }),
-            }}
-            onAnswer={() => undefined}
-          />
-        </ThreadDestinationsContext.Provider>
+        <AttentionCardBody
+          card={{
+            key: 'request:q:q-1',
+            at: null,
+            kind: 'question',
+            request: questionRequest('q', 'q-1', {
+              title: 'Fix the login redirect',
+            }),
+          }}
+          onAnswer={() => undefined}
+          onCloseItem={() => undefined}
+        />
       </ThreadOpenContext.Provider>
     </CardLayoutProvider>,
   );
 }
 
+describe('a schedule card in the gallery', () => {
+  it('names the thread that asks above the card', () => {
+    const container = mountCard(
+      <CardLayoutProvider value="gallery">
+        <AttentionCardBody
+          card={{
+            key: 'request:t:s-1',
+            at: null,
+            kind: 'approval',
+            request: openRequest(
+              't',
+              's-1',
+              {
+                toolName: 'propose_schedule',
+                input: scheduleProposalInput('delete'),
+              },
+              { title: 'Move the updates to knowledge' },
+            ),
+          }}
+          onAnswer={() => undefined}
+          onCloseItem={() => undefined}
+        />
+      </CardLayoutProvider>,
+    );
+
+    const proposal = container.querySelector(
+      '[data-slot="schedule-proposal-card"]',
+    )!;
+    expect(
+      proposal.querySelector('[data-slot="attention-request-context"]')
+        ?.textContent,
+    ).toContain('Move the updates to knowledge');
+    expect(proposal.textContent).toContain('Agent wants to delete a schedule');
+  });
+});
+
 describe('AttentionCardBody in the gallery', () => {
-  it('heads a question with the Inbox status line and its title: Open chat, and no fold control', () => {
+  it('heads a question with its chat and one line about it, offers Open chat, and has no fold control', () => {
     const onOpen = vi.fn();
     const container = drawGalleryQuestion(onOpen);
     const card = container.querySelector<HTMLElement>(
@@ -72,12 +107,12 @@ describe('AttentionCardBody in the gallery', () => {
     expect(
       container.querySelector('[data-slot="question-card-toggle"]'),
     ).toBeNull();
-    const go = card!.querySelector<HTMLButtonElement>(
-      '[data-slot="attention-request-open-chat"]',
+    const go = container.querySelector<HTMLButtonElement>(
+      '[data-slot="attention-request-go"]',
     );
     expect(
       card!.querySelector('[data-slot="inbox-card-status"]')?.textContent,
-    ).toContain('Question');
+    ).toContain('Agent asks');
     expect(
       card!.querySelector('[data-slot="inbox-card-title"]')?.textContent,
     ).toBe('Fix the login redirect');
@@ -118,36 +153,34 @@ describe('AttentionCardBody in the gallery', () => {
     const container = mountCard(
       <CardLayoutProvider value="gallery">
         <ThreadContextReaderContext.Provider value={reader}>
-          <ThreadDestinationsContext.Provider
-            value={{ openChat: null, popOut: null, goToPage: () => undefined }}>
-            <AttentionCardBody
-              card={{
-                key: 'request:q:q-1',
-                at: null,
-                kind: 'question',
-                request: openRequest('q', 'q-1', {
-                  toolName: 'ask_user_question',
-                  input: { questions },
-                  questions,
-                  attachments: [
-                    {
-                      kind: 'artifact',
-                      artifactId: 'plan-page',
-                      title: plan,
-                      version: 1,
-                    },
-                    {
-                      kind: 'artifact',
-                      artifactId: 'notes-page',
-                      title: 'Notes',
-                      version: 1,
-                    },
-                  ],
-                }),
-              }}
-              onAnswer={() => undefined}
-            />
-          </ThreadDestinationsContext.Provider>
+          <AttentionCardBody
+            card={{
+              key: 'request:q:q-1',
+              at: null,
+              kind: 'question',
+              request: openRequest('q', 'q-1', {
+                toolName: 'ask_user_question',
+                input: { questions },
+                questions,
+                attachments: [
+                  {
+                    kind: 'artifact',
+                    artifactId: 'plan-page',
+                    title: plan,
+                    version: 1,
+                  },
+                  {
+                    kind: 'artifact',
+                    artifactId: 'notes-page',
+                    title: 'Notes',
+                    version: 1,
+                  },
+                ],
+              }),
+            }}
+            onAnswer={() => undefined}
+            onCloseItem={() => undefined}
+          />
         </ThreadContextReaderContext.Provider>
       </CardLayoutProvider>,
     );
@@ -197,22 +230,20 @@ describe('AttentionCardBody — a failed thread', () => {
       <AttentionCardBody
         card={{ key: 'failed:f-1', at: null, kind: 'failed', card: failed }}
         onAnswer={() => undefined}
+        onCloseItem={() => undefined}
         onRetry={onRetry}
       />,
     );
   }
 
-  it('offers Retry first, which runs the thread again through the page', async () => {
+  it('leads with Try again, which runs the thread again through the page', async () => {
     const onRetry = vi.fn(() => Promise.resolve());
     const container = drawFailed(onRetry);
     const retry = container.querySelector<HTMLButtonElement>(
       '[data-slot="inbox-card-retry"]',
     )!;
 
-    expect(
-      container.querySelector('[data-slot="inbox-card-primary"]')
-        ?.firstElementChild,
-    ).toBe(retry);
+    expect(container.querySelector('[data-form="main"]')).toBe(retry);
     await act(async () => {
       retry.click();
       await Promise.resolve();
@@ -237,56 +268,22 @@ describe('AttentionCardBody — a failed thread', () => {
         `[data-slot="inbox-card-${name}"]`,
       );
 
-    it('offers Open chat and Go to thread, and New popup on the status line, when destinations are provided, each reaching its own place', async () => {
+    it('offers Open chat, which opens its thread', () => {
       const onOpen = vi.fn();
-      const openChat = vi.fn();
-      const popOut = vi.fn();
-      const goToPage = vi.fn();
       const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
       const container = mountCard(
         <ThreadOpenContext.Provider value={onOpen}>
-          <ThreadDestinationsContext.Provider
-            value={{ openChat, popOut, goToPage }}>
-            <AttentionCardBody
-              card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
-              onAnswer={() => undefined}
-            />
-          </ThreadDestinationsContext.Provider>
+          <AttentionCardBody
+            card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
+            onAnswer={() => undefined}
+            onCloseItem={() => undefined}
+          />
         </ThreadOpenContext.Provider>,
       );
-
-      act(() => slot(container, 'open-chat')!.click());
-      expect(openChat).toHaveBeenCalledWith('f-1');
-      expect(onOpen).not.toHaveBeenCalled();
-      expect(popOut).not.toHaveBeenCalled();
-      expect(goToPage).not.toHaveBeenCalled();
-      expect(slot(container, 'more')).toBeNull();
-
-      act(() => slot(container, 'new-popup')!.click());
-      expect(popOut).toHaveBeenCalledWith('f-1');
-      expect(goToPage).not.toHaveBeenCalled();
 
       act(() => slot(container, 'go')!.click());
-      expect(goToPage).toHaveBeenCalledWith('f-1');
-    });
-
-    it('opens the thread in place from Open chat on a phone, where there is no window', () => {
-      const onOpen = vi.fn();
-      const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
-      const container = mountCard(
-        <ThreadOpenContext.Provider value={onOpen}>
-          <ThreadDestinationsContext.Provider
-            value={{ openChat: null, popOut: null, goToPage: () => undefined }}>
-            <AttentionCardBody
-              card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
-              onAnswer={() => undefined}
-            />
-          </ThreadDestinationsContext.Provider>
-        </ThreadOpenContext.Provider>,
-      );
-
-      act(() => slot(container, 'open-chat')!.click());
       expect(onOpen).toHaveBeenCalledExactlyOnceWith('f-1');
+      expect(slot(container, 'more')).toBeNull();
     });
 
     it('sends what is typed in Reply to its thread and clears the draft', async () => {
@@ -298,6 +295,7 @@ describe('AttentionCardBody — a failed thread', () => {
           <AttentionCardBody
             card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
             onAnswer={() => undefined}
+            onCloseItem={() => undefined}
           />
         </ThreadReplyContext.Provider>,
       );
@@ -341,6 +339,7 @@ describe('AttentionCardBody — a failed thread', () => {
             <AttentionCardBody
               card={{ key: 'failed:f-1', at: null, kind: 'failed', card }}
               onAnswer={() => undefined}
+              onCloseItem={() => undefined}
             />
           </ThreadReplyContext.Provider>,
         );

@@ -3,6 +3,7 @@ import {
   CircleCheck,
   CircleDot,
   CircleHelp,
+  CircleSlash,
   CircleX,
   Eye,
   Inbox,
@@ -29,7 +30,7 @@ export interface TaskStatusLook {
  */
 export const TASK_STATUS_META: Record<TaskStatus, TaskStatusLook> = {
   [TaskStatus.Backlog]: {
-    label: 'Backlog',
+    label: 'Later',
     icon: Inbox,
     className: 'text-muted-foreground',
     barClass: 'bg-muted-foreground/40',
@@ -64,7 +65,17 @@ export const TASK_STATUS_META: Record<TaskStatus, TaskStatusLook> = {
     className: 'text-destructive',
     barClass: 'bg-destructive',
   },
+  [TaskStatus.Canceled]: {
+    label: 'Canceled',
+    icon: CircleSlash,
+    className: 'text-muted-foreground',
+    barClass: 'bg-muted-foreground/40',
+  },
 };
+
+export function isClosed(status: string): boolean {
+  return status === TaskStatus.Done || status === TaskStatus.Canceled;
+}
 
 /**
  * The presentation for a status, including one this build has never heard of.

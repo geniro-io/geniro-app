@@ -54,7 +54,10 @@ export class LessonSegment extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   skipReason: 'user_skipped' | 'off' | null = null;
 
-  /** Until when a running reflection or check holds the stretch; the runner takes it back after. */
+  /**
+   * Until when a running reflection or check holds the stretch; the runner
+   * takes it back after. On a queued one, when the runner may try it again.
+   */
   @Property({ type: DateTimeType, nullable: true })
   leaseUntil: Date | null = null;
 

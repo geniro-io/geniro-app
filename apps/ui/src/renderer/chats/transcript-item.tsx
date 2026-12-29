@@ -9,11 +9,18 @@ import {
   questionOutcomeOf,
   unansweredWords,
 } from './agent-event-rows';
+import { AgentJoinedRow } from './agent-joined-row';
 import { AnswerBlock } from './answer-block';
+import { approvalOptionWords } from './approval-option';
 import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
 import { callErrorOf, callStopReasonOf } from './call-error';
 import { CliLoginContext, type RowAccount } from './cli-login-context';
+import {
+  COMMANDS_STOPPED_CAPTION,
+  readStoppedCommands,
+} from './commands-stopped';
+import { CommandsStoppedRow } from './commands-stopped-row';
 import { compactionDetail } from './compaction-payload';
 import { DisclosureRow } from './disclosure-row';
 import type { ErrorRecovery } from './error-payload';
@@ -30,6 +37,7 @@ import {
   FolderTrustAction,
 } from './folder-trust-action';
 import { isGeniroCardKind } from './geniro-tool';
+import { GoalEventLine } from './goal-event-row';
 import { KeychainErrorRow } from './keychain-error-row';
 import { LateResultDivider } from './late-result-divider';
 import {
@@ -48,6 +56,11 @@ import { readMilestonePayload } from './milestone-payload';
 import { MilestoneRow } from './milestone-row';
 import { callFollowUpId, NotSentMessagesContext } from './not-sent-messages';
 import { NotSentNotice } from './not-sent-notice';
+import { PluginMessageCard } from './plugin-message-card';
+import {
+  PullRequestMergedRow,
+  PullRequestNewsRow,
+} from './pull-request-news-row';
 import { formatClockTime } from './relative-time';
 import { RetryContext } from './retry-context';
 import { ReviewMessageCard } from './review-message-card';
@@ -259,7 +272,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           // the delegate: the third of the three surfaces that used to say it
           // independently, and the last one to stand down.
           role={
-            subagentIdOf(item) === null || nested ? undefined : tag('sub-agent')
+            subagentIdOf(item) === null || nested ? undefined : tag('helper')
           }>
           <AnswerBlock itemId={item.id}>
             <MessageAttachments runId={item.runId} attachments={attachments} />
@@ -357,7 +370,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           role={
             subagentIdOf(item) === null || nested
               ? undefined
-              : tag('sub-agent thinking')
+              : tag('helper thinking')
           }>
           {headings === null ? (
             <ThinkingDisclosure
@@ -432,8 +445,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (verdict === 'cli-login' && account?.login === 'unreadable') {
         return <KeychainErrorRow account={account} message={message} />;
       }
+      // A run's Retry never runs a call's turn again.
       const retry =
-        retryOffer === null || retryOffer.tried.has(item.seq)
+        retryOffer === null || retryOffer.tried.has(item.seq) || item.inCall
           ? null
           : () => retryOffer.retry(item.seq);
       return (
@@ -610,11 +624,42 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (view.kind === 'late-result') {
         return <LateResultDivider tools={view.tools} />;
       }
+      if (view.kind === 'pull-request-news') {
+        return (
+          <PullRequestNewsRow
+            news={view.news}
+            time={formatClockTime(item.createdAt)}
+            memoryKey={`pull-request-news:${item.id}`}
+          />
+        );
+      }
+      if (view.kind === 'pull-request-merged') {
+        return (
+          <PullRequestMergedRow
+            merged={view.merged}
+            time={formatClockTime(item.createdAt)}
+          />
+        );
+      }
       if (view.kind === 'settings-notice') {
         return <SettingsNoticeCard row={view.row} />;
       }
+      if (view.kind === 'plugin-message') {
+        return <PluginMessageCard row={view.row} at={item.createdAt} />;
+      }
+      if (view.kind === 'goal-event') {
+        return (
+          <GoalEventLine
+            event={view.event}
+            time={formatClockTime(item.createdAt)}
+          />
+        );
+      }
       if (view.kind === 'mcp-notes') {
         return <McpNotesRow message={view.message} notes={view.notes} />;
+      }
+      if (view.kind === 'agent-joined') {
+        return <AgentJoinedRow message={view.message} joined={view.joined} />;
       }
       // Anything between this thread and another one: one card, not the
       // sentence the daemon wrote for it.
@@ -711,6 +756,20 @@ export const TranscriptItem = memo(function TranscriptItem({
       // what it is rather than as `system`, which named the WRITER and left the
       // reader to infer the severity from the colour.
       if (view.kind === 'warning') {
+        const stopped =
+          view.caption === COMMANDS_STOPPED_CAPTION
+            ? readStoppedCommands(view.message)
+            : null;
+        if (stopped !== null) {
+          return (
+            <CommandsStoppedRow
+              stopped={stopped}
+              message={view.message}
+              time={formatClockTime(item.createdAt)}
+              memoryKey={`disclosure:${item.id}`}
+            />
+          );
+        }
         return (
           <DisclosureRow
             memoryKey={`disclosure:${item.id}`}
@@ -753,11 +812,11 @@ export const TranscriptItem = memo(function TranscriptItem({
               ? answer
                 ? `✓ answered — ${answer}`
                 : optionLabel
-                  ? `✓ tool approved — ${optionLabel}`
-                  : '✓ tool approved'
+                  ? `✓ allowed — ${optionLabel}`
+                  : '✓ allowed'
               : optionLabel
-                ? `✗ tool denied — ${optionLabel}`
-                : '✗ tool denied',
+                ? `✗ not allowed — ${optionLabel}`
+                : '✗ not allowed',
           )}
         </MessageBubble>
       );
@@ -977,7 +1036,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         <UserFlagRow
           seq={item.seq}
           flag={flag}
-          author={nodeName(item.memberId)}
+          author={flag.nodeId === null ? 'Geniro' : nodeName(item.memberId)}
           time={formatClockTime(item.createdAt)}
         />
       );
@@ -1101,7 +1160,7 @@ function expiryCauseOf(payload: unknown): ExpiryCause {
  * Request ids that have an `approval_request` item in the loaded window.
  *
  * Once a verdict lands, {@link ApprovalCard} renders its own settled line —
- * `✓ answered / ✗ declined` on the question branch, `✓ approved / ✗ denied` on
+ * `✓ answered / ✗ skipped` on the question branch, `✓ allowed / ✗ not allowed` on
  * the permission branch — so an `approval_verdict` row beside it repeats what
  * the card already says. The row still earns its place when the card is
  * ABSENT: an older turn scrolled out of the loaded window leaves the row as
@@ -1171,14 +1230,16 @@ export interface RecordedVerdict {
    */
   outcome: unknown;
   /**
-   * The remembering option the user picked ("Allow for this session"), by the
-   * label the card showed, or null for a one-time Approve or Deny.
+   * The remembering option the user picked ("Allow in this chat"), in the
+   * card's words, or null for a one-time answer.
    *
    * TWIN PARSER: the daemon writes it as `option.label` on the
    * `approval_verdict` payload (`deliverApprovalAnswer`'s record), only for an
    * option the CLI was actually sent.
    */
   optionLabel: string | null;
+  /** What the user said to the manager that passed this answer on, or null for a press. */
+  userWords: string | null;
   /** When the verdict row was written. */
   at: string;
 }
@@ -1190,7 +1251,9 @@ function verdictOptionLabel(payload: unknown): string | null {
     return null;
   }
   const label = (option as { label?: unknown }).label;
-  return typeof label === 'string' && label.length > 0 ? label : null;
+  return typeof label === 'string' && label.length > 0
+    ? approvalOptionWords(label)
+    : null;
 }
 
 /** All persisted verdicts of a transcript, keyed by approval request id. */
@@ -1211,6 +1274,7 @@ export function collectVerdicts(
           answer: payloadString(item.payload, 'answer'),
           outcome: outcome ?? null,
           optionLabel: verdictOptionLabel(item.payload),
+          userWords: payloadString(item.payload, 'userWords'),
           at: item.createdAt,
         });
       }

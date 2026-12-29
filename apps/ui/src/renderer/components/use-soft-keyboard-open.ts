@@ -39,12 +39,19 @@ const readers = new Set<() => void>();
 let open = false;
 /** Px of its height the window has given the keyboard and not yet had back. */
 let taken = 0;
+/** The field typed in while the keyboard has taken its room; null while it only rises. */
+let typedField: HTMLElement | null = null;
 let stopWatching: (() => void) | null = null;
 
-function publish(nextOpen: boolean, nextTaken: number): void {
-  if (nextOpen !== open || nextTaken !== taken) {
+function publish(
+  nextOpen: boolean,
+  nextTaken: number,
+  nextField: HTMLElement | null,
+): void {
+  if (nextOpen !== open || nextTaken !== taken || nextField !== typedField) {
     open = nextOpen;
     taken = nextTaken;
+    typedField = nextField;
     readers.forEach((reader) => reader());
   }
 }
@@ -107,7 +114,8 @@ function watchKeyboard(): () => void {
     }
   });
   const watch = new MutationObserver(() => read());
-  const settle = (field: boolean): void => {
+  const settle = (node: Element | null): void => {
+    const field = takesTyping(node);
     if (field !== focused) {
       focused = field;
       clearTimeout(rising);
@@ -136,7 +144,11 @@ function watchKeyboard(): () => void {
     if (!closeOwed) {
       const short = Math.max(0, rest.height - height);
       returning = short > 0 && (up || returning);
-      publish(up, up || returning ? short : 0);
+      publish(
+        up,
+        up || returning ? short : 0,
+        up && cut && node instanceof HTMLElement ? node : null,
+      );
       if (returning && !up) {
         awaitWindow(height);
       } else {
@@ -144,16 +156,12 @@ function watchKeyboard(): () => void {
       }
     }
   };
-  const read = (): void => settle(takesTyping(document.activeElement));
+  const read = (): void => settle(document.activeElement);
   // While `focusout` runs the focus already sits on the body, so the field
   // it is moving to is read from the event: a move between two fields keeps
   // the keyboard up instead of flashing the tab bar back for a frame.
   const leave = (event: FocusEvent): void =>
-    settle(
-      takesTyping(
-        event.relatedTarget instanceof Element ? event.relatedTarget : null,
-      ),
-    );
+    settle(event.relatedTarget instanceof Element ? event.relatedTarget : null);
   const resized = (): void => {
     cut = cutByKeyboard();
     read();
@@ -183,6 +191,7 @@ function subscribe(reader: () => void): () => void {
       stopWatching = null;
       open = false;
       taken = 0;
+      typedField = null;
     }
   };
 }
@@ -208,6 +217,16 @@ export function useSoftKeyboardOpen(): boolean {
  */
 export function useKeyboardTakenHeight(): number {
   return useKeyboard(() => taken, 0);
+}
+
+/** What `read` finds of the field typed in while the on-screen keyboard has its room; `null` with none. */
+export function useTypedUnderKeyboard<T>(
+  read: (field: HTMLElement) => T | null,
+): T | null {
+  return useKeyboard(
+    () => (typedField === null ? null : read(typedField)),
+    null,
+  );
 }
 
 function useKeyboard<T>(read: () => T, off: T): T {

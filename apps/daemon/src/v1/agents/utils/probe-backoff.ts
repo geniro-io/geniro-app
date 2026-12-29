@@ -16,24 +16,37 @@ export class ProbeBackoff {
     probe: () => Promise<T[]>,
   ): Promise<T[]> {
     const key = profile ?? '';
-    const last = this.misses.get(key);
-    const miss = last?.version === version ? last : undefined;
-    if (miss && Date.now() < miss.retryAt) {
+    if (this.waits(key, version)) {
       return [];
     }
     const generation = this.generation;
     const listed = await probe();
-    if (generation !== this.generation) {
-      return listed;
-    }
-    if (listed.length > 0) {
-      this.misses.delete(key);
-    } else {
-      const count = (miss?.count ?? 0) + 1;
-      const wait = Math.min(FIRST_WAIT_MS * 2 ** (count - 1), LONGEST_WAIT_MS);
-      this.misses.set(key, { version, count, retryAt: Date.now() + wait });
+    if (generation === this.generation) {
+      this.note(key, version, listed.length > 0);
     }
     return listed;
+  }
+
+  /** Whether `key` missed under this version so recently that it is not asked again yet. */
+  waits(key: string, version: string | null = null): boolean {
+    const miss = this.missOf(key, version);
+    return miss !== undefined && Date.now() < miss.retryAt;
+  }
+
+  /** What asking `key` came to: an answer ends its wait, a miss doubles it. */
+  note(key: string, version: string | null, answered: boolean): void {
+    if (answered) {
+      this.misses.delete(key);
+      return;
+    }
+    const count = (this.missOf(key, version)?.count ?? 0) + 1;
+    const wait = Math.min(FIRST_WAIT_MS * 2 ** (count - 1), LONGEST_WAIT_MS);
+    this.misses.set(key, { version, count, retryAt: Date.now() + wait });
+  }
+
+  private missOf(key: string, version: string | null) {
+    const miss = this.misses.get(key);
+    return miss?.version === version ? miss : undefined;
   }
 
   clear(): void {

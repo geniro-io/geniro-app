@@ -18,6 +18,7 @@ import {
   TranscriptCard,
   TranscriptCardHeader,
 } from '../components/transcript-card';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { useElementSize } from '../components/use-element-size';
 import {
   AXIS,
@@ -100,14 +101,17 @@ function dashOf(index: number): string | undefined {
 function scaleOf(
   rows: readonly ChartRow[],
   seriesCount: number,
+  stacked: boolean,
 ): { domain: [number, 'dataMax'] | null; mid: number | null } {
   let peak = 0;
   let floor = 0;
   for (const row of rows) {
+    let total = 0;
     for (let index = 0; index < seriesCount; index += 1) {
       const value = row[seriesKey(index)];
       if (typeof value === 'number') {
-        peak = Math.max(peak, value);
+        total += value;
+        peak = Math.max(peak, stacked ? total : value);
         floor = Math.min(floor, value);
       }
     }
@@ -159,7 +163,7 @@ export function ChartCard({
   const [open, setOpen] = useThreadFlag(memoryKey, true);
   const [plotRef, plot] = useElementSize<HTMLDivElement>();
   const rows = chartRows(chart);
-  const scale = scaleOf(rows, chart.series.length);
+  const scale = scaleOf(rows, chart.series.length, chart.kind === 'area');
   const interval = Math.max(0, Math.ceil(rows.length / TICK_TARGET) - 1);
   // A line and an area are drawn BETWEEN points, so a single-point series has
   // nothing to draw and the card would render as bare axes. Same fix, and same
@@ -230,8 +234,9 @@ export function ChartCard({
             aria-expanded={open}
             aria-label={`${open ? 'Fold' : 'Unfold'} ${title}${seriesMeta === null ? '' : ` · ${seriesMeta}`}`}
             onClick={() => setOpen((v) => !v)}
-            className="min-w-0 truncate text-left focus-outline">
-            {title}
+            className="flex max-w-full min-w-0 items-center gap-[6px] rounded-sm text-left focus-outline">
+            <FoldChevron open={open} className="size-[14px] text-hint" />
+            <span className="min-w-0 truncate">{title}</span>
           </button>
         }
         meta={seriesMeta ?? undefined}

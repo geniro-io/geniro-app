@@ -1,4 +1,4 @@
-import { EntityManager } from '@mikro-orm/sqlite';
+import { EntityManager, wrap } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { BaseDao } from '@packages/mikroorm';
 import type { ExpressionBuilder, ExpressionWrapper, SqlBool } from 'kysely';
@@ -173,15 +173,19 @@ export class MemoryDao extends BaseDao<Memory> {
     return rows.map((row) => ({ id: row.id, title: row.title }));
   }
 
-  /** Which of these lesson proposals own an entry that still waits for the user's review. */
+  /** Which of these lesson proposals, or of all with null, own an entry that still waits for the user's review. */
   async pendingLessonProposalIds(
-    proposalIds: readonly string[],
+    proposalIds: readonly string[] | null,
     em: EntityManager = this.em,
   ): Promise<Set<string>> {
     const out = new Set<string>();
-    for (const batch of idBatches(proposalIds)) {
+    const wanted =
+      proposalIds === null
+        ? [{ $ne: null }]
+        : idBatches(proposalIds).map((batch) => ({ $in: batch }));
+    for (const lessonProposalId of wanted) {
       const rows = await this.getRepo(em).find(
-        { lessonProposalId: { $in: batch }, status: 'pending' },
+        { lessonProposalId, status: 'pending' },
         { fields: ['lessonProposalId'], disableIdentityMap: true },
       );
       for (const row of rows) {
@@ -377,14 +381,21 @@ export class MemoryDao extends BaseDao<Memory> {
     return Number(result.numUpdatedRows);
   }
 
-  /** Forget the active and pending entries of one team or project, each kept restorable. */
+  /**
+   * Forget the active and pending entries of one team or project, each kept
+   * restorable; with `savedUpTo`, only those last saved by then.
+   */
   async forgetFiled(
     { column, id }: FiledUnder,
     at: Date,
     em: EntityManager = this.em,
+    savedUpTo?: Date,
   ): Promise<number> {
-    const result = await this.database(em)
-      .updateTable('memories')
+    let update = this.database(em).updateTable('memories');
+    if (savedUpTo !== undefined) {
+      update = update.where('updated_at', '<=', savedUpTo.getTime());
+    }
+    const result = await update
       .set((eb) => ({
         status_before_forget: eb.ref('status'),
         status: 'forgotten',
@@ -417,6 +428,39 @@ export class MemoryDao extends BaseDao<Memory> {
       .where(column, '=', id)
       .executeTakeFirst();
     return Number(result.numUpdatedRows);
+  }
+
+  /** Every entry of a team that is not forgotten, again under another, each with a handle of its own; one that reads the same there is not made twice. */
+  async copyTeam(from: string, to: string, em: EntityManager): Promise<number> {
+    const rows = await em.find(Memory, {
+      teamSlug: from,
+      status: { $ne: 'forgotten' },
+    });
+    const textOf = ({ title, body }: Memory): string => `${title}\0${body}`;
+    const there = new Set(
+      (await em.find(Memory, { teamSlug: to })).map(textOf),
+    );
+    let handle = await this.nextHandle(em);
+    for (const row of rows.filter((entry) => !there.has(textOf(entry)))) {
+      const {
+        id: _id,
+        createdAt: _c,
+        updatedAt: _u,
+        ...fields
+      } = wrap(row).toObject() as Memory;
+      em.persist(
+        em.create(Memory, {
+          ...fields,
+          handle,
+          teamSlug: to,
+          rev: 1,
+          mergedIntoId: null,
+        } as never),
+      );
+      handle += 1;
+    }
+    await em.flush();
+    return rows.length;
   }
 
   /** One page of the cleanup list, sorted and counted over every row. */

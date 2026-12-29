@@ -55,6 +55,12 @@ export interface ComposerDraftStore {
   /** Null where the unsent chat's project is the folder's own. */
   project: () => NewChatProject | null;
   keepProject: (project: NewChatProject | null) => void;
+  /** The prompt a saved configuration last put into the new-chat box, or null. */
+  inserted: () => string | null;
+  keepInserted: (text: string | null) => void;
+  /** The new chat's worker as picked by hand or by a configuration; while set, no project's default takes its place. */
+  picked: () => string | null;
+  keepPicked: (target: string | null) => void;
 }
 
 const DRAFTS_KEY = 'geniro.composerDrafts';
@@ -63,6 +69,8 @@ const ATTEMPTS_KEY = 'geniro.composerAttempts';
 const KEPT_KEY = 'geniro.composerKept';
 const PROJECT_KEY = 'geniro.composerProject';
 const PROJECT_BOX = 'new-chat';
+const INSERTED_KEY = 'geniro.composerInserted';
+const PICKED_KEY = 'geniro.composerPicked';
 const IMAGES_PREFIX = 'composer:';
 
 export const lostPicturesNotice = (count: number): string =>
@@ -110,6 +118,8 @@ const isKeptApart = (value: unknown): value is KeptApart => {
     typeof kept?.place?.setup?.cwd === 'string' && kept.reason !== undefined
   );
 };
+
+const isText = (value: unknown): value is string => typeof value === 'string';
 
 const isNewChatProject = (value: unknown): value is NewChatProject => {
   const project = value as Partial<NewChatProject> | null;
@@ -291,7 +301,65 @@ export function createComposerDraftStore(
         project,
       );
     },
+    inserted: () =>
+      readRunRecords(scoped(INSERTED_KEY, scope), isText)[PROJECT_BOX] ?? null,
+    keepInserted: (text) => {
+      writeBox(scoped(INSERTED_KEY, scope), PROJECT_BOX, isText, text);
+    },
+    picked: () =>
+      readRunRecords(scoped(PICKED_KEY, scope), isText)[PROJECT_BOX] ?? null,
+    keepPicked: (target) => {
+      writeBox(scoped(PICKED_KEY, scope), PROJECT_BOX, isText, target);
+    },
   };
+}
+
+/**
+ * Moves what the surfaces whose scope starts with `prefix` hold into the chat
+ * screen's own boxes, behind what a box there already holds. A box stays where
+ * it was when the device would not keep it.
+ */
+export function moveStoredComposerDrafts(prefix: string): void {
+  const into = createComposerDraftStore(null);
+  const keys = Array.from({ length: localStorage.length }, (_, index) =>
+    localStorage.key(index),
+  );
+  for (const key of keys) {
+    if (key?.startsWith(`${DRAFTS_KEY}:${prefix}`) !== true) {
+      continue;
+    }
+    const scope = key.slice(DRAFTS_KEY.length + 1);
+    const from = createComposerDraftStore(scope);
+    const attempts = readRunRecords(scoped(ATTEMPTS_KEY, scope), isAttempt);
+    for (const [box, draft] of [...from.drafts]) {
+      const held = into.drafts.get(box);
+      const pictures = imagesKeyOf(scope, box);
+      // Freed first: both copies together could push another draft's pictures out.
+      writeDraftImages(pictures, []);
+      into.drafts.set(box, {
+        ...(held ?? draft),
+        text: [held?.text ?? '', draft.text]
+          .filter((text) => text.trim() !== '')
+          .join('\n\n'),
+        images: [...(held?.images ?? []), ...draft.images],
+      });
+      if (into.unsaved(box)) {
+        writeDraftImages(pictures, draft.images);
+        continue;
+      }
+      const attempt = attempts[box];
+      const restored = from.restored.get(box);
+      if (held === undefined) {
+        if (attempt !== undefined) {
+          writeBox(ATTEMPTS_KEY, box, isAttempt, attempt);
+        }
+        if (restored !== undefined) {
+          into.restored.set(box, restored);
+        }
+      }
+      from.forget(box);
+    }
+  }
 }
 
 /** Drop a deleted thread's stored boxes, whichever surface held them: its own, and those under it (`<runId>:<call>`). */

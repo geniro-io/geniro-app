@@ -6,6 +6,7 @@ import type {
 } from '../../shared/contracts';
 import { pullRequestKey } from '../../shared/pull-request-ref';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useWhenBack } from '../components/use-retried-read';
 import { VISIBLE_REFRESH_TTL_MS } from './use-thread-pull-requests';
 
 export interface PullRequestChangesReading {
@@ -85,6 +86,7 @@ export function usePullRequestChanges(
   useEffect(() => {
     read();
   }, [read]);
+  useWhenBack(() => failed.size > 0 || reading.size > 0, read);
 
   useEffect(() => {
     const onReturn = (): void => {

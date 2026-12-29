@@ -236,7 +236,7 @@ async function expectAnswersKept(
   app.show({ onRespond });
   await press(app, tabOf(el, 'Else'));
   await press(app, controlOf(el, 'Nothing'));
-  await press(app, controlOf(el, 'Submit answers'));
+  await press(app, controlOf(el, 'Send answers'));
   expect(onRespond).toHaveBeenCalledTimes(1);
   const answer = String(onRespond.mock.calls[0]![1]);
   expect(answer).toContain('Keep it');

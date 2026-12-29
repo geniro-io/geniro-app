@@ -5,7 +5,7 @@ import type { RunStatusEvent } from '../daemon-client';
 import { deliverToThread, THREAD_DELIVERY_ATTEMPTS } from './thread-delivery';
 
 const MESSAGE = { text: 'Use Redis', clientMessageId: 'm-1' };
-const THREAD_STOPPED = 'The thread was stopped before your message went out';
+const THREAD_STOPPED = 'The chat was stopped before your message went out';
 
 const busy = (): Error =>
   new Error(

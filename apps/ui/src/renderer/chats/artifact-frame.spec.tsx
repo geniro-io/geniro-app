@@ -31,7 +31,6 @@ import {
 } from './artifact-answers-outbox';
 import {
   ArtifactFrame,
-  FRAME_READY_GRACE_MS,
   MAX_ANSWER_NAME,
   MAX_INLINE_HEIGHT,
 } from './artifact-frame';
@@ -47,6 +46,7 @@ import {
   type PublishedArtifact,
 } from './published-artifact';
 import { FRAME_GESTURE_EVENT } from './scroll-follow';
+import { FRAME_READY_GRACE_MS } from './use-framed-page';
 import { OPEN_PATH_GAP_MS } from './use-show-in-finder';
 
 const { reloadFrame } = vi.hoisted(() => ({
@@ -156,7 +156,7 @@ describe('ArtifactFrame — clipped, for a touch screen', () => {
     await renderClipped();
     await reportHeight(300);
 
-    expect(frame()?.style.height).toBe('300px');
+    expect(frame()?.style.height).toBe('302px');
     expect(frame()?.className).not.toContain('mask-b-from');
     expect(clip()?.getAttribute('data-cut-off')).toBe('false');
     expect(action()).toBeUndefined();
@@ -223,7 +223,7 @@ describe('ArtifactFrame', () => {
         }),
       );
     });
-    expect(frame()?.style.height).toBe('400px');
+    expect(frame()?.style.height).toBe('402px');
   });
 
   it('ignores a height from anything that is not its own frame', async () => {
@@ -994,6 +994,28 @@ describe('ArtifactFrame — a load the page never announced itself for', () => {
     await load();
     await settle();
     expect(reloadFrame).not.toHaveBeenCalled();
+  });
+
+  it('says a page that never loaded failed, and loads it again on Retry', async () => {
+    const failed = (): Element | null =>
+      container.querySelector('[data-slot="artifact-unloaded"]');
+    await render();
+    await load();
+    await settle();
+    expect(failed()).not.toBeNull();
+
+    await act(async () => {
+      [...failed()!.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Retry')!
+        .click();
+    });
+    expect(reloadFrame.mock.calls).toEqual([[frame(), URL]]);
+    await post({ type: 'ready' });
+    await load();
+    await settle();
+
+    expect(failed()).toBeNull();
+    expect(reloadFrame).toHaveBeenCalledTimes(1);
   });
 });
 

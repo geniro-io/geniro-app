@@ -1,51 +1,67 @@
 import { AGENTS_MICROPHONE_NOTICE } from '../../../shared/dictation';
+import { primaryKeys } from '../../../shared/shortcuts';
 import { defineSettings } from '../settings-catalog';
 
 export const VOICE_SETTINGS = defineSettings('voice', {
   voiceInput: {
     label: 'Voice input',
-    description: 'Adds a microphone to the message field.',
-    hint: 'The words appear where the caret stands while you speak. Nothing is sent until you send it. Speech is turned into text on this Mac: the sound never leaves it and is not saved.',
+    description: 'Adds a microphone to the fields you write in.',
+    words: 'dictation speech to text record talk privacy on this mac',
     desktopOnly: true,
   },
   model: {
     label: 'Speech model',
-    hint: 'Whisper large-v3-turbo, downloaded once from Geniro’s releases. Deleting it frees the space; dictation offers the download again.',
+    words: 'whisper download delete update dictation',
+    desktopOnly: true,
+  },
+  listening: {
+    label: 'Listening',
+    words: 'dictation microphone language keys',
     desktopOnly: true,
   },
   microphone: {
     label: 'Microphone',
-    hint: 'A microphone picked here is used while it is connected. Without it Geniro records from the one macOS uses.',
+    words: 'input device headset',
     desktopOnly: true,
   },
   access: {
     label: 'Microphone access',
     description: AGENTS_MICROPHONE_NOTICE,
-    hint: 'macOS gives the microphone to Geniro as a whole, and counts the commands your agents run as part of it. Turn Geniro off in System Settings → Privacy & Security → Microphone to take it back from both.',
+    words: 'system settings privacy security macos permission',
     desktopOnly: true,
   },
   language: {
     label: 'Language',
-    hint: 'Auto works it out from each recording. Pick one when short phrases come out in the wrong language.',
+    words: 'auto russian english dictation',
     desktopOnly: true,
   },
-  words: {
-    label: 'Words to recognise',
-    description: 'Names and terms to spell your way, separated by commas.',
-    hint: 'They are given to the model as a hint, so it writes them as you do instead of as they sound.',
+  sendAfterPause: {
+    label: 'Send after a pause',
+    description: 'Sends without letting you check the recognised text.',
+    words: 'silence enter send automatically',
     desktopOnly: true,
   },
   shortcut: {
-    label: 'Shortcut',
-    description: 'Press to start and stop, or hold to talk.',
-    hint: 'Works in the message field with the caret, or in the open thread’s field. Enter finishes the recording and leaves its words, Esc takes them out again.',
+    label: 'Voice typing shortcut',
+    description: `Press ${primaryKeys('dictate')} to start and press again to stop. Or hold ${primaryKeys('dictate')} while you speak.`,
+    words: 'keys keyboard push to talk dictate other macos dictation',
     desktopOnly: true,
   },
-  otherDictation: {
-    label: 'Other dictation',
-    description:
-      'macOS Dictation and other dictation apps work in this field too. Stop them with the same key you started with: Esc also stops the agent.',
-    hint: 'macOS Dictation is turned on in System Settings → Keyboard.',
+  wordsGroup: {
+    label: 'Words it should know',
+    words: 'words to recognise hints',
+    desktopOnly: true,
+  },
+  projectWords: {
+    label: 'Names from the project',
+    description: 'Project, branch, agent and file names.',
+    words: 'add names from the project team members changed files',
+    desktopOnly: true,
+  },
+  words: {
+    label: 'My words',
+    description: 'Names and terms to spell your way, separated by commas.',
+    words: 'words to recognise terms spelling hints',
     desktopOnly: true,
   },
 });

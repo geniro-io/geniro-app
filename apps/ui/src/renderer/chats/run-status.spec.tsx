@@ -8,6 +8,7 @@ import {
   RUN_STATUS_META,
   runRowStatus,
   type RunStatusKind,
+  scriptWaitPhrase,
   threadRowPhrase,
   threadStatusPhrase,
   threadWaitsOf,
@@ -402,6 +403,13 @@ describe('a handed-back script call still running', () => {
       'completed',
     );
   });
+
+  it('says a thread held by a goal’s check is checking goals, naming no tool', () => {
+    expect(scriptWaitPhrase(['goals'])).toBe('Checking goals');
+    expect(scriptWaitPhrase(['goals', 'call_agent'])).toBe(
+      'Waiting for 2 script results',
+    );
+  });
 });
 
 describe('a background sub-agent still out', () => {
@@ -651,6 +659,12 @@ describe('threadRowPhrase', () => {
     expect(
       threadRowPhrase({ status: 'running', activity: 'running Bash' }),
     ).toBe('running Bash');
+    expect(
+      threadRowPhrase({
+        status: 'running',
+        activity: 'waiting on 2 sub-agents',
+      }),
+    ).toBe('waiting on 2 helpers');
     expect(threadRowPhrase({ status: 'running' })).toBe('Working…');
     expect(threadRowPhrase({ status: 'held' })).toBe(
       'waiting on background work',

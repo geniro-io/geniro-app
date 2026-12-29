@@ -41,26 +41,6 @@ const STAGES: TeamStage[] = [
   },
 ];
 
-function Stateful({
-  stages,
-  initialTrigger,
-}: {
-  stages: TeamStage[];
-  initialTrigger: string | null;
-}): React.JSX.Element {
-  const [trigger, setTrigger] = useState(initialTrigger);
-  return (
-    <StageJourney
-      stages={stages}
-      members={MEMBERS}
-      triggerMemberId={trigger}
-      onPickTrigger={setTrigger}
-      onOpenStage={() => {}}
-      onAddStage={() => {}}
-    />
-  );
-}
-
 const meta = {
   title: 'Teams/StageJourney',
   component: StageJourney,
@@ -68,7 +48,6 @@ const meta = {
     stages: STAGES,
     members: MEMBERS,
     triggerMemberId: 'ada',
-    onPickTrigger: () => {},
     onOpenStage: () => {},
     onAddStage: () => {},
   },
@@ -78,22 +57,15 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const WithFork: Story = {
-  render: () => <Stateful stages={STAGES} initialTrigger="ada" />,
-};
+export const WithFork: Story = {};
 
-export const NoStages: Story = {
-  render: () => <Stateful stages={[]} initialTrigger="ada" />,
-};
+export const NoStages: Story = { args: { stages: [] } };
 
-export const TriggerMissing: Story = {
-  render: () => <Stateful stages={STAGES} initialTrigger={null} />,
-};
+export const TriggerMissing: Story = { args: { triggerMemberId: null } };
 
 export const Phone: Story = {
-  parameters: { viewport: { defaultViewport: 'mobile1' } },
+  globals: { viewport: { value: 'mobile1' } },
   decorators: [(story) => <div className="w-[360px]">{story()}</div>],
-  render: () => <Stateful stages={STAGES} initialTrigger="ada" />,
 };
 
 function ReadOnlyPathDemo(): React.JSX.Element {
@@ -129,7 +101,7 @@ function ReadOnlyPathDemo(): React.JSX.Element {
   );
 }
 
-/** The read-only path a card draws: numbers, owners, goals, what goes next, a changed next struck, a removed stage struck last. Pressing a stage opens its How to work. */
+/** The read-only path a card draws: numbers, owners, goals, what goes next, a changed next struck, a removed stage struck last. Pressing a stage opens its What to do. */
 export const ReadOnlyPath: Story = {
   render: () => <ReadOnlyPathDemo />,
 };

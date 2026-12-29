@@ -11,6 +11,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { forgetArtifactAnswers } from './artifact-answers-outbox';
 import { forgetCallDrafts } from './call-draft';
 import { forgetStoredComposerDrafts } from './composer-draft-store';
+import { forgetGoalDrafts } from './goal-drafts';
 import { forgetKeptPressesOf } from './kept-presses';
 import { forgetQuestionDrafts } from './question-draft';
 import { forgetReviewMemory } from './review-memory';
@@ -48,9 +49,10 @@ export const MAX_REMEMBERED_THREADS = 200;
 /**
  * How many folds one thread remembers. A long thread has hundreds of tool rows,
  * and a reader opening them one by one should not grow a localStorage entry
- * without bound; the least recently pressed goes first.
+ * without bound; the least recently pressed goes first. A reviewed file takes
+ * two, and a review lists up to 500 files.
  */
-export const MAX_FLAGS_PER_THREAD = 500;
+export const MAX_FLAGS_PER_THREAD = 1500;
 
 /**
  * Parsed entries, validated against the RAW string they were parsed from.
@@ -185,6 +187,7 @@ export function forgetThread(runId: string): void {
   forgetReviewMemory(runId);
   forgetStoredComposerDrafts(runId);
   forgetCallDrafts(runId);
+  forgetGoalDrafts(runId);
   forgetKeptPressesOf(runId);
   forgetArtifactAnswers(runId);
   forgetHeldNotes(runId);

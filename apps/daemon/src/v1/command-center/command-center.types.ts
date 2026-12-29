@@ -2,9 +2,12 @@ import { z } from 'zod';
 
 import {
   CustomInstructionsSchema,
-  RunProjectRefSchema,
+  RunAwaitingSchema,
   RunWireSchema,
   SETTINGS_NOTICE_KINDS,
+  USER_ITEM_ACTIONS,
+  UserItemPrUrlSchema,
+  UserItemTextSchema,
 } from '../agents/chat.types';
 import { TaskStatusSchema } from '../tasks/tasks.types';
 import { chatChipsSchema } from '../teams/teams.types';
@@ -16,6 +19,9 @@ export const CONTACT_LOOKBACK_MS = 24 * HOUR_MS;
 
 /** How long a reply credit lasts after the manager's message. */
 export const REPLY_CREDIT_MS = 2 * HOUR_MS;
+
+/** How long an item the user ticked off stays off: the manager may not add its words again. */
+export const USER_DONE_HOLDS_MS = 24 * HOUR_MS;
 
 /** The status table's caps: the lines a manager turn reads, and their width. */
 export const STATUS_SUFFIX_MAX_LINES = 40;
@@ -85,6 +91,12 @@ export const CommandCenterCardSchema = z
       .describe(
         "Why a failed thread stopped: its newest error's message; null while it has not failed or no error says why",
       ),
+    retryRefused: z
+      .boolean()
+      .optional()
+      .describe(
+        "True for a failed chat an agent leads whose failed turn holds no message of the user's to send again, so Retry is refused",
+      ),
     contact: z.object({
       lastAt: z
         .string()
@@ -108,13 +120,13 @@ export const CommandCenterCardSchema = z
     outcomeOutdated: z
       .boolean()
       .describe(
-        "Whether something came after the thread's recorded outcome — the user's message (reply), or a later turn of its own that ended with no outcome recorded since — so the outcome's needsYou is no longer open and its summary may be out of date",
+        "Whether the outcome's needsYou is no longer open: something came after the thread's recorded outcome — the user's message (reply), or a later turn of its own that ended with no outcome recorded since, so its summary may be out of date — or it asked to merge and every pull request of the thread is merged",
       ),
     finishKey: z
       .string()
       .nullable()
       .describe(
-        'A short hash naming this finish of a done thread, which a dismissal of its finish records; null while it is not done',
+        'A short hash naming this finish of a done thread, or this failure of a failed one, which a dismissal of it records; null for any other thread',
       ),
   })
   .meta({ id: 'CommandCenterCard' });
@@ -125,6 +137,12 @@ export const CommandCenterBoardSchema = z.object({
   generatedAt: z.string(),
   manager: RunWireSchema.nullable().describe(
     "The manager's own chat, or null while there is none",
+  ),
+  managerAwaiting: RunAwaitingSchema.nullable().describe(
+    'What the manager itself waits on the user for, leaving out the questions of threads it relays; null while it asks nothing of its own',
+  ),
+  managerFailed: CommandCenterCardSchema.nullable().describe(
+    "The manager's own chat as a card while its last turn failed, since it is never one of cards; null otherwise",
   ),
   pendingStarts: z
     .number()
@@ -137,9 +155,17 @@ export const CommandCenterBoardSchema = z.object({
 export type CommandCenterBoard = z.infer<typeof CommandCenterBoardSchema>;
 
 /** The composer settings the manager's chat opens with. */
-export const StartCommandCenterChatSchema = chatChipsSchema.meta({
-  id: 'StartCommandCenterChat',
-});
+export const StartCommandCenterChatSchema = chatChipsSchema
+  .extend({
+    agentId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'The saved agent the manager works as: its CLI, model, account and compaction are used instead of the ones sent here, and its approvals wherever they are stricter. One that lives in a single project is refused, since the manager works for all of them',
+      ),
+  })
+  .meta({ id: 'StartCommandCenterChat' });
 export type StartCommandCenterChatInput = z.infer<
   typeof StartCommandCenterChatSchema
 >;
@@ -228,74 +254,6 @@ export const CommandCenterThreadStartStateSchema = z
 export type CommandCenterThreadStartState = z.infer<
   typeof CommandCenterThreadStartStateSchema
 >;
-
-export const TIMELINE_TEXT_MAX_CHARS = 200;
-export const TIMELINE_LIMIT_DEFAULT = 100;
-export const TIMELINE_LIMIT_MAX = 200;
-
-export const CommandCenterTimelineKindSchema = z
-  .enum([
-    'user_message',
-    'manager_message',
-    'thread_message',
-    'thread_started',
-    'start_requested',
-    'pull_request',
-    'question',
-    'approval',
-    'stage',
-    'outcome',
-    'failed',
-  ])
-  .meta({ id: 'CommandCenterTimelineKind' });
-export type CommandCenterTimelineKind = z.infer<
-  typeof CommandCenterTimelineKindSchema
->;
-
-export const CommandCenterTimelineEventSchema = z
-  .object({
-    id: z.string().describe('`<kind>:<source row id>`, stable across pages'),
-    at: z.string().describe('When it happened, ISO 8601'),
-    kind: CommandCenterTimelineKindSchema,
-    threadRunId: z
-      .string()
-      .nullable()
-      .describe(
-        "The thread it is about; null for the manager's own message and a start not yet made",
-      ),
-    threadTitle: z
-      .string()
-      .nullable()
-      .describe("The thread's title, or null with no thread"),
-    task: CommandCenterTaskRefSchema.nullable().describe(
-      "The board card the row is about — the one its thread works, or the one a start request names — with the card's current title; null with no card",
-    ),
-    project: RunProjectRefSchema.nullable().describe(
-      "The project of the row's thread or card while it exists; null with neither or no project",
-    ),
-    text: z.string().nullable().describe('One line, at most 200 characters'),
-    detail: z
-      .string()
-      .nullable()
-      .describe('A stage title, an outcome kind, a PR number or a start state'),
-    awaitingReply: z
-      .boolean()
-      .describe('The manager waits on the thread to answer this message'),
-  })
-  .meta({ id: 'CommandCenterTimelineEvent' });
-export type CommandCenterTimelineEvent = z.infer<
-  typeof CommandCenterTimelineEventSchema
->;
-
-// No `.meta({ id })` — a RESPONSE DTO ROOT.
-export const CommandCenterTimelineSchema = z.object({
-  events: z.array(CommandCenterTimelineEventSchema),
-  nextBefore: z
-    .string()
-    .nullable()
-    .describe('Pass as `before` for the next, older page; null on the last'),
-});
-export type CommandCenterTimeline = z.infer<typeof CommandCenterTimelineSchema>;
 
 export const SettingsNoticeKindSchema = z
   .enum(SETTINGS_NOTICE_KINDS)
@@ -430,6 +388,64 @@ export type SettingsNoticeReadings = z.infer<
 export const RosterReasonSchema = z.enum(['auto', 'manager', 'user']);
 export type RosterReason = z.infer<typeof RosterReasonSchema>;
 
+export const UserItemActionSchema = z
+  .enum(USER_ITEM_ACTIONS)
+  .meta({ id: 'UserItemAction' });
+
+export const UserItemAuthorSchema = z
+  .enum(['user', 'manager'])
+  .meta({ id: 'UserItemAuthor' });
+export type UserItemAuthor = z.infer<typeof UserItemAuthorSchema>;
+
+export const UserItemSchema = z
+  .object({
+    id: z.string(),
+    text: z.string(),
+    action: UserItemActionSchema.nullable(),
+    runId: z
+      .string()
+      .nullable()
+      .describe('The thread it is about, which may be deleted since, or null'),
+    projectId: z.string().nullable(),
+    prUrl: z.string().nullable(),
+    createdBy: UserItemAuthorSchema,
+    createdAt: z.string(),
+    doneAt: z
+      .string()
+      .nullable()
+      .describe('When it was ticked off; null while it is open'),
+  })
+  .meta({ id: 'UserItem' });
+export type UserItemWire = z.infer<typeof UserItemSchema>;
+
+// No `.meta({ id })` — a RESPONSE DTO ROOT.
+export const UserItemsSchema = z.object({
+  items: z.array(UserItemSchema).describe('The open items, oldest first'),
+});
+export type UserItems = z.infer<typeof UserItemsSchema>;
+
+export const CreateUserItemSchema = z
+  .object({
+    text: UserItemTextSchema,
+    action: UserItemActionSchema.nullish(),
+    runId: z.string().min(1).nullish(),
+    projectId: z.string().min(1).nullish(),
+    prUrl: UserItemPrUrlSchema.nullish(),
+  })
+  .meta({ id: 'CreateUserItem' });
+export type CreateUserItem = z.infer<typeof CreateUserItemSchema>;
+
+export const UpdateUserItemSchema = z
+  .object({
+    text: UserItemTextSchema.optional(),
+    done: z
+      .boolean()
+      .optional()
+      .describe('True ticks it off; false opens it again'),
+  })
+  .meta({ id: 'UpdateUserItem' });
+export type UpdateUserItem = z.infer<typeof UpdateUserItemSchema>;
+
 /**
  * TWIN PARSER: `parseCommandCenterChanged` in
  * `apps/ui/src/renderer/daemon-client.ts`.
@@ -445,16 +461,4 @@ export interface CommandCenterChangedEvent {
     | 'start'
     | 'notices'
     | 'deleted';
-}
-
-/**
- * TWIN PARSER: `parseCommandCenterContact` in
- * `apps/ui/src/renderer/daemon-client.ts`.
- */
-export interface CommandCenterContactEvent {
-  messageId: string;
-  fromRunId: string;
-  toRunId: string;
-  at: string;
-  awaitingReply: boolean;
 }

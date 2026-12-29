@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { TeamSchema } from '../teams.types';
+import {
+  BasedTeamDefinitionSchema,
+  OwnTeamDefinitionSchema,
+} from '../teams.types';
 
 /**
  * The file name the team library's JSON Schema is written under, beside
@@ -12,8 +15,9 @@ export const TEAM_SCHEMA_FILE_NAME = '.team.schema.json';
 
 /**
  * The team document's structure as JSON Schema — every field, its type,
- * its bounds and its one-line description — GENERATED from `TeamSchema`,
- * the schema the daemon itself validates and writes through.
+ * its bounds and its one-line description — GENERATED from the
+ * two schemas the daemon itself validates and writes through: a team of its own
+ * and one based on another.
  *
  * This is the reference the builder's chat agent is pointed at instead of a
  * field list restated in prose: a prose list drifts the first time a field is
@@ -21,15 +25,15 @@ export const TEAM_SCHEMA_FILE_NAME = '.team.schema.json';
  * `mcpDisabled`), while a document produced from the validator cannot say
  * anything the validator does not.
  *
- * The STRICT schema rather than `TeamYamlSchema`: a file satisfying it is
- * always accepted by the lenient one, and it is the shape the builder writes,
- * so an agent following it never leans on a default the team editor would then
- * spell out on its next save. What JSON Schema cannot carry — the ids one
+ * What JSON Schema cannot carry — the ids one
  * part names in another (a trigger's member, a block's audience, a stage's
  * responsible members) — `validateTeam` checks, and the brief states.
  */
 export function teamJsonSchema(): string {
-  const schema = z.toJSONSchema(TeamSchema, { io: 'input' });
+  const schema = z.toJSONSchema(
+    z.union([OwnTeamDefinitionSchema, BasedTeamDefinitionSchema]),
+    { io: 'input' },
+  );
   return `${JSON.stringify(
     {
       ...schema,

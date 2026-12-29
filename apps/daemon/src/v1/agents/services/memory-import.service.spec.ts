@@ -23,10 +23,13 @@ import {
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { AgentKind } from '../../runs/runs.types';
+import { PLAIN_USAGE, plainAnswer } from '../__tests__/plain-answer';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
 import { CodexAdapter } from '../adapters/codex/codex.adapter';
+import type { SideSpend } from '../chat.types';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
+import { AgentEventBus } from './agent-events.bus';
 import type { AgentVersionService } from './agent-version.service';
 import { EffortsService } from './efforts.service';
 import { MemoryImportService } from './memory-import.service';
@@ -38,6 +41,7 @@ describe('MemoryImportService', () => {
   let home: string;
   let imports: MemoryImportService;
   let adapters: Map<AgentKind, AgentAdapter>;
+  let bus: AgentEventBus;
 
   beforeEach(async () => {
     db = await memoryDb();
@@ -51,6 +55,7 @@ describe('MemoryImportService', () => {
       all: () => adapters,
       for: (kind: AgentKind) => adapters.get(kind),
     } as unknown as AgentAdapterRegistry;
+    bus = new AgentEventBus();
     imports = new MemoryImportService(
       db.em,
       registry,
@@ -63,6 +68,7 @@ describe('MemoryImportService', () => {
           {} as ProcessRegistry,
           {} as AgentVersionService,
         ),
+        bus,
       ),
     );
     const em = db.em.fork();
@@ -526,9 +532,11 @@ describe('MemoryImportService', () => {
 
   it('sorts notes through the CLI asked, keyed back to each note', async () => {
     const ask = vi
-      .spyOn(adapters.get(AgentKind.Claude)!, 'askOnce')
+      .spyOn(adapters.get(AgentKind.Claude)!, 'askPlain')
       .mockResolvedValue(
-        'Sure:\n[{"id":"n2","keep":false,"reason":"task status"},{"id":"n1","keep":true,"reason":"a convention"}]',
+        plainAnswer(
+          'Sure:\n[{"id":"n2","keep":false,"reason":"task status"},{"id":"n1","keep":true,"reason":"a convention"}]',
+        ),
       );
 
     const result = await imports.triage({
@@ -544,7 +552,7 @@ describe('MemoryImportService', () => {
       { key: 'k1', keep: true, reason: 'a convention' },
     ]);
     expect(ask.mock.calls[0]![0]).toMatchObject({
-      model: null,
+      model: 'haiku',
       configDir: null,
       prompt: expect.stringContaining('[n2] PR 12 state'),
     });
@@ -552,8 +560,12 @@ describe('MemoryImportService', () => {
 
   it('asks with the model settings chosen, as a chat would run them', async () => {
     const ask = vi
-      .spyOn(adapters.get(AgentKind.Claude)!, 'askOnce')
-      .mockResolvedValue('[{"id":"n1","keep":true,"reason":"r"}]');
+      .spyOn(adapters.get(AgentKind.Claude)!, 'askPlain')
+      .mockResolvedValue(
+        plainAnswer('[{"id":"n1","keep":true,"reason":"r"}]', PLAIN_USAGE),
+      );
+    const spends: SideSpend[] = [];
+    bus.allSideSpends().subscribe((spend) => spends.push(spend));
     const notes = [{ key: 'k', title: 't', body: 'b', folder: null }];
 
     await imports.triage({
@@ -572,6 +584,18 @@ describe('MemoryImportService', () => {
       modelParameters: { fastMode: 'true' },
       configDir: realpathSync(home),
     });
+    expect(spends).toEqual([
+      {
+        purpose: 'memory_question',
+        runId: null,
+        memberId: null,
+        agentKind: AgentKind.Claude,
+        model: PLAIN_USAGE.contextModel,
+        cwd: null,
+        occurredAt: expect.any(Date),
+        usage: PLAIN_USAGE,
+      },
+    ]);
     await expect(
       imports.triage({ agentKind: AgentKind.Claude, effort: 'ultra', notes }),
     ).rejects.toThrow("does not accept the reasoning effort 'ultra'");
@@ -586,15 +610,18 @@ describe('MemoryImportService', () => {
   });
 
   it('refuses a sort the CLI did not answer, or answered unreadably', async () => {
-    const ask = vi.spyOn(adapters.get(AgentKind.Codex)!, 'askOnce');
+    const ask = vi.spyOn(adapters.get(AgentKind.Codex)!, 'askPlain');
     const request = {
       agentKind: AgentKind.Codex,
       notes: [{ key: 'k', title: 't', body: 'b', folder: null }],
     };
 
-    ask.mockResolvedValueOnce(null);
+    vi.spyOn(adapters.get(AgentKind.Codex)!, 'oneOffModel').mockResolvedValue(
+      'gpt-6-luna',
+    );
+    ask.mockResolvedValueOnce(plainAnswer(null));
     await expect(imports.triage(request)).rejects.toThrow('did not answer');
-    ask.mockResolvedValueOnce('I would keep it.');
+    ask.mockResolvedValueOnce(plainAnswer('I would keep it.'));
     await expect(imports.triage(request)).rejects.toThrow('could not be read');
   });
 

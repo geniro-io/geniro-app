@@ -37,7 +37,7 @@ export interface ManualSlots {
 
 export type SlotsEntry = ArmedSlots | ManualSlots;
 
-/** What marks the usage glyph: cards wait for a slot, or a paused autopilot holds them. */
+/** What marks the Activity glyph: cards wait for a slot, or a paused autopilot holds them. */
 export type HeldTone = 'none' | 'info' | 'attention';
 
 export interface AgentSlots {
@@ -115,10 +115,10 @@ export function keptCells(
 export function agentSlotsOf(
   projects: readonly ProjectDto[],
   queues: ReadonlyMap<string, ProjectQueueDto>,
-): AgentSlots {
-  const colors = new Map(
+  colors: ReadonlyMap<string, ProfileColor> = new Map(
     projectColorsOf(projects).map((project) => [project.id, project.color]),
-  );
+  ),
+): AgentSlots {
   const armed: ArmedSlots[] = [];
   const manual: ManualSlots[] = [];
   for (const project of projects) {
@@ -199,7 +199,7 @@ export function keptSlotsOf(
     cells: keptCells(kept.sessions, working, kept.limit),
     rows: kept.threads.map((thread) => ({
       runId: thread.runId,
-      title: thread.title ?? 'Untitled thread',
+      title: thread.title ?? 'Untitled chat',
       team: thread.team,
       teamName: teamNames.get(thread.runId) ?? null,
       agentKinds: thread.agentKinds,

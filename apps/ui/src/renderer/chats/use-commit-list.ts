@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { CommitEntry, PullRequestRef } from '../../shared/contracts';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useWhenBack } from '../components/use-retried-read';
 
 export type CommitSource =
   | { kind: 'folder'; folder: string; baseSha: string }
@@ -65,9 +66,11 @@ export function useCommitReading(
     loading: false,
   });
   const issued = useRef(0);
+  const unread = useRef(false);
 
   const read = useLatestCallback((): void => {
     const mine = (issued.current += 1);
+    unread.current = true;
     setHeld((was) => ({
       ...(was.key === key
         ? was
@@ -79,6 +82,7 @@ export function useCommitReading(
         if (issued.current !== mine) {
           return;
         }
+        unread.current = false;
         setHeld((was) =>
           answer.unavailableReason === null
             ? {
@@ -104,6 +108,7 @@ export function useCommitReading(
       read();
     }
   }, [enabled, read, reloadKey]);
+  useWhenBack(() => enabled && unread.current, read);
 
   const current = held.key === key;
   return {

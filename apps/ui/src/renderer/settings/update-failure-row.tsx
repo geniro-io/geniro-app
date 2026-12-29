@@ -5,13 +5,14 @@ import {
   updateFailureDetails,
   updateFailureHeadline,
 } from '../../shared/update-failure';
+import { formatDateTime } from '../chats/relative-time';
 import { CopyButton } from '../components/copy-button';
 import { SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
+import { redactSecrets } from '../redact-secrets';
 
 function localTime(iso: string): string {
-  const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? iso : at.toLocaleString();
+  return formatDateTime(iso) || iso;
 }
 
 /**
@@ -93,7 +94,7 @@ export function UpdateFailureRow({
           Download manually
         </Button>
         <CopyButton
-          text={updateFailureDetails(failure, environment)}
+          text={redactSecrets(updateFailureDetails(failure, environment))}
           label="Copy details"
           showLabel
         />

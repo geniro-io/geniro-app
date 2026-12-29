@@ -89,6 +89,7 @@ function build(
     list: vi.fn(() => Promise.resolve([] as LessonProposal[])),
     page: vi.fn(() => Promise.resolve([] as LessonProposal[])),
     countIn: vi.fn((_statuses: readonly string[]) => Promise.resolve(0)),
+    countSaved: vi.fn((ids: readonly string[]) => Promise.resolve(ids.length)),
   };
   const runDao = {
     getById: vi.fn(() => Promise.resolve(null)),
@@ -98,6 +99,7 @@ function build(
     rowsByRuns: vi.fn(() => Promise.resolve([])),
   };
   const memory = {
+    pendingLessonProposals: vi.fn(() => Promise.resolve(new Set<string>())),
     create: vi.fn(() => Promise.resolve(memoryOutcome)),
     list: vi.fn(() =>
       Promise.resolve({ memories: entry === null ? [] : [entry], next: null }),
@@ -1399,8 +1401,11 @@ describe('LessonProposalService.moveUp', () => {
 });
 
 describe('LessonProposalService.history', () => {
-  it('answers one page, the cursor of the next and the counts of every lesson, read over all rows', async () => {
-    const { service, proposals } = build(null);
+  it('answers one page, the cursor of the next and the counts of every lesson, one saved to memory pending review counted as waiting', async () => {
+    const { service, proposals, memory } = build(null);
+    memory.pendingLessonProposals.mockResolvedValue(
+      new Set(['lp-7', 'lp-8', 'lp-9']),
+    );
     proposals.page.mockResolvedValueOnce([
       proposal({ id: 'lp-3', createdAt: new Date(3_000) }),
       proposal({ id: 'lp-2', status: 'saved', createdAt: new Date(2_000) }),
@@ -1427,8 +1432,8 @@ describe('LessonProposalService.history', () => {
     expect(page.nextBefore).toBe(`${new Date(2_000).toISOString()}~lp-2`);
     expect(page.counts).toEqual({
       total: 50,
-      saved: 40,
-      waiting: 2,
+      saved: 37,
+      waiting: 5,
       checking: 1,
       notSaved: 7,
     });

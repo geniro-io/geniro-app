@@ -14,15 +14,15 @@ import { SETTINGS_SECTIONS } from './settings/settings-sections';
 const ROUTE_VIEWS: Record<Route['view'], boolean> = {
   chats: true,
   teams: true,
+  agents: false,
   tasks: true,
+  initiatives: false,
   scheduled: false,
   projects: true,
   knowledge: true,
+  mcp: true,
   'command-center': true,
   settings: true,
-  stats: true,
-  /** A phone page: on the desktop its address opens Chats, so the preamble does not offer it. */
-  more: false,
 };
 
 const PREAMBLE_START =

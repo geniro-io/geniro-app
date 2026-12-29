@@ -2,8 +2,6 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
 import {
-  CHAT_DEFAULT_APPROVAL,
-  type ChatApprovalMode,
   MAX_ANSWER_LENGTH,
   type OwnedCardHost,
   SINGLE_AGENT_NODE,
@@ -15,11 +13,13 @@ import { ChatService } from '../../agents/services/chat.service';
 import { isAnalysisRun } from '../../agents/utils/analysed-runs';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { isCommandCenterChat } from '../../agents/utils/host-command-center';
+import { readModelParameters } from '../../agents/utils/model-parameters';
 import { isProjectChat } from '../../agents/utils/project-chat';
 import { isChatTeamRun } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import {
   type ApprovalMode,
+  CALLS_PER_MESSAGE,
   MAX_CHAT_TEAM_MEMBERS,
   type RunChangeProposal,
   type RunStartProposal,
@@ -33,6 +33,7 @@ import {
   type Team,
   type TeamMember,
 } from '../teams.types';
+import { memberApprovalOf } from '../utils/approval-order';
 import { withCliSettings } from '../utils/run-member-settings';
 import { checkTeam } from '../utils/team-check';
 import { diffTeams } from '../utils/team-diff';
@@ -356,7 +357,7 @@ export class ChatTeamService {
     if (missing.length > 0) {
       return refused(
         'CLI_NOT_INSTALLED',
-        `not installed on this Mac: ${missing.join(', ')} — pick an installed CLI`,
+        `not installed on this Mac: ${missing.join(', ')} — pick an installed agent app`,
       );
     }
     try {
@@ -468,6 +469,29 @@ export class ChatTeamService {
   ): Promise<void> {
     const note = (answer ?? '').trim().slice(0, MAX_ANSWER_LENGTH);
     const noted = note === '' ? '' : ` The user's note: ${note}`;
+    if (proposal.mode === 'calls-pause') {
+      const from = await this.itemDao.maxSeq(runId, this.em.fork());
+      await this.runDao.updateWithoutActivity(
+        runId,
+        {
+          callsPause: JSON.stringify({
+            from,
+            ...(allow ? {} : { stopped: true }),
+          }),
+        },
+        this.em.fork(),
+      );
+      await cards.deliverOwnedCardVerdict(
+        runId,
+        requestId,
+        allow,
+        allow
+          ? `(The user pressed Go on: you may make ${CALLS_PER_MESSAGE} more calls. Make again the one that was held.${noted})`
+          : `(The user chose to finish without more calls: finish with what you have, and call no agent until they next write.${noted})`,
+        answer,
+      );
+      return;
+    }
     if (proposal.mode === 'run-start') {
       if (!allow) {
         await cards.deliverOwnedCardVerdict(
@@ -670,14 +694,9 @@ function startableChatReason(run: Run): string | null {
   return null;
 }
 
-/** A chat's approval mode as a member's (user decision: new agents ask as the chat does). */
-function memberApprovalOf(mode: ChatApprovalMode | null): ApprovalMode {
-  const chat = mode ?? CHAT_DEFAULT_APPROVAL;
-  return chat === 'plan' ? 'ask' : chat;
-}
-
 /** The chat's own agent as the team's lead: its id is the chat's own conversation's. */
-function chatLeadOf(run: Run): TeamMember {
+export function chatLeadOf(run: Run): TeamMember {
+  const parameters = readModelParameters(run.modelParameters);
   return {
     id: SINGLE_AGENT_NODE,
     name: CHAT_LEAD_NAME,
@@ -685,6 +704,13 @@ function chatLeadOf(run: Run): TeamMember {
     agent: run.agentKind ?? 'claude',
     ...(run.model === null ? {} : { model: run.model }),
     ...(run.effort === null ? {} : { effort: run.effort }),
+    ...(run.contextWindow === null ? {} : { contextWindow: run.contextWindow }),
+    ...(Object.keys(parameters).length === 0
+      ? {}
+      : { modelParameters: parameters }),
+    ...(run.autoCompactPercent === null
+      ? {}
+      : { autoCompactPercent: run.autoCompactPercent }),
     ...(run.configDir === null ? {} : { configDir: run.configDir }),
     approval: memberApprovalOf(run.approval),
   };

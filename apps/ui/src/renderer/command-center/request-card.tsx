@@ -2,6 +2,7 @@ import { useContext } from 'react';
 
 import { ApprovalCard } from '../chats/approval-card';
 import { sendDtoOf } from '../chats/closed-answer';
+import { ThreadNamesAround } from '../chats/thread-names-around';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { ThreadReplyContext } from '../chats/thread-reply';
 import { ThreadRunBindings } from '../chats/thread-run-bindings';
@@ -58,13 +59,15 @@ export function RequestCard({
   );
   return (
     <AnswerRefusalContext.Provider value={request.refusal ?? null}>
-      {reader === null ? (
-        card
-      ) : (
-        <ThreadRunBindings reader={reader} threadRunId={request.runId}>
-          {card}
-        </ThreadRunBindings>
-      )}
+      <ThreadNamesAround runId={request.runId}>
+        {reader === null ? (
+          card
+        ) : (
+          <ThreadRunBindings reader={reader} threadRunId={request.runId}>
+            {card}
+          </ThreadRunBindings>
+        )}
+      </ThreadNamesAround>
     </AnswerRefusalContext.Provider>
   );
 }

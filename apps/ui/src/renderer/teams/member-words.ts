@@ -24,7 +24,7 @@ export function backupsWords(
 }
 
 /** Which MCP servers a member gets: how many, or which ones given `nameOf`, which names a Geniro server by its id. */
-export function toolsWords(
+export function connectionsWords(
   member: Pick<
     TeamMember,
     'mcpDisabled' | 'mcpRegistryDisabled' | 'mcpAllowed'
@@ -41,12 +41,12 @@ export function toolsWords(
     member.mcpAllowed === undefined
       ? null
       : member.mcpAllowed.length === 0
-        ? 'None loaded'
+        ? 'None'
         : `Only ${named(member.mcpAllowed)}`;
   const parts = [loads, off.length === 0 ? null : `${named(off)} off`].filter(
     (part) => part !== null,
   );
-  return parts.length === 0 ? 'All servers' : parts.join(' · ');
+  return parts.length === 0 ? 'All' : parts.join(' · ');
 }
 
 /** An approval mode as a row names it. */

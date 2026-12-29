@@ -122,6 +122,9 @@ export class HostWakeChatDelivery implements OnModuleInit {
         hostRow: row,
         onHostRowWritten: () => {
           opened = true;
+          for (const wake of wakes) {
+            wake.onStarted?.();
+          }
         },
       });
       this.forgetFailures(runId);
@@ -206,6 +209,7 @@ export class HostWakeChatDelivery implements OnModuleInit {
       // Settled only when the note was kept: one dropped at shutdown leaves
       // the share owed, for the next boot to send.
       if (this.sessions.oweKeyNote(hostWakeSessionKey(wake.owner), wake.note)) {
+        wake.onStarted?.();
         wake.onDelivered();
       }
     }

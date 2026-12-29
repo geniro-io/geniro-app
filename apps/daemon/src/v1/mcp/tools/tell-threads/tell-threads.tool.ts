@@ -15,7 +15,7 @@ import {
 import { tellThreadsSchema } from './tell-threads.schema';
 
 /**
- * `tell_threads` — offered only on a command-center manager turn. `tools/call`
+ * `tell_threads` — offered only to the command center's manager and a project's own chat. `tools/call`
  * skips `isOffered`, so the command center refuses any other run from its row.
  */
 export class TellThreadsTool extends BaseMcpTool {
@@ -29,15 +29,18 @@ export class TellThreadsTool extends BaseMcpTool {
   }
 
   protected isOffered({ runId, memberId }: McpListContext): boolean {
-    return this.managers.canManage(runId, memberId);
+    return this.managers.canReachThreads(runId, memberId);
   }
 
-  protected instructions(): string {
-    return tellThreadsInstructions();
+  protected instructions({ runId, memberId }: McpListContext): string {
+    return tellThreadsInstructions(this.managers.canManage(runId, memberId));
   }
 
-  protected inputSchema(): Record<string, unknown> {
-    return tellThreadsSchema();
+  protected inputSchema({
+    runId,
+    memberId,
+  }: McpListContext): Record<string, unknown> {
+    return tellThreadsSchema(this.managers.canManage(runId, memberId));
   }
 
   protected async run(

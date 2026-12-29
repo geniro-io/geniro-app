@@ -1,5 +1,7 @@
+import { isHostAboutCallsCall } from '../../agents/utils/host-agent-calls';
 import { isHostArtifactAnswersCall } from '../../agents/utils/host-artifact';
 import { isHostBrowserCall } from '../../agents/utils/host-browser';
+import { isHostEpicCall } from '../../agents/utils/host-epic';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import { isHostFlagIssueCall } from '../../agents/utils/host-flag-issue';
 import { isHostKnowledgeCall } from '../../agents/utils/host-knowledge';
@@ -12,6 +14,7 @@ import { isHostQuestionCall } from '../../agents/utils/host-question';
 import { isHostResourceCall } from '../../agents/utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../../agents/utils/host-review-comments';
 import { isHostRunRecordCall } from '../../agents/utils/host-run-records';
+import { isHostScheduleCall } from '../../agents/utils/host-schedules';
 import { isHostTaskLinkCall } from '../../agents/utils/host-task-link';
 import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
 
@@ -23,17 +26,20 @@ import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
  * its own row (`isHostMilestoneCall`); the run's own outcome, goals and team
  * notes (`isHostRunRecordCall`); the lead's `notify_user`, which writes
  * only its own flag row (`isHostNotifyCall`); the lead's `propose_team`,
- * `save_project_instructions` and resource tools, whose own card is the gate;
+ * `save_project_instructions`, `propose_schedule` and resource tools, whose
+ * own card is the gate, and its `list_schedules`;
  * reading Geniro's MCP list and checking an approved server
  * (`isHostMcpServersCall`); linking a card to a thread or unlinking it, called
  * only on the user's words (`isHostTaskLinkCall`); and `execute`, whose every
- * call is held to this rule on its own.
+ * call is held to this rule on its own; and what reads the saved agents or acts
+ * on a call the user already allowed (`isHostAboutCallsCall`).
  */
 export function teamApprovesHostTool(
   serverName: string,
   toolName: string,
 ): boolean {
   return (
+    isHostAboutCallsCall(serverName, toolName) ||
     isHostMemoryCall(serverName, toolName) ||
     isHostFlagIssueCall(serverName, toolName) ||
     isHostQuestionCall(serverName, toolName) ||
@@ -45,10 +51,12 @@ export function teamApprovesHostTool(
     isHostRunRecordCall(serverName, toolName) ||
     isHostNotifyCall(serverName, toolName) ||
     isHostTeamProposalCall(serverName, toolName) ||
+    isHostScheduleCall(serverName, toolName) ||
     isHostProjectInstructionsCall(serverName, toolName) ||
     isHostResourceCall(serverName, toolName) ||
     isHostMcpServersCall(serverName, toolName) ||
     isHostTaskLinkCall(serverName, toolName) ||
+    isHostEpicCall(serverName, toolName) ||
     isHostExecuteCall(serverName, toolName)
   );
 }

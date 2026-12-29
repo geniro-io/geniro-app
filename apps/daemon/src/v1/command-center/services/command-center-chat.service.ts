@@ -10,8 +10,18 @@ import type { Subscription } from 'rxjs';
 import type { RunWire } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ChatService } from '../../agents/services/chat.service';
-import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
+import type { RunAgentCopy } from '../../agents/utils/run-agent-copy';
+import {
+  MANAGER_TITLE,
+  UNTITLED_THREAD,
+} from '../../agents/utils/thread-message-text';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
+import { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import type { TeamMember } from '../../teams/teams.types';
+import {
+  memberApprovalOf,
+  stricterApproval,
+} from '../../teams/utils/approval-order';
 import type {
   RosterReason,
   StartCommandCenterChatInput,
@@ -24,10 +34,20 @@ import { composeStatusSuffix } from '../utils/status-suffix';
 import { CommandCenterService } from './command-center.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
 
-const MANAGER_TITLE = 'Command center';
-
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function copyOf(agent: TeamMember): RunAgentCopy {
+  return {
+    name: agent.name,
+    agent: agent.agent,
+    instructions: agent.instructions,
+    character: agent.character,
+    mcpDisabled: agent.mcpDisabled,
+    mcpAllowed: agent.mcpAllowed,
+    mcpRegistryDisabled: agent.mcpRegistryDisabled,
+  };
 }
 
 /** One roster row with the thread it names, as it stands now. */
@@ -36,6 +56,13 @@ export interface RosterThread {
   run: RunWire | null;
   /** Whether the thread has finished: its board column is `done` and it did not fail. */
   done: boolean;
+}
+
+/** What the manager's chat holds of the user's plugins (`v1/plugins`, which imports this module). */
+export interface PluginMessagesSource {
+  /** The plugin messages still open here, for each turn's prompt; null for none. */
+  reference: (managerRunId: string) => Promise<string | null>;
+  opened: (managerRunId: string) => Promise<void>;
 }
 
 /**
@@ -52,6 +79,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
   private opening: Promise<RunWire> | null = null;
   private subscription: Subscription | null = null;
   private userInstructions = '';
+  private pluginMessages: PluginMessagesSource | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -61,12 +89,19 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     private readonly roster: CommandCenterRosterDao,
     private readonly board: CommandCenterService,
     private readonly events: CommandCenterEventBus,
+    private readonly library: TeamOverlayService,
   ) {}
 
   onModuleInit(): void {
     this.chats.useCommandCenter({
       brief: (managerRunId) => this.briefFor(managerRunId),
-      statusSuffix: (managerRunId) => this.statusSuffixFor(managerRunId),
+      statusSuffix: async (managerRunId) => {
+        const parts = [
+          await this.statusSuffixFor(managerRunId),
+          await this.pluginReference(managerRunId),
+        ].filter((part) => part !== null);
+        return parts.length === 0 ? null : parts.join('\n\n');
+      },
     });
     this.subscription = this.agents.allDeleted().subscribe((runId) => {
       void this.roster.deleteOf(runId).catch((error: unknown) => {
@@ -81,6 +116,21 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     this.subscription?.unsubscribe();
   }
 
+  usePluginMessages(source: PluginMessagesSource): void {
+    this.pluginMessages = source;
+  }
+
+  private async pluginReference(managerRunId: string): Promise<string | null> {
+    try {
+      return (await this.pluginMessages?.reference(managerRunId)) ?? null;
+    } catch (error) {
+      this.logger.warn(
+        `the manager was not told of its plugin messages: ${messageOf(error)}`,
+      );
+      return null;
+    }
+  }
+
   /**
    * The manager chat: the one that exists, or a new one. The composer
    * settings apply only to a chat being created.
@@ -89,9 +139,14 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     if (this.opening !== null) {
       return this.opening;
     }
-    const started = this.openOnce(input).finally(() => {
-      this.opening = null;
-    });
+    const started = this.openOnce(input)
+      .then(async (run) => {
+        await this.pluginMessages?.opened(run.id);
+        return run;
+      })
+      .finally(() => {
+        this.opening = null;
+      });
     this.opening = started;
     return started;
   }
@@ -141,9 +196,16 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** The roster's threads as they stand, after bringing it in line with the board. */
-  async rosterThreads(managerRunId: string): Promise<RosterThread[]> {
-    const active = await this.syncRoster(managerRunId);
+  /**
+   * The roster's threads as they stand, after bringing it in line with the
+   * board — with `projectId`, a project's own chat's, which holds that
+   * project's threads alone.
+   */
+  async rosterThreads(
+    managerRunId: string,
+    projectId: string | null = null,
+  ): Promise<RosterThread[]> {
+    const active = await this.syncRoster(managerRunId, projectId);
     const rows = (await this.roster.listOf(managerRunId)).filter(
       (row) => row.leftAt === null,
     );
@@ -187,21 +249,86 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
         ? ((await this.chats.findCommandCenterChat()) ?? existing)
         : existing;
     }
+    const { agentId, ...chips } = input;
+    const agent = agentId === undefined ? null : await this.agentOf(agentId);
+    const copy = agent === null ? null : copyOf(agent);
     return this.chats.createChat({
-      ...input,
-      approval: this.chats.offeredApproval(input.agentKind, input.approval),
+      ...chips,
+      ...(agent === null
+        ? {
+            approval:
+              input.approval === 'plan'
+                ? input.approval
+                : this.chats.offeredApproval(input.agentKind, input.approval),
+          }
+        : this.settingsOf(agent, input)),
+      ...(agent === null || copy === null
+        ? {}
+        : { agent: { id: agent.id, copy } }),
       cwd: folder,
       title: MANAGER_TITLE,
       projectId: null,
       groupId: null,
       commandCenter: true,
-      teamInstructions: composeManagerBrief([], this.userInstructions),
+      teamInstructions: composeManagerBrief([], this.userInstructions, copy),
     });
   }
 
+  /** The saved agent as the manager would run it. Refuses one that is gone, does not read or lives in one project. */
+  private async agentOf(agentId: string): Promise<TeamMember> {
+    const { team } = await this.library.agentAlone(agentId, null);
+    return team.members[0]!;
+  }
+
+  /**
+   * The agent's own model, account and compaction in place of the ones sent,
+   * and the stricter of its approvals and the manager's: neither side is made
+   * freer by the other. Reading alone is stricter than any agent's own, so
+   * `plan` goes through as sent, and a CLI without it refuses the chat.
+   */
+  private settingsOf(
+    agent: TeamMember,
+    input: StartCommandCenterChatInput,
+  ): Pick<
+    StartCommandCenterChatInput,
+    | 'agentKind'
+    | 'model'
+    | 'approval'
+    | 'effort'
+    | 'contextWindow'
+    | 'autoCompactPercent'
+    | 'modelParameters'
+    | 'configDir'
+  > {
+    const own = this.chats.offeredApproval(agent.agent, input.approval);
+    return {
+      agentKind: agent.agent,
+      model: agent.model,
+      effort: agent.effort,
+      contextWindow: agent.contextWindow,
+      autoCompactPercent: agent.autoCompactPercent,
+      modelParameters: agent.modelParameters,
+      configDir: agent.configDir,
+      approval:
+        input.approval === 'plan'
+          ? input.approval
+          : stricterApproval(
+              agent.approval,
+              memberApprovalOf(this.chats.initialApproval(agent.agent, own)),
+            ),
+    };
+  }
+
   /** Bring the roster in line with the board's active set and answer that set. */
-  async syncRoster(managerRunId: string): Promise<RunWire[]> {
-    const { runs } = await this.board.activeThreads();
+  async syncRoster(
+    managerRunId: string,
+    projectId: string | null = null,
+  ): Promise<RunWire[]> {
+    const { runs: active } = await this.board.activeThreads();
+    const runs =
+      projectId === null
+        ? active
+        : active.filter((run) => run.project?.id === projectId);
     const rows = await this.roster.listOf(managerRunId);
     const onRoster = new Set(
       rows.filter((row) => row.leftAt === null).map((row) => row.threadRunId),
@@ -223,6 +350,9 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async briefFor(managerRunId: string): Promise<string> {
+    const agent = await this.chats.followSavedAgent(managerRunId, async (id) =>
+      copyOf(await this.agentOf(id)),
+    );
     const threads = await this.rosterThreads(managerRunId);
     return composeManagerBrief(
       threads.map(({ entry, run }) => ({
@@ -233,6 +363,7 @@ export class CommandCenterChatService implements OnModuleInit, OnModuleDestroy {
         note: entry.note,
       })),
       this.userInstructions,
+      agent,
     );
   }
 

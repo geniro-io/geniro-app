@@ -1,79 +1,80 @@
-import { primaryKeys } from '../../../shared/shortcuts';
 import { defineSettings } from '../settings-catalog';
 
 export const GENERAL_SETTINGS = defineSettings('general', {
   theme: {
     label: 'Theme',
-    description: 'Light, dark, or follow macOS.',
-    hint: 'Pick a colour theme for the whole app. System follows the light or dark appearance of macOS and switches with it, for example at sunset.',
+    description: 'System follows your device.',
+    words: 'appearance look colour color light dark',
+    why: 'Pick a colour theme for the whole app. System follows the light or dark appearance of macOS and switches with it, for example at sunset.',
+  },
+  collapseToolSteps: {
+    label: 'Fold the agent’s steps',
+    description: 'Show the answer, keep the work behind one line.',
+    words:
+      'keep intermediate steps collapsed transcript tool calls file edits open closed',
+  },
+  historyPageSize: {
+    label: 'Messages loaded at once',
+    words: 'items loaded at a time transcript history page size long chat',
+  },
+  archivedChats: {
+    label: 'Delete archived chats',
+    words: 'archive archived chats keep for ever retention auto-delete',
+    why: 'Archived chats are kept until you delete them. Pick a period here and Geniro deletes each archived chat for good once it has been archived that long: its conversation, files and history. Never deletes nothing on its own. The clock starts when you archived the chat, not when you last used it.',
+  },
+  suggestedReplies: {
+    label: 'Suggest my next message',
+    description: 'A grey draft in the message field once an agent finishes.',
+    words: 'suggested replies offer replies under an answer figures shown used',
+    why: 'When an agent finishes and the message field is empty, a model guesses what you would write next and shows it there in grey. Tab or → puts it in the field, on a phone the Use button does; Esc hides it. Nothing is ever sent by itself. Often there is no guess worth showing, and the field stays as it is. Only the chat you are looking at is read.',
+  },
+  suggestedRepliesWriter: {
+    label: 'Written by',
+    within: 'Suggested replies',
+    words: 'suggested replies model effort thinking cheapest',
+    why: "Which model writes the suggestions. Geniro never picks one for you: until you do, none are written. The model gets the words of the conversation, both yours and the agent's, without commands, their output or files, and each guess is paid for by the account it runs on. One model for every chat sends the words of every agent's chats to that one model.",
+  },
+  updateStatus: {
+    label: 'Geniro version',
+    words:
+      'update status check now restart to update now last update attempt failed log',
+  },
+  checkForUpdates: {
+    label: 'Check automatically',
+    description: 'Tells you about a new version; never installs by itself.',
+    words: 'check for updates automatically',
+    why: 'On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart to update. Off, it checks only when you press Check now.',
+  },
+  updateChannel: {
+    label: 'Which updates',
+    description: 'Beta gets every change as soon as it is merged.',
+    words: 'update channel stable beta release',
+    desktopOnly: true,
   },
   keyboardShortcuts: {
-    label: 'All shortcuts',
-    hint: `Geniro uses the same keys as Claude Code: ${primaryKeys('new-thread')} opens a new thread, ${primaryKeys('close-thread')} closes the open one, ${primaryKeys('next-thread')} and ${primaryKeys('previous-thread')} move between threads, ${primaryKeys('toggle-sidebar')} shows or hides the chat list, ${primaryKeys('terminal')} opens the terminal. Show all lists every one; ${primaryKeys('shortcuts')} opens the same list from anywhere.`,
+    label: 'Keyboard shortcuts',
+    words: 'all shortcuts keys hotkeys help',
   },
   runOnboarding: {
-    label: 'Run onboarding again',
-    description:
-      'Walk through setup from the first step. Your settings stay as they are.',
-    hint: 'Opens the setup you saw on first launch, from its first step: bringing your work in, the tour, agents, profiles, settings and where to start. Every step shows what is set now, and nothing changes unless you change it there. Close setup takes you back at any step.',
+    label: 'Set up Geniro again',
+    description: 'Your settings stay as they are.',
+    words: 'run onboarding again setup first run tour help',
   },
   practice: {
     label: 'Practice with sample items',
-    description:
-      'Seven short steps on sample items: threads, a project, a team and its rules.',
-    hint: 'Makes three sample threads in a folder of their own and opens a practice beside Chats. Each step ticks when you really do it: pin, colour and group a thread, make a project, save a setup, use a team in the project and give it a rule of its own. Nothing of yours changes. At the end, or here, Remove sample items deletes only what the practice made.',
+    description: 'Seven short steps; nothing of yours changes.',
+    words: 'practice with sample items tour chip remove sample items help',
     desktopOnly: true,
-  },
-  notifications: {
-    label: 'Show system notifications',
-    description: 'A banner when an agent asks you something or finishes.',
-    hint: 'On, macOS shows a banner when an agent asks you a question or finishes its turn; clicking the banner opens that chat. You get none for the chat you are looking at, or for a turn you stopped yourself. Off, Geniro posts nothing and you see news only when you look at the app.',
-  },
-  resourceAlerts: {
-    label: 'Warn about memory and disk use',
-    description:
-      'A warning before a runaway command or a full disk slows the Mac.',
-    hint: "Geniro watches how much memory each chat's processes (the agent, its tools, servers it started) take, how fast that grows, and how much memory and disk the Mac has left. Past a limit it shows a strip at the top of the window and posts a notification naming the chat, so you can stop it before the Mac slows down. Off, Geniro stops reading these figures at all.",
-    desktopOnly: true,
-  },
-  delivery: {
-    label: 'Delivery',
-    hint: "Send a test posts one banner right now, so you can see whether macOS lets Geniro show notifications. The first time, macOS may ask for permission instead of showing it.\n\nIf nothing appears, macOS settings opens the place where Geniro's notifications are allowed or silenced.",
-    desktopOnly: true,
-  },
-  collapseToolSteps: {
-    label: 'Keep intermediate steps collapsed',
-    hint: "While an agent works it runs many small steps: reading files, running commands, editing code. On, those steps start folded so you see the agent's words first; one press opens any group. Off, every step is shown open. Nothing is hidden or lost either way.",
-  },
-  historyPageSize: {
-    label: 'Items loaded at a time',
-    hint: 'A long chat is not loaded all at once. This is how many items open with the chat, and how many more arrive each time you scroll to the top. Bigger shows more history right away but opens long chats more slowly. Counts and badges always cover the whole chat, whatever you pick.',
-  },
-  archivedChats: {
-    label: 'Archived chats',
-    description: 'Delete archived chats for good after a while, or keep them.',
-    hint: 'Archived chats are kept until you delete them. Pick a period here and Geniro deletes each archived chat for good once it has been archived that long — its conversation, files and history. Keep for ever never deletes anything on its own. The clock starts when you archived the chat, not when you last used it.',
-  },
-  checkForUpdates: {
-    label: 'Check for updates automatically',
-    description:
-      'Tells you when a new version exists; never installs by itself.',
-    hint: 'On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart now. Off, it checks only when you press Check now.',
-  },
-  updateChannel: {
-    label: 'Update channel',
-    description:
-      'Stable gets tested releases; Beta gets every change as soon as it is merged.',
-    hint: 'Stable offers only stable releases, a few times a month, each with its own release note. Beta also offers a beta after every change that is merged, so you see new features first and may meet rough edges. Switching back from Beta never installs an older version: Geniro stays on the beta it has and moves to the next stable release that includes it.',
-    desktopOnly: true,
-  },
-  updateStatus: {
-    label: 'Status',
-    hint: "Where Geniro's own update stands: up to date, a new version available, downloading, or ready to restart. Check now asks right away; Update now downloads and installs the new version; Restart now closes Geniro, with every running agent, and opens the new version.",
   },
   daemonInspect: {
-    label: 'Attach a debugger to the daemon',
-    hint: "For developers. Geniro's background service — the part that runs agents and stores chats — is started so Chrome DevTools can attach to it and step through its code. Switching it restarts that service. While it is on, any program on this Mac could run code inside Geniro, so leave it off unless you are debugging Geniro itself.",
+    label: 'Let a debugger attach to Geniro',
+    words: 'attach a debugger to the daemon diagnostics inspector chrome',
+    desktopOnly: true,
+  },
+  debugLog: {
+    label: 'Debug log',
+    description: 'Lines you can copy into a bug report.',
+    words: 'diagnostics logs bug report',
     desktopOnly: true,
   },
 });

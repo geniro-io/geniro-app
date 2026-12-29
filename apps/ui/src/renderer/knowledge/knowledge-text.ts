@@ -11,7 +11,6 @@ import { formatAgo } from '../chats/relative-time';
 /** TWIN: `KNOWLEDGE_TITLE_MAX_CHARS` and friends in `apps/daemon/src/v1/knowledge/knowledge.types.ts`. */
 export const KNOWLEDGE_TITLE_MAX_CHARS = 200;
 export const KNOWLEDGE_WHEN_MAX_CHARS = 300;
-export const KNOWLEDGE_HANDLE_MAX_CHARS = 80;
 export const KNOWLEDGE_BODY_MAX_BYTES = 256 * 1024;
 
 export const GLOBAL_PLACE = 'global';
@@ -37,7 +36,7 @@ export function teamPlace(slug: string): string {
 export interface KnowledgePlace {
   key: string;
   label: string;
-  /** The project's folder name, which tells two checkouts apart. */
+  /** What tells apart two projects of one name: the end of its folder's path. */
   hint?: string;
   kind: 'project' | 'team' | 'global';
   /** A project's colour from the app's palette. */
@@ -51,8 +50,7 @@ export interface KnowledgePlace {
 /** What a deleted place's name ends in. */
 export const DELETED_MARK = ' (deleted)';
 
-/** A new document's place until the user picks who can read it. */
-export const NO_PLACE = '';
+export const UNAVAILABLE_PLACE = 'Unavailable place';
 
 export function placeLabel(
   key: string,
@@ -65,7 +63,9 @@ export function placeLabel(
   if (key === GLOBAL_PLACE) {
     return 'Global';
   }
-  return key.slice(key.indexOf(':') + 1);
+  return key.startsWith('project:')
+    ? UNAVAILABLE_PLACE
+    : key.slice(key.indexOf(':') + 1);
 }
 
 const TITLE_SEPARATOR = /^(?:\s*[—–:]\s*|\s+-\s+)(?=\S)/;
@@ -88,16 +88,6 @@ export function readersOf(place: string, placeName: string): string {
     : `Agents working in ${placeName}`;
 }
 
-/** TWIN: `handleFromTitle` in `apps/daemon/src/v1/knowledge/utils/knowledge-text.ts`. */
-export function handleFromTitle(title: string): string {
-  return title
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{Ll}\p{Lm}\p{Lo}\p{M}\p{N}]+/gu, '-')
-    .slice(0, KNOWLEDGE_HANDLE_MAX_CHARS)
-    .replace(/^-+|-+$/g, '');
-}
-
 export function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
     month: 'short',
@@ -113,6 +103,9 @@ export function byLine(
   if (source.actor === 'user') {
     return 'You';
   }
+  if (source.actor === 'import') {
+    return 'an import';
+  }
   if (source.agentKind === null) {
     return source.model ? `an agent · ${source.model}` : 'an agent';
   }
@@ -126,6 +119,9 @@ export function whoOf(
 ): string {
   if (source.actor === 'user') {
     return 'you';
+  }
+  if (source.actor === 'import') {
+    return 'an import';
   }
   return source.agentKind === null
     ? 'an agent'
@@ -172,9 +168,12 @@ export function diffFigures(diff: string): { added: number; removed: number } {
   return { added, removed };
 }
 
-/** The sentence instructions cite a document by. */
-export function referenceOf(handle: string): string {
-  return `read the knowledge document ${handle}`;
+/** A document's text as it is drawn under its title: a first heading that repeats the title is left out. */
+export function withoutTitle(text: string, title: string): string {
+  const heading = /^\s*#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*(?:\r?\n|$)/.exec(text);
+  return heading?.[1]?.trim().toLowerCase() === title.trim().toLowerCase()
+    ? text.slice(heading[0].length)
+    : text;
 }
 
 /** What a delete moved to Global under a new name, or null. */
@@ -183,7 +182,7 @@ export function renamedNotice(
 ): string | null {
   return renamed.length === 0
     ? null
-    : `Moved to Global under new handles, so instructions naming the old ones stop finding them: ${renamed
+    : `Moved to Global under new short names, so instructions naming the old ones stop finding them: ${renamed
         .map(({ from, to }) => `${from} → ${to}`)
         .join(', ')}.`;
 }
@@ -195,6 +194,9 @@ export function revisionLabel(
 ): string {
   if (revision.source.actor === 'user') {
     return 'Saved by you';
+  }
+  if (revision.source.actor === 'import') {
+    return 'Imported';
   }
   const from =
     revision.source.agentKind === null

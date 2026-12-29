@@ -27,7 +27,8 @@ export const reorderPinnedSchema = z.object({
    */
   groupId: z.string().min(1).nullable(),
   /**
-   * The band's whole ORDER, not a displacement.
+   * The ORDER of the pinned runs the client shows, not a displacement. Pinned
+   * runs it does not name keep their places in the band.
    *
    * The sidebar reorders by dragging, where the gesture produces an
    * arrangement rather than a move — which also makes the write idempotent,

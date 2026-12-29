@@ -16,6 +16,16 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'chats', runId: null },
   },
   {
+    label: 'an open agent',
+    hash: '#/agents/rosa',
+    route: { view: 'agents', agentId: 'rosa' },
+  },
+  {
+    label: 'the agents page with nothing open',
+    hash: '#/agents',
+    route: { view: 'agents', agentId: null },
+  },
+  {
     label: 'an open team',
     hash: '#/teams/dev-team',
     route: { view: 'teams', slug: 'dev-team' },
@@ -67,8 +77,8 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
   },
   {
     label: 'one settings section',
-    hash: '#/settings/search',
-    route: { view: 'settings', section: 'search' },
+    hash: '#/settings/knowledge',
+    route: { view: 'settings', section: 'knowledge' },
   },
   {
     label: 'the knowledge list',
@@ -81,19 +91,19 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'knowledge', documentId: 'doc-1' },
   },
   {
-    label: 'stats',
-    hash: '#/stats',
-    route: { view: 'stats' },
+    label: 'every MCP server',
+    hash: '#/mcp',
+    route: { view: 'mcp', projectId: null },
+  },
+  {
+    label: 'the MCP servers one project gets',
+    hash: '#/mcp/p-1',
+    route: { view: 'mcp', projectId: 'p-1' },
   },
   {
     label: 'the command center',
     hash: '#/command-center',
     route: { view: 'command-center' },
-  },
-  {
-    label: 'the phone’s More page',
-    hash: '#/more',
-    route: { view: 'more' },
   },
   {
     label: 'a run id with characters that need encoding',
@@ -115,6 +125,32 @@ describe('parseRoute', () => {
       slug: 'dev-team',
     });
     expect(parseRoute('#/workflows')).toEqual({ view: 'teams', slug: null });
+  });
+
+  it('opens every MCP server from a link to the settings section the page was', () => {
+    expect(parseRoute('#/settings/mcp')).toEqual({
+      view: 'mcp',
+      projectId: null,
+    });
+  });
+
+  it('opens Usage from a link to the statistics page it was, and Chats from the phone’s old More page', () => {
+    expect(parseRoute('#/stats')).toEqual({
+      view: 'settings',
+      section: 'usage',
+    });
+    expect(parseRoute('#/more')).toEqual({
+      view: 'chats',
+      runId: null,
+      list: true,
+    });
+  });
+
+  it('opens Knowledge and search from a link to the Search section it was', () => {
+    expect(parseRoute('#/settings/search')).toEqual({
+      view: 'settings',
+      section: 'knowledge',
+    });
   });
 
   it('answers null for an empty hash', () => {

@@ -149,27 +149,18 @@ export class ProjectQueueService {
       active,
       working,
       folder: project.folder,
-      agentKind: project.agentKind,
-      model: project.model,
-      effort: project.effort,
-      approval: project.approval,
-      configDir: project.configDir,
       teamSlug: project.teamSlug,
+      agentId: project.agentId,
       createWorktree: project.createWorktree,
       runSettings: JSON.stringify([
         project.folder,
-        project.agentKind,
-        project.model,
-        project.effort,
-        project.contextWindow,
-        project.modelParameters,
-        project.approval,
-        project.configDir,
         project.teamSlug,
+        project.agentId,
         project.createWorktree,
       ]),
       waitingTasks,
       cardsById: new Map(tasks.map((task) => [task.id, task])),
+      epicsById: await this.epicsOf(waitingTasks, em),
       taskKey: project.taskKey,
       stoppedTaskIds: stopped,
       finishedTaskIds: finished,
@@ -184,6 +175,23 @@ export class ProjectQueueService {
       freeSlots,
       handOutWork,
     };
+  }
+
+  private async epicsOf(
+    tasks: readonly Task[],
+    em: EntityManager,
+  ): Promise<ReadonlyMap<string, Task>> {
+    const ids = new Set(
+      tasks.flatMap((task) => (task.parentId === null ? [] : [task.parentId])),
+    );
+    return new Map(
+      ids.size === 0
+        ? []
+        : (await this.taskDao.listByIds([...ids], em)).map((epic) => [
+            epic.id,
+            epic,
+          ]),
+    );
   }
 
   /**
@@ -360,6 +368,7 @@ export class ProjectQueueService {
 const SLOT_RELEASING_STATUSES: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
   'in_review',
   'done',
+  'canceled',
   'failed',
 ]);
 

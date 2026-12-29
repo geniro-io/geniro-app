@@ -25,6 +25,8 @@ const WORK_KEY_PREFIXES = ['monitor:', 'action:', 'plugin-button:'];
 export class AgentActivityService {
   private blockedConversations: (runId: string) => number | null = () => null;
 
+  private awaitsChecks: () => boolean = () => false;
+
   constructor(
     private readonly processes: ProcessRegistry,
     private readonly sessions: AgentSessionRegistry,
@@ -34,8 +36,14 @@ export class AgentActivityService {
   get working(): boolean {
     return (
       this.processes.activeKeys().some((key) => this.isWork(key)) ||
-      this.sessions.worksBetweenTurns(DETACHED_WORK_MS)
+      this.sessions.worksBetweenTurns(DETACHED_WORK_MS) ||
+      this.awaitsChecks()
     );
+  }
+
+  /** Whether the checks of a followed pull request's new commit are waited for, answered by the module above this one. */
+  useAwaitedChecks(reader: () => boolean): void {
+    this.awaitsChecks = reader;
   }
 
   /**

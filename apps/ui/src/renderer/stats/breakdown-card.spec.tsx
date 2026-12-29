@@ -77,7 +77,6 @@ describe('BreakdownCard', () => {
     const el = render(
       <BreakdownCard
         phone={false}
-        purposes={[]}
         dimensions={dimensions([
           { key: 'a', totals: totals({ costUsd: 1_000 }) },
           { key: 'b', totals: totals({ costUsd: 1 }) },
@@ -101,7 +100,6 @@ describe('BreakdownCard', () => {
     const el = render(
       <BreakdownCard
         phone={false}
-        purposes={[]}
         dimensions={dimensions([
           { key: 'a', totals: totals({ costUsd: 1_000 }) },
           { key: 'b', totals: totals({ costUsd: 1 }) },
@@ -119,7 +117,6 @@ describe('BreakdownCard', () => {
     const el = render(
       <BreakdownCard
         phone={false}
-        purposes={[]}
         dimensions={dimensions([
           { key: 'codex', totals: totals({ costUsd: 3, estimatedCostUsd: 3 }) },
           { key: 'claude', totals: totals({ costUsd: 2 }) },
@@ -136,27 +133,50 @@ describe('BreakdownCard', () => {
     expect(spent[1]!.getAttribute('title')).toBeNull();
   });
 
+  it('opens a phone row into the rest of its figures, with the model’s list price', () => {
+    const el = render(
+      <BreakdownCard
+        phone
+        dimensions={dimensions(
+          [
+            { key: 'claude', totals: totals({ costUsd: 3 }) },
+            { key: 'cursor', totals: totals({ costUsd: null }) },
+          ],
+          [],
+        )}
+      />,
+    );
+    const rows = [
+      ...el.querySelectorAll<HTMLButtonElement>('[data-slot="breakdown-row"]'),
+    ];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'claude$3.00100%',
+      'cursor—cost not reported',
+    ]);
+    expect(el.querySelector('[role="table"]')).toBeNull();
+
+    act(() => {
+      rows[1]!.click();
+    });
+    const details = document.querySelector('[data-slot="breakdown-details"]')!;
+    expect(
+      [...details.querySelectorAll('dl > div')].map((fact) => fact.textContent),
+    ).toEqual(['Spentcost not reported', 'Tokens1.2k', 'Replies4', 'Worked1m']);
+  });
+
   it('keeps the dimension you picked while the figures are re-read', () => {
     const groups = dimensions(
       [{ key: 'claude', totals: totals() }],
       [{ key: 'opus', totals: totals() }],
     );
-    const el = render(
-      <BreakdownCard phone={false} purposes={[]} dimensions={groups} />,
-    );
+    const el = render(<BreakdownCard phone={false} dimensions={groups} />);
     act(() => {
       [...el.querySelectorAll('button')]
         .find((button) => button.textContent === 'Model')!
         .click();
     });
     act(() => {
-      root!.render(
-        <BreakdownCard
-          phone={false}
-          purposes={[]}
-          dimensions={{ ...groups }}
-        />,
-      );
+      root!.render(<BreakdownCard phone={false} dimensions={{ ...groups }} />);
     });
 
     expect(el.querySelector('[role="table"]')!.getAttribute('aria-label')).toBe(

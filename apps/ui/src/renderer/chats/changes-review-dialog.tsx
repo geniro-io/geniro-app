@@ -1388,11 +1388,18 @@ function ReviewScreen({
         {narrow && (footReview !== null || code !== null) && !finishShown ? (
           <div
             data-slot="review-foot"
-            className="flex shrink-0 items-center gap-[8px] border-t border-border px-[16px] py-[8px]">
-            {code === null || waitingToSend ? null : (
-              <BringButton code={code} touch />
+            className="flex shrink-0 flex-col gap-[6px] border-t border-border px-[16px] py-[8px]">
+            {code === null || code.problem === null || waitingToSend ? null : (
+              <p className="m-0 text-[13px] wrap-anywhere text-muted-foreground">
+                {code.problem}
+              </p>
             )}
-            {footReview}
+            <div className="flex items-center gap-[8px]">
+              {code === null || waitingToSend ? null : (
+                <BringButton code={code} touch />
+              )}
+              {footReview}
+            </div>
           </div>
         ) : null}
       </div>

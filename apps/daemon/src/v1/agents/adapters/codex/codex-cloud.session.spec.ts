@@ -206,6 +206,26 @@ describe('a turn of codex in its cloud', () => {
     expect(started()).toHaveLength(1);
   });
 
+  it('goes on in the conversation codex named in its last words, and opens no second one', async () => {
+    await turn('@@ unsure').handle.done;
+    await turn('Go on').handle.done;
+    expect(started()[1]!.args.slice(0, 4)).toEqual([
+      'exec',
+      'resume',
+      '--cloud',
+      THREAD,
+    ]);
+  });
+
+  it('says so when it has to open another conversation, not knowing the first', async () => {
+    await turn('', {}, true).handle.done;
+    expect(state).toMatchObject({ agentId: null, outcome: 'unknown' });
+    rows = [];
+    await turn('Go on').handle.done;
+    expect(rows[0]).toMatchObject({ type: 'notice', severity: 'warning' });
+    expect(started()[0]!.args.slice(0, 2)).toEqual(['exec', '--cloud']);
+  });
+
   it.each([
     ['busy', 'still working'],
     ['fail', 'The plan has no cloud'],

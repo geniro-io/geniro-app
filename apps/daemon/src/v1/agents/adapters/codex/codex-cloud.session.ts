@@ -188,7 +188,16 @@ class CodexCloudTurn implements AgentTurnHandle {
   }
 
   private async start(): Promise<void> {
-    const { agentId, folder } = this.state;
+    const { agentId, folder, outcome } = this.state;
+    if (agentId === null && outcome !== null) {
+      this.emit({
+        type: 'notice',
+        message:
+          'Geniro never learned which conversation your message before opened, so this one opens another. The first may still be working: look in ChatGPT.',
+        severity: 'warning',
+        caption: 'a new conversation',
+      });
+    }
     this.state = {
       ...this.state,
       sending: true,
@@ -298,6 +307,14 @@ class CodexCloudTurn implements AgentTurnHandle {
     if (this.ended) {
       return;
     }
+    const thread = /Check Cloud thread (\S+) .*before retrying submission/.exec(
+      this.stderr,
+    )?.[1];
+    if (thread !== undefined) {
+      // Without it the next message would open a second conversation.
+      this.state = { ...this.state, agentId: thread };
+      this.emit({ type: 'session', sessionId: thread });
+    }
     if (this.ending !== null) {
       this.end(this.ending);
     } else if (/already has an active turn/.test(this.stderr)) {
@@ -312,7 +329,7 @@ class CodexCloudTurn implements AgentTurnHandle {
       }
     } else if (/waiting for approval or user input/.test(this.stderr)) {
       this.outcome('asked');
-    } else if (/before retrying submission/.test(this.stderr)) {
+    } else if (thread !== undefined) {
       this.outcome(
         'not-confirmed',
         'Codex could not find out whether the cloud got your message. Open the conversation in ChatGPT before you send it again.',

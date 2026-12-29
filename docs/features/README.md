@@ -43,6 +43,7 @@ Every feature, with a page of its own. Back to the [README](../../README.md).
 - [Lessons](lessons.md): Agents repeat mistakes from one thread to the next.
 - [Bring your own agents](bring-your-own-agents.md): Geniro drives each agent headlessly through its own CLI.
 - [Your own machines](machines.md) (experimental): Keep Geniro and its agents on a Linux server of yours, and open it from the Mac over SSH.
+- [Chats from a program](chats-from-a-program.md) (experimental): Start, follow and answer chats from a console, a script or JavaScript with an access key.
 - [Local-first, for real](local-first.md): Geniro has **no cloud backend, no account and no telemetry**.
 
 Also: [Install and first run](../install.md).

@@ -76,7 +76,7 @@ Rules: `renderer-design-system.md`, `renderer-components.md`. Not covered there:
 - `voiceInput.mode` is main's: `offer` (the button is there, its press offers the model), `on`, `off` (no button). It changes only through `setVoiceInputEnabled`, `downloadSpeechModel` and their undoing; a renderer's settings write keeps the stored one.
 - `semanticSearch` is off by default; turning it on downloads the model, turning it off keeps the files. Word search is untouched.
 - `onboardingProgress` names its step, never numbers it. A re-run of onboarding writes nothing while stepping through but a path the user pins, and is drawn over the shell: unmounting the shell ends every open terminal.
-- `remoteWorkEnabled` (off) shows Settings → Machines and is the only thing that lets a tunnel or a check of `machines` run; `machines` holds a name, an address and a `geniroId`, never a key or a session. Both are refused from a paired device. A Geniro without a window reads neither.
+- `remoteWorkEnabled` (off) shows Settings → Machines and Access keys, and is the only thing that lets a tunnel or a check of `machines` run or the Mac's port for access keys open; `machines` holds a name, an address and a `geniroId`, never a key or a session. Both are refused from a paired device. A Geniro without a window reads neither.
 - `practice`: a step is done only from what the daemon reports about a sample item, never from a press. Removal deletes only the recorded sample ids, and only while they are still the practice's own (`sample-items.ts`).
 - `lastSeenChangelogVersion` is written only by the renderer in a packaged build (`changelog.md`).
 

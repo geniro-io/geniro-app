@@ -64,7 +64,7 @@ curl -fsSL https://chatgpt.com/codex/install.sh | sh
 codex login --device-auth
 ```
 
-Open the page it names on any device and type the code. Device sign-in may first have to be allowed in ChatGPT's security settings. Starting a sign-in drops the one Codex had, so finish it once you began. **Settings → CLIs → Sign in** in the server's window does the same.
+Open the page it names on any device and type the code. Device sign-in may first have to be allowed in ChatGPT's security settings. Starting a sign-in drops the one Codex had, so finish it once you began. **Settings → Agent apps → Sign in** in the server's window does the same.
 
 Then clone a repository, for example `git clone … ~/work/shelf`. The server uses its own access to your git host: give it a key or a token of its own.
 
@@ -95,6 +95,25 @@ GENIRO_SERVER_PROXY_HOSTS=server.tail1234.ts.net
 ```
 
 The code for the phone stands in **Settings → Phone access** of the server's window, and `geniro pair` prints it too. A phone gets the rights of a paired phone, not the owner's: it sees no code, and it cannot disconnect the Mac that owns the server.
+
+## Programs
+
+A program of yours can start and follow the server's chats with an access key: from **Settings → Access keys** in the server's window, or on the server:
+
+```bash
+geniro keys create "Nightly script"               # reads chats
+geniro keys create "Nightly script" --right run   # starts them and answers too
+geniro keys revoke "Nightly script"
+```
+
+The key is printed once. From any computer that reaches the server with `ssh` and has the `geniro` command, with or without Geniro itself:
+
+```bash
+geniro login --ssh you@server      # then paste the key
+geniro chat "Which tests fail?" --agent linus --project shelf
+```
+
+The connection lasts as long as the command. The rest is in [Chats from a program](features/chats-from-a-program.md).
 
 ## Codex and its sandbox
 
@@ -127,6 +146,7 @@ Your chats stay in `~/.local/share/geniro` and the token in `~/.config/geniro` u
 
 - Whoever can sign in to the server as your user, or as root, can read its chats and use its agent logins and its git access.
 - Keys and tokens of MCP servers are kept in `~/.local/share/geniro/secrets.json`, a file only your user may read. A Linux server has no Keychain.
+- A program with a **Run chats** key can do on the server whatever its agents can. Only the fingerprint of a key is kept, in `~/.local/share/geniro/access-keys.json`.
 - Agents on the server act on the server only. They cannot run anything on your Mac.
 
 ## What does not work there

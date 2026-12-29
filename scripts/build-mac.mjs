@@ -475,6 +475,7 @@ try {
   assertDaemonSqliteLoads(packagedApp());
   await assertSpeechWorkerLoads(packagedApp());
   assertMicrophoneDeclared(packagedApp());
+  assertCommandRuns(packagedApp());
 
   // 7. Checksums. The app is ad-hoc signed (no notarization ticket), so
   // Gatekeeper provides zero integrity between the GitHub release and an

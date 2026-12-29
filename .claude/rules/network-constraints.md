@@ -163,6 +163,17 @@ User decision 2026-12-28. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_
   - Judged as written, on the real path and by the folder it opens (device and inode): macOS opens one folder under names the real path keeps apart. Text only, at most 2 MB (or the first 256 KB on request), never binary. Pictures open through the image routes with no question (user decision); one that route refuses is never read as text.
 - A paired device may refresh plugins, press their buttons, approve, edit, re-folder and delete them (user decisions), so it can make an approved command run on the Mac. It draws an approved plugin's page itself and reaches that page's sites itself (item 11); an unapproved one it gets as a picture. Only Show file in Finder stays on the Mac.
 
+## Programs with an access key
+
+User decision 2026-12-28. `main/remote/api-gate.ts`, the daemon's `v1/external-api/`.
+
+- A key opens `/api/v1` and nothing else: seven actions on chats, never the daemon's other routes, `/ws` or the gateway's own. A missing, unknown and revoked key get one 401. The right `read` starts and answers nothing.
+- On a Mac it is a loopback listener of its own (`local-api.ts`), there only while `Settings.remoteWorkEnabled` is on and a key exists. The LAN gateway and the tunnel answer 404 on `/api`. On a server the gateway, itself on loopback, answers it.
+- `Host` and `Origin` are checked as on the gateway. The daemon gets the key's id, name and right in `x-geniro-key`, never the key; whatever a client sent under that name is dropped, and no answer carries the daemon's token.
+- A program names a saved agent or a CLI and a project, never a folder, a permission mode or a team. It may answer a question without a secret field and allow a CLI's own command once. Every other card is the user's: where a card is put up it names its origin, and a new kind is closed until that is decided (`ANSWER_IN_GENIRO`).
+- Revoking a key ends every stream it holds. Keys are made on the Mac or by a server's owner; a paired device lists and revokes them.
+- The `geniro` command and `packages/client` reach only the address the user logged in to: `https`, or `http` on loopback, never through a redirect. `--ssh` is the user's own `ssh`, for as long as the command runs (item 12's limits).
+
 ## Public tunnel
 
 `main/remote/tunnel.ts`: a third-party client the user already has (`cloudflared`, else `ngrok`), pointed at the gateway's loopback side. geniro hosts nothing and holds no credential for it.

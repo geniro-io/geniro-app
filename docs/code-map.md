@@ -56,6 +56,7 @@ Base: `apps/ui/src/main/`. Guide: `apps/ui/src/main/AGENTS.md`.
 | Task worktrees, git reads | `worktree-service.ts`, `git-changes.ts` | the guide | daemon `tasks/utils/task-worktree.ts` (its twin) |
 | Machines of the user's own over SSH | `machines/machines.service.ts`, `machines/ssh.ts` | `network-constraints.md` item 12, `apps/ui/src/main/AGENTS.md` → _Machines_ | ui `settings/machines.tsx`; `scripts/remote-stand/` |
 | Geniro without a window on Linux: service, pairing over SSH, archive | `apps/ui/src/server/`, `remote/gateway.ts` | `apps/ui/src/main/AGENTS.md` → _Geniro without a window_ | `scripts/build-server.mjs`, `scripts/server/`, `scripts/host-text.ts`; daemon `agents/utils/keychain-store.ts` |
+| Chats by access key: the gate, the keys, the Mac's own port | `remote/api-gate.ts`, `remote/access-keys.ts`, `remote/local-api.ts` | `network-constraints.md` → _Programs with an access key_ | daemon `external-api/`; ui `settings/access-keys.tsx`; `packages/client/` |
 | A settings key | `settings.ts`, `settings-migrations.ts` | `ui-settings.md` | `apps/ui/AGENTS.md` → Settings keys |
 
 ## Daemon
@@ -105,4 +106,5 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | A local stand, seeds, screenshots | `scripts/stand/boot.mjs` | `scripts/stand/README.md` |
 | A rule, a guide, the files generated from them | `scripts/sync-agent-rules.mjs` | `AGENTS.md` → Repository rules |
 | A redesigned screen's reference | `docs/redesign/README.md` | `renderer-design-system.md` |
+| The `geniro` command, the JavaScript package, the promise of the HTTP | `packages/client/src/client.ts`, `packages/client/src/cli/`, `packages/client/openapi.json` | `packages/client/README.md`; the promise is held by daemon `external-api/external-api.promise.spec.ts`, the three ways by `scripts/__tests__/server-flow.test.mjs` |
 | Vendored packages | `packages/` | `vendored-packages.md` |

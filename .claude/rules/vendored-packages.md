@@ -8,6 +8,8 @@ paths:
 
 `packages/{common,http-server,metrics,mikroorm}` are copied from the sibling Geniro monorepo (`../geniro` beside this checkout). Keep changes minimal so fixes can flow between the repos. The deliberate local changes:
 
+`packages/client` is not one of them: it is geniro's own (`docs/code-map.md` → _Repository_).
+
 - Sentry removed from `common` and the `http-server` exception path; OIDC auth in `http-server` left dormant.
 - `mikroorm` driver swapped from Postgres to `@mikro-orm/sqlite`.
 - `http-server`: `runHttpApp` / `buildHttpServerExtension` gained `host` / `portFallback` / `onListening` (defaults keep upstream's `0.0.0.0`); `setupSwagger` gained an optional `swagger.guard(authorization)` and builds the OpenAPI document on the first request for it, not at setup; `buildHttpNestApp` passes Nest's `forceCloseConnections: true`, so a request still open at shutdown cannot hold the server's close and the shutdown hooks after it; `utils/openapi-schemas` canonicalizes duplicate components and fails the document on a dangling `$ref`.

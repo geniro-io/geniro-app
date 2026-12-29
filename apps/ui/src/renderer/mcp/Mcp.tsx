@@ -368,9 +368,9 @@ export function Mcp({
     current === null || view === null
       ? null
       : projectGetsWords(current.name, view);
-  // The menu counts every project's, and opens the page still narrowed to one.
+  // The number on the page's name counts every project's, whatever it is narrowed to.
   const needingElsewhere =
-    current === null || phone
+    current === null
       ? 0
       : all.filter(
           (server) =>

@@ -56,11 +56,11 @@ describe('DiffFigures', () => {
   it('draws an unmeasured side as nothing, never as a zero', () => {
     // A zero here would claim the change measured nothing, which is not what happened: nothing was
     // measured at all. The other side keeps its own figure.
-    const [added, removed] = figures(
-      render(<DiffFigures added={null} removed={4} />),
-    );
-
-    expect(added?.textContent).toBe('');
-    expect(removed?.textContent).toBe('−4');
+    // Drawn alone, it leaves no gap where the other would stand.
+    expect(
+      figures(render(<DiffFigures added={null} removed={4} />)).map(
+        (side) => side.textContent,
+      ),
+    ).toEqual(['−4']);
   });
 });

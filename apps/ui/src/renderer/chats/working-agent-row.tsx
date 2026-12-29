@@ -74,7 +74,7 @@ function WorkingAgentElapsed({
     <span
       data-slot="working-agent-elapsed"
       title={callClockTitle(ms, live)}
-      className="ml-auto shrink-0 text-xs text-foreground/80 tabular-nums">
+      className="ml-auto shrink-0 text-xs max-sm:text-[13px] text-foreground/80 tabular-nums">
       {live ? formatElapsed(ms) : formatDuration(ms)}
     </span>
   );
@@ -87,7 +87,7 @@ function WorkingAgentStateLine({
   row: WorkingAgentRow;
 }): React.JSX.Element {
   return (
-    <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+    <span className="flex min-w-0 items-center gap-1.5 text-[12px] max-sm:text-[13px] text-muted-foreground">
       <StandingPill standing={row.standing} />
       {row.caller === null ? null : (
         <span className="truncate">from {row.caller}</span>
@@ -110,7 +110,10 @@ export function WorkingAgentRunFacts({
         <WorkingAgentStateLine row={row} />
         <WorkingAgentElapsed row={row} />
       </span>
-      <StandingFacts standing={row.standing} className="text-[11px]" />
+      <StandingFacts
+        standing={row.standing}
+        className="text-[12px] max-sm:text-[13px]"
+      />
       {row.title === null ? null : (
         <span
           data-slot="working-agent-run-title"
@@ -161,14 +164,17 @@ export function WorkingAgentHead({
           {row.departure === null ? null : (
             <span
               data-slot="working-agent-departure"
-              className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+              className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-[12px] max-sm:text-[13px] text-muted-foreground">
               {row.departure}
             </span>
           )}
           <WorkingAgentElapsed row={row} />
         </span>
         <WorkingAgentStateLine row={row} />
-        <StandingFacts standing={row.standing} className="text-[11px]" />
+        <StandingFacts
+          standing={row.standing}
+          className="text-[12px] max-sm:text-[13px]"
+        />
       </span>
     </span>
   );

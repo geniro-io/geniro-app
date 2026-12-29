@@ -1,4 +1,3 @@
-import { Check } from 'lucide-react';
 import type React from 'react';
 
 import {
@@ -8,7 +7,7 @@ import {
   themePreferenceLabel,
   THEMES,
 } from '../../shared/themes';
-import { cn } from './ui/utils';
+import { PicturePicker } from './picture-picker';
 
 /**
  * A theme, painted BY that theme.
@@ -34,10 +33,10 @@ function ThemeFace({ theme }: { theme: ThemeId }): React.JSX.Element {
       data-slot="theme-face"
       className="flex h-full w-full bg-background">
       <span className="w-1/4 shrink-0 border-r border-border bg-sidebar" />
-      <span className="flex min-w-0 flex-1 flex-col gap-1 p-2">
-        <span className="h-1 w-4/5 rounded-full bg-foreground/60" />
-        <span className="h-1 w-3/5 rounded-full bg-muted-foreground/50" />
-        <span className="mt-auto h-2 w-1/2 rounded-xs bg-primary" />
+      <span className="flex min-w-0 flex-1 flex-col gap-[3px] px-[6px] pt-[6px] pb-[5px]">
+        <span className="h-[3px] w-4/5 shrink-0 rounded-full bg-foreground/60" />
+        <span className="h-[3px] w-3/5 shrink-0 rounded-full bg-muted-foreground/50" />
+        <span className="mt-auto h-[6px] w-1/2 shrink-0 rounded-xs bg-primary" />
       </span>
     </span>
   );
@@ -70,72 +69,33 @@ function SystemFace(): React.JSX.Element {
 }
 
 /**
- * The Appearance setting: one swatch per theme the app ships, plus System.
- *
- * A `Select` was here before it, and a dropdown is the wrong control for this
- * particular choice — not as a matter of taste, but because the rows of that
- * menu were the WORDS `System`, `Light`, `Dark`, which is the one thing about a
- * theme a user already knows. What they cannot know is what the window will
- * look like, and a dropdown hides even the words until it is opened. Three
- * options worth showing at rest is the case `SegmentedControl` documents; this
- * goes further only because the option has a picture.
- *
- * `aria-pressed` toggles in a named `role="group"`, following
- * `SegmentedControl`: a `radiogroup` promises arrow-key roving and a single tab
- * stop, and a half-built one is worse for a keyboard user than an honest run of
- * buttons. Selection is a check beside the name as well as a border, since
- * colour is not a label — and here the swatches are already made of colour.
+ * The Appearance setting: one little window per theme the app ships, plus
+ * System. The mark beside the name says which is chosen, since colour is not a
+ * label and the windows are already made of colour.
  */
 export function ThemePicker({
   value,
   onSelect,
-  className,
 }: {
   value: ThemePreference;
   onSelect: (next: ThemePreference) => void;
-  className?: string;
 }): React.JSX.Element {
   return (
-    <div
-      role="group"
-      aria-label="Theme"
-      data-slot="theme-picker"
-      className={cn('flex flex-wrap gap-3', className)}>
-      {THEME_PREFERENCES.map((preference) => {
-        const selected = preference === value;
-        return (
-          <button
-            key={preference}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => onSelect(preference)}
-            className="group flex w-28 shrink-0 flex-col gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-            <span
-              className={cn(
-                'block h-16 w-full overflow-hidden rounded-md border transition-colors',
-                selected
-                  ? 'border-primary ring-2 ring-primary/30'
-                  : 'border-border group-hover:border-muted-foreground/40',
-              )}>
-              {preference === 'system' ? (
-                <SystemFace />
-              ) : (
-                <ThemeFace theme={preference} />
-              )}
-            </span>
-            <span
-              className={cn(
-                'flex items-center gap-1 text-xs',
-                selected
-                  ? 'font-medium text-foreground'
-                  : 'text-muted-foreground',
-              )}>
-              {selected ? <Check className="size-3 shrink-0" /> : null}
-              {themePreferenceLabel(preference)}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+    <PicturePicker
+      label="Theme"
+      flush
+      value={value}
+      onSelect={onSelect}
+      options={THEME_PREFERENCES.map((preference) => ({
+        value: preference,
+        label: themePreferenceLabel(preference),
+        picture:
+          preference === 'system' ? (
+            <SystemFace />
+          ) : (
+            <ThemeFace theme={preference} />
+          ),
+      }))}
+    />
   );
 }

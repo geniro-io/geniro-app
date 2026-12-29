@@ -99,7 +99,7 @@ describe('a thread’s status reads the same on a transcript card and in Chats',
         status: 'running',
         activity: 'waiting on 2 sub-agents',
       }),
-      'Waiting on 2 sub-agents',
+      'Waiting on 2 helpers',
     ],
     [
       'held on a command',

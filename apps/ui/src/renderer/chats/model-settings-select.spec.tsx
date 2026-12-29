@@ -207,8 +207,8 @@ const ALT_PROFILE: ConfigProfile = {
   color: 'blue',
 };
 
-/** The Profile submenu's rows: each one's two lines and whether it is marked. */
-function profileRows(
+/** The open submenu's rows: each one's two lines and whether it is marked. */
+function submenuListRows(
   el: HTMLElement,
 ): { label?: string | null; subLabel: string | null; checked: boolean }[] {
   return submenuRows(el).map((r) => ({
@@ -304,12 +304,12 @@ describe('ModelSettingsSelect', () => {
     });
 
     open(el);
-    expect(axisRows(el).slice(0, 2)).toEqual(['Model', 'Profile']);
+    expect(axisRows(el).slice(0, 2)).toEqual(['Model', 'Account']);
     // The LEAF on the row, like the chip it replaced: a full path is a
     // paragraph in a row that has four other settings beside it.
-    expect(axisRow(el, 'Profile')?.textContent).toContain('personal');
+    expect(axisRow(el, 'Account')?.textContent).toContain('personal');
 
-    openAxis(el, 'Profile');
+    openAxis(el, 'Account');
     // The current one leads even before it is among the persisted recents —
     // and each row is NAME (or leaf) over PATH, the same shape the new-thread
     // picker draws. The two used to disagree: this one said `/profiles/team`
@@ -324,8 +324,8 @@ describe('ModelSettingsSelect', () => {
     ).toEqual([
       { label: 'personal', subLabel: '/profiles/personal' },
       { label: 'team', subLabel: '/profiles/team' },
-      { label: 'Default profile', subLabel: null },
-      { label: 'Choose config directory…', subLabel: null },
+      { label: 'Default account', subLabel: null },
+      { label: 'Choose settings folder…', subLabel: null },
     ]);
 
     act(() => {
@@ -350,15 +350,15 @@ describe('ModelSettingsSelect', () => {
     });
 
     open(el);
-    openAxis(el, 'Profile');
+    openAxis(el, 'Account');
     act(() => {
-      submenuRow(el, 'Default profile')!.click();
+      submenuRow(el, 'Default account')!.click();
     });
     expect(chosen).toEqual([null]);
 
-    openAxis(el, 'Profile');
+    openAxis(el, 'Account');
     act(() => {
-      submenuRow(el, 'Choose config directory…')!.click();
+      submenuRow(el, 'Choose settings folder…')!.click();
     });
     // The browse row opens a dialog; it must NOT also report a pick, or the
     // run would change profile to the sentinel before the user chose anything.
@@ -382,8 +382,8 @@ describe('ModelSettingsSelect', () => {
     });
 
     open(el);
-    openAxis(el, 'Profile');
-    const browse = submenuRow(el, 'Choose config directory…')!;
+    openAxis(el, 'Account');
+    const browse = submenuRow(el, 'Choose settings folder…')!;
     expect(browse.hasAttribute('disabled')).toBe(true);
     expect(browse.textContent).toContain('On your Mac');
     act(() => {
@@ -391,7 +391,7 @@ describe('ModelSettingsSelect', () => {
     });
     expect(browsed).toBe(0);
 
-    for (const live of ['team', 'Default profile']) {
+    for (const live of ['team', 'Default account']) {
       expect(submenuRow(el, live)!.hasAttribute('disabled')).toBe(false);
       expect(submenuRow(el, live)!.textContent).not.toContain('On your Mac');
     }
@@ -419,16 +419,16 @@ describe('ModelSettingsSelect', () => {
     });
 
     open(el);
-    openAxis(el, 'Profile');
+    openAxis(el, 'Account');
     // Under a heading of their own, as `DirectorySelect` files them.
     expect(
       submenuGroups(el)[0]?.querySelector('[data-slot="menu-group-heading"]')
         ?.textContent,
-    ).toBe('Profiles');
-    expect(profileRows(el)).toEqual([
+    ).toBe('Accounts');
+    expect(submenuListRows(el)).toEqual([
       { label: 'Alt account', subLabel: ALT, checked: false },
-      { label: 'Default profile', subLabel: null, checked: true },
-      { label: 'Choose config directory…', subLabel: null, checked: false },
+      { label: 'Default account', subLabel: null, checked: true },
+      { label: 'Choose settings folder…', subLabel: null, checked: false },
     ]);
     // Its colour rides the row's left border, as it does in `DirectorySelect`.
     expect(submenuRow(el, 'Alt account')!.className).toContain(
@@ -469,7 +469,7 @@ describe('ModelSettingsSelect', () => {
       return marked;
     };
 
-    expect(checkedUnder('Effort')).toEqual(['High']);
+    expect(checkedUnder('Thinking')).toEqual(['High']);
     expect(checkedUnder('Optimize For')).toEqual(['Cost']);
   });
 
@@ -485,8 +485,8 @@ describe('ModelSettingsSelect', () => {
 
     expect(trigger(el).textContent).toContain('High');
     open(el);
-    expect(axisRow(el, 'Effort')?.textContent).toContain('High');
-    openAxis(el, 'Effort');
+    expect(axisRow(el, 'Thinking')?.textContent).toContain('High');
+    openAxis(el, 'Thinking');
     expect(submenuRow(el, 'Low')).toBeDefined();
     expect(submenuRow(el, 'High')?.getAttribute('aria-selected')).toBe('true');
   });
@@ -501,7 +501,7 @@ describe('ModelSettingsSelect', () => {
     });
 
     open(el);
-    openAxis(el, 'Effort');
+    openAxis(el, 'Thinking');
     act(() => {
       submenuRow(el, 'High')!.click();
     });
@@ -509,7 +509,7 @@ describe('ModelSettingsSelect', () => {
 
     expect(picked).toEqual([['effort', 'high']]);
     expect(trigger(el).getAttribute('aria-expanded')).toBe('true');
-    expect(axisRow(el, 'Effort')?.textContent).toContain('High');
+    expect(axisRow(el, 'Thinking')?.textContent).toContain('High');
     expect(submenuRow(el, 'High')?.getAttribute('aria-selected')).toBe('true');
 
     act(() => {
@@ -531,14 +531,14 @@ describe('ModelSettingsSelect', () => {
     act(() => {
       submenuRows(el)[0]!.click();
     });
-    expect(axisRows(el)).toEqual(['Model', 'Effort', 'Optimize For']);
+    expect(axisRows(el)).toEqual(['Model', 'Thinking', 'Optimize For']);
     expect(submenuRows(el).map((row) => row.textContent)).toEqual([
       'Intelligence',
       'Balance',
       'Cost',
       'model default',
     ]);
-    openAxis(el, 'Effort');
+    openAxis(el, 'Thinking');
     act(() => {
       submenuRows(el).at(-1)!.click();
     });
@@ -569,7 +569,7 @@ describe('ModelSettingsSelect', () => {
     rerender({ model: null });
     openAxis(el, 'Model');
     act(() => {
-      submenuRow(el, 'default model')!.click();
+      submenuRow(el, 'Default model')!.click();
     });
     expect(picked).toEqual([]);
 
@@ -598,8 +598,8 @@ describe('ModelSettingsSelect', () => {
 
     open(el);
     // The axis stands where the STORED level says, not at the default.
-    expect(axisRow(el, 'Effort')?.textContent).toContain('Xhigh');
-    openAxis(el, 'Effort');
+    expect(axisRow(el, 'Thinking')?.textContent).toContain('Xhigh');
+    openAxis(el, 'Thinking');
     const stored = submenuRow(el, 'Xhigh');
     expect(stored).toBeDefined();
     expect(stored?.hasAttribute('disabled')).toBe(false);
@@ -623,8 +623,8 @@ describe('ModelSettingsSelect', () => {
 
     open(el);
     // The axis falls back to what will actually run.
-    expect(axisRow(el, 'Effort')?.textContent).not.toContain('Xhigh');
-    openAxis(el, 'Effort');
+    expect(axisRow(el, 'Thinking')?.textContent).not.toContain('Xhigh');
+    openAxis(el, 'Thinking');
     const stored = submenuRow(el, 'Xhigh');
     expect(stored?.hasAttribute('disabled')).toBe(true);
     expect(stored?.textContent).toContain('unavailable');
@@ -663,6 +663,43 @@ describe('ModelSettingsSelect', () => {
   });
 });
 
+describe('ModelSettingsSelect — an exact version beside the alias that runs it', () => {
+  const VERSION = 'claude-opus-5-5';
+  const LISTED: AgentModel[] = [
+    {
+      id: 'opus',
+      label: 'Opus 5.5',
+      resolvedModel: VERSION,
+      source: AgentModelSourceEnum.Cli,
+    },
+    { id: 'sonnet', label: 'Sonnet 5.5', source: AgentModelSourceEnum.Cli },
+  ];
+
+  it('saves the alias pressed while the version it runs as is stored', () => {
+    const { el, picked } = render({ models: LISTED, model: VERSION });
+    open(el);
+    openAxis(el, 'Model');
+    act(() => submenuRow(el, 'Opus 5.5')!.click());
+
+    expect(picked).toEqual([['model', 'opus']]);
+  });
+
+  it('ticks the stored version in a row of its own, by its name with the id under it', () => {
+    const { el, picked } = render({ models: LISTED, model: VERSION });
+    expect(trigger(el).textContent).toContain('Opus 5.5');
+    open(el);
+    openAxis(el, 'Model');
+
+    expect(submenuListRows(el).slice(0, 3)).toEqual([
+      { label: 'Opus 5.5', subLabel: `opus → ${VERSION}`, checked: false },
+      { label: 'Opus 5.5', subLabel: VERSION, checked: true },
+      { label: 'Sonnet 5.5', subLabel: null, checked: false },
+    ]);
+    act(() => submenuRows(el)[1]!.click());
+    expect(picked).toEqual([]);
+  });
+});
+
 describe('ModelSettingsSelect — a chip that names its profile', () => {
   const PROFILE: ConfigProfile = {
     id: 'work',
@@ -694,7 +731,7 @@ describe('ModelSettingsSelect — a chip that names its profile', () => {
 
     expect(profile.textContent).toBe('Claude Work');
     expect(profile.parentElement?.className).toContain('flex-col');
-    expect(profile.previousElementSibling?.textContent).toBe('default model');
+    expect(profile.previousElementSibling?.textContent).toBe('Default model');
     expect(profile.previousElementSibling?.className).not.toContain(
       'max-w-[55%]',
     );
@@ -726,9 +763,9 @@ describe('ModelSettingsSelect — a chip that names its profile', () => {
       const chip = defaultProfileChip(null);
 
       expect(chip.querySelector('[data-slot="chip-profile"]')).toBeNull();
-      expect(chip.textContent).toBe('default model');
+      expect(chip.textContent).toBe('Default model');
       expect(chip.className).not.toContain('h-auto');
-      expect(chip.getAttribute('title')).toContain('Profile: default profile');
+      expect(chip.getAttribute('title')).toContain('Account: default account');
     });
   });
 });

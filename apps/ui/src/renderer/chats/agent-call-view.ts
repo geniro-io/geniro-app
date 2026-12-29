@@ -32,6 +32,11 @@ function stricter(a: ApprovalMode, b: ApprovalMode): ApprovalMode {
   return APPROVAL_ORDER.indexOf(a) <= APPROVAL_ORDER.indexOf(b) ? a : b;
 }
 
+/** The modes that ask less than `limit` does. */
+export function freerThan(limit: ApprovalMode): readonly ApprovalMode[] {
+  return APPROVAL_ORDER.slice(APPROVAL_ORDER.indexOf(limit) + 1);
+}
+
 /** `answered`: an agent that joined since the question was asked still reads as one the call added. */
 export function calledAgentViewOf(
   named: string,

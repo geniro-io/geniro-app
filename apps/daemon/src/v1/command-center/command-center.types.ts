@@ -141,6 +141,9 @@ export const CommandCenterBoardSchema = z.object({
   managerAwaiting: RunAwaitingSchema.nullable().describe(
     'What the manager itself waits on the user for, leaving out the questions of threads it relays; null while it asks nothing of its own',
   ),
+  managerFailed: CommandCenterCardSchema.nullable().describe(
+    "The manager's own chat as a card while its last turn failed, since it is never one of cards; null otherwise",
+  ),
   pendingStarts: z
     .number()
     .int()
@@ -152,9 +155,17 @@ export const CommandCenterBoardSchema = z.object({
 export type CommandCenterBoard = z.infer<typeof CommandCenterBoardSchema>;
 
 /** The composer settings the manager's chat opens with. */
-export const StartCommandCenterChatSchema = chatChipsSchema.meta({
-  id: 'StartCommandCenterChat',
-});
+export const StartCommandCenterChatSchema = chatChipsSchema
+  .extend({
+    agentId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'The saved agent the manager works as: its CLI, model, account and compaction are used instead of the ones sent here, and its approvals wherever they are stricter. One that lives in a single project is refused, since the manager works for all of them',
+      ),
+  })
+  .meta({ id: 'StartCommandCenterChat' });
 export type StartCommandCenterChatInput = z.infer<
   typeof StartCommandCenterChatSchema
 >;

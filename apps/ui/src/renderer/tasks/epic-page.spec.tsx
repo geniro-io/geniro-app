@@ -32,6 +32,7 @@ const apis = { epics } as unknown as DaemonApis;
 const onClose = vi.fn<(status: 'done' | 'canceled') => void>();
 const onResumeAutopilot = vi.fn<() => void>();
 const onChange = vi.fn<(patch: object) => void>();
+const onLeave = vi.fn<() => void>();
 
 const openRoot = mountRoots();
 
@@ -122,7 +123,12 @@ function Page({
     <EpicPage
       epic={epic}
       tasks={tasks}
-      facts={{ taskKey: 'WEB', stateOf: () => null, workerOf: () => null }}
+      facts={{
+        taskKeyOf: () => 'WEB',
+        projectOf: () => null,
+        stateOf: () => null,
+        faceOf: () => null,
+      }}
       api={api}
       autopilot={autopilot}
       onResumeAutopilot={onResumeAutopilot}
@@ -135,11 +141,11 @@ function Page({
         },
         teams: [{ slug: 'web', name: 'Web team' }],
       }}
-      part="overview"
-      onPart={() => undefined}
       refused={null}
       onDismissRefused={() => undefined}
-      onBack={() => undefined}
+      active
+      project={{ name: 'Acme', color: 'blue', onOpen: undefined }}
+      back={{ list: 'Tasks', onPress: onLeave }}
       onOpenTask={() => undefined}
       onAddTask={() => undefined}
       onChange={onChange}
@@ -188,6 +194,24 @@ async function type(el: HTMLElement, value: string): Promise<void> {
     words(el)!.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+
+describe('the page of an epic', () => {
+  it('goes back on Escape, and names its project', async () => {
+    epics.readEpic.mockResolvedValue(anEpicDto());
+    const { el } = await show(anEpicCard(EpicPhase.Draft));
+    expect(el.querySelector('[data-slot="project-fact"]')?.textContent).toBe(
+      'Acme',
+    );
+
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(onLeave).toHaveBeenCalledOnce();
+  });
+});
 
 describe('answering the plan of an epic', () => {
   const planned = anEpicCard(EpicPhase.PlanReady, { needs: EpicNeed.Approve });
@@ -370,7 +394,7 @@ describe('an epic checked as a whole', () => {
     );
     const { el } = await show(checked(0, 0), [closedTask]);
 
-    await press(el, /^Close the epic$/);
+    await press(el, /^Close the initiative$/);
 
     expect(onClose.mock.calls).toEqual([['done']]);
   });

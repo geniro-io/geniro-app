@@ -1,3 +1,5 @@
+import { formatDayTime } from '../chats/relative-time';
+
 /**
  * What the page shows where a figure was never measured.
  *
@@ -106,14 +108,9 @@ export function formatDayStamp(iso: string): string {
   });
 }
 
-/** An instant as a day and a time: `Aug 10, 3:05 PM`. */
+/** An instant as a day and a time on the Mac's clock: `Aug 10, 3:05 PM` or `Aug 10, 15:05`. */
 export function formatMoment(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return formatDayTime(new Date(iso));
 }
 
 /**

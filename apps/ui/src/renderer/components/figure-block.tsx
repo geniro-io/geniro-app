@@ -8,12 +8,18 @@ import { cn } from './ui/utils';
  */
 export function FigureBlock({
   title,
+  titleControl,
+  help,
   hint,
   control,
   children,
   className,
 }: {
   title: string;
+  /** A switch drawn where the title stands; the title is then for a screen reader alone. */
+  titleControl?: React.ReactNode;
+  /** A "?" after the title. */
+  help?: React.ReactNode;
   hint?: string;
   control?: React.ReactNode;
   children: React.ReactNode;
@@ -27,13 +33,20 @@ export function FigureBlock({
         className,
       )}>
       <Row gap={2} className="mb-[12px]">
-        <h3 className="type-group-title shrink-0 whitespace-nowrap max-sm:text-[15px]">
+        <h3
+          className={cn(
+            titleControl === undefined
+              ? 'type-group-title shrink-0 whitespace-nowrap max-sm:text-[15px]'
+              : 'sr-only',
+          )}>
           {title}
         </h3>
+        {titleControl}
+        {help}
         {hint === undefined ? null : (
           <span
             data-slot="figure-block-hint"
-            className="type-meta min-w-0 truncate text-hint">
+            className="type-meta min-w-0 truncate text-hint max-sm:text-[13px]">
             {hint}
           </span>
         )}

@@ -1,17 +1,4 @@
-import {
-  Clock,
-  GitCommitHorizontal,
-  History,
-  Inbox,
-  type LucideIcon,
-  MessagesSquare,
-  Play,
-  RotateCcw,
-  ShieldCheck,
-  Target,
-  Wallet,
-  Wrench,
-} from 'lucide-react';
+import { History } from 'lucide-react';
 import { useContext, useState } from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
@@ -70,15 +57,15 @@ const EFFECT_TAG: Record<Effect, { label: string; tone: TagTone }> = {
   worse: { label: 'Worse', tone: { variant: 'type', hue: 'crimson' } },
   mixed: { label: 'Mixed', tone: { variant: 'neutral' } },
   'no-change': { label: 'No change', tone: { variant: 'neutral' } },
-  'too-few-runs': { label: 'Too few runs', tone: { variant: 'neutral' } },
+  'too-few-runs': { label: 'Too few chats', tone: { variant: 'neutral' } },
 };
 
-/** The runs an assessment read and the versions they ran: "4 runs of versions 1–2 (current)". */
+/** The runs an assessment read and the versions they ran: "4 chats of versions 1–2 (current)". */
 export function assessmentScope(entry: MemberAssessmentEntry): string {
   const runs =
     entry.chatKind === 'thread'
-      ? 'one run'
-      : `${formatCount(entry.runs)} run${entry.runs === 1 ? '' : 's'}`;
+      ? 'one chat'
+      : `${formatCount(entry.runs)} chat${entry.runs === 1 ? '' : 's'}`;
   const numbers = entry.versions.flatMap((version) =>
     version.number === null ? [] : [version.number],
   );
@@ -104,10 +91,9 @@ export function assessmentCaption(
     .join(' · ');
 }
 
-/** One figure of the member's: its glyph, label, value and an optional second line under the value. */
+/** One figure of an agent's: its label, value and an optional second line under the value. */
 export interface MemberReading {
   key: string;
-  icon: LucideIcon;
   label: string;
   value: string;
   detail?: string;
@@ -138,58 +124,78 @@ function perRunFigure(
     return {};
   }
   return {
-    detail: `${format(spread.median)} a run`,
-    title: `Median per run; the cheapest and dearest run it took part in: ${format(spread.min)}–${format(spread.max)}`,
+    detail: `${format(spread.median)} a chat`,
+    title: `Median per chat; the least and the most of a chat it took part in: ${format(spread.min)}–${format(spread.max)}`,
   };
 }
 
-/** The seven figures the member's Results tab opens with: totals, then the measured work. */
-export function resultReadings(row: TeamStatsMember): MemberReading[] {
-  const work = row.work === null ? null : workReadings(row.work);
-  const measured = (key: string): string =>
-    work?.find((reading) => reading.key === key)?.value ?? NOT_MEASURED;
+/** Why a time is not the CLI's own, or is missing. */
+export function workedTitle(row: TeamStatsMember): string | undefined {
+  if (row.workedMs === null) {
+    return 'Not measured: none of its replies was timed.';
+  }
+  return row.measuredWorkedMs > 0
+    ? `Includes ${formatDuration(row.measuredWorkedMs)} Geniro timed itself, for replies its app did not time.`
+    : undefined;
+}
+
+export const COMMITS_TITLE =
+  'Commits it made in the team’s chats, marked with its name';
+
+const UNMEASURED_WORK: readonly (readonly [string, string])[] = [
+  ['clean', 'No errors'],
+  ['calls', 'Calls answered'],
+  ['tools', 'Tool errors'],
+  ['goals', 'Goals reached'],
+  ['reopened', 'Reopened'],
+];
+
+/** Every figure of one agent: its totals, its share of what the team spent, then the measured work. */
+export function resultReadings(
+  row: TeamStatsMember,
+  teamCostUsd: number | null,
+): MemberReading[] {
+  const share =
+    row.costUsd !== null && teamCostUsd
+      ? `${Math.round((row.costUsd / teamCostUsd) * 100)}%`
+      : NOT_MEASURED;
   return [
-    { key: 'runs', icon: Play, label: 'Runs', value: formatCount(row.runs) },
+    { key: 'runs', label: 'Chats', value: formatCount(row.runs) },
     {
       key: 'cost',
-      icon: Wallet,
-      label: 'Cost',
+      label: 'Spent',
       value: row.costUsd === null ? NOT_MEASURED : formatExactUsd(row.costUsd),
       ...perRunFigure(row.perRun.costUsd, formatUsd),
     },
     {
+      key: 'share',
+      label: 'Share of spent',
+      value: share,
+      title: 'What it spent, of all the team spent',
+    },
+    {
       key: 'worked',
-      icon: Clock,
       label: 'Worked',
       value:
         row.workedMs === null ? NOT_MEASURED : formatDuration(row.workedMs),
       ...perRunFigure(row.perRun.workedMs, formatDuration),
+      ...(workedTitle(row) === undefined ? {} : { title: workedTitle(row)! }),
     },
-    {
-      key: 'turns',
-      icon: MessagesSquare,
-      label: 'Turns',
-      value: formatCount(row.turns),
-    },
+    { key: 'turns', label: 'Replies', value: formatCount(row.turns) },
     {
       key: 'commits',
-      icon: GitCommitHorizontal,
       label: 'Commits',
       value: formatCount(row.commits),
-      title: 'Commits it made in the team’s runs, marked with its name',
+      title: COMMITS_TITLE,
     },
-    {
-      key: 'clean',
-      icon: ShieldCheck,
-      label: 'Clean runs',
-      value: measured('clean'),
-    },
-    {
-      key: 'tools',
-      icon: Wrench,
-      label: 'Tool errors',
-      value: measured('tools'),
-    },
+    ...(row.work === null
+      ? UNMEASURED_WORK.map(([key, label]) => ({
+          key,
+          label,
+          value: NOT_MEASURED,
+          title: 'Not measured: none of its chats was measured.',
+        }))
+      : workReadings(row.work)),
   ];
 }
 
@@ -198,15 +204,13 @@ export function workReadings(work: MemberWork): MemberReading[] {
   return [
     {
       key: 'clean',
-      icon: ShieldCheck,
-      label: 'Clean runs',
+      label: 'No errors',
       value: `${formatCount(work.cleanRuns)} of ${formatCount(work.measuredRuns)}`,
       title:
-        'Measured runs where none of its work failed or was redone: no call to it failed, no stage it owns was reopened, no goal it recorded ended not achieved',
+        'Measured chats where none of its work failed or was redone: no call to it failed, no stage it does was reopened, no goal it recorded was missed',
     },
     {
       key: 'calls',
-      icon: Inbox,
       label: 'Calls answered',
       value: formatCount(work.callsAnswered),
       ...(work.callsFailed === 0
@@ -217,12 +221,11 @@ export function workReadings(work: MemberWork): MemberReading[] {
           }),
       title:
         work.avgAnswerMs === null
-          ? 'Calls other members made to it'
-          : `Calls other members made to it; open ${formatDuration(work.avgAnswerMs)} on average`,
+          ? 'Calls other agents made to it'
+          : `Calls other agents made to it; open ${formatDuration(work.avgAnswerMs)} on average`,
     },
     {
       key: 'tools',
-      icon: Wrench,
       label: 'Tool errors',
       value:
         work.toolCalls === 0
@@ -233,8 +236,7 @@ export function workReadings(work: MemberWork): MemberReading[] {
     },
     {
       key: 'goals',
-      icon: Target,
-      label: 'Goals achieved',
+      label: 'Goals reached',
       ...(goals.achievedShare === null
         ? { value: NOT_MEASURED }
         : {
@@ -246,14 +248,13 @@ export function workReadings(work: MemberWork): MemberReading[] {
     },
     {
       key: 'reopened',
-      icon: RotateCcw,
       label: 'Reopened',
       value:
         work.stagesCompleted === 0
           ? NOT_MEASURED
           : `${formatCount(work.completionsReopened)} of ${formatCount(work.stagesCompleted)}`,
       title:
-        'Completions of stages it is responsible for that a later move reopened in the same run, whoever moved them',
+        'Completions of stages it does that a later move reopened in the same chat, whoever moved them',
     },
   ];
 }
@@ -354,7 +355,7 @@ function AssessmentDetail({
           <span
             data-slot="member-assessment-same-vendor"
             className="text-xs text-warning">
-            The judge runs the same vendor’s models as this member, which tends
+            The judge runs the same vendor’s models as this agent, which tends
             to mark it high.
           </span>
         ) : null}
@@ -402,7 +403,7 @@ function AssessmentDetail({
                   {[
                     evidence.runId === null
                       ? null
-                      : `run ${evidence.runId.slice(0, 8)}`,
+                      : `chat ${evidence.runId.slice(0, 8)}`,
                     `seq ${evidence.seq}`,
                   ]
                     .filter((part): part is string => part !== null)
@@ -448,11 +449,14 @@ function ChangeRow({ change }: { change: MemberChange }): React.JSX.Element {
  */
 export function MemberPerformance({
   row,
+  teamCostUsd,
   answered,
   error,
   onRetry,
 }: {
   row: TeamStatsMember | null;
+  /** What the whole team spent, for its share. */
+  teamCostUsd: number | null;
   answered: boolean;
   error: string | null;
   onRetry: () => void;
@@ -469,22 +473,32 @@ export function MemberPerformance({
         <p
           data-slot="member-performance-empty"
           className="text-sm text-muted-foreground">
-          It has not taken a turn yet.
+          It has not answered in this team yet.
         </p>
       }>
-      {(read) => (read.row === null ? null : <MemberResults row={read.row} />)}
+      {(read) =>
+        read.row === null ? null : (
+          <MemberResults row={read.row} teamCostUsd={teamCostUsd} />
+        )
+      }
     </DataState>
   );
 }
 
-function MemberResults({ row }: { row: TeamStatsMember }): React.JSX.Element {
+function MemberResults({
+  row,
+  teamCostUsd,
+}: {
+  row: TeamStatsMember;
+  teamCostUsd: number | null;
+}): React.JSX.Element {
   const [changesOpen, setChangesOpen] = useState(false);
   const [allEarlierShown, setAllEarlierShown] = useState(false);
   const [latest, ...earlier] = row.assessments;
   const shownChanges = row.changes.slice(0, CHANGES_SHOWN);
   return (
     <div data-slot="member-performance" className="flex flex-col gap-[24px]">
-      <FigureGrid label="Results" readings={resultReadings(row)} />
+      <FigureGrid label="Results" readings={resultReadings(row, teamCostUsd)} />
       {row.changes.length === 0 ? null : (
         <SettingsGroup
           title="Changes and their effect"
@@ -525,7 +539,7 @@ function MemberResults({ row }: { row: TeamStatsMember }): React.JSX.Element {
           Not judged yet.
         </p>
       ) : (
-        <SettingsGroup title="Analysis marks" count="newest first">
+        <SettingsGroup title="Scores" count="newest first">
           <SettingsPanel>
             <div className="px-[14px] py-[10px]">
               <AssessmentDetail entry={latest} />

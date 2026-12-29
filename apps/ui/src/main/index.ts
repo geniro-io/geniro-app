@@ -147,6 +147,7 @@ import {
   suggestedRepliesConfigOf,
   SuggestedRepliesConfigPush,
 } from './suggested-replies-config-push';
+import { currentTwelveHourClock } from './system-clock';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
@@ -625,6 +626,7 @@ const schedules = new ScheduleConductor({
     }),
   discardFireWorktree: pruneFireWorktree,
   settleFireWorktree,
+  twelveHourClock: currentTwelveHourClock,
   standingFireIds: () => readFireRegistry().map((row) => row.fireId),
   finishedFires: readFinishedScheduleFires,
   log: (message) => {

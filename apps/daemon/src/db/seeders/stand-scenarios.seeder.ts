@@ -921,7 +921,7 @@ const BOARD_FAILED_REPORT = [
  * question held on its run, one in review with a report, one in review with an
  * open pull request and its outcome, and one failed with a report, plus cards
  * nobody has run in the other columns; the project has a description and runs
- * as the waterfall team, so its gallery card is a full one. Two more projects
+ * as the waterfall team, so its row in the list is a full one. Two more projects
  * are armed by the autopilot's own fields, so the board draws Stopped and
  * Waits; they stay bare. No run is left running, which a boot would fail.
  */

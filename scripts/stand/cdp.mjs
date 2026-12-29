@@ -26,7 +26,7 @@ const USAGE = `usage: node scripts/stand/cdp.mjs <launch id> [tab <n>] [width|ph
   text-click '<text>'    the same on what reads exactly <text> (its text, own text or aria-label), controls first: dialogs, then main, then the page
   reload                 reload ignoring the cache
   align                  list the centred rows on screen whose items' centres differ by more than 1px
-  reach                  list the controls on screen whose press area is under 40px either way (fields apart) and every invisible box that takes a neighbour's
+  reach                  list the controls on screen whose press area is under 44px either way (fields apart) and every invisible box that takes a neighbour's
   raw <Method> ['<json>'] any other CDP method
   width <w>[x<h>]        emulate a viewport <w> wide (and <h> tall) for the rest of this call, then wait for the layout to settle (0 clears); alone it prints the size
   phone <w>x<h>          the same as width, as a phone: a mobile viewport with touch input, so (pointer: coarse) matches

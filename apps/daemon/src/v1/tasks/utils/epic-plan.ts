@@ -68,7 +68,7 @@ export function readEpicPlan(input: {
       const task = heldBy(line.task);
       if (task === undefined) {
         return no(
-          `${at}: ${line.task} is not a task of this epic — only the user moves a card into an epic`,
+          `${at}: ${line.task} is not a task of this initiative — only the user moves a card into an initiative`,
         );
       }
       if (kept.has(task.id)) {
@@ -210,7 +210,7 @@ export function readEpicPlan(input: {
   });
   if (open.length > EPIC_OPEN_TASKS_MAX) {
     return no(
-      `${open.length} open tasks, and a plan holds at most ${EPIC_OPEN_TASKS_MAX}: make them larger, or leave a part for another epic`,
+      `${open.length} open tasks, and a plan holds at most ${EPIC_OPEN_TASKS_MAX}: make them larger, or leave a part for another initiative`,
     );
   }
   return {

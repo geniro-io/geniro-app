@@ -2,8 +2,6 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger } from '@nestjs/common';
 
 import {
-  CHAT_DEFAULT_APPROVAL,
-  type ChatApprovalMode,
   MAX_ANSWER_LENGTH,
   type OwnedCardHost,
   SINGLE_AGENT_NODE,
@@ -35,6 +33,7 @@ import {
   type Team,
   type TeamMember,
 } from '../teams.types';
+import { memberApprovalOf } from '../utils/approval-order';
 import { withCliSettings } from '../utils/run-member-settings';
 import { checkTeam } from '../utils/team-check';
 import { diffTeams } from '../utils/team-diff';
@@ -358,7 +357,7 @@ export class ChatTeamService {
     if (missing.length > 0) {
       return refused(
         'CLI_NOT_INSTALLED',
-        `not installed on this Mac: ${missing.join(', ')} — pick an installed CLI`,
+        `not installed on this Mac: ${missing.join(', ')} — pick an installed agent app`,
       );
     }
     try {
@@ -693,12 +692,6 @@ function startableChatReason(run: Run): string | null {
     return 'the command center cannot become a team';
   }
   return null;
-}
-
-/** A chat's approval mode as a member's (user decision: new agents ask as the chat does). */
-function memberApprovalOf(mode: ChatApprovalMode | null): ApprovalMode {
-  const chat = mode ?? CHAT_DEFAULT_APPROVAL;
-  return chat === 'plan' ? 'ask' : chat;
 }
 
 /** The chat's own agent as the team's lead: its id is the chat's own conversation's. */

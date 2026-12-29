@@ -37,7 +37,7 @@ function probe(controls, width = 390, height = 844) {
 
 describe('reach', () => {
   it('measures the press area a control owns, its invisible box included', () => {
-    const tile = control('Search', { left: 100, top: 10, width: 28, height: 28 }, { press: { left: 94, top: 4, width: 40, height: 40 } });
+    const tile = control('Search', { left: 100, top: 10, width: 28, height: 28 }, { press: { left: 92, top: 2, width: 44, height: 44 } });
     const small = control('Filter', { left: 200, top: 10, width: 28, height: 28 });
     const report = summarizeReach(probe([tile, small]));
     assert.equal(report.controls, 2);

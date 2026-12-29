@@ -523,7 +523,7 @@ export function usePractice(
         before = settings.practice;
         const agentKind = sampleAgentOf(settings.lastChatTarget, fallbackAgent);
         if (agentKind === null) {
-          setError('Connect an agent first: the sample threads need one.');
+          setError('Connect an agent first: the sample chats need one.');
           return false;
         }
         started = await startPractice(

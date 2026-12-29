@@ -41,9 +41,6 @@ vi.mock('../components/settings-panel', async (importOriginal) => {
   };
 });
 
-const storage = vi.hoisted(() => ({ forgetStorageReading: vi.fn() }));
-vi.mock('./storage', () => storage);
-
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -98,7 +95,6 @@ function settingsWith(semantic: SemanticSearchSettings): Settings {
 interface Harness {
   api: SearchApi & {
     getEmbeddingStatus: ReturnType<typeof vi.fn>;
-    deleteEmbeddingIndex: ReturnType<typeof vi.fn>;
   };
   events: SearchEvents & { emit(event: EmbeddingsChangedEvent): void };
   geniro: {
@@ -106,7 +102,6 @@ interface Harness {
     cancelSearchModelDownload: ReturnType<typeof vi.fn>;
     retrySearchModelDownload: ReturnType<typeof vi.fn>;
     updateSearchModel: ReturnType<typeof vi.fn>;
-    deleteSearchModel: ReturnType<typeof vi.fn>;
     notifySearchModelFailed: ReturnType<typeof vi.fn>;
     getSettings: ReturnType<typeof vi.fn>;
     updateSettings: ReturnType<typeof vi.fn>;
@@ -133,7 +128,6 @@ function harness(
     updateSearchModel: vi.fn(() =>
       Promise.resolve(state({ phase: 'updating' })),
     ),
-    deleteSearchModel: vi.fn(() => Promise.resolve(state())),
     notifySearchModelFailed: vi.fn(() => Promise.resolve()),
     getSettings: vi.fn(() => Promise.resolve(settingsWith(semantic))),
     updateSettings: vi.fn((patch: Partial<Settings>) =>
@@ -154,7 +148,6 @@ function harness(
         ? Promise.reject(new Error('the daemon is not answering'))
         : Promise.resolve(currentStatus),
     ),
-    deleteEmbeddingIndex: vi.fn(() => Promise.resolve()),
   };
   const events = {
     onEmbeddingsChanged: (
@@ -216,16 +209,6 @@ function buttonNamed(text: string): HTMLButtonElement {
   return found;
 }
 
-function dialogButton(text: string): HTMLButtonElement {
-  const found = [
-    ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
-  ].find((button) => button.textContent?.trim() === text);
-  if (!found) {
-    throw new Error(`no dialog button "${text}"`);
-  }
-  return found;
-}
-
 function progressOf(label: string): HTMLElement | null {
   return (
     container?.querySelector<HTMLElement>(
@@ -272,6 +255,24 @@ describe('SearchSettings', () => {
     expect(h.geniro.setSearchByMeaning).toHaveBeenCalledWith(true);
   });
 
+  it('draws one search behind the "?", above its words', async () => {
+    const h = harness(state({ phase: 'off' }));
+    await mount(<SearchSettings api={h.api} events={h.events} />);
+
+    await press(
+      container!.querySelector<HTMLButtonElement>(
+        'button[aria-label^="About "]',
+      )!,
+    );
+
+    const panel = document.body.querySelector('[data-slot="setting-picture"]')!;
+    expect(panel.textContent).toBe(
+      'sign-in brokenBy wordsNothing foundBy meaningLogin fails on Safari',
+    );
+    expect(panel.getAttribute('aria-hidden')).toBe('true');
+    expect(panel.parentElement!.nextElementSibling?.tagName).toBe('P');
+  });
+
   it('shows a download as its megabytes and a bar, and Stop stops it', async () => {
     const h = harness(
       state({ phase: 'downloading', receivedBytes: 138_000_000 }),
@@ -314,19 +315,22 @@ describe('SearchSettings', () => {
     expect(h.geniro.updateSearchModel).toHaveBeenCalledTimes(1);
   });
 
-  it('Delete… asks first, then deletes the model and the index', async () => {
+  it('names what the model and index take on this Mac, and sends to Storage for deleting them', async () => {
     const h = harness(state({ phase: 'ready', modelBytes: TOTAL }));
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
-    await press(buttonNamed('Delete…'));
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(h.geniro.deleteSearchModel).not.toHaveBeenCalled();
+    expect(textOf()).toContain('Model and index on this Mac');
+    expect(textOf()).toContain('342 MB');
+    expect(
+      [...container!.querySelectorAll('button')].filter((button) =>
+        button.textContent?.startsWith('Delete'),
+      ),
+    ).toEqual([]);
 
-    await press(dialogButton('Delete'));
+    await press(buttonNamed('Storage'));
 
-    expect(h.geniro.deleteSearchModel).toHaveBeenCalledTimes(1);
-    expect(h.api.deleteEmbeddingIndex).toHaveBeenCalledTimes(1);
-    expect(storage.forgetStorageReading).toHaveBeenCalled();
+    expect(window.location.hash).toBe('#/settings/storage');
+    window.location.hash = '';
   });
 
   it('turning a source off saves the sources with only that one changed', async () => {
@@ -346,11 +350,20 @@ describe('SearchSettings', () => {
 
   it('on a paired device the status shows and nothing can be changed', async () => {
     vi.mocked(isRemoteRuntime).mockReturnValue(true);
-    const h = harness(state({ phase: 'off' }));
+    const h = harness(state({ phase: 'ready', modelBytes: TOTAL }));
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
-    expect(switchEl().disabled).toBe(true);
-    expect(textOf()).toContain('Turned on or off on the Mac that runs Geniro.');
+    expect(
+      container!.querySelector('[data-slot="on-your-mac-value"]')?.textContent,
+    ).toBe('OnOn your Mac');
+    expect(container!.querySelector('[role="switch"]')).toBeNull();
+    expect(container!.querySelector('[role="combobox"]')).toBeNull();
+    expect(
+      container!.querySelector('button:not([aria-label^="About "])'),
+    ).toBeNull();
+    expect(textOf()).toContain(
+      '12 notes · 3 of 4 documents · 400 of 900 chats',
+    );
   });
 });
 

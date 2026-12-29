@@ -265,6 +265,10 @@ import {
 } from '../utils/literal-answer';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
+  mcpAllowListOf,
+  unreachableConnectorsNotice,
+} from '../utils/mcp-allow-list';
+import {
   gatewayNotesRow,
   gatewaySameServerPrompt,
   gatewayTurnServers,
@@ -310,6 +314,12 @@ import { reopenableSession } from '../utils/reopenable-session';
 import { resolveValidConfigDir } from '../utils/resolve-config-dir';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { originFields } from '../utils/row-origin';
+import {
+  followedAgentCopy,
+  readRunAgentCopy,
+  type RunAgentCopy,
+  writeRunAgentCopy,
+} from '../utils/run-agent-copy';
 import { awaitsAnswer, commandNeedsIdle, runBusy } from '../utils/run-busy';
 import { assertChatRun } from '../utils/run-kind';
 import {
@@ -1098,6 +1108,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private cardCloser: CardCloser | null = null;
   private projectChatSource: ProjectChatSource | null = null;
   private commandCenterSource: CommandCenterSource | null = null;
+  /** The account connectors each chat was last told its turns go without. */
+  private readonly connectorWarnings = new Map<string, string>();
 
   constructor(
     private readonly em: EntityManager,
@@ -2394,9 +2406,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     reason?: string,
   ): void {
     const answers = replies.flatMap((reply) => reply.answers);
-    // A deleted chat's rows are going, so none is written for it.
     const recorded = this.deleting.has(runId)
-      ? this.answerOutbox?.handedOver(runId, answers)
+      ? this.answerOutbox?.drop(runId)
       : this.answerOutbox?.notSent(runId, answers, reason);
     void Promise.resolve(recorded).finally(() => {
       for (const reply of replies) {
@@ -2539,7 +2550,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     const delegates = this.backgroundWork.subagentsOut(runId);
     if (delegates > 0) {
       causes.push(
-        `${delegates} background sub-agent${delegates === 1 ? ' is' : 's are'} still working — wait for ${delegates === 1 ? 'it' : 'them'} to finish`,
+        `${delegates} background helper${delegates === 1 ? ' is' : 's are'} still working — wait for ${delegates === 1 ? 'it' : 'them'} to finish`,
       );
     }
     const otherCards = this.approvals
@@ -3137,6 +3148,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     /** Marks the command center's manager chat (`Run.commandCenter`). */
     commandCenter?: boolean;
     teamInstructions?: string;
+    /** The saved agent this chat works as. Its settings are the ones above; the copy is what only its file says. */
+    agent?: { id: string; copy: RunAgentCopy };
     /**
      * The user's per-CLI switches, snapshotted like the instructions above;
      * an option absent from it reads as that option's declared default.
@@ -3211,6 +3224,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }): Promise<RunWire> {
     const cwd = resolveValidCwd(input.cwd);
     this.assertApprovalSupported(input.agentKind, input.approval);
+    this.assertAllowListHeld(input.agentKind, input.agent?.copy ?? null);
     this.assertEffortSupported(
       input.agentKind,
       input.effort ?? null,
@@ -3300,6 +3314,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         editsProjectId: input.editsProjectId ?? null,
         commandCenter: input.commandCenter === true ? true : null,
         teamInstructions: input.teamInstructions?.trim() || null,
+        agentId: input.agent?.id ?? null,
+        workerName: input.agent?.copy.name ?? null,
+        agentCopy:
+          input.agent === undefined
+            ? null
+            : writeRunAgentCopy(input.agent.copy),
         agentOptions: writeAgentOptions(input.agentOptions),
         groupId,
         taskId: input.taskId ?? null,
@@ -3818,7 +3838,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       throw new ConflictException(
         'RUN_BUSY',
-        'this thread is still working — switching account moves its conversation and restarts its agent, so wait until the turn and its sub-agents have finished',
+        'this chat is still working — switching account moves its conversation and restarts its agent, so wait until the reply and its helpers have finished',
       );
     }
     const node = await this.nodeStateDao.getByRunNode(
@@ -3904,6 +3924,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     }
   }
 
+  /** Refuse a saved agent whose list of allowed MCP servers the run's CLI cannot hold it to: without the list its turns would reach every server of the CLI's. */
+  private assertAllowListHeld(
+    agentKind: AgentKind,
+    copy: RunAgentCopy | null,
+  ): void {
+    const reason =
+      this.adapterFor(agentKind).getConfig().mcp.allowListUnavailableReason;
+    if (copy?.mcpAllowed === undefined || reason === null) {
+      return;
+    }
+    throw new BadRequestException(
+      'MCP_ALLOW_LIST_UNSUPPORTED',
+      `${copy.name} may use only the MCP servers on its list, and ${agentKind} cannot be held to one: ${reason}. Take the list off the agent or run it on another agent app.`,
+    );
+  }
+
   /**
    * A stored approval mode, kept only when the CLI offers it — what a caller
    * that did not just pick the mode (a board card, the builder's default)
@@ -3932,7 +3968,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * without a permission channel lands there by construction instead of by an
    * `if` naming it.
    */
-  private initialApproval(
+  initialApproval(
     kind: AgentKind,
     picked: ChatApprovalMode | undefined,
   ): ChatApprovalMode {
@@ -4018,28 +4054,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       throw new BadRequestException('CONFIG_DIR_UNSUPPORTED', reason);
     }
     return resolveValidConfigDir(configDir);
-  }
-
-  /**
-   * Forget the custom instructions every existing run snapshotted.
-   *
-   * The escape hatch the snapshot design otherwise lacks: a user who pasted
-   * something they regret into the global box can clear it, but every chat
-   * opened beforehand still carries the old text and would send it again on
-   * its next turn. Nothing else purges that short of deleting the chat.
-   *
-   * Deliberately NOT wired to clearing the settings box — it discards a real
-   * guarantee (a chat keeps what it started with), so it is an explicit action
-   * with its own control, not a side effect of an edit the user might be
-   * halfway through.
-   *
-   * A task run's `taskInstructions` are untouched: they are the card's, not
-   * the user's standing text.
-   */
-  async forgetCustomInstructions(): Promise<{ cleared: number }> {
-    const em = this.em.fork();
-    const cleared = await this.runDao.forgetCustomInstructions(em);
-    return { cleared };
   }
 
   /**
@@ -4336,6 +4350,43 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       { teamInstructions: next },
       em,
     );
+  }
+
+  /**
+   * The chat's copy of its saved agent, brought in line with the agent's file
+   * as `read` finds it; null for a chat with no saved agent. An agent that was
+   * deleted, moved into one project or no longer reads leaves the copy as it is.
+   */
+  async followSavedAgent(
+    runId: string,
+    read: (agentId: string) => Promise<RunAgentCopy>,
+  ): Promise<RunAgentCopy | null> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    const held = readRunAgentCopy(run?.agentCopy ?? null);
+    if (!run || held === null || run.agentId === null) {
+      return null;
+    }
+    const agentId = run.agentId;
+    const file = await read(agentId).catch((err: unknown) => {
+      this.logger.warn(
+        `chat ${runId} keeps its copy of agent ${agentId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    });
+    if (file === null) {
+      return held;
+    }
+    const next = followedAgentCopy(held, file);
+    const agentCopy = writeRunAgentCopy(next);
+    if (agentCopy !== run.agentCopy) {
+      await this.runDao.updateWithoutActivity(
+        runId,
+        { agentCopy, workerName: next.name },
+        em,
+      );
+    }
+    return next;
   }
 
   /**
@@ -4895,11 +4946,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * displacement — which also makes the write idempotent, where a relative
    * move replayed moves twice.
    *
-   * A pinned run the client did not name is APPENDED in its current order
-   * rather than dropped: the list is a snapshot of what one window could see,
-   * and a thread pinned in another window (or by a request still in flight
-   * when the drag started) must not lose its place because a stale client
-   * failed to mention it. An id naming nothing pinned in THIS scope is
+   * A pinned run the client did not name KEEPS ITS PLACE, and the named ones
+   * take the places they already hold between them: a list narrowed by date or
+   * read a page at a time shows part of the band, and a thread pinned in
+   * another window is not in it either. An id naming nothing pinned in THIS scope is
    * ignored for the same reason — a thread unpinned or re-filed mid-drag is
    * not a reason to refuse the arrangement, and it is also what keeps the
    * write inside one band when a client names a run from another.
@@ -4915,7 +4965,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       .map((id) => byId.get(id))
       .filter((run): run is Run => run !== undefined);
     const namedIds = new Set(named.map((run) => run.id));
-    const ordered = [...named, ...band.filter((run) => !namedIds.has(run.id))];
+    const arranged = namedIds.values();
+    const ordered = band.map((run) =>
+      namedIds.has(run.id) ? byId.get(arranged.next().value!)! : run,
+    );
     await this.runDao.applyPinnedOrder(ordered, em);
     const previews = await this.wireReads(ordered, em);
     return this.announceRefiled(
@@ -5039,7 +5092,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (unclosed !== null) {
         throw new BadRequestException(
           ARCHIVED_CARD_NOT_CLOSED,
-          `The thread is archived, but its card was not closed: ${
+          `The chat is archived, but its card was not closed: ${
             unclosed instanceof Error ? unclosed.message : String(unclosed)
           }`,
         );
@@ -5379,6 +5432,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // Same rule, same one place: nothing can read a deleted run's context.
       this.contexts.forget(runId);
       this.compactionBaselines.delete(runId);
+      this.connectorWarnings.delete(runId);
       // Nor send a notification about it.
       this.dropKeptHostTools(runId);
     }
@@ -5880,8 +5934,26 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // of this arm: a chat carries one now, and filing it under the default
       // account's key both starves the profile's panel and poisons the default
       // one with another subscription's servers.
-      this.mcpHarvest.record(agent, cwd, configDir, event.servers);
-      this.noteMcpMismatch(runId, agent, cwd, configDir, event.servers, null);
+      const copy = readRunAgentCopy(
+        (await this.runDao.getById(runId, this.em.fork()))?.agentCopy ?? null,
+      );
+      const allowListed =
+        copy?.mcpAllowed !== undefined &&
+        this.adapterFor(agent).getConfig().mcp.allowListUnavailableReason ===
+          null;
+      if (!allowListed) {
+        this.mcpHarvest.record(agent, cwd, configDir, event.servers);
+      }
+      this.noteMcpMismatch(
+        runId,
+        agent,
+        cwd,
+        configDir,
+        event.servers,
+        copy === null
+          ? null
+          : { allowListed, disabled: copy.mcpDisabled ?? [] },
+      );
       return;
     }
     if (event.type === 'session') {
@@ -7999,6 +8071,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const configDir = settings.configDir
         ? resolveValidConfigDir(settings.configDir)
         : undefined;
+      const agentCopy = readRunAgentCopy(settings.agentCopy);
+      this.assertAllowListHeld(agentKind, agentCopy);
       // The threshold handed to the CLI itself, where it has a control for one
       // — see `turnAutoCompact`. Resolved per turn rather than once per chat,
       // because the window it is a share of is learned from the turn that just
@@ -9295,6 +9369,39 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // would leave the figure blank for the whole gap between turns, which is
       // exactly when a reader is looking at what the last one cost.
       this.partials.startTurn(runId, SINGLE_AGENT_NODE);
+      const allowList = await untilAborted(
+        mcpAllowListOf(
+          {
+            names: agentCopy?.mcpAllowed,
+            agent: agentKind,
+            configDir: configDir ?? null,
+            cwd,
+            mcp: adapter.getConfig().mcp,
+          },
+          this.agentMcp,
+          (message) => this.logger.warn(message),
+        ),
+        startStop.signal,
+        STOPPED_BEFORE_LAUNCH,
+      );
+      const unreachable = allowList?.unreachable ?? [];
+      if (
+        unreachable.length > 0 &&
+        this.connectorWarnings.get(runId) !== unreachable.join(', ')
+      ) {
+        this.connectorWarnings.set(runId, unreachable.join(', '));
+        await this.persist(
+          this.em.fork(),
+          runId,
+          await this.seqs.reserve(runId),
+          'system',
+          null,
+          {
+            message: unreachableConnectorsNotice(unreachable),
+            severity: 'warning',
+          },
+        );
+      }
       const gateway =
         mcpEndpoint === null || port === null || callToken === null
           ? null
@@ -9307,7 +9414,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   agent: agentKind,
                   configDir: configDir ?? null,
                   cwd,
-                  memberDisabled: [],
+                  memberDisabled: agentCopy?.mcpRegistryDisabled ?? [],
                   readOnly: runsReadOnly(run),
                 }),
               ),
@@ -9339,6 +9446,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               toolsHidden: (this.geniroToolsMode?.mode ?? 'classic') === 'code',
               sameServers: gateway.sameServers,
             });
+      const mcpDisabled = [
+        ...new Set([
+          ...(agentCopy?.mcpDisabled ?? []),
+          ...(gateway?.cliOff ?? []),
+        ]),
+      ];
       const sameServers = gatewaySameServerPrompt(
         mcpGateway.length > 0 ? (gateway?.sameServers ?? []) : [],
         (this.geniroToolsMode?.mode ?? 'classic') === 'code',
@@ -9402,9 +9515,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // publish.
           ...(mcpEndpoint === null ? {} : { mcpEndpoint }),
           ...(mcpGateway.length > 0 ? { mcpGateway } : {}),
-          // A chat's only switches: the CLI's own copies of the servers moved
-          // into Geniro, while Geniro's copy is ready (D13, D19).
-          ...(gateway?.cliOff.length ? { mcpDisabled: gateway.cliOff } : {}),
+          // The saved agent's own switches, and the CLI's own copies of the
+          // servers moved into Geniro, while Geniro's copy is ready (D13, D19).
+          ...(mcpDisabled.length > 0 ? { mcpDisabled } : {}),
+          ...(allowList === undefined ? {} : { mcpAllowed: allowList.servers }),
           streamPartials: liveStream.partials,
           streamReasoning: liveStream.reasoning,
           images: attachments.map((attachment) => ({
@@ -9648,19 +9762,25 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // machine — a panel listing 15 servers belonging to
               // `.claude-work-personal` where the default profile's own
               // dial found 10.
-              this.mcpHarvest.record(
-                adapter.getConfig().kind,
-                cwd,
-                configDir ?? null,
-                event.servers,
-              );
+              // An allow-listed turn reports only its list, not the folder's servers.
+              if (allowList === undefined) {
+                this.mcpHarvest.record(
+                  adapter.getConfig().kind,
+                  cwd,
+                  configDir ?? null,
+                  event.servers,
+                );
+              }
               this.noteMcpMismatch(
                 runId,
                 adapter.getConfig().kind,
                 cwd,
                 configDir ?? null,
                 event.servers,
-                { allowListed: false, disabled: gateway?.cliOff ?? [] },
+                {
+                  allowListed: allowList !== undefined,
+                  disabled: mcpDisabled,
+                },
               );
               return;
             }

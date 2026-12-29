@@ -1,3 +1,4 @@
+import { Copy, Share2, Trash2, Unlink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -13,7 +14,10 @@ import type {
 import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
+import { FootLinks } from '../components/foot-links';
+import { HelpHint } from '../components/help-hint';
 import { useLiveValue } from '../components/live-value';
+import { LoadFailed } from '../components/load-state';
 import type { CliCopy } from '../components/mcp-section';
 import { SaveState } from '../components/save-state';
 import { Button } from '../components/ui/button';
@@ -21,6 +25,7 @@ import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
 import {
+  OwnValue,
   ValueRow,
   ValueRowControl,
   ValueRows,
@@ -33,11 +38,12 @@ import {
   describeDaemonError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { plural } from '../plural';
 import type { ProjectRef } from '../projects/use-projects';
 import { macDialogRow } from '../remote/on-your-mac';
 import { MemberBackup, MemberBackups } from '../teams/member-backups';
 import { MemberMcpRow } from '../teams/member-mcp-row';
-import { personOf } from '../teams/member-person';
+import { firstPhrase, shownName, splitName } from '../teams/member-person';
 import { MemberRunsOn } from '../teams/member-runs-on';
 import { MemberSheet, type MemberSheetBase } from '../teams/member-sheet';
 import { validateMember } from '../teams/member-validate';
@@ -77,6 +83,7 @@ import { useAgentPlaces } from './use-agent-places';
 export type LeaveAgent = () => Promise<boolean>;
 
 const EVERY_PROJECT = '';
+const CALLABLE = 'Other agents can call it';
 
 /** One saved agent beside the page: every edit is written on its own. */
 export function AgentPanel({
@@ -84,7 +91,6 @@ export function AgentPanel({
   client,
   wire,
   base,
-  agents,
   projects,
   active,
   fullScreen,
@@ -103,7 +109,6 @@ export function AgentPanel({
   wire: SavedAgentWire;
   /** The agent it is based on; null for one of its own. */
   base: SavedAgentWire | null;
-  agents: readonly SavedAgentWire[];
   /** Null while they load. */
   projects: readonly ProjectRef[] | null;
   active: boolean;
@@ -138,7 +143,7 @@ export function AgentPanel({
 
   const baseAgent = base?.agent ?? null;
   const member = runningAgent(wire.id, doc, baseAgent);
-  const issues = validateMember(member, 'agent');
+  const issues = validateMember(member);
 
   const save = useLatestCallback(async (): Promise<boolean> => {
     const sent = docRef.current;
@@ -277,19 +282,16 @@ export function AgentPanel({
   };
 
   const places = useAgentPlaces(api, wire.id);
-  const teamCount =
-    places.places?.filter((place) => place.kind === 'team').length ?? null;
-  const basedHere = agents.filter((entry) => entry.basedOn === wire.id);
+  const onlyTeams = places.places?.every((place) => place.kind === 'team');
+  const teams = places.places?.filter((place) => place.kind === 'team') ?? [];
   const project = projects?.find((entry) => entry.id === wire.projectId);
-  const where =
-    wire.projectId === null ? 'every project' : (project?.name ?? '');
-  const named = personOf(member.name || wire.id, member.role, false);
-  const baseNamed =
-    base === null ? null : personOf(base.agent.name, base.agent.role, false);
-  const person =
-    base === null
-      ? { name: named.name, job: joined(named.job, where) }
-      : { name: member.name, job: joined(baseNamed!.job, where) };
+  const named = shownName(member.name || wire.id, base?.agent.name);
+  const baseNamed = base === null ? null : splitName(base.agent.name);
+  const person = {
+    name: named.name,
+    title: named.job,
+    job: member.role?.trim() ?? '',
+  };
 
   const sheetBase: MemberSheetBase | null =
     base === null || doc.kind !== 'based'
@@ -308,7 +310,7 @@ export function AgentPanel({
             edit((current) => withExtra(current, text)),
           onReset: differsFromBase(doc) ? () => edit(followingBase) : null,
           asleep: wire.settingsAsleep
-            ? `Its own model settings were written for another CLI than ${baseNamed!.name} runs now, so they do not apply.`
+            ? `Its own model settings were written for another app than ${baseNamed!.name} runs now, so they do not apply.`
             : null,
         };
 
@@ -389,6 +391,10 @@ export function AgentPanel({
   );
 
   const reload = (): void => adopt(wire);
+  const quietState =
+    saveState === 'saving' || saveState === 'saved' ? (
+      <SaveState state={saveState} />
+    ) : undefined;
   const saveTrouble = stale ? (
     <SaveState state="changed-elsewhere" onReload={reload} />
   ) : saveState === 'failed' && error !== null ? (
@@ -397,8 +403,7 @@ export function AgentPanel({
 
   const toolsRow = (
     <MemberMcpRow
-      subject="agent"
-      title={`MCP servers — ${member.name}`}
+      title={`Connections — ${member.name}`}
       mcp={mcp}
       open={mcpOpen}
       onOpenChange={setMcpOpen}
@@ -429,7 +434,7 @@ export function AgentPanel({
               onChange: (mcpAllowed) => patch({ mcpAllowed }),
             }
       }
-      hint={nodeMcpHint('agent', Boolean(member.configDir))}
+      hint={nodeMcpHint(Boolean(member.configDir))}
       configDir={member.configDir ?? null}
       configDirUnavailableReason={configDirCapability.unavailableReasonFor(
         member.agent,
@@ -538,26 +543,37 @@ export function AgentPanel({
             teamSlug: wire.id,
           },
         )}
+        jobPlaceholder={baseNamed?.job || firstPhrase(member.role)}
+        {...(onChat === undefined ? {} : { onChat: () => onChat(wire.id) })}
         menuItems={[
-          ...(onChat === undefined
-            ? []
-            : [{ value: 'chat', label: 'Chat with it' }]),
           wire.basedOn === null
-            ? { value: 'based', label: 'New agent based on this…' }
-            : { value: 'independent', label: 'Make independent…' },
-          { value: 'export', label: 'Export…', ...macDialogRow() },
+            ? {
+                value: 'based',
+                label: `Make a copy that follows ${named.name}`,
+                icon: <Copy aria-hidden="true" />,
+              }
+            : {
+                value: 'independent',
+                label: `Stop following ${baseNamed?.name ?? 'its base'}`,
+                icon: <Unlink aria-hidden="true" />,
+              },
+          {
+            value: 'export',
+            label: 'Export to a file',
+            icon: <Share2 aria-hidden="true" />,
+            ...macDialogRow(),
+          },
           {
             value: 'delete',
             label: 'Delete agent',
+            icon: <Trash2 aria-hidden="true" />,
             tone: 'destructive' as const,
           },
         ]}
         onMenu={(value) => {
           setRefusal(null);
           setInUse(false);
-          if (value === 'chat') {
-            onChat?.(wire.id);
-          } else if (value === 'based') {
+          if (value === 'based') {
             onNewBasedOn(wire);
           } else if (value === 'export') {
             // The file is written from the disk, so what is typed goes first.
@@ -578,58 +594,11 @@ export function AgentPanel({
         }}
         after={(open) => (
           <>
-            <ValueRows>
-              <ValueRowControl
-                label={
-                  <span
-                    className={
-                      doc.kind === 'based' && doc.changes.callable !== undefined
-                        ? 'font-semibold'
-                        : undefined
-                    }>
-                    Can be called by other agents
-                  </span>
-                }>
-                <Switch
-                  aria-label="Can be called by other agents"
-                  checked={callableOf(doc, base?.callable ?? false)}
-                  onCheckedChange={(callable) =>
-                    edit((current) => withCallable(current, callable))
-                  }
-                />
-              </ValueRowControl>
-              <p className="m-0 px-[14px] py-[9px] text-[12px] leading-[18px] text-muted-foreground max-sm:text-[13px]">
-                Chats and its own teams can call it either way.
-              </p>
-            </ValueRows>
-            <ValueRows>
-              <ValueRow
-                label="In teams"
-                data-view="places"
-                value={
-                  teamCount === null
-                    ? undefined
-                    : teamCount === 0
-                      ? 'No teams'
-                      : `${teamCount} ${teamCount === 1 ? 'team' : 'teams'}`
-                }
-                onClick={() => open({ name: 'places' })}
-              />
-              {basedHere.length === 0 ? null : (
-                <ValueRow
-                  label="Based on it"
-                  value={basedHere.map((entry) => entry.agent.name).join(', ')}
-                  onClick={() =>
-                    basedHere.length === 1
-                      ? onOpenAgent(basedHere[0]!.id)
-                      : open({ name: 'places' })
-                  }
-                />
-              )}
+            <ValueRows title="Used in">
               <Select
                 variant="row"
-                rowLabel="Lives in"
-                aria-label="Lives in"
+                rowLabel="Available in"
+                aria-label="Available in"
                 value={wire.projectId ?? EVERY_PROJECT}
                 groups={[
                   {
@@ -655,11 +624,81 @@ export function AgentPanel({
                 ]}
                 onValueChange={(value) => void move(value)}
               />
+              <ValueRowControl
+                label={
+                  <span
+                    className={
+                      doc.kind === 'based' && doc.changes.callable !== undefined
+                        ? 'font-semibold'
+                        : undefined
+                    }>
+                    {CALLABLE}
+                  </span>
+                }
+                hint={
+                  <HelpHint subject={CALLABLE} reach="words">
+                    Chats and its own teams can call it either way.
+                  </HelpHint>
+                }>
+                <Switch
+                  aria-label={CALLABLE}
+                  checked={callableOf(doc, base?.callable ?? false)}
+                  onCheckedChange={(callable) =>
+                    edit((current) => withCallable(current, callable))
+                  }
+                />
+              </ValueRowControl>
+              <ValueRow
+                label="Email on commits"
+                data-view="commit"
+                value={
+                  <OwnValue
+                    own={
+                      doc.kind === 'based' &&
+                      doc.changes.commitEmail !== undefined
+                    }>
+                    {member.commitEmail ?? 'Automatic'}
+                  </OwnValue>
+                }
+                onClick={() => open({ name: 'commit' })}
+              />
+              {onlyTeams === false ? (
+                <ValueRow
+                  label="Places"
+                  data-view="places"
+                  value={String(places.places?.length)}
+                  onClick={() => open({ name: 'places' })}
+                />
+              ) : null}
             </ValueRows>
+            {places.places === null && places.error !== null ? (
+              <LoadFailed
+                layout="inline"
+                what="the teams it is in"
+                message={places.error}
+                onRetry={places.reload}
+              />
+            ) : null}
+            {onlyTeams === true && teams.length > 0 ? (
+              <div className="flex flex-col gap-[4px]">
+                <FootLinks
+                  lead={`In ${plural(teams.length, 'team', 'teams')}:`}
+                  links={teams.map((place) => ({
+                    key: place.id,
+                    label: place.name,
+                    onPress: () => onOpenTeam(place.id),
+                  }))}
+                />
+                <p className="m-0 type-description text-muted-foreground">
+                  A change to the agent reaches every one of them.
+                </p>
+              </div>
+            ) : null}
           </>
         )}
         uploadAvatar={uploadAvatar}
         saveTrouble={saveTrouble}
+        saveState={quietState}
         pendingTexts={pendingTexts}
         onPatch={patch}
         onClose={onClose}
@@ -689,16 +728,16 @@ export function AgentPanel({
       </ConfirmDialog>
       <ConfirmDialog
         open={asking === 'independent'}
-        title={`Make ${member.name} independent?`}
-        confirmLabel="Make independent"
+        title={`Stop following ${baseNamed?.name ?? 'its base'}?`}
+        confirmLabel="Stop following"
         confirmVariant="default"
         busyLabel="Working…"
         busy={busy}
         error={refusal}
         onCancel={() => setAsking(null)}
         onConfirm={() => void confirm()}>
-        It keeps everything it has now and stops following{' '}
-        {baseNamed?.name ?? 'its base'}. Later changes there no longer reach it.
+        {named.name} keeps everything it has now. Later changes to{' '}
+        {baseNamed?.name ?? 'its base'} no longer reach it.
         {project === undefined
           ? ''
           : ` In ${project.name} it is still offered instead of ${baseNamed?.name ?? 'its base'}.`}
@@ -723,8 +762,4 @@ export function AgentPanel({
 function namedElsewhere(err: unknown): boolean {
   const code = daemonErrorCode(err);
   return code === 'LIBRARY_IN_USE' || code === 'AGENT_HAS_BASED';
-}
-
-function joined(job: string, where: string): string {
-  return [job, where].filter((part) => part !== '').join(' · ');
 }

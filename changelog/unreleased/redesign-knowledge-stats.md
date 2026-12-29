@@ -10,6 +10,6 @@
 
 ### Improved
 
-- **Knowledge:** one page with the list and the open document side by side; review, history and editing happen on the document itself, with Write and Preview and a count of added and removed lines
+- **Knowledge:** review, history and editing happen on the document itself, with Write and Preview and a count of added and removed lines
 - **Knowledge:** search highlights the words it matched, and the filters show how many documents each holds
 - **Stats:** four leading figures pick what the chart draws, one table shows where the spend went, and money is drawn in neutral ink

@@ -30,6 +30,7 @@ import {
   type ThreadAttention,
   type ThreadFlagMark,
 } from '../components/thread-labels';
+import type { WorkingChat } from './inbox-store';
 import { type ManagerRunReading, managerStatusOf } from './manager-status';
 
 export type ThreadCardStatus =
@@ -304,7 +305,7 @@ export const MANAGER_TITLE = 'Manager';
 
 /** The manager as transcripts head it. */
 export function managerIdentityOf(
-  manager: Pick<RunDto, 'agentKind'> & ManagerRunReading,
+  manager: Pick<RunDto, 'agentKind' | 'workerName'> & ManagerRunReading,
   identities: readonly AgentIdentityCapability[],
 ): ThreadIdentity {
   const { kind, text } = managerStatusOf(manager);
@@ -320,9 +321,10 @@ export function managerIdentityOf(
       glyph: kind,
     },
     agentLabel:
-      manager.agentKind === null || manager.agentKind === undefined
+      manager.workerName ??
+      (manager.agentKind === null || manager.agentKind === undefined
         ? null
-        : agentShortName(identities, manager.agentKind),
+        : agentShortName(identities, manager.agentKind)),
     isTeam: false,
     boardCard: null,
     project: null,
@@ -348,7 +350,7 @@ export function threadIdentityOf(
   const attention = attentionOf(card, now);
   const flag = flagMarkOf(card, status, decisions.has(run.id));
   return {
-    title: run.title ?? 'Untitled thread',
+    title: run.title ?? 'Untitled chat',
     face: faceOf(card, identities, teams),
     pullRequest: pullRequestOf(card, pullRequest),
     workplace: run.workplace ?? null,
@@ -383,7 +385,9 @@ export function threadIdentityOf(
 /** Every board thread, and the manager, as transcripts head them. */
 export function threadIdentitiesOf(
   cards: readonly BoardThread[],
-  manager: (Pick<RunDto, 'id' | 'agentKind'> & ManagerRunReading) | null,
+  manager:
+    | (Pick<RunDto, 'id' | 'agentKind' | 'workerName'> & ManagerRunReading)
+    | null,
   pullRequestOf: (card: CommandCenterCard) => PullRequestInfo | null,
   identities: readonly AgentIdentityCapability[],
   teams: ReadonlyMap<string, TeamFace>,
@@ -407,6 +411,17 @@ export function threadIdentitiesOf(
     manager === null
       ? threads
       : [[manager.id, managerIdentityOf(manager, identities)], ...threads],
+  );
+}
+
+/** The threads counted under Working, worded as their heads word them. */
+export function workingChatsOf(
+  identities: ReadonlyMap<string, ThreadIdentity>,
+): WorkingChat[] {
+  return [...identities].flatMap(([runId, { title, status }]) =>
+    status?.attention === 'working' && status.glyph
+      ? [{ runId, title, status: status.glyph, text: status.text }]
+      : [],
   );
 }
 

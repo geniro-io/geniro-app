@@ -102,7 +102,7 @@ type Story = StoryObj<typeof meta>;
 
 const pinPanel: Story['play'] = async ({ canvasElement }) => {
   await userEvent.click(
-    within(canvasElement).getByRole('button', { name: /^Threads working · / }),
+    within(canvasElement).getByRole('button', { name: /^Chats at work · / }),
   );
 };
 

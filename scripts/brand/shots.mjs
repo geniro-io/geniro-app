@@ -153,7 +153,7 @@ function appProcesses(now) {
       thread(
         'offline-cache',
         'Pick a store for the offline cache',
-        ['cursor'],
+        ['cursor-agent'],
         52.1,
       ),
     ],
@@ -215,6 +215,11 @@ export const ALWAYS_MOCKED = [
     pattern: '*/v1/agents/vocabulary*',
     body: (real) => ({ ...real, models: README_MODELS }),
   },
+  {
+    url: '/v1/library-migration(\\?|$)',
+    pattern: '*/v1/library-migration*',
+    body: () => ({ report: null }),
+  },
 ];
 
 /** A whole turn: the user's message, the card the agent answered with, and the turn's end. */
@@ -224,11 +229,19 @@ const turn = (card) => [
   '[data-slot="turn-end"]',
 ];
 
-const sidePanel = [
+const openDetails = [
   {
-    eval: `(() => { const b = document.querySelector('button[aria-label="Side panel"]'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); })()`,
+    eval: `(() => { const b = document.querySelector('button[aria-label="Details"]'); if (b && b.getAttribute('aria-pressed') !== 'true') b.click(); })()`,
   },
-  { text: 'Agents' },
+  { waitFor: '[data-slot="thread-details"]' },
+];
+const agentsPanel = [
+  openDetails[0],
+  { waitFor: '[data-slot="details-agents"], [data-slot="agent-rows"]' },
+  {
+    eval: `document.querySelector('button[data-slot="details-agents"]')?.click()`,
+  },
+  { waitFor: '[data-slot="agent-rows"]' },
 ];
 
 const SYNTHETIC_HOST = 'acme-mac.local';
@@ -260,8 +273,8 @@ async function maskRemoteAccess({ evaluate }) {
     const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       node.textContent = node.textContent
-        .replace(/http:\\/\\/[^\\s/:]+\\.local:/g, 'http://${SYNTHETIC_HOST}:')
-        .replace(/http:\\/\\/\\d+\\.\\d+\\.\\d+\\.\\d+:/g, 'http://${SYNTHETIC_ADDRESS}:');
+        .replace(/[^\\s/:]+\\.local(?=:)/g, '${SYNTHETIC_HOST}')
+        .replace(/\\b\\d{1,3}(?:\\.\\d{1,3}){3}(?=:)/g, '${SYNTHETIC_ADDRESS}');
     }
     const svg = main.querySelector('svg[role="img"][viewBox]');
     if (!svg) throw new Error('no QR code on the page');
@@ -270,6 +283,9 @@ async function maskRemoteAccess({ evaluate }) {
     svg.querySelector('rect').setAttribute('width', '${dimension}');
     svg.querySelector('rect').setAttribute('height', '${dimension}');
     svg.querySelector('path').setAttribute('d', '${d}');
+    const hosts = main.innerText.match(/[^\\s/:]+\\.local\\b|\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b/g) ?? [];
+    const real = hosts.filter((h) => h !== '${SYNTHETIC_HOST}' && h !== '${SYNTHETIC_ADDRESS}');
+    if (real.length > 0) throw new Error(real.length + ' address(es) left unmasked');
   })()`);
 }
 
@@ -283,12 +299,12 @@ const noSidePanel = [
 
 const darkTheme = [
   { go: '#/settings/general' },
-  { waitText: 'Appearance' },
+  { waitText: 'Theme' },
   { text: 'Dark' },
 ];
 const lightTheme = [
   { go: '#/settings/general' },
-  { waitText: 'Appearance' },
+  { waitText: 'Theme' },
   { text: 'Light' },
 ];
 
@@ -334,9 +350,9 @@ const SLIDE_SHOTS = [
     [
       { go: chat('saved-searches') },
       { waitText: 'Both halves fit together' },
-      ...sidePanel,
+      ...agentsPanel,
     ],
-    [slot('stage-change', 0), slot('block-body', 0), slot('stage-change', 1)],
+    [slot('stage-change', 0), slot('call-card', 0), slot('stage-change', 1)],
     [12, 0, 25, 12],
     { width: 384 },
   ),
@@ -366,9 +382,9 @@ const SLIDE_SHOTS = [
     [
       { go: chat('saved-searches') },
       { waitText: 'Both halves fit together' },
-      ...sidePanel,
+      ...agentsPanel,
     ],
-    [slot('agent-head', 0), slot('agent-head', 3)],
+    [slot('agent-row', 0), slot('agent-row', 3)],
     [4, 8, 4, 8],
   ),
   slide(
@@ -378,7 +394,7 @@ const SLIDE_SHOTS = [
       { go: `#/tasks/${WEB_PROJECT}` },
       { waitText: 'Release dashboard for v2.4' },
     ],
-    [slot('tasks-view')],
+    [slot('tasks-page')],
     0,
     { width: 500, height: 398 },
   ),
@@ -393,7 +409,7 @@ const SLIDE_SHOTS = [
   slide(
     'stats',
     DESK,
-    [{ go: '#/stats' }, { waitText: 'Where it went' }],
+    [{ go: '#/settings/usage' }, { waitText: 'Where it went' }],
     [slot('kpi-tile', 0), slot('kpi-tile', 1), slot('figure-block', 0)],
     [8, 0, 8, 8],
     { width: 498, height: 406 },
@@ -444,16 +460,16 @@ export const SHOTS = [
   {
     name: 'stats',
     out: `${DOCS}/stats.png`,
-    steps: [{ go: '#/stats' }, { waitText: 'Where it went' }],
+    steps: [{ go: '#/settings/usage' }, { waitText: 'Where it went' }],
   },
   {
     name: 'tasks-board',
     out: `${DOCS}/tasks-board.png`,
     steps: [
       { eval: `localStorage.setItem('geniro:board:types-notice', '1')` },
-      { go: `#/tasks/${WEB_PROJECT}` },
+      { go: '#/tasks' },
       { waitText: 'Release dashboard for v2.4' },
-      { waitText: 'Checkout never loses an order' },
+      { waitText: 'Rate limits per API key' },
     ],
   },
   {
@@ -480,8 +496,9 @@ export const SHOTS = [
     steps: [
       { go: '#/teams/dev-team' },
       { waitFor: '[data-slot="person-card"]' },
-      { click: '[data-section-row="stages"]' },
-      { waitFor: '[data-slot="team-stages"]' },
+      { click: '[data-slot="stage-card"]' },
+      { waitText: 'What to do' },
+      { hover: [1100, 20] },
     ],
   },
   {
@@ -490,7 +507,7 @@ export const SHOTS = [
     steps: [
       { go: chat('saved-searches') },
       { waitText: 'Both halves fit together' },
-      ...sidePanel,
+      ...agentsPanel,
     ],
   },
   {
@@ -499,7 +516,7 @@ export const SHOTS = [
     steps: [
       { go: chat('rate-limit') },
       { waitText: 'The limiter is in' },
-      ...sidePanel,
+      ...openDetails,
     ],
   },
   {
@@ -515,7 +532,7 @@ export const SHOTS = [
   {
     name: 'settings',
     out: `${DOCS}/settings.png`,
-    steps: [{ go: '#/settings/general' }, { waitText: 'Appearance' }],
+    steps: [{ go: '#/settings/general' }, { waitText: 'Theme' }],
   },
   {
     name: 'sharing',
@@ -528,7 +545,7 @@ export const SHOTS = [
     steps: [
       { go: '#/settings/remote-access' },
       { click: remoteSwitch },
-      { waitText: 'Open on a device' },
+      { waitText: 'Pair a phone' },
       { run: maskRemoteAccess },
       { hover: [1100, 20] },
     ],
@@ -541,7 +558,7 @@ export const SHOTS = [
       { go: '#/chats' },
       { click: '[data-slot="new-chat-button"]' },
       { waitText: 'What are we building?' },
-      { click: 'button[aria-label="Saved configurations"]' },
+      { click: 'button[aria-label="Saved setups"]' },
     ],
   },
   {
@@ -551,8 +568,8 @@ export const SHOTS = [
       { go: chat('saved-searches') },
       { waitText: 'Both halves fit together' },
       { text: 'More actions' },
-      { text: 'Where the run went' },
-      { waitText: 'Where the run went' },
+      { text: 'Time and cost' },
+      { waitFor: '[data-slot="waterfall-who-worked"]' },
       { hover: [1100, 20] },
     ],
   },
@@ -577,8 +594,9 @@ export const SHOTS = [
     view: { width: 1440, height: 1100 },
     steps: [
       { go: '#/chats' },
-      { click: '[data-slot="app-usage-trigger"]' },
-      { waitText: 'Split by thread' },
+      { click: '[data-slot="activity-trigger"]' },
+      { click: '[data-row="mac"]' },
+      { waitText: 'Split by chat' },
     ],
     clip: { selector: '[data-slot="popover-panel"]', pad: 0 },
   },
@@ -656,10 +674,7 @@ export const SHOTS = [
     out: `${DOCS}/practice.png`,
     steps: [
       { go: '#/settings/general' },
-      {
-        click:
-          'button[title="Make the sample threads and open the practice beside Chats"]',
-      },
+      { click: '[data-setting-id="general.practice"] button' },
       { waitFor: '[aria-label="Practice"]' },
       { go: '#/chats' },
       { waitFor: '[aria-label="Practice steps"]' },

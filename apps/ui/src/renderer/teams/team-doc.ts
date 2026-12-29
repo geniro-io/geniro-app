@@ -10,10 +10,7 @@ import { randomId } from '../random-id';
 import { audienceOf } from './member-schema';
 
 /** The team-level fields the meta form edits, as a save writes them. */
-export type TeamMeta = Pick<
-  Team,
-  'name' | 'description' | 'maxActiveTurns' | 'stages'
->;
+export type TeamMeta = Pick<Team, 'name' | 'description' | 'stages'>;
 
 /**
  * A team as a save writes it: the name trimmed (never empty), a blank

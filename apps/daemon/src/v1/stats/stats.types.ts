@@ -1099,6 +1099,7 @@ export const ThreadMetricsSchema = z
     goals: GoalFiguresSchema,
     outcomes: ThreadOutcomeCountsSchema,
     tools: z.array(ToolUseSchema).describe('most called first'),
+    toolCalls: z.number().describe('finished calls of every tool'),
     mcpServers: z.array(McpServerUseSchema).describe('most called first'),
     stages: z.array(StageFiguresSchema),
     calls: z
@@ -1150,6 +1151,9 @@ export const UsageStatsWireSchema = z.object({
     .describe(
       "spend the app made for itself, keyed by purpose: `lessons` is the hidden lessons reflections, `cache_warmup` the prompt-cache warm-ups of waiting team leads, `suggested_reply` the drafts of the user's next message, `thread_title` the naming of threads, `memory_question` the questions about memory entries, `plugin` the agent steps of plugins; the user's own work is in no row",
     ),
+  ownRequests: ChatTotalsWireSchema.describe(
+    'the rows of `byPurpose` added up, the prompt-cache warm-ups left out: what Geniro asked the agents for on its own',
+  ),
   metrics: ThreadMetricsSchema.describe(
     'the threads started in the period: goals, outcomes, and every tool and MCP server called in it',
   ),

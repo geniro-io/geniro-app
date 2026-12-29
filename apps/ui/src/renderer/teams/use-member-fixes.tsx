@@ -78,7 +78,7 @@ function McpFixDialog({
     <McpDialogButton
       variant="chip"
       className="hidden"
-      title="MCP servers"
+      title="Connections"
       open
       onOpenChange={(open) => {
         if (!open) {
@@ -163,6 +163,7 @@ function AccountSignInDialog({
 export function useMemberFixes({
   apis,
   client = null,
+  agentLabelOf,
   openMember,
   openAgentSettings,
   openMcpServers,
@@ -172,6 +173,8 @@ export function useMemberFixes({
 }: {
   apis: DaemonApis | null;
   client?: DaemonClient | null;
+  /** What an app is called on screen. */
+  agentLabelOf: (agent: CliKind) => string;
   openMember: (memberId: string, poolMember: number | null) => void;
   openAgentSettings: () => void;
   /** Opens the MCP servers page, where Geniro's own servers are fixed. */
@@ -244,25 +247,28 @@ export function useMemberFixes({
         return agent === null || apis === null
           ? undefined
           : {
-              label: 'Open MCP',
+              label: 'Open Connections',
               run: () => openMcp(problem, agent, null),
             };
       case 'mcp_needs_auth':
         return agent === null || apis === null
           ? undefined
           : {
-              label: problem.server === null ? 'Open MCP' : 'Sign in',
+              label:
+                problem.server === null
+                  ? 'Open Connections'
+                  : `Sign in to ${problem.server}`,
               run: () => openMcp(problem, agent, problem.server),
             };
       case 'mcp_duplicate':
         return agent === null || apis === null
           ? undefined
           : {
-              label: 'Open MCP',
+              label: 'Open Connections',
               run: () => openMcp(problem, agent, problem.server),
             };
       case 'mcp_geniro_problem':
-        return { label: 'Open MCP servers', run: openMcpServers };
+        return { label: 'Open Connections', run: openMcpServers };
       case 'signed_out':
       case 'sign_in_unknown':
         if (problem.loginUnreadable === true) {
@@ -271,7 +277,7 @@ export function useMemberFixes({
         return agent === null || apis === null
           ? undefined
           : {
-              label: 'Sign in',
+              label: `Sign in to ${agentLabelOf(agent)}`,
               run: () => void login.start(agent, problem.configDir),
             };
       case 'cli_missing':
@@ -279,7 +285,7 @@ export function useMemberFixes({
         return { label: 'Open Settings', run: openAgentSettings };
       case 'profile_missing':
         return {
-          label: 'Choose profile',
+          label: 'Choose account',
           run: () => openMember(problem.memberId, problem.poolMember),
         };
       case 'model_not_offered':
@@ -289,7 +295,7 @@ export function useMemberFixes({
         };
       case 'effort_not_offered':
         return {
-          label: 'Choose effort',
+          label: 'Choose thinking',
           run: () => openMember(problem.memberId, problem.poolMember),
         };
       case 'no_trigger':

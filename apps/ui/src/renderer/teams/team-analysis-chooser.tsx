@@ -13,7 +13,7 @@ export function analysisSummary(summary: TeamAnalysisSummary): string {
     summary.recommendations === null
       ? 'no recommendations yet'
       : `${summary.recommendations} recommendation${summary.recommendations === 1 ? '' : 's'}`;
-  const runs = `${summary.runsAnalysed} run${summary.runsAnalysed === 1 ? '' : 's'} read`;
+  const runs = `${summary.runsAnalysed} chat${summary.runsAnalysed === 1 ? '' : 's'} read`;
   return `${items} · ${runs}`;
 }
 
@@ -28,7 +28,7 @@ function entryOf(summary: TeamAnalysisSummary): HistoryEntry {
 }
 
 /**
- * "Analyze & improve" on a team that has analysed before: continue its latest
+ * "Improve from past chats" on a team that has analysed before: continue its latest
  * analysis or start a new one, over its earlier analyses.
  */
 export function TeamAnalysisChooser({
@@ -47,8 +47,8 @@ export function TeamAnalysisChooser({
   onNew: () => void;
 }): React.JSX.Element {
   const copy: HistoryChooserCopy = {
-    title: 'Analyze & improve',
-    intro: `${teamName} has been analysed before. Continue the latest analysis, or start a new one on the team as it is now and its newest runs.`,
+    title: 'Improve from past chats',
+    intro: `${teamName} has been analysed before. Continue the latest analysis, or start a new one on the team as it is now and its newest chats.`,
     latestHeading: (date) => `Analysis from ${date}`,
     openTitle: 'Open this analysis',
     restoreTitle: 'Bring this analysis back from the archive and open it',

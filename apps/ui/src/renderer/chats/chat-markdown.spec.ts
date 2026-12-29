@@ -207,8 +207,8 @@ describe('chatToMarkdown', () => {
       ]),
     );
 
-    expect(out).toContain('**⏸ turn interrupted — geniro continued it**');
-    expect(out.match(/\*\*⊘ turn cancelled\*\*/g)).toHaveLength(1);
+    expect(out).toContain('**⏸ reply interrupted — Geniro continued it**');
+    expect(out.match(/\*\*⊘ reply cancelled\*\*/g)).toHaveLength(1);
   });
 
   it('exports a team note as its kind, author, number and text, naming the note it replaces', () => {
@@ -304,7 +304,7 @@ describe('chatToMarkdown', () => {
     });
     const out = chatToMarkdown(doc([settle]));
 
-    expect(out).toContain('turn settled');
+    expect(out).toContain('reply settled');
     expect(out).not.toContain('turn complete**');
   });
 
@@ -427,13 +427,13 @@ describe('chatToMarkdown', () => {
     const out = chatToMarkdown(teamDoc([launch, inside, orphan]));
 
     expect(headingOf(out, inside.seq)).toContain(
-      '· engineer · call-1 · sub-agent "Self-review: bugs" · seq',
+      '· engineer · call-1 · helper "Self-review: bugs" · seq',
     );
     expect(headingOf(out, orphan.seq)).toContain(
-      '· engineer · sub-agent Q7xk2p · seq',
+      '· engineer · helper Q7xk2p · seq',
     );
     // The launch itself is the node's own call, not the delegate's.
-    expect(headingOf(out, launch.seq)).not.toContain('sub-agent');
+    expect(headingOf(out, launch.seq)).not.toContain('helper');
   });
 
   it('files a node-less row under the chat’s agent, but under the RUN in a team', () => {

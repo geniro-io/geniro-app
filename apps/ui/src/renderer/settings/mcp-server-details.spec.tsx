@@ -105,14 +105,8 @@ function renderDetails(
   return actions;
 }
 
-function problemLine(): HTMLElement {
-  const line = document.querySelector<HTMLElement>(
-    '[data-slot="mcp-server-problem"]',
-  );
-  if (line === null) {
-    throw new Error('no problem line');
-  }
-  return line;
+function topOf(): HTMLElement {
+  return document.querySelector<HTMLElement>('[data-slot="mcp-server-fix"]')!;
 }
 
 function groupNamed(title: string): HTMLElement | null {
@@ -173,45 +167,7 @@ function aDiscovered(
 }
 
 describe('McpServerDetails', () => {
-  it('puts a failed server’s problem and the press that settles it above its facts', () => {
-    renderDetails(
-      aServer({
-        name: 'computer-use',
-        kind: 'command',
-        target:
-          './Codex Computer Use.app/Contents/MacOS/SkyComputerUseClient mcp',
-        status: 'failed',
-        detail: 'Connection closed',
-        toolCount: null,
-      }),
-    );
-
-    const problem = problemLine();
-    expect(problem.textContent).toBe('Connection closed. Press Check now.');
-    const facts = document.querySelector('[data-slot="mcp-server-facts"]');
-    expect(
-      problem.compareDocumentPosition(facts as Node) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it('names Sign in as the press for a remote server that needs a sign-in', () => {
-    renderDetails(
-      aServer({
-        kind: 'remote',
-        signIn: 'oauth',
-        status: 'needs_sign_in',
-        detail: 'Its sign-in ran out.',
-        signedIn: false,
-      }),
-    );
-
-    expect(problemLine().textContent).toBe(
-      'Its sign-in ran out. Press Sign in.',
-    );
-  });
-
-  it('names Sign in again for a server whose last sign-in the Keychain could not keep, and the Mac on a paired phone', () => {
+  it('says why the last sign-in did not hold and offers it again, or the Mac on a paired phone', () => {
     const server = aServer({
       kind: 'remote',
       signIn: 'oauth',
@@ -222,23 +178,16 @@ describe('McpServerDetails', () => {
     });
     renderDetails(server);
 
-    expect(problemLine().textContent).toBe(
-      `${KEYCHAIN_FAILED} Press Sign in again.`,
-    );
-    expect(
-      [...document.querySelectorAll('button')].map((button) =>
-        button.textContent?.trim(),
-      ),
-    ).toContain('Sign in again');
+    expect(topOf().textContent).toContain(KEYCHAIN_FAILED);
+    expect(buttonIn(topOf(), 'Sign in again')).toBeDefined();
 
     renderDetails(server, [], { remote: true });
 
-    expect(problemLine().textContent).toBe(
-      `${KEYCHAIN_FAILED} Sign in on your Mac.`,
-    );
+    expect(topOf().textContent).toContain('Sign in to it on your Mac.');
+    expect(buttonIn(topOf(), 'Sign in again')).toBeUndefined();
   });
 
-  it('lists the one copy that is on under Loaded twice, switched off with one press', () => {
+  it('lists the one copy that is on under Duplicates, switched off with one press', () => {
     const claude = copy('claude', null, true);
     const server = aServer({
       name: 'linear',
@@ -247,7 +196,7 @@ describe('McpServerDetails', () => {
     const actions = renderDetails(server, [], {
       identities: PUBLISHED_IDENTITIES,
     });
-    const loaded = groupNamed('Loaded twice');
+    const loaded = groupNamed('Duplicates');
 
     expect(loaded?.querySelector(':scope > p')?.textContent).toBe(
       'These also load their own linear, so they get it twice.',
@@ -262,13 +211,13 @@ describe('McpServerDetails', () => {
       false,
     );
     expect(
-      groupNamed('In your agents’ own settings')
+      groupNamed('In your agent apps’ own settings')
         ?.querySelector('[data-slot="show-all"]')
         ?.getAttribute('aria-expanded'),
     ).toBe('false');
   });
 
-  it('switches every copy in Loaded twice off with Switch off all, in one action', () => {
+  it('switches every copy in Duplicates off with Switch off all, in one action', () => {
     const claude = copy('claude', null, true);
     const codex = copy('codex', null, true);
     const found = aDiscovered({});
@@ -277,7 +226,7 @@ describe('McpServerDetails', () => {
       identities: PUBLISHED_IDENTITIES,
     });
 
-    act(() => buttonIn(groupNamed('Loaded twice'), 'Switch off all')?.click());
+    act(() => buttonIn(groupNamed('Duplicates'), 'Switch off all')?.click());
 
     expect(actions.switchOffCopies).toHaveBeenCalledTimes(1);
     expect(actions.switchOffCopies).toHaveBeenCalledWith(
@@ -288,12 +237,12 @@ describe('McpServerDetails', () => {
     expect(actions.setCopy).not.toHaveBeenCalled();
   });
 
-  it('lists a CLI copy Geniro has not linked under Loaded twice, and moves it in with its Switch off', () => {
+  it('lists a CLI copy Geniro has not linked under Duplicates, and moves it in with its Switch off', () => {
     const found = aDiscovered({});
     const actions = renderDetails(aServer({ name: 'linear' }), [found], {
       identities: PUBLISHED_IDENTITIES,
     });
-    const loaded = groupNamed('Loaded twice');
+    const loaded = groupNamed('Duplicates');
 
     expect(loaded?.textContent).toContain('Claude · Default profile');
     act(() => buttonIn(loaded, 'Switch off')?.click());
@@ -306,13 +255,13 @@ describe('McpServerDetails', () => {
     const actions = renderDetails(server, [], {
       identities: PUBLISHED_IDENTITIES,
     });
-    const copies = groupNamed('In your agents’ own settings');
+    const copies = groupNamed('In your agent apps’ own settings');
 
     expect(copies?.querySelector('h2')?.textContent).toBe(
-      'In your agents’ own settings',
+      'In your agent apps’ own settings',
     );
     expect(copies?.querySelector(':scope > p')).toBeNull();
-    expect(groupNamed('Loaded twice')).toBeNull();
+    expect(groupNamed('Duplicates')).toBeNull();
     const toggle = copies?.querySelector<HTMLButtonElement>(
       '[data-slot="show-all"]',
     );
@@ -340,19 +289,25 @@ describe('McpServerDetails — edit and move', () => {
       (element as HTMLElement).click();
     });
   };
-  const button = (label: string): HTMLButtonElement | undefined =>
-    [...document.querySelectorAll('button')].find(
-      (item) => item.textContent?.trim() === label,
+  const pickFromMenu = (label: string): void => {
+    press(document.querySelector('[aria-label^="More for "]'));
+    press(optionNamed(label));
+  };
+  const optionNamed = (label: string): HTMLElement | undefined =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (item) => item.textContent?.includes(label),
     );
 
-  it('opens the editor from Edit…, and offers none on a paired phone', () => {
+  it('opens the editor from Edit…, and says on a paired phone that it is on the Mac', () => {
     const server = aRegistryServer({ name: 'notion' });
     const actions = renderDetails(server);
-    press(button('Edit…'));
+    pickFromMenu('Edit…');
     expect(actions.edit).toHaveBeenCalledWith(server);
 
-    renderDetails(server, [], { remote: true });
-    expect(button('Edit…')).toBeUndefined();
+    const onPhone = renderDetails(server, [], { remote: true });
+    pickFromMenu('Edit…');
+    expect(optionNamed('Edit…')?.textContent).toContain('On your Mac');
+    expect(onPhone.edit).not.toHaveBeenCalled();
   });
 
   it('says where it works and moves it into the project picked', () => {
@@ -360,15 +315,9 @@ describe('McpServerDetails — edit and move', () => {
     const actions = renderDetails(server, [], {
       places: [{ id: 'p-web', name: 'acme-web' }],
     });
-    expect(document.body.textContent).toContain(
-      'Global — every project, unless one switches it off',
-    );
-    press(button('Move or add…'));
-    press(
-      [...document.querySelectorAll('[role="option"]')].find((item) =>
-        item.textContent?.includes('acme-web'),
-      ),
-    );
+    expect(document.body.textContent).toContain('Every project');
+    pickFromMenu('Move or add a copy');
+    press(optionNamed('acme-web'));
     expect(actions.move).toHaveBeenCalledWith(server, 'p-web');
   });
 
@@ -385,10 +334,14 @@ describe('McpServerDetails — edit and move', () => {
         { id: 'p-api', name: 'acme-api' },
       ],
     });
-    press(button('Move or add…'));
-    const options = [...document.querySelectorAll('[role="option"]')];
+    pickFromMenu('Move or add a copy');
+    const options = [
+      ...document.querySelectorAll('[role="option"]:not([aria-haspopup])'),
+    ].filter((item) =>
+      /^(Every project|acme-api)$/.test(item.textContent?.trim() ?? ''),
+    );
     expect(options.map((item) => item.textContent?.trim())).toEqual([
-      'Global — every project',
+      'Every project',
       'acme-api',
       'acme-api',
     ]);

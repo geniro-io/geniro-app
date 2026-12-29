@@ -31,7 +31,7 @@ export const ThemePinned: Story = {
   args: { value: 'dark' },
 };
 
-/** Where it actually lives — a `block` row of the Settings panel. */
+/** Where it actually lives — a row of the Settings panel. */
 export const InSettings: Story = {
   render: (args) => {
     const [value, setValue] = useState<ThemePreference>(args.value);
@@ -39,9 +39,9 @@ export const InSettings: Story = {
       <div className="w-[42rem] max-w-full">
         <SettingsPanel>
           <SettingsPanelRow
-            layout="block"
+            layout="cards"
             label="Theme"
-            description="System follows your macOS appearance and changes with it.">
+            description="System follows your device.">
             <ThemePicker {...args} value={value} onSelect={setValue} />
           </SettingsPanelRow>
         </SettingsPanel>

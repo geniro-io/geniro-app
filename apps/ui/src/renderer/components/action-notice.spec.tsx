@@ -61,11 +61,11 @@ afterEach(() => {
 });
 
 describe('ActionNotice', () => {
-  it('stretches its dismiss cross to a 40px phone press box', () => {
+  it('stretches its dismiss cross to a 44px phone press box', () => {
     renderNotice({});
 
     const names = container
-      .querySelector('button[aria-label="Dismiss"]')!
+      .querySelector('button[aria-label="Hide"]')!
       .className.split(/\s+/);
     expect(names).toEqual(
       expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
@@ -89,7 +89,7 @@ describe('ActionNotice', () => {
 
     act(() => {
       container
-        .querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!
+        .querySelector<HTMLButtonElement>('button[aria-label="Hide"]')!
         .click();
     });
 
@@ -308,7 +308,7 @@ describe('NoticeHost', () => {
     show({ id: 'a', title: 'First notice', onClose });
     act(() => {
       container
-        .querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!
+        .querySelector<HTMLButtonElement>('button[aria-label="Hide"]')!
         .click();
     });
     expect(onClose).toHaveBeenCalledTimes(1);

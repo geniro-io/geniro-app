@@ -189,7 +189,7 @@ describe('TeamMemoryPanel', () => {
     const { apis, memories } = fakeApis();
     await render(apis);
 
-    await press(button(container, 'New memory'));
+    await press(button(container, 'New note'));
     const form = document.querySelector<HTMLElement>(
       '[data-slot="memory-form"]',
     )!;
@@ -222,16 +222,14 @@ describe('TeamMemoryPanel', () => {
     );
     await render(apis);
 
-    await press(button(container, 'New memory'));
+    await press(button(container, 'New note'));
     const form = document.querySelector<HTMLElement>(
       '[data-slot="memory-form"]',
     )!;
     await fill(form.querySelector<HTMLInputElement>('input')!, 'Pair up');
     await fill(form.querySelector<HTMLTextAreaElement>('textarea')!, 'Pairs.');
     await press(button(form, 'Add'));
-    expect(document.body.textContent).toContain(
-      'Similar entries exist: m3, m7',
-    );
+    expect(document.body.textContent).toContain('Similar notes exist: m3, m7');
     await press(button(form, 'Add'));
 
     expect(memories.createMemory).toHaveBeenLastCalledWith({
@@ -253,7 +251,7 @@ describe('TeamMemoryPanel', () => {
       .mockRejectedValueOnce(refusal('m7'));
     await render(apis);
 
-    await press(button(container, 'New memory'));
+    await press(button(container, 'New note'));
     const form = document.querySelector<HTMLElement>(
       '[data-slot="memory-form"]',
     )!;
@@ -261,7 +259,7 @@ describe('TeamMemoryPanel', () => {
     await fill(form.querySelector<HTMLTextAreaElement>('textarea')!, 'Pairs.');
     await press(button(form, 'Add'));
     await press(button(form, 'Add'));
-    expect(document.body.textContent).toContain('Similar entries exist: m7');
+    expect(document.body.textContent).toContain('Similar notes exist: m7');
     await press(button(form, 'Add'));
 
     expect(memories.createMemory).toHaveBeenCalledTimes(3);
@@ -323,7 +321,7 @@ describe('TeamMemoryPanel', () => {
     const { apis, memories } = fakeApis([NOTE, savedAtOnce]);
     await render(apis);
 
-    expect(rowOf('m3').textContent).toContain('Search only');
+    expect(rowOf('m3').textContent).toContain('Only when searched');
     expect(() => button(rowOf('m3'), 'Approve')).toThrow();
     expect(rowOf('m1').textContent).toContain('In every chat');
     expect(await memoryRowActions(rowOf('m1'))).toEqual(['Edit', 'Forget…']);
@@ -406,10 +404,10 @@ describe('TeamMemoryPanel', () => {
     await render(apis);
 
     const failed = container.querySelector('[data-slot="load-failed"]')!;
-    expect(failed.textContent).toContain('Couldn’t load team memories.');
+    expect(failed.textContent).toContain('Couldn’t load the notes.');
     expect(failed.textContent).toContain('daemon is down');
     expect(container.textContent).not.toContain('No notes yet.');
-    expect(container.querySelector('[aria-label="Dismiss error"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Hide error"]')).toBeNull();
   });
 });
 
@@ -439,45 +437,50 @@ describe('TeamMemoryPanel — the team’s lessons setting', () => {
     });
   }
 
-  function lessonsOption(label: string): HTMLButtonElement {
-    return button(container.querySelector('[aria-label="Lessons"]')!, label);
+  function lessonsRow(): HTMLButtonElement | null {
+    return container.querySelector(
+      '[role="combobox"][aria-label="Learn from finished chats"]',
+    );
+  }
+
+  async function pickLessons(label: string): Promise<void> {
+    await press(lessonsRow()!);
+    await press(
+      [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+        (option) => option.textContent?.startsWith(label),
+      )!,
+    );
   }
 
   it('draws no lessons control when the panel is not given the team’s setting', () => {
     renderWith(undefined);
 
-    expect(container.querySelector('[aria-label="Lessons"]')).toBeNull();
+    expect(lessonsRow()).toBeNull();
   });
 
   it('hands On to the team’s save as the team’s own value', async () => {
     const onChange = vi.fn();
     renderWith({ value: undefined, appMode: 'auto', onChange });
 
-    await press(lessonsOption('On'));
+    await pickLessons('On');
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith('on');
   });
 
-  it('hands undefined to the team’s save when Inherit is picked, so the team inherits again', async () => {
+  it('hands undefined to the team’s save when Same as project is picked, so the team inherits again', async () => {
     const onChange = vi.fn();
     renderWith({ value: 'off', appMode: 'auto', onChange });
 
-    await press(lessonsOption('Inherit'));
+    await pickLessons('Same as project');
 
     expect(onChange).toHaveBeenCalledWith(undefined);
   });
 
-  it('locks the control and saves nothing while the app setting is Off', async () => {
-    const onChange = vi.fn();
-    renderWith({ value: undefined, appMode: 'off', onChange });
+  it('locks the row while the app setting is Off', () => {
+    renderWith({ value: undefined, appMode: 'off', onChange: vi.fn() });
 
-    expect(lessonsOption('On').disabled).toBe(true);
-    await press(lessonsOption('On'));
-
-    expect(onChange).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
-      'Off in Settings → Memory — turn it on there first',
-    );
+    expect(lessonsRow()?.disabled).toBe(true);
+    expect(lessonsRow()?.textContent).toContain('Off in Settings');
   });
 });

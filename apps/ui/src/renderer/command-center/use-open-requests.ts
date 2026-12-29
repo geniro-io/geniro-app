@@ -14,6 +14,7 @@ import {
   PROPOSE_SCHEDULE,
   THREAD_QUESTION_CARD,
 } from '../chats/geniro-tool';
+import { settleQuestionDraft } from '../chats/question-draft';
 import { scheduleAskWords } from '../chats/schedule-proposal-payload';
 import { payloadString } from '../chats/transcript-payload';
 import {
@@ -44,7 +45,7 @@ export function askingThreadsOf(
       : [
           {
             runId: card.run.id,
-            title: card.run.title ?? 'Untitled thread',
+            title: card.run.title ?? 'Untitled chat',
             awaiting: card.run.awaiting,
             lastActivityAt: card.run.lastActivityAt ?? card.run.createdAt,
           },
@@ -308,6 +309,7 @@ export function useOpenRequests(
         setSettled(
           (held) => new Set([...held, requestKeyOf(runId, requestId)]),
         );
+        settleQuestionDraft(runId, requestId);
         onAnswered?.(runId);
         // After the mark `onAnswered` sets: the board lifts it on this, and
         // a mark set later would hide the thread's next question.

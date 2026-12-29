@@ -87,6 +87,7 @@ import {
   GROK_USAGE_TIMEOUT_MS,
   GROK_USER_INSTRUCTIONS_REASON,
 } from './grok.const';
+import { GROK_MARK } from './grok.mark';
 import { GrokAcpSession } from './grok-session';
 import {
   grokApprovalPosture,
@@ -162,6 +163,7 @@ export class GrokAdapter extends AgentAdapter {
           'Signs itself in — Settings offers the sign-in; no API key to enter.',
         ],
         icon: 'terminal',
+        mark: GROK_MARK,
       },
       lightModel: null,
       autoCompact: { kind: 'unavailable', reason: GROK_AUTO_COMPACT_REASON },

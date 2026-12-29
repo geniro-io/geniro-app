@@ -76,7 +76,7 @@ export function validateStages(team: {
       if (seen.has(next)) {
         errors.push({
           code: 'STAGE_NEXT_DUPLICATE',
-          message: `Stage '${stage.id}' lists '${next}' as a next stage twice`,
+          message: `“${stageTitle(stage)}” names one next stage twice`,
           stageId: stage.id,
         });
         continue;
@@ -85,7 +85,7 @@ export function validateStages(team: {
       if (!ids.has(next)) {
         errors.push({
           code: 'STAGE_NEXT_UNKNOWN',
-          message: `Stage '${stage.id}' names a next stage '${next}' that does not exist`,
+          message: `“${stageTitle(stage)}” leads to '${next}', which is not a stage of this team`,
           stageId: stage.id,
         });
         continue;
@@ -96,7 +96,7 @@ export function validateStages(team: {
       if (!memberIds.has(responsible)) {
         warnings.push({
           code: 'STAGE_RESPONSIBLE_UNKNOWN',
-          message: `Stage '${stage.id}' names '${responsible}' as responsible, which is not a member of this team; it is left out of what members are told`,
+          message: `“${stageTitle(stage)}” names '${responsible}', which is not in this team; the agents are not told about it`,
           stageId: stage.id,
         });
       }
@@ -111,14 +111,14 @@ export function validateStages(team: {
     errors.push({
       code: 'STAGE_NO_START',
       message:
-        'Every stage is named as a next stage, so none can come first — one stage must start the walk',
+        'Every stage follows another, so none can come first. Take one of them out of the next stages.',
     });
     return { errors, warnings };
   }
   if (starts.length > 1) {
     errors.push({
       code: 'STAGE_MULTIPLE_STARTS',
-      message: `Only one stage may start the walk; ${starts.map((s) => `“${stageTitle(s)}”`).join(', ')} are each named by no other stage`,
+      message: `Only one stage can come first, and ${starts.map((s) => `“${stageTitle(s)}”`).join(', ')} do. Make each of the others the next stage of some stage.`,
     });
     return { errors, warnings };
   }
@@ -127,7 +127,7 @@ export function validateStages(team: {
   if (cycle !== null) {
     errors.push({
       code: 'STAGE_CYCLE',
-      message: `The stages loop back on themselves: ${cycle.map((s) => `“${stageTitle(s)}”`).join(' → ')}`,
+      message: `The stages go in a circle: ${cycle.map((s) => `“${stageTitle(s)}”`).join(' → ')}`,
       stageId: cycle[0]!.id,
     });
   }
@@ -195,7 +195,7 @@ export function validateStageFields(
     if ((stage.howToWork?.length ?? 0) > MAX_STAGE_INSTRUCTIONS_LENGTH) {
       issue(
         'STAGE_HOW_TO_WORK_TOO_LONG',
-        `How to work may have at most ${MAX_STAGE_INSTRUCTIONS_LENGTH} characters; this has ${stage.howToWork?.length}`,
+        `What to do may have at most ${MAX_STAGE_INSTRUCTIONS_LENGTH} characters; this has ${stage.howToWork?.length}`,
       );
     }
     if (!/\S/.test(stage.goal)) {

@@ -18,6 +18,7 @@ import {
   TranscriptCard,
   TranscriptCardHeader,
 } from '../components/transcript-card';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { useElementSize } from '../components/use-element-size';
 import {
   AXIS,
@@ -233,8 +234,9 @@ export function ChartCard({
             aria-expanded={open}
             aria-label={`${open ? 'Fold' : 'Unfold'} ${title}${seriesMeta === null ? '' : ` · ${seriesMeta}`}`}
             onClick={() => setOpen((v) => !v)}
-            className="min-w-0 truncate text-left focus-outline">
-            {title}
+            className="flex max-w-full min-w-0 items-center gap-[6px] rounded-sm text-left focus-outline">
+            <FoldChevron open={open} className="size-[14px] text-hint" />
+            <span className="min-w-0 truncate">{title}</span>
           </button>
         }
         meta={seriesMeta ?? undefined}

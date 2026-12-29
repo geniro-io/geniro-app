@@ -22,7 +22,7 @@ export const LESSON_TYPICAL_SCAN = 100;
 /**
  * What lessons cost, from the usage ledger's `purpose` rows over every row of
  * the period (`lessons` is the reflection, `lessons_check` the check), and
- * what they did today — for Settings → Memory → Lessons. A run whose CLI
+ * what they did today — for Settings → Memory → Learn from finished chats. A run whose CLI
  * reported no cost is counted as unpriced, never as $0.
  */
 @Injectable()

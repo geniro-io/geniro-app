@@ -158,7 +158,7 @@ export function NewProjectDialog({
       title="New project"
       className="max-w-[360px]">
       <div className="flex flex-col gap-3">
-        <p className="text-[12px] leading-[17px] text-muted-foreground">
+        <p className="text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
           {PROJECT_MEANING}
         </p>
         <div className="flex flex-col gap-1.5">
@@ -175,7 +175,7 @@ export function NewProjectDialog({
             {sample ? (
               <Button
                 variant="link"
-                className="h-auto px-0 text-[12px]"
+                className="h-auto px-0 text-[12px] max-sm:text-[13px]"
                 onClick={() => {
                   folderText.set('');
                   setPresetDropped(true);
@@ -199,7 +199,7 @@ export function NewProjectDialog({
                   className="text-foreground"
                 />
               </div>
-              <p className="text-[12px] leading-[17px] text-muted-foreground">
+              <p className="text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
                 A sample folder Geniro made for the practice.
               </p>
             </>
@@ -230,7 +230,7 @@ export function NewProjectDialog({
               {remote ? (
                 <p
                   id="new-project-folder-note"
-                  className="text-[12px] leading-[17px] text-muted-foreground">
+                  className="text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
                   {BROWSE_ON_YOUR_MAC}
                 </p>
               ) : null}
@@ -238,7 +238,7 @@ export function NewProjectDialog({
           )}
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label>Works here by default</Label>
+          <Label>Who does the work</Label>
           <div className="flex min-w-0">
             <ProjectWorkerPicker
               project={worker}

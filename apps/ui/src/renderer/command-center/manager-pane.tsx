@@ -17,6 +17,7 @@ import {
   type ThreadIdentity,
 } from '../components/thread-head';
 import { Button } from '../components/ui/button';
+import { cn } from '../components/ui/utils';
 import { useKeptWhileSame } from '../components/use-kept-while-same';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -24,7 +25,7 @@ import { useRunConfigSources } from '../projects/use-run-config-sources';
 import { sameJson } from '../same-json';
 import { useSharedCapabilities } from '../use-capabilities';
 import { attentionOf, type BoardThread, MANAGER_TITLE } from './card-view';
-import type { InboxOpening, InboxView, ManagerChrome } from './inbox-store';
+import type { InboxOpening, ManagerChrome } from './inbox-store';
 import { MANAGER_QUEUE_SCOPE, ManagerDock } from './manager-dock';
 import { ManagerStart } from './manager-start';
 import {
@@ -46,7 +47,6 @@ export interface ManagerPaneProps {
   /** The manager is what that page shows. */
   open: boolean;
   chrome: LiveValue<ManagerChrome>;
-  view: LiveValue<InboxView>;
   inboxOpening: LiveValue<InboxOpening | null>;
   board: CommandCenterBoardState;
   boardCards: readonly BoardThread[] | null;
@@ -69,7 +69,10 @@ function ManagerHead({ chrome }: { chrome: ManagerChrome }): React.JSX.Element {
   return (
     <header
       data-slot="manager-head"
-      className="flex h-page-header shrink-0 items-center gap-[8px] border-b border-border bg-background pr-[12px] pl-[20px] max-sm:h-[52px] max-sm:pl-[8px]">
+      className={cn(
+        'flex h-page-header shrink-0 items-center gap-[8px] border-b border-border bg-background pr-[12px] pl-[20px] max-sm:h-[52px] max-sm:pl-[8px]',
+        chrome.onShowList !== null && 'pl-[8px]',
+      )}>
       {chrome.onBack === null ? null : (
         <Button
           type="button"
@@ -120,10 +123,10 @@ export function ManagerPane(props: ManagerPaneProps): React.JSX.Element | null {
   }
   const waiting =
     board.cards !== null ? null : board.error === null ? (
-      <LoadingState>Loading the manager…</LoadingState>
+      <LoadingState>Loading the Manager…</LoadingState>
     ) : (
       <LoadFailed
-        what="the manager"
+        what="the Manager"
         message={board.error}
         onRetry={board.retry}
       />
@@ -151,7 +154,6 @@ function ManagerChat({
   active,
   open,
   chrome,
-  view,
   inboxOpening,
   board,
   boardCards,
@@ -223,7 +225,7 @@ function ManagerChat({
                   runId: card.run.id,
                   identity:
                     threadIdentities.get(card.run.id) ??
-                    bareThreadIdentity(run.title ?? 'Untitled thread'),
+                    bareThreadIdentity(run.title ?? 'Untitled chat'),
                   status: 'working',
                   lastMessage: card.activity ?? null,
                   lastAt: run.lastActivityAt ?? run.createdAt,
@@ -258,6 +260,8 @@ function ManagerChat({
       apis={apis}
       choice={choice}
       onPick={pick}
+      agents={sources.agents}
+      agentsRead={sources.agentsRead}
       cliDetections={sources.cliDetections}
       capabilities={capabilities}
       capabilitiesLoading={capabilitiesLoading}
@@ -275,7 +279,6 @@ function ManagerChat({
       hidden={!open}
       active={active}
       chrome={chrome}
-      view={view}
       inboxOpening={inboxOpening}
       threadIdentities={threadIdentities}
       threadReports={threadReports}

@@ -98,11 +98,11 @@ export function NoticeCard({
           onDismiss === undefined ? null : (
             <ThreadActionButton
               slot={`${slot}-dismiss`}
-              label={`Dismiss ${heading}`}
+              label={`Hide ${heading}`}
               title="Put this card away on every device until something new appears"
               icon={<X aria-hidden="true" />}
               onClick={onDismiss}>
-              Dismiss
+              Hide
             </ThreadActionButton>
           )
         }
@@ -166,12 +166,12 @@ function GalleryNoticeCard({
           {onDismiss === undefined ? null : (
             <ThreadActionButton
               slot={`${slot}-dismiss`}
-              label={`Dismiss ${heading}`}
+              label={`Hide ${heading}`}
               title="Put this card away on every device until something new appears"
               icon={<X aria-hidden="true" />}
               emphasis="quiet"
               onClick={onDismiss}>
-              Dismiss
+              Hide
             </ThreadActionButton>
           )}
         </TranscriptCardFooter>

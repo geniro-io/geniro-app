@@ -31,7 +31,7 @@ export const PLACE_WORDS: Record<LibraryPlace['kind'], string> = {
   project: 'Project',
   task: 'Card',
   schedule: 'Scheduled task',
-  'run-config': 'Run configuration',
+  'run-config': 'Saved setup',
 };
 
 /** The delete question of one team, with every answer it is drawn from. */
@@ -177,7 +177,7 @@ export function TeamDeleteDialog({
     return teams.length > 0 ? (
       <InUseDialog
         open
-        title={`Other teams are based on ${held.name}`}
+        title={`Other teams follow ${held.name}`}
         lead="Delete them or make them independent first."
         places={teams}
         onOpen={(slug) => {

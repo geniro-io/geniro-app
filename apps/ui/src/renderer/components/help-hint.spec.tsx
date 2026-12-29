@@ -37,7 +37,7 @@ function trigger(label: string): HTMLButtonElement {
 }
 
 describe('HelpHint on a phone', () => {
-  it('stretches the press target by the shared tight 40px box and leaves the glyph and the line around it alone', () => {
+  it('stretches the press target by the shared tight 44px box and leaves the glyph and the line around it alone', () => {
     act(() =>
       root.render(
         <div className="flex items-center gap-2">

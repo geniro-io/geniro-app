@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
@@ -10,7 +11,7 @@ import {
 } from '../chats/agent-activity';
 import { FigureBlock } from '../components/figure-block';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
-import { modelPriceTitle } from '../components/model-price';
+import { modelPriceText, modelPriceTitle } from '../components/model-price';
 import { useShowAll } from '../components/show-all';
 import { BottomSheet, BottomSheetOptions } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
@@ -18,9 +19,10 @@ import { Chip, ChipChevron } from '../components/ui/chip';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 import { type BreakdownRow, toBreakdownRows } from './chart-data';
 import { SINGLE_SERIES } from './charts/chart-theme';
-import { LessonsSpendLine, OwnRequestsSpendLines } from './lessons-spend-line';
 import {
   formatCount,
   formatDuration,
@@ -36,7 +38,7 @@ export const DIMENSIONS = [
   { id: 'model', label: 'Model' },
   { id: 'project', label: 'Project' },
   { id: 'team', label: 'Team' },
-  { id: 'thread', label: 'Thread' },
+  { id: 'thread', label: 'Chat' },
 ] as const;
 
 export type DimensionId = (typeof DIMENSIONS)[number]['id'];
@@ -54,14 +56,27 @@ export interface DimensionSpec {
 }
 
 const TEMPLATE = 'minmax(0,1.6fr) 84px minmax(60px,1fr) 72px 60px 70px';
-const PHONE_TEMPLATE = 'minmax(0,1.3fr) 76px minmax(70px,1fr)';
+
+function spentText(row: BreakdownRow): string {
+  return row.costUsd === null
+    ? NOT_MEASURED
+    : markEstimate(formatUsd(row.costUsd), row.estimatedCostUsd);
+}
+
+function tokensText(row: BreakdownRow): string {
+  return row.tokens === null ? NOT_MEASURED : formatTokens(row.tokens);
+}
+
+function workedText(row: BreakdownRow): string {
+  return row.workedMs === null ? NOT_MEASURED : formatDuration(row.workedMs);
+}
 
 function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
   if (row.share === null) {
     return (
       <span
         data-slot="cost-not-reported"
-        className="text-[11.5px] text-muted-foreground">
+        className="text-[12px] text-muted-foreground max-sm:text-[13px]">
         cost not reported
       </span>
     );
@@ -78,99 +93,174 @@ function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
           className="block h-full rounded-[3px]"
         />
       </div>
-      <span className="w-[38px] shrink-0 text-right text-[11.5px] text-muted-foreground tabular-nums">
+      <span className="w-[38px] shrink-0 text-right text-[12px] text-muted-foreground tabular-nums max-sm:text-[13px]">
         {formatPercent(row.share * 100)}
       </span>
     </Row>
   );
 }
 
+function RowDot({
+  row,
+  spec,
+}: {
+  row: BreakdownRow;
+  spec: DimensionSpec;
+}): React.JSX.Element | null {
+  const dot = spec.dotOf?.(row.key) ?? null;
+  return dot === null ? null : <PaletteDot color={dot} size="sm" />;
+}
+
 function columnsOf(
   header: string,
   spec: DimensionSpec,
-  phone: boolean,
 ): readonly FigureColumn<BreakdownRow>[] {
-  const name: FigureColumn<BreakdownRow> = {
-    header,
-    cell: (row) => {
-      const dot = spec.dotOf?.(row.key) ?? null;
-      return (
+  return [
+    {
+      header,
+      cell: (row) => (
         <Row gap={1.5}>
-          {dot === null ? null : <PaletteDot color={dot} size="sm" />}
+          <RowDot row={row} spec={spec} />
           <RowText>{row.label}</RowText>
         </Row>
-      );
+      ),
+      title: (row) =>
+        row.price === null
+          ? row.title
+          : `${row.title} · ${modelPriceTitle(row.price)}`,
     },
-    title: (row) =>
-      row.price === null
-        ? row.title
-        : `${row.title} · ${modelPriceTitle(row.price)}`,
-  };
-  const spent: FigureColumn<BreakdownRow> = {
-    header: 'Spent',
-    align: 'end',
-    cell: (row) =>
-      row.costUsd === null ? (
+    {
+      header: 'Spent',
+      align: 'end',
+      cell: (row) => (
         <span
-          className="text-muted-foreground"
-          title={`${row.label} reported no cost`}>
-          {NOT_MEASURED}
-        </span>
-      ) : (
-        <span title={costEstimateTitle(row.costUsd, row.estimatedCostUsd)}>
-          {markEstimate(formatUsd(row.costUsd), row.estimatedCostUsd)}
+          className={cn(row.costUsd === null && 'text-muted-foreground')}
+          title={
+            row.costUsd === null
+              ? `${row.label} reported no cost`
+              : costEstimateTitle(row.costUsd, row.estimatedCostUsd)
+          }>
+          {spentText(row)}
         </span>
       ),
-  };
-  const share: FigureColumn<BreakdownRow> = {
-    header: 'Share',
-    cell: (row) => <ShareCell row={row} />,
-  };
-  if (phone) {
-    return [name, spent, share];
-  }
-  return [
-    name,
-    spent,
-    share,
-    {
-      header: 'Tokens',
-      align: 'end',
-      cell: (row) =>
-        row.tokens === null ? NOT_MEASURED : formatTokens(row.tokens),
     },
-    { header: 'Turns', align: 'end', cell: (row) => formatCount(row.turns) },
-    {
-      header: 'Time',
-      align: 'end',
-      cell: (row) =>
-        row.workedMs === null ? NOT_MEASURED : formatDuration(row.workedMs),
-    },
+    { header: 'Share', cell: (row) => <ShareCell row={row} /> },
+    { header: 'Tokens', align: 'end', cell: tokensText },
+    { header: 'Replies', align: 'end', cell: (row) => formatCount(row.turns) },
+    { header: 'Worked', align: 'end', cell: workedText },
   ];
 }
 
+/** A phone's rows: name, amount and share; a press opens the rest of the row. */
+function PhoneRows({
+  rows,
+  spec,
+  ariaLabel,
+  onOpen,
+}: {
+  rows: readonly BreakdownRow[];
+  spec: DimensionSpec;
+  ariaLabel: string;
+  onOpen: (row: BreakdownRow) => void;
+}): React.JSX.Element {
+  return (
+    <ul aria-label={ariaLabel} data-slot="breakdown-rows">
+      {rows.map((row) => (
+        <li key={row.id} className="border-t border-border">
+          <button
+            type="button"
+            data-slot="breakdown-row"
+            aria-haspopup="dialog"
+            onClick={() => onOpen(row)}
+            className="flex w-full cursor-pointer items-center gap-[10px] py-[10px] text-left focus-outline-inset">
+            <span className="flex min-w-0 flex-1 flex-col gap-[6px]">
+              <Row gap={2} className="text-[15px]">
+                <RowDot row={row} spec={spec} />
+                <RowText className="flex-1">{row.label}</RowText>
+                <span
+                  className={cn(
+                    'shrink-0 tabular-nums',
+                    row.costUsd === null && 'text-muted-foreground',
+                  )}>
+                  {spentText(row)}
+                </span>
+              </Row>
+              <ShareCell row={row} />
+            </span>
+            <ChevronRight
+              aria-hidden="true"
+              className="size-[16px] shrink-0 text-hint"
+            />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RowDetails({ row }: { row: BreakdownRow }): React.JSX.Element {
+  const facts: { label: string; value: string }[] = [
+    {
+      label: 'Spent',
+      value: row.costUsd === null ? 'cost not reported' : spentText(row),
+    },
+    ...(row.share === null
+      ? []
+      : [{ label: 'Share', value: formatPercent(row.share * 100) }]),
+    { label: 'Tokens', value: tokensText(row) },
+    { label: 'Replies', value: formatCount(row.turns) },
+    { label: 'Worked', value: workedText(row) },
+    ...(row.price === null
+      ? []
+      : [{ label: 'List price', value: modelPriceText(row.price) }]),
+  ];
+  return (
+    <div data-slot="breakdown-details" className="px-[12px] pb-[4px]">
+      <p className="pb-[10px] text-[17px] font-semibold break-words">
+        {row.label}
+      </p>
+      {row.title === row.label ? null : (
+        <p className="-mt-[6px] pb-[10px] text-[13px] break-all text-muted-foreground">
+          {row.title}
+        </p>
+      )}
+      <dl>
+        {facts.map((fact) => (
+          <div
+            key={fact.label}
+            className="flex items-baseline justify-between gap-[12px] border-t border-border py-[12px] text-[15px]">
+            <dt className="text-muted-foreground">{fact.label}</dt>
+            <dd className="min-w-0 text-right tabular-nums">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 /**
- * "Where it went": ONE ranked table with a dimension switch (a picker chip on a
- * phone). Every figure is the daemon's group totals; the share is a row's cost
- * over the cost of the rows listed. A row whose CLI reported no cost says so
- * where its bar would be. The spend lines of Lessons and of Geniro's own
- * requests close the block.
+ * "Where it went": ONE ranked table with a dimension switch. Every figure is the
+ * daemon's group totals; the share is a row's cost over the cost of the rows
+ * listed. A row whose CLI reported no cost says so where its bar would be. A
+ * phone lists name, amount and bar, and a press opens the rest of the row.
  */
 export function BreakdownCard({
   dimensions,
-  purposes,
   phone,
 }: {
   dimensions: Readonly<Record<DimensionId, DimensionSpec>>;
-  purposes: readonly UsageGroup[];
   phone: boolean;
 }): React.JSX.Element {
   const [dimension, setDimension] = useState<DimensionId>('agent');
   const [picking, setPicking] = useState(false);
+  const [opened, setOpened] = useState<BreakdownRow | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const spec = dimensions[dimension];
   const label = DIMENSIONS.find((entry) => entry.id === dimension)!.label;
   const rows = toBreakdownRows(spec.groups, spec.labelOf, spec.titleOf);
   const { shown, expanded, setExpanded } = useShowAll(rows, TOP_ROWS);
+  const detail = rows.find((row) => row.id === opened?.id) ?? opened;
+  const ariaLabel = `Where it went, by ${label.toLowerCase()}`;
   const control = phone ? (
     <>
       <Chip asChild interactive look="h" tone="active">
@@ -178,6 +268,7 @@ export function BreakdownCard({
           type="button"
           aria-label="Dimension"
           aria-haspopup="dialog"
+          className={cn(PHONE_TOUCH_REACH_CLASS, 'max-sm:text-[13px]')}
           onClick={() => setPicking(true)}>
           {label}
           <ChipChevron />
@@ -211,17 +302,31 @@ export function BreakdownCard({
   return (
     <FigureBlock title="Where it went" control={control}>
       {rows.length === 0 ? (
-        <p className="text-[12.5px] text-muted-foreground">{spec.emptyLabel}</p>
+        <p className="text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+          {spec.emptyLabel}
+        </p>
       ) : (
         <>
-          <FigureTable
-            emptyLabel={spec.emptyLabel}
-            ariaLabel={`Where it went, by ${label.toLowerCase()}`}
-            template={phone ? PHONE_TEMPLATE : TEMPLATE}
-            columns={columnsOf(label, spec, phone)}
-            rows={shown}
-            rowKey={(row) => row.id}
-          />
+          {phone ? (
+            <PhoneRows
+              rows={shown}
+              spec={spec}
+              ariaLabel={ariaLabel}
+              onOpen={(row) => {
+                setOpened(row);
+                setDetailsOpen(true);
+              }}
+            />
+          ) : (
+            <FigureTable
+              emptyLabel={spec.emptyLabel}
+              ariaLabel={ariaLabel}
+              template={TEMPLATE}
+              columns={columnsOf(label, spec)}
+              rows={shown}
+              rowKey={(row) => row.id}
+            />
+          )}
           {rows.length > TOP_ROWS ? (
             <div className="pt-[8px]">
               <Button
@@ -230,7 +335,7 @@ export function BreakdownCard({
                 size="sm"
                 data-slot="show-all"
                 aria-expanded={expanded}
-                className="text-muted-foreground"
+                className={cn('text-muted-foreground', PHONE_TOUCH_REACH_CLASS)}
                 onClick={() => setExpanded(!expanded)}>
                 {expanded
                   ? 'Show fewer'
@@ -238,10 +343,16 @@ export function BreakdownCard({
               </Button>
             </div>
           ) : null}
+          {phone ? (
+            <BottomSheet
+              open={detailsOpen}
+              onClose={() => setDetailsOpen(false)}
+              title={label}>
+              {detail === null ? null : <RowDetails row={detail} />}
+            </BottomSheet>
+          ) : null}
         </>
       )}
-      <LessonsSpendLine groups={purposes} />
-      <OwnRequestsSpendLines groups={purposes} />
     </FigureBlock>
   );
 }

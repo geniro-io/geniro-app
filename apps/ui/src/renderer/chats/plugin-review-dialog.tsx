@@ -256,7 +256,7 @@ export function PluginReviewDialog({
             {detail.message === null ? null : (
               <span className="break-words">
                 <span className="text-muted-foreground">Writes: </span>a message
-                “{detail.message}” in the manager’s chat
+                “{detail.message}” in the Manager’s chat
               </span>
             )}
             {agent === null ? null : (

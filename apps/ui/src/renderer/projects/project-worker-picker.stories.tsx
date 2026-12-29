@@ -11,23 +11,14 @@ import {
 
 const AGENTS = [aSavedAgent('ada', { role: 'Plans the work' })];
 
-const TEAMS = [
-  { slug: 'release-crew', name: 'Release crew', memberCount: 3 },
-  {
-    slug: 'long',
-    name: 'A team whose name is longer than the card it stands in, so it is cut',
-    memberCount: 4,
-  },
-];
+const TEAMS = [{ slug: 'release-crew', name: 'Release crew', memberCount: 3 }];
 
 function PickerDemo({
   worker = { teamSlug: null, agentId: null },
-  look = 'card',
-  aside = null,
+  look = 'change',
 }: {
   worker?: ProjectWorkerPatch;
-  look?: 'chip' | 'card';
-  aside?: string | null;
+  look?: 'chip' | 'change';
 }): React.JSX.Element {
   const [project, setProject] = useState(worker);
   return (
@@ -38,7 +29,7 @@ function PickerDemo({
           agents={AGENTS}
           teams={TEAMS}
           look={look}
-          aside={aside}
+          row={<span className="font-medium">Ada</span>}
           onPick={setProject}
         />
       </div>
@@ -51,21 +42,19 @@ const meta = {
   component: PickerDemo,
   args: {
     worker: { teamSlug: null, agentId: null },
-    look: 'card',
-    aside: null,
+    look: 'change',
   },
 } satisfies Meta<typeof PickerDemo>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Nobody set: the card says what to do, in the attention colour. */
+/** Nobody set: a whole row says what to do, in the attention colour. */
 export const Nobody: Story = {};
 
 export const ATeam: Story = {
   args: {
     worker: { teamSlug: 'release-crew', agentId: null },
-    aside: 'Based on Review crew',
   },
 };
 
@@ -73,9 +62,5 @@ export const AnAgent: Story = {
   args: { worker: { teamSlug: null, agentId: 'ada' } },
 };
 
-export const LongName: Story = {
-  args: { worker: { teamSlug: 'long', agentId: null } },
-};
-
-/** The board's header wears a chip. */
+/** The New project form wears a chip. */
 export const Chip: Story = { args: { look: 'chip' } };

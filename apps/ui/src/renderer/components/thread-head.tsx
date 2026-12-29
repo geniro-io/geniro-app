@@ -334,33 +334,25 @@ const GALLERY_VARIANT = {
   quiet: 'ghost',
 } as const;
 
-/**
- * The forms of a Needs you thread card's action block: the one full-width
- * primary, a labelled button of the row under it (icon over its word), or the
- * quiet press set apart from both.
- */
-export type ThreadActionForm = 'block' | 'stacked' | 'apart';
+/** A worded press of a Needs you card's one row: the main one, or any other. */
+export type ThreadActionForm = 'main' | 'quiet';
 
-/** The fill and height of a labelled button of the Inbox card's row, which its ⋯ trigger shares. */
-export const STACKED_ACTION_VARIANT = 'secondary';
-export const STACKED_ACTION_HEIGHT = 'h-[52px]';
+/** On a phone every press of that row but the main one is a filled tile, its ⋯ too. */
+export const PHONE_TILE_CLASS =
+  'max-sm:h-touch max-sm:rounded-[11px] max-sm:bg-accent max-sm:text-foreground';
 
 const ACTION_FORM: Record<
   ThreadActionForm,
-  { variant: 'default' | 'secondary' | 'ghost'; className: string }
+  { variant: 'default' | 'ghost'; className: string }
 > = {
-  block: {
+  main: {
     variant: 'default',
-    className: 'h-[44px] w-full gap-2 text-[14px] [&_svg]:size-4',
-  },
-  stacked: {
-    variant: STACKED_ACTION_VARIANT,
-    className: `${STACKED_ACTION_HEIGHT} min-w-0 flex-1 basis-0 flex-col gap-1 px-1 text-[12px] [&_svg]:size-4`,
-  },
-  apart: {
-    variant: 'ghost',
     className:
-      'h-[44px] gap-1.5 px-3 text-[13px] text-muted-foreground hover:text-foreground [&_svg]:size-4',
+      'max-sm:h-touch max-sm:flex-1 max-sm:rounded-[11px] max-sm:text-[15px]',
+  },
+  quiet: {
+    variant: 'ghost',
+    className: cn(PHONE_TILE_CLASS, 'max-sm:px-[14px] max-sm:text-[15px]'),
   },
 };
 
@@ -375,20 +367,24 @@ export function ThreadActionButton({
   form,
   busy,
   expanded,
+  reachDown = false,
 }: {
   slot: string;
   label: string;
   title: string;
-  icon: React.ReactNode;
+  /** Not drawn with a `form`, whose words say it. */
+  icon?: React.ReactNode;
   children: React.ReactNode;
   onClick: (anchor: HTMLButtonElement) => void;
   /** How it stands among a Needs you gallery card's large footer buttons; without it, or outside the gallery, it is the small quiet press, as tall as a phone's touch in the gallery. On a phone every one but the primary is drawn as its icon alone, its words left to the label and tooltip, so a full footer keeps one row. */
   emphasis?: keyof typeof GALLERY_VARIANT;
-  /** Its form in a Needs you thread card's action block, which overrides `emphasis`. */
+  /** Its form in a Needs you card's row, which overrides `emphasis`; a main press that is `expanded` gives up its fill, never its place. */
   form?: ThreadActionForm;
   busy?: boolean;
   /** For a press that opens and closes something beside it, whether that is open now. */
   expanded?: boolean;
+  /** On a phone its 44px press grows downward only, for one that stands right under a sticky head. */
+  reachDown?: boolean;
 }): React.JSX.Element {
   const layout = useCardLayout();
   if (form !== undefined) {
@@ -396,7 +392,9 @@ export function ThreadActionButton({
     return (
       <Button
         type="button"
-        variant={look.variant}
+        variant={
+          form === 'main' && expanded === true ? 'secondary' : look.variant
+        }
         data-slot={slot}
         data-form={form}
         aria-label={label}
@@ -405,11 +403,7 @@ export function ThreadActionButton({
         busy={busy}
         className={look.className}
         onClick={(event) => onClick(event.currentTarget)}>
-        {icon}
-        <span
-          className={form === 'stacked' ? 'max-w-full truncate' : undefined}>
-          {children}
-        </span>
+        {children}
       </Button>
     );
   }
@@ -436,7 +430,12 @@ export function ThreadActionButton({
               'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:w-control @max-[480px]/foot:px-0 [&_svg]:size-3.5',
               layout === 'gallery'
                 ? GALLERY_ACTION_CLASS
-                : PHONE_TOUCH_REACH_TALL_CLASS,
+                : cn(
+                    PHONE_TOUCH_REACH_TALL_CLASS,
+                    'max-sm:z-[1]',
+                    reachDown &&
+                      'max-sm:after:top-0 max-sm:after:translate-y-0',
+                  ),
             )
       }
       onClick={(event) => onClick(event.currentTarget)}>

@@ -112,7 +112,7 @@ export class ProfileIdentityService {
     if (run.profileId !== this.known) {
       throw new ConflictException(
         'RUN_FROM_ANOTHER_PROFILE',
-        'this thread was copied from another Geniro profile — it is read-only here, and no agent runs in it',
+        'this chat was copied from another Geniro profile — it is read-only here, and no agent runs in it',
       );
     }
   }

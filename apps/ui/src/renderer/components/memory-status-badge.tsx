@@ -16,7 +16,7 @@ export function MemoryStatusBadge({
     case 'pending':
       return (
         <Tag variant="type" hue="caramel">
-          Waiting for review
+          Waiting for you
         </Tag>
       );
     case 'forgotten':
@@ -25,6 +25,6 @@ export function MemoryStatusBadge({
       if (indexed === undefined) {
         return null;
       }
-      return indexed ? <Tag>In every chat</Tag> : <Tag>Search only</Tag>;
+      return indexed ? <Tag>In every chat</Tag> : <Tag>Only when searched</Tag>;
   }
 }

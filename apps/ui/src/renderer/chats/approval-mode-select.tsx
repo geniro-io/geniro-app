@@ -17,11 +17,11 @@ export const MODE_LABELS: readonly {
   value: ChatApprovalMode;
   label: string;
 }[] = [
-  { value: 'ask', label: 'ask' },
-  { value: 'acceptEdits', label: 'accept edits' },
-  { value: 'plan', label: 'plan' },
-  { value: 'auto', label: 'auto-approve' },
-  { value: 'autoReview', label: 'auto-review' },
+  { value: 'ask', label: 'Ask first' },
+  { value: 'acceptEdits', label: 'Edit files without asking' },
+  { value: 'plan', label: 'Plan first' },
+  { value: 'auto', label: 'Don’t ask' },
+  { value: 'autoReview', label: 'Checks itself' },
 ];
 
 /**
@@ -32,6 +32,9 @@ const NO_WITHHELD: readonly ChatApprovalMode[] = [];
 
 /** The default row of a mode that inherits from a level above. */
 const INHERITED = '__inherited__';
+
+/** What a mode nobody recorded reads as: the agent app's own default. */
+export const DEFAULT_MODE_LABEL = 'Default';
 
 /**
  * Withholds `plan` — the posture for a surface that runs unattended (a task,
@@ -79,11 +82,11 @@ export function ApprovalModeSelect({
   withheld = NO_WITHHELD,
   onChange,
   className,
-  ariaLabel = 'Tool-approval mode',
+  ariaLabel = 'Permissions',
   inherited,
   rowLabel,
   own = false,
-  sentenceCase = false,
+  leadingIcon,
 }: {
   /**
    * This agent's approval capability (its modes plus any probe), or
@@ -109,8 +112,8 @@ export function ApprovalModeSelect({
   rowLabel?: string;
   /** The mode is set here rather than taken from below: the row states it in bold. */
   own?: boolean;
-  /** For a form field, whose value starts with a capital. */
-  sentenceCase?: boolean;
+  /** A glyph on the closed control. */
+  leadingIcon?: React.ReactNode;
   /**
    * What an unset mode takes from a level above: a default row named `label`
    * that `onReset` picks, and the trigger states `mode` while unset.
@@ -127,37 +130,29 @@ export function ApprovalModeSelect({
   }
   const shownUnset =
     MODE_LABELS.find((mode) => mode.value === inherited?.mode)?.label ??
-    'cli default';
-  const rowText = (text: string): string =>
-    text.charAt(0).toUpperCase() + text.slice(1);
-  const modeWord = MODE_LABELS.find(
-    (mode) => mode.value === (value ?? inherited?.mode),
-  )?.label;
+    DEFAULT_MODE_LABEL;
   return (
     <Select
       variant={rowLabel === undefined ? 'ghost' : 'row'}
       rowLabel={rowLabel}
       value={inherited !== undefined && value === null ? INHERITED : value}
-      placeholder="cli default"
+      placeholder={DEFAULT_MODE_LABEL}
       {...(rowLabel !== undefined
         ? {
             triggerLabel: (
               <OwnValue own={own}>
-                {rowText(
-                  MODE_LABELS.find((mode) => mode.value === value)?.label ??
-                    shownUnset,
-                )}
+                {MODE_LABELS.find((mode) => mode.value === value)?.label ??
+                  shownUnset}
               </OwnValue>
             ),
           }
-        : sentenceCase && modeWord !== undefined
-          ? { triggerLabel: rowText(modeWord) }
-          : inherited !== undefined && value === null
-            ? { triggerLabel: shownUnset }
-            : {})}
+        : inherited !== undefined && value === null
+          ? { triggerLabel: shownUnset }
+          : {})}
       aria-label={ariaLabel}
-      title="Tool-approval mode"
+      title="Permissions"
       className={className}
+      leadingIcon={leadingIcon}
       groups={[
         { items: [...options] },
         ...(inherited === undefined

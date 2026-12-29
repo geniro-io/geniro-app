@@ -33,10 +33,10 @@ describe('ErrorDetails', () => {
 
 describe('the presses behind a plain sentence take a finger on a phone', () => {
   const textReach = [
-    'max-sm:pt-[14px]',
-    'max-sm:pb-[11px]',
-    'max-sm:-mt-[14px]',
-    'max-sm:-mb-[11px]',
+    'max-sm:pt-[16px]',
+    'max-sm:pb-[13px]',
+    'max-sm:-mt-[16px]',
+    'max-sm:-mb-[13px]',
     'max-sm:px-[2px]',
     'max-sm:-mx-[2px]',
   ];

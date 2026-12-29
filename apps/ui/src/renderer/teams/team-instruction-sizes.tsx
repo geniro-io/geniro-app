@@ -114,7 +114,7 @@ export function TeamInstructionSizes({
         </span>
         <span className="text-muted-foreground tabular-nums">
           {formatCount(totalChars)} characters across{' '}
-          {measured.length === 1 ? '1 member' : `${measured.length} members`}
+          {measured.length === 1 ? '1 agent' : `${measured.length} agents`}
         </span>
         {loading ? <Spinner className="self-center" /> : null}
       </div>

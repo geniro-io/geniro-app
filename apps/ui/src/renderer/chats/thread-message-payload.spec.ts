@@ -369,7 +369,7 @@ describe('readThreadMessageRow waiting items', () => {
 describe('waitingMessageReasonWords', () => {
   it('speaks from the thread holding the message, never to the sender', () => {
     expect(waitingMessageReasonWords('sender_opted_out')).toBe(
-      'Goes out with the next turn: the sender did not wake this thread',
+      'Goes out with the next turn: the sender did not wake this chat',
     );
     expect(waitingMessageReasonWords('running_turn')).toBe(
       'Goes out when this turn ends',

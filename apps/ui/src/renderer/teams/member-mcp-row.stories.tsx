@@ -43,7 +43,7 @@ const meta = {
   title: 'Teams/MemberMcpRow',
   component: MemberMcpRow,
   args: {
-    title: 'MCP servers — Ada',
+    title: 'Connections — Ada',
     mcp: {
       listing: LISTING,
       invalidConfigDir: null,
@@ -51,7 +51,7 @@ const meta = {
       refresh: () => {},
     },
     mcpDisabled: ['linear'],
-    hint: nodeMcpHint('member', true),
+    hint: nodeMcpHint(true),
     configDir: '/Users/ada/.claude-work',
     configDirUnavailableReason: null,
   },

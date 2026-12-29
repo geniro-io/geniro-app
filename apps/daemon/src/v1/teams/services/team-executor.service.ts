@@ -29,7 +29,6 @@ import { untilAborted } from '../../../utils/until-aborted';
 import {
   type AgentEvent,
   type AgentGeniroCommand,
-  type AgentMcpAllowedServer,
   type AgentMcpServer,
   type AgentSession,
   type AgentTurnHandle,
@@ -103,10 +102,7 @@ import {
 } from '../../agents/services/action-publish.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
-import {
-  type AgentMcpListedTarget,
-  AgentMcpService,
-} from '../../agents/services/agent-mcp.service';
+import { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { AnswerOutbox } from '../../agents/services/answer-outbox.service';
@@ -283,6 +279,10 @@ import {
   endsReasoningStretch,
   isLiveWordsEvent,
 } from '../../agents/utils/live-words';
+import {
+  mcpAllowListOf,
+  unreachableConnectorsNotice,
+} from '../../agents/utils/mcp-allow-list';
 import {
   gatewayNotesRow,
   gatewaySameServerPrompt,
@@ -498,7 +498,6 @@ import {
   readConversationInstructions,
   teamInstructionsHashOf,
 } from '../utils/conversation-instructions';
-import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
 import {
   callToolsAdmitted,
   instructionBlocksByMember,
@@ -1471,60 +1470,6 @@ export class TeamExecutorService
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
-  }
-
-  /**
-   * The member's allow list as its turn carries it, or undefined when the
-   * member has none or its CLI cannot apply one. An account connector is
-   * allowed by its address, so each one gets the target a listing of the
-   * CLI's gives it; `unreachable` names those no listing gave one. Beside a
-   * connector every other server on the list gets its target too, since a
-   * CLI that matches remote servers by address there matches them by
-   * nothing else.
-   */
-  private async mcpAllowedFor(
-    member: Pick<TeamMember, 'agent' | 'configDir' | 'mcpAllowed'>,
-    adapter: AgentAdapter,
-    cwd: string,
-  ): Promise<
-    { servers: AgentMcpAllowedServer[]; unreachable: string[] } | undefined
-  > {
-    const names = member.mcpAllowed;
-    const { allowListUnavailableReason, accountConnectorPrefix: prefix } =
-      adapter.getConfig().mcp;
-    if (names === undefined || allowListUnavailableReason !== null) {
-      return undefined;
-    }
-    const connectors =
-      prefix === null ? [] : names.filter((name) => name.startsWith(prefix));
-    const targets: ReadonlyMap<string, AgentMcpListedTarget> =
-      connectors.length === 0 || this.agentMcp === undefined
-        ? new Map()
-        : await this.agentMcp
-            .listedTargetsOf(member.agent, cwd, member.configDir ?? null, {
-              accountConnectors: connectors,
-              inFolder: names.filter((name) => !connectors.includes(name)),
-            })
-            .catch((err: unknown) => {
-              this.logger.warn(
-                `MCP targets for ${member.agent} in ${cwd} not read: ${err instanceof Error ? err.message : String(err)}`,
-              );
-              return new Map();
-            });
-    const unreachable = connectors.filter((name) => !targets.has(name));
-    if (unreachable.length > 0) {
-      this.logger.warn(
-        `allowed account connectors stay off for ${member.agent} in ${cwd}, no listing of the CLI's gave a URL for them: ${unreachable.join(', ')}`,
-      );
-    }
-    return {
-      servers: names.map((name) => ({
-        name,
-        target: targets.get(name)?.target ?? null,
-        transport: targets.get(name)?.transport ?? null,
-      })),
-      unreachable,
-    };
   }
 
   /**
@@ -8851,7 +8796,7 @@ export class TeamExecutorService
         const unit = `delegate:${event.id}`;
         if (event.backgroundOpen === true) {
           this.callBroker.noteCalleeToolStarted(runId, callId, unit, {
-            label: 'a background sub-agent',
+            label: 'a background helper',
             delegate: true,
           });
         } else if (
@@ -9757,7 +9702,17 @@ export class TeamExecutorService
           ?.conversationInstructions ?? null,
       )[sessionKey];
       const allowList = await preparing(
-        this.mcpAllowedFor(node, adapter, turnCwd),
+        mcpAllowListOf(
+          {
+            names: node.mcpAllowed,
+            agent: node.agent,
+            configDir: node.configDir ?? null,
+            cwd: turnCwd,
+            mcp: adapter.getConfig().mcp,
+          },
+          this.agentMcp,
+          (message) => this.logger.warn(message),
+        ),
       );
       const mcpAllowed = allowList?.servers;
       if (allowList !== undefined && allowList.unreachable.length > 0) {
@@ -14305,7 +14260,7 @@ export class TeamExecutorService
       if (!handle.sendUserMessage({ text, images: turnImages, deliveryId })) {
         throw new ConflictException(
           'CALL_MESSAGE_REFUSED',
-          `${callee.name ?? callee.id} can't take a message while it works — its CLI accepts none mid-turn, or the turn is ending`,
+          `${callee.name ?? callee.id} can't take a message while it works — its agent app accepts none mid-turn, or the turn is ending`,
         );
       }
       this.userQuestions?.forgetAnswers(

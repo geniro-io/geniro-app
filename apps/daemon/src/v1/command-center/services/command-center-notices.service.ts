@@ -290,14 +290,12 @@ export class CommandCenterNoticesService
     return this.list();
   }
 
-  /** The board's finish of an unarchived thread and the flag standing on it, from one read; null with no finish. */
+  /** The board's finish of an unarchived thread, or the manager's own failure, and the flag standing on it, from one read; null with no finish. */
   private async finishOf(
     runId: string,
   ): Promise<{ key: string; flagSeq: number | null } | null> {
-    const {
-      runs: [run],
-    } = await this.board.activeThreads([runId]);
-    if (run === undefined) {
+    const run = await this.board.threadOrManager(runId);
+    if (run === null) {
       return null;
     }
     const column = (await this.board.columnsOf([run])).get(run.id);

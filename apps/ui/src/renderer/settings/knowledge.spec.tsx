@@ -85,20 +85,18 @@ function switchOf(): HTMLButtonElement {
   )!;
 }
 
-function agentWritesGroup(): HTMLElement {
-  return container.querySelector<HTMLElement>(
-    '[role="group"][aria-label="Agent writes"]',
+function writesSelect(): HTMLButtonElement {
+  return container.querySelector<HTMLButtonElement>(
+    '[role="combobox"][aria-label="What agents write"]',
   )!;
 }
 
-function agentWritesOptions(): HTMLButtonElement[] {
-  return [...agentWritesGroup().querySelectorAll<HTMLButtonElement>('button')];
-}
-
-function agentWritesOption(label: string): HTMLButtonElement {
-  return agentWritesOptions().find(
-    (option) => option.textContent?.trim() === label,
-  )!;
+async function pickWrites(label: string): Promise<void> {
+  await press(writesSelect());
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((node) => node.textContent?.trim() === label)!;
+  await press(option);
 }
 
 beforeEach(() => {
@@ -136,7 +134,8 @@ describe('Knowledge settings', () => {
     await render();
 
     expect(switchOf().getAttribute('aria-checked')).toBe('false');
-    expect(agentWritesOptions().every((option) => option.disabled)).toBe(true);
+    expect(writesSelect().disabled).toBe(true);
+    expect(writesSelect().textContent).toBe('Ask me first');
   });
 
   it('turning agent knowledge off saves that alone and keeps the choice', async () => {
@@ -146,42 +145,24 @@ describe('Knowledge settings', () => {
     await press(switchOf());
 
     expect(writes).toEqual([{ knowledge: { enabled: false } }]);
-    expect(agentWritesOptions().every((option) => option.disabled)).toBe(true);
+    expect(writesSelect().disabled).toBe(true);
+    expect(writesSelect().textContent).toBe('Saved at once');
   });
 
   it('saves the picked way of writing', async () => {
     install({ enabled: true, agentWrites: 'direct' });
     await render();
 
-    await press(agentWritesOption('Wait for my review'));
+    await pickWrites('Ask me first');
 
     expect(writes).toEqual([{ knowledge: { agentWrites: 'review' } }]);
   });
 });
 
-describe('Knowledge settings — a phone’s width', () => {
-  it('stands the Agent writes choice straight in its row, so it can shrink to the screen', async () => {
-    install(DEFAULT_SETTINGS.knowledge);
-    await render();
-
-    const row = agentWritesGroup().closest('[data-slot="settings-panel-row"]')!;
-    expect(agentWritesGroup().parentElement!.parentElement).toBe(row);
-  });
-});
-
-describe('Knowledge settings — a narrow window', () => {
+describe('Knowledge settings — a paired phone', () => {
   afterEach(() => {
     narrow.phone = false;
     runtime.remote = false;
-  });
-
-  it('keeps the three segments on a Mac window zoomed narrow', async () => {
-    narrow.phone = true;
-    install(DEFAULT_SETTINGS.knowledge);
-    await render();
-
-    expect(agentWritesOptions()).toHaveLength(3);
-    expect(container.querySelector('[role="combobox"]')).toBeNull();
   });
 
   it('shows a paired phone the chosen way of writing on one line and saves another from its sheet', async () => {
@@ -191,7 +172,7 @@ describe('Knowledge settings — a narrow window', () => {
     await render();
 
     const trigger = container.querySelector<HTMLButtonElement>(
-      '[role="combobox"][aria-label="Agent writes"]',
+      '[role="combobox"][aria-label="What agents write"]',
     )!;
     expect(trigger.textContent).toBe('Saved at once');
     await press(trigger);
@@ -199,7 +180,7 @@ describe('Knowledge settings — a narrow window', () => {
       ...document.querySelectorAll<HTMLButtonElement>(
         '[data-slot="bottom-sheet"] [role="option"]',
       ),
-    ].find((button) => button.textContent === 'Wait for my review')!;
+    ].find((button) => button.textContent === 'Ask me first')!;
     await press(option);
 
     expect(writes).toEqual([{ knowledge: { agentWrites: 'review' } }]);
@@ -207,11 +188,9 @@ describe('Knowledge settings — a narrow window', () => {
 });
 
 describe('Knowledge settings — words', () => {
-  it('calls listing a document by the name of its switch, never an index', () => {
-    const { agentKnowledge, agentWrites } = KNOWLEDGE_SETTINGS;
-
-    expect(agentWrites.hint).toContain('List it in every new chat');
-    expect(`${agentKnowledge.hint} ${agentWrites.hint}`).not.toContain('index');
+  it('never calls the list of documents an index', () => {
+    expect(JSON.stringify(KNOWLEDGE_SETTINGS)).not.toMatch(/index/i);
+    expect(KNOWLEDGE_SETTINGS.agentKnowledge.why).toContain('list of them');
   });
 });
 
@@ -221,10 +200,10 @@ describe('Knowledge settings — documents', () => {
     const onOpenKnowledge = vi.fn();
     await render(onOpenKnowledge);
 
-    const open = [
-      ...container.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent?.trim() === 'Open Knowledge')!;
-    await press(open);
+    const row = [
+      ...container.querySelectorAll('[data-slot="settings-panel-row"]'),
+    ].find((node) => node.textContent?.includes('Your documents'))!;
+    await press(row.querySelector('button')!);
 
     expect(onOpenKnowledge).toHaveBeenCalledTimes(1);
   });

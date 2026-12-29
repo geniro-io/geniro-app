@@ -13,6 +13,8 @@ interface ChatColumn {
   column: HTMLElement;
   transcript: HTMLElement;
   composer: HTMLElement;
+  /** The rows over the docked card: its chips and what asks for something now. */
+  lines: HTMLElement | null;
   panel: HTMLElement;
   cards: HTMLElement;
 }
@@ -28,6 +30,10 @@ function chatColumnOf(dock: HTMLElement | null): ChatColumn | null {
   const composer = column?.querySelector<HTMLElement>(
     ':scope > [data-slot="composer-dock"]',
   );
+  const lines =
+    column?.querySelector<HTMLElement>(
+      ':scope > [data-slot="composer-lines"]',
+    ) ?? null;
   const panel = dock?.querySelector<HTMLElement>(
     '[data-slot="pinned-request-panel"]',
   );
@@ -35,7 +41,7 @@ function chatColumnOf(dock: HTMLElement | null): ChatColumn | null {
     ':scope > [data-slot="pinned-request-cards"]',
   );
   return column && transcript && composer && panel && cards
-    ? { column, transcript, composer, panel, cards }
+    ? { column, transcript, composer, lines, panel, cards }
     : null;
 }
 
@@ -64,8 +70,11 @@ function fitDraft(dock: HTMLElement | null, answering: boolean): void {
   if (chat === null || draft === null) {
     return;
   }
-  const { column, transcript, composer, panel, cards } = chat;
+  const { column, transcript, composer, lines, panel, cards } = chat;
   composer.hidden = answering;
+  if (lines !== null) {
+    lines.hidden = answering;
+  }
   const others = [...column.children].reduce(
     (total, child) =>
       child instanceof HTMLElement && child !== transcript && child !== dock
@@ -115,7 +124,7 @@ export function useDraftRoom(
     if (dock === null || chat === null) {
       return;
     }
-    const { column, transcript, composer, cards } = chat;
+    const { column, transcript, composer, lines, cards } = chat;
     let frame = 0;
     const fit = (): void => fitDraft(dock, answeringNow.current);
     const refit = (): void => {
@@ -147,6 +156,9 @@ export function useDraftRoom(
       observer?.disconnect();
       cancelAnimationFrame(frame);
       composer.hidden = false;
+      if (lines !== null) {
+        lines.hidden = false;
+      }
       draftIn(composer)?.style.removeProperty(DRAFT_ROOM);
     };
   }, [dockRef]);

@@ -127,12 +127,13 @@ function targetSection(
   if (target.kind === 'saved-agent') {
     return `WHO RUNS IT
 The project's runs start with the saved agent "${target.name}" by default. Who
-runs it is changed at the top of the project's page; you cannot change it.`;
+runs it is changed under "Who does the work" on the project's page; you cannot
+change it.`;
   }
   if (target.kind === 'nobody') {
     return `WHO RUNS IT
 Nobody works here by default yet: the user picks who runs each start. That is
-set at the top of the project's page; you cannot change it.`;
+set under "Who does the work" on the project's page; you cannot change it.`;
   }
   return `ITS TEAM
 The project's runs are run by the team "${target.team.name}" (slug

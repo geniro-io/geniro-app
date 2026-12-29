@@ -26,14 +26,18 @@ describe('SettingsNav search results', () => {
           section: 'memory',
           sectionOpen: false,
           narrow: false,
+          remote: false,
+          notes: {},
           onOpen: () => undefined,
           counts: {},
           countTitles: {},
           values: {},
           query: createLiveValue('agent'),
           resultsOf: () => [MEMORY_SETTINGS.agentNotes],
+          onMacOnly: () => false,
           onPick: () => undefined,
           resultCount: () => 0,
+          onHide: () => undefined,
         }),
       );
     });

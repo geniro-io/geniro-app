@@ -38,7 +38,7 @@ const ALREADY_STOPPED =
 
 /** A Stop's answer when a process runs that command but none is known to be the run's. */
 const NOT_CONFIRMED =
-  'geniro could not confirm that the process running this command is this thread’s own, so it stopped nothing — ask the agent to stop it';
+  'geniro could not confirm that the process running this command is this chat’s own, so it stopped nothing — ask the agent to stop it';
 
 const TABLE_UNREADABLE = 'could not safely read the process table; try again';
 

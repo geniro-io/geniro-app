@@ -104,6 +104,7 @@ export function SettingsSaveStateView({
       state={kind}
       onRetry={retry ?? undefined}
       errorReason={reason ?? undefined}
+      fades
     />
   );
 }

@@ -182,19 +182,16 @@ export function RunTaskDialog({
                 <MemberAvatar name={who} size={20} />
               )}
               {who ?? 'No agent'}
-              {where === null ? null : (
-                <>
-                  <span aria-hidden>·</span>
-                  <span className="font-mono text-[12px]">
-                    {shortenPath(where)}
-                  </span>
-                </>
-              )}
             </p>
+            {where === null ? null : (
+              <p className="font-mono text-[12px] wrap-anywhere text-muted-foreground">
+                {shortenPath(where)}
+              </p>
+            )}
             {continues ? (
               <p className="text-[12px] text-muted-foreground">
-                Continues this task’s existing thread, so the agent still has
-                everything said there.
+                Continues this task’s chat, so the agent remembers everything
+                said there.
               </p>
             ) : null}
             <p
@@ -227,8 +224,8 @@ export function RunTaskDialog({
           />
           {continues ? (
             <p className="text-[12px] text-muted-foreground">
-              Left empty, the task’s brief is sent again — so an edited
-              description or a newly attached file reaches the agent.
+              Left empty, the task itself is sent again, with what you changed
+              in it.
             </p>
           ) : null}
         </div>
@@ -300,11 +297,11 @@ function placeWords(
 ): string {
   if (place === null) {
     return task.runAttached
-      ? 'in its attached thread'
+      ? 'In its own chat'
       : WORKPLACE_META[expectsCheckout ? 'checkout' : 'worktree'].label;
   }
   if (place.place === 'thread') {
-    return 'in its attached thread';
+    return 'In its own chat';
   }
   if (place.place === 'worktree' && expectsCheckout) {
     return `${WORKPLACE_META.worktree.label}: this task already has one, so its agent keeps working there`;

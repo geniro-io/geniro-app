@@ -21,7 +21,7 @@ describe('EmbeddingsController', () => {
     },
   );
 
-  it('status stays open to a paired device, so Settings → Search reads it there', () => {
+  it('status stays open to a paired device, so Settings → Knowledge and search reads it there', () => {
     expect(guardsOf('status')).not.toContain(DesktopOnlyGuard);
     expect(
       (Reflect.getMetadata(GUARDS_METADATA, EmbeddingsController) ??

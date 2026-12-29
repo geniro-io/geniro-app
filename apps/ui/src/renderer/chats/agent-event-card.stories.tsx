@@ -20,6 +20,7 @@ const CLAUDE: AgentIdentityCapability = {
   summary: 'Synthetic story identity',
   details: [],
   icon: 'terminal',
+  mark: null,
   callerEscalatesQuestions: false,
   lightModel: null,
   answersOneOff: false,

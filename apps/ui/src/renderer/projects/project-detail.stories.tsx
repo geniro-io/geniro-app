@@ -135,6 +135,7 @@ const SOURCES: RunConfigSources = {
   writeRunConfigs: async () => {},
   teams: [],
   agents: [],
+  agentsRead: true,
   cliDetections: null,
   recentFolders: [],
   recentConfigDirs: {},
@@ -149,6 +150,7 @@ const meta = {
   component: ProjectDetail,
   args: {
     project: BILLING,
+    queue: null,
     projects: [BILLING],
     apis: APIS,
     client: null,
@@ -162,6 +164,7 @@ const meta = {
     onNewAgent: () => {},
     onOpenKnowledge: () => {},
     onBack: () => {},
+    onUp: () => {},
     onRequestDelete: () => {},
     deleteAsking: false,
     onDeleteDropped: () => {},

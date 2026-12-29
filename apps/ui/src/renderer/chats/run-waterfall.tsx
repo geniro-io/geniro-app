@@ -1,25 +1,12 @@
-import { ChartGantt } from 'lucide-react';
-
 import { Dialog } from '../components/ui/dialog';
-import { RunWaterfallDialog } from './run-waterfall-dialog';
+import { RunWaterfallDialog, TIME_AND_COST } from './run-waterfall-dialog';
+import type { WaterfallPeople } from './run-waterfall-people';
 import type { RunWaterfallState } from './use-run-waterfall';
 
-/** The popup's title while there is no run to draw, matching the full view's. */
-const TITLE = 'Where the run went';
-
 /**
- * "Where the run went", opened from the agents panel's control row.
- *
- * It used to be a card IN the panel with a button out to the full view. The
- * panel now holds only what belongs to the thread itself — its agents, pull
- * requests and pages — so the run's analysis opens straight into the full view
- * (`run-waterfall-dialog.tsx`), and this wrapper owns only the states that have
- * no run to draw: the first read still out, a failed read, and a thread that
- * has not run yet. Each says so in a small popup of its own rather than opening
- * an empty full-screen view.
- *
- * Props-only: the owner holds the read, gated on this popup being open, so it
- * cannot fetch a second, differently-timed copy of the same run.
+ * Time and cost, opened from the chat's details. This wrapper owns the states
+ * with nothing to draw (the first read still out, a failed read, a chat nothing
+ * has run in): each says so in a small dialog rather than on an empty page.
  */
 export function RunWaterfallPopup({
   open,
@@ -27,6 +14,7 @@ export function RunWaterfallPopup({
   state,
   onJump,
   subtitle,
+  people,
 }: {
   open: boolean;
   onClose: () => void;
@@ -35,6 +23,7 @@ export function RunWaterfallPopup({
   onJump?: (seq: number) => void;
   /** The chat's title, beside the full view's own. */
   subtitle?: string;
+  people?: WaterfallPeople;
 }): React.JSX.Element | null {
   const { data, loading, error } = state;
   if (error === null && data !== null && data.lanes.length > 0) {
@@ -45,6 +34,7 @@ export function RunWaterfallPopup({
         data={data}
         onJump={onJump}
         subtitle={subtitle}
+        people={people}
       />
     );
   }
@@ -53,22 +43,13 @@ export function RunWaterfallPopup({
   const message =
     error ??
     (loading || data === null
-      ? 'reading the run…'
-      : 'nothing has run in this thread yet');
+      ? 'Reading what happened in this chat…'
+      : 'Nothing has run in this chat yet.');
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title={
-        <span className="flex items-center gap-2">
-          <ChartGantt
-            aria-hidden
-            className="size-4 shrink-0 text-muted-foreground"
-          />
-          {TITLE}
-        </span>
-      }>
-      <p className="text-sm text-muted-foreground">{message}</p>
+    <Dialog open={open} onClose={onClose} title={TIME_AND_COST}>
+      <p className="text-[13px] text-muted-foreground max-sm:text-[15px]">
+        {message}
+      </p>
     </Dialog>
   );
 }

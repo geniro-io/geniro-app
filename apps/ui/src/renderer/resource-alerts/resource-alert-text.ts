@@ -9,7 +9,7 @@ import {
 const MAX_BODY_CHARS = 240;
 
 function threadName(alert: ResourceAlert): string {
-  return `“${alert.title ?? 'Untitled thread'}”`;
+  return `“${alert.title ?? 'Untitled chat'}”`;
 }
 
 /** What the alert says happened, in one short sentence without a full stop. */

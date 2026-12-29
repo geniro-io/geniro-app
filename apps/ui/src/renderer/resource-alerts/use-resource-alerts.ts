@@ -99,7 +99,7 @@ export function useResourceAlerts({
         await apis.chats.dismissResourceAlert({ alertId: id });
       } catch (err) {
         if (daemonErrorStatus(err) !== 404) {
-          setError(`Could not dismiss the alert: ${errorText(err)}`);
+          setError(`Could not hide the alert: ${errorText(err)}`);
         }
         setDismissed((prev) => new Set([...prev, id]));
       }

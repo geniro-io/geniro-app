@@ -334,7 +334,7 @@ export class CliAuthService {
       throw new BadRequestException(
         'MCP_LOGIN_UNSUPPORTED',
         loginUnavailableReason ??
-          `${input.agent} cannot sign in to an MCP server`,
+          `${input.agent} cannot sign in to a connection`,
       );
     }
     const projectDir =
@@ -591,7 +591,7 @@ export class CliAuthService {
 
   private refusedByKeychain(agent: AgentKind): string {
     const { displayName } = this.adapters.for(agent).getConfig().identity;
-    return `${keychainRefusal(displayName)} Signing in can't finish until it does. You are probably still signed in: restart your Mac, then press Re-check.`;
+    return `${keychainRefusal(displayName)} Signing in can't finish until it does. You are probably still signed in: restart your Mac, then press Check again.`;
   }
 
   /**

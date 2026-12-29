@@ -138,6 +138,7 @@ import {
   readPendingQuestion,
   serializePendingQuestion,
 } from '../utils/pending-question';
+import type { RunAgentCopy } from '../utils/run-agent-copy';
 import { NO_ATTENTION_MEMORY, readAttention } from '../utils/run-attention';
 import { readRestartContinuation } from '../utils/run-restart-continuation';
 import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
@@ -659,18 +660,6 @@ class FakeRunDao {
     }
     run.promptCacheExpiresAt = new Date(at.getTime() + lifetime);
   }
-  /** Mirrors the real `nativeUpdate` — every run holding a value, count back. */
-  async forgetCustomInstructions(): Promise<number> {
-    let cleared = 0;
-    for (const run of this.runs.values()) {
-      if (run.customInstructions !== null) {
-        run.customInstructions = null;
-        cleared += 1;
-      }
-    }
-    return cleared;
-  }
-
   /** The cutoffs `archivedRunsBefore` was asked about, newest call last. */
   readonly sweepCutoffs: Date[] = [];
 
@@ -1779,6 +1768,19 @@ function setup(
       artifactStore,
     ),
   );
+  const answerOutbox = new AnswerOutbox(
+    em,
+    runDao as unknown as RunDao,
+    new RunNoticeWriter(
+      em,
+      runDao as unknown as RunDao,
+      itemDao as unknown as ItemDao,
+      bus,
+      NO_CALL_INDEX,
+      seqs,
+    ),
+    attachments,
+  );
   const service = new ChatService(
     em,
     runDao as unknown as RunDao,
@@ -1923,19 +1925,7 @@ function setup(
     undefined,
     undefined,
     opts.hostCallWaits,
-    new AnswerOutbox(
-      em,
-      runDao as unknown as RunDao,
-      new RunNoticeWriter(
-        em,
-        runDao as unknown as RunDao,
-        itemDao as unknown as ItemDao,
-        bus,
-        NO_CALL_INDEX,
-        seqs,
-      ),
-      attachments,
-    ),
+    answerOutbox,
     opts.goalChecks,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
@@ -1967,6 +1957,7 @@ function setup(
     deletedRuns,
     reapedRuns,
     teardown,
+    answerOutbox,
     changedRuns,
     createdRuns,
     removedAttachmentRuns,
@@ -2695,14 +2686,15 @@ describe('ChatService', () => {
         ).toEqual(order);
       });
 
-      it('appends a pinned run the client never named', async () => {
+      it('keeps a pinned run the client never named in its place', async () => {
         const { service } = setup();
         const [a, b, c] = await band(service, dir);
-        // `c` was pinned in another window while this drag was in flight — it
-        // must not lose its place because a stale client failed to mention it.
-        expect(
-          (await service.reorderPinned(null, [b!, a!])).map((run) => run.id),
-        ).toEqual([b, a, c]);
+        const order = async (ids: string[]): Promise<string[]> =>
+          (await service.reorderPinned(null, ids)).map((run) => run.id);
+
+        expect(await order([b!, a!])).toEqual([b, a, c]);
+        expect(await order([c!, a!])).toEqual([b, c, a]);
+        expect(await order([a!, b!])).toEqual([a, c, b]);
       });
 
       it('ignores an id that names nothing pinned in THIS scope', async () => {
@@ -5448,6 +5440,26 @@ describe('ChatService', () => {
               item.kind === 'system' && item.payload.includes('unsentMessages'),
           ),
         ).toHaveLength(1);
+      });
+
+      it('is told as lost, never as handed over, when the chat is deleted first', async () => {
+        const { service, claude, answerOutbox, run, card } =
+          await answeredTooLate();
+        const told: unknown[] = [];
+        answerOutbox.onLost((...lost) => told.push(lost));
+        void card.handedOver!.then(() => told.push('settled'));
+
+        const deleted = service.delete(run.id);
+        claude.emit({ type: 'turn_cancelled' });
+        claude.finish();
+        await deleted;
+        await drain();
+
+        expect(claude.start).toHaveBeenCalledTimes(1);
+        expect(told).toEqual([
+          [run.id, card.requestId, 'not-delivered'],
+          'settled',
+        ]);
       });
 
       it('tells the agent the user dismissed the question', async () => {
@@ -10567,7 +10579,7 @@ describe('ChatService', () => {
         const repin = vi.spyOn(runDao, 'repin');
 
         await expect(service.archive(run.id, 'task-1')).rejects.toThrow(
-          'The thread is archived, but its card was not closed: disk full',
+          'The chat is archived, but its card was not closed: disk full',
         );
 
         expect((await runDao.getById(run.id))?.archivedAt).not.toBeNull();
@@ -12850,7 +12862,7 @@ describe('ChatService', () => {
       ).rejects.toMatchObject({
         errorCode: 'FOLLOW_UP_CANCELS_SUBAGENTS',
         statusCode: 409,
-        message: expect.stringContaining('3 sub-agents'),
+        message: expect.stringContaining('3 helpers'),
       });
       expect(claude.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
 
@@ -14599,33 +14611,6 @@ describe('ChatService', () => {
     // The FIRST chat's next turn still spawns on the text it was created with.
     await service.sendMessage(first.id, 'go');
     expect(claude.start.mock.calls[0]?.[0].customInstructions).toBe('ORIGINAL');
-  });
-
-  it('forgets the snapshotted instructions on EVERY run that held one', async () => {
-    // The escape hatch the snapshot design otherwise lacks. Scoped to every
-    // run rather than the unsettled ones on purpose: a settled chat is one
-    // whose last turn ENDED, not one that is closed — it can be continued at
-    // any time, and that turn would re-send the retracted text. A count comes
-    // back so the UI can say what the press reached.
-    const { service, claude } = setup();
-    const first = await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      customInstructions: 'REGRETTED',
-    });
-    await service.createChat({
-      agentKind: 'claude',
-      cwd: dir,
-      customInstructions: 'REGRETTED',
-    });
-    await service.createChat({ agentKind: 'claude', cwd: dir });
-
-    // Only the two that actually hold a value are counted.
-    expect(await service.forgetCustomInstructions()).toEqual({ cleared: 2 });
-
-    // And the next turn of an EXISTING chat no longer carries it.
-    await service.sendMessage(first.id, 'go');
-    expect(claude.start.mock.calls[0]?.[0].customInstructions).toBeUndefined();
   });
 
   it('createChat refuses a config directory on a CLI that cannot load one', async () => {
@@ -18485,6 +18470,103 @@ describe('ChatService — approval modes (parity M1)', () => {
       },
     ]);
     expect(startArg.mcpDisabled).toEqual(['linear']);
+  });
+
+  it("runs a saved agent's chat on the agent's own server switches, and files no folder listing from it", async () => {
+    const forTurn = vi.fn(async () => ({ servers: [], cliOff: ['linear'] }));
+    const gateway = new McpGatewayDirectory();
+    gateway.use({
+      forTurn,
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+    });
+    const { service, claude, mcpHarvest } = setup({ mcpGateway: gateway });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      commandCenter: true,
+      agent: {
+        id: 'tony',
+        copy: {
+          name: 'Tony Stark',
+          agent: 'claude',
+          mcpDisabled: ['figma'],
+          mcpAllowed: ['sentry'],
+          mcpRegistryDisabled: ['global/notion'],
+        },
+      },
+    });
+    await service.sendMessage(run.id, 'hi');
+
+    const startArg = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+    expect(startArg.mcpDisabled).toEqual(['figma', 'linear']);
+    expect(startArg.mcpAllowed?.map(({ name }) => name)).toEqual(['sentry']);
+    expect(forTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ memberDisabled: ['global/notion'] }),
+    );
+
+    claude.emit({ type: 'mcp_servers', servers: [] });
+    await drain();
+    expect(mcpHarvest.record).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ agentId: 'tony', workerName: 'Tony Stark' });
+  });
+
+  it('starts neither a chat nor a next turn of a saved agent held to its own server list on a CLI that cannot hold it to one', async () => {
+    const { service, cursor } = setup();
+    const copy: RunAgentCopy = { name: 'Tony Stark', agent: 'cursor-agent' };
+    const withList: RunAgentCopy = { ...copy, mcpAllowed: ['sentry'] };
+    const chatOf = (held: RunAgentCopy) =>
+      service.createChat({
+        agentKind: 'cursor-agent',
+        cwd: dir,
+        commandCenter: true,
+        agent: { id: 'tony', copy: held },
+      });
+    await expect(chatOf(withList)).rejects.toMatchObject({
+      errorCode: 'MCP_ALLOW_LIST_UNSUPPORTED',
+    });
+
+    const run = await chatOf(copy);
+    await service.followSavedAgent(run.id, async () => withList);
+    await expect(service.sendMessage(run.id, 'hi')).rejects.toMatchObject({
+      errorCode: 'MCP_ALLOW_LIST_UNSUPPORTED',
+    });
+    expect(cursor.start).not.toHaveBeenCalled();
+  });
+
+  it("follows the agent's file, keeps the last copy once the file is gone, and keeps its server names when the file moves to another CLI", async () => {
+    const { service } = setup();
+    const copy: RunAgentCopy = {
+      name: 'Tony Stark',
+      agent: 'claude',
+      instructions: 'Old rules.',
+      mcpAllowed: ['sentry'],
+    };
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      commandCenter: true,
+      agent: { id: 'tony', copy },
+    });
+
+    const edited = { ...copy, name: 'Tony', instructions: 'New rules.' };
+    expect(await service.followSavedAgent(run.id, async () => edited)).toEqual(
+      edited,
+    );
+    expect(
+      await service.followSavedAgent(run.id, () =>
+        Promise.reject(new Error('AGENT_NOT_FOUND')),
+      ),
+    ).toEqual(edited);
+    expect(
+      await service.followSavedAgent(run.id, async () => ({
+        name: 'Tony',
+        agent: 'codex',
+        instructions: 'Codex rules.',
+      })),
+    ).toEqual({
+      ...edited,
+      instructions: 'Codex rules.',
+    });
   });
 
   it('hands the turn the CLI copies the registry confirms beside a server it is offered', async () => {
@@ -24230,7 +24312,7 @@ describe('ChatService — pointing an open chat at another account', () => {
 
     await expect(
       service.updateSettings(run.id, { configDir: profileB }),
-    ).rejects.toThrow('sub-agents');
+    ).rejects.toThrow('helpers');
     // The process it lives in is untouched, and nothing was copied out from
     // under it.
     expect(claude.sessions[0]?.closed).toBe(false);
@@ -25198,7 +25280,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
     await drain();
 
     expect(await service.promotionBlockers(run.id, null, false)).toEqual([
-      '1 background sub-agent is still working — wait for it to finish',
+      '1 background helper is still working — wait for it to finish',
     ]);
   });
 

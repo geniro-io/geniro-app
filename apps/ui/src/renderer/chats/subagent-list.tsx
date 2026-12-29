@@ -163,7 +163,7 @@ export function SubagentFacts({
     <div
       data-slot="subagent-row-facts"
       className={cn(
-        'flex min-w-0 flex-col text-[11px] text-muted-foreground tabular-nums',
+        'flex min-w-0 flex-col text-[12px] max-sm:text-[13px] text-muted-foreground tabular-nums',
         className,
       )}>
       {[identity, parts]
@@ -206,7 +206,7 @@ export function SubagentRow({
     <li
       data-slot="subagent-row"
       data-subagent-status={thread.status}
-      className="flex min-w-0 flex-col gap-[2px] rounded-md px-1 py-0.5 text-xs text-muted-foreground">
+      className="flex min-w-0 flex-col gap-[2px] rounded-md px-1 py-0.5 text-xs max-sm:text-[13px] text-muted-foreground">
       <Row gap={1.5}>
         <span
           data-slot={untracked ? 'untracked-status' : undefined}
@@ -223,11 +223,11 @@ export function SubagentRow({
         ) : (
           <button
             type="button"
-            // `text-xs font-normal` is an OVERRIDE, not decoration:
+            // `text-xs max-sm:text-[13px] font-normal` is an OVERRIDE, not decoration:
             // `styles/global.css` gives every bare `button` the base 15px at
             // medium weight, so without it this row would render half again the
             // size of the status word beside it.
-            className="min-w-0 flex-1 truncate rounded text-left text-xs font-normal text-foreground transition-colors hover:underline"
+            className="min-w-0 flex-1 truncate rounded text-left text-xs max-sm:text-[13px] font-normal text-foreground transition-colors hover:underline"
             title={`Open ${thread.label}'s timeline and conversation`}
             onClick={() => onOpen(thread.id)}>
             {thread.label}
@@ -298,8 +298,8 @@ export function SubagentRows({
   );
   if (threads.length === 0) {
     return (
-      <p className="text-[11px] text-muted-foreground">
-        No sub-agents yet — this thread&rsquo;s agent has delegated nothing.
+      <p className="text-[12px] max-sm:text-[13px] text-muted-foreground">
+        No helpers yet — this chat&rsquo;s agent has delegated nothing.
       </p>
     );
   }
@@ -327,7 +327,7 @@ export function SubagentRows({
             // `font-normal` for the reason the row label carries it:
             // global.css's base `button` rule would otherwise weight this
             // heavier than the rows it is counting.
-            className="flex items-center gap-1.5 rounded px-1 text-left text-xs font-normal text-muted-foreground transition-colors hover:text-foreground">
+            className="flex items-center gap-1.5 rounded px-1 text-left text-xs max-sm:text-[13px] font-normal text-muted-foreground transition-colors hover:text-foreground">
             <FoldChevron open={settledOpen} className="size-3" />
             <span>{settledCaption(settled.length)}</span>
           </button>

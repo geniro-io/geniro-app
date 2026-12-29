@@ -37,7 +37,7 @@ function stubPhone(): void {
 }
 
 describe('PageHeader', () => {
-  it('makes the first parent a press back, with a phone ‹ that goes back too', () => {
+  it('makes the first parent a press back, with a ‹ that goes to the same place', () => {
     const onBack = vi.fn();
     const host = mount({ title: 'Dev Team', parents: ['Teams'], onBack });
     const crumb = host.querySelector<HTMLButtonElement>(
@@ -45,11 +45,11 @@ describe('PageHeader', () => {
     )!;
     expect(crumb.textContent).toBe('Teams');
     act(() => crumb.click());
-    const phoneBack = host.querySelector<HTMLButtonElement>(
+    const arrow = host.querySelector<HTMLButtonElement>(
       'button[aria-label="Back to Teams"]',
     )!;
-    expect(phoneBack.className).toContain('max-sm:inline-flex');
-    act(() => phoneBack.click());
+    expect(arrow.className.split(' ')).not.toContain('hidden');
+    act(() => arrow.click());
     expect(onBack).toHaveBeenCalledTimes(2);
   });
 
@@ -90,6 +90,33 @@ describe('PageHeader', () => {
         'ATLSaved',
       );
       expect(title.parentElement!.className.split(' ')).toContain('h-[22px]');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('draws the whole of a long title on a phone that asks for it, and grows with it', () => {
+    stubPhone();
+    try {
+      const host = mount({
+        title: 'InternationalPaymentsReconciliationWorkspace',
+        titleTail: 'Sample',
+        phoneSub: '~/code/payments',
+        wrapTitle: true,
+        actions: <button type="button">More</button>,
+      });
+      const title = host.querySelector('h2')!;
+      expect(title.classList).toContain('wrap-anywhere');
+      expect(title.classList).not.toContain('truncate');
+      const band = host.querySelector('header')!;
+      expect(band.classList).toContain('min-h-[60px]');
+      for (
+        let box = title.parentElement!;
+        box !== band.parentElement;
+        box = box.parentElement!
+      ) {
+        expect(box.className).not.toMatch(/(^| )h-\[/);
+      }
     } finally {
       vi.unstubAllGlobals();
     }

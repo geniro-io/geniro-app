@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentCards } from '../__fixtures__/agent-cards';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import type { AgentDisplay } from '../chats/agent-activity';
-import { AgentsTab } from '../chats/agents-panel';
 import { ThreadFindBar } from '../chats/thread-find-bar';
-import { FastActionsPane } from '../settings/fast-actions';
+import { DateCalendar } from './ui/date-field';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
   PHONE_TOUCH_CLUSTER_WRAP_CLASS,
@@ -30,11 +30,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the 40px pitch of a phone icon cluster', () => {
-  it('spreads a cluster of 28px presses 12px apart and widens each press box to 40px, from the phone up to nothing', () => {
+describe('the 44px pitch of a phone icon cluster', () => {
+  it('spreads a cluster of 28px presses 16px apart and widens each press box to 44px, from the phone up to nothing', () => {
     expect(CLUSTER).toEqual(
       expect.arrayContaining([
-        'max-sm:gap-[12px]',
+        'max-sm:gap-[16px]',
         'max-sm:[&>button]:after:min-w-touch',
       ]),
     );
@@ -89,7 +89,7 @@ describe('the 40px pitch of a phone icon cluster', () => {
 
   it('gives an instance row its fold toggle, ring and terminal in 40px boxes, 6px from its other cells', () => {
     const el = render(
-      <AgentsTab
+      <AgentCards
         terminalReasons={new Map([['claude', null]])}
         agents={[agent({})]}
         onOpenThread={vi.fn()}
@@ -121,21 +121,14 @@ describe('the 40px pitch of a phone icon cluster', () => {
   });
 });
 
-describe('the 40px phone press of a small icon in its own component', () => {
-  it("spreads a fast action's edit and delete to a 40px pitch", () => {
-    const el = render(
-      <FastActionsPane
-        actions={[{ id: 'fa-1', name: 'Review', description: 'Review it.' }]}
-        onSave={vi.fn()}
-        onDelete={vi.fn()}
-      />,
-    );
+describe('the 44px phone press of a small icon in its own component', () => {
+  it("reaches past the month arrows of a date's calendar", () => {
+    const el = render(<DateCalendar value="2026-05-14" onChange={vi.fn()} />);
 
-    const controls = el.querySelector('[data-slot="fast-action-controls"]')!;
-    expect(names(controls)).toEqual(expect.arrayContaining(CLUSTER));
-    for (const label of ['Edit Review', 'Delete Review']) {
-      const button = controls.querySelector(`button[aria-label="${label}"]`);
-      expect(names(button)).toEqual(expect.arrayContaining(REACH));
+    for (const label of ['Previous month', 'Next month']) {
+      expect(names(el.querySelector(`button[aria-label="${label}"]`))).toEqual(
+        expect.arrayContaining(REACH),
+      );
     }
   });
 

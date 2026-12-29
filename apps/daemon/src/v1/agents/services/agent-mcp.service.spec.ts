@@ -889,7 +889,7 @@ describe('AgentMcpService.list', () => {
 
     expect(listing.pending).toBe(false);
     expect(listing.unavailableReason).toBe(
-      'could not read MCP servers — mcp list timed out',
+      'could not read connections — mcp list timed out',
     );
   });
 

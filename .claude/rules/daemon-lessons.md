@@ -9,11 +9,11 @@ paths:
 ---
 # Lessons
 
-`v1/lessons`: automatic on archive, plus Reflect now. A reflection is a thread analysis with `Run.analysisPurpose = 'lessons'`, its second-model check `'lessons_check'`. Both share the analysis machinery but never replace, hide or are read as the user's own review (`listReviewAnalysesOf`).
+`v1/lessons`: automatic on archive, plus Save lessons now. A reflection is a thread analysis with `Run.analysisPurpose = 'lessons'`, its second-model check `'lessons_check'`. Both share the analysis machinery but never replace, hide or are read as the user's own review (`listReviewAnalysesOf`).
 
 ## When a reflection runs
 
-- Archiving a thread closes its stretch and queues it only when it holds a learning signal (`utils/lesson-signals.fold.ts`, model-free) and reflections are on: the app's mode, then the team's, then the project's; the app's `off` wins. Nothing else closes a stretch (user decision). A thread has at most one queued stretch (a later close extends it) and one reflection at a time; Reflect now takes the queued stretch over, so nothing is read and billed twice. An analysis, builder or project chat is never reflected on.
+- Archiving a thread closes its stretch and queues it only when it holds a learning signal (`utils/lesson-signals.fold.ts`, model-free) and reflections are on: the app's mode, then the team's, then the project's; the app's `off` wins. Nothing else closes a stretch (user decision). A thread has at most one queued stretch (a later close extends it) and one reflection at a time; Save lessons now takes the queued stretch over, so nothing is read and billed twice. An analysis, builder or project chat is never reflected on.
 - The archive dialog's own choice (`?lessons=reflect|skip`) beats the settings for that archive, handed over before the archive lands and dropped when it fails. `skip` marks the stretch skipped, a queued one of that thread included, and moves the thread's watermark past it in one transaction, so nothing reflects on it later.
 - `LessonAutoRunner` starts nothing before the lessons settings arrive, runs one queued segment at a time under a lease and never reads the settings again. A lease that runs out cancels that hidden chat first, then counts a failed attempt. A reflection that ended cleanly without filing is asked once in the same chat to file; any other ending without it, or a second miss, is a failed attempt; past the attempts it is `failed` with its reason. No spend limit (user decision). A delete takes no lessons.
 - It runs as the press says, else the configured reflector, else as the source thread ran. Nothing falls back to another CLI or account.
@@ -41,7 +41,7 @@ paths:
 
 ## The queue
 
-An attempt that met the account's usage limit leaves its stretch queued with `leaseUntil` ahead (`LESSON_LIMIT_WAITS_MS`), and the runner passes over it until then; any other failed attempt may run again at once. "Reflect now" does not wait.
+An attempt that met the account's usage limit leaves its stretch queued with `leaseUntil` ahead (`LESSON_LIMIT_WAITS_MS`), and the runner passes over it until then; any other failed attempt may run again at once. "Save lessons now" does not wait.
 
 ## Spend
 

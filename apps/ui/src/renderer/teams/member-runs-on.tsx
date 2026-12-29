@@ -21,7 +21,7 @@ import type { DaemonApis } from '../daemon-api';
 import { MemberModelName } from './member-model-name';
 import { memberChoice, memberChoicePatch } from './member-schema';
 import type { MemberView } from './member-sheet';
-import { backupsWords, toolsWords } from './member-words';
+import { backupsWords, connectionsWords } from './member-words';
 import { rememberMemberAgent } from './team-doc';
 import { ownPartsOf } from './team-overlay-doc';
 import { UnofferedApprovalNote } from './unoffered-approval-note';
@@ -45,9 +45,9 @@ export function agentSwitchPatch(agent: AgentKind): MemberPatch {
 }
 
 /**
- * What a member runs on, as the first block of its panel: its model with the
- * CLI and effort behind one menu, its account, its backups, its approvals and
- * its tools. With `below`, what differs from it is bold, a model after the one
+ * What a member runs on, as one block of its panel: its model with the app
+ * and the thinking behind one menu, its account, its backups, its permissions
+ * and its connections. With `below`, what differs from it is bold, a model after the one
  * it replaced.
  */
 export function MemberRunsOn({
@@ -84,7 +84,7 @@ export function MemberRunsOn({
   const own = ownPartsOf(below, member);
 
   return (
-    <ValueRows>
+    <ValueRows title="Runs on">
       <div data-slot="member-model">
         <ChoiceModelSettings
           key={member.id}
@@ -140,7 +140,7 @@ export function MemberRunsOn({
             capability={approvalCapability}
             withheld={PLAN_WITHHELD}
             value={member.approval}
-            rowLabel="Approvals"
+            rowLabel="Permissions"
             own={own.has('approvals')}
             onChange={(approval) =>
               onPatch({ approval: approval as TeamApproval })
@@ -154,9 +154,11 @@ export function MemberRunsOn({
         </div>
       )}
       <ValueRow
-        label="Tools"
+        label="Connections"
         data-view="tools"
-        value={<OwnValue own={own.has('tools')}>{toolsWords(member)}</OwnValue>}
+        value={
+          <OwnValue own={own.has('tools')}>{connectionsWords(member)}</OwnValue>
+        }
         onClick={() => onOpen({ name: 'tools' })}
       />
     </ValueRows>

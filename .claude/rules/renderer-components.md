@@ -25,11 +25,14 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 **Layout**
 
-- A row on one centre line: `ui/row.tsx`, with no vertical margin on an item. Page header: `page-header`. Whether an edit is saved: `save-state`. Tabs: `tab-strip`.
-- Right-edge panel: `side-sheet`. Phone bottom sheet: `ui/bottom-sheet.tsx`. Mounted while leaving: `ui/use-presence.ts`. In-place expand: `ui/expand.tsx`.
-- Library card: `library-card`. A person of a team: `person-card`; one in a chat's team card, `member-row`. A setting that states its value and opens: `ui/value-row.tsx`, its control in place `ValueRowControl`. Sidebar row: `nav-list-item` (`suspendActivation` while a nested control owns its clicks). Clickable card hover: `card-hover.ts`, a tint only.
+- A row on one centre line: `ui/row.tsx`, with no vertical margin on an item. Page header: `page-header`, which draws the one back arrow of a page with a parent, so a screen under it adds none of its own. Whether an edit is saved: `save-state`. Tabs: `tab-strip`. The header of a page of a section: `section-header`. The section's menu beside the rail: `section-column`; a phone's tabs: `section-tabs`. Which project a page shows: `project-filter`. A step through a list ("2 / 6"): `list-pager`.
+- A phone page's create button: `create-pill`, a labelled pill over the tab bar, never an icon in the header nor a round button; its list takes `CREATE_PILL_ROOM`. An empty state that already holds the button leaves the pill out.
+- A left column the user can put away: `side-column` (`useSideColumnHidden`, `SideColumnToggle`), remembered on the device. While a section's menu is away, `SectionLead` gives a page's header the button that brings it back; the page passes it, `page-header` never draws it by itself.
+- Right-edge panel: `side-sheet`; where its content is replaced while it stays open, wrap it in `SideSheetHost`, so it moves only when it opens and closes. What leads to another section of the app is a link at the foot (`foot-links.tsx`), never a row; a row opens a part of the same object. Phone bottom sheet: `ui/bottom-sheet.tsx`. Mounted while leaving: `ui/use-presence.ts`. In-place expand: `ui/expand.tsx`.
+- Library card: `library-card`. A person of a team: `person-card` (`layout="row"` for one a line, as on a team's page); one in a chat's team card, `member-row`. A setting that states its value and opens: `ui/value-row.tsx`, its control in place `ValueRowControl`. Sidebar row: `nav-list-item` (`suspendActivation` while a nested control owns its clicks). Clickable card hover: `card-hover.ts`, a tint only.
 - Named section with settings rows: `settings-group` + `SettingsPanelRow`, on every page. An explanation is a "?" (`HelpHint`), never a title tooltip (owner decision 2026-12-17). Side-panel blocks: `panel-section` + `panel-link-row`.
 - A list that grows with use shows its newest few with `show-all`, or moves into a dialog.
+- A way to another section of the app is a plain link under the page's content, saying what waits or lives there (a count), on a phone too; never a menu row, since a row opens a page of the section one is in. A control of the page's own head (open its tasks, its team) is not such a row.
 
 **Loading, empty, errors**
 
@@ -40,14 +43,14 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 - Dropdown: `select`, never a native `<select>`; specs open `[data-menu-trigger]` and read `[role="option"]`. Time and date: `ui/time-field.tsx`, `ui/date-field.tsx`, never native inputs, whose popups ignore the tokens.
 - An agent's run settings: `TargetSelect`, `ChoiceModelSettings`, `ApprovalModeSelect`, never separate pickers. An axis the storage lacks is left out; a value from a level above passes `inherited`.
-- Mutually exclusive options that are the screen's subject: `segmented-control`; a filter with counts: `quick-filters`; answer options: `option-list`, never `chip`.
+- Mutually exclusive options that are the screen's subject: `segmented-control`; a filter with counts: `quick-filters`, never on the chat list, which has one button; answer options: `option-list`, never `chip`.
 - Search box: `SearchField`. Prompt text: `expandable-textarea`. Code: `ui/code-editor.tsx` over `CodeBlock`'s highlighter.
 - A value that differs from what it is based on: `OwnValue` (`ui/value-row.tsx`), bold with what stands below it, its control always live, and one reset for all of them; never an Override button that unlocks a faded one. Commit marking: `commit-marking-row`.
 
 **Actions**
 
 - Asking before an action: `confirm-dialog` or `confirm-action-button`, never a second press on the same button; a question that changes while it is open asks anew, from Cancel, and `asks` names what is confirmed where the words can stay the same. One action with choices: `split-button`. Clipboard: `copy-button`.
-- Tooltip: a plain `title`, drawn by the one `TooltipLayer`. A tip with controls or a reading: `hover-popover`. A panel opened by hover: `use-pointer-grace`, never a close timer.
+- Tooltip: a plain `title`, drawn by the one `TooltipLayer`, which opens none after a press until the pointer moves away. A page's own heading, its Back and a block that is one big press take none; a heading that is cut does (`use-text-cut.ts`). A tip with controls or a reading: `hover-popover`. A panel opened by hover: `use-pointer-grace`, never a close timer. A `title` that repeats words standing on the element in full draws no tip.
 - A press target on a phone: `ui/touch-reach.ts`.
 
 **Content**

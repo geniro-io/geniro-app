@@ -89,6 +89,6 @@ describe('McpAddDialog — typing redraws the field, not the form', () => {
 
     expect(renders.button).toBe(before);
     type(byLabel<HTMLInputElement>('Command'), 'npx');
-    expect(button('Add server').disabled).toBe(false);
+    expect(button('Add').disabled).toBe(false);
   });
 });

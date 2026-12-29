@@ -59,6 +59,32 @@ export const GROUP_COLOR_LABEL: Record<RunGroupColor, string> = PALETTE_LABEL;
 export const GROUP_ROW_TINT_CLASS: Record<RunGroupColor, string> =
   PALETTE_ROW_CLASS;
 
+/** `ids` with `id` one place up (-1) or down (1); null where nothing stands on that side. */
+export function movedBy(
+  ids: readonly string[],
+  id: string,
+  delta: 1 | -1,
+): string[] | null {
+  const from = ids.indexOf(id);
+  const to = from + delta;
+  if (from === -1 || to < 0 || to >= ids.length) {
+    return null;
+  }
+  const next = [...ids];
+  next.splice(to, 0, next.splice(from, 1)[0]!);
+  return next;
+}
+
+/** The places a shown band's pins hold between them, handed out in `ids` order: the pins the list does not show keep theirs. */
+export function pinPlacesOf(
+  band: readonly { id: string; pinnedPosition: number | null }[],
+  ids: readonly string[],
+): Map<string, number> {
+  return new Map(
+    ids.map((id, index) => [id, band[index]?.pinnedPosition ?? index]),
+  );
+}
+
 /** One rendered section of the chat list. */
 export interface RunGroupSection<TRun> {
   /** The group, or null for the loose runs and for the System section. */

@@ -34,6 +34,8 @@ export function deleteProjectConsequences(counts: {
   cards: number;
   instructions: number;
   chats: number;
+  /** The project's own chats, which go with it. */
+  ownChats: number;
   folder: string;
 }): ResourceCardConsequence[] {
   const consequences: ResourceCardConsequence[] = [];
@@ -53,6 +55,12 @@ export function deleteProjectConsequences(counts: {
     });
   } else {
     none.push('label instructions');
+  }
+  if (counts.ownChats > 0) {
+    consequences.push({
+      kind: 'deleted',
+      label: plural(counts.ownChats, 'Edit by chatting chat'),
+    });
   }
   if (counts.chats > 0) {
     consequences.push({
@@ -135,7 +143,8 @@ export class DeleteProjectCardAdapter implements ResourceCardAdapter<DeleteProje
   private async cardOf(projectId: string): Promise<ResourceCardPrepared> {
     const project = await this.projects.get(projectId);
     const cards = await this.taskDao.countInProject(projectId);
-    const chats = await this.runs.countInProject(projectId);
+    const chats = await this.runs.countKeptWithoutProject(projectId);
+    const ownChats = await this.runs.countEditingProject(projectId);
     const instructions = (await this.labels.listForScope(projectId)).filter(
       (instruction) => instruction.projectId === projectId,
     ).length;
@@ -149,6 +158,7 @@ export class DeleteProjectCardAdapter implements ResourceCardAdapter<DeleteProje
         cards,
         instructions,
         chats,
+        ownChats,
         folder: project.folder,
       }),
     };

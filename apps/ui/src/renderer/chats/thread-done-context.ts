@@ -139,6 +139,8 @@ export interface ThreadBoard {
   dismissalsKnown: boolean;
   /** Run a failed thread's last turn again; absent where nothing can. */
   retry?: (runId: string) => Promise<void>;
+  /** Open Needs you on the thread's card; absent where there is no such window. */
+  openCard?: (runId: string) => void;
 }
 
 /** Provided by the command center around its manager chat; null draws the rows as they were written. */

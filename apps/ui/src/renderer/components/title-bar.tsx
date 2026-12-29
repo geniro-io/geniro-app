@@ -36,24 +36,24 @@ const TITLEBAR_COLUMNS = `minmax(${TITLEBAR_CONTENT_INSET}px,1fr) minmax(0,min(3
 export function TitleBar({
   onOpenSearch,
   update,
+  countWorking,
   onInstallUpdate,
   onRelaunchUpdate,
   onShowUpdateDetails,
-  usage,
-  background,
+  activity,
   waiting,
   practice,
 }: {
   /** Opens the chat search; absent draws no field (no daemon yet). */
   onOpenSearch?: () => void;
   update: FooterUpdate;
+  /** How many threads a restart would cut off, asked when its card opens. */
+  countWorking?: () => Promise<number | null>;
   onInstallUpdate?: () => void;
   onRelaunchUpdate?: () => void;
   onShowUpdateDetails?: () => void;
-  /** The app-wide usage control (`AppUsageButton`), handed in already wired. */
-  usage?: React.ReactNode;
-  /** The app's background work (`BackgroundJobsButton`), handed in already wired. */
-  background?: React.ReactNode;
+  /** What the app is doing (`ActivityButton`), handed in already wired. */
+  activity?: React.ReactNode;
   /** What is waiting on the user (`WaitingStatus`), handed in already wired. */
   waiting?: React.ReactNode;
   /** The way back to a hidden practice (`PracticeTitleChip`), handed in already wired. */
@@ -87,14 +87,14 @@ export function TitleBar({
         className="col-start-3 flex shrink-0 items-center justify-self-end gap-[14px] pr-[14px] pl-[12px]">
         <UpdateControl
           update={update}
+          countWorking={countWorking}
           onInstall={onInstallUpdate}
           onRelaunch={onRelaunchUpdate}
           onShowDetails={onShowUpdateDetails}
         />
         {practice}
         {waiting}
-        {background}
-        {usage}
+        {activity}
       </div>
     </header>
   );

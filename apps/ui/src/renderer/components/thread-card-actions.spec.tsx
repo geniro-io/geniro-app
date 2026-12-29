@@ -44,12 +44,12 @@ afterEach(() => {
 });
 
 describe('ThreadCardActions', () => {
-  it('draws Go to thread, and no ⋯ on a wide screen when nothing is secondary', () => {
+  it('draws Open chat, and no ⋯ on a wide screen when nothing is secondary', () => {
     const el = render(
       <ThreadCardActions slot="card" title="Otter" onGoTo={vi.fn()} />,
     );
     expect(slotsOf(el)).toEqual(['card-go']);
-    expect(button(el, 'go')?.textContent).toBe('Go to thread');
+    expect(button(el, 'go')?.textContent).toBe('Open chat');
   });
 
   it('draws the secondary presses as buttons of the row on a wide screen, with no ⋯', () => {
@@ -85,7 +85,7 @@ describe('ThreadCardActions', () => {
     expect(moreOf(el).getAttribute('aria-label')).toBe(
       'More actions for Otter',
     );
-    expect(await rowMenuLabels(moreOf(el))).toEqual(['Dismiss', 'Archive']);
+    expect(await rowMenuLabels(moreOf(el))).toEqual(['Hide', 'Archive']);
 
     await pressRowMenuItem(moreOf(el), 'Archive');
     expect(onArchive).toHaveBeenCalledTimes(1);

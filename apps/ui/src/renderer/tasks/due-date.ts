@@ -68,6 +68,16 @@ export function dueDateView(
   return { label, overdue, dueToday: false };
 }
 
+/** The local day of a moment, as a due date reads: "Dec 3", or "today". */
+export function dayLabel(iso: string, now: Date = new Date()): string | null {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) {
+    return null;
+  }
+  const day = dueDateView(localToday(at), now, true);
+  return day === null ? null : day.dueToday ? 'today' : day.label;
+}
+
 /**
  * A moment in words that read after "Created" or "updated": "just now",
  * "18h ago", then "on Nov 20" once it is a week old. Empty when unparseable.

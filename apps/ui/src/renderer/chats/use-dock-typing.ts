@@ -7,7 +7,8 @@ export type DockTyping = 'answer' | 'message' | null;
 
 /**
  * Where a phone's user types while the on-screen keyboard has its room: in a
- * docked card, or in the message box of the same chat. The other gives way.
+ * docked card, or elsewhere in the same chat (its message box, a reply box in
+ * the conversation). The other gives way.
  */
 export function useDockTyping(
   dockRef: RefObject<HTMLElement | null>,
@@ -21,10 +22,7 @@ export function useDockTyping(
     if (dock.contains(field)) {
       return 'answer';
     }
-    return field.closest('[data-slot="composer-dock"]')?.parentElement ===
-      dock.parentElement
-      ? 'message'
-      : null;
+    return dock.parentElement?.contains(field) === true ? 'message' : null;
   });
   return phone ? typing : null;
 }

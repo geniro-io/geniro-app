@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 
 import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 
@@ -8,6 +9,8 @@ import {
   createGroupTerminator,
   type GroupTerminator,
 } from '../../agents/utils/kill-tree';
+import { redactSecrets } from '../../diagnostics/utils/redact';
+import type { TextMask } from '../utils/mask-server-secrets';
 
 export interface McpServerCommand {
   /** The registry id, for log lines. */
@@ -33,7 +36,11 @@ export class McpServerProcesses implements OnApplicationShutdown {
   private readonly running = new Map<ChildProcess, GroupTerminator>();
   private shuttingDown = false;
 
-  start(server: McpServerCommand): ChildProcess {
+  /** `mask` takes the server's secrets out of what it writes before the log holds it. */
+  start(
+    server: McpServerCommand,
+    mask: TextMask = redactSecrets,
+  ): ChildProcess {
     if (this.shuttingDown) {
       throw new Error('the daemon is shutting down');
     }
@@ -48,13 +55,15 @@ export class McpServerProcesses implements OnApplicationShutdown {
     });
     trackDetachedChild(child, server.command);
     this.running.set(child, terminator);
-    child.stderr?.setEncoding('utf8');
-    child.stderr?.on('data', (chunk: string) =>
-      this.logger.debug(`MCP server ${server.id}: ${chunk.trimEnd()}`),
-    );
+    if (child.stderr !== null) {
+      // Whole lines, so a secret split between two chunks is still found.
+      createInterface({ input: child.stderr }).on('line', (line) =>
+        this.logger.debug(`MCP server ${server.id}: ${mask(line.trimEnd())}`),
+      );
+    }
     child.once('error', (error) =>
       this.logger.warn(
-        `MCP server ${server.id} could not start: ${error.message}`,
+        `MCP server ${server.id} could not start: ${mask(error.message)}`,
       ),
     );
     child.once('exit', () => {

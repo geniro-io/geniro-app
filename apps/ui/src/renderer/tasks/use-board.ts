@@ -2,12 +2,9 @@ import { FolderGit2 } from 'lucide-react';
 import { createElement, useEffect, useRef, useState } from 'react';
 
 import {
-  type ActiveTask,
-  type BlockedTask,
   type CreateProjectDto,
   type CreateTaskDto,
   type ProjectDto,
-  type ProjectQueueDto,
   type TaskBlocker,
   type TaskDto,
   TaskStatus,
@@ -20,10 +17,13 @@ import type { DaemonApis } from '../daemon-api';
 import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useAutopilotLimitLapse } from '../projects/use-autopilot-limit-lapse';
+import {
+  type ProjectQueueReading,
+  useProjectQueues,
+} from '../projects/use-project-queues';
 import { failureCause } from '../strip-failure';
 import { attachEach, fileNameOf, uploadRefusal } from './attach-files';
 import type { NewTaskAttachments } from './new-task-dialog';
-import { RETRY_READ_SLACK_MS, soonestRetryInMs } from './queue-holds';
 import {
   readAsBase64,
   referencesStagedImage,
@@ -36,9 +36,6 @@ const NOTHING_STAGED: NewTaskAttachments = {
   files: [],
   uploads: [],
 };
-
-/** The project the board was last left on, so it opens there again. */
-const LAST_PROJECT_KEY = 'geniro:board:project';
 
 /** Bind files on this machine to a card; every answer is the whole card. */
 function bindPaths(
@@ -87,8 +84,6 @@ const DESCRIPTION_CONFLICT =
   'Your description was not saved: the task’s description changed meanwhile. Open the task to choose which one stays.';
 const PICTURES_LEFT_OUT =
   'its description was edited first, so that text was kept without the pictures — paste them again';
-const NO_BLOCKED: BlockedTask[] = [];
-const NO_WORKING: ActiveTask[] = [];
 const NO_TASKS: TaskDto[] = [];
 
 /**
@@ -253,7 +248,7 @@ function withoutEdit(
   return { ...row, ...restored };
 }
 
-/** A failure and the project whose board it came from; null is whichever board is on view. */
+/** A failure and the project it belongs to; null is the whole board's. */
 interface BoardFailure {
   message: string;
   detail: string | null;
@@ -276,38 +271,32 @@ export interface BoardApi {
   /** Why the FIRST project read failed; later failures go to `error`. */
   projectsError: string | null;
   /**
-   * Why the FIRST read of the board on view failed, when no read of that
-   * board has answered yet — `tasks` is then no answer, and an empty board
-   * would say "nothing here" about a board that was never read. A failure of
-   * a re-read goes to `error`, over the cards already drawn.
+   * Why the FIRST read of the board failed, when none has answered yet —
+   * `tasks` is then no answer, and an empty board would say "nothing here"
+   * about a board that was never read. A failure of a re-read goes to
+   * `error`, over the cards already drawn.
    */
   tasksError: string | null;
-  /** The open project, or null for every project's cards on one board. */
-  selectedProjectId: string | null;
-  /** The cards of the board on view; empty until that very board has answered. */
+  /** Every project's cards, each project's in its manual order; empty until the first answer. */
   tasks: TaskDto[];
   /**
-   * Every card an agent is working, in any column, across the projects on
-   * screen — the daemon's own answer, since `Task.runId` outlives the run it
-   * names. More than the cards that take an autopilot slot.
+   * Each project's queue by its id, as the DAEMON counts it: the cards an
+   * agent is working, in any column, and those the autopilot skips, with the
+   * reason. A project whose queue was not read is left out.
    */
-  activeTasks: ActiveTask[];
-  /** Every card the autopilot skips on the board on view, with the daemon's reason. */
-  blocked: BlockedTask[];
-  /** A read is under way, or the board on view has not answered yet. */
+  queues: ReadonlyMap<string, ProjectQueueReading>;
+  /** A read is under way, or the board has not answered yet. */
   loading: boolean;
-  /**
-   * The last failure, in the daemon's own words, until it is dismissed — null
-   * on the board of a project it did not come from.
-   */
+  /** The last failure, in the daemon's own words, until it is dismissed. */
   error: string | null;
+  /** The project whose write `error` reports; null for the board's own reads. */
+  errorProjectId: string | null;
   /** The text behind `error`, for a Details press. */
   errorDetail: string | null;
   /** The card whose own action `error` reports, or null when it is the board's. */
   errorTaskId: string | null;
   /** `error` is a conflict the card's open description editor shows itself. */
   errorIsConflict: boolean;
-  selectProject: (projectId: string) => void;
   /** Rejects when the daemon refused it: the form that asked shows why and keeps its text. */
   createProject: (dto: CreateProjectDto) => Promise<ProjectDto>;
   /**
@@ -387,78 +376,37 @@ export interface BoardApi {
   refreshProjects: () => void;
   /** Re-read the board on view — the Retry of a first read that failed. */
   refreshTasks: () => void;
-  /**
-   * Disarm the open project's autopilot.
-   *
-   * Intake only: a task already running is left working. Stopping one is a
-   * different act with a different cost and has its own control on the run.
-   */
-  /**
-   * What the open project's autopilot may start right now, as the DAEMON
-   * counts it — or null while nothing has been read.
-   *
-   * Read rather than derived from `tasks`, and that is the whole point: a
-   * card's column is written optimistically the moment it is dragged, and
-   * "running" means a run that is still live, which a column cannot say. It
-   * is fetched with the board and again on `task_changed`, so it moves with
-   * the work rather than on a timer.
-   */
-  queue: ProjectQueueDto | null;
-  stopAutopilot: () => Promise<void>;
-  /** Write a project's autopilot policy — switch, intake column, cap — the open one's by default. */
+  /** Write a project's autopilot policy: switch, intake column, cap. */
   updateAutopilot: (
+    projectId: string,
     patch: {
       autopilotEnabled?: boolean;
       autopilotIntakeStatus?: UpdateProjectDto['autopilotIntakeStatus'];
       autopilotMaxConcurrent?: number;
     },
-    projectId?: string,
   ) => Promise<void>;
-  /**
-   * Write the open project's RUN defaults — the agent or team every task
-   * on this board takes, and the model and effort under it.
-   *
-   * The same call as `updateAutopilot` under a name that says which question
-   * is being answered; typed as the whole DTO rather than narrowed, because
-   * these fields are nullable-optional and an explicit null is how one is
-   * cleared.
-   */
-  updateProject: (patch: UpdateProjectDto) => Promise<void>;
-  /** Close a tripped breaker so the autopilot resumes. */
-  rearmAutopilot: (projectId?: string) => Promise<void>;
+  /** Close a project's tripped breaker so its autopilot resumes. */
+  rearmAutopilot: (projectId: string) => Promise<void>;
 }
 
+/** Every project's cards on one board: which of them a page draws is the page's own to choose. */
 export function useBoard(
   apis: DaemonApis | null,
   client: DaemonClient | null,
 ): BoardApi {
-  const [heldQueue, setHeldQueue] = useState<{
-    projectId: string;
-    read: ProjectQueueDto;
-  } | null>(null);
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [projectsError, setProjectsError] = useState<string | null>(null);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
-    null,
-  );
-  /** The cards last read, with the board they were read for. */
-  const [heldCards, setHeldCards] = useState<{
-    projectId: string | null;
-    rows: TaskDto[];
-  } | null>(null);
+  /** The cards last read; null until the first answer. */
+  const [heldCards, setHeldCards] = useState<TaskDto[] | null>(null);
   const [reading, setReading] = useState(false);
-  const [tasksFailure, setTasksFailure] = useState<{
-    projectId: string | null;
-    message: string;
-  } | null>(null);
-  const answered =
-    heldCards !== null && heldCards.projectId === selectedProjectId;
-  const tasks = answered ? heldCards.rows : NO_TASKS;
-  const queue =
-    heldQueue !== null && heldQueue.projectId === selectedProjectId
-      ? heldQueue.read
-      : null;
+  const [tasksError, setTasksError] = useState<string | null>(null);
+  const tasks = heldCards ?? NO_TASKS;
+  const queues = useProjectQueues(
+    apis,
+    client,
+    projects.map((project) => project.id),
+  );
   /** `heldCards` as an answer landing later finds it. */
   const answeredBoard = useRef(heldCards);
   answeredBoard.current = heldCards;
@@ -466,12 +414,8 @@ export function useBoard(
   const cardsWritten = useRef(false);
   const setTasks = (change: (rows: TaskDto[]) => TaskDto[]): void => {
     cardsWritten.current = true;
-    setHeldCards((held) =>
-      held === null ? held : { ...held, rows: change(held.rows) },
-    );
+    setHeldCards((held) => (held === null ? held : change(held)));
   };
-  const selectedRef = useRef(selectedProjectId);
-  selectedRef.current = selectedProjectId;
   const [failure, setFailure] = useState<BoardFailure | null>(null);
   const setError = useLatestCallback(
     (
@@ -504,21 +448,9 @@ export function useBoard(
     },
     [],
   );
-  const selectProject = useLatestCallback((projectId: string) => {
-    localStorage.setItem(LAST_PROJECT_KEY, projectId);
-    setSelectedProjectId(projectId);
-    setFailure((current) => (current?.projectId === null ? null : current));
-  }, []);
-  /** The project a card's write is made on: the card's own, else the board on view at the press. */
+  /** The project a card's write is made on; null for a card the board does not hold. */
   const projectOfCard = (taskId: string): string | null =>
-    tasks.find((row) => row.id === taskId)?.projectId ?? selectedRef.current;
-  const shownFailure =
-    failure !== null &&
-    (failure.projectId === null ||
-      selectedProjectId === null ||
-      failure.projectId === selectedProjectId)
-      ? failure
-      : null;
+    tasks.find((row) => row.id === taskId)?.projectId ?? null;
   const [startingTaskIds, setStartingTaskIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -535,7 +467,7 @@ export function useBoard(
   /** The newest edit per card whose ANSWER is on the board — see `updateTask`. */
   const answeredEdit = useRef(new Map<string, number>());
 
-  /** Reads the board on view again; the read effect below puts it here. */
+  /** Reads the board again; the read effect below puts it here. */
   const readBoard = useRef<() => void>(() => undefined);
   const reload = useLatestCallback(() => {
     readBoard.current();
@@ -581,19 +513,6 @@ export function useBoard(
         setProjectsLoaded(true);
         setProjectsError(null);
         settleFailure(['projects'], null);
-        // A selection pointing at a project that is no longer here has to GO:
-        // the Projects page can delete the project this board is showing, and the
-        // screen is latch-mounted so it never remounts to notice.
-        setSelectedProjectId((current) => {
-          const standing = (id: string | null): boolean =>
-            rows.some((row) => row.id === id);
-          const last = localStorage.getItem(LAST_PROJECT_KEY);
-          return standing(current)
-            ? current
-            : standing(last)
-              ? last
-              : (rows[0]?.id ?? null);
-        });
       })
       .catch((err: unknown) => {
         if (cancelled) {
@@ -613,13 +532,12 @@ export function useBoard(
   // One read of the board at a time: a change announced while one runs is
   // served by one more after it. Dropping the running one instead would leave
   // the board standing still for as long as changes keep coming faster than it
-  // answers. Another board, or a new connection, starts a read of its own at
-  // once and lets the old one go.
+  // answers. A new connection starts a read of its own at once and lets the
+  // old one go.
   useEffect(() => {
-    if (!apis || selectedProjectId === null) {
+    if (!apis) {
       setHeldCards(null);
-      setHeldQueue(null);
-      setTasksFailure(null);
+      setTasksError(null);
       setReading(false);
       return;
     }
@@ -632,9 +550,7 @@ export function useBoard(
     // — which is exactly the force-quit case the milestone is asked to handle.
     const readCards = async (): Promise<void> => {
       try {
-        const rows = await apis.tasks.reconcileTasks({
-          reconcileTasksDto: { projectId: selectedProjectId },
-        });
+        const rows = await apis.tasks.reconcileTasks({ reconcileTasksDto: {} });
         if (!current) {
           return;
         }
@@ -642,42 +558,22 @@ export function useBoard(
           again = true;
           return;
         }
-        setTasksFailure(null);
-        settleFailure(['board'], selectedProjectId);
-        setHeldCards({
-          projectId: selectedProjectId,
-          rows: rows.map((row) =>
-            withEditsInFlight(row, editsInFlight.current),
-          ),
-        });
+        setTasksError(null);
+        settleFailure(['board'], null);
+        setHeldCards(
+          rows.map((row) => withEditsInFlight(row, editsInFlight.current)),
+        );
         setReading(false);
       } catch (err: unknown) {
         if (!current) {
           return;
         }
         setReading(false);
-        if (answeredBoard.current?.projectId === selectedProjectId) {
-          setError(describeDaemonError(err), selectedProjectId, null, null, [
-            'board',
-          ]);
+        if (answeredBoard.current === null) {
+          setTasksError(describeDaemonError(err));
         } else {
-          setTasksFailure({
-            projectId: selectedProjectId,
-            message: describeDaemonError(err),
-          });
+          setError(describeDaemonError(err), null, null, null, ['board']);
         }
-      }
-    };
-    // Beside the board rather than inside it: a board that refused to draw
-    // because a count could not be read would trade the whole screen for a
-    // line of it. A failed read keeps the last one, or every working card
-    // would read as free until the next.
-    const readQueue = async (): Promise<void> => {
-      const read = await apis.projects
-        .readProjectQueue({ projectId: selectedProjectId })
-        .catch(() => null);
-      if (current && read !== null) {
-        setHeldQueue({ projectId: selectedProjectId, read });
       }
     };
     const read = async (): Promise<void> => {
@@ -690,7 +586,7 @@ export function useBoard(
         again = false;
         cardsWritten.current = false;
         setReading(true);
-        await Promise.all([readCards(), readQueue()]);
+        await readCards();
       } while (current && again);
       running = false;
     };
@@ -702,33 +598,13 @@ export function useBoard(
       current = false;
       readBoard.current = () => undefined;
     };
-  }, [apis, selectedProjectId, connection]);
+  }, [apis, connection]);
 
   // Stable for the subscribe effect, so re-subscribing does not depend on the
   // render that produced the callback.
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
 
-  // A card held for a worktree failure is held only for its `retryInMs`, and
-  // nothing announces the moment that passes — the daemon simply stops holding
-  // it. Without a re-read then, a board with no free slot would go on calling
-  // it "cannot start" until some unrelated card event arrived. Keyed on the
-  // ANSWER, not the number: every read re-arms from its own remainder, so a
-  // re-read that still finds the card held (latency, or a read landing just
-  // before the daemon's own instant) schedules the next one rather than going
-  // quiet.
-  useEffect(() => {
-    const retryInMs = soonestRetryInMs(queue?.blocked ?? []);
-    if (retryInMs === null) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      reloadRef.current();
-    }, retryInMs + RETRY_READ_SLACK_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [queue]);
   /**
    * The runs this board's cards are holding, for the pull-request announce
    * below — a Set rather than a scan of `tasks`, since that event fires for
@@ -755,9 +631,9 @@ export function useBoard(
     notice.show({
       id: `worktree-kept:${taskId}`,
       icon: createElement(FolderGit2),
-      title: `Worktree kept: ${title ?? 'a finished card'}`,
+      title: `Separate copy kept: ${title ?? 'a finished task'}`,
       detail: why,
-      detailHint: `${why}. Settings → Storage lists the worktree.`,
+      detailHint: `${why}. Settings → Storage lists it.`,
     });
   };
   const settleWorktreeRef = useRef(settleWorktree);
@@ -784,28 +660,18 @@ export function useBoard(
       // is written optimistically the moment a card is dragged: a card dropped
       // in Done while its agent is still working reaches this same broadcast.
       //
-      // Deliberately NOT scoped to the open board. A worktree belongs to the
-      // task, not to the project being looked at, and main answers with
-      // `removed: false` for a task it never made one for — so the unscoped
-      // call is a registry lookup, and scoping it would leave every other
-      // project's worktrees uncollected for as long as this board is open.
+      // Main answers with `removed: false` for a task it never made one for,
+      // so the call is a registry lookup.
       if (event.reason === 'work-finished') {
         void settleWorktreeRef.current(event.taskId);
       }
       // A deleted card's worktree goes the way the Delete press takes it, so a
-      // card an agent deleted does not leave its checkout behind. Unscoped for
-      // the same reason; a second prune of one task finds no registry row.
+      // card an agent deleted does not leave its checkout behind; a second
+      // prune of one task finds no registry row.
       if (event.reason === 'deleted') {
         void window.geniro.pruneTaskWorktree(event.taskId).catch(() => false);
       }
-      // The broadcast is client-wide, so most events belong to a board this
-      // one is not showing — unless it is showing every project.
-      if (
-        selectedRef.current === null ||
-        event.projectId === selectedRef.current
-      ) {
-        reloadRef.current();
-      }
+      reloadRef.current();
     });
   }, [client]);
 
@@ -847,7 +713,7 @@ export function useBoard(
         createProjectDto: dto,
       });
       setProjects((current) => [...current, project]);
-      selectProject(project.id);
+      settleFailure(['projects'], null);
       return project;
     },
     [apis],
@@ -1253,7 +1119,12 @@ export function useBoard(
       beforeTaskId: string | null,
     ): Promise<void> => {
       const before = tasks.find((row) => row.id === taskId);
-      const ids = columnOrderAfterDrop(tasks, taskId, to, beforeTaskId);
+      const ids = columnOrderAfterDrop(
+        tasks.filter((row) => row.projectId === before?.projectId),
+        taskId,
+        to,
+        beforeTaskId,
+      );
       if (!apis || before === undefined || ids === null) {
         return;
       }
@@ -1370,24 +1241,10 @@ export function useBoard(
     setFailure(null);
   }, []);
 
-  /**
-   * The open project's own row — its autopilot policy and its run defaults.
-   *
-   * The conductor reads that row on its next tick, so there is nothing to
-   * tell it and no IPC channel between them — the board, Settings and the
-   * timer all learn the same answer from the same place.
-   *
-   * ONE writer for both groups of fields, exported under two names because the
-   * two controls are about different things: a second callback would be a
-   * second copy of the optimistic replace below and of the error handling
-   * around it.
-   */
-  const patchProject = useLatestCallback(
-    async (
-      patch: UpdateProjectDto,
-      projectId: string | null = selectedRef.current,
-    ): Promise<void> => {
-      if (!apis || projectId === null) {
+  /** The conductor reads the project's row on its next tick, so there is nothing to tell it. */
+  const updateAutopilot = useLatestCallback(
+    async (projectId: string, patch: UpdateProjectDto): Promise<void> => {
+      if (!apis) {
         return;
       }
       try {
@@ -1408,14 +1265,9 @@ export function useBoard(
     [apis],
   );
 
-  const stopAutopilot = useLatestCallback(
-    () => patchProject({ autopilotEnabled: false }),
-    [patchProject],
-  );
-
   const rearmAutopilot = useLatestCallback(
-    async (projectId: string | null = selectedRef.current): Promise<void> => {
-      if (!apis || projectId === null) {
+    async (projectId: string): Promise<void> => {
+      if (!apis) {
         return;
       }
       try {
@@ -1437,25 +1289,16 @@ export function useBoard(
     projects,
     projectsLoaded,
     projectsError,
-    tasksError:
-      tasksFailure !== null && tasksFailure.projectId === selectedProjectId
-        ? tasksFailure.message
-        : null,
-    selectedProjectId,
+    tasksError,
     tasks,
-    activeTasks: queue?.working ?? NO_WORKING,
-    blocked: queue?.blocked ?? NO_BLOCKED,
+    queues,
     loading:
-      reading ||
-      (apis !== null &&
-        !answered &&
-        (selectedProjectId !== null || !projectsLoaded) &&
-        tasksFailure?.projectId !== selectedProjectId),
-    error: shownFailure?.message ?? null,
-    errorDetail: shownFailure?.detail ?? null,
-    errorTaskId: shownFailure?.taskId ?? null,
-    errorIsConflict: shownFailure?.conflict ?? false,
-    selectProject,
+      reading || (apis !== null && heldCards === null && tasksError === null),
+    error: failure?.message ?? null,
+    errorProjectId: failure?.projectId ?? null,
+    errorDetail: failure?.detail ?? null,
+    errorTaskId: failure?.taskId ?? null,
+    errorIsConflict: failure?.conflict ?? false,
     createProject,
     createTask,
     updateTask,
@@ -1470,10 +1313,7 @@ export function useBoard(
     dismissError,
     refreshProjects,
     refreshTasks: reload,
-    queue,
-    stopAutopilot,
-    updateAutopilot: patchProject,
-    updateProject: patchProject,
+    updateAutopilot,
     rearmAutopilot,
   };
 }

@@ -16,7 +16,7 @@ import {
   formatPercent,
   NOT_MEASURED,
 } from '../stats/stats-format';
-import { ScriptTurnsGroup, tooFewText } from './script-turns-group';
+import { ScriptTurnsRow, tooFewText } from './script-turns-group';
 
 const hook = vi.hoisted(() => ({ useScriptTurns: vi.fn() }));
 
@@ -32,11 +32,11 @@ const IDENTITIES: AgentIdentityCapability[] = [
 ];
 
 const FIGURE_HEADERS = [
-  'Model calls / turn',
+  'Model calls / reply',
   'Actions / model call',
-  'Tokens / turn',
-  'Cost / turn',
-  'Time / turn',
+  'Tokens / reply',
+  'Cost / reply',
+  'Time / reply',
   'Failed calls',
 ];
 
@@ -92,7 +92,7 @@ async function render(
   await act(async () => {
     root.render(
       <AgentIdentityContext.Provider value={IDENTITIES}>
-        <ScriptTurnsGroup
+        <ScriptTurnsRow
           api={null}
           agentsApi={agentsApi}
           client={null}
@@ -103,7 +103,25 @@ async function render(
   });
 }
 
-describe('ScriptTurnsGroup', () => {
+async function press(target: Element | null | undefined): Promise<void> {
+  if (!(target instanceof HTMLElement)) {
+    throw new Error('nothing to press');
+  }
+  await act(async () => {
+    target.click();
+  });
+}
+
+/** Renders the row and opens the comparison it holds. */
+async function open(): Promise<HTMLElement> {
+  await render();
+  await press(container.querySelector('[data-slot="script-turns-row"]'));
+  return document.querySelector<HTMLElement>(
+    '[data-slot="script-turns-dialog"]',
+  )!;
+}
+
+describe('the scripts and replies row', () => {
   beforeEach(() => {
     hook.useScriptTurns.mockReset();
     container = document.createElement('div');
@@ -116,6 +134,28 @@ describe('ScriptTurnsGroup', () => {
       root.unmount();
     });
     container.remove();
+    document.body.innerHTML = '';
+  });
+
+  it('says on its row that it could not load, and reads again from Retry inside', async () => {
+    const reload = vi.fn();
+    hook.useScriptTurns.mockReturnValue({
+      data: null,
+      error: 'daemon down',
+      reload,
+    });
+    const dialog = await open();
+
+    expect(
+      container.querySelector('[data-slot="script-turns-row"]')?.textContent,
+    ).toContain('Couldn’t load');
+    expect(dialog.textContent).toContain('daemon down');
+    await press(
+      [...dialog.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Retry',
+      ),
+    );
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('draws one row per group under its label, with the column headers and the figures', async () => {
@@ -126,8 +166,7 @@ describe('ScriptTurnsGroup', () => {
         group('claude', 'cliScript', { turns: 22 }),
       ]),
     );
-    await render();
-    const text = container.textContent ?? '';
+    const text = (await open()).textContent ?? '';
     for (const label of [
       'No scripts',
       'Geniro scripts',
@@ -135,7 +174,7 @@ describe('ScriptTurnsGroup', () => {
     ]) {
       expect(text).toContain(label);
     }
-    for (const header of ['Turns', 'Count', ...FIGURE_HEADERS]) {
+    for (const header of ['Replies', 'Count', ...FIGURE_HEADERS]) {
       expect(text).toContain(header);
     }
     expect(text).toContain(formatCount(30));
@@ -154,19 +193,19 @@ describe('ScriptTurnsGroup', () => {
         }),
       ]),
     );
-    await render();
+    const dialog = await open();
     const headers = [
-      ...container.querySelectorAll('th, [role="columnheader"]'),
+      ...dialog.querySelectorAll('th, [role="columnheader"]'),
     ].map((cell) => cell.textContent ?? '');
-    const row = container.querySelector('tbody tr, tbody [role="row"]');
+    const row = dialog.querySelector('tbody tr, tbody [role="row"]');
     const cells = [...(row?.querySelectorAll('td, [role="cell"]') ?? [])].map(
       (cell) => cell.textContent ?? '',
     );
     const cellUnder = (header: string): string | undefined =>
       cells[headers.findIndex((text) => text.includes(header))];
-    expect(cellUnder('Model calls / turn')).toBe(NOT_MEASURED);
+    expect(cellUnder('Model calls / reply')).toBe(NOT_MEASURED);
     expect(cellUnder('Actions / model call')).toBe(NOT_MEASURED);
-    expect(cellUnder('Tokens / turn')).toBe(formatCount(1200));
+    expect(cellUnder('Tokens / reply')).toBe(formatCount(1200));
   });
 
   it('asks again with the new days when the window changes', async () => {
@@ -177,35 +216,38 @@ describe('ScriptTurnsGroup', () => {
     expect(hook.useScriptTurns).toHaveBeenLastCalledWith(null, null, 30, false);
   });
 
-  it('shows the busiest agent and model first and another one once picked', async () => {
+  it('shows the busiest agent and model first, and keeps another one once picked', async () => {
     stateOf(
       turns([
         group('claude', 'none', { model: 'opus-test', turns: 21 }),
         group('codex', 'none', { model: 'gpt-test', turns: 400 }),
       ]),
     );
-    await render();
-    const trigger = container.querySelector<HTMLElement>('[data-menu-trigger]');
+    const dialog = await open();
+    const trigger = dialog.querySelector<HTMLElement>('[data-menu-trigger]');
     expect(trigger?.textContent).toContain('Codex-short · gpt-test');
-    expect(container.querySelector('table')?.textContent).toContain(
+    expect(dialog.querySelector('table')?.textContent).toContain(
       formatCount(400),
     );
-    await act(async () => {
-      trigger?.click();
-    });
-    const option = [
-      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((each) => each.textContent?.includes('Claude-short · opus-test'));
-    await act(async () => {
-      option?.click();
-    });
+    await press(trigger);
+    await press(
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (each) => each.textContent?.includes('Claude-short · opus-test'),
+      ),
+    );
     expect(trigger?.textContent).toContain('Claude-short · opus-test');
-    expect(container.querySelector('table')?.textContent).toContain(
+    expect(dialog.querySelector('table')?.textContent).toContain(
       formatCount(21),
     );
-    expect(container.querySelector('table')?.textContent).not.toContain(
+    expect(dialog.querySelector('table')?.textContent).not.toContain(
       formatCount(400),
     );
+
+    await press(document.querySelector('[aria-label="Close"]'));
+    await press(container.querySelector('[data-slot="script-turns-row"]'));
+    expect(
+      document.querySelector('[data-slot="script-turns-dialog"]')?.textContent,
+    ).toContain('Claude-short · opus-test');
   });
 
   it('hands a narrow block every figure of every group as cards, and the table only from 32rem', async () => {
@@ -215,12 +257,12 @@ describe('ScriptTurnsGroup', () => {
         group('claude', 'script', { turns: 7, tooFew: true }),
       ]),
     );
-    await render();
-    const cards = container.querySelector('[data-slot="script-turns-cards"]');
+    const dialog = await open();
+    const cards = dialog.querySelector('[data-slot="script-turns-cards"]');
     expect(cards?.className).toContain('@[32rem]:hidden');
-    expect(
-      container.querySelector('table')?.parentElement?.className,
-    ).toContain('hidden @[32rem]:block');
+    expect(dialog.querySelector('table')?.parentElement?.className).toContain(
+      'hidden @[32rem]:block',
+    );
     const items = [
       ...(cards?.querySelectorAll('[data-slot="script-turns-card"]') ?? []),
     ];

@@ -20,6 +20,7 @@ import {
 } from './schedule-proposal-payload';
 import {
   type CardFold,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -206,13 +207,14 @@ export function ScheduleProposalCard({
         PHONE_TOUCH_REACH_CLASS,
       )}
       onClick={() => setPromptOpen((current) => !current)}>
-      {promptOpen ? 'Hide prompt' : 'Show prompt'}
+      {promptOpen ? 'Show less' : 'Show more'}
     </button>
   );
   return (
     <TranscriptCard
       data-slot="schedule-proposal-card"
-      needsYou={verdict === null && !expired}>
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       {headline}
       <SettledCardHeader
         fold={settledFold}
@@ -221,6 +223,7 @@ export function ScheduleProposalCard({
           phone ? (result ?? verb) : settledSummary(verb, detail, proposed.name)
         }
         summaryWhole={phone}
+        time={verdictTime}
         icon={<CalendarClock aria-hidden />}
         title={proposalTitle(action)}
       />

@@ -30,7 +30,7 @@ export interface TaskStatusLook {
  */
 export const TASK_STATUS_META: Record<TaskStatus, TaskStatusLook> = {
   [TaskStatus.Backlog]: {
-    label: 'Backlog',
+    label: 'Later',
     icon: Inbox,
     className: 'text-muted-foreground',
     barClass: 'bg-muted-foreground/40',

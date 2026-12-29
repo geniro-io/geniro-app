@@ -230,7 +230,7 @@ describe('CliLoginProgress', () => {
         onDismiss={onDismiss}
       />,
     );
-    expect(byText('Dismiss')).toBeUndefined();
+    expect(byText('Hide')).toBeUndefined();
     act(() => byText('Cancel')?.click());
     expect(onCancel).toHaveBeenCalled();
 
@@ -244,7 +244,7 @@ describe('CliLoginProgress', () => {
       />,
     );
     expect(byText('Cancel')).toBeUndefined();
-    act(() => byText('Dismiss')?.click());
+    act(() => byText('Hide')?.click());
     expect(onDismiss).toHaveBeenCalled();
   });
 

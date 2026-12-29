@@ -145,9 +145,7 @@ export function batchThreadReads(api: ChatsApi): ChatsApi {
             // That part alone could not be read: its caller fails the way its
             // own route's failure would have reached it, the rest are answered.
             entry.reject(
-              new Error(
-                `the daemon could not read this thread's ${entry.part}`,
-              ),
+              new Error(`the daemon could not read this chat's ${entry.part}`),
             );
           } else {
             entry.resolve(value);

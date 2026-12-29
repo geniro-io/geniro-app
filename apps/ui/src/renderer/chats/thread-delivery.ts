@@ -14,9 +14,9 @@ import { QUEUED_BUSY_RECHECK_MS } from './use-message-queue';
 export const THREAD_DELIVERY_ATTEMPTS = 5;
 
 const THREAD_STOPPED =
-  'The thread was stopped before your message went out. Send it again to start the thread.';
+  'The chat was stopped before your message went out. Send it again to start the chat.';
 
-const THREAD_GONE = 'This thread no longer exists.';
+const THREAD_GONE = 'This chat no longer exists.';
 
 /** The thread a message goes to, and which of the two message routes takes it. */
 export interface DeliveryTarget {

@@ -97,7 +97,7 @@ describe('a schedule card in the gallery', () => {
 });
 
 describe('AttentionCardBody in the gallery', () => {
-  it('heads a question with the Inbox status line and its title: Go to thread, and no fold control', () => {
+  it('heads a question with its chat and one line about it, offers Open chat, and has no fold control', () => {
     const onOpen = vi.fn();
     const container = drawGalleryQuestion(onOpen);
     const card = container.querySelector<HTMLElement>(
@@ -107,12 +107,12 @@ describe('AttentionCardBody in the gallery', () => {
     expect(
       container.querySelector('[data-slot="question-card-toggle"]'),
     ).toBeNull();
-    const go = card!.querySelector<HTMLButtonElement>(
+    const go = container.querySelector<HTMLButtonElement>(
       '[data-slot="attention-request-go"]',
     );
     expect(
       card!.querySelector('[data-slot="inbox-card-status"]')?.textContent,
-    ).toContain('Question');
+    ).toContain('Agent asks');
     expect(
       card!.querySelector('[data-slot="inbox-card-title"]')?.textContent,
     ).toBe('Fix the login redirect');
@@ -236,17 +236,14 @@ describe('AttentionCardBody — a failed thread', () => {
     );
   }
 
-  it('offers Retry first, which runs the thread again through the page', async () => {
+  it('leads with Try again, which runs the thread again through the page', async () => {
     const onRetry = vi.fn(() => Promise.resolve());
     const container = drawFailed(onRetry);
     const retry = container.querySelector<HTMLButtonElement>(
       '[data-slot="inbox-card-retry"]',
     )!;
 
-    expect(
-      container.querySelector('[data-slot="inbox-card-primary"]')
-        ?.firstElementChild,
-    ).toBe(retry);
+    expect(container.querySelector('[data-form="main"]')).toBe(retry);
     await act(async () => {
       retry.click();
       await Promise.resolve();
@@ -271,7 +268,7 @@ describe('AttentionCardBody — a failed thread', () => {
         `[data-slot="inbox-card-${name}"]`,
       );
 
-    it('offers Go to thread, which opens its thread', () => {
+    it('offers Open chat, which opens its thread', () => {
       const onOpen = vi.fn();
       const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
       const container = mountCard(

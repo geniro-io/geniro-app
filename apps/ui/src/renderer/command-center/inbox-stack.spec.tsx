@@ -8,11 +8,7 @@ import {
   type InboxViewOverrides,
 } from '../__fixtures__/inbox-store';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import {
-  InboxCardsToggle,
-  InboxStack,
-  useInboxCardsHidden,
-} from './inbox-stack';
+import { InboxStack } from './inbox-stack';
 import type { InboxStore } from './inbox-store';
 import type { InboxStackView } from './inbox-words';
 
@@ -57,27 +53,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** The stack with its toggle, as the chat list holds them. */
-function List({
-  store,
-  filter,
-}: {
-  store: InboxStore;
-  filter: string;
-}): React.JSX.Element {
-  const [hidden, setHidden] = useInboxCardsHidden();
-  return (
-    <>
-      <InboxCardsToggle store={store} hidden={hidden} onChange={setHidden} />
-      <ul>
-        <InboxStack store={store} filter={filter} hidden={hidden} />
-      </ul>
-    </>
-  );
-}
-
 function draw(store: InboxStore, filter = 'all'): HTMLElement {
-  return render(<List store={store} filter={filter} />);
+  return render(
+    <ul>
+      <InboxStack store={store} filter={filter} hidden={false} />
+    </ul>,
+  );
 }
 
 /** Lets the stack's queued turn (shown or hidden) happen. */
@@ -127,37 +108,35 @@ describe('InboxStack', () => {
     expect(answered).not.toHaveBeenCalled();
   });
 
-  it('is one line under Waiting and Working, with no options to press', () => {
-    for (const filter of ['waiting', 'working']) {
-      const el = draw(inboxStoreOf(WAITS), filter);
+  it('is the same card under every filter: who asks, how many need the user, and the edge of the next one', () => {
+    for (const filter of ['all', 'waiting', 'working']) {
+      const el = draw(
+        inboxStoreOf({
+          ...WAITS,
+          counts: { needsYou: 2, questions: 1, decisions: 1, later: 3 },
+        }),
+        filter,
+      );
+      const card = slot(el, 'inbox-stack-card')!.textContent;
 
-      expect(slot(el, 'inbox-stack-deck')?.dataset.line).toBeDefined();
-      expect(slot(el, 'inbox-stack-option')).toBeNull();
+      expect(card).toMatch(/^Claudeasks ·/);
+      expect(slot(el, 'inbox-stack-count')!.textContent).toBe('2+3');
+      expect(
+        el.querySelectorAll('[data-slot="inbox-stack-edge"]'),
+      ).toHaveLength(1);
+      expect(
+        el.querySelectorAll('[data-slot="inbox-stack-option"]'),
+      ).toHaveLength(2);
     }
   });
 
-  it('hides and shows on this device, the toggle wearing the number while it is hidden', async () => {
-    const store = inboxStoreOf(WAITS);
-    const el = draw(store);
-    const toggle = slot(el, 'inbox-cards-toggle')!;
-    expect(el.querySelector('[data-slot="count-badge"]')).not.toBeNull();
-
-    await press(toggle);
-    expect(slot(el, 'inbox-stack-card')).toBeNull();
-    expect(toggle.parentElement?.textContent).toBe('2');
-    expect(toggle.getAttribute('aria-label')).toBe(
-      'Show inbox cards, 2 need you',
+  it('never says Needs you for a card that only can wait', () => {
+    const el = draw(
+      inboxStoreOf({ ...WAITS, counts: { later: 2, reviews: 2 } }),
     );
 
-    const again = draw(store);
-    await settle();
-    expect(slot(again, 'inbox-stack-card')).toBeNull();
-
-    await press(slot(again, 'inbox-cards-toggle'));
-    expect(slot(again, 'inbox-stack-card')).not.toBeNull();
-    expect(slot(again, 'inbox-cards-toggle')!.parentElement?.textContent).toBe(
-      '',
-    );
+    expect(slot(el, 'inbox-stack-card')?.textContent).toContain('2 can wait');
+    expect(el.querySelector('[data-slot="count-badge"]')).toBeNull();
   });
 
   it('holds a placeholder while it first loads only where cards stood last time', () => {
@@ -167,7 +146,7 @@ describe('InboxStack', () => {
     draw(inboxStoreOf(WAITS));
     expect(
       loading().querySelector('[role="status"]')?.getAttribute('aria-label'),
-    ).toBe('Loading your inbox');
+    ).toBe('Loading what needs you');
   });
 
   it('says it did not load, with Retry, never as an empty Inbox', async () => {
@@ -180,7 +159,7 @@ describe('InboxStack', () => {
     const el = draw(store);
 
     expect(el.querySelector('[role="alert"]')?.textContent).toContain(
-      'Inbox did not load',
+      'Needs you did not load',
     );
     await press(el.querySelector<HTMLElement>('[role="alert"] button'));
     expect(retry).toHaveBeenCalledTimes(1);
@@ -197,7 +176,7 @@ describe('InboxStack', () => {
     );
 
     expect(el.querySelector('[role="alert"]')?.textContent).toContain(
-      'Inbox did not load',
+      'Needs you did not load',
     );
     expect(slot(el, 'inbox-stack-card')?.textContent).toContain(
       'Which colour do you want?',

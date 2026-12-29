@@ -601,12 +601,15 @@ describe('StatsService (in-memory sqlite)', () => {
         cwd: '/work/project',
         purpose: 'thread_title',
       });
-      for (const costUsd of [0.5, 1]) {
+      for (const [purpose, costUsd] of [
+        ['memory_question', 0.5],
+        ['plugin', 1],
+      ] as const) {
         await dao.recordSideSpend({
           ...asked,
           runId: NO_RUN_ID,
           cwd: null,
-          purpose: 'memory_question',
+          purpose,
           costUsd,
         });
       }
@@ -627,9 +630,11 @@ describe('StatsService (in-memory sqlite)', () => {
           .map((row) => [row.key, row.totals.costUsd, row.totals.turns])
           .sort(),
       ).toEqual([
-        ['memory_question', 1.5, 0],
+        ['memory_question', 0.5, 0],
+        ['plugin', 1, 0],
         ['thread_title', 0.25, 0],
       ]);
+      expect(after.ownRequests.costUsd).toBe(1.75);
     });
 
     it('counts a reflection’s polled spend under lessons, and a chat’s under none', async () => {
@@ -651,6 +656,39 @@ describe('StatsService (in-memory sqlite)', () => {
         stats.byPurpose.map((row) => [row.key, row.totals.costUsd]),
       ).toEqual([['lessons', 3]]);
       expect(stats.totals.costUsd).toBe(5.5);
+    });
+
+    it('adds up Geniro’s own requests with the polled ones, and leaves the warm-ups and the user’s turns out', async () => {
+      await record(new Date(2026, 7, 10, 9), {
+        runId: 'reflection',
+        purpose: 'lessons',
+        costUsd: 0.02,
+      });
+      await record(new Date(2026, 7, 10, 10), {
+        runId: 'check',
+        purpose: 'lessons_check',
+        costUsd: 0.01,
+      });
+      await record(new Date(2026, 7, 10, 11), {
+        runId: 'warm',
+        purpose: 'cache_warmup',
+        costUsd: 0.5,
+      });
+      await record(new Date(2026, 7, 10, 12), { runId: 'chat', costUsd: 4 });
+      await recordPolled(
+        pricedRun({
+          id: 'reflection-poll',
+          analysisPurpose: 'lessons',
+          polledCostCents: 300,
+        }),
+      );
+
+      const stats = await readUsage(
+        new Date(2026, 7, 10),
+        new Date(2026, 7, 11),
+      );
+
+      expect(stats.ownRequests.costUsd).toBeCloseTo(3.03, 10);
     });
   });
 
@@ -1156,6 +1194,7 @@ describe('StatsService (in-memory sqlite)', () => {
       );
 
       expect(stats.byPurpose).toEqual([]);
+      expect(stats.ownRequests.costUsd).toBeNull();
     });
   });
 });
@@ -1258,7 +1297,61 @@ describe('StatsService — tools and MCP servers in a period', () => {
       { server: 'geniro', calls: 1, errors: 0, tools: 1, totalMs: 400 },
       { server: 'linear', calls: 1, errors: 0, tools: 1, totalMs: null },
     ]);
+    expect(metrics.toolCalls).toBe(7);
     expect(metrics.goals.measuredRuns).toBe(0);
+  });
+
+  it('counts every call of the period, whatever the number of tools and chats', async () => {
+    const em = orm.em.fork();
+    const ledger = new MetricLedgerDao(em);
+    const call = (runId: string, seq: number, tool: string, at: Date) =>
+      ledger.insertToolCall({
+        runId,
+        seq,
+        occurredAt: at,
+        teamSlug: null,
+        memberId: null,
+        agentKind: 'claude',
+        tool,
+        mcpServer: null,
+        ok: true,
+        durationMs: 10,
+      });
+    let inside = 0;
+    for (let tool = 1; tool <= 30; tool += 1) {
+      for (let seq = 0; seq < tool; seq += 1) {
+        await call(
+          `many-${seq}`,
+          tool,
+          `tool_${tool}`,
+          new Date(2026, 10, 1 + (seq % 9), 12),
+        );
+        inside += 1;
+      }
+      await call('many-before', tool, `tool_${tool}`, new Date(2026, 9, 31));
+      await call('many-after', tool, `tool_${tool}`, new Date(2026, 10, 10));
+    }
+    const service = new StatsService(
+      em,
+      new UsageEventDao(em),
+      new AgentAdapterRegistry([]),
+      new ProjectRootsService(em),
+      new RunDao(em),
+      new UsageActivityDao(em),
+      new UsageEventBus(),
+      new LineBaselineDao(em),
+      ledger,
+      new GoalDao(em),
+    );
+
+    const { metrics } = await service.usage(
+      new Date(2026, 10, 1).toISOString(),
+      new Date(2026, 10, 10).toISOString(),
+    );
+
+    expect(inside).toBe(465);
+    expect(metrics.toolCalls).toBe(465);
+    expect(metrics.tools).toHaveLength(30);
   });
 
   it('folds the goals and outcomes of the threads started in the period, and leaves the others out', async () => {

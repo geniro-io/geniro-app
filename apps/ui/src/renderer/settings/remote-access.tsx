@@ -1,8 +1,10 @@
-import { Globe, RefreshCw, Smartphone, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { RemoteAccessState } from '../../shared/remote';
-import { formatRelativeTime } from '../chats/relative-time';
+import { formatAgo } from '../chats/relative-time';
+import { clockOf } from '../clock';
+import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyButton } from '../components/copy-button';
 import { ErrorText } from '../components/error-text';
@@ -21,12 +23,13 @@ import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError, readableDaemonError } from '../daemon-api';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isRemoteRuntime, readSession } from '../remote/remote-session';
 import {
   REMOTE_ACCESS_SETTINGS,
   REMOTE_ACCESS_STATE_LINE,
 } from './catalog/remote-access';
-import { rowDescription, settingRow } from './settings-catalog';
+import { deviceName } from './device-name';
+import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 
 /**
@@ -66,19 +69,10 @@ const EXPIRY_REREAD_MARGIN_MS = 1_000;
 export const REMOTE_ACCESS_ANSWER_MS = 4_000;
 /** Turning it off from a paired device got no answer: it may or may not have reached the Mac. */
 const OFF_UNCONFIRMED =
-  'Your Mac isn’t answering, so remote access may still be on. Geniro checks again when it answers.';
-const ON_AFTER_ALL = 'Your Mac answers again: remote access is on.';
+  'Your Mac isn’t answering, so phone access may still be on. Geniro checks again when it answers.';
+const ON_AFTER_ALL = 'Your Mac answers again: phone access is on.';
 const DEVICES_SHOWN = 5;
 const NO_DEVICES: RemoteAccessState['devices'] = [];
-
-const DEVICES_DESCRIPTION =
-  'A paired device can open your chats, so revoke any you no longer use or recognise.';
-const DEVICES_HINT =
-  'Every phone or tablet that has typed the pairing code. A paired device can open your chats, so revoke any you no longer use or recognise. Each row is a device that can open Geniro from this Mac. Revoke signs that device out at once; to use it again it has to pair with a fresh code.';
-const OPEN_HINT =
-  "These are the addresses of this Mac on your network. Open one in the phone's browser, or scan the QR code with its camera, and the pairing screen appears. Use the first link, which is the Mac's name on the network. Some phones and guest Wi-Fi networks cannot find a name like that; for those, use the second one, which is the Mac's numeric address. The copy buttons put the link on your clipboard.";
-const PUBLIC_GROUP_HINT =
-  'By default only devices on your own network can connect. A public address lets a phone on mobile data connect too, through a free tunnel program you already have installed. Geniro starts it when you press the button and stops it when you close the address. Works from any network, not just this Wi-Fi.';
 
 type TunnelPress = 'open' | 'close';
 
@@ -107,12 +101,172 @@ function shortDate(iso: string): string {
   });
 }
 
-/**
- * One copyable link — the `.local` primary or the IP fallback, or the public
- * address. Both LAN links are shown because neither works everywhere: a `.local`
- * name needs mDNS, which some Android builds and some guest networks refuse to
- * resolve, and the IP is the fallback for exactly that case.
- */
+/** An address without its scheme, as one types it. */
+function bareAddress(url: string): string {
+  return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+}
+
+function Step({
+  number,
+  children,
+  action,
+}: {
+  number: number;
+  children: React.ReactNode;
+  action: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <li className="flex min-w-0 items-start gap-[10px]">
+      <span
+        aria-hidden="true"
+        className="flex size-[20px] shrink-0 items-center justify-center rounded-full bg-accent text-[12px] font-medium text-muted-foreground tabular-nums">
+        {number}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-[2px] text-[13px] leading-[20px]">
+        {children}
+      </div>
+      <div className="flex shrink-0 items-center">{action}</div>
+    </li>
+  );
+}
+
+/** The Mac's card for pairing one more device: the code to scan with its address, and the number to type. */
+function PairCard({
+  state,
+  regenerating,
+  onRegenerate,
+}: {
+  state: RemoteAccessState;
+  regenerating: boolean;
+  onRegenerate: () => void;
+}): React.JSX.Element {
+  const url = state.hostUrl ?? state.addressUrl;
+  const other =
+    state.hostUrl !== null && state.addressUrl !== null
+      ? state.addressUrl
+      : null;
+  return (
+    <SettingsGroup
+      title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
+      settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}>
+      <SettingsPanel>
+        <div className="flex items-center gap-[20px] px-[16px] py-[16px] max-sm:flex-col max-sm:items-stretch">
+          {url === null ? null : (
+            <span className="flex shrink-0 justify-center">
+              <QrCode
+                value={url}
+                size={112}
+                label="Scan to open Geniro on your phone"
+              />
+            </span>
+          )}
+          <ol className="m-0 flex min-w-0 flex-1 list-none flex-col gap-[14px] p-0">
+            <Step
+              number={1}
+              action={
+                url === null ? null : (
+                  <CopyButton text={url} label="Copy the address" />
+                )
+              }>
+              {url === null ? (
+                <span>Looking for this Mac’s address…</span>
+              ) : (
+                <>
+                  <span>Point the phone’s camera at the code, or open</span>
+                  <span className="type-mono font-medium break-all">
+                    {bareAddress(url)}
+                  </span>
+                </>
+              )}
+            </Step>
+            <Step
+              number={2}
+              action={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="-mr-[8px] max-sm:h-touch"
+                  title="Replace the number with a new one now."
+                  busy={regenerating}
+                  onClick={onRegenerate}>
+                  New number
+                </Button>
+              }>
+              <span>Type this number on the phone</span>
+              {state.pairingCode === null ? (
+                <span className="text-muted-foreground">No number yet</span>
+              ) : (
+                <span className="font-mono text-[24px] leading-[30px] font-semibold tracking-[0.1em] whitespace-nowrap">
+                  {formatPairingCode(state.pairingCode)}
+                </span>
+              )}
+              {state.pairingCodeExpiresAt === null ? null : (
+                <span className="text-[12.5px] text-muted-foreground">
+                  Changes at {clockOf(new Date(state.pairingCodeExpiresAt))}
+                </span>
+              )}
+            </Step>
+          </ol>
+        </div>
+      </SettingsPanel>
+      {other === null ? null : (
+        <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-[4px] px-[14px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+          The address does not open? Try
+          <span className="type-mono break-all max-sm:text-[13px]">
+            {bareAddress(other)}
+          </span>
+          <CopyButton text={other} label="Copy the other address" />
+        </p>
+      )}
+    </SettingsGroup>
+  );
+}
+
+/** A paired device never sees the number, so it says where the number is and can only replace it. */
+function PairElsewhere({
+  state,
+  regenerating,
+  regenerated,
+  onRegenerate,
+}: {
+  state: RemoteAccessState;
+  regenerating: boolean;
+  regenerated: boolean;
+  onRegenerate: () => void;
+}): React.JSX.Element {
+  const url = state.hostUrl ?? state.addressUrl;
+  return (
+    <SettingsPanel>
+      <SettingsPanelRow
+        label="Pair another device"
+        settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}
+        description={
+          <span data-slot="pairing-code-elsewhere">
+            {regenerated
+              ? 'The new number is on your Mac’s screen.'
+              : 'Its number is in Geniro on your Mac.'}
+          </span>
+        }>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          title="Replace the number on your Mac with a new one now."
+          busy={regenerating}
+          onClick={onRegenerate}>
+          New number
+        </Button>
+      </SettingsPanelRow>
+      {url === null ? null : <RemoteLinkRow label="Its address" url={url} />}
+      {state.hostUrl !== null && state.addressUrl !== null ? (
+        <RemoteLinkRow label="If that does not open" url={state.addressUrl} />
+      ) : null}
+    </SettingsPanel>
+  );
+}
+
+/** One address with its copy button. */
 function RemoteLinkRow({
   label,
   url,
@@ -123,35 +277,20 @@ function RemoteLinkRow({
   action?: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <Row gap={3} className="min-h-[44px] px-[14px] py-[10px]">
+    <Row
+      gap={2}
+      className="min-h-[54px] px-[14px] py-[8px] max-sm:min-h-[60px]">
       <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-        <RowText
-          className="block text-[13px] leading-[1.4] font-medium"
-          title={label}>
+        <span className="text-[13px] leading-[1.4] font-medium max-sm:text-[15px]">
           {label}
-        </RowText>
-        <RowText className="type-mono block text-muted-foreground" title={url}>
-          {url}
-        </RowText>
+        </span>
+        <span className="type-mono break-all text-muted-foreground max-sm:text-[13px]">
+          {bareAddress(url)}
+        </span>
       </div>
-      <CopyButton text={url} label={`Copy ${label.toLowerCase()}`} />
+      <CopyButton text={url} label={`Copy: ${label}`} />
       {action}
     </Row>
-  );
-}
-
-/** The QR code beside a panel's links, in the hairline cell at its right. */
-function QrCell({
-  value,
-  label,
-}: {
-  value: string;
-  label: string;
-}): React.JSX.Element {
-  return (
-    <div className="flex shrink-0 items-center border-l border-border px-[14px] py-[12px]">
-      <QrCode value={value} size={112} label={label} />
-    </div>
   );
 }
 
@@ -179,155 +318,133 @@ function TunnelPanel({
   const closing = pending === 'close';
   const connecting =
     !open && (tunnel.status === 'starting' || pending === 'open');
-  const address = REMOTE_ACCESS_SETTINGS.internetAddress;
   const pressButton = (
     <Button
       type="button"
       variant={open || connecting ? 'ghost' : 'secondary'}
       size="sm"
-      className="shrink-0 gap-[6px]"
+      className="shrink-0 max-sm:h-touch"
       busy={closing}
       title={
         connecting
-          ? 'Stop connecting and do not open a public address.'
+          ? 'Stop connecting and make no link.'
           : open
-            ? 'Shut the tunnel down. The public link stops working.'
-            : 'Start a tunnel and get a public link to this Mac.'
+            ? 'Close the link. It stops working at once.'
+            : 'Get a link that opens this Mac’s Geniro from any network.'
       }
       onClick={open || connecting ? onClose : onOpen}>
-      {connecting ? (
-        <Spinner className="size-3.5 text-current" />
-      ) : (
-        <Globe aria-hidden="true" className="size-3.5 shrink-0" />
-      )}
-      {connecting ? 'Cancel' : open ? 'Close address' : 'Get an address'}
+      {connecting ? <Spinner className="size-3.5 text-current" /> : null}
+      {connecting ? 'Cancel' : open ? 'Close the link' : 'Get a link'}
     </Button>
   );
-  const notes = (
-    <>
-      {open && tunnel.url && tunnel.unchecked ? (
-        <p
-          data-slot="tunnel-unchecked"
-          className="m-0 flex items-start gap-[6px] px-[14px] py-[10px] text-[12px] text-warning">
-          <TriangleAlert
-            aria-hidden="true"
-            className="mt-px size-3.5 shrink-0"
-          />
-          <span>
-            This address could not be verified from this Mac. It should still
-            open on your phone; if it does not, close it and get a new address.
-          </span>
-        </p>
-      ) : null}
-      {tunnel.status === 'error' && tunnel.error ? (
-        <div className="px-[14px] py-[10px]">
-          <ErrorText>{tunnel.error}</ErrorText>
-        </div>
-      ) : null}
-    </>
-  );
-
-  if (open && tunnel.url) {
-    return (
-      <SettingsGroup title="Public address" help={PUBLIC_GROUP_HINT}>
-        <SettingsPanel>
-          <div className="flex items-stretch">
-            <div className="min-w-0 flex-1 divide-y divide-border">
-              <RemoteLinkRow
-                label={`Public (via ${tunnel.provider ?? 'tunnel'})`}
-                url={tunnel.url}
-                action={pressButton}
-              />
-              <p className="m-0 px-[14px] py-[10px] text-[12.5px] leading-[1.45] text-muted-foreground">
-                Scan to open the public link on your phone. Closing the address
-                shuts the tunnel down; the link stops working.
-              </p>
-              {notes}
-            </div>
-            <QrCell
-              value={tunnel.url}
-              label="Scan to open the public link on your phone"
-            />
-          </div>
-        </SettingsPanel>
-      </SettingsGroup>
-    );
-  }
+  const failure = tunnel.status === 'error' ? tunnel.error : null;
 
   return (
-    <SettingsGroup title="Public address" help={PUBLIC_GROUP_HINT}>
+    <SettingsGroup title="From anywhere">
       <SettingsPanel>
         <SettingsPanelRow
-          {...settingRow(address)}
+          {...settingRow(REMOTE_ACCESS_SETTINGS.internetAddress)}
+          error={failure === null ? undefined : failure}
           description={
-            connecting
-              ? 'Starting a tunnel…'
-              : 'Reach this Mac from outside your Wi-Fi: start a tunnel and get a public link.'
+            connecting ? (
+              <span data-slot="tunnel-detail">
+                {tunnel.detail
+                  ? `${tunnel.provider}: ${tunnel.detail}`
+                  : 'Getting a link…'}
+              </span>
+            ) : open ? (
+              `Open through ${tunnel.provider ?? 'a tunnel'}, until you close it.`
+            ) : (
+              'Anyone with the link still needs the number.'
+            )
           }>
           {pressButton}
         </SettingsPanelRow>
-        {connecting && tunnel.detail ? (
-          <SettingsPanelRow layout="block">
-            <p
-              data-slot="tunnel-detail"
-              className="m-0 text-[12px] break-words text-muted-foreground">
-              {tunnel.provider}: {tunnel.detail}
-            </p>
-          </SettingsPanelRow>
+        {open && tunnel.url ? (
+          <div className="flex items-center gap-[20px] px-[16px] py-[14px] max-sm:flex-col max-sm:items-stretch">
+            <span className="flex shrink-0 justify-center">
+              <QrCode
+                value={tunnel.url}
+                size={112}
+                label="Scan to open the link on your phone"
+              />
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-[8px]">
+              <div className="flex min-w-0 items-center gap-[8px]">
+                <span className="type-mono min-w-0 flex-1 font-medium break-all">
+                  {bareAddress(tunnel.url)}
+                </span>
+                <CopyButton text={tunnel.url} label="Copy the link" />
+              </div>
+              {tunnel.unchecked ? (
+                <p
+                  data-slot="tunnel-unchecked"
+                  className="m-0 flex items-start gap-[6px] text-[12.5px] text-attention max-sm:text-[13px]">
+                  <TriangleAlert
+                    aria-hidden="true"
+                    className="mt-[2px] size-3.5 shrink-0"
+                  />
+                  This Mac could not check the link. If it does not open on your
+                  phone, close it and get a new one.
+                </p>
+              ) : null}
+            </div>
+          </div>
         ) : null}
-        {notes}
       </SettingsPanel>
     </SettingsGroup>
   );
 }
 
-/** One device that has paired, with a way to kick it off. */
+/** One device that has paired, with a way to take its access away. */
 function DeviceRow({
   device,
+  here,
   onRevoke,
   revoking,
 }: {
   device: RemoteAccessState['devices'][number];
+  /** The page is open on this very device. */
+  here: boolean;
   onRevoke: (deviceId: string) => void;
   revoking: boolean;
 }): React.JSX.Element {
+  const name = deviceName(device.label);
   return (
     <li
       data-slot="remote-device-row"
-      className="min-h-[46px] px-[14px] py-[9px]">
-      <Row gap={2.5}>
-        <span
-          aria-hidden="true"
-          className="flex size-[28px] shrink-0 items-center justify-center rounded-[7px] bg-accent text-muted-foreground">
-          <Smartphone className="size-[14px]" />
-        </span>
-        <div
-          className="flex min-w-0 flex-1 flex-col gap-[2px]"
-          title={`Last seen ${formatRelativeTime(device.lastSeenAt)}`}>
-          <RowText className="block text-[13px] font-medium">
-            {device.label}
-          </RowText>
-          <RowText className="block text-[12px] text-muted-foreground">
-            Paired {shortDate(device.pairedAt)}
-          </RowText>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={`Revoke ${device.label}`}
-          title={`Revoke ${device.label} — it will have to pair again`}
-          busy={revoking}
-          onClick={() => onRevoke(device.id)}>
-          Revoke
-        </Button>
-      </Row>
+      className="flex min-h-[54px] items-center gap-[12px] px-[14px] py-[8px] max-sm:min-h-[60px]">
+      <div
+        className="flex min-w-0 flex-1 flex-col gap-[2px]"
+        title={device.label}>
+        <RowText className="block text-[13px] font-medium max-sm:text-[15px]">
+          {name}
+        </RowText>
+        <RowText className="block text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+          {here ? 'This device' : `Used ${formatAgo(device.lastSeenAt)}`}
+          {` · paired ${shortDate(device.pairedAt)}`}
+        </RowText>
+      </div>
+      <ConfirmActionButton
+        variant="secondary"
+        className="shrink-0 max-sm:h-touch"
+        aria-label={`Remove ${name}`}
+        title={`Take Geniro away from ${name}. It has to pair again to come back.`}
+        disabled={revoking}
+        subject={device.id}
+        question={`Remove ${here ? 'this device' : name}?`}
+        description="It loses Geniro at once. To come back it has to pair again with a new number."
+        confirmLabel="Remove"
+        busyLabel="Removing…"
+        onConfirm={() => onRevoke(device.id)}>
+        Remove
+      </ConfirmActionButton>
     </li>
   );
 }
 
 /**
- * Settings → Remote access — the one screen that shows and controls the LAN
+ * Settings → Phone access — the one screen that shows and controls the LAN
  * gateway (`main/remote/`, see `.claude/rules/network-constraints.md`).
  *
  * It reads its whole picture from ONE call, {@link RemoteAccessState}, and
@@ -670,23 +787,68 @@ export function RemoteAccess({
     setExpanded: setDevicesExpanded,
   } = useShowAll(state?.devices ?? NO_DEVICES, DEVICES_SHOWN);
 
-  const codeLine =
-    remote && !state?.pairingCode
-      ? 'Open Settings → Remote access on the computer running Geniro. A paired device is never sent the code.'
-      : state?.pairingCodeExpiresAt
-        ? `A new device types this. Rotates at ${new Date(
-            state.pairingCodeExpiresAt,
-          ).toLocaleTimeString([], {
-            hour: 'numeric',
-            minute: '2-digit',
-          })}.`
-        : 'A new device types this.';
+  const [ownId, setOwnId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!remote) {
+      return undefined;
+    }
+    let live = true;
+    void readSession().then(({ deviceId }) => {
+      if (live) {
+        setOwnId(deviceId);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [remote]);
+
+  const devices =
+    state === null ? null : (
+      <SettingsGroup
+        title={REMOTE_ACCESS_SETTINGS.devices.label}
+        settingId={REMOTE_ACCESS_SETTINGS.devices.id}
+        count={
+          state.devices.length > DEVICES_SHOWN ? state.devices.length : null
+        }>
+        {state.devices.length === 0 ? (
+          <SettingsPanel>
+            <SettingsPanelRow layout="block">
+              <p className="m-0 text-[13px] text-muted-foreground">
+                No device has paired yet.
+              </p>
+            </SettingsPanelRow>
+          </SettingsPanel>
+        ) : (
+          <>
+            <SettingsList>
+              {shownDevices.map((device) => (
+                <DeviceRow
+                  key={device.id}
+                  device={device}
+                  here={device.id === ownId}
+                  onRevoke={onRevoke}
+                  revoking={revokingIds.has(device.id)}
+                />
+              ))}
+            </SettingsList>
+            <ShowAllButton
+              total={state.devices.length}
+              limit={DEVICES_SHOWN}
+              expanded={devicesExpanded}
+              onToggle={() => setDevicesExpanded(!devicesExpanded)}
+              noun="devices"
+            />
+          </>
+        )}
+      </SettingsGroup>
+    );
 
   return (
     <SettingsGroups>
       <ConfirmDialog
         open={askingOff}
-        title="Turn off remote access?"
+        title="Turn off phone access?"
         confirmLabel="Turn off"
         busyLabel="Turning off…"
         onCancel={() => setAskingOff(false)}
@@ -699,12 +861,12 @@ export function RemoteAccess({
       </ConfirmDialog>
       {state === null ? (
         <DataState
-          what="remote access"
+          what="phone access"
           data={state}
           error={error}
           loading={
             <LoadingState className="h-auto">
-              Loading remote access…
+              Loading phone access…
             </LoadingState>
           }
           onRetry={() => {
@@ -719,27 +881,21 @@ export function RemoteAccess({
             <SettingsPanelRow
               {...settingRow(REMOTE_ACCESS_SETTINGS.remoteAccess)}
               htmlFor="settings-remote-access"
-              description={
-                <span className="relative block">
-                  <span className={error === null ? undefined : 'invisible'}>
-                    {rowDescription(
-                      REMOTE_ACCESS_SETTINGS.remoteAccess,
-                      state.enabled
-                        ? REMOTE_ACCESS_STATE_LINE.on
-                        : cutOff
-                          ? REMOTE_ACCESS_STATE_LINE.offFromPhone
-                          : REMOTE_ACCESS_STATE_LINE.off,
-                    )}
+              error={
+                error === null ? undefined : (
+                  <span role="alert" data-slot="remote-access-error">
+                    {readableDaemonError(error)}
                   </span>
-                  {error === null ? null : (
-                    <span
-                      role="alert"
-                      data-slot="remote-access-error"
-                      className="absolute inset-0 overflow-y-auto wrap-anywhere text-destructive">
-                      {readableDaemonError(error)}
-                    </span>
-                  )}
-                </span>
+                )
+              }
+              description={
+                state.enabled
+                  ? remote
+                    ? REMOTE_ACCESS_STATE_LINE.onHere
+                    : REMOTE_ACCESS_STATE_LINE.on
+                  : cutOff
+                    ? REMOTE_ACCESS_STATE_LINE.offFromPhone
+                    : REMOTE_ACCESS_STATE_LINE.off
               }>
               <Switch
                 id="settings-remote-access"
@@ -761,85 +917,14 @@ export function RemoteAccess({
 
           {state?.enabled && state.listening ? (
             <>
-              <SettingsGroup
-                title="Open on a device"
-                description="The addresses to type or scan on the phone."
-                help={OPEN_HINT}>
-                <SettingsPanel>
-                  <div className="flex items-stretch">
-                    <div className="min-w-0 flex-1 divide-y divide-border">
-                      {state.hostUrl ? (
-                        <RemoteLinkRow
-                          label="This device (.local)"
-                          url={state.hostUrl}
-                        />
-                      ) : null}
-                      {state.addressUrl ? (
-                        <RemoteLinkRow
-                          label="This device (IP address, if .local doesn’t resolve)"
-                          url={state.addressUrl}
-                        />
-                      ) : null}
-                    </div>
-                    {state.hostUrl ? (
-                      <QrCell
-                        value={state.hostUrl}
-                        label="Scan to open this device’s link on your phone"
-                      />
-                    ) : null}
-                  </div>
-                </SettingsPanel>
-              </SettingsGroup>
-
-              <SettingsGroup
-                title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
-                help={REMOTE_ACCESS_SETTINGS.pairingCode.hint}>
-                <SettingsPanel>
-                  <SettingsPanelRow
-                    layout="block"
-                    settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}>
-                    <Row gap={4} className="justify-between">
-                      <div className="flex min-w-0 flex-col gap-[4px]">
-                        {state.pairingCode ? (
-                          <span className="font-mono text-[24px] leading-[28px] font-semibold tracking-[0.1em] whitespace-nowrap">
-                            {formatPairingCode(state.pairingCode)}
-                          </span>
-                        ) : remote ? (
-                          <span
-                            data-slot="pairing-code-elsewhere"
-                            className="text-[13px] text-muted-foreground">
-                            {regeneratedHere
-                              ? 'New code is on your computer’s screen'
-                              : 'Shown on your computer'}
-                          </span>
-                        ) : (
-                          <span className="text-[13px] text-muted-foreground">
-                            No code yet
-                          </span>
-                        )}
-                        <span className="text-[12px] text-muted-foreground">
-                          {codeLine}
-                        </span>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="default"
-                        className="shrink-0 gap-[6px]"
-                        title="Replace the pairing code with a new one now."
-                        busy={regenerating}
-                        onClick={onRegenerate}>
-                        <RefreshCw
-                          aria-hidden="true"
-                          className="size-3.5 shrink-0"
-                        />
-                        New code
-                      </Button>
-                    </Row>
-                  </SettingsPanelRow>
-                </SettingsPanel>
-              </SettingsGroup>
-
+              {remote ? null : (
+                <PairCard
+                  state={state}
+                  regenerating={regenerating}
+                  onRegenerate={onRegenerate}
+                />
+              )}
+              {remote ? devices : null}
               <TunnelPanel
                 tunnel={state.tunnel}
                 pending={tunnelPending}
@@ -850,44 +935,16 @@ export function RemoteAccess({
                   runTunnel('close', () => window.geniro.stopRemoteTunnel())
                 }
               />
-
-              <SettingsGroup
-                title="Paired devices"
-                count={state.devices.length === 0 ? null : state.devices.length}
-                description={
-                  state.devices.length === 0 ? undefined : DEVICES_DESCRIPTION
-                }
-                help={DEVICES_HINT}>
-                {state.devices.length === 0 ? (
-                  <SettingsPanel>
-                    <SettingsPanelRow layout="block">
-                      <p className="m-0 text-[13px] text-muted-foreground">
-                        No device has paired yet.
-                      </p>
-                    </SettingsPanelRow>
-                  </SettingsPanel>
-                ) : (
-                  <>
-                    <SettingsList>
-                      {shownDevices.map((device) => (
-                        <DeviceRow
-                          key={device.id}
-                          device={device}
-                          onRevoke={onRevoke}
-                          revoking={revokingIds.has(device.id)}
-                        />
-                      ))}
-                    </SettingsList>
-                    <ShowAllButton
-                      total={state.devices.length}
-                      limit={DEVICES_SHOWN}
-                      expanded={devicesExpanded}
-                      onToggle={() => setDevicesExpanded(!devicesExpanded)}
-                      noun="devices"
-                    />
-                  </>
-                )}
-              </SettingsGroup>
+              {remote ? (
+                <PairElsewhere
+                  state={state}
+                  regenerating={regenerating}
+                  regenerated={regeneratedHere}
+                  onRegenerate={onRegenerate}
+                />
+              ) : (
+                devices
+              )}
             </>
           ) : null}
         </>

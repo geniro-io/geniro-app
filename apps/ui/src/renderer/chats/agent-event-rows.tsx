@@ -118,11 +118,11 @@ function tailOf(event: AgentCallEvent, agent: string | null): string | null {
     return null;
   }
   if (event.delivery === 'woke') {
-    return `woke ${agent}`;
+    return `${agent} went on`;
   }
   return event.kind === 'asked'
-    ? `passed to ${agent} mid-turn`
-    : `told ${agent} mid-turn`;
+    ? `passed to ${agent} mid-reply`
+    : `told ${agent} mid-reply`;
 }
 
 const ENDED_WORDS: Partial<Record<MemberEventKind, string>> = {
@@ -145,7 +145,7 @@ function repeatLineOf(
     return null;
   }
   const ended = ENDED_WORDS[eventKindOf(event)] ?? 'finished';
-  return `woke ${agent ?? 'the caller'} after ${callee} ${ended}`;
+  return `${agent ?? 'The caller'} went on after ${callee} ${ended}`;
 }
 
 /**

@@ -402,6 +402,52 @@
   }
 }
 
+/* The pictures of the settings' choices (`settings/setting-pictures.tsx`). */
+@keyframes settings-pick-go {
+  0% {
+    left: 0;
+    opacity: 1;
+  }
+  45% {
+    left: calc(100% - 6px);
+    opacity: 1;
+  }
+  46%,
+  100% {
+    left: calc(100% - 6px);
+    opacity: 0;
+  }
+}
+
+@keyframes settings-pick-go-next {
+  0%,
+  54% {
+    left: 0;
+    opacity: 0;
+  }
+  55% {
+    left: 0;
+    opacity: 1;
+  }
+  99% {
+    left: calc(100% - 6px);
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes settings-pick-in {
+  0% {
+    opacity: 0.15;
+  }
+  20%,
+  100% {
+    opacity: 1;
+  }
+}
+
 @utility animate-fade-in {
   animation: fade-in var(--motion-base) var(--motion-ease);
 }
@@ -1198,9 +1244,12 @@
     --keyboard-actions-ground,
     var(--color-background)
   );
-  --keyboard-actions-skirt: 14px;
+  --keyboard-actions-skirt: max(14px, var(--floating-status-room, 0px));
   position: sticky;
-  bottom: 0;
+  bottom: min(
+    0px,
+    calc(var(--keyboard-actions-skirt) - var(--keyboard-actions-pad, 0px))
+  );
   z-index: 10;
   background-color: var(--keyboard-actions-paint);
   box-shadow:
@@ -1211,7 +1260,10 @@
 :root[data-keyboard-actions-docked]
   [data-visible-viewport]
   :has([data-keyboard-actions]) {
-  scroll-padding-bottom: var(--keyboard-actions-room, 0px);
+  scroll-padding-bottom: calc(
+    var(--keyboard-actions-room, 0px) +
+      max(0px, var(--floating-status-room, 0px) - 14px)
+  );
 }
 
 /* The flash of a card just shown, played once. */

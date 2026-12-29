@@ -392,7 +392,7 @@ export function AnalyzeThreadDialog({
       // whether it started at all.
       closeHeld={starting}
       initialFocus={cancelRef}
-      title={team === null ? 'Analyze thread' : 'Analyze team'}
+      title={team === null ? 'Analyze chat' : 'Analyze team'}
       className="max-w-[480px]">
       <div data-slot="analyze-thread" className="flex flex-col gap-3.5">
         <div className="flex flex-col gap-1">
@@ -412,8 +412,8 @@ export function AnalyzeThreadDialog({
           </p>
           {!replaces ? null : team === null ? (
             <p className="text-[12.5px] text-warning" data-slot="replaces-note">
-              Starting replaces this thread's current analysis — its
-              conversation and card are deleted.
+              Starting replaces this chat's current analysis — its conversation
+              and card are deleted.
             </p>
           ) : (
             <p
@@ -537,7 +537,7 @@ export function AnalyzeThreadDialog({
             </Button>
             <span className="text-[12px] text-muted-foreground">
               {team === null
-                ? 'The thread’s folder no longer exists.'
+                ? 'The chat’s folder no longer exists.'
                 : 'The newest run’s folder no longer exists.'}
             </span>
           </div>

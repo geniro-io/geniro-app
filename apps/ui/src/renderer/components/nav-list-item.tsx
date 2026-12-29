@@ -1,4 +1,3 @@
-import { AttentionBar } from './attention-bar';
 import { cn } from './ui/utils';
 
 /**
@@ -6,10 +5,11 @@ import { cn } from './ui/utils';
  * activation. Content is either the default title/subtitle stack or, for
  * richer rows, custom `children`.
  *
- * Two consumers: the chat list (`chats/chat-list-item.tsx`) and the team
- * library (`teams/team-card.tsx`). The library passes
- * `active={false}` throughout — nothing there is "current" — and neutralizes
- * the sidebar dress (`bg-transparent`, no padding) so the `Card` nested inside
+ * Three consumers: the chat list (`chats/chat-list-item.tsx`), the team
+ * library (`teams/team-card.tsx`) and the projects table
+ * (`projects/project-row.tsx`). The last two pass
+ * `active={false}` throughout — nothing there is "current". The library also
+ * neutralizes the sidebar dress (`bg-transparent`, no padding) so the `Card` nested inside
  * paints the surface, since what it needs is the a11y structure below. That structure is not optional
  * decoration: the library previously hand-rolled it as a `role="button"` div
  * with an Enter/Space keydown handler and a nested delete button, which ARIA
@@ -31,6 +31,7 @@ export function NavListItem({
   subtitle,
   className,
   contentClassName,
+  activateClassName,
   children,
   onActivate,
   activateLabel,
@@ -41,7 +42,7 @@ export function NavListItem({
   onDragOver,
   onDragEnd,
   onContextMenu,
-  attention = false,
+  onPointerDown,
   data,
 }: {
   active: boolean;
@@ -50,6 +51,8 @@ export function NavListItem({
   className?: string;
   /** Classes for the content box over the activation button, e.g. to fill a tall row. */
   contentClassName?: string;
+  /** Classes for the activation button, e.g. a card's own focus. */
+  activateClassName?: string;
   children?: React.ReactNode;
   onActivate: () => void;
   /** Accessible name of the activation button (defaults to `title`). */
@@ -90,12 +93,7 @@ export function NavListItem({
    * it.
    */
   onContextMenu?: (event: React.MouseEvent) => void;
-  /**
-   * The row waits on the user: its straight attention bar sits at the row's
-   * left edge, beside the content rather than inside it. An open row shows its
-   * selection bar at that edge instead.
-   */
-  attention?: boolean;
+  onPointerDown?: (event: React.PointerEvent<HTMLElement>) => void;
   /** `data-*` attributes for the row's `li`, which specs and stands find it by. */
   data?: Readonly<Record<`data-${string}`, string>>;
 }): React.JSX.Element {
@@ -107,6 +105,7 @@ export function NavListItem({
       onDragOver={onDragOver}
       onDragEnd={onDragEnd}
       onContextMenu={onContextMenu}
+      onPointerDown={onPointerDown}
       className={cn(
         'relative flex cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-2 hover:bg-accent/50',
         active &&
@@ -120,7 +119,10 @@ export function NavListItem({
           aria-label={activateLabel ?? title}
           aria-current={active ? true : undefined}
           onClick={onActivate}
-          className="absolute inset-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className={cn(
+            'absolute inset-0 cursor-pointer rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+            activateClassName,
+          )}
         />
       )}
       <div
@@ -137,7 +139,6 @@ export function NavListItem({
           </>
         )}
       </div>
-      {attention && !active ? <AttentionBar /> : null}
     </li>
   );
 }

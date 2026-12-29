@@ -26,7 +26,7 @@ export function signedInMenu({
           {
             value: SIGN_IN_AGAIN,
             label: 'Sign in again',
-            title: `Opens ${name}'s sign-in in your browser for this profile, to switch it to another account or renew its login.`,
+            title: `Opens ${name}'s sign-in in your browser, to switch to another account or renew this one.`,
             disabled: busy,
           },
         ]

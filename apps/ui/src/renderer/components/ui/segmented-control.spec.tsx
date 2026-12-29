@@ -42,6 +42,33 @@ describe('SegmentedControl · phone', () => {
   });
 });
 
+describe('SegmentedControl · touch', () => {
+  it('gives a 24px segment a 44px press that the scrolling track does not cut', () => {
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <SegmentedControl
+          ariaLabel="Chart mode"
+          options={[
+            { id: 'day', label: 'Per day' },
+            { id: 'total', label: 'Total' },
+          ]}
+          value="day"
+          onSelect={vi.fn()}
+        />,
+      );
+    });
+    const segment = container.querySelector('button')!;
+    const px = (element: Element, pattern: RegExp): number =>
+      Number(pattern.exec(element.className)![1]);
+    const reach = px(segment, /pointer-coarse:after:-inset-y-\[(\d+)px\]/);
+    const room = px(segment.parentElement!, /pointer-coarse:py-\[(\d+)px\]/);
+    const drawn = px(segment, /(?:^| )h-\[(\d+)px\]/);
+
+    expect(drawn + 2 * Math.min(reach, room)).toBeGreaterThanOrEqual(44);
+  });
+});
+
 describe('SegmentedControl · focus ring', () => {
   it('draws the focus ring inside each segment, where the scrolling track cannot clip it', () => {
     ({ root, container } = openRoot());

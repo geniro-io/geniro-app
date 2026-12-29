@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   contrast,
@@ -25,13 +25,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function drawn(): Promise<HTMLElement> {
+async function drawn(at?: string): Promise<HTMLElement> {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
   await act(async () => {
-    root.render(<NewMessagesDivider from={1} />);
+    root.render(<NewMessagesDivider from={1} at={at} />);
   });
   return host.querySelector<HTMLElement>('[data-slot="new-messages-divider"]')!;
 }
@@ -80,6 +80,44 @@ describe('NewMessagesDivider', () => {
           : washed(rgbOf(theme, text.token), fill, text.share);
 
       expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+});
+
+describe('NewMessagesDivider, the time it says', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['today', new Date(2026, 11, 28, 14, 32), 'New messages · after 14:32'],
+    [
+      'on another day',
+      new Date(2026, 11, 24, 9, 5),
+      'New messages · after Dec 24, 09:05',
+    ],
+    [
+      'in another year',
+      new Date(2025, 11, 24, 9, 5),
+      'New messages · after Dec 24, 2025, 09:05',
+    ],
+  ])(
+    'says when the first unread row came: %s, on screen and to a screen reader',
+    async (_when, at, words) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 28, 18, 0));
+      const line = await drawn(at.toISOString());
+      expect(line.textContent).toBe(words);
+      expect(line.getAttribute('aria-label')).toBe(words);
+    },
+  );
+
+  it.each([[''], [undefined]])(
+    'says only "New messages" where the row has no time (%j)',
+    async (at) => {
+      const line = await drawn(at);
+      expect(line.textContent).toBe('New messages');
+      expect(line.getAttribute('aria-label')).toBe('New messages');
     },
   );
 });

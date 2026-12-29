@@ -157,7 +157,7 @@ describe('project resource cards (in-memory sqlite)', () => {
     expect(cardOf(prepared).rows).toEqual(
       expect.arrayContaining([
         { label: 'Name', value: 'Atlas' },
-        { label: 'Works here by default', value: 'rosa' },
+        { label: 'Who does the work', value: 'rosa' },
       ]),
     );
     const outcome = await saveProject.write(planOf(prepared), press);
@@ -173,7 +173,7 @@ describe('project resource cards (in-memory sqlite)', () => {
     expect(cardOf(prepared).rows).toEqual([
       { label: 'Name', value: 'Atlas' },
       { label: 'Default folder', value: expect.any(String), path: true },
-      { label: 'Works here by default', value: '—' },
+      { label: 'Who does the work', value: '—' },
       { label: 'Group', value: '—' },
       { label: 'Autopilot', value: 'off' },
     ]);
@@ -231,7 +231,7 @@ describe('project resource cards (in-memory sqlite)', () => {
       primary: 'Save changes',
       changes: [
         {
-          label: 'Works here by default (team)',
+          label: 'Who does the work (team)',
           was: 'ship-it',
           becomes: 'dev',
           tag: 'changed',
@@ -270,7 +270,7 @@ describe('project resource cards (in-memory sqlite)', () => {
       ),
     );
     expect(armed.notices).toEqual([
-      'Autopilot starts agents on the cards in todo by itself, 1 at a time.',
+      'Autopilot starts the tasks in todo by itself, 1 at a time.',
     ]);
   });
 

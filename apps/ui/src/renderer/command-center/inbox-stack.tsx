@@ -1,15 +1,15 @@
 import { cva } from 'class-variance-authority';
-import { CircleCheck, CircleX, GalleryVerticalEnd } from 'lucide-react';
+import { CircleCheck, CircleX } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { formatRelativeTime } from '../chats/relative-time';
 import { AttentionBar } from '../components/attention-bar';
 import { CountBadge } from '../components/count-badge';
-import { useLiveValue } from '../components/live-value';
+import { useLiveValue, useLiveValueFact } from '../components/live-value';
 import { ThreadFace } from '../components/thread-face';
 import { Button } from '../components/ui/button';
 import { PaletteDot } from '../components/ui/palette-dot';
-import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { usePersistedFlag } from '../components/use-persisted-flag';
 import {
@@ -34,54 +34,6 @@ export function useInboxCardsHidden(): ReturnType<typeof usePersistedFlag> {
   return usePersistedFlag(INBOX_CARDS_HIDDEN_KEY, false);
 }
 
-/**
- * Hides the stack and brings it back, on this device alone. While hidden it
- * wears the count the stack would, over its corner, so its own width never
- * changes.
- */
-export function InboxCardsToggle({
-  store,
-  hidden,
-  onChange,
-}: {
-  store: InboxStore;
-  hidden: boolean;
-  onChange: (hidden: boolean) => void;
-}): React.JSX.Element {
-  const view = useLiveValue(store.view);
-  const count = needsYouOf(view);
-  const { later } = view.counts;
-  const act = hidden ? 'Show inbox cards' : 'Hide inbox cards';
-  const reading =
-    view.failure !== null
-      ? 'Inbox did not load'
-      : hidden && count === 0 && later > 0
-        ? `${later} later`
-        : act;
-  return (
-    <span className="relative inline-flex">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        data-slot="inbox-cards-toggle"
-        aria-label={`${act}, ${inboxCountWords(view)}`}
-        title={reading}
-        className={cn(PHONE_TOUCH_TILE_CLASS, !hidden && 'text-foreground')}
-        onClick={() => onChange(!hidden)}>
-        <GalleryVerticalEnd className="shrink-0" />
-      </Button>
-      {hidden && count !== null && count > 0 ? (
-        <CountBadge
-          count={count}
-          size="rail"
-          className="pointer-events-none absolute top-[calc(50%-20px)] right-[calc(50%-20px)]"
-        />
-      ) : null}
-    </span>
-  );
-}
-
 type Shape =
   | { kind: 'cards'; stack: InboxStackView; view: InboxView }
   | { kind: 'loading'; many: boolean }
@@ -89,25 +41,29 @@ type Shape =
   | { kind: 'clear' }
   | { kind: 'none' };
 
+/** How many cards can wait; none while one of their sources was not read. */
+function laterOf(view: InboxView): number {
+  return view.loaded && view.failure === null ? view.counts.later : 0;
+}
+
 /** "7 need you, 1 later", in words a reader hears. */
 export function inboxCountWords(view: InboxView): string {
   const count = needsYouOf(view);
-  if (view.failure !== null) {
-    return 'Inbox did not load';
-  }
   if (count === null) {
-    return 'loading';
+    return view.failure === null ? 'loading' : 'Needs you did not load';
   }
+  const later = laterOf(view);
   const parts = [
     ...(count > 0 ? [`${count} ${count === 1 ? 'needs' : 'need'} you`] : []),
-    ...(view.counts.later > 0 ? [`${view.counts.later} later`] : []),
+    ...(later > 0 ? [`${later} can wait`] : []),
+    ...(view.failure === null ? [] : ['some cards did not load']),
   ];
   return parts.length === 0 ? 'nothing waits' : parts.join(', ');
 }
 
 function StackCount({ view }: { view: InboxView }): React.JSX.Element | null {
   const count = needsYouOf(view);
-  const { later } = view.counts;
+  const later = laterOf(view);
   if (count === null || (count === 0 && later === 0)) {
     return null;
   }
@@ -124,7 +80,7 @@ function StackCount({ view }: { view: InboxView }): React.JSX.Element | null {
       )}
       {later === 0 ? null : (
         <span className="text-[11.5px] whitespace-nowrap text-hint tabular-nums">
-          {count === 0 ? `${later} later` : `+${later}`}
+          {count === 0 ? `${later} can wait` : `+${later}`}
         </span>
       )}
     </span>
@@ -132,7 +88,7 @@ function StackCount({ view }: { view: InboxView }): React.JSX.Element | null {
 }
 
 const CHIP_CLASS =
-  'pointer-events-auto relative flex h-[26px] shrink-0 cursor-pointer items-center rounded-control bg-accent px-[10px] text-[12.5px] font-medium whitespace-nowrap text-foreground transition-colors duration-fast ease-standard focus-outline is-hover:bg-[color-mix(in_srgb,var(--accent),var(--foreground)_9%)] max-sm:h-[36px] max-sm:px-[14px] max-sm:text-[13.5px] max-sm:after:absolute max-sm:after:-inset-x-[3px] max-sm:after:-inset-y-[4px]';
+  'pointer-events-auto relative flex h-[26px] shrink-0 cursor-pointer items-center rounded-control bg-accent px-[10px] text-[12.5px] font-medium whitespace-nowrap text-foreground transition-colors duration-fast ease-standard focus-outline is-hover:bg-[color-mix(in_srgb,var(--accent),var(--foreground)_9%)] max-sm:h-[36px] max-sm:px-[14px] max-sm:text-[14px] max-sm:after:absolute max-sm:after:-inset-x-[3px] max-sm:after:-inset-y-[4px]';
 
 /** How many options fit whole on one line, given each chip's width and the width of the "+N" that would stand for the rest. */
 export function optionsThatFit(
@@ -225,7 +181,7 @@ function OptionChips({
 }
 
 const cardVariants = cva(
-  'absolute rounded-[12px] bg-card shadow-[0_0_0_1px_var(--border)]',
+  'absolute inset-x-0 top-0 rounded-[12px] bg-card shadow-[0_0_0_1px_var(--border)]',
 );
 
 const EDGE_CLASS = [
@@ -234,33 +190,42 @@ const EDGE_CLASS = [
   'inset-x-[27px]',
 ] as const;
 
+const CARD_CLASS = 'h-[116px] max-sm:h-[140px]';
+
+/** The room the card takes with its edges: one height for one card, one for more. */
+function deckClass(many: boolean): string {
+  return cn(
+    'mx-[10px] mt-[3px] max-sm:mx-[14px]',
+    many
+      ? 'mb-[12px] h-[137px] max-sm:mb-[14px] max-sm:h-[161px]'
+      : 'mb-[10px] h-[116px] max-sm:mb-[14px] max-sm:h-[140px]',
+  );
+}
+
 /** The edges of the cards under the first, deepest first. */
 function Edges({
   behind,
-  line,
 }: {
   behind: readonly AttentionKind[];
-  line: boolean;
 }): React.JSX.Element {
-  const shown = line ? behind.slice(0, 1) : behind;
   return (
     <>
-      {shown
+      {behind
         .map((kind, at) => (
           <span
             key={at}
+            data-slot="inbox-stack-edge"
             aria-hidden="true"
             className={cn(
               cardVariants(),
-              'h-[60px]',
-              line && 'h-[26px]',
+              'top-auto h-[60px]',
               attentionKindTint(kind),
               at === 0
                 ? 'bg-[color-mix(in_srgb,var(--tint)_9%,var(--card))]'
                 : 'bg-[color-mix(in_srgb,var(--tint)_14%,var(--card))]',
               EDGE_CLASS[at],
             )}
-            style={{ bottom: line ? 0 : 14 - at * 7 }}
+            style={{ bottom: 14 - at * 7 }}
           />
         ))
         .reverse()}
@@ -271,130 +236,104 @@ function Edges({
 function CardStack({
   stack,
   view,
-  line,
   onOpen,
 }: {
   stack: InboxStackView;
   view: InboxView;
-  line: boolean;
   onOpen: (option: string | null) => void;
 }): React.JSX.Element {
   const { icon: Icon } = ATTENTION_GROUP_LOOK[ATTENTION_GROUP_OF[stack.kind]];
-  const face =
-    stack.face === null ? null : (
-      <span className="flex h-[18px] shrink-0 items-center [zoom:0.75]">
-        <ThreadFace
-          look={stack.face}
-          slot="inbox-stack-face"
-          size="sm"
-          crewShown={1}
-        />
-      </span>
-    );
-  const words = inboxCountWords(view);
-  const open = (
-    <button
-      type="button"
-      data-slot="inbox-stack-open"
-      aria-label={`Inbox, ${words}. ${stack.who} ${stack.verb}: ${stack.line}`}
-      className="absolute inset-0 cursor-pointer rounded-[12px] focus-outline-inset"
-      onClick={() => onOpen(null)}
-    />
-  );
   return (
     <div
       data-slot="inbox-stack-deck"
-      data-line={line || undefined}
       data-cards={stack.behind.length + 1}
       className={cn(
-        '@container relative isolate mx-[10px] mt-[3px] mb-[12px] max-sm:mx-[14px] max-sm:mb-[14px]',
-        line
-          ? 'h-[44px] max-sm:h-[54px]'
-          : stack.behind.length === 0
-            ? 'h-[116px] mb-[10px] max-sm:h-[140px]'
-            : 'h-[137px] max-sm:h-[161px]',
+        '@container relative isolate',
+        deckClass(stack.behind.length > 0),
       )}>
-      <Edges behind={stack.behind} line={line} />
-      {line ? (
-        <div
-          data-slot="inbox-stack-card"
-          className={cn(
-            cardVariants(),
-            'inset-x-0 top-0 flex h-[34px] items-center gap-[6px] px-[12px] shadow-[0_0_0_1px_var(--border),var(--shadow-md)] transition-colors duration-fast ease-standard is-hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_2%)] max-sm:h-[44px] max-sm:px-[14px]',
-          )}>
-          {open}
-          <span className="pointer-events-none relative flex min-w-0 flex-1 items-center gap-[6px]">
-            {face}
-            <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-foreground max-sm:text-[13px]">
-              {stack.line}
-            </span>
-          </span>
-          <StackCount view={view} />
-        </div>
-      ) : (
-        <div
-          data-slot="inbox-stack-card"
-          className={cn(
-            cardVariants(),
-            attentionKindTint(stack.kind),
-            'inset-x-0 top-0 h-[116px] overflow-hidden shadow-[0_0_0_1px_var(--border),var(--shadow-md)] transition-colors duration-fast ease-standard is-hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_2%)] max-sm:h-[140px]',
-          )}>
-          {open}
-          {stack.urgent ? (
-            <AttentionBar
-              tone={stack.kind === 'failed' ? 'destructive' : 'attention'}
-              className="top-[14px] bottom-auto h-[26px]"
-            />
-          ) : null}
-          <Icon
-            aria-hidden="true"
-            strokeWidth={1.6}
-            className="pointer-events-none absolute right-[-14px] bottom-[-20px] size-[92px] -rotate-12 text-(--tint) opacity-9"
+      <Edges behind={stack.behind} />
+      <div
+        data-slot="inbox-stack-card"
+        className={cn(
+          cardVariants(),
+          attentionKindTint(stack.kind),
+          CARD_CLASS,
+          'overflow-hidden shadow-[0_0_0_1px_var(--border),var(--shadow-md)] transition-colors duration-fast ease-standard is-hover:bg-[color-mix(in_srgb,var(--card),var(--foreground)_2%)]',
+        )}>
+        <button
+          type="button"
+          data-slot="inbox-stack-open"
+          aria-label={`Needs you, ${inboxCountWords(view)}. ${stack.who} ${stack.verb}: ${stack.line}`}
+          className="absolute inset-0 cursor-pointer rounded-[12px] focus-outline-inset"
+          onClick={() => onOpen(null)}
+        />
+        {stack.urgent ? (
+          <AttentionBar
+            tone={stack.kind === 'failed' ? 'destructive' : 'attention'}
+            className="top-[14px] bottom-auto h-[26px]"
           />
-          <div className="pointer-events-none relative flex h-full flex-col px-[14px] py-[10px]">
-            <div className="flex min-w-0 items-center gap-[6px] text-[12px] leading-[18px] text-muted-foreground">
-              {face}
-              <b className="min-w-0 truncate font-semibold text-foreground">
-                {stack.who}
-              </b>
-              <span className="shrink-0 whitespace-nowrap @max-[244px]:hidden">
+        ) : null}
+        <Icon
+          aria-hidden="true"
+          strokeWidth={1.6}
+          className="pointer-events-none absolute right-[-14px] bottom-[-20px] size-[92px] -rotate-12 text-(--tint) opacity-9"
+        />
+        <div className="pointer-events-none relative flex h-full flex-col px-[14px] py-[10px]">
+          <div className="flex min-w-0 items-center gap-[6px] text-[12px] leading-[18px] text-muted-foreground">
+            {stack.face === null ? null : (
+              <span className="flex h-[18px] shrink-0 items-center [zoom:0.75]">
+                <ThreadFace
+                  look={stack.face}
+                  slot="inbox-stack-face"
+                  size="sm"
+                  crewShown={1}
+                />
+              </span>
+            )}
+            <b className="min-w-0 truncate font-semibold text-foreground">
+              {stack.who}
+            </b>
+            {/* Only the last wrapped line shows, so the verb gives way to the name and the age stays. */}
+            <span
+              data-slot="inbox-stack-did"
+              className="flex h-[18px] min-w-[48px] flex-1 flex-wrap content-end gap-x-[6px] overflow-clip">
+              <span className="max-w-full truncate">
                 {stack.verb}
                 {stack.at === null ? null : ' ·'}
               </span>
               {stack.at === null ? null : (
-                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                <span className="whitespace-nowrap tabular-nums">
                   {formatRelativeTime(stack.at)}
                 </span>
               )}
-              <span className="flex-1" />
-              <StackCount view={view} />
-            </div>
-            <p className="m-0 mt-[6px] line-clamp-2 text-[13px] leading-[17px] font-semibold text-foreground max-sm:text-[14px] max-sm:leading-[19px]">
-              {stack.line}
-            </p>
-            <div className="mt-auto min-w-0">
-              {stack.options.length > 0 ? (
-                <OptionChips options={stack.options} onOpen={onOpen} />
-              ) : stack.kind === 'question' ? (
-                <button
-                  type="button"
-                  data-slot="inbox-stack-more"
-                  className={CHIP_CLASS}
-                  onClick={() => onOpen(null)}>
-                  Answer
-                </button>
-              ) : (
-                <span className="flex min-w-0 items-center gap-[6px] text-[12px] leading-[26px] text-muted-foreground">
-                  {stack.projectColor === null ? null : (
-                    <PaletteDot color={stack.projectColor} size="sm" />
-                  )}
-                  <span className="truncate">{stack.title}</span>
-                </span>
-              )}
-            </div>
+            </span>
+            <StackCount view={view} />
+          </div>
+          <p className="m-0 mt-[6px] line-clamp-2 text-[13px] leading-[17px] font-semibold text-foreground max-sm:text-[14px] max-sm:leading-[19px]">
+            {stack.line}
+          </p>
+          <div className="mt-auto min-w-0">
+            {stack.options.length > 0 ? (
+              <OptionChips options={stack.options} onOpen={onOpen} />
+            ) : stack.kind === 'question' ? (
+              <button
+                type="button"
+                data-slot="inbox-stack-more"
+                className={CHIP_CLASS}
+                onClick={() => onOpen(null)}>
+                Answer
+              </button>
+            ) : (
+              <span className="flex min-w-0 items-center gap-[6px] text-[12px] leading-[26px] text-muted-foreground">
+                {stack.projectColor === null ? null : (
+                  <PaletteDot color={stack.projectColor} size="sm" />
+                )}
+                <span className="truncate">{stack.title}</span>
+              </span>
+            )}
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -424,27 +363,33 @@ function wantedShape(
     return { kind: 'failed' };
   }
   if (!view.loaded) {
-    return lastSeen === 'one' || lastSeen === 'many'
-      ? { kind: 'loading', many: lastSeen === 'many' }
-      : { kind: 'none' };
+    return lastSeen === null || lastSeen === 'none'
+      ? { kind: 'none' }
+      : { kind: 'loading', many: lastSeen === 'many' };
   }
   return clear ? { kind: 'clear' } : { kind: 'none' };
 }
 
 function FailedLine({ store }: { store: InboxStore }): React.JSX.Element {
+  const counted = useLiveValueFact(store.view, (view) => view.counted);
   return (
     <div
       role="alert"
-      className="mx-[10px] mt-[3px] mb-[12px] flex h-[40px] items-center gap-[8px] rounded-[12px] bg-card pr-[6px] pl-[12px] text-[12.5px] text-muted-foreground shadow-[0_0_0_1px_var(--border)] max-sm:mx-[14px] max-sm:h-[48px]">
+      className={cn(
+        'mx-[10px] mt-[3px] mb-[12px] flex h-[40px] items-center gap-[8px] rounded-[12px] bg-card pr-[6px] pl-[12px] text-[12.5px] text-muted-foreground shadow-[0_0_0_1px_var(--border)] max-sm:mx-[14px] max-sm:h-[48px] max-sm:text-[14px]',
+      )}>
       <CircleX
         aria-hidden="true"
         className="size-[14px] shrink-0 text-destructive"
       />
-      <span className="min-w-0 flex-1 truncate">Inbox did not load</span>
+      <span className="min-w-0 flex-1 truncate">
+        {counted ? 'Some cards did not load' : 'Needs you did not load'}
+      </span>
       <Button
         type="button"
         variant="secondary"
         size="sm"
+        className={PHONE_TOUCH_REACH_CLASS}
         onClick={() => store.controls.get().retry()}>
         Retry
       </Button>
@@ -453,9 +398,9 @@ function FailedLine({ store }: { store: InboxStore }): React.JSX.Element {
 }
 
 /**
- * The Inbox at the head of the chat list: its first card, with the edges of
- * those under it. It scrolls away with the list and never changes with the
- * scroll. A press only opens the card — nothing here can answer one.
+ * What needs the user, at the head of the chat list: its first card, with the
+ * edges of those under it and how many there are. It scrolls away with the list and never changes with
+ * the scroll. A press only opens the card, nothing here can answer one.
  */
 export function InboxStack({
   store,
@@ -463,7 +408,7 @@ export function InboxStack({
   hidden,
 }: {
   store: InboxStore;
-  /** The list's own filter; under any but `all` the stack is one line. */
+  /** The list's own filter: a change of it redraws the whole list. */
   filter: string;
   hidden: boolean;
 }): React.JSX.Element {
@@ -509,7 +454,6 @@ export function InboxStack({
     () => wantedShape(view, clear, lastSeen),
     [view, clear, lastSeen],
   );
-  const line = filter !== 'all';
   const { drawn, shown } = useStackMotion({
     wanted,
     heightOf,
@@ -527,39 +471,21 @@ export function InboxStack({
       {!shown || drawn.kind === 'none' ? null : drawn.kind === 'cards' ? (
         <div>
           {drawn.view.failure === null ? null : <FailedLine store={store} />}
-          <CardStack
-            stack={drawn.stack}
-            view={drawn.view}
-            line={line}
-            onOpen={open}
-          />
+          <CardStack stack={drawn.stack} view={drawn.view} onOpen={open} />
         </div>
       ) : drawn.kind === 'loading' ? (
         <div
           role="status"
-          aria-label="Loading your inbox"
-          className={cn(
-            'mx-[10px] mt-[3px] mb-[12px] max-sm:mx-[14px] max-sm:mb-[14px]',
-            line
-              ? 'h-[44px] max-sm:h-[54px]'
-              : drawn.many
-                ? 'h-[137px] max-sm:h-[161px]'
-                : 'mb-[10px] h-[116px] max-sm:h-[140px]',
-          )}>
+          aria-label="Loading what needs you"
+          className={cn(deckClass(drawn.many))}>
           <div
             className={cn(
-              'flex flex-col gap-[10px] overflow-hidden rounded-[12px] bg-card p-[14px] shadow-[0_0_0_1px_var(--border)]',
-              line
-                ? 'h-[34px] py-[12px] max-sm:h-[44px] max-sm:py-[17px]'
-                : 'h-[116px] max-sm:h-[140px]',
+              CARD_CLASS,
+              'flex flex-col gap-[10px] rounded-[12px] bg-card p-[14px] shadow-[0_0_0_1px_var(--border)]',
             )}>
             <span className="h-[10px] w-[44%] rounded-[5px] bg-accent" />
-            {line ? null : (
-              <>
-                <span className="h-[10px] w-[92%] rounded-[5px] bg-accent" />
-                <span className="h-[10px] w-[70%] rounded-[5px] bg-accent" />
-              </>
-            )}
+            <span className="h-[10px] w-[92%] rounded-[5px] bg-accent" />
+            <span className="h-[10px] w-[70%] rounded-[5px] bg-accent" />
           </div>
         </div>
       ) : drawn.kind === 'failed' ? (
@@ -567,7 +493,7 @@ export function InboxStack({
       ) : (
         <div
           role="status"
-          className="mx-[10px] mt-[2px] mb-[8px] flex h-[30px] items-center gap-[8px] px-[8px] text-[12.5px] text-muted-foreground max-sm:mx-[14px]">
+          className="mx-[10px] mt-[2px] mb-[8px] flex h-[30px] items-center gap-[8px] px-[8px] text-[12.5px] text-muted-foreground max-sm:mx-[12px] max-sm:text-[14px]">
           <CircleCheck
             aria-hidden="true"
             className="size-[14px] shrink-0 text-success"

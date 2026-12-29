@@ -153,7 +153,7 @@ describe('validateTeam (twin of the daemon validator)', () => {
       expect.objectContaining({
         code: 'TEAM_AUDIENCE_UNKNOWN',
         blockId: 'b1',
-        message: expect.stringContaining("'Checks' is addressed to 'ghost'"),
+        message: expect.stringContaining("'Checks' is meant for 'ghost'"),
       }),
     ]);
   });

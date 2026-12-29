@@ -94,7 +94,7 @@ describe('DisclosureRow', () => {
   });
 
   describe('the muted tone', () => {
-    it('keeps the figure whole on one line, lets the caption give way, and reaches 40px on a phone', () => {
+    it('keeps the figure whole on one line, lets the caption give way, and reaches 44px on a phone', () => {
       act(() =>
         root.render(
           <DisclosureRow

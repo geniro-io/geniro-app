@@ -585,7 +585,7 @@ describe('CliAuthService — sign-in', () => {
     expect(service.status(session.id)).toMatchObject({
       status: 'failed',
       message:
-        "macOS didn't give Claude Code its saved sign-in (Keychain). Signing in can't finish until it does. You are probably still signed in: restart your Mac, then press Re-check.",
+        "macOS didn't give Claude Code its saved sign-in (Keychain). Signing in can't finish until it does. You are probably still signed in: restart your Mac, then press Check again.",
     });
   });
 

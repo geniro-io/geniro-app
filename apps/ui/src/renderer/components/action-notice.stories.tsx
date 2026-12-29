@@ -80,7 +80,7 @@ export const OverPage: Story = {
 
 const CHAT_NOTICE: ActionNoticeInput = {
   icon: <CircleAlert />,
-  title: 'Could not run the thread again',
+  title: 'Could not run the chat again',
   detail: 'The chat is still working on another message.',
   durationMs: STAYS_OPEN_MS,
 };

@@ -41,7 +41,7 @@ appendFileSync(process.env.GENIRO_PLUGIN_SAVE_FILE, JSON.stringify(kept) + '\\n'
 /** What a model reads about `save_plugin`. */
 export function savePluginInstructions(answersAtOnce: boolean): string {
   return (
-    'Make or change a Geniro Plugin — a block in the right panel of this app’s chats that runs a shell command in the chat’s folder and draws its JSON output; it is NOT a Claude Code, cursor or codex plugin, whose skills (plugin-authoring) and files (.claude-plugin, hooks) make nothing this app shows. ' +
+    'Make or change a Geniro Plugin — a page in the Details of this app’s chats that runs a shell command in the chat’s folder and draws its JSON output; it is NOT a Claude Code, cursor or codex plugin, whose skills (plugin-authoring) and files (.claude-plugin, hooks) make nothing this app shows. ' +
     'Use it when the user asks for a block, panel or widget that shows something live, such as the last prod deploys or open incidents. ' +
     'First run the command yourself and check it prints JSON. `sample` is that JSON value itself, exactly what geniro.onData or "/data" will receive, and the card previews it: when the command prints {"deploys":[…]}, pass sample: {"deploys":[…]}. In a script that is JSON.parse((await sh.run(command)).stdout) or JSON.parse((await fs.read(path)).content), never the answer of sh.run or fs.read itself. ' +
     'Two ways to draw it. A plain list or a status: `view`, A2UI v1.0 basic-catalog components (show_ui’s vocabulary) with one of id "root", bound with {"@path": "/data/…"}; no input components, Modal, Image, Video or AudioPlayer, 100 rows of a list at most, and no plugin Button inside a List template. Pass name, command and view as fields. ' +
@@ -57,8 +57,8 @@ export function savePluginInstructions(answersAtOnce: boolean): string {
     'A plugin can also run by itself at set times, have a small model read MCP servers for it, keep data between runs and write items into the manager’s chat ("every weekday at 8:30 read Slack and tell me what to do today"): `dir` says how, with a whole example to start from. ' +
     'To change a plugin, call read_plugin, edit the copy it gives, and pass that folder as `dir` with its `slug` and `base`. ' +
     (answersAtOnce
-      ? 'What passes is put on a card, and this call returns at once: END YOUR TURN, and the user’s Approve or Reject arrives as your next message. '
-      : 'What passes is put on a card, and this call waits until the user presses Approve or Reject; nothing is saved without Approve. ') +
+      ? 'What passes is put on a card, and this call returns at once: END YOUR TURN, and the user’s Approve or Decline arrives as your next message. '
+      : 'What passes is put on a card, and this call waits until the user presses Approve or Decline; nothing is saved without Approve. ') +
     'Change plugins ONLY through this tool — never write under Geniro’s plugins folder. To delete one, use delete_plugin. Not for a one-off answer: show_metrics or show_ui draw that in your reply.'
   );
 }

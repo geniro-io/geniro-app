@@ -140,7 +140,7 @@ function MergeForm({
       ? `Team: ${teamName(scope.teamSlug) ?? scope.teamSlug}`
       : scope.projectId !== null
         ? `Project: ${projectName(scope.projectId) ?? scope.projectId}`
-        : 'Global';
+        : 'Every chat';
   const scopes = new Map(
     [a, b].map((source) => [scopeKey(source.scope), source.scope]),
   );
@@ -193,7 +193,7 @@ function MergeForm({
         Saved as
         <Select
           variant="ghost"
-          aria-label="Merged entry type"
+          aria-label="Merged note type"
           groups={[{ items: typeItems }]}
           value={type}
           onValueChange={(next) =>
@@ -206,7 +206,7 @@ function MergeForm({
         <Select
           variant="ghost"
           flexible
-          aria-label="Merged entry scope"
+          aria-label="Who can read the merged note"
           groups={[{ items: scopeItems }]}
           value={scopeKey(filed)}
           onValueChange={setScope}
@@ -306,7 +306,7 @@ function FindingCard({
             type="button"
             size="sm"
             variant="outline"
-            title="Keep the first entry and forget the second. Undo is offered after."
+            title="Keep the first note and forget the second. Undo is offered after."
             disabled={busy}
             onClick={() => check.keepOne(finding, 'a')}>
             Keep A, forget B
@@ -315,7 +315,7 @@ function FindingCard({
             type="button"
             size="sm"
             variant="outline"
-            title="Keep the second entry and forget the first. Undo is offered after."
+            title="Keep the second note and forget the first. Undo is offered after."
             disabled={busy}
             onClick={() => check.keepOne(finding, 'b')}>
             Keep B, forget A
@@ -324,7 +324,7 @@ function FindingCard({
             type="button"
             size="sm"
             variant="outline"
-            title="Write one entry that says what both did, and save it in place of the two."
+            title="Write one note that says what both did, and save it in place of the two."
             disabled={busy}
             onClick={onMergeOpen}>
             Merge…
@@ -333,7 +333,7 @@ function FindingCard({
             type="button"
             size="sm"
             variant="outline"
-            title="Keep both entries as they are and stop flagging this pair."
+            title="Keep both notes as they are and stop flagging this pair."
             disabled={busy}
             onClick={() => check.bothTrue(finding)}>
             Both are true
@@ -421,9 +421,9 @@ export function MemoryCheckPanel({
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="text-sm font-medium">Check with your agent</span>
         <span className="text-xs text-muted-foreground">
-          Asks your agent about likely pairs of entries, a batch at a time,
-          billed to its account. Its answers are only proposals; every pair
-          already checked is kept and not asked again until a text changes.
+          Asks your agent about likely pairs of notes, a batch at a time, billed
+          to its account. Its answers are only proposals; every pair already
+          checked is kept and not asked again until a text changes.
         </span>
       </div>
       {settings === null ? (
@@ -554,11 +554,11 @@ function MergeSaveButton({
     <Button
       type="button"
       size="sm"
-      title="Save this text as one entry in place of the two; Undo is offered after."
+      title="Save this text as one note in place of the two; Undo is offered after."
       busy={busy}
       disabled={titleEmpty || bodyEmpty}
       onClick={onClick}>
-      Save merged entry
+      Save merged note
     </Button>
   );
 }

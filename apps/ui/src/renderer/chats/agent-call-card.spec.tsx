@@ -121,7 +121,7 @@ describe('the card for an agent’s call', () => {
     expect(onRespond).toHaveBeenCalledWith(true);
   });
 
-  it('a call to a teammate is a call, and No refuses it', async () => {
+  it('a call to a teammate is a call, and Don’t allow refuses it', async () => {
     const onRespond = vi.fn();
     const el = await render(
       card(
@@ -131,7 +131,7 @@ describe('the card for an agent’s call', () => {
     );
 
     expect(labels(el)).not.toContain('Add');
-    press(el, 'No');
+    press(el, 'Don’t allow');
 
     expect(onRespond).toHaveBeenCalledWith(false);
   });
@@ -150,7 +150,7 @@ describe('the card for an agent’s call', () => {
       }),
     );
 
-    press(el, 'Call');
+    press(el, 'Allow');
 
     expect(onRespond).toHaveBeenCalledWith(true);
   });

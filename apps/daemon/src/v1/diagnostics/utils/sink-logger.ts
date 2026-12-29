@@ -2,6 +2,7 @@ import { ConsoleLogger } from '@nestjs/common';
 
 import type { DebugLevel } from '../diagnostics.types';
 import { debugSink } from './debug-sink';
+import { redactSecrets } from './redact';
 
 /**
  * A Nest logger that records into {@link debugSink} on its way to the console.
@@ -23,33 +24,33 @@ import { debugSink } from './debug-sink';
  * just refused to start.
  *
  * It EXTENDS ConsoleLogger rather than replacing it, so the terminal output
- * under `pnpm dev` stays byte-for-byte what it was — this only adds a second
- * destination.
+ * under `pnpm dev` stays what it was, registered secrets aside — this only adds
+ * a second destination.
  */
 export class SinkLogger extends ConsoleLogger {
   override log(message: unknown, ...rest: unknown[]): void {
     this.capture('info', message, rest);
-    super.log(message, ...(rest as string[]));
+    super.log(masked(message), ...(rest.map(masked) as string[]));
   }
 
   override error(message: unknown, ...rest: unknown[]): void {
     this.capture('error', message, rest);
-    super.error(message, ...(rest as string[]));
+    super.error(masked(message), ...(rest.map(masked) as string[]));
   }
 
   override warn(message: unknown, ...rest: unknown[]): void {
     this.capture('warn', message, rest);
-    super.warn(message, ...(rest as string[]));
+    super.warn(masked(message), ...(rest.map(masked) as string[]));
   }
 
   override debug(message: unknown, ...rest: unknown[]): void {
     this.capture('debug', message, rest);
-    super.debug(message, ...(rest as string[]));
+    super.debug(masked(message), ...(rest.map(masked) as string[]));
   }
 
   override verbose(message: unknown, ...rest: unknown[]): void {
     this.capture('trace', message, rest);
-    super.verbose(message, ...(rest as string[]));
+    super.verbose(masked(message), ...(rest.map(masked) as string[]));
   }
 
   override fatal(message: unknown, ...rest: unknown[]): void {
@@ -57,7 +58,7 @@ export class SinkLogger extends ConsoleLogger {
     // wants one bucket, and a level nothing else ever emits would be a filter
     // that is empty on every normal day.
     this.capture('error', message, rest);
-    super.fatal(message, ...(rest as string[]));
+    super.fatal(masked(message), ...(rest.map(masked) as string[]));
   }
 
   /**
@@ -89,6 +90,13 @@ export class SinkLogger extends ConsoleLogger {
       // diagnostic. Console output above is unaffected either way.
     }
   }
+}
+
+/** The console keeps what the sink refuses to hold unless it is masked here too. */
+function masked(value: unknown): unknown {
+  const plain = text(value);
+  const safe = redactSecrets(plain);
+  return safe === plain ? value : safe;
 }
 
 function text(value: unknown): string {

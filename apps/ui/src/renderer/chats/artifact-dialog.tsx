@@ -1,11 +1,12 @@
-import { PanelTop } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { useContext, useEffect, useMemo, useState } from 'react';
 
 import { ErrorBanner } from '../components/error-banner';
+import { RowActionsMenu } from '../components/row-actions-menu';
 import { Button } from '../components/ui/button';
-import { Dialog, VIEWER_HEADER_BUTTON_CLASS } from '../components/ui/dialog';
+import { Dialog, DialogPageTitle } from '../components/ui/dialog';
 import { ArtifactFrame } from './artifact-frame';
-import { ArtifactSaveButton, type ArtifactSaver } from './artifact-save';
+import type { ArtifactSaver } from './artifact-save';
 import { ArtifactShareButton } from './artifact-share';
 import { BrowserPaneContext } from './browser/browser-pane-context';
 import { FramedPageEnd } from './framed-page-end';
@@ -19,13 +20,12 @@ import {
  * One published artifact, full-screen.
  *
  * Built on the app's ONE `Dialog` — Escape, the backdrop, the focus trap and
- * the corner ✕ are all that component's. Its full-screen mode removes the
+ * the way out are all that component's. Its full-screen mode removes the
  * card's size limits and padding so the page reaches every window edge below
  * the header.
  *
- * The header holds the page's title, its version, Share and Save (the card's
- * saver, so a press here and on the card is one act), each in the corner ✕'s
- * size; a failed save is said under the header, with Try again. Under the page a footer
+ * The header holds the page's title, its version, Share and, in ⋯, Save (the
+ * card's saver, so a press here and on the card is one act); a failed save is said under the header, with Try again. Under the page a footer
  * states what the page holds, the answers saved on it, read from the same
  * store the frame writes to, and when this version was published.
  *
@@ -46,8 +46,8 @@ export function ArtifactDialog({
   open: boolean;
   onClose: () => void;
   /**
-   * The card's saver: its Save stands in the header beside the ✕, and the
-   * card's own control is the same act on the same document.
+   * The card's saver: the header's ⋯ and the card's own control are the same
+   * act on the same document.
    */
   saver?: ArtifactSaver | null;
 }): React.JSX.Element | null {
@@ -98,38 +98,36 @@ export function ArtifactDialog({
       open={open}
       onClose={onClose}
       fullScreen
+      page
+      label={artifact.title}
       title={
-        <div className="flex min-w-0 items-center gap-2">
-          <PanelTop
-            className="size-[14px] shrink-0 text-muted-foreground"
-            aria-hidden
+        <DialogPageTitle
+          title={artifact.title}
+          detail={
+            artifact.version > 1 ? (
+              <span data-slot="artifact-version">v{artifact.version}</span>
+            ) : null
+          }>
+          <ArtifactShareButton
+            artifact={artifact}
+            className="max-sm:size-touch"
           />
-          <span
-            className="min-w-0 truncate text-[14px] font-semibold"
-            title={artifact.title}>
-            {artifact.title}
-          </span>
-          {artifact.version > 1 && (
-            <span
-              className="shrink-0 text-[12px] text-muted-foreground"
-              data-slot="artifact-version">
-              v{artifact.version}
-            </span>
-          )}
-          <span className="ml-auto flex shrink-0 items-center">
-            <ArtifactShareButton
-              artifact={artifact}
-              className={VIEWER_HEADER_BUTTON_CLASS}
+          {saver?.canSave ? (
+            <RowActionsMenu
+              label={`More for ${artifact.title}`}
+              items={[
+                {
+                  value: 'save',
+                  label: 'Save as an HTML file',
+                  icon: <Download />,
+                  busy: saver.savingFrom === 'save',
+                  disabled: saver.savingFrom === 'retry',
+                },
+              ]}
+              onSelect={() => saver.save(artifact)}
             />
-            {saver === null ? null : (
-              <ArtifactSaveButton
-                artifact={artifact}
-                saver={saver}
-                className={VIEWER_HEADER_BUTTON_CLASS}
-              />
-            )}
-          </span>
-        </div>
+          ) : null}
+        </DialogPageTitle>
       }>
       <div className="flex h-full min-h-0 flex-col">
         {saver?.failure ? (

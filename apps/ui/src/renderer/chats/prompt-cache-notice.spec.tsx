@@ -58,7 +58,7 @@ describe('PromptCacheNotice', () => {
     );
 
     const close = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Dismiss warning"]',
+      'button[aria-label="Hide warning"]',
     );
     act(() => {
       close?.click();

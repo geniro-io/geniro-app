@@ -43,6 +43,8 @@ export interface CommandCenterBoardState {
   manager: RunDto | null;
   /** What the manager itself waits on the user for; a relayed question is its thread's. */
   managerAwaiting: RunAwaiting | null;
+  /** The manager's chat as a card while its last turn failed; never one of `cards`. */
+  managerFailed: CommandCenterCard | null;
   /** Threads the manager asked to start that wait on the user's Start. */
   pendingStarts: number;
   generatedAt: string | null;
@@ -108,6 +110,9 @@ export function useCommandCenterBoard(
   const [managerAwaiting, setManagerAwaiting] = useState<RunAwaiting | null>(
     null,
   );
+  const [managerFailed, setManagerFailed] = useState<CommandCenterCard | null>(
+    null,
+  );
   const [pendingStarts, setPendingStarts] = useState(0);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -161,7 +166,11 @@ export function useCommandCenterBoard(
   const applyBoardFields = (
     board: Pick<
       CommandCenterBoardDto,
-      'manager' | 'managerAwaiting' | 'pendingStarts' | 'generatedAt'
+      | 'manager'
+      | 'managerAwaiting'
+      | 'managerFailed'
+      | 'pendingStarts'
+      | 'generatedAt'
     >,
     issued: number,
   ): void => {
@@ -171,6 +180,11 @@ export function useCommandCenterBoard(
     boardAppliedAt.current = issued;
     setManager(board.manager);
     setManagerAwaiting(board.managerAwaiting);
+    setManagerFailed((held) =>
+      held !== null && sameJson(held, board.managerFailed)
+        ? held
+        : board.managerFailed,
+    );
     setPendingStarts(board.pendingStarts);
     setGeneratedAt(board.generatedAt);
   };
@@ -366,6 +380,7 @@ export function useCommandCenterBoard(
     cards: shown,
     manager,
     managerAwaiting,
+    managerFailed,
     pendingStarts,
     generatedAt,
     error,

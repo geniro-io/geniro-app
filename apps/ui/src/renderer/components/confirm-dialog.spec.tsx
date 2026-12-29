@@ -66,7 +66,7 @@ function click(el: HTMLElement): void {
 }
 
 describe('ConfirmDialog', () => {
-  it('stands Cancel and the confirm button 40px tall on a phone, 28px from sm up', () => {
+  it('stands Cancel and the confirm button 44px tall on a phone, 28px from sm up', () => {
     render();
 
     for (const label of ['Cancel', 'Delete']) {

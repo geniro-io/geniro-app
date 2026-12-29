@@ -82,7 +82,7 @@ function makeBlock({
       parentToolUseId: 'task-1',
     }),
     // A reasoning row, so the FOURTH caption surface (`TranscriptItem`'s
-    // 'sub-agent thinking') and `subagentSteps`' `thought` arm are both
+    // 'helper thinking') and `subagentSteps`' `thought` arm are both
     // reachable from this fixture.
     item('reasoning', {
       text: 'the loop bound looks suspect',
@@ -1114,9 +1114,9 @@ describe('SubagentBlock figures', () => {
       const chevron = (): Element =>
         disclosure()!.querySelector('[data-slot="fold-chevron"]')!;
       expect(chevron().getAttribute('data-state')).toBe('closed');
-      expect(chevron().nextElementSibling?.getAttribute('class')).toContain(
-        'lucide-bot',
-      );
+      expect(
+        chevron().nextElementSibling?.querySelector('.lucide-bot'),
+      ).not.toBeNull();
 
       act(() => {
         disclosure()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));

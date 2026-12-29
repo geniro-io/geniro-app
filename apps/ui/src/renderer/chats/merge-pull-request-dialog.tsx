@@ -260,7 +260,7 @@ function MergeBody({
             )}
             {working ? (
               <Fact icon={Clock} tone="text-hint">
-                The agent is still working in this thread
+                The agent is still working in this chat
               </Fact>
             ) : null}
           </ul>

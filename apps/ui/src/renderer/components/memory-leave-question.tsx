@@ -15,7 +15,7 @@ export function MemoryLeaveQuestion({
       busyLabel="Discarding…"
       onCancel={editor.stay}
       onConfirm={editor.discard}>
-      Your edits to this entry are lost.
+      Your edits to this note are lost.
     </ConfirmDialog>
   );
 }

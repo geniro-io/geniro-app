@@ -48,7 +48,7 @@ export function PluginCheckLine({
       className="flex min-w-0 shrink-0 flex-col gap-[4px]">
       <div className="flex min-w-0 items-center justify-between gap-[8px]">
         {schedule === null ? (
-          <span className="text-[12px] text-muted-foreground">
+          <span className="text-[12px] max-sm:text-[13px] text-muted-foreground">
             Runs only when you press
           </span>
         ) : (
@@ -56,6 +56,7 @@ export function PluginCheckLine({
             name={name}
             schedule={schedule}
             note={noteOf(schedule)}
+            className="max-sm:text-[13px]"
             onSave={
               api === null || !approved || offline
                 ? undefined
@@ -92,7 +93,7 @@ export function PluginCheckLine({
         role="status"
         data-slot="plugin-last-run"
         className={cn(
-          'min-w-0 text-[12px] break-words',
+          'min-w-0 text-[12px] max-sm:text-[13px] break-words',
           lastRun?.state === PluginLastRunStateEnum.Failed
             ? 'text-destructive'
             : 'text-muted-foreground',

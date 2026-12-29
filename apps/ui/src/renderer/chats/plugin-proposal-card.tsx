@@ -41,6 +41,7 @@ import {
 } from './plugin-surface';
 import {
   type CardFold,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
@@ -170,7 +171,7 @@ const COMMAND_PREVIEW_CHARS = 120;
 
 const PLACE_WORDS: Record<string, string> = {
   strip: 'above the message box',
-  project: 'in the manager’s chat',
+  project: 'in the Manager’s chat',
 };
 
 function Row({
@@ -302,12 +303,14 @@ export function PluginProposalCard({
   const frame = (
     <TranscriptCard
       data-slot="plugin-proposal-card"
-      needsYou={verdict === null && !expired}>
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true && !notSaved}
         summary={settledSummary(verb, detail, notSaved ? null : card.name)}
         summaryWhole={notSaved}
+        time={verdictTime}
         icon={<Puzzle aria-hidden />}
         title={
           card.oldText === null
@@ -365,7 +368,7 @@ export function PluginProposalCard({
                   {card.places.includes('project')
                     ? card.folders.map((folder) => (
                         <li key={`project:${folder}`} title={folder}>
-                          the manager’s chat, in{' '}
+                          the Manager’s chat, in{' '}
                           <code className="font-mono break-all">
                             {shortenPath(folder)}
                           </code>
@@ -427,7 +430,7 @@ export function PluginProposalCard({
               )}
               {card.managerMessage === null ? null : (
                 <Row label="Writes">
-                  a message “{card.managerMessage}” in the manager’s chat
+                  a message “{card.managerMessage}” in the Manager’s chat
                 </Row>
               )}
               {card.page === null ? null : (
@@ -544,6 +547,8 @@ export function PluginProposalCard({
             sending={sending}
             gate={gate}
             respond={respond}
+            primaryLabel="Approve"
+            denyLabel="Decline"
             verdictLine={verdictLine}
           />
         </>

@@ -263,7 +263,7 @@ describe('ChatActionChips', () => {
     await act(async () => more!.click());
     const dismiss = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((option) => option.textContent?.includes('Dismiss'));
+    ].find((option) => option.textContent?.includes('Hide'));
     await act(async () => dismiss!.click());
 
     expect(shelf.api.dismissChatAction).toHaveBeenCalledWith({

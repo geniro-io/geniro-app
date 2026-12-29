@@ -299,11 +299,11 @@ describe('runConfigRefusal — the project', () => {
 
   it('refuses a draft that names no project, or one no longer listed', () => {
     expect(runConfigRefusal(draft, true, 0, projects)).toBe(
-      'Choose the project this configuration belongs to.',
+      'Choose the project this setup belongs to.',
     );
     expect(
       runConfigRefusal({ ...draft, projectId: 'p-gone' }, true, 0, projects),
-    ).toBe('Choose the project this configuration belongs to.');
+    ).toBe('Choose the project this setup belongs to.');
   });
 
   it('accepts one bound to a listed project', () => {

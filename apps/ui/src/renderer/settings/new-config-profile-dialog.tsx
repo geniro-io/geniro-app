@@ -109,7 +109,7 @@ export function NewConfigProfileDialog({
       open={open}
       onClose={onClose}
       closeHeld={creating}
-      title={`New ${agentName} configuration`}
+      title={`Add a ${agentName} account`}
       className="max-w-lg">
       <form
         className="flex flex-col gap-4"
@@ -118,13 +118,13 @@ export function NewConfigProfileDialog({
           void submit();
         }}>
         <p className="text-sm text-muted-foreground">
-          Geniro makes a folder for it in its own data folder and opens the{' '}
-          {agent} sign-in there, so this login stays apart from your other ones.
+          You sign in in your browser. Geniro keeps this account in a folder of
+          its own, apart from your others.
         </p>
         <Field
           label="Name"
           htmlFor="new-config-profile-name"
-          help="Only for you: the name this configuration shows under when you pick it for a chat or a team member. You can rename it later.">
+          help="You see it when you pick the account for a chat. You can rename it later.">
           <LiveInput
             id="new-config-profile-name"
             text={name}
@@ -134,41 +134,40 @@ export function NewConfigProfileDialog({
         </Field>
         <div className="flex flex-col gap-1.5">
           <span className="flex items-center gap-1.5 text-sm font-medium">
-            MCP servers to bring along
-            <HelpHint subject="MCP servers to bring along">
+            Connections to bring along
+            <HelpHint subject="Connections to bring along">
               <p>
-                MCP servers are add-on tools an agent can call, set up in{' '}
-                {agent}&apos;s own settings. A new configuration starts without
-                any of them.
+                Connections are services {agentName} can use, set up in its own
+                settings. A new account starts without any of them.
               </p>
               <p className="text-muted-foreground">
-                Ticked ones are copied from your other {agent} configurations
-                into the new one. A server the new one already has is never
-                overwritten. Some carry secret keys, and those are copied too.
+                Ticked ones are copied from your other {agentName} accounts. One
+                the new account already has is never overwritten. Some carry
+                secret keys, and those are copied too.
               </p>
             </HelpHint>
           </span>
           {listing.state === 'loading' ? (
             <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
               <Spinner className="size-3.5 text-current" />
-              Reading your other configurations…
+              Reading your other accounts…
             </span>
           ) : listing.state === 'ready' && listing.shared ? (
             <span
               data-slot="mcp-servers-shared"
               className="text-sm text-muted-foreground">
-              Every {agent} configuration reads the same MCP servers, so the new
-              one has them already.
+              All {agentName} accounts share their connections, so the new one
+              has them already.
             </span>
           ) : choices.length === 0 ? (
             <span
               data-slot="no-mcp-servers"
               className="text-sm text-muted-foreground">
-              Your other {agent} configurations define no MCP servers.
+              Your other {agentName} accounts have no connections.
             </span>
           ) : (
             <OptionList
-              label="MCP servers"
+              label="Connections"
               arity="many"
               options={choices.map((choice) => choice.name)}
               details={choices.map((choice) =>
@@ -229,7 +228,7 @@ function CreateButton({
       type="submit"
       busy={creating}
       disabled={!creating && empty}
-      title={`Makes the folder, copies the ticked MCP servers into it, then opens the ${agentName} sign-in there in your browser.`}>
+      title={`Copies the ticked connections, then opens the ${agentName} sign-in in your browser.`}>
       <LogIn aria-hidden="true" className="size-3.5" />
       Create and sign in
     </Button>

@@ -39,11 +39,11 @@ describe('stripFailureOf', () => {
     });
 
     expect(failure.message).toBe(
-      "Couldn't load your chats: Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+      "Couldn't load your chats: Geniro isn't responding. It usually comes back by itself; try again in a moment.",
     );
     expect(failure.message).not.toMatch(/FetchError|interceptors/);
     expect(failure.reason).toBe(
-      "Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+      "Geniro isn't responding. It usually comes back by itself; try again in a moment.",
     );
     expect(failure.detail).toBe(
       'daemon GET /v1/chats failed (no answer): Failed to fetch',
@@ -112,7 +112,7 @@ describe('stripFailureOf', () => {
     const failure = stripFailureOf(err, { action: 'stop the turn' });
 
     expect(failure.message).toBe(
-      "Couldn't stop the turn: Geniro's background service didn't answer in time, so it may still have happened. Try again in a moment.",
+      "Couldn't stop the turn: Geniro didn't answer in time, so it may still have happened. Try again in a moment.",
     );
     expect(failure.detail).toContain('daemon GET /v1/chats failed (no answer)');
     expect(failure.source).toBeNull();
@@ -148,9 +148,7 @@ describe('stripFailureOf', () => {
         new Error('daemon GET /v1/groups failed (500): <html>oops</html>'),
         { action: 'load your chat groups' },
       ).message,
-    ).toBe(
-      "Couldn't load your chat groups: Geniro's background service failed on it (error 500).",
-    );
+    ).toBe("Couldn't load your chat groups: Geniro failed on it (error 500).");
   });
 
   it('keeps a plain error’s own words, with nothing behind Details', () => {

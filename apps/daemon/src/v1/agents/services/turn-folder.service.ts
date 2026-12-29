@@ -29,7 +29,7 @@ const PLACE_WORDS: Record<
   { transcript: string; prompt: string }
 > = {
   worktree: {
-    transcript: "its card's worktree",
+    transcript: "its task's separate copy",
     prompt: "the card's worktree",
   },
   checkout: {
@@ -128,7 +128,7 @@ export class TurnFolderService {
         await this.announceMove(
           runId,
           {
-            transcript: `This thread now works in ${PLACE_WORDS[kind].transcript} ${target}.`,
+            transcript: `This chat now works in ${PLACE_WORDS[kind].transcript} ${target}.`,
             prompt: `You now work in ${JSON.stringify(target)}, ${PLACE_WORDS[kind].prompt}; the folder ${JSON.stringify(run.cwd)} is no longer yours to change.`,
           },
           em,
@@ -184,7 +184,7 @@ export class TurnFolderService {
     if (folder === null) {
       throw new BadRequestException(
         'FOLDER_GONE',
-        `The folder ${gone} was deleted, and it came from no card, repository or project folder this thread could carry on in.`,
+        `The folder ${gone} was deleted, and it came from no card, repository or project folder this chat could carry on in.`,
       );
     }
     const workplace =

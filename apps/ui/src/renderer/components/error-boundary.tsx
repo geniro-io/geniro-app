@@ -1,11 +1,8 @@
-import { RotateCw } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import { isStaleBundleError, reloadForNewBundle } from '../stale-bundle';
-import { CopyButton } from './copy-button';
-import { ErrorDetails } from './error-details';
-import { Button } from './ui/button';
-import { Row } from './ui/row';
+import { FailureScreen } from './failure-screen';
 
 /**
  * What the crashed screen shows, and what Copy details copies: the error's
@@ -21,14 +18,17 @@ export function errorDetails(error: Error): string {
 }
 
 /**
- * Root error boundary — a rendering crash anywhere below must surface the
- * error and a way back, never a silently blank window (React unmounts the
- * whole tree when an error escapes uncaught). Class component by necessity:
- * React has no hook equivalent of componentDidCatch.
+ * A rendering crash anywhere below must surface the error and a way back,
+ * never a silently blank window (React unmounts the whole tree when an error
+ * escapes uncaught). One stands at the root, one around the sections, so a
+ * broken section keeps the navigation. Class component by necessity: React has
+ * no hook equivalent of componentDidCatch.
  */
 export class ErrorBoundary extends Component<
   {
     children: ReactNode;
+    /** Another value than the crashed render's draws the children again. */
+    resetKey?: string;
     /** Test seam only — how a stale bundle is reloaded. */
     reload?: () => void;
   },
@@ -53,6 +53,15 @@ export class ErrorBoundary extends Component<
     }
   }
 
+  componentDidUpdate(previous: { resetKey?: string }): void {
+    if (
+      this.state.error !== null &&
+      previous.resetKey !== this.props.resetKey
+    ) {
+      this.setState({ error: null, reloadRefused: false });
+    }
+  }
+
   render(): ReactNode {
     if (!this.state.error) {
       return this.props.children;
@@ -64,22 +73,15 @@ export class ErrorBoundary extends Component<
         </div>
       );
     }
-    const details = errorDetails(this.state.error);
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-[16px] p-[32px] text-center">
-        <p className="text-sm font-semibold">Something went wrong.</p>
-        <ErrorDetails text={details} className="w-full max-w-[540px]" />
-        <Row gap={2}>
-          <Button
-            type="button"
-            className="gap-1.5"
-            onClick={() => window.location.reload()}>
-            <RotateCw aria-hidden="true" className="size-[12px]" />
-            Reload
-          </Button>
-          <CopyButton text={details} label="Copy details" showLabel />
-        </Row>
-      </div>
+      <FailureScreen
+        icon={TriangleAlert}
+        title="This page broke"
+        text="Your chats and agents keep working."
+        details={errorDetails(this.state.error)}
+        action="Reload"
+        onAction={() => window.location.reload()}
+      />
     );
   }
 }

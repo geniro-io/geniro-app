@@ -79,7 +79,7 @@ function actionStatusLine(
       case 'removed':
         return 'Removed by agent';
       case 'dismissed':
-        return 'Dismissed';
+        return 'Hidden';
       case 'interrupted':
         return 'Interrupted';
       case 'pressed':
@@ -321,7 +321,7 @@ function ActionPublisher({
           type="button"
           variant="link"
           className="p-0 text-xs max-sm:min-h-11"
-          aria-label={`Open ${agent}'s thread`}
+          aria-label={`Open ${agent}'s chat`}
           onClick={() => openCall(callId)}>
           {agent}
         </Button>

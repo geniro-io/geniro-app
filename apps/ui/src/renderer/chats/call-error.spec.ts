@@ -40,17 +40,17 @@ describe('callErrorOf — one plain line for how a call ended', () => {
     [
       'a CLI exit with its last stderr line, and not the path it ran from',
       `CALLEE_FAILED[crashed]: /Users/me/bin/claude exited with code 1: warming up\nstand: this member fails on purpose${THREAD}`,
-      'CLI exited with code 1: stand: this member fails on purpose',
+      'Agent app exited with code 1: stand: this member fails on purpose',
     ],
     [
       'a CLI that ended without finishing the turn',
       'CALLEE_FAILED[crashed]: codex exited without completing the turn: broken pipe',
-      'CLI ended before it finished the turn: broken pipe',
+      'Agent app ended before it finished the turn: broken pipe',
     ],
     [
       'a turn given up on after silence',
       'CALLEE_FAILED[crashed]: claude produced nothing for 60 minutes — giving up on the turn',
-      'Timed out — nothing from the CLI for 60 minutes',
+      'Timed out — nothing from the agent app for 60 minutes',
     ],
     [
       'a refused connection',

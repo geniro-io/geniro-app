@@ -18,6 +18,7 @@ import { ASK_AFTER_MS } from '../chats/use-suggested-reply';
 import { TranscriptCardFooter } from '../components/transcript-card';
 import { Dialog } from '../components/ui/dialog';
 import { ZoomableImage } from '../components/ui/image-viewer';
+import { AttentionFrame } from './attention-frame';
 import { ACTION_GUARD_MS, AttentionGallery } from './attention-gallery';
 import { type AttentionCard, attentionCountsOf } from './use-attention-cards';
 
@@ -96,7 +97,7 @@ function paint(
         counts={attentionCountsOf(cards)}
         phone={phone}
         {...extra}
-        renderCard={render}
+        renderCard={(card) => <AttentionFrame>{render(card)}</AttentionFrame>}
       />,
     ),
   );
@@ -191,7 +192,7 @@ const key = (target: Element, name: string, shiftKey = false): void =>
 
 describe('AttentionGallery', () => {
   it('moves one card per press of → and ←, and the counter follows', () => {
-    paint([QUESTION, APPROVAL, FINISHED]);
+    paint([QUESTION, APPROVAL, FAILED]);
 
     expect(current()).toBe(QUESTION.key);
     expect(counter()).toBe('1 of 3');
@@ -218,13 +219,13 @@ describe('AttentionGallery', () => {
   });
 
   it('keeps the card in view when a card arrives ahead of it', () => {
-    paint([QUESTION, FINISHED]);
+    paint([QUESTION, FAILED]);
     press('attention-gallery-next');
-    expect(current()).toBe(FINISHED.key);
+    expect(current()).toBe(FAILED.key);
 
-    paint([QUESTION, APPROVAL, FINISHED]);
+    paint([QUESTION, APPROVAL, FAILED]);
 
-    expect(current()).toBe(FINISHED.key);
+    expect(current()).toBe(FAILED.key);
     expect(counter()).toBe('3 of 3');
   });
 
@@ -235,7 +236,7 @@ describe('AttentionGallery', () => {
     paint([QUESTION, APPROVAL, FAILED, FINISHED]);
 
     expect(current()).toBe(QUESTION.key);
-    expect(counter()).toBe('1 of 4');
+    expect(counter()).toBe('1 of 3');
   });
 
   it('lets only the card in view take focus', () => {
@@ -244,20 +245,20 @@ describe('AttentionGallery', () => {
     expect(
       [
         ...document.body.querySelectorAll<HTMLElement>(
-          '[data-slot="attention-card-stack"]',
+          '[data-slot="attention-card"]',
         ),
-      ].map((stack) => stack.hasAttribute('inert')),
+      ].map((slide) => slide.hasAttribute('inert')),
     ).toEqual([false, true]);
   });
 
-  it('keeps Tab and Shift+Tab in the Inbox, going round the card in view and the pager', () => {
+  it('keeps Tab and Shift+Tab in the window, going round its head and the card in view', () => {
     paint([QUESTION, APPROVAL, FINISHED], vi.fn(), false, true, undefined, {
       startKey: APPROVAL.key,
     });
     const at = (selector: string): HTMLElement =>
       document.body.querySelector<HTMLElement>(selector)!;
-    const first = at(`[data-card-key="${APPROVAL.key}"] button`);
-    const last = at('[data-slot="attention-gallery-next"]');
+    const first = at('[data-slot="attention-gallery-prev"]');
+    const last = at(`[data-card-key="${APPROVAL.key}"] textarea`);
 
     act(() => last.focus());
     key(last, 'Tab');
@@ -272,7 +273,7 @@ describe('AttentionGallery', () => {
   });
 
   it('opens on the card it was asked for, not the first', () => {
-    paint([QUESTION, APPROVAL, FINISHED], vi.fn(), false, true, undefined, {
+    paint([QUESTION, APPROVAL, FAILED], vi.fn(), false, true, undefined, {
       startKey: APPROVAL.key,
     });
 
@@ -280,31 +281,48 @@ describe('AttentionGallery', () => {
     expect(counter()).toBe('2 of 3');
   });
 
-  it('closes itself once the last card is dealt with, and stays open over a failed read', () => {
+  it('stays open after the last card and says All done, shows a card that arrives then, and tells of the cleared list once closed', () => {
     const onClose = vi.fn();
     const onCleared = vi.fn();
     paint([QUESTION], onClose, false, true, undefined, { onCleared });
 
-    paint([], onClose, false, true, undefined, {
-      onCleared,
-      error: 'daemon down',
-    });
-    expect(onClose).not.toHaveBeenCalled();
-
     paint([], onClose, false, true, undefined, { onCleared });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      document.body.querySelector('[data-slot="attention-gallery-empty"]')
+        ?.textContent,
+    ).toBe(
+      'All doneNothing waits for you. Questions and finished work come here.',
+    );
+
+    paint([APPROVAL], onClose, false, true, undefined, { onCleared });
+    expect(counter()).toBe('1 of 1');
+    paint([], onClose, false, true, undefined, { onCleared });
+
+    press('attention-gallery-close');
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onCleared).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes with a card still waiting without calling the list cleared', () => {
+    const onClose = vi.fn();
+    const onCleared = vi.fn();
+    paint([QUESTION], onClose, false, true, undefined, { onCleared });
+
+    press('attention-gallery-close');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onCleared).not.toHaveBeenCalled();
   });
 
   it('takes no press on a card’s buttons right as the card comes into view, so a second tap answers nothing unread', () => {
     vi.useFakeTimers();
     const answer = vi.fn();
     paint([QUESTION, APPROVAL], vi.fn(), false, true, (card) => (
-      <div data-slot="transcript-card-footer">
+      <TranscriptCardFooter>
         <button type="button" data-testid={card.key} onClick={answer}>
           Send answer
         </button>
-      </div>
+      </TranscriptCardFooter>
     ));
     const send = (card: AttentionCard): void =>
       act(() =>
@@ -383,16 +401,16 @@ describe('AttentionGallery', () => {
     expect(window.history.length - before).toBe(1);
   });
 
-  it('names the inbox it loads, and never says all caught up, before its sources answered', () => {
+  it('names what it loads, and never says all done, before its sources answered', () => {
     paint([], vi.fn(), false, true, undefined, { loaded: false });
 
     expect(
       document.body.querySelector('[data-slot="loading-state"]')?.textContent,
-    ).toContain('Loading your inbox…');
-    expect(document.body.textContent).not.toContain('All caught up');
+    ).toContain('Loading what needs you…');
+    expect(document.body.textContent).not.toContain('All done');
   });
 
-  it('shows a failed first read with Retry instead of all caught up', () => {
+  it('shows a failed first read with Retry instead of all done', () => {
     const onRetry = vi.fn();
     paint([], vi.fn(), false, true, undefined, {
       loaded: false,
@@ -403,7 +421,7 @@ describe('AttentionGallery', () => {
     expect(
       document.body.querySelector('[data-slot="load-failed"]')?.textContent,
     ).toContain('daemon down');
-    expect(document.body.textContent).not.toContain('All caught up');
+    expect(document.body.textContent).not.toContain('All done');
     act(() =>
       document.body
         .querySelector<HTMLButtonElement>('[data-slot="load-failed"] button')!
@@ -412,12 +430,12 @@ describe('AttentionGallery', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('never says all caught up over a failed read once loaded, and offers Retry beside the cards it has', () => {
+  it('never says all done over a failed read once loaded, and offers Retry beside the cards it has', () => {
     const onRetry = vi.fn();
     const failed = { loaded: true, error: 'database is locked', onRetry };
     paint([], vi.fn(), false, true, undefined, failed);
 
-    expect(document.body.textContent).not.toContain('All caught up');
+    expect(document.body.textContent).not.toContain('All done');
     expect(
       document.body.querySelector('[data-slot="load-failed"]')?.textContent,
     ).toContain('database is locked');
@@ -432,20 +450,20 @@ describe('AttentionGallery', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('numbers what needs you apart from what can wait, and names the kinds in the pager', () => {
+  it('numbers what needs you apart from what can wait, and names the kinds in a tooltip', () => {
     paint([QUESTION, APPROVAL, FAILED, FINISHED, REVIEW]);
-    const pager = document.body.querySelector<HTMLElement>(
-      '[data-slot="attention-gallery-pager"]',
+    const position = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-gallery-position"]',
     )!;
 
-    expect(counter()).toBe('1 of 4 · 1 later');
-    expect(pager.title).toBe(
-      '1 question · 1 approval · 1 failed · 1 finished · 1 later: 1 review',
+    expect(counter()).toBe('1 of 3');
+    expect(position.title).toBe(
+      '1 question · 1 approval · 1 failed · 2 can wait: 1 finished, 1 review',
     );
-    for (let step = 0; step < 4; step += 1) {
+    for (let step = 0; step < 3; step += 1) {
       press('attention-gallery-next');
     }
-    expect(counter()).toBe('Later 1 of 1');
+    expect(counter()).toBe('Can wait · 1 of 2');
   });
 });
 
@@ -499,110 +517,36 @@ describe('AttentionGallery across a width change', () => {
     relayout(400, 1230);
     expect(track.scrollLeft).toBe(1200);
     expect(current()).toBe(FINISHED.key);
-    expect(counter()).toBe('4 of 4 · 1 later');
+    expect(counter()).toBe('Can wait · 1 of 2');
     vi.unstubAllGlobals();
   });
 });
 
-describe('AttentionGallery as one large card', () => {
-  it('scrolls a long card inside its slide and keeps its actions on the slide', () => {
-    paint([QUESTION, APPROVAL]);
-    const body = document.body.querySelector<HTMLElement>(
-      '[data-slot="attention-card-body"]',
-    );
-    const classes = body!.className.split(/\s+/);
-    expect(classes).toContain('overflow-y-auto');
-    expect(classes).toContain('[&>*]:shrink-0');
-    expect(classes).toContain('[&_[data-slot=transcript-card-footer]]:sticky');
-    expect(classes).toContain(
-      '[&_[data-slot=transcript-card-footer]]:bottom-0',
-    );
-  });
-
-  it('keeps the line being typed above a slide’s pinned buttons', async () => {
-    const slideTop = 100;
-    const room = 300;
-    const footer = 40;
-    let fieldHeight = 30;
-    let scrollTop = 0;
-    let observed: ResizeObserverCallback[] = [];
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(private readonly callback: ResizeObserverCallback) {}
-        observe(): void {
-          observed.push(this.callback);
-        }
-        unobserve(): void {}
-        disconnect(): void {
-          observed = observed.filter((each) => each !== this.callback);
-        }
-      },
-    );
-    vi.stubGlobal('requestAnimationFrame', (frame: () => void) => {
-      frame();
-      return 0;
-    });
-    const rect = (top: number, height: number): DOMRect =>
-      ({ top, height, bottom: top + height }) as DOMRect;
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
-      function (this: Element) {
-        return this.getAttribute('data-slot') === 'attention-card-body'
-          ? room
-          : 0;
-      },
-    );
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
-      function (this: Element): DOMRect {
-        const slot = this.getAttribute('data-slot');
-        if (slot === 'attention-card-body') {
-          return rect(slideTop, room);
-        }
-        if (slot === 'transcript-card-footer') {
-          return rect(slideTop + room - footer, footer);
-        }
-        if (this instanceof HTMLTextAreaElement) {
-          return rect(slideTop + 200 - scrollTop, fieldHeight);
-        }
-        return rect(0, 0);
-      },
-    );
-    paint([QUESTION], vi.fn(), false, true, () => (
+describe('AttentionGallery with one foot for every card', () => {
+  it('draws a card’s buttons under what scrolls, and no foot for a card without any', () => {
+    paint([QUESTION, APPROVAL], vi.fn(), false, true, (card) => (
       <div>
-        <textarea />
-        <TranscriptCardFooter />
+        <p>{card.kind}</p>
+        {card === QUESTION ? (
+          <TranscriptCardFooter>
+            <button type="button">Send answer</button>
+          </TranscriptCardFooter>
+        ) : null}
       </div>
     ));
-    const body = document.body.querySelector<HTMLElement>(
-      '[data-slot="attention-card-body"]',
-    )!;
-    Object.defineProperty(body, 'scrollTop', {
-      configurable: true,
-      get: () => scrollTop,
-      set: (value: number) => {
-        scrollTop = value;
-      },
-    });
-    // The gallery takes the focus itself as it opens.
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 10);
-      });
-    });
-    act(() => body.querySelector('textarea')!.focus());
-    expect(scrollTop).toBe(0);
+    const [question, approval] = [
+      ...document.body.querySelectorAll<HTMLElement>(
+        '[data-slot="attention-card"]',
+      ),
+    ];
+    const footOf = (slide: HTMLElement): HTMLElement =>
+      slide.querySelector<HTMLElement>('[data-slot="attention-card-foot"]')!;
+    const bodyOf = (slide: HTMLElement): HTMLElement =>
+      slide.querySelector<HTMLElement>('[data-slot="attention-card-body"]')!;
 
-    fieldHeight = 120;
-    act(() =>
-      observed.forEach((callback) => callback([], {} as ResizeObserver)),
-    );
-
-    // The field's foot lands above the buttons, with the 8px the dock keeps.
-    expect(slideTop + 200 - scrollTop + fieldHeight).toBe(
-      slideTop + room - footer - 8,
-    );
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
+    expect(footOf(question!).textContent).toBe('Send answer');
+    expect(bodyOf(question!).textContent).toBe('question');
+    expect(footOf(approval!).querySelector('button')).toBeNull();
   });
 });
 

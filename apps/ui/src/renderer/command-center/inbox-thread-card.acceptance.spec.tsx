@@ -212,8 +212,13 @@ function failedCard(
   };
 }
 
+const mainOf = (el: HTMLElement): (string | null)[] =>
+  [...el.querySelectorAll('[data-form="main"]')].map(
+    (button) => button.textContent,
+  );
+
 describe('the Inbox thread card, as the user meets it', () => {
-  it('a decision card shows Needs decision, its summary, what it needs from the user, and exactly one primary button, Reply', async () => {
+  it('a decision card says it needs your decision, its summary, what it needs from the user, and exactly one main button, Reply', async () => {
     const el = await draw(
       decisionCard(
         'r-decision',
@@ -224,7 +229,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     );
 
     expect(slot(el, 'inbox-card-status').textContent).toContain(
-      'Needs decision',
+      'needs your decision',
     );
     expect(slot(el, 'inbox-card-what-happened').textContent).toContain(
       'The badge fix is merged.',
@@ -232,9 +237,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(slot(el, 'inbox-card-needs-you').textContent).toContain(
       'Decide whether to add the ship label to PR #412.',
     );
-    const primary = slot(el, 'inbox-card-primary');
-    expect(primary.querySelectorAll('button')).toHaveLength(1);
-    expect(slot(primary, 'inbox-card-reply').textContent).toContain('Reply');
+    expect(mainOf(el)).toEqual(['Reply']);
   });
 
   it('a finished card whose agent marked an answer shows that answer whole on the card, and keeps the decision', async () => {
@@ -310,7 +313,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     expect(same.querySelector('[data-slot="inbox-card-report"]')).toBeNull();
   });
 
-  it('Reply opens the reply box inside the card, and sending what is typed calls the thread sender with its run id and text', async () => {
+  it('Reply opens the reply box over the buttons, and sending what is typed calls the thread sender with its run id and text', async () => {
     const send = vi.fn(() => Promise.resolve());
     const el = await draw(
       decisionCard(
@@ -326,7 +329,7 @@ describe('the Inbox thread card, as the user meets it', () => {
       slot(el, 'inbox-card-reply').click();
     });
     const box = slot(el, 'inbox-card-reply-box');
-    expect(box.closest('[data-slot="inbox-thread-card"]')).not.toBeNull();
+    expect(box.closest('[data-slot="attention-card-foot"]')).not.toBeNull();
     const field = box.querySelector<HTMLTextAreaElement>('textarea');
     expect(field).not.toBeNull();
     act(() => {
@@ -354,7 +357,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     });
   });
 
-  it("an open reply box takes the primary Reply's place and closes from its own button, keeping the draft", async () => {
+  it('an open reply box leaves the row in its place and closes from its own button, keeping the draft', async () => {
     const el = await draw(
       decisionCard(
         'r-open',
@@ -365,11 +368,12 @@ describe('the Inbox thread card, as the user meets it', () => {
     );
 
     act(() => {
-      slot(slot(el, 'inbox-card-primary'), 'inbox-card-reply').click();
+      slot(el, 'inbox-card-reply').click();
     });
     const box = slot(el, 'inbox-card-reply-box');
-    expect(el.querySelector('[data-slot="inbox-card-primary"]')).toBeNull();
-    expect(el.querySelector('[data-slot="inbox-card-reply"]')).toBeNull();
+    expect(slot(el, 'inbox-card-reply').getAttribute('aria-expanded')).toBe(
+      'true',
+    );
     const field = box.querySelector<HTMLTextAreaElement>('textarea')!;
     act(() => {
       Object.getOwnPropertyDescriptor(
@@ -383,9 +387,8 @@ describe('the Inbox thread card, as the user meets it', () => {
       slot(box, 'inbox-card-reply-close').click();
     });
     expect(el.querySelector('[data-slot="inbox-card-reply-box"]')).toBeNull();
-    const reply = slot(slot(el, 'inbox-card-primary'), 'inbox-card-reply');
     act(() => {
-      reply.click();
+      slot(el, 'inbox-card-reply').click();
     });
     expect(
       slot(el, 'inbox-card-reply-box').querySelector('textarea')!.value,
@@ -400,31 +403,30 @@ describe('the Inbox thread card, as the user meets it', () => {
     );
     const more = slot(el, 'inbox-card-more');
     const go = slot(el, 'inbox-card-go');
-    expect(more.className).toContain('bg-accent');
-    expect(go.className).toContain('bg-accent');
-    expect(more.className).toContain('h-[52px]');
-    expect(go.className).toContain('h-[52px]');
+    expect(more.className).toContain('max-sm:bg-accent');
+    expect(go.className).toContain('max-sm:bg-accent');
+    expect(more.className).toContain('max-sm:h-touch');
+    expect(go.className).toContain('max-sm:h-touch');
   });
 
-  it('on a phone, a finished card leads with Reply, keeps Go to thread on the row, and puts Dismiss and Archive behind ⋯', async () => {
+  it('on a phone, a finished card leads with Reply, keeps Open chat on the row, and puts Archive and Hide behind ⋯', async () => {
     stubPhoneViewport();
     const dismiss = vi.fn();
     const el = await draw(finishedCard('p-1'), 'p-1', { dismiss });
-    expect(slot(el, 'inbox-card-primary').textContent).toContain('Reply');
+    expect(mainOf(el)).toEqual(['Reply']);
     expect(
       [
         ...slot(el, 'inbox-card-row').querySelectorAll<HTMLButtonElement>(
           'button',
         ),
       ].map((node) => node.dataset.slot),
-    ).toEqual(['inbox-card-go', 'inbox-card-more']);
-    expect(el.querySelector('[data-slot="inbox-card-apart"]')).toBeNull();
+    ).toEqual(['inbox-card-reply', 'inbox-card-more', 'inbox-card-go']);
     expect(await rowMenuLabels(slot(el, 'inbox-card-more'))).toEqual([
-      'Dismiss',
       'Archive',
+      'Hide',
     ]);
 
-    await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Dismiss');
+    await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Hide');
     expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-1', null);
   });
 
@@ -432,7 +434,7 @@ describe('the Inbox thread card, as the user meets it', () => {
     ['a saved agent’s chat', 'agent'],
     ['a chat that became a team', 'chat'],
   ] as const)(
-    'offers Retry on %s unless the daemon says it would refuse it',
+    'offers Try again on %s unless the daemon says it would refuse it',
     async (_what, teamOrigin) => {
       const onRetry = vi.fn(() => Promise.resolve());
       const led = await draw(
@@ -460,27 +462,16 @@ describe('the Inbox thread card, as the user meets it', () => {
     },
   );
 
-  it('a solo failed card leads with Retry and keeps Dismiss apart; a team run has no Retry, leads with Reply and keeps Dismiss apart too', async () => {
+  it('a solo failed card leads with Try again; a team run has none and leads with Reply; both keep Archive and Hide apart', async () => {
     const onRetry = vi.fn(() => Promise.resolve());
     const solo = await draw(failedCard('f-1'), 'f-1', { onRetry });
-    const primary = slot(solo, 'inbox-card-primary');
-    expect(primary.querySelectorAll('button')).toHaveLength(1);
-    expect(slot(primary, 'inbox-card-retry').textContent).toContain('Retry');
-    expect(
-      slot(slot(solo, 'inbox-card-apart'), 'inbox-card-dismiss').textContent,
-    ).toContain('Dismiss');
-    expect(
-      slot(slot(solo, 'inbox-card-row'), 'inbox-card-archive').textContent,
-    ).toContain('Archive');
+    expect(mainOf(solo)).toEqual(['Try again']);
+    expect(slot(solo, 'inbox-card-archive').textContent).toBe('Archive');
+    expect(slot(solo, 'inbox-card-dismiss').textContent).toBe('Hide');
 
     const team = await draw(failedCard('f-2', 'team-1'), 'f-2', { onRetry });
-    expect(team.querySelector('[data-slot="inbox-card-retry"]')).toBeNull();
-    expect(
-      slot(slot(team, 'inbox-card-primary'), 'inbox-card-reply').textContent,
-    ).toContain('Reply');
-    expect(
-      slot(slot(team, 'inbox-card-apart'), 'inbox-card-dismiss').textContent,
-    ).toContain('Dismiss');
+    expect(mainOf(team)).toEqual(['Reply']);
+    expect(slot(team, 'inbox-card-dismiss').textContent).toBe('Hide');
   });
 });
 

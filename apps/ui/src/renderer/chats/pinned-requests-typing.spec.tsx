@@ -47,7 +47,9 @@ function open(width: 'phone' | 'tablet'): void {
   act(() =>
     root.render(
       <section>
-        <div data-slot="transcript" />
+        <div data-slot="transcript">
+          <textarea data-slot="row-reply" />
+        </div>
         <PinnedRequests
           requests={requests}
           renderCard={({ id }) => <textarea aria-label={id} />}
@@ -88,32 +90,36 @@ describe('the dock under a phone’s keyboard', () => {
   it('leaves only the card on screen while its answer is typed', () => {
     open('phone');
     act(() => answer().focus());
-    expect(line().hidden).toBe(false);
+    expect(slot('pinned-request-controls')).not.toBeNull();
 
     resizeTo(UNDER_KEYBOARD_PX);
 
     expect(line().hidden).toBe(true);
+    expect(slot('pinned-request-controls')).toBeNull();
     expect(container.querySelector('[data-answering]')).not.toBeNull();
     expect(slot('composer-dock').hidden).toBe(true);
     expect(cards().hidden).toBe(false);
 
     act(() => answer().blur());
-    expect(line().hidden).toBe(false);
+    expect(slot('pinned-request-controls')).not.toBeNull();
     expect(container.querySelector('[data-answering]')).toBeNull();
     expect(slot('composer-dock').hidden).toBe(false);
   });
 
-  it('folds to its line while a message is typed, and opens again after', () => {
-    open('phone');
-    typeIn(slot('composer-field'));
+  it.each(['composer-field', 'row-reply'])(
+    'folds to its line while a message is typed in %s, and opens again after',
+    (field) => {
+      open('phone');
+      typeIn(slot(field));
 
-    expect(cards().hidden).toBe(true);
-    expect(line().hidden).toBe(false);
-    expect(line().getAttribute('aria-expanded')).toBe('false');
+      expect(cards().hidden).toBe(true);
+      expect(line().hidden).toBe(false);
+      expect(line().getAttribute('aria-expanded')).toBe('false');
 
-    act(() => slot('composer-field').blur());
-    expect(cards().hidden).toBe(false);
-  });
+      act(() => slot(field).blur());
+      expect(cards().hidden).toBe(false);
+    },
+  );
 
   it('puts the keyboard away and shows the card on a press of that line', () => {
     open('phone');
@@ -144,7 +150,7 @@ describe('the dock under a phone’s keyboard', () => {
   it('keeps the whole dock on a wider touch screen', () => {
     open('tablet');
     typeIn(answer());
-    expect(line().hidden).toBe(false);
+    expect(slot('pinned-request-controls')).not.toBeNull();
     expect(slot('composer-dock').hidden).toBe(false);
 
     typeIn(slot('composer-field'));

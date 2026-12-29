@@ -740,7 +740,7 @@ export class CodexTurnDriver {
         const events: AgentEvent[] = [
           {
             type: 'notice',
-            message: `Codex could not read its own config (${message}), so the MCP servers switched off for this member stay on for this turn.`,
+            message: `Codex could not read its own config (${message}), so the connections switched off for this agent stay on for this reply.`,
           },
         ];
         this.openThread(events);
@@ -967,7 +967,7 @@ export class CodexTurnDriver {
           {
             type: 'notice',
             message:
-              'An MCP server asked for input Geniro cannot show yet, so the request was declined.',
+              'A connection asked for input Geniro cannot show yet, so the request was declined.',
           },
         ];
       }

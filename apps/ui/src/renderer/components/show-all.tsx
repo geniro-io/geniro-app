@@ -34,7 +34,7 @@ export function useShowAll<T>(
  * entries"; otherwise it reads "Show all 12 entries". A `total` of null is a
  * list whose size nobody counted: the button reads "Show entries" and is
  * always drawn. A `row` press spans its list's width, in the hint colour, and
- * is 40px tall on a phone.
+ * is 44px tall on a phone.
  */
 export function ShowAllButton({
   total,
@@ -89,7 +89,7 @@ export function ShowAllButton({
       aria-controls={controls}
       reach={!row}
       className={cn(
-        'gap-1.5 self-start text-muted-foreground',
+        'gap-1.5 self-start text-muted-foreground max-sm:text-[13px]',
         row &&
           'h-auto w-full justify-start rounded-none py-[5px] text-[12px] font-normal text-hint',
         row && PHONE_TOUCH_ROW_CLASS,

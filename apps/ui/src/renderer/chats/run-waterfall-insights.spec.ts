@@ -8,7 +8,7 @@ import {
   wfTurn,
   wfWait,
 } from '../__tests__/waterfall-fixtures';
-import { waterfallInsights } from './run-waterfall-insights';
+import { longestWork, waterfallInsights } from './run-waterfall-insights';
 
 describe('waterfallInsights', () => {
   it('says nothing about a run with nothing out of the ordinary', () => {
@@ -67,7 +67,7 @@ describe('waterfallInsights', () => {
     );
 
     expect(blocked).toHaveLength(1);
-    expect(blocked[0]?.title).toBe('mgr waited 5m on eng');
+    expect(blocked[0]?.title).toBe('mgr waited 5m for eng');
     expect(blocked[0]?.target).toEqual({ kind: 'blocked', index: 0 });
   });
 
@@ -88,7 +88,7 @@ describe('waterfallInsights', () => {
     // Two turns are past 25%; only the priciest is named.
     expect(expensive).toEqual([
       expect.objectContaining({
-        title: 'mgr: one turn cost 40% of the run',
+        title: 'mgr: one reply cost 40% of the total',
         target: { kind: 'turn', index: 1 },
       }),
     ]);
@@ -105,7 +105,7 @@ describe('waterfallInsights', () => {
     expect(
       insights.find((insight) => insight.id === 'failed-turn-0'),
     ).toMatchObject({
-      title: 'rev: a turn failed',
+      title: 'rev: a reply failed',
       target: { kind: 'turn', index: 0 },
     });
     expect(
@@ -132,7 +132,7 @@ describe('waterfallInsights', () => {
     expect(cache).toEqual([
       expect.objectContaining({
         title: 'mgr: cache fell to 40%',
-        detail: 'it was 80% the turn before',
+        detail: 'it was 80% the reply before',
         target: { kind: 'turn', index: 2 },
       }),
     ]);
@@ -154,5 +154,39 @@ describe('waterfallInsights', () => {
     expect(context).toHaveLength(1);
     expect(context[0]?.title).toBe('mgr: context at 95%');
     expect(context[0]?.target).toEqual({ kind: 'turn', index: 1 });
+  });
+});
+
+describe('longestWork', () => {
+  it('names the agent that worked longest, not the one that cost most', () => {
+    const data = wfDto(600, {
+      lanes: [
+        wfLane('mgr', { workedMs: 60_000, costUsd: 9 }),
+        wfLane('eng', { workedMs: 300_000, costUsd: 1 }),
+      ],
+      totals: { ...wfDto(1).totals, costUsd: 10 },
+    });
+
+    expect(longestWork(data)).toBe(
+      'eng worked longest: 5m of the 10m, and cost $1.00 of $10.00.',
+    );
+  });
+
+  it('leaves the cost out where the agent named none', () => {
+    const data = wfDto(600, {
+      lanes: [
+        wfLane('mgr', { workedMs: 60_000, costUsd: 9 }),
+        wfLane('eng', { workedMs: 300_000, costUsd: null }),
+      ],
+      totals: { ...wfDto(1).totals, costUsd: 9 },
+    });
+
+    expect(longestWork(data)).toBe('eng worked longest: 5m of the 10m.');
+  });
+
+  it('says nothing when no work was timed', () => {
+    expect(
+      longestWork(wfDto(600, { lanes: [wfLane('eng', { workedMs: null })] })),
+    ).toBeNull();
   });
 });

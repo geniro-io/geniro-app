@@ -138,7 +138,7 @@ describe('KnowledgeHistory', () => {
 
     await act(async () =>
       container!
-        .querySelector<HTMLElement>('[aria-label="Dismiss error"]')!
+        .querySelector<HTMLElement>('[aria-label="Hide error"]')!
         .click(),
     );
 

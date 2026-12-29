@@ -209,7 +209,7 @@ export class RemoteAccess {
     const gatewayState = this.gateway.state();
     if (!gatewayState.listening || gatewayState.port === null) {
       throw new Error(
-        'Remote access is not listening — switch it on before opening a public address.',
+        'Phone access is not on. Turn it on before you get a link.',
       );
     }
     await this.tunnel.start(gatewayState.port);
@@ -225,11 +225,6 @@ export class RemoteAccess {
   /** Tell every paired device's event stream how an `ensureDaemon` call stands. */
   daemonStarting(phase: DaemonStartPhase): void {
     this.events.daemonStarting(phase);
-  }
-
-  /** Tell every paired device's event stream that the notification log moved. */
-  notificationLogChanged(): void {
-    this.events.notificationLogChanged();
   }
 
   /** Force a new pairing code; answers the WHOLE state so the panel redraws from one reply. */

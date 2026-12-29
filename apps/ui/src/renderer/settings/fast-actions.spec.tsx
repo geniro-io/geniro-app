@@ -53,20 +53,23 @@ function render(
 }
 
 /** The one button whose accessible name matches, or a failure naming what was found. */
-function button(name: string): HTMLButtonElement {
-  const found = [...container.querySelectorAll('button')].find(
+function button(name: string, within: Element = container): HTMLButtonElement {
+  const found = [...within.querySelectorAll('button')].find(
     (b) =>
       b.getAttribute('aria-label') === name || b.textContent?.trim() === name,
   );
   if (!found) {
     throw new Error(
-      `no button "${name}" — found: ${[...container.querySelectorAll('button')]
+      `no button "${name}" — found: ${[...within.querySelectorAll('button')]
         .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())
         .join(' | ')}`,
     );
   }
   return found;
 }
+
+const dialog = (): HTMLElement | null =>
+  document.body.querySelector<HTMLElement>('[role="dialog"]');
 
 function click(el: HTMLElement): void {
   act(() => {
@@ -99,9 +102,34 @@ function type(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
 }
 
 const nameField = (): HTMLInputElement =>
-  field('Fast action name') as HTMLInputElement;
+  field('Prompt name') as HTMLInputElement;
 const descriptionField = (): HTMLTextAreaElement =>
   container.querySelector('textarea') as HTMLTextAreaElement;
+
+describe('FastActionsPane — where a prompt is found', () => {
+  it('names the + of the message field over the list and on the empty page, never a button under the field', () => {
+    render();
+    expect(container.querySelector('h2')!.textContent).toBe(
+      'Under + in the message field',
+    );
+
+    render({ actions: [] });
+    expect(container.textContent).toContain(
+      'You find it under + in the message field of a chat.',
+    );
+    expect(container.textContent).not.toMatch(/button/i);
+  });
+
+  it('says a deleted prompt goes from that menu', () => {
+    render();
+    act(() => button('Edit the prompt “Review the branch”').click());
+    act(() => button('Delete').click());
+
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+      'It goes from the + menu of the message field too.',
+    );
+  });
+});
 
 describe('FastActionsPane — list', () => {
   it('pressing a row opens THAT action in the editor', () => {
@@ -118,40 +146,54 @@ describe('FastActionsPane — list', () => {
         }),
       ],
     });
-    click(button('Edit the fast action “Second”'));
+    click(button('Edit the prompt “Second”'));
     expect(nameField().value).toBe('Second');
     expect(descriptionField().value).toBe('Do the second thing.');
   });
 
-  it('Keep cancels a delete and brings the icons back', () => {
+  it('cancelling the delete question keeps the prompt and its editor', () => {
     const { onDelete } = render();
-    click(button('Delete Review the branch'));
-    click(button('Keep Review the branch'));
+    click(button('Edit the prompt “Review the branch”'));
+    click(button('Delete'));
+    click(button('Cancel', dialog()!));
 
     expect(onDelete).not.toHaveBeenCalled();
-    expect(button('Delete Review the branch').title).toContain(
-      'asked once more',
-    );
+    expect(dialog()).toBeNull();
+    expect(nameField().value).toBe('Review the branch');
   });
 
-  it('deleting takes two presses — the first only arms it', () => {
+  it('deleting asks first, and only the confirm deletes', async () => {
     const { onDelete } = render();
-    click(button('Delete Review the branch'));
+    click(button('Edit the prompt “Review the branch”'));
+    click(button('Delete'));
     expect(onDelete).not.toHaveBeenCalled();
-    click(button('Confirm delete Review the branch'));
+    expect(dialog()?.textContent).toContain('Delete this prompt?');
+    await act(async () => {
+      button('Delete', dialog()!).dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      );
+    });
     expect(onDelete).toHaveBeenCalledWith('fa-1');
+    expect(dialog()).toBeNull();
+    expect(container.querySelector('textarea')).toBeNull();
+  });
+
+  it('offers no delete in the editor of a prompt not yet saved', () => {
+    render({ actions: [] });
+    click(button('New prompt'));
+    expect(container.textContent).not.toContain('Delete');
   });
 });
 
 describe('FastActionsPane — editor', () => {
-  const openNew = (): void => click(button('New action'));
+  const openNew = (): void => click(button('New prompt'));
 
   it('saves a new action against a null id, trimmed', () => {
     const { onSave } = render({ actions: [] });
     openNew();
     type(nameField(), '  Standup  ');
     type(descriptionField(), '  What changed since yesterday?  ');
-    click(button('Add action'));
+    click(button('Add'));
     expect(onSave).toHaveBeenCalledWith(
       { name: 'Standup', description: 'What changed since yesterday?' },
       null,
@@ -160,7 +202,7 @@ describe('FastActionsPane — editor', () => {
 
   it('saves an edit back against the SAME id', () => {
     const { onSave } = render({ actions: [action({ id: 'fa-9' })] });
-    click(button('Edit the fast action “Review the branch”'));
+    click(button('Edit the prompt “Review the branch”'));
     type(nameField(), 'Review it harder');
     click(button('Save'));
     expect(onSave).toHaveBeenCalledWith(
@@ -173,7 +215,7 @@ describe('FastActionsPane — editor', () => {
     const onSave =
       vi.fn<React.ComponentProps<typeof FastActionsPane>['onSave']>();
     render({ onSave });
-    click(button('Edit Review the branch'));
+    click(button('Edit the prompt “Review the branch”'));
     type(descriptionField(), 'Mine.');
     render({ actions: [action({ description: 'Theirs.' })], onSave });
 
@@ -196,7 +238,7 @@ describe('FastActionsPane — editor', () => {
     'says a save was refused for an action %s elsewhere beside the buttons, in height the form always holds',
     (what, stored) => {
       render();
-      click(button('Edit Review the branch'));
+      click(button('Edit the prompt “Review the branch”'));
       type(descriptionField(), 'Mine.');
       const footer = button('Save').parentElement!;
       const form = footer.parentElement!;
@@ -220,9 +262,9 @@ describe('FastActionsPane — editor', () => {
     const { onSave } = render({ actions: [] });
     openNew();
     type(descriptionField(), 'Something useful.');
-    click(button('Add action'));
+    click(button('Add'));
     expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('Give the action a name');
+    expect(container.textContent).toContain('Give the prompt a name');
     // Still the editor — closing would discard what was typed.
     expect(nameField()).toBeTruthy();
   });
@@ -235,11 +277,9 @@ describe('FastActionsPane — editor', () => {
     openNew();
     type(nameField(), 'Empty');
     type(descriptionField(), '   ');
-    click(button('Add action'));
+    click(button('Add'));
     expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(
-      'Write what pressing this action should say',
-    );
+    expect(container.textContent).toContain('Write what the prompt says.');
   });
 
   it('refuses a name longer than the IPC schema accepts, rather than losing the save', () => {
@@ -252,7 +292,7 @@ describe('FastActionsPane — editor', () => {
     // a harness that does not enforce it lands here.
     type(nameField(), long);
     type(descriptionField(), 'Fine.');
-    click(button('Add action'));
+    click(button('Add'));
     expect(onSave).not.toHaveBeenCalled();
     expect(container.textContent).toContain(String(long.length));
   });
@@ -262,15 +302,15 @@ describe('FastActionsPane — editor', () => {
       action({ id: `fa-${i}`, name: `Action ${i}` }),
     );
     const { onSave } = render({ actions: full });
-    click(button('New action'));
+    click(button('New prompt'));
     type(nameField(), 'One too many');
     type(descriptionField(), 'Nope.');
-    click(button('Add action'));
+    click(button('Add'));
     expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(`${MAX_FAST_ACTIONS} actions`);
+    expect(container.textContent).toContain(`${MAX_FAST_ACTIONS} prompts`);
 
     click(button('Cancel'));
-    click(button('Edit the fast action “Action 0”'));
+    click(button('Edit the prompt “Action 0”'));
     type(nameField(), 'Renamed');
     click(button('Save'));
     // An edit ADDS nothing, so the cap has nothing to say about it.
@@ -298,9 +338,15 @@ describe('FastActionsPane — explanations and long lists', () => {
     const toggle = container.querySelector<HTMLButtonElement>(
       '[data-slot="show-all"]',
     )!;
-    expect(toggle.textContent).toBe('Show all 10 actions');
+    expect(toggle.textContent).toBe('Show all 10 prompts');
     click(toggle);
     expect(rows()).toBe(10);
-    expect(container.textContent).toContain(`10 of ${MAX_FAST_ACTIONS}`);
+  });
+
+  it('counts the prompts against the most it holds only from forty', () => {
+    render({ actions: many(39) });
+    expect(container.textContent).not.toContain(`of ${MAX_FAST_ACTIONS}`);
+    render({ actions: many(40) });
+    expect(container.textContent).toContain(`40 of ${MAX_FAST_ACTIONS}`);
   });
 });

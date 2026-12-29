@@ -31,6 +31,18 @@ export const PALETTE_DOT_CLASS: Record<ProfileColor, string> = {
   red: 'bg-group-red',
 };
 
+/** The same palette as the ink of a glyph. */
+export const PALETTE_TEXT_CLASS: Record<ProfileColor, string> = {
+  blue: 'text-group-blue',
+  purple: 'text-group-purple',
+  green: 'text-group-green',
+  orange: 'text-group-orange',
+  pink: 'text-group-pink',
+  indigo: 'text-group-indigo',
+  teal: 'text-group-teal',
+  red: 'text-group-red',
+};
+
 /** Human labels for a colour picker, in the order the palette lists them. */
 export const PALETTE_LABEL: Record<ProfileColor, string> = {
   blue: 'Blue',

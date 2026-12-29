@@ -87,7 +87,7 @@ export function FloatingStatus({
       className="@container relative z-10 h-0 shrink-0">
       <div
         ref={cards}
-        className="pointer-events-none absolute inset-x-[16px] bottom-[16px] flex flex-col items-center gap-[8px]">
+        className="pointer-events-none absolute inset-x-[16px] bottom-[16px] flex flex-col items-center gap-[8px] [:has(>[data-slot=create-pill])>*>&]:bottom-[76px]">
         {children}
       </div>
     </div>

@@ -7,7 +7,7 @@ export function recordOutcomeInstructions(): string {
     'records, in one call or apart. ' +
     'The answer: `answer` marks the one message that says what the user asked to know or have done — ' +
     "findings, an explanation, a report, or a short yes. The thread shows it as the answer, and the thread's " +
-    'card in the command center and the Inbox, its notification and whoever follows the thread show ' +
+    'card in the command center and Needs you, its notification and whoever follows the thread show ' +
     'exactly that message, whole, so the user need not open the thread. Send `answer: "final"` as your last ' +
     'tool call, then write the whole answer in one message and end your turn. When the answer is already ' +
     'written, send `answer: "previous"`. Never mark a line about stages, goals or monitors, or one that ' +

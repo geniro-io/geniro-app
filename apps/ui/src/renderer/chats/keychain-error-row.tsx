@@ -42,7 +42,7 @@ export function KeychainErrorRow({
           busy={checking !== null}
           title={`Ask macOS again for the saved sign-in of ${agentName}`}
           onClick={() => void recheck(KEY, account.recheck)}>
-          Re-check
+          Check again
         </Button>
       }>
       <KeychainUnreadableNote

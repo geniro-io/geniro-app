@@ -77,8 +77,8 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
   },
   {
     label: 'one settings section',
-    hash: '#/settings/search',
-    route: { view: 'settings', section: 'search' },
+    hash: '#/settings/knowledge',
+    route: { view: 'settings', section: 'knowledge' },
   },
   {
     label: 'the knowledge list',
@@ -101,19 +101,9 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'mcp', projectId: 'p-1' },
   },
   {
-    label: 'stats',
-    hash: '#/stats',
-    route: { view: 'stats' },
-  },
-  {
     label: 'the command center',
     hash: '#/command-center',
     route: { view: 'command-center' },
-  },
-  {
-    label: 'the phone’s More page',
-    hash: '#/more',
-    route: { view: 'more' },
   },
   {
     label: 'a run id with characters that need encoding',
@@ -141,6 +131,25 @@ describe('parseRoute', () => {
     expect(parseRoute('#/settings/mcp')).toEqual({
       view: 'mcp',
       projectId: null,
+    });
+  });
+
+  it('opens Usage from a link to the statistics page it was, and Chats from the phone’s old More page', () => {
+    expect(parseRoute('#/stats')).toEqual({
+      view: 'settings',
+      section: 'usage',
+    });
+    expect(parseRoute('#/more')).toEqual({
+      view: 'chats',
+      runId: null,
+      list: true,
+    });
+  });
+
+  it('opens Knowledge and search from a link to the Search section it was', () => {
+    expect(parseRoute('#/settings/search')).toEqual({
+      view: 'settings',
+      section: 'knowledge',
     });
   });
 

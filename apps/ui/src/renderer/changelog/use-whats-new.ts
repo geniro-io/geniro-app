@@ -6,8 +6,8 @@ import { useLatestCallback } from '../components/use-latest-callback';
 export interface WhatsNewController {
   /** The releases to show; empty while the dialog is shut. */
   releases: readonly ChangelogRelease[];
-  /** The version the profile last saw, which the shown releases start after. */
-  since: string | null;
+  /** How many changes came since the version the profile last saw. */
+  changes: number;
   /** The running version the shown releases end at; null while the dialog is shut. */
   current: string | null;
   /** Close the dialog and record the running version as seen. */
@@ -28,7 +28,7 @@ export function useWhatsNew(
   const [shown, setShown] = useState<{
     releases: ChangelogRelease[];
     record: string;
-    since: string | null;
+    changes: number;
   } | null>(null);
   const [settled, setSettled] = useState(false);
 
@@ -54,7 +54,7 @@ export function useWhatsNew(
           setShown({
             releases: plan.show,
             record: plan.record,
-            since: plan.since,
+            changes: plan.changes,
           });
         } else {
           setSettled(true);
@@ -86,7 +86,7 @@ export function useWhatsNew(
 
   return {
     releases: shown?.releases ?? [],
-    since: shown?.since ?? null,
+    changes: shown?.changes ?? 0,
     current: shown?.record ?? null,
     dismiss,
     settled,

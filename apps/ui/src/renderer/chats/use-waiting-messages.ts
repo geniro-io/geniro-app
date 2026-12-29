@@ -67,7 +67,7 @@ export function useWaitingMessages(
   const remove = useLatestCallback(
     async (messageId: string): Promise<void> => {
       if (api === null || runId === null) {
-        throw new Error('No thread is open to take the message from');
+        throw new Error('No chat is open to take the message from');
       }
       await api.removeWaitingMessage({ runId, messageId });
       setBump((n) => n + 1);
@@ -78,7 +78,7 @@ export function useWaitingMessages(
   const deliver = useLatestCallback(
     async (messageId: string): Promise<DeliveredWaitingMessageDto> => {
       if (api === null || runId === null) {
-        throw new Error('No thread is open to deliver the message in');
+        throw new Error('No chat is open to deliver the message in');
       }
       const answer = await api.deliverWaitingMessage({ runId, messageId });
       setBump((n) => n + 1);

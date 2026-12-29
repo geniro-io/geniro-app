@@ -302,14 +302,7 @@ export const MIN_KEPT_SESSION_LIMIT = 2;
 export const MAX_KEPT_SESSION_LIMIT = 64;
 
 /** The onboarding steps, in the order they are walked. */
-export const ONBOARDING_STEP_IDS = [
-  'intro',
-  'tour',
-  'agents',
-  'profiles',
-  'settings',
-  'start',
-] as const;
+export const ONBOARDING_STEP_IDS = ['agents', 'settings', 'start'] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
 
 export const ONBOARDING_ROUTES = [
@@ -362,12 +355,14 @@ export interface MemoryTriageConfig {
 }
 
 /**
- * The command center manager's start settings: the model choice, the tool-approval
- * mode and the auto-compact threshold. Approval and auto-compact are the values the
+ * The command center manager's start settings: the model choice or the saved agent
+ * it works as, the tool-approval mode and the auto-compact threshold. Approval and auto-compact are the values the
  * composer keeps (`lastApprovalMode`, `lastAutoCompactPercent`), so both are opaque
  * here and checked where they are used.
  */
 export interface ManagerConfig extends MemoryTriageConfig {
+  /** The saved agent it works as, whose own model settings are used; null = the CLI above on its own. */
+  savedAgentId: string | null;
   /** The tool-approval mode; null = the new-chat default. */
   approval: string | null;
   /** The auto-compact threshold; null = the app's default. */
@@ -716,7 +711,7 @@ export interface Settings {
   /** Resumable setup choices; contains no credentials. */
   onboardingProgress: OnboardingProgress | null;
   /**
-   * The Geniro guide has been seen: set when onboarding finishes and when the
+   * The feature tour (Look around Geniro) has been seen: set when onboarding finishes and when the
    * guide closes. A profile that finished onboarding before the guide existed
    * reads false, which is what opens the guide once after that update.
    */
@@ -1674,11 +1669,11 @@ export type RunNotificationKind =
 
 /**
  * Where a clicked notification leads. A run opens its chat; the search-model
- * banner opens Settings → Search; a schedule's banner opens that schedule.
+ * banner opens Settings → Knowledge and search; a schedule's banner opens that schedule.
  */
 export type NotificationActivation =
   | { kind: 'run'; runId: string }
-  | { kind: 'settings'; section: 'search' }
+  | { kind: 'settings'; section: 'knowledge' }
   | { kind: 'schedule'; scheduleId: string }
   | { kind: 'manager' };
 
@@ -1699,46 +1694,20 @@ export interface RunNotification {
    * waiting on it. Absent on every banner that is final.
    */
   retractable?: boolean;
-  /** The user was looking at this very thread: recorded in the log, never posted. */
+  /** The user was looking at this very thread: never posted. */
   watched?: true;
 }
 
-/** Why Geniro posted nothing: the main switch, the event's own switch, the thread on screen, or no notification service. */
-export type NotificationWithheldReason =
-  'off' | 'event-off' | 'watching' | 'unsupported';
-
-/** What became of one notification Geniro had to post. */
-export interface NotificationRecord {
-  id: number;
-  /** When it was decided, ISO 8601. */
-  at: string;
-  kind: RunNotificationKind | 'search-model' | 'download' | 'test';
-  runId: string | null;
-  title: string;
-  /**
-   * `posted`: handed to macOS, which has not answered; `shown`: macOS took it;
-   * `refused`: macOS did not; `withheld`: never posted; `withdrawn`: posted,
-   * then taken back.
-   */
-  outcome: 'posted' | 'shown' | 'refused' | 'withheld' | 'withdrawn';
-  /** Set on a `withheld` one alone. */
-  reason: NotificationWithheldReason | null;
-  /** macOS's own words on a `refused` one. */
-  error: string | null;
-}
-
-/** What is known about notifications since this launch. */
-export interface NotificationLogState {
+/** What is known of the macOS permission since this launch. */
+export interface NotificationPermissionState {
   /** Whether this Mac has a notification service at all. */
   supported: boolean;
   /**
    * macOS's answer to the last notification it answered for. Electron cannot
    * read the permission itself, so this is all that is known of it; null while
-   * nothing was posted since launch, absent on a paired device.
+   * nothing was posted since launch.
    */
-  verdict?: { shown: boolean; error: string | null; at: string } | null;
-  /** The last twenty, newest first. */
-  records: readonly NotificationRecord[];
+  verdict: { shown: boolean; error: string | null; at: string } | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2762,6 +2731,8 @@ export interface GeniroApi {
     appVersion: string;
     /** The launch id a stand script gave this app (`main/stand-launch.ts`); null in a user's app. */
     standLaunch: string | null;
+    /** This Mac shows a 12-hour clock; a paired phone takes it too. */
+    twelveHourClock: boolean;
   }>;
   /** Daemon connection handle (host + port + token) for opening an authed WS. */
   getDaemonHandle(): Promise<DaemonHandle | null>;
@@ -2799,7 +2770,7 @@ export interface GeniroApi {
    * daemon cannot reach.
    */
   onClearAgentCaches(listener: () => void): () => void;
-  /** Subscribe to the menu bar's Help → Geniro guide, pushed to the main window. */
+  /** Subscribe to the menu bar's Help → Look around Geniro, pushed to the main window. */
   onOpenGuide(listener: () => void): () => void;
   /** Subscribe to the menu bar's Help → Practice with sample items, pushed to the main window. */
   onOpenPractice(listener: () => void): () => void;
@@ -3324,10 +3295,10 @@ export interface GeniroApi {
    * of its choosing.
    */
   openNotificationSettings(): Promise<void>;
-  /** What became of the last notifications, and what macOS answered. */
-  getNotificationLog(): Promise<NotificationLogState>;
-  /** That log moved, or may have while this page was cut off: read it again. */
-  onNotificationLog(listener: () => void): () => void;
+  /** What macOS last answered to a notification. Desktop only. */
+  getNotificationPermission(): Promise<NotificationPermissionState>;
+  /** That answer moved: read it again. */
+  onNotificationPermission(listener: () => void): () => void;
   /** How many cards wait on the user, for the Dock icon; 0 clears it. Desktop only. */
   setDockBadge(count: number): Promise<void>;
   /**
@@ -3625,8 +3596,8 @@ export const IPC = {
   retractNotification: 'geniro:retractNotification',
   testNotification: 'geniro:testNotification',
   openNotificationSettings: 'geniro:openNotificationSettings',
-  getNotificationLog: 'geniro:getNotificationLog',
-  onNotificationLog: 'geniro:onNotificationLog',
+  getNotificationPermission: 'geniro:getNotificationPermission',
+  onNotificationPermission: 'geniro:onNotificationPermission',
   setDockBadge: 'geniro:setDockBadge',
   onNotificationActivated: 'geniro:onNotificationActivated',
   getRemoteAccess: 'geniro:getRemoteAccess',

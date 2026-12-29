@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,7 +17,7 @@ import { createLiveValue } from '../components/live-value';
 import type { ThreadIdentity } from '../components/thread-head';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { EMPTY_INBOX, type InboxOpening, NO_CHROME } from './inbox-store';
+import { type InboxOpening, NO_CHROME } from './inbox-store';
 import { ManagerDock } from './manager-dock';
 
 (
@@ -32,7 +32,8 @@ const { drawn } = vi.hoisted(() => ({
   drawn: { hosted: null as HostedThread | null, renders: 0 },
 }));
 vi.mock('../chats/Chats', async () => {
-  const { createElement, Fragment, useEffect } = await import('react');
+  const { createElement, useEffect } = await import('react');
+  const { ChatHeader } = await import('../chats/chat-header');
   return {
     Chats: function ChatsStub({
       hosted,
@@ -55,13 +56,14 @@ vi.mock('../chats/Chats', async () => {
           hosted.onDiscarded();
         }
       };
-      return createElement(
-        Fragment,
-        null,
-        hosted.headerActions?.({
+      return createElement(ChatHeader, {
+        label: 'Manager',
+        status: 'completed',
+        lastActivityAt: '2026-12-28T00:00:00.000Z',
+        systemActions: hosted.menuActions?.({
           discard: discard === undefined ? null : () => void discardAndTell(),
         }),
-      );
+      } as ComponentProps<typeof ChatHeader>);
     },
   };
 });
@@ -75,6 +77,7 @@ const CHOICE: ManagerConfig = {
   effort: 'high',
   contextWindow: null,
   modelParameters: {},
+  savedAgentId: null,
   approval: null,
   autoCompactPercent: null,
 };
@@ -146,7 +149,6 @@ const ROSTER: ShelfRoster = {
 const WAITING = { readFailed: false } as WaitingItemsStore;
 const NO_COLORS = new Map<string, never>();
 const CHROME = createLiveValue(NO_CHROME);
-const VIEW = createLiveValue(EMPTY_INBOX);
 const OPENING = createLiveValue<InboxOpening | null>(null);
 
 async function paint(
@@ -161,7 +163,6 @@ async function paint(
         choice={CHOICE}
         hidden={false}
         chrome={CHROME}
-        view={VIEW}
         inboxOpening={OPENING}
         threadIdentities={IDENTITIES}
         threadReports={REPORTS}
@@ -202,6 +203,20 @@ async function click(button: HTMLButtonElement): Promise<void> {
     button.click();
   });
   await act(async () => undefined);
+}
+
+/** Presses Start over, which stands only in the header's ⋯. */
+async function startOver(): Promise<void> {
+  expect(container.textContent).not.toContain('Start over');
+  await click(
+    container.querySelector<HTMLButtonElement>(
+      '[data-slot="chat-header-menu"]',
+    )!,
+  );
+  const row = [
+    ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+  ].find((option) => option.textContent?.includes('Start over'));
+  await click(row!);
 }
 
 describe('ManagerDock', () => {
@@ -249,14 +264,10 @@ describe('ManagerDock', () => {
     await paint();
     expect(openCommandCenterChat).toHaveBeenCalledTimes(1);
 
-    await click(
-      container.querySelector<HTMLButtonElement>(
-        '[aria-label="New chat with the manager"]',
-      )!,
-    );
-    expect(dialog().textContent).toContain('Start a new manager chat?');
+    await startOver();
+    expect(dialog().textContent).toContain('Start over with the Manager?');
 
-    await click(buttonIn(dialog(), 'New chat'));
+    await click(buttonIn(dialog(), 'Start over'));
 
     expect(discardCommandCenterChat).toHaveBeenCalledTimes(1);
     expect(onDiscarded).toHaveBeenCalledTimes(1);
@@ -266,11 +277,7 @@ describe('ManagerDock', () => {
   it('keeps the manager when the new chat is cancelled', async () => {
     await paint();
 
-    await click(
-      container.querySelector<HTMLButtonElement>(
-        '[aria-label="New chat with the manager"]',
-      )!,
-    );
+    await startOver();
     await click(buttonIn(dialog(), 'Cancel'));
 
     expect(discardCommandCenterChat).not.toHaveBeenCalled();

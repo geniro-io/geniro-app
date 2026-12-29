@@ -319,16 +319,16 @@ function readSent(value: unknown): ThreadMessageSent | null {
  */
 const REASON_WORDS: Record<ThreadMessageReason, string> = {
   running_turn: 'waits for the turn running there to end',
-  stopped: 'waits, because the user stopped that thread',
+  stopped: 'waits, because the user stopped that chat',
   failed: 'waits, because the last turn there failed',
-  not_started: 'waits, because that thread has not started',
-  question: 'waits, because that thread has a question for the user',
+  not_started: 'waits, because that chat has not started',
+  question: 'waits, because that chat has a question for the user',
   sender_opted_out:
-    'waits for its next turn: it was sent without waking that thread',
+    'waits for its next turn: it was sent without waking that chat',
   cold_and_large:
-    'waits for its next turn, because waking that large idle thread would be costly',
+    'waits for its next turn, because waking that large idle chat would be costly',
   wake_limit:
-    'waits for its next turn, because other threads reached that thread too often this hour',
+    'waits for its next turn, because other chats reached that chat too often this hour',
 };
 
 export function threadMessageReasonWords(reason: ThreadMessageReason): string {
@@ -353,16 +353,16 @@ export function sentOutcomeWords(sent: ThreadMessageSent): string {
 /** The same reasons as the thread holding the message reads them. */
 const WAITING_WORDS: Record<ThreadMessageReason, string> = {
   running_turn: 'Goes out when this turn ends',
-  stopped: 'Goes out with the next turn: this thread was stopped',
+  stopped: 'Goes out with the next turn: this chat was stopped',
   failed: 'Goes out with the next turn: the last turn failed',
   not_started: 'Goes out with the first turn',
   question: 'Goes out once you have answered: a question waits for you here',
   sender_opted_out:
-    'Goes out with the next turn: the sender did not wake this thread',
+    'Goes out with the next turn: the sender did not wake this chat',
   cold_and_large:
-    'Goes out with the next turn: waking this large idle thread would be costly',
+    'Goes out with the next turn: waking this large idle chat would be costly',
   wake_limit:
-    'Goes out with the next turn: other threads reached this one too often this hour',
+    'Goes out with the next turn: other chats reached this one too often this hour',
 };
 
 export function waitingMessageReasonWords(reason: ThreadMessageReason): string {

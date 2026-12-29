@@ -49,7 +49,7 @@ export function TeamNoteEntry({
         onSelect(note.seq);
       }}
       className={cn(
-        'group rounded-lg border-b border-border px-3 py-2.5 last:border-b-0 motion-safe:transition-colors',
+        'group border-b border-border px-3 py-2.5 last:border-b-0 motion-safe:transition-colors',
         selected ? 'bg-accent' : 'cursor-pointer hover:bg-accent',
         over && !selected && 'opacity-60',
       )}>

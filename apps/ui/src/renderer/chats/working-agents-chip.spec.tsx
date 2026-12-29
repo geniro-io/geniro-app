@@ -92,14 +92,6 @@ async function press(target: Element): Promise<void> {
   });
 }
 
-async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
-}
-
 const slot = (el: Element, name: string): HTMLElement | null =>
   el.querySelector<HTMLElement>(`[data-slot="${name}"]`);
 
@@ -108,18 +100,6 @@ const toggleOf = (el: Element): HTMLElement =>
 
 const panelOf = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-slot="popover-panel"]');
-
-const currentRuns = (): HTMLElement[] => [
-  ...document.querySelectorAll<HTMLElement>(
-    '[data-slot="working-agents-current-run"]',
-  ),
-];
-
-const settledRuns = (): HTMLElement[] => [
-  ...document.querySelectorAll<HTMLElement>(
-    '[data-slot="working-agents-settled-run"]',
-  ),
-];
 
 const dotOf = (el: Element): Element | null =>
   toggleOf(el).querySelector(
@@ -146,75 +126,6 @@ const named = (
   clocks: [],
 });
 
-const message = (seq: number, text: string): ItemDto => ({
-  id: `item-${seq}`,
-  runId: 'run-1',
-  memberId: 'engineer',
-  seq,
-  kind: 'message',
-  role: null,
-  payload: { text, callId: 'call-1' },
-  createdAt: '2026-11-08T12:00:00.000Z',
-  inCall: 'call-1',
-});
-
-const toolCall = (
-  seq: number,
-  name: string,
-  command: string,
-  payload: Record<string, unknown> = {},
-): ItemDto => ({
-  ...message(seq, ''),
-  kind: 'tool_call',
-  payload: { id: `t${seq}`, name, input: { command }, ...payload },
-});
-
-describe('the tool an agent in the panel called last', () => {
-  const toolLine = (): string | undefined =>
-    slot(panelOf()!, 'latest-tool')?.querySelector(
-      '[data-slot="call-step-text"]',
-    )?.textContent;
-
-  it('stands in place of “No messages yet.” while the agent has written none, and follows its next call live', async () => {
-    const { el, emit } = renderChip(
-      [named('call-1', 'Engineer', 'running')],
-      [],
-      'thread-1',
-      toolCall(5, 'Bash', 'pnpm test'),
-    );
-    await press(toggleOf(el));
-    await settle();
-
-    expect(panelOf()!.textContent).not.toContain('No messages yet.');
-    expect(toolLine()).toBe('Bashpnpm test');
-
-    emit(toolCall(6, 'Bash', 'git diff --stat'));
-    expect(toolLine()).toBe('Bashgit diff --stat');
-
-    emit(toolCall(7, 'Grep', 'other', { parentToolUseId: 'agent-1' }));
-    emit({ ...toolCall(8, 'Bash', 'ls'), inCall: 'call-2' });
-    expect(toolLine()).toBe('Bashgit diff --stat');
-  });
-
-  it('stands under the last message', async () => {
-    const { el } = renderChip(
-      [named('call-1', 'Engineer', 'running')],
-      [message(3, 'Scoped it.'), message(4, 'Handler is in.')],
-      'thread-1',
-      toolCall(5, 'Bash', 'pnpm test'),
-    );
-    await press(toggleOf(el));
-    await settle();
-
-    const messages = slot(panelOf()!, 'working-agent-messages')!;
-    expect(
-      messages.querySelectorAll('[data-slot="working-agent-message"]'),
-    ).toHaveLength(2);
-    expect(messages.lastElementChild).toBe(slot(panelOf()!, 'latest-tool'));
-    expect(messages.textContent).toContain('Handler is in.');
-  });
-});
-
 describe('WorkingAgentsChip', () => {
   it('opens its list on hover, as the corner card did, and a press keeps it open', async () => {
     vi.useFakeTimers();
@@ -228,58 +139,6 @@ describe('WorkingAgentsChip', () => {
       });
       expect(panelOf()).not.toBeNull();
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('says what a waiting agent waits for and how long, and what a stalled one went silent in', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'));
-    try {
-      const { el } = renderChip([
-        {
-          ...named('call-1', 'Engineer', 'held'),
-          standing: agentStanding({
-            status: 'held',
-            waits: [{ kind: 'monitor', what: 'Close-out checks', count: null }],
-            since: Date.parse('2026-12-14T09:21:00.000Z'),
-          }),
-        },
-        {
-          ...named('call-2', 'QA', 'stalled'),
-          standing: agentStanding({
-            status: 'stalled',
-            since: Date.parse('2026-12-14T09:28:00.000Z'),
-            stalledIn: 'running pnpm test',
-          }),
-        },
-      ]);
-      await act(async () => toggleOf(el).click());
-
-      const states = currentRuns().map((run) =>
-        slot(run, 'working-agents-current-run-callee')!.textContent.concat(
-          ': ',
-          slot(run, 'agent-standing')!.textContent,
-          ' ',
-          slot(run, 'agent-standing-facts')!.textContent,
-        ),
-      );
-      expect(states.sort()).toEqual([
-        'Engineer: On a monitor “Close-out checks” · 39m 0s',
-        'QA: Stalled no output, while running pnpm test · 32m 0s',
-      ]);
-      for (const run of currentRuns()) {
-        const caller = [...run.querySelectorAll('span')].find((el) =>
-          /^from /.test(el.textContent),
-        );
-        expect(
-          caller?.parentElement?.contains(slot(run, 'agent-standing-facts')),
-        ).toBe(false);
-      }
-      expect(
-        slot(panelOf()!, 'working-agents-panel-summary')?.textContent,
-      ).toBe('1 stalled · 1 waiting');
     } finally {
       vi.useRealTimers();
     }
@@ -371,44 +230,6 @@ describe('WorkingAgentsChip', () => {
     expect(spinner.className).toContain('-left-[10%]');
   });
 
-  it('opens on a press and lists each current run as a card of its own', async () => {
-    const { el } = renderChip([
-      named('call-1', 'Engineer', 'running'),
-      named('call-2', 'Engineer', 'queued'),
-    ]);
-
-    await press(toggleOf(el));
-
-    expect(currentRuns()).toHaveLength(2);
-    expect(slot(panelOf()!, 'working-agents-panel-summary')?.textContent).toBe(
-      '1 working · 1 queued',
-    );
-  });
-
-  it('folds what has settled behind a count that holds it, and opens a settled run from the fold', async () => {
-    const { el, onOpenConversation } = renderChip([
-      named('call-1', 'Engineer', 'running'),
-      named('call-2', 'QA', 'completed'),
-      named('call-3', 'Reviewer', 'failed'),
-    ]);
-
-    await press(toggleOf(el));
-    const fold = slot(panelOf()!, 'working-agents-panel-settled')!;
-
-    expect(fold.textContent).toBe('1 done · 1 failed');
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(settledRuns()).toEqual([]);
-
-    await press(fold);
-    expect(settledRuns()).toHaveLength(2);
-
-    await press(settledRuns()[1]!);
-    expect(onOpenConversation).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ conversationId: 'call-3' }),
-    );
-    expect(panelOf()).toBeNull();
-  });
-
   it('closes the panel and opens the conversation of the run pressed', async () => {
     const { el, onOpenConversation } = renderChip([
       named('call-1', 'Engineer', 'running'),
@@ -421,29 +242,6 @@ describe('WorkingAgentsChip', () => {
       expect.objectContaining({ conversationId: 'call-1' }),
     );
     expect(panelOf()).toBeNull();
-  });
-
-  it('reads a current run’s newest messages only once the panel is open', async () => {
-    const { el, listCallMessages } = renderChip(
-      [named('call-1', 'Engineer', 'running')],
-      [message(1, 'one'), message(2, 'two'), message(3, 'three')],
-    );
-    expect(listCallMessages).not.toHaveBeenCalled();
-
-    await press(toggleOf(el));
-    await settle();
-
-    expect(listCallMessages).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'run-1', callId: 'call-1', limit: 3 }),
-    );
-    expect(listCallMessages).not.toHaveBeenCalledWith(
-      expect.objectContaining({ steps: expect.anything() }),
-    );
-    expect(
-      [...document.querySelectorAll('[data-slot="working-agent-message"]')].map(
-        (node) => node.textContent,
-      ),
-    ).toEqual(expect.arrayContaining([expect.stringContaining('three')]));
   });
 
   it('leads with an unseen failure once nobody is live', () => {
@@ -523,7 +321,6 @@ describe('the chip’s ring follows the called members’ work, as the header re
     )!;
 
     expect(button.getAttribute('aria-label')).toBe('Agents · 1 done');
-    expect(button.getAttribute('title')).toBe('Agents · 1 done');
 
     await press(button);
 

@@ -2,45 +2,56 @@ import { MessagesSquare } from 'lucide-react';
 import { useRef } from 'react';
 
 import { FileActions } from '../chats/file-viewer';
+import type { WayBack } from '../components/came-from';
 import {
   FLOATING_STATUS_SCROLLER,
   FloatingStatus,
 } from '../components/floating-status';
+import { LIBRARY_PAGE_COLUMN } from '../components/library-header';
 import { LoadFailed, LoadingState } from '../components/load-state';
-import {
-  PAGE_BODY_SCROLL,
-  PageHeader,
-  PEOPLE_PAGE_COLUMN,
-} from '../components/page-header';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import { SectionLead } from '../components/side-column';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useSectionFocus } from '../components/use-section-focus';
 
 /** A part of a team that opens as a page of its own from its row. */
 export type TeamSection =
-  | 'based'
-  | 'stages'
-  | 'instructions'
-  | 'knowledge'
-  | 'memory'
-  | 'stats'
-  | 'used-by';
+  'based' | 'instructions' | 'knowledge' | 'memory' | 'stats' | ResultsSection;
+
+/** A page behind a row of Results. */
+export type ResultsSection = 'calls' | 'tools' | 'stage-times' | 'first-read';
+
+/** The section a page inside another one goes back to; null for one opened from the team. */
+export function parentSectionOf(section: TeamSection): TeamSection | null {
+  switch (section) {
+    case 'calls':
+    case 'tools':
+    case 'stage-times':
+    case 'first-read':
+      return 'stats';
+    default:
+      return null;
+  }
+}
 
 export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
-  based: 'Based on it',
-  stages: 'Stages',
+  based: 'Followed by',
   instructions: 'Instructions',
   knowledge: 'Knowledge',
   memory: 'Memory',
-  stats: 'Statistics',
-  'used-by': 'Works by default in',
+  stats: 'Results',
+  calls: 'Calls between agents',
+  tools: 'Tools and connections',
+  'stage-times': 'Stages',
+  'first-read': 'What agents read first',
 };
 
 /**
- * A team's page: the header (Agents › name, the save state, the actions), any
+ * A team's page: the header (Teams › name, the save state, the actions), any
  * banner, then the people and the settings rows, or the one section a row
- * opened (Agents › name › section). The page scrolls in its own column — never
- * the window — with the member's panel beside it on the right, so the page
+ * opened (Teams › name › section). The page scrolls in its own column — never
+ * the window — with the open agent's or stage's panel beside it on the right, so the page
  * narrows while the panel is open.
  */
 export function TeamPage({
@@ -48,7 +59,10 @@ export function TeamPage({
   section = null,
   saveState,
   onBack,
+  onUp,
+  cameFrom,
   onCloseSection,
+  onCloseSubsection,
   headerActions,
   statuses,
   banner,
@@ -59,10 +73,16 @@ export function TeamPage({
   /** The section on view; null shows the team itself. */
   section?: TeamSection | null;
   saveState?: React.ReactNode;
-  /** To the library. */
+  /** To where the team was opened from. */
   onBack: () => void;
+  /** To the library. */
+  onUp: () => void;
+  /** Where `onBack` goes, when that is not the library. */
+  cameFrom?: WayBack | null;
   /** From a section to the team. */
   onCloseSection?: () => void;
+  /** From a page inside a section to that section. */
+  onCloseSubsection?: () => void;
   headerActions: React.ReactNode;
   /** Statuses that come and go, each a `FloatingStatusCard` over the page's end. */
   statuses?: React.ReactNode;
@@ -73,25 +93,30 @@ export function TeamPage({
   const scroller = useRef<HTMLDivElement | null>(null);
   useSectionFocus(scroller, section);
   const inSection = section !== null && onCloseSection !== undefined;
+  const parent = section === null ? null : parentSectionOf(section);
+  const inSubsection = parent !== null && onCloseSubsection !== undefined;
   return (
     <section data-slot="team-page" className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
         <PageHeader
+          lead={<SectionLead view="teams" />}
           parents={
             inSection
               ? [
-                  { label: 'Agents', onPress: onBack },
+                  { label: 'Teams', onPress: onUp },
                   { label: title, onPress: onCloseSection },
+                  ...(inSubsection
+                    ? [
+                        {
+                          label: TEAM_SECTION_TITLE[parent],
+                          onPress: onCloseSubsection,
+                        },
+                      ]
+                    : []),
                 ]
-              : ['Agents']
+              : [{ label: 'Teams', onPress: onUp }]
           }
-          title={
-            !inSection
-              ? title
-              : section === 'based'
-                ? `Based on ${title}`
-                : TEAM_SECTION_TITLE[section]
-          }
+          title={inSection ? TEAM_SECTION_TITLE[section] : title}
           saveState={
             saveState === undefined ? undefined : (
               <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-x-clip">
@@ -100,9 +125,23 @@ export function TeamPage({
             )
           }
           actions={headerActions}
-          column={PEOPLE_PAGE_COLUMN}
-          onBack={inSection ? onCloseSection : onBack}
-          phoneSub=""
+          column={LIBRARY_PAGE_COLUMN}
+          wrapTitle
+          onBack={
+            inSubsection
+              ? onCloseSubsection
+              : inSection
+                ? onCloseSection
+                : onBack
+          }
+          cameFrom={inSection ? null : cameFrom}
+          phoneSub={
+            inSection ? (
+              <span className="max-w-[45%] shrink-0 truncate">{title}</span>
+            ) : (
+              ''
+            )
+          }
         />
         <div
           ref={scroller}
@@ -116,8 +155,8 @@ export function TeamPage({
           )}>
           <div
             className={cn(
-              'flex flex-col gap-[28px] pt-[24px] pb-[max(96px,var(--floating-status-room,0px))] max-sm:gap-[24px] max-sm:pt-[16px]',
-              PEOPLE_PAGE_COLUMN,
+              'flex flex-col gap-[24px] pt-[20px] pb-[max(96px,var(--floating-status-room,0px))] max-sm:pt-[12px]',
+              LIBRARY_PAGE_COLUMN,
             )}>
             {banner}
             {children}
@@ -150,6 +189,8 @@ export function TeamOpening({
   headerActions,
   onRetry,
   onBack,
+  onUp,
+  cameFrom,
 }: {
   title: string;
   error: string | null;
@@ -157,16 +198,21 @@ export function TeamOpening({
   headerActions?: React.ReactNode;
   onRetry: () => void;
   onBack: () => void;
+  onUp: () => void;
+  cameFrom?: WayBack | null;
 }): React.JSX.Element {
   return (
     <section data-slot="team-opening" className="flex h-full min-h-0 flex-col">
       <PageHeader
-        parents={['Agents']}
+        lead={<SectionLead view="teams" />}
+        parents={[{ label: 'Teams', onPress: onUp }]}
+        cameFrom={cameFrom}
         title={title}
         actions={headerActions}
-        column={PEOPLE_PAGE_COLUMN}
+        column={LIBRARY_PAGE_COLUMN}
         onBack={onBack}
         phoneSub=""
+        wrapTitle
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {error === null ? (

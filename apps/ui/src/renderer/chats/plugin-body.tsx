@@ -320,7 +320,7 @@ export function PluginBody({
       <Button
         type="button"
         variant="link"
-        className="ml-auto h-[20px] px-0 text-[11px] underline max-sm:after:min-w-touch"
+        className="ml-auto h-[20px] px-0 text-[12px] max-sm:text-[13px] underline max-sm:after:min-w-touch"
         onClick={onReview}>
         Review
       </Button>
@@ -346,7 +346,7 @@ export function PluginBody({
       )}>
       <div
         className={cn(
-          'flex h-[20px] min-w-0 shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground',
+          'flex h-[20px] min-w-0 shrink-0 items-center gap-1.5 text-[12px] max-sm:text-[13px] text-muted-foreground',
           review !== null && 'max-sm:mt-[1px] max-sm:h-touch',
         )}>
         {large ? (
@@ -386,7 +386,7 @@ export function PluginBody({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="self-start px-2 text-xs"
+                className="self-start px-2 text-xs max-sm:text-[13px]"
                 busy={pressed === 'retry'}
                 disabled={offline || (loading && pressed !== 'retry')}
                 onClick={() => void runs.run(block.slug, 'retry')}>
@@ -399,7 +399,7 @@ export function PluginBody({
       {failure !== null && data !== null ? (
         <p
           data-slot="plugin-last-good"
-          className="text-[11px] text-muted-foreground">
+          className="text-[12px] max-sm:text-[13px] text-muted-foreground">
           Showing the data of the last run that worked
         </p>
       ) : null}
@@ -461,7 +461,9 @@ export function PluginBody({
           <NoDataYet />
         )
       ) : nothingToShow ? (
-        <p data-slot="plugin-empty" className="text-xs text-muted-foreground">
+        <p
+          data-slot="plugin-empty"
+          className="text-xs max-sm:text-[13px] text-muted-foreground">
           Nothing to show
         </p>
       ) : data !== null && block.view !== null ? (
@@ -504,7 +506,7 @@ export function PluginBody({
         <div className="flex flex-col gap-2">
           {(confirming?.button.command ?? null) === null ? (
             <span>
-              Plugin {block.name} asks an agent to read its MCP servers.
+              Plugin {block.name} asks an agent to read its connections.
             </span>
           ) : (
             <>
@@ -512,7 +514,7 @@ export function PluginBody({
                 Plugin {block.name} runs this in{' '}
                 <span className="break-all">{shortenPath(block.folder)}</span>:
               </span>
-              <pre className="m-0 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-foreground">
+              <pre className="m-0 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs max-sm:text-[13px] whitespace-pre-wrap text-foreground">
                 {confirming?.button.command}
               </pre>
             </>
@@ -522,7 +524,7 @@ export function PluginBody({
               <span>With these values from the block:</span>
               <pre
                 data-slot="plugin-press-values"
-                className="m-0 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs break-words whitespace-pre-wrap text-foreground">
+                className="m-0 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-xs max-sm:text-[13px] break-words whitespace-pre-wrap text-foreground">
                 {confirming.values
                   .map(({ name, value }) => `${name} = ${value}`)
                   .join('\n')}
@@ -546,7 +548,7 @@ function Loading(): React.JSX.Element {
   return (
     <div
       data-slot="plugin-loading"
-      className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      className="flex items-center gap-1.5 text-xs max-sm:text-[13px] text-muted-foreground">
       <Spinner className="size-3.5 text-current" />
       Loading…
     </div>
@@ -555,7 +557,9 @@ function Loading(): React.JSX.Element {
 
 function NoDataYet(): React.JSX.Element {
   return (
-    <p data-slot="plugin-loading" className="text-xs text-muted-foreground">
+    <p
+      data-slot="plugin-loading"
+      className="text-xs max-sm:text-[13px] text-muted-foreground">
       No data yet
     </p>
   );
@@ -575,13 +579,13 @@ function PluginFailure({
   return (
     <div
       data-slot="plugin-error"
-      className="flex shrink-0 flex-col gap-1 rounded-md border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs">
+      className="flex shrink-0 flex-col gap-1 rounded-md border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs max-sm:text-[13px]">
       <span className="font-medium text-destructive">{title}</span>
       <span className="break-words whitespace-pre-wrap text-muted-foreground">
         {text}
       </span>
       {tail === '' ? null : (
-        <pre className="m-0 max-h-24 overflow-auto font-mono text-[11px] whitespace-pre-wrap text-muted-foreground">
+        <pre className="m-0 max-h-24 overflow-auto font-mono text-[12px] max-sm:text-[13px] whitespace-pre-wrap text-muted-foreground">
           {tail}
         </pre>
       )}

@@ -37,7 +37,7 @@ export const Sheet: Story = {
         <div className="px-[16px] py-[12px]">
           <LoadFailed
             layout="inline"
-            what="this sub-agent’s steps"
+            what="this helper’s steps"
             message="daemon GET /v1/chats/x/calls failed (500): {}"
             onRetry={() => undefined}
           />

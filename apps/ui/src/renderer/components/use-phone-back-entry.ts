@@ -496,6 +496,13 @@ function endHold(token: string): void {
 const passing = new Map<string, { href: string; withinView: boolean }>();
 let passingHeard = false;
 
+/** Whether `token`'s entry is current, or under nothing but those of sheets already closed by a pick. */
+function onlyPassingAbove(token: string): boolean {
+  const stack = stackOf(entryState());
+  const at = stack.lastIndexOf(token);
+  return at >= 0 && stack.slice(at + 1).every((above) => passing.has(above));
+}
+
 /** The open pages whose address names what is picked on them (`addressFollowsPicks`). */
 const pickedByAddress = new Set<string>();
 
@@ -811,7 +818,7 @@ export function usePhoneBackEntry(
       pushedRef.current &&
       !poppingRef.current &&
       token !== null &&
-      entryState()?.[PAGE] === token
+      onlyPassingAbove(token)
     ) {
       const href = hrefRef.current;
       setTimeout(() => {
@@ -977,6 +984,10 @@ export function usePhoneBackEntry(
           ? top.place
           : 0;
       const depth = (index < 0 ? 1 : stack.length - index) + spares;
+      if (spares > 0) {
+        // This step leaves the spares too: the hold's own step back must not follow it.
+        holding = null;
+      }
       const navigation = navigationApi();
       const capped = overFrameRef.current && history.length >= HISTORY_CAP;
       cappedRef.current = capped;

@@ -63,6 +63,7 @@ afterEach(() => {
   document.documentElement.style.removeProperty('--visible-viewport-top');
   document.documentElement.style.removeProperty('--visible-viewport-height');
   document.documentElement.style.removeProperty('--keyboard-actions-room');
+  document.documentElement.style.removeProperty('--keyboard-actions-pad');
   document.documentElement.style.removeProperty('--keyboard-actions-lift');
   document.documentElement.style.removeProperty('--keyboard-actions-ground');
   document.documentElement.removeAttribute('data-keyboard-actions-docked');
@@ -157,12 +158,13 @@ describe('useVisibleViewport', () => {
   function formIn(body: {
     clientHeight: number;
     scrolls?: boolean;
+    paddingBottom?: number;
   }): HTMLTextAreaElement {
     const surface = document.createElement('div');
     surface.setAttribute('data-visible-viewport', '');
     const scroller = document.createElement('div');
     scroller.style.overflowY = 'auto';
-    scroller.style.paddingBottom = '14px';
+    scroller.style.paddingBottom = `${body.paddingBottom ?? 14}px`;
     Object.defineProperty(scroller, 'scrollHeight', {
       value: body.scrolls === false ? body.clientHeight : 900,
     });
@@ -196,6 +198,24 @@ describe('useVisibleViewport', () => {
 
     expect(room()).toBe(`${40 + 8 + 14}px`);
     expect(rootValue('--keyboard-actions-lift')).toBe('8px');
+  });
+
+  it("docks the row 14px over the body's edge however much padding the body ends with", () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300, paddingBottom: 80 });
+
+    act(() => {
+      field.focus();
+    });
+
+    expect(room()).toBe(`${40 + 8 + 14}px`);
+    expect(rootValue('--keyboard-actions-pad')).toBe('80px');
+
+    act(() => {
+      field.blur();
+    });
+    expect(rootValue('--keyboard-actions-pad')).toBe('');
   });
 
   it("keeps the row docked while a tap on its button moves the focus to the dialog's card, so the click lands on the button", () => {

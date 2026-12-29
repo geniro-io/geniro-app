@@ -94,7 +94,11 @@ export function HeldProblems({
           <li
             key={problem.key}
             data-level={problem.level}
-            className="flex items-center gap-[8px]">
+            className={cn(
+              'flex items-center gap-[8px]',
+              problem.control !== undefined &&
+                'max-sm:flex-col max-sm:items-stretch',
+            )}>
             <span className="min-w-0 flex-1">{problem.message}</span>
             {problem.fix ? (
               <Button
@@ -107,7 +111,9 @@ export function HeldProblems({
               </Button>
             ) : null}
             {problem.control === undefined ? null : (
-              <div className="w-[160px] shrink-0">{problem.control}</div>
+              <div className="w-[160px] shrink-0 max-sm:w-full max-sm:[&_button]:h-touch">
+                {problem.control}
+              </div>
             )}
           </li>
         ))}

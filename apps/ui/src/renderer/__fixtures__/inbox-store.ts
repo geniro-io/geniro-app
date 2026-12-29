@@ -12,9 +12,11 @@ export type InboxViewOverrides = Partial<Omit<InboxView, 'counts'>> & {
 
 /** A read Inbox holding `overrides`, for a story or a spec that draws one. */
 export function inboxViewOf(overrides: InboxViewOverrides = {}): InboxView {
+  const { loaded = true, failure = null } = overrides;
   return {
     ...EMPTY_INBOX,
-    loaded: true,
+    loaded,
+    counted: loaded && failure === null,
     ...overrides,
     counts: { ...EMPTY_INBOX.counts, ...overrides.counts },
   };

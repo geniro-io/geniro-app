@@ -44,7 +44,7 @@ export function pressStatusOf(
  * its place while it is empty, so a press never moves the blocks below.
  *
  * Only the glyph takes the state's colour: at this size the state colours do
- * not read at 4.5:1 on the panel. On a phone the row is a 40px press tall and
+ * not read at 4.5:1 on the panel. On a phone the row is a 44px press tall and
  * takes the free space around it back by its margins, so its press ends short
  * of the buttons above and of the block below.
  */

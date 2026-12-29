@@ -69,10 +69,10 @@ function messageOf(group: Group): string {
   const { first, servers } = group;
   if (servers.length <= 1 || !(first.kind in SERVER_REPEAT_TEXT)) {
     return group.members.length > 1
-      ? first.message.replace(/ for this member\.$/, '.')
+      ? first.message.replace(/ for this agent\.$/, '.')
       : first.message;
   }
-  return `${servers.length} MCP servers ${SERVER_REPEAT_TEXT[first.kind]}.`;
+  return `${servers.length} connections ${SERVER_REPEAT_TEXT[first.kind]}.`;
 }
 
 /**

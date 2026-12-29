@@ -50,6 +50,7 @@ function Linked({ initial }: { initial: RunConfig[] }): React.JSX.Element {
     writeRunConfigs: async (edit) => setRunConfigs(edit),
     teams: [],
     agents: [],
+    agentsRead: true,
     cliDetections: null,
     recentFolders: [],
     recentConfigDirs: {},
@@ -63,6 +64,7 @@ function Linked({ initial }: { initial: RunConfig[] }): React.JSX.Element {
       project={BILLING}
       projects={[BILLING]}
       agentsApi={null}
+      addSlot={null}
       sources={sources}
       onError={() => {}}
     />
@@ -85,7 +87,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Two configurations bound to the project; Unlink keeps them, bound to none. */
+/** Two setups of the project: the ⋯ moves, edits and deletes them. */
 export const TwoLinked: Story = {};
 
 /** None bound yet. */

@@ -508,7 +508,7 @@ export function inputOfJson(
         if (secret === true) {
           if (!stored[field].includes(key)) {
             return {
-              error: `${key} has no value in the Keychain yet: write it as a string.`,
+              error: `${key} has no stored value yet: write it as a string.`,
             };
           }
           out[key] = { value: null, secret: true };

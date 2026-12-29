@@ -194,6 +194,7 @@ import {
 } from '../../agents/utils/commit-identity';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { lateResultNotice } from '../../agents/utils/late-script-result';
+import { unreachableConnectorsNotice } from '../../agents/utils/mcp-allow-list';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
 import {
   type AttentionMemory,
@@ -249,7 +250,6 @@ import {
 import { callerKey } from '../utils/caller-key';
 import { teamInstructionsHashOf } from '../utils/conversation-instructions';
 import { foldFreshStarts } from '../utils/fresh-session-base';
-import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
 import { turnsLeftForContinuation } from '../utils/open-call-work';
 import { resetClock } from '../utils/reset-instant';
 import { SETTINGS_MOVE_TRANSCRIPT_LEAD } from '../utils/run-member-settings';
@@ -8817,7 +8817,7 @@ describe('TeamExecutorService — follow-up messages', () => {
       service.sendMessage(run.id, 'now', [], undefined, 'ask'),
     ).rejects.toMatchObject({
       errorCode: 'FOLLOW_UP_CANCELS_SUBAGENTS',
-      message: expect.stringContaining('2 sub-agents'),
+      message: expect.stringContaining('2 helpers'),
     });
     expect(lead.sendUserMessage).not.toHaveBeenCalled();
     expect(userTexts(itemDao, run.id)).toEqual(['go']);
@@ -9658,7 +9658,7 @@ describe('TeamExecutorService — agent calls', () => {
     callee.emit(delegate(true));
     await drain();
     expect(started).toHaveBeenCalledWith(run.id, 'call-1', 'delegate:task-1', {
-      label: 'a background sub-agent',
+      label: 'a background helper',
       delegate: true,
     });
     expect(finished).not.toHaveBeenCalled();
@@ -34538,7 +34538,7 @@ describe('TeamExecutorService — chat teams', () => {
       ).toBe(JSON.stringify({ agent: 'claude', configDir: null }));
       expect(
         itemDao.items.some((item) =>
-          item.payload.includes('moves its conversation to that profile'),
+          item.payload.includes('moves its conversation to that account'),
         ),
       ).toBe(true);
 

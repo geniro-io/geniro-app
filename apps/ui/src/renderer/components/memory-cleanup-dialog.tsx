@@ -71,14 +71,14 @@ function count(n: number, one: string, many: string): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 }
 
-function entries(n: number): string {
-  return count(n, 'entry', 'entries');
+function notes(n: number): string {
+  return count(n, 'note', 'notes');
 }
 
 /** The batch's one entry by its title, or how many entries it holds. */
 function batchTitle(batch: MemoryForgetBatch): string {
   return batch.title === null
-    ? entries(batch.count)
+    ? notes(batch.count)
     : shownMemoryTitle(batch.title);
 }
 
@@ -91,14 +91,14 @@ export function batchLabel(batch: MemoryForgetBatch): string {
 }
 
 function batchHeadline(batch: MemoryForgetBatch): string {
-  const forgot = `Forgot ${entries(batch.count)} · ${formatAgo(batch.forgottenAt)}`;
+  const forgot = `Forgot ${notes(batch.count)} · ${formatAgo(batch.forgottenAt)}`;
   switch (batch.kind) {
     case 'marks':
-      return `Forgotten by agents' marks — ${batchTitle(batch)}`;
+      return `Agents called it not useful · ${batchTitle(batch)}`;
     case 'expired_lesson':
-      return `Auto lessons nobody confirmed in 90 days · ${entries(batch.count)} · ${formatAgo(batch.forgottenAt)}`;
+      return `Lessons nobody confirmed in 90 days · ${notes(batch.count)} · ${formatAgo(batch.forgottenAt)}`;
     case 'automatic':
-      return `Automatic cleanup · ${forgot}`;
+      return `Automatic clean-up · ${forgot}`;
     case 'manual':
       return forgot;
   }
@@ -149,21 +149,17 @@ export function passLabel(batches: readonly MemoryForgetBatch[]): string {
     ? newest.purgeAt
     : null;
   return [
-    `Forgot ${entries(total)} in one pass`,
+    `Forgot ${notes(total)} in one go`,
     formatAgo(newest.forgottenAt),
     byMarks === 0
       ? null
-      : `${byMarks.toLocaleString('en-US')} by agents' marks`,
+      : `${byMarks.toLocaleString('en-US')} agents called not useful`,
     byAutomatic === 0
       ? null
-      : `${byAutomatic.toLocaleString('en-US')} by the automatic cleanup`,
+      : `${byAutomatic.toLocaleString('en-US')} by the automatic clean-up`,
     lessons === 0
       ? null
-      : count(
-          lessons,
-          'auto lesson nobody confirmed',
-          'auto lessons nobody confirmed',
-        ),
+      : count(lessons, 'lesson nobody confirmed', 'lessons nobody confirmed'),
     purgeAt === null ? null : deletedForGood(purgeAt),
   ]
     .filter((part): part is string => part !== null)
@@ -199,7 +195,7 @@ export function PassSummary({
 /** The Forget question's text: what happens, and how many look like a rule. */
 export function forgetDescription(total: number, warned: number): string {
   const them = total === 1 ? 'it' : 'them';
-  const base = `Agents no longer see ${them}; new runs drop ${them} from their index. Undo brings ${them} back at any time.`;
+  const base = `Agents no longer see ${them}. Undo brings ${them} back at any time.`;
   if (warned === 0) {
     return base;
   }
@@ -315,8 +311,8 @@ function Suggestions({
             data-slot="memory-cleanup-suggestions-title"
             className="text-sm font-medium">
             {forget.length === 0
-              ? `AI suggests keeping all ${entries(sorted)} — nothing to forget.`
-              : `AI suggests forgetting ${forget.length.toLocaleString('en-US')} of ${entries(sorted)}`}
+              ? `AI suggests keeping all ${notes(sorted)} Nothing to forget.`
+              : `AI suggests forgetting ${forget.length.toLocaleString('en-US')} of ${notes(sorted)}`}
           </span>
           {forget.length === 0 ? null : (
             <span className="text-xs text-muted-foreground">
@@ -568,7 +564,7 @@ export function MemoryCleanupDialog({
 
   const empty = (): React.ReactNode => {
     if (tab === 'kept') {
-      return 'Nothing kept yet. Press Keep on an entry to keep it out of Least used.';
+      return 'Nothing kept yet. Press Keep on a note to leave it out of Least used.';
     }
     if (tab === 'forgotten') {
       return 'Nothing forgotten.';
@@ -577,10 +573,10 @@ export function MemoryCleanupDialog({
       return (
         <div className="flex flex-col items-center gap-2">
           <span>
-            Nothing older than {filters.minAgeDays} days is cold.{' '}
+            Every note older than {filters.minAgeDays} days is used.{' '}
             {younger === 1
-              ? '1 younger entry is cold too.'
-              : `${younger.toLocaleString('en-US')} younger entries are cold too.`}
+              ? '1 newer note is unused too.'
+              : `${younger.toLocaleString('en-US')} newer notes are unused too.`}
           </span>
           <Button
             type="button"
@@ -592,7 +588,7 @@ export function MemoryCleanupDialog({
         </div>
       );
     }
-    return 'Nothing to clean up. Every entry here was read in the last 90 days or is kept.';
+    return 'Nothing to clean up. Every note here was read in the last 90 days or is kept.';
   };
 
   return (
@@ -688,12 +684,12 @@ export function MemoryCleanupDialog({
           )}
           {tab === 'checks' ? null : (
             <DataState
-              what="entries"
+              what="notes"
               data={answered ? rows : null}
               error={error}
               loading={
                 <LoadingState className="h-auto py-6">
-                  Loading entries…
+                  Loading notes…
                 </LoadingState>
               }
               onRetry={onRetry}
@@ -712,20 +708,20 @@ export function MemoryCleanupDialog({
                         data-slot="memory-cleanup-list-head"
                         className="text-xs text-muted-foreground">
                         {total === 1
-                          ? '1 entry nobody has read lately'
-                          : `${total.toLocaleString('en-US')} entries nobody has read lately`}
+                          ? '1 note nobody has read lately'
+                          : `${total.toLocaleString('en-US')} notes nobody has read lately`}
                         {tickSkipped !== null && tickSkipped > 0
                           ? ` · Select all left out ${tickSkipped.toLocaleString('en-US')} that ${tickSkipped === 1 ? 'looks' : 'look'} like a rule`
                           : ''}
                         {tickCut
-                          ? ' · Select all takes 1,000 entries at a time'
+                          ? ' · Select all takes 1,000 notes at a time'
                           : ''}
                       </span>
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
-                        title="Tick every entry in this list, except the ones that look like a rule."
+                        title="Tick every note in this list, except the ones that look like a rule."
                         busy={ticking}
                         onClick={onSelectAll}>
                         Select all

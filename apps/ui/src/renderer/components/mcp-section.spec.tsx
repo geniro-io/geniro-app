@@ -154,7 +154,7 @@ describe('McpSection — the counts', () => {
         onSetEnabled: vi.fn(),
       },
     });
-    expect(countOf(el, 'Need you')).toBe('1');
+    expect(countOf(el, 'Needs you')).toBe('1');
     const off = render({
       listing: listing({ name: 'a' }),
       loading: false,
@@ -165,7 +165,7 @@ describe('McpSection — the counts', () => {
         onSetEnabled: vi.fn(),
       },
     });
-    expect(countOf(off, 'Need you')).toBeNull();
+    expect(countOf(off, 'Needs you')).toBeNull();
   });
 });
 
@@ -238,7 +238,7 @@ describe('McpSection — sign-in and approval', () => {
     });
     press(buttonNamed(rowOf(el, 'local'), 'Approve'));
     expect(onSetEnabled).toHaveBeenCalledWith('local', true);
-    expect(rowOf(el, 'locked').textContent).toContain('no approve');
+    expect(rowOf(el, 'locked').textContent).toContain('Can’t approve here');
   });
 
   it('puts the sign-in panel under the row it was started from', () => {
@@ -337,7 +337,7 @@ describe('McpSection — Geniro servers', () => {
 
     press(sw);
     expect(onTurnOnEverywhere).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('Turn stand-off on in Geniro?');
+    expect(document.body.textContent).toContain('Turn stand-off on?');
     press(
       [...document.querySelectorAll('button')].find(
         (button) => button.textContent?.trim() === 'Turn on',
@@ -440,7 +440,7 @@ describe('McpSection — a Geniro server’s sign-in', () => {
     );
   });
 
-  it('shows Sign in on your Mac on a phone, with no button', () => {
+  it('says in the opened row on a phone that the sign-in is on the Mac, with no button', () => {
     remoteRuntime.on = true;
     try {
       const el = render({
@@ -454,7 +454,8 @@ describe('McpSection — a Geniro server’s sign-in', () => {
         },
       });
       const row = geniroRowOf(el, 'github');
-      expect(row.textContent).toContain('Sign in on your Mac');
+      act(() => row.querySelector('button')?.click());
+      expect(row.textContent).toContain('Sign in to it on your Mac.');
       expect(buttonNamed(row, 'Sign in')).toBeUndefined();
     } finally {
       remoteRuntime.on = false;
@@ -562,7 +563,7 @@ describe('McpSection — search and filter', () => {
     expect(el.querySelector('[data-slot="search-field"]')).not.toBeNull();
     press(
       [...el.querySelectorAll('button')].find((b) =>
-        b.textContent?.startsWith('Need you'),
+        b.textContent?.startsWith('Needs you'),
       ),
     );
     expect(rows(el)).toEqual(['srv-00']);
@@ -586,7 +587,9 @@ describe('McpSection — before and without an answer', () => {
     const notice = el.querySelector<HTMLElement>(
       '[data-slot="mcp-listing-notice"]',
     )!;
-    expect(notice.textContent).toContain('Couldn’t list the CLI’s own servers');
+    expect(notice.textContent).toContain(
+      'Couldn’t list the agent app’s own connections',
+    );
     expect(notice.title).toBe('grok lists no servers');
     expect(el.textContent).not.toContain('No servers');
     press(buttonNamed(notice, 'Retry'));

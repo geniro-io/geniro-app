@@ -135,7 +135,7 @@ export function rowFateWords(
       };
     }
     case 'dismissed':
-      return { label: 'Dismissed', hint: 'was dismissed' };
+      return { label: 'Hidden', hint: 'was hidden' };
     case 'archived':
       return { label: 'Archived', hint: 'was archived, then restored' };
     case 'untouched':

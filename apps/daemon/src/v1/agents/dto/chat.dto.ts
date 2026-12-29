@@ -1008,22 +1008,6 @@ export class TrustFolderDto extends createZodDto(
 ) {}
 
 /**
- * How many runs had their snapshotted custom instructions forgotten.
- *
- * A COUNT rather than a bare ack because the action is silent otherwise: the
- * user is told what their press actually reached, which is also the only way
- * "nothing to forget" is distinguishable from "it did not work".
- */
-export class ForgottenInstructionsDto extends createZodDto(
-  z.object({
-    cleared: z
-      .number()
-      .int()
-      .describe('Runs whose snapshotted custom instructions were cleared'),
-  }),
-) {}
-
-/**
  * How long a chat may sit in the archive before the sweep destroys it.
  *
  * The POLICY is the user's and lives in `settings.json`, which this process
@@ -1052,7 +1036,7 @@ export class SweepArchivedDto extends createZodDto(sweepArchivedSchema) {}
 /**
  * How many archived chats the sweep destroyed.
  *
- * A COUNT for {@link ForgottenInstructionsDto}'s reason and one of its own: the
+ * A COUNT rather than a bare ack so the user is told what was reached: the
  * sweep steps over a run it cannot tear down, so this is what was ACTUALLY
  * destroyed rather than what was eligible, and a caller comparing the two can
  * tell a partial sweep from a complete one.

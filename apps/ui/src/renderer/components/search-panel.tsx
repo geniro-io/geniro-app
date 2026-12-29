@@ -1,6 +1,6 @@
 import { Search, X } from 'lucide-react';
 import type * as React from 'react';
-import { useEffect } from 'react';
+import { type ComponentProps, useEffect } from 'react';
 
 import { EmptyState } from './empty-state';
 import { LiveInput } from './live-text-fields';
@@ -66,6 +66,7 @@ export function SearchField({
   inputClassName,
   autoFocus,
   clearable = false,
+  inputProps,
 }: {
   query: LiveValue<string>;
   /** Accessible name — every caller searches something different. */
@@ -76,6 +77,11 @@ export function SearchField({
   autoFocus?: boolean;
   /** Draws a clear button inside the field while it holds text. */
   clearable?: boolean;
+  /** What a list of suggestions under the field needs: its keys, focus and combobox attributes. */
+  inputProps?: Omit<
+    ComponentProps<typeof LiveInput>,
+    'text' | 'className' | 'placeholder' | 'autoFocus'
+  >;
 }): React.JSX.Element {
   const empty = useLiveValueFact(query, (value) => value === '');
   return (
@@ -87,10 +93,11 @@ export function SearchField({
         aria-hidden="true"
       />
       <LiveInput
+        {...inputProps}
         text={query}
         aria-label={label}
         className={cn(
-          'bg-card pl-[32px] shadow-none',
+          'bg-card pl-[32px] text-ellipsis shadow-none',
           clearable && 'pr-[30px] max-sm:pr-[36px]',
           inputClassName,
         )}

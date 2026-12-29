@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 
 import {
   Client,
@@ -39,6 +40,7 @@ function launchAt(url: string, revision = 'rev-1'): McpServerLaunch {
     revision,
     definition: 'file-1',
     key: revision,
+    secrets: [],
     remote: { url, transport: 'streamable-http', headers: {} },
   };
 }
@@ -159,6 +161,32 @@ describe('McpClientPool', () => {
     ).resolves.toBe(1);
   });
 
+  it('masks a key in the error a use throws and in an answer that is an error, and leaves a good answer as the server sent it', async () => {
+    const clients = pool();
+    const server = await startLoopbackMcpServer({ tools: ['echo'] });
+    servers.push(server);
+    const launch = { ...launchAt(server.url), secrets: ['pk-123456'] };
+    const answer = (isError: boolean) => ({
+      isError,
+      content: [{ type: 'text', text: 'used pk-123456' }],
+    });
+
+    const thrown = await clients
+      .use(launch, () => Promise.reject(new Error('refused pk-123456')))
+      .catch((error: unknown) => error);
+    const refused = await clients.use(launch, () =>
+      Promise.resolve(answer(true)),
+    );
+    const good = await clients.use(launch, () =>
+      Promise.resolve(answer(false)),
+    );
+
+    expect(inspect(thrown)).toContain('refused ‹MCP server secret redacted›');
+    expect(inspect(thrown)).not.toContain('pk-123456');
+    expect(refused.content[0]?.text).toBe('used ‹MCP server secret redacted›');
+    expect(good).toEqual(answer(false));
+  });
+
   it('forgets a server outcome, and tells its listeners', async () => {
     const live = await serve({ tools: ['echo'] });
     const clients = pool();
@@ -210,6 +238,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
         revision: 'rev-1',
         definition: 'file-1',
         key: 'auto',
+        secrets: [],
         remote: { url: legacy.url, transport: 'auto', headers: {} },
       },
       async (client) =>
@@ -233,6 +262,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
           revision: 'rev-1',
           definition: 'file-1',
           key: 'sse-refused',
+          secrets: [],
           remote: { url: live.url, transport: 'sse', headers: {} },
         },
         (client) => client.listTools(),
@@ -254,6 +284,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
           revision: 'rev-1',
           definition: 'file-1',
           key: 'strict',
+          secrets: [],
           remote: {
             url: legacy.url,
             transport: 'streamable-http',
@@ -280,6 +311,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
         revision: 'rev-1',
         definition: 'file-1',
         key: 'auto-refused',
+        secrets: [],
         remote: {
           url: `http://127.0.0.1:${port}/mcp`,
           transport: 'auto',
@@ -308,6 +340,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
         revision: 'rev-1',
         definition: 'file-1',
         key: 'auto-silent',
+        secrets: [],
         remote: { url: silent.url, transport: 'auto', headers: {} },
       },
       async (client) => client.listTools(),
@@ -342,6 +375,7 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
         revision: 'rev-1',
         definition: 'file-1',
         key: 'stdio',
+        secrets: [],
         command: {
           id: ID,
           command: process.execPath,
@@ -394,6 +428,7 @@ describe('McpClientPool — a fresh use over a connect under way', () => {
       revision: 'rev-1',
       definition: 'file-1',
       key: 'silent',
+      secrets: [],
       remote: { url, transport: 'streamable-http', headers: {} },
     };
   }
@@ -741,6 +776,7 @@ describe('McpClientPool — an npx server while the npm registry does not answer
         revision: 'rev-1',
         definition: 'file-1',
         key: name,
+        secrets: [],
         command: {
           id: ID,
           command,

@@ -119,7 +119,7 @@ describe('Checkbox description', () => {
 });
 
 describe('a compact checkbox on a phone', () => {
-  it('keeps its own height and stretches only its press target to 40px', () => {
+  it('keeps its own height and stretches only its press target to 44px', () => {
     const compact = checkboxOf(
       render(
         <Checkbox compact checked onCheckedChange={() => {}} label="Viewed" />,

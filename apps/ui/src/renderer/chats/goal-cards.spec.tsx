@@ -82,12 +82,12 @@ const press = (name: string): void => {
 };
 
 describe('the goal cards', () => {
-  it('shows every command of a check card with its goal, and Approve allows it', () => {
+  it('shows every command of a check card with its goal, and Allow allows it', () => {
     const onRespond = vi.fn();
     draw('goal_check', CHECK, onRespond);
     expect(container.textContent).toContain('pnpm e2e retry');
     expect(container.textContent).toContain('One charge per order');
-    press('Approve');
+    press('Allow');
     expect(onRespond).toHaveBeenCalledWith(true);
   });
 
@@ -141,7 +141,7 @@ describe('the goal cards', () => {
   it('leaves a card it cannot read whole to the permission card, still answerable', () => {
     const onRespond = vi.fn();
     draw('goal_change', { ...CHANGE, after: { text: 'no check' } }, onRespond);
-    press('Deny');
+    press('Don’t allow');
     expect(onRespond).toHaveBeenCalledWith(false);
   });
 });

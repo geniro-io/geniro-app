@@ -22,7 +22,7 @@ import { useSharedCapabilities } from '../use-capabilities';
 import { ChangeChatDialog } from './change-chat-dialog';
 import { openSystemChat } from './system-chat';
 
-/** A team or a project as "Change with chat" reaches its chats. */
+/** A team or a project as "Edit by chatting" reaches its chats. */
 export interface ChangeChatSubject {
   /** Changes when the page turns to another team or project. */
   key: string;
@@ -37,8 +37,8 @@ export interface ChangeChatSubject {
 
 function chooserCopy(name: string): HistoryChooserCopy {
   return {
-    title: 'Change with chat',
-    intro: `${name} has been changed with chat before. Continue the latest chat, or start a new one with the agent and model you pick.`,
+    title: 'Edit by chatting',
+    intro: `${name} has been changed by chatting before. Continue the latest chat, or start a new one with the agent and model you pick.`,
     latestHeading: (date) => `Chat from ${date}`,
     openTitle: 'Open this chat',
     restoreTitle: 'Bring this chat back from the archive and open it',
@@ -51,7 +51,7 @@ function chooserCopy(name: string): HistoryChooserCopy {
 }
 
 /**
- * "Change with chat" on a team's or a project's page: with no chat about it
+ * "Edit by chatting" on a team's or a project's page: with no chat about it
  * yet, the setup of a new one; with any, a choice to continue the newest —
  * Restore when archived, which only that press unarchives — or start a new
  * one, over the earlier chats. `open` is the press, `opening` holds while it
@@ -61,7 +61,6 @@ export function useChangeChat({
   apis,
   subject,
   active = true,
-  title = 'Change with chat',
   onOpenThread,
   onOpened,
 }: {
@@ -69,15 +68,11 @@ export function useChangeChat({
   subject: ChangeChatSubject | null;
   /** False while the page is mounted but off screen: an answer still out is dropped. */
   active?: boolean;
-  /** Heads the notice of a failed press. */
-  title?: string;
   onOpenThread: (runId: string) => void;
   /** A chat about the subject was opened or started: the page re-reads the one it follows. */
   onOpened?: () => void;
 }): {
   open: () => Promise<void>;
-  /** Straight to the newest chat not archived, or the setup of a new one. */
-  openLatest: () => Promise<void>;
   opening: boolean;
   /** False until the page knows what it changes: the control waits for it. */
   ready: boolean;
@@ -208,34 +203,8 @@ export function useChangeChat({
     [apis, subject, ask, onOpenThread, onOpened],
   );
 
-  const openLatest = useLatestCallback(async (): Promise<void> => {
-    if (apis === null || subject === null) {
-      return;
-    }
-    await ask(
-      async (current) => {
-        const latest = (await subject.list()).find(
-          (chat) => chat.archivedAt === null,
-        );
-        if (!current()) {
-          return;
-        }
-        if (latest === undefined) {
-          setSetupOpen(true);
-          return;
-        }
-        await subject.reopen(latest.runId);
-        if (current()) {
-          onOpenThread(latest.runId);
-          onOpened?.();
-        }
-      },
-      () => void openLatest(),
-    );
-  }, [apis, subject, ask, onOpenThread, onOpened]);
-
   if (apis === null || subject === null) {
-    return { open, openLatest, opening, ready: false, dialogs: null };
+    return { open, opening, ready: false, dialogs: null };
   }
   const agents = capabilities?.agents ?? [];
   const entries =
@@ -246,11 +215,10 @@ export function useChangeChat({
           createdAt: chat.createdAt,
           archived: chat.archivedAt !== null,
           working: chat.status === 'running',
-          detail: `${chat.agentKind === null ? 'Agent' : agentShortName(agents, chat.agentKind)} · ${chat.model ?? 'default model'}`,
+          detail: `${chat.agentKind === null ? 'Agent' : agentShortName(agents, chat.agentKind)} · ${chat.model ?? 'Default model'}`,
         }));
   return {
     open,
-    openLatest,
     opening,
     ready: true,
     dialogs: (
@@ -287,7 +255,7 @@ export function useChangeChat({
         <Dialog
           open={failure !== null}
           onClose={() => setFailure(null)}
-          title={title}
+          title="Edit by chatting"
           className="max-w-[420px]">
           <div data-slot="change-chat-failed" className="flex flex-col gap-3.5">
             <ErrorText>{failure?.message}</ErrorText>

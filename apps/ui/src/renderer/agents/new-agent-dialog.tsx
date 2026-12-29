@@ -10,7 +10,8 @@ import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { ProjectRef } from '../projects/use-projects';
-import { personOf } from '../teams/member-person';
+import { joinName, settleName, splitName } from '../teams/member-person';
+import { nameTooLong } from '../teams/member-validate';
 import { newMember } from '../teams/team-doc';
 import { announceSavedAgentsChanged } from './agent-write-signals';
 
@@ -19,7 +20,7 @@ const NOTHING = '';
 
 /** An agent's name without the job written after it. */
 function shortName({ agent }: SavedAgentWire): string {
-  return personOf(agent.name, agent.role, false).name;
+  return splitName(agent.name).name;
 }
 
 /** A new agent: empty, or based on another. Open it by mounting it. */
@@ -38,7 +39,7 @@ export function NewAgentDialog({
   projects: readonly ProjectRef[];
   /** The CLI an empty agent starts on. */
   defaultAgent: CliKind;
-  /** The agent "New agent based on this…" was pressed on. */
+  /** The agent whose copy was asked for. */
   basedOn?: SavedAgentWire | null;
   /** The project a new agent starts in; every project without one. */
   projectId?: string;
@@ -48,6 +49,7 @@ export function NewAgentDialog({
   const [name, setName] = useState(
     basedOn === null ? '' : `${shortName(basedOn)} 2`,
   );
+  const [job, setJob] = useState('');
   const [projectId, setProjectId] = useState(
     basedOn?.projectId ?? startsIn ?? EVERY_PROJECT,
   );
@@ -77,6 +79,9 @@ export function NewAgentDialog({
               'Its project',
           },
         ];
+  const whole = joinName({ name, job });
+  const tooLong = nameTooLong(whole);
+  const ready = whole !== '' && tooLong === null;
   const submit = async (): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -87,10 +92,10 @@ export function NewAgentDialog({
         createSavedAgentDto:
           base === null
             ? {
-                agent: { name: name.trim(), agent, approval },
+                agent: { name: whole, agent, approval },
                 projectId: place,
               }
-            : { basedOn: base.id, name: name.trim(), projectId: place },
+            : { basedOn: base.id, name: whole, projectId: place },
       });
       announceSavedAgentsChanged();
       onCreated(made);
@@ -107,13 +112,13 @@ export function NewAgentDialog({
       title={
         basedOn === null
           ? 'New agent'
-          : `New agent based on ${shortName(basedOn)}`
+          : `Copy that follows ${shortName(basedOn)}`
       }>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (name.trim() !== '' && !busy) {
+          if (ready && !busy) {
             void submit();
           }
         }}>
@@ -121,15 +126,33 @@ export function NewAgentDialog({
           <Input
             id="new-agent-name"
             value={name}
-            maxLength={80}
-            placeholder="Grace · Reviewer"
+            placeholder="Grace"
+            aria-invalid={tooLong?.field === 'name' || undefined}
             onChange={(event) => setName(event.target.value)}
+            onBlur={() => {
+              const settled = settleName({ name, job });
+              setName(settled.name);
+              setJob(settled.job);
+            }}
           />
         </Field>
+        <Field label="Job title (optional)" htmlFor="new-agent-job">
+          <Input
+            id="new-agent-job"
+            value={job}
+            placeholder={
+              (base === null ? '' : splitName(base.agent.name).job) ||
+              'Reviewer'
+            }
+            aria-invalid={tooLong?.field === 'job' || undefined}
+            onChange={(event) => setJob(event.target.value)}
+          />
+        </Field>
+        {tooLong === null ? null : <ErrorText>{tooLong.message}</ErrorText>}
         {basedOn === null ? (
-          <Field label="Based on">
+          <Field label="Start from">
             <Select
-              aria-label="Based on"
+              aria-label="Start from"
               value={base?.id ?? NOTHING}
               groups={[
                 {
@@ -146,29 +169,29 @@ export function NewAgentDialog({
             />
           </Field>
         ) : null}
-        <Field label="Lives in">
+        <Field label="Available in">
           <Select
-            aria-label="Lives in"
+            aria-label="Available in"
             value={projectId}
             groups={[{ items: places }]}
             onValueChange={setProjectId}
           />
         </Field>
-        {base === null ? null : (
-          <p className="m-0 type-description text-muted-foreground">
-            It starts the same as {shortName(base)} and follows it. You change
-            only what is different.
-            {project === undefined
-              ? ''
-              : ` In ${project.name} it is offered instead of ${shortName(base)}.`}
-          </p>
-        )}
+        <p className="m-0 min-h-[3lh] type-description text-muted-foreground max-sm:text-[13px]">
+          {base === null
+            ? 'Start from another agent to follow it: the new one keeps only what you change.'
+            : `It starts the same as ${shortName(base)} and follows it. You change only what is different.${
+                project === undefined
+                  ? ''
+                  : ` In ${project.name} it is offered instead of ${shortName(base)}.`
+              }`}
+        </p>
         {error === null ? null : <ErrorText>{error}</ErrorText>}
         <div data-keyboard-actions="" className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" busy={busy} disabled={name.trim() === ''}>
+          <Button type="submit" busy={busy} disabled={!ready}>
             Create
           </Button>
         </div>

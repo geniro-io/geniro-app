@@ -19,6 +19,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { createLiveValue } from '../components/live-value';
+import { overlaysHoldInput } from '../components/overlay-closers';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { fitName, splitName } from './review-tree-row';
@@ -448,23 +449,63 @@ async function keyDown(el: Element, init: KeyboardEventInit): Promise<void> {
   });
 }
 
+/** Picks a row of the ⋯ in the page's header. */
+async function pick(label: string): Promise<void> {
+  await press(must('More about these changes'));
+  await press(
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="option"], [role="menuitem"]',
+      ),
+    ].find((option) => option.textContent?.trim() === label)!,
+  );
+}
+
+/** Opens a file from the list a phone starts on. */
+async function openOnPhone(name: string): Promise<void> {
+  await press(
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="review-file-row"]',
+      ),
+    ].find((row) => row.textContent?.includes(name))!,
+  );
+}
+
+const tickedFiles = (): number =>
+  document.querySelectorAll('nav [aria-label^="Viewed ·"]').length;
+
 describe('ChangesReviewDialog — the screen', () => {
-  it('wraps its header below the phone width, so the label never runs under the close button', async () => {
+  it('says how many files and lines changed, and keeps the comparison behind ⋯', async () => {
     await mount(screen());
 
-    const label = [
-      ...document.querySelectorAll('[data-slot="dialog-title"] span'),
-    ].find((el) => el.textContent === 'since the thread started');
-    const row = label?.parentElement?.className.split(' ') ?? [];
-    expect(row).toContain('max-sm:flex-wrap');
-    expect(row).not.toContain('flex-wrap');
+    expect(
+      document.querySelector('[data-slot="review-figures"]')?.textContent,
+    ).toBe('2 files · +3 −2');
+    expect(text()).not.toContain('Working tree against');
+
+    await pick('How this is compared');
+    expect(text()).toContain('Working tree against ' + 'a'.repeat(12));
+
+    await pick('How this is compared');
+    expect(text()).not.toContain('Working tree against');
   });
 
-  it('closes from the close button', async () => {
+  it('reads the changes again from ⋯', async () => {
+    const onRefresh = vi.fn();
+    await mount(screen({ onRefresh }));
+    onRefresh.mockClear();
+
+    await pick('Refresh');
+
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes from its Back', async () => {
     const onClose = vi.fn();
     await mount(screen({ onClose }));
 
-    await afterPopstate(() => void press(must('Close')), 'the ✕');
+    await afterPopstate(() => void press(must('Back')), 'Back');
 
     expect(onClose).toHaveBeenCalled();
   });
@@ -551,16 +592,21 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
   it('heads each pull request with its number and a link, lists its files, and says why they are read from the host', async () => {
     await mount(hostScreen());
 
+    await pick('How this is compared');
+
     const dialog = document.body.textContent ?? '';
     expect(dialog).toContain('acme/web#2');
     expect(dialog).toContain('group/api!9');
     expect(dialog).toContain('GitLab did not list the files.');
-    expect(dialog).toContain('src/host.ts');
-    expect(dialog).toContain('img/pic.png');
+    expect(
+      [...document.querySelectorAll('[data-path]')].map((card) =>
+        card.getAttribute('data-path'),
+      ),
+    ).toEqual(['img/pic.png', 'src/host.ts']);
     expect(dialog).toContain('GitHub sends no diff for this file');
     expect(dialog).toContain('More files changed than one read lists');
     expect(dialog).toContain(
-      'They are read from GitHub. Comments stay in Geniro and go to this thread’s agent.',
+      'They are read from GitHub. Comments stay in Geniro and go to this chat’s agent.',
     );
     expect(dialog).toContain('GitLab could not be read');
     expect(dialog).toContain('2+ files');
@@ -628,13 +674,8 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
       }),
     );
 
-    const viewed = document.querySelector<HTMLElement>(
-      '[aria-label="Viewed src/host.ts"]',
-    )!;
-    await act(async () => {
-      viewed.click();
-    });
-    expect(document.body.textContent).toContain('1 of 2 viewed');
+    await press(must('Mark as viewed src/host.ts'));
+    expect(tickedFiles()).toBe(1);
   });
 });
 
@@ -656,36 +697,36 @@ describe('ChangesReviewDialog — what a file’s diff shows', () => {
 });
 
 describe('ChangesReviewDialog — Viewed', () => {
-  it('folds a file once ticked Viewed, and counts it in the header', async () => {
+  it('folds a file once marked as viewed, and ticks it in the list', async () => {
     await mount(screen({ changes: [FILE_A, FILE_B] }));
-    expect(text()).toContain('0 of 2 viewed');
+    expect(tickedFiles()).toBe(0);
 
-    await press(must('Viewed src/a.ts'));
+    await press(must('Mark as viewed src/a.ts'));
 
-    expect(text()).toContain('1 of 2 viewed');
+    expect(tickedFiles()).toBe(1);
     expect(text()).not.toContain('@@ -20,3 +20,4 @@');
     expect(text()).toContain('@@ -1,2 +1,2 @@');
   });
 
   it('unticks a file whose diff changed since it was viewed, and says so', async () => {
     await mount(screen({ changes: [FILE_A] }));
-    await press(must('Viewed src/a.ts'));
+    await press(must('Mark as viewed src/a.ts'));
 
     await update(screen({ changes: [FILE_A_EDITED] }));
 
     expect(text()).toContain('Changed since you viewed it');
-    expect(must('Viewed src/a.ts').getAttribute('aria-checked')).toBe('false');
+    expect(control('Mark as viewed src/a.ts')).not.toBeNull();
     expect(text()).toContain('@@ -20,3 +20,4 @@');
   });
 
   it('keeps the tick for the thread when the screen is closed and opened again', async () => {
     await mount(screen({ changes: [FILE_A, FILE_B] }));
-    await press(must('Viewed src/a.ts'));
+    await press(must('Mark as viewed src/a.ts'));
     await unmount();
 
     await mount(screen({ changes: [FILE_A, FILE_B] }));
 
-    expect(text()).toContain('1 of 2 viewed');
+    expect(tickedFiles()).toBe(1);
   });
 });
 
@@ -1003,7 +1044,7 @@ describe('ChangesReviewDialog — small wrongs of a review', () => {
     stubViewport(true);
     const fresh = change({ ...FILE_B, status: 'untracked' });
     await mount(screen({ changes: [FILE_A, fresh] }));
-    await press(must('Next file'));
+    await openOnPhone('b.ts');
 
     await update(screen({ changes: [FILE_A, { ...fresh, status: 'added' }] }));
 
@@ -1028,12 +1069,12 @@ describe('ChangesReviewDialog — small wrongs of a review', () => {
   it('unticks a file with no diff to draw once it changed', async () => {
     const huge = change({ path: 'bundle.js', stamp: '10:1' });
     await mount(screen({ changes: [huge] }));
-    await press(must('Viewed bundle.js'));
-    expect(must('Viewed bundle.js').getAttribute('aria-checked')).toBe('true');
+    await press(must('Mark as viewed bundle.js'));
+    expect(control('Viewed bundle.js')).not.toBeNull();
 
     await update(screen({ changes: [{ ...huge, stamp: '12:2' }] }));
 
-    expect(must('Viewed bundle.js').getAttribute('aria-checked')).toBe('false');
+    expect(control('Mark as viewed bundle.js')).not.toBeNull();
     expect(text()).toContain('Changed since you viewed it');
   });
 
@@ -1056,7 +1097,7 @@ describe('ChangesReviewDialog — small wrongs of a review', () => {
       }),
     );
 
-    expect(sendHeader().textContent).toBe('Send review · 50 of 52 comments');
+    expect(sendHeader().textContent).toBe('Send review · 50 of 52');
     await press(sendHeader());
     expect(
       document.querySelector('[data-slot="finish-review"]')?.textContent,
@@ -1091,13 +1132,13 @@ describe('ChangesReviewDialog — small wrongs of a review', () => {
 });
 
 describe('ChangesReviewDialog — a phone-width screen', () => {
-  it('draws one file at a time, picked from Files, with Previous and Next', async () => {
+  it('starts on the list and opens one file at a time, with Previous and Next', async () => {
     stubViewport(true);
     await mount(screen({ changes: [FILE_A, FILE_B] }));
+    expect(text()).not.toContain('@@');
 
-    expect(
-      document.querySelector('[data-slot="review-files-button"]'),
-    ).not.toBeNull();
+    await openOnPhone('a.ts');
+    expect(text()).toContain('1 of 2');
     expect(text()).toContain('@@ -20,3 +20,4 @@');
     expect(text()).not.toContain('@@ -1,2 +1,2 @@');
 
@@ -1107,6 +1148,65 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
 
     await press(must('Previous file'));
     expect(text()).toContain('@@ -20,3 +20,4 @@');
+  });
+
+  it('keeps Mark as viewed outside the scroll and stays on the file it marked', async () => {
+    stubViewport(true);
+    await mount(screen({ changes: [FILE_A, FILE_B] }));
+    await openOnPhone('a.ts');
+
+    const mark = must('Mark as viewed src/a.ts');
+    expect(mark.closest('[data-slot="review-feed"]')).toBeNull();
+    await press(mark);
+
+    expect(control('Viewed src/a.ts')).not.toBeNull();
+    expect(text()).toContain('@@ -20,3 +20,4 @@');
+    expect(tickedFiles()).toBe(1);
+  });
+
+  it('goes back from a file to the list, and from the list out of the screen', async () => {
+    stubViewport(true);
+    const onClose = vi.fn();
+    await mount(screen({ changes: [FILE_A, FILE_B], onClose }));
+    await openOnPhone('a.ts');
+    const backs = (): HTMLElement[] => [
+      ...document.querySelectorAll<HTMLElement>('[aria-label="Back"]'),
+    ];
+    expect(backs()).toHaveLength(2);
+
+    await afterPopstate(() => void press(backs()[1]!), 'the file');
+    expect(text()).not.toContain('@@');
+    expect(onClose).not.toHaveBeenCalled();
+
+    await afterPopstate(() => void press(backs()[0]!), 'the list');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('comments on the whole file from its ⋯', async () => {
+    stubViewport(true);
+    const ctl = review();
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+    await openOnPhone('a.ts');
+
+    await press(must('More for this file'));
+    await press(must('Comment on the file'));
+    await typeInto(editor(), 'Split this file');
+    await press(must('Add to review'));
+
+    expect(ctl.add).toHaveBeenCalledWith(
+      expect.objectContaining({ side: 'file', body: 'Split this file' }),
+    );
+  });
+
+  it('leaves the file’s page when the file is no longer changed', async () => {
+    stubViewport(true);
+    await mount(screen({ changes: [FILE_A, FILE_B] }));
+    await openOnPhone('b.ts');
+
+    await update(screen({ changes: [FILE_A] }));
+
+    expect(control('Next file')).toBeNull();
+    expect(text()).toContain('1 file');
   });
 
   it('brings the file Next picks into view, out of a folded group too, with the arrows outside the scroll', async () => {
@@ -1125,6 +1225,8 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
       }),
     );
     writeThreadFlag(THREAD, 'changes-fold:folder:/repo/other', true);
+    await openOnPhone('a.ts');
+    shown.length = 0;
 
     await press(must('Next file'));
 
@@ -1137,6 +1239,7 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
     stubViewport(true);
     const ctl = review({ comments: [comment({ id: 'c1', number: 1 })] });
     await mount(screen({ changes: [FILE_A], review: ctl }));
+    await openOnPhone('a.ts');
 
     await press(must('Comment on new line 21'));
     await typeInto(editor(), 'Narrow comment');
@@ -1156,6 +1259,10 @@ describe('ChangesReviewDialog — what the list is measured against', () => {
     await mount(
       screen({ upstreamBase: { sha: 'c'.repeat(40), ref: 'origin/master' } }),
     );
+    expect(
+      document.querySelector('[data-slot="review-scope"]')?.textContent,
+    ).toBe('against origin/master');
+    await pick('How this is compared');
 
     expect(text()).toContain('Working tree against ' + 'c'.repeat(12));
     expect(text()).toContain('origin/master');
@@ -1176,6 +1283,8 @@ describe('ChangesReviewDialog — what the list is measured against', () => {
       }),
     );
 
+    expect(text()).toContain('Geniro cannot tell what changed');
+    await pick('How this is compared');
     expect(text()).toContain('nothing to compare against');
     expect(text()).not.toContain('0 files');
     expect(text()).not.toContain('Nothing has changed');
@@ -1188,6 +1297,10 @@ describe('ChangesReviewDialog — what the list is measured against', () => {
         upstreamBase: { sha: 'c'.repeat(40), ref: 'origin/main' },
       }),
     );
+    expect(
+      document.querySelector('[data-slot="review-scope"]')?.textContent,
+    ).toBe('only what is not committed yet');
+    await pick('How this is compared');
 
     expect(text()).toContain('moved off ' + 'a'.repeat(12));
     expect(text()).not.toContain('Working tree against ' + 'c'.repeat(12));
@@ -1219,8 +1332,8 @@ describe('ChangesReviewDialog — the thread’s other work folders', () => {
     );
 
     expect(text()).toContain('cw-1256-padding');
-    expect(text()).toContain('a worktree this chat’s agents worked in');
-    expect(text()).toContain('0 of 2 viewed');
+    expect(text()).toContain('a separate copy this chat’s agents worked in');
+    expect(document.querySelectorAll('[data-path="src/a.ts"]')).toHaveLength(2);
   });
 
   it('still lists a worktree when the thread’s own folder could not be read, and says why', async () => {
@@ -1242,7 +1355,7 @@ describe('ChangesReviewDialog — the thread’s other work folders', () => {
     expect(text()).toContain(
       'The commit this chat started at is no longer here.',
     );
-    expect(text()).toContain('src/a.ts');
+    expect(document.querySelector('[data-path="src/a.ts"]')).not.toBeNull();
     expect(text()).not.toContain('Nothing has changed in this folder');
   });
 
@@ -1492,6 +1605,28 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
     omitted: 0,
     hasPullRequests: true,
   });
+  const NOTE = change({ path: 'note.txt', status: 'untracked' });
+  /** The pull request beside a worktree, so both get a heading. */
+  const twoPlaces = (): ChangesPlan => {
+    const plan = treePlan();
+    return {
+      ...plan,
+      roots: [
+        ...plan.roots,
+        {
+          kind: 'folder',
+          key: 'folder:/work/notes',
+          reading: {
+            folder: '/work/notes',
+            primary: false,
+            changes: [NOTE],
+            upstreamBase: null,
+            pullRequest: null,
+          },
+        },
+      ],
+    };
+  };
   const items = (): HTMLElement[] => [
     ...document.querySelectorAll<HTMLElement>(
       '[role="tree"] [role="treeitem"]',
@@ -1517,8 +1652,36 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
-  it('roots the tree at the pull request, its files under their folders, and folds the pull request away on a press', async () => {
+  it('gives a lone pull request no heading: the title names it and ⋯ opens it', async () => {
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
     await mount(screen({ plan: treePlan() }));
+
+    expect(item('#2')).toBeUndefined();
+    expect(document.querySelector('[data-slot="review-group-heading"]')).toBe(
+      null,
+    );
+    expect(
+      document.querySelector('[data-slot="review-scope"]')?.textContent,
+    ).toBe('#2 · merged · Tree work');
+
+    await pick('Open #2 on GitHub');
+    expect(opened.mock.calls[0]?.[0]).toBe(REF.url);
+    opened.mockRestore();
+  });
+
+  it('folds and unfolds every heading and folder from ⋯', async () => {
+    await mount(screen({ plan: twoPlaces() }));
+
+    await pick('Collapse all');
+    expect(items()).toHaveLength(2);
+
+    await pick('Expand all');
+    expect(item('guide.md')).not.toBeUndefined();
+    expect(item('note.txt')).not.toBeUndefined();
+  });
+
+  it('roots the tree at the pull request, its files under their folders, and folds the pull request away on a press', async () => {
+    await mount(screen({ plan: twoPlaces() }));
 
     const root = item('#2')!;
     expect(root.getAttribute('aria-level')).toBe('1');
@@ -1532,7 +1695,7 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
 
     expect(item('#2')?.getAttribute('aria-expanded')).toBe('false');
     expect(item('a.ts')).toBeUndefined();
-    expect(document.querySelector('[data-review-key]')).toBeNull();
+    expect(document.querySelector('[data-path="src/a.ts"]')).toBeNull();
   });
 
   describe('marks of what was viewed and commented', () => {
@@ -1550,18 +1713,18 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
     };
 
     it('ticks a viewed file, and its folder and pull request once every file inside is viewed', async () => {
-      await mount(screen({ plan: treePlan() }));
+      await mount(screen({ plan: twoPlaces() }));
 
-      await press(must('Viewed src/a.ts'));
+      await press(must('Mark as viewed src/a.ts'));
       expect(marks('a.ts').viewed).toBe(true);
       expect(marks('src').viewed).toBe(false);
       expect(marks('#2').viewed).toBe(false);
 
-      await press(must('Viewed src/b.ts'));
+      await press(must('Mark as viewed src/b.ts'));
       expect(marks('src').viewed).toBe(true);
       expect(marks('#2').viewed).toBe(false);
 
-      await press(must('Viewed docs/guide.md'));
+      await press(must('Mark as viewed docs/guide.md'));
       expect(marks('#2').viewed).toBe(true);
     });
 
@@ -1677,7 +1840,7 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
   });
 
   it('walks the tree with the arrow keys, folds with Left, unfolds with Right and opens a file with Enter', async () => {
-    await mount(screen({ plan: treePlan() }));
+    await mount(screen({ plan: twoPlaces() }));
     const root = item('#2')!;
 
     await key(root, 'ArrowLeft');
@@ -1693,44 +1856,44 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
     expect(item('a.ts')?.getAttribute('aria-selected')).toBe('false');
     expect(scrolled.mock.contexts.at(-1)).toBe(
       [...document.querySelectorAll('[data-review-key]')].find((element) =>
-        element.textContent?.includes('docs/guide.md'),
+        element.textContent?.includes('guide.md'),
       ),
     );
   });
 
   it('folds a pull request from its heading on a phone, which names its state', async () => {
     stubViewport(true);
-    await mount(screen({ plan: treePlan() }));
+    await mount(screen({ plan: twoPlaces() }));
 
     const heading = document.querySelector<HTMLButtonElement>(
       '[data-slot="review-group-heading"] button[aria-expanded]',
     )!;
     expect(heading.getAttribute('aria-expanded')).toBe('true');
     expect(heading.textContent).toContain('merged');
-    expect(document.querySelector('[data-review-key]')).not.toBeNull();
+    expect(text()).toContain('guide.md');
 
-    await act(async () => {
-      heading.click();
-    });
+    await press(heading);
 
     expect(heading.getAttribute('aria-expanded')).toBe('false');
-    expect(document.querySelector('[data-review-key]')).toBeNull();
+    expect(text()).not.toContain('guide.md');
+    expect(text()).toContain('note.txt');
   });
 
-  it('opens the same tree in a sheet from Files on a phone, and a pick shows that file', async () => {
+  it('lists the files flat on a phone, each with its folder and comments, and a press opens one', async () => {
     stubViewport(true);
-    await mount(screen({ plan: treePlan() }));
+    await mount(
+      screen({
+        plan: treePlan(),
+        review: review({ comments: [comment({ pullRequest: 'acme/web#2' })] }),
+      }),
+    );
+    const row = [
+      ...document.querySelectorAll('[data-slot="review-file-row"]'),
+    ].find((one) => one.textContent?.includes('a.ts'));
+    expect(row?.textContent).toContain('src');
+    expect(row?.textContent).toContain('1 comment, not sent');
 
-    await act(async () => {
-      document
-        .querySelector<HTMLButtonElement>('[data-slot="review-files-button"]')!
-        .click();
-    });
-    expect(item('#2')?.getAttribute('aria-expanded')).toBe('true');
-
-    await act(async () => {
-      item('guide.md')!.click();
-    });
+    await openOnPhone('guide.md');
 
     expect(text()).toContain('new guide');
     expect(text()).not.toContain('const b = 3;');
@@ -1741,7 +1904,7 @@ describe('ChangesReviewDialog — the file filter', () => {
   it('leaves the dialog buttons alone while the filter is typed, and narrows the list to the match', async () => {
     await mount(screen());
     const filter = document.querySelector<HTMLInputElement>(
-      'input[aria-label="Filter files"]',
+      'input[aria-label="Find a file"]',
     )!;
     const list = () =>
       document.querySelector('nav[aria-label="Changed files"]')!.textContent ??
@@ -1755,6 +1918,24 @@ describe('ChangesReviewDialog — the file filter', () => {
     expect(renderCounts.buttons).toBe(before);
     expect(list()).toContain('a.ts');
     expect(list()).not.toContain('b.ts');
+  });
+});
+
+describe('ChangesReviewDialog — leaving for another section', () => {
+  it('asks about a comment being typed, never about a search for a file', async () => {
+    await mount(screen());
+    await typeIntoFilter(
+      document.querySelector<HTMLInputElement>(
+        'input[aria-label="Find a file"]',
+      )!,
+      'src/a',
+    );
+    expect(overlaysHoldInput()).toBe(false);
+
+    const field = document.createElement('textarea');
+    document.querySelector('[data-slot="review-feed"]')!.append(field);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(overlaysHoldInput()).toBe(true);
   });
 });
 
@@ -1788,7 +1969,7 @@ describe('ChangesReviewDialog — the file list’s width', () => {
     expect(pane()!.style.width).toBe('248px');
   });
 
-  it('has no handle on a phone, where the files open in a sheet', async () => {
+  it('has no handle on a phone, where the files are the page', async () => {
     stubViewport(true);
     await mount(screen({ changes: [FILE_A] }));
 
@@ -1878,52 +2059,15 @@ describe('ChangesReviewDialog — QA round five', () => {
       ...document.querySelectorAll<HTMLElement>('[data-slot="review-group"]'),
     ].find((section) => section.getAttribute('data-group')?.endsWith(tail));
 
-  it('opens a phone on the file it names, above the pull requests that could not be read', async () => {
-    stubViewport(true);
-    await mount(
-      screen({ plan: { ...hostPlan, roots: [...hostPlan.roots].reverse() } }),
-    );
-    await settle();
-
-    expect(
-      [...document.querySelectorAll('[data-review-key],[data-group]')].map(
-        (one) => one.getAttribute('data-group') ?? 'the file',
-      ),
-    ).toEqual([
-      expect.stringMatching(/acme\/web#2$/),
-      'the file',
-      expect.stringMatching(/group\/api!9$/),
-    ]);
-  });
-
-  it('shows on a phone why a pull request with no files was not read, and goes to it from the Files sheet', async () => {
+  it('says on a phone, in the list, why a pull request with no files was not read', async () => {
     stubViewport(true);
     await mount(screen({ plan: hostPlan }));
     await settle();
 
-    const unread = frameOf('group/api!9');
-    expect(unread).not.toBeUndefined();
-    expect(unread!.textContent).toMatch(/glab/);
+    expect(frameOf('group/api!9')!.textContent).toMatch(/glab/);
     expect(
-      frameOf('acme/web#2')?.querySelector('[data-review-key]'),
+      frameOf('acme/web#2')?.querySelector('[data-slot="review-file-row"]'),
     ).not.toBeNull();
-
-    await press(
-      document.querySelector<HTMLElement>('[data-slot="review-files-button"]')!,
-    );
-    const root = [
-      ...document.querySelectorAll<HTMLElement>('[role="treeitem"]'),
-    ].find((one) => one.textContent?.includes('!9'))!;
-    await act(async () => {
-      root.click();
-    });
-
-    expect(
-      document
-        .querySelector('[data-slot="review-files-button"]')
-        ?.getAttribute('aria-expanded'),
-    ).toBe('false');
-    expect(scrolled.mock.contexts).toContain(frameOf('group/api!9'));
   });
 
   it('opens no comment editor in an archived thread and says why', async () => {
@@ -2127,34 +2271,32 @@ describe('ChangesReviewDialog — the commits of each group', () => {
       ),
     ].map((head) => head.textContent ?? '');
 
-  it('reads the thread’s folder past the base its changes are measured against and folds the commits', async () => {
+  it('lists the commits of the chat’s folder past the base its changes are measured against', async () => {
     listCommits.mockResolvedValue(answered([COMMIT]));
     await mount(screen());
+    expect(listCommits).not.toHaveBeenCalled();
+
+    await pick('Commits');
 
     expect(listCommits).toHaveBeenCalledExactlyOnceWith(FOLDER, BASE);
     expect(foldHeads()).toEqual(['Commits (1)']);
-    expect(document.querySelector('[data-slot="commit-row"]')).toBeNull();
-
-    await press(
-      document.querySelector<HTMLElement>(
-        '[data-slot="commits-fold"] > button',
-      )!,
-    );
-
     expect(
       document.querySelector('[data-slot="commit-row"]')?.textContent,
     ).toContain('feat: pad the total');
   });
 
-  it('keeps the fold on a phone-width screen', async () => {
+  it('opens the commits as a page over the list on a phone', async () => {
     stubViewport(true);
     listCommits.mockResolvedValue(answered([COMMIT]));
     await mount(screen());
 
+    await pick('Commits');
+
     expect(foldHeads()).toEqual(['Commits (1)']);
+    expect(document.querySelectorAll('[aria-label="Back"]')).toHaveLength(2);
   });
 
-  it('asks the host for a pull request’s commits only when its fold is opened', async () => {
+  it('asks the host for a pull request’s commits only when they are opened', async () => {
     const ref: PullRequestRef = {
       owner: 'acme',
       repo: 'web',
@@ -2188,13 +2330,8 @@ describe('ChangesReviewDialog — the commits of each group', () => {
 
     expect(getPullRequestCommits).not.toHaveBeenCalled();
     expect(listCommits).not.toHaveBeenCalled();
-    expect(foldHeads()).toEqual(['Commits']);
 
-    await press(
-      document.querySelector<HTMLElement>(
-        '[data-slot="commits-fold"] > button',
-      )!,
-    );
+    await pick('Commits');
 
     expect(getPullRequestCommits).toHaveBeenCalledExactlyOnceWith([ref]);
     expect(foldHeads()).toEqual(['Commits (2)']);
@@ -2217,18 +2354,6 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
 
     expect(text()).not.toContain('@@ -20,3 +20,4 @@');
     expect(text()).toContain('@@ -1,2 +1,2 @@');
-  });
-
-  it('shows the file a phone was reading', async () => {
-    stubViewport(true);
-    await mount(screen());
-    await press(must('Next file'));
-    expect(text()).toContain('@@ -1,2 +1,2 @@');
-
-    await reopen(screen());
-
-    expect(text()).toContain('@@ -1,2 +1,2 @@');
-    expect(text()).not.toContain('@@ -20,3 +20,4 @@');
   });
 
   it('scrolls a wide screen back to the file that was picked', async () => {
@@ -2606,9 +2731,15 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
     ])('returns %s to the line being read', async (_client, narrow) => {
       stubViewport(narrow);
       await mount(screen());
+      if (narrow) {
+        await openOnPhone('a.ts');
+      }
       await scrollTo(50);
 
       await reopen(screen());
+      if (narrow) {
+        await openOnPhone('a.ts');
+      }
 
       expect(feed().scrollTop).toBe(50);
     });
@@ -2671,9 +2802,11 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
     it('stays at the top of the file once that line is gone', async () => {
       stubViewport(true);
       await mount(screen());
+      await openOnPhone('a.ts');
       await scrollTo(50);
 
       await reopen(withDiff('+const b = 3;', '+const b = 30;'));
+      await openOnPhone('a.ts');
 
       expect(feed().scrollTop).toBe(0);
     });
@@ -3064,7 +3197,7 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     it('unfolds a file marked Viewed', async () => {
       const ctl = review({ comments: [onB] });
       await mount(screen({ review: ctl }));
-      await press(must('Viewed src/b.ts'));
+      await press(must('Mark as viewed src/b.ts'));
       await unmount();
 
       await mount(screen({ review: ctl, focusComment: 3 }));
@@ -3118,7 +3251,11 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
       await mount(screen({ review: review({ readError: 'fetch failed' }) }));
 
       const line = document.querySelector('[data-slot="failed-reads"]')!;
-      const feed = document.querySelector('[data-slot="review-feed"]')!;
+      const feed = document.querySelector(
+        narrow
+          ? '[data-slot="review-files-page"]'
+          : '[data-slot="review-feed"]',
+      )!;
       expect(
         feed.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).not.toBe(0);

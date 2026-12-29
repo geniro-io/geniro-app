@@ -19,7 +19,7 @@ export interface SystemChatSource {
 
 /** How the Chats list and a system chat's header name each kind. */
 export const SYSTEM_CHAT_LABELS: Record<SystemChatKind, string> = {
-  thread_analysis: 'Thread analysis',
+  thread_analysis: 'Chat analysis',
   team_analysis: 'Team analysis',
   system_analysis: 'System analysis',
   builder: 'Team builder',

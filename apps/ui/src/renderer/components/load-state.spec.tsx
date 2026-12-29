@@ -43,7 +43,7 @@ function render(
 
 describe('LoadFailed Retry on a phone', () => {
   it.each(['block', 'inline'] as const)(
-    'stretches its press target to 40px by the shared box in the %s layout and keeps the button’s own size',
+    'stretches its press target to 44px by the shared box in the %s layout and keeps the button’s own size',
     (layout) => {
       ({ root, container } = openRoot());
       act(() => {

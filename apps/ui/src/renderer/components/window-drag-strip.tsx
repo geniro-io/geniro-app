@@ -1,3 +1,5 @@
+import { isRemoteRuntime } from '../remote/remote-session';
+
 /**
  * A drag handle across the top of the window, for the screens that have no
  * chrome of their own.
@@ -20,7 +22,10 @@
  * are horizontally centred with wide margins, so the lights sit over empty
  * background.
  */
-export function WindowDragStrip(): React.JSX.Element {
+export function WindowDragStrip(): React.JSX.Element | null {
+  if (isRemoteRuntime()) {
+    return null;
+  }
   return (
     <div
       data-slot="window-drag-strip"

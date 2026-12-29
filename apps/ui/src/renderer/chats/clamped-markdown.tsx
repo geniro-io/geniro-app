@@ -34,7 +34,8 @@ export function isLongMarkdown(text: string, lines: number): boolean {
 
 /**
  * Any content clamped to a few lines with a bottom fade and a Show more / Show
- * less toggle, remembered within the thread. `long` says whether the content
+ * less toggle, remembered within the thread; in the gallery its last line ends
+ * in an ellipsis and stays readable. `long` says whether the content
  * runs past the clamp; the caller judges it from what it draws.
  */
 export function ClampedBlock({
@@ -69,14 +70,21 @@ export function ClampedBlock({
       <div
         className={cn(clamped && 'overflow-clip')}
         style={
-          clamped
+          clamped && gallery
             ? {
-                maxHeight: `${lines * 1.8}em`,
-                maskImage: 'linear-gradient(to bottom, black 40%, transparent)',
-                WebkitMaskImage:
-                  'linear-gradient(to bottom, black 40%, transparent)',
+                display: '-webkit-box',
+                WebkitBoxOrient: 'vertical',
+                WebkitLineClamp: lines,
               }
-            : undefined
+            : clamped
+              ? {
+                  maxHeight: `${lines * 1.8}em`,
+                  maskImage:
+                    'linear-gradient(to bottom, black 40%, transparent)',
+                  WebkitMaskImage:
+                    'linear-gradient(to bottom, black 40%, transparent)',
+                }
+              : undefined
         }>
         {children}
       </div>

@@ -209,7 +209,7 @@ const FIELDS: Record<string, DictatedField> = {
   },
   'the same prompt in its own window': {
     element: schedule,
-    open: () => press('Expand Prompt'),
+    open: () => press('Expand What to do'),
     selector: '[data-slot="md-editor"] textarea, .w-md-editor textarea',
     before: 'Run the check',
   },

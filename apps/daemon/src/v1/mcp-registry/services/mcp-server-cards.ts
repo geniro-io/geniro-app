@@ -48,12 +48,10 @@ import { McpRegistryService } from './mcp-registry.service';
 import { McpServerStoreService } from './mcp-server-store.service';
 
 const KEYS_NOTICE =
-  'The agent never sees a key: you type each one on the MCP servers page, where it goes to the macOS Keychain.';
+  'The agent never sees a key: you type each one on the Connections page, where it goes to the macOS Keychain.';
 
 function whereOf(projectName: string | null): string {
-  return projectName === null
-    ? 'Global — every chat and team'
-    : `Project ${projectName}`;
+  return projectName === null ? 'Every project' : `Project ${projectName}`;
 }
 
 function runsNotice(server: Pick<McpServerFile, 'kind'>): string {
@@ -95,7 +93,7 @@ export class SaveMcpServerCard
       return {
         ok: false,
         code: 'MCP_SERVER_INVALID',
-        message: `${args.name}'s file does not read (${current.error ?? 'invalid'}): the user fixes it on the MCP servers page`,
+        message: `${args.name}'s file does not read (${current.error ?? 'invalid'}): the user fixes it on the Connections page`,
       };
     }
     const read = saveInputOf(args, current?.value ?? null);
@@ -159,7 +157,7 @@ export class SaveMcpServerCard
           resource: 'mcp_server',
           action: current === null ? 'create' : 'change',
           name: args.name,
-          summary: `${current === null ? 'Add' : 'Change'} MCP server ${args.name} (${projectName === null ? 'global' : `project ${projectName}`})`,
+          summary: `${current === null ? 'Add' : 'Change'} connection ${args.name} (${projectName === null ? 'global' : `project ${projectName}`})`,
           primary: current === null ? 'Add and approve' : 'Save and approve',
           rows,
           ...(changes.length === 0 ? {} : { changes }),
@@ -208,7 +206,7 @@ export class SaveMcpServerCard
       if (written.text !== text) {
         return {
           status: 'not-saved',
-          reason: `${name} was saved but reads differently from the card, so it was not approved: the user reviews it on the MCP servers page`,
+          reason: `${name} was saved but reads differently from the card, so it was not approved: the user reviews it on the Connections page`,
         };
       }
       await this.registry.approve(projectId, name, written.hash);
@@ -309,7 +307,7 @@ export class DeleteMcpServerCard
     if (copiesOff.length > 0) {
       consequences.push({
         kind: 'affected',
-        label: "Its copies in your CLIs load again on Geniro's turns",
+        label: "Its copies in your agent apps load again on Geniro's turns",
         detail: copiesOff
           .map(
             (from) =>
@@ -327,7 +325,7 @@ export class DeleteMcpServerCard
           resource: 'mcp_server',
           action: 'delete',
           name: stored.key,
-          summary: `Delete MCP server ${stored.key} (${projectName === null ? 'global' : `project ${projectName}`})`,
+          summary: `Delete connection ${stored.key} (${projectName === null ? 'global' : `project ${projectName}`})`,
           primary: 'Delete server',
           rows: [
             { label: 'Where', value: whereOf(projectName) },
@@ -433,7 +431,7 @@ export class SwitchMcpServerCard
             resource: 'mcp_server',
             action: 'change',
             name: stored.key,
-            summary: `Turn MCP server ${stored.key} ${word(args.on).toLowerCase()} (${projectName === null ? 'global' : `project ${projectName}`})`,
+            summary: `Turn connection ${stored.key} ${word(args.on).toLowerCase()} (${projectName === null ? 'global' : `project ${projectName}`})`,
             primary: args.on ? 'Turn on' : 'Turn off',
             changes: [
               {
@@ -497,7 +495,7 @@ export class SwitchMcpServerCard
           resource: 'mcp_server',
           action: 'change',
           name: args.name,
-          summary: `Turn MCP server ${args.name} ${word(args.on).toLowerCase()} in project ${named.name}`,
+          summary: `Turn connection ${args.name} ${word(args.on).toLowerCase()} in project ${named.name}`,
           primary: args.on ? 'Turn on' : 'Turn off',
           changes: [
             {
@@ -629,7 +627,7 @@ export class MoveMcpServersCard
         return {
           ok: false,
           code: 'KEY_IN_ARGUMENTS',
-          message: `${server.name} has a key written into its address or command line: the user adds it by hand on the MCP servers page, with the key in a secret field`,
+          message: `${server.name} has a key written into its address or command line: the user adds it by hand on the Connections page, with the key in a secret field`,
         };
       }
       let item: McpMoveItem = {
@@ -639,7 +637,7 @@ export class MoveMcpServersCard
       let where: string;
       if (wanted.to === 'global') {
         item = { ...item, toGlobal: true };
-        where = 'Global';
+        where = 'Every project';
       } else if (wanted.to === 'project' || wanted.project !== undefined) {
         const projectId =
           wanted.project ?? (await this.agent.runProjectId(runId));
@@ -666,7 +664,7 @@ export class MoveMcpServersCard
       } else {
         where =
           server.destination === 'global'
-            ? 'Global'
+            ? 'Every project'
             : `Project ${server.projectName ?? ''}`.trim();
       }
       if (
@@ -722,7 +720,7 @@ export class MoveMcpServersCard
     ];
     if (copies.length > 0) {
       notices.push(
-        `Their copies in your CLIs are switched off on Geniro's turns: ${[...new Set(copies)].join(', ')}.`,
+        `Their copies in your agent apps are switched off on Geniro's turns: ${[...new Set(copies)].join(', ')}.`,
       );
     }
     return {
@@ -734,8 +732,8 @@ export class MoveMcpServersCard
           resource: 'mcp_server',
           action: 'import',
           name:
-            plan.length === 1 ? (names[0] ?? '') : `${plan.length} MCP servers`,
-          summary: `Move ${names.join(', ')} from the CLIs into Geniro`,
+            plan.length === 1 ? (names[0] ?? '') : `${plan.length} connections`,
+          summary: `Move ${names.join(', ')} from your agent apps into Geniro`,
           primary:
             plan.length === 1
               ? 'Move and approve'
@@ -747,9 +745,9 @@ export class MoveMcpServersCard
             ? {
                 option: {
                   answer: MCP_MOVE_COPY_KEYS_ANSWER,
-                  label: 'Copy keys from the CLI config',
+                  label: 'Copy keys from the agent app',
                   detail:
-                    'Geniro reads them from the CLI config straight into the macOS Keychain; the agent never sees them.',
+                    'Geniro reads them from the agent app’s settings straight into the macOS Keychain; the agent never sees them.',
                 },
               }
             : {}),
@@ -777,7 +775,9 @@ export class MoveMcpServersCard
           server.target !== target ||
           movedFileHashOf(server) !== file
         ) {
-          skipped.push(`${name}: changed in the CLI since the card was shown`);
+          skipped.push(
+            `${name}: changed in the agent app since the card was shown`,
+          );
         } else {
           moving.push(item);
         }

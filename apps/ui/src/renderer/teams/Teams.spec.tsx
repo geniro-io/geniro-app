@@ -15,6 +15,7 @@ import {
   savedAgentOf,
   savedAgentWire,
 } from '../__fixtures__/team-files';
+import { NO_METRICS } from '../__fixtures__/team-stats';
 import { DEV_TEAM_VERSIONS } from '../__fixtures__/team-versions';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
@@ -28,6 +29,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -49,6 +51,7 @@ import {
   createBeforeSendGuards,
 } from '../chats/before-send-guards';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
+import { type CameFrom, CameFromContext } from '../components/came-from';
 import type * as expandableTextareaModule from '../components/expandable-textarea';
 import type * as personCardModule from '../components/person-card';
 import type * as daemonApiModule from '../daemon-api';
@@ -629,6 +632,7 @@ beforeEach(() => {
     },
     days: [],
     byMember: [],
+    metrics: NO_METRICS,
   }));
   openProject.mockReset();
   readTeamHealth.mockReset().mockImplementation(async ({ slug }) => ({
@@ -657,6 +661,7 @@ beforeEach(() => {
 
 afterEach(() => {
   runtime.remote = false;
+  cameFrom = null;
   act(() => root.unmount());
   container.remove();
   document.body.innerHTML = '';
@@ -669,6 +674,7 @@ afterEach(() => {
 const onOpenThread = vi.fn();
 const onOpenAgent = vi.fn();
 const onOpenKnowledge = vi.fn();
+let cameFrom: CameFrom | null = null;
 /** The app's before-send guards; the page registers its builder guard on them. */
 let guards: BeforeSendGuards = createBeforeSendGuards();
 
@@ -677,27 +683,29 @@ async function paint(
   firstLaunch?: TeamLaunch,
   onFirstLaunchHandled?: () => void,
   open?: { request: string | null; onHandled: () => void },
-  phoneHomeSignal?: number,
+  homeSignal?: number,
 ): Promise<void> {
   await act(async () => {
     root.render(
       <InTheShell>
         <NoticeHostProvider>
           <BeforeSendGuardsContext.Provider value={guards}>
-            <Teams
-              handle={HANDLE}
-              client={client}
-              active={active}
-              firstLaunch={firstLaunch}
-              onFirstLaunchHandled={onFirstLaunchHandled}
-              openRequest={open?.request ?? null}
-              onOpenRequestHandled={open?.onHandled}
-              onOpenProject={openProject}
-              onOpenThread={onOpenThread}
-              onOpenAgent={onOpenAgent}
-              onOpenKnowledge={onOpenKnowledge}
-              phoneHomeSignal={phoneHomeSignal}
-            />
+            <CameFromContext value={cameFrom}>
+              <Teams
+                handle={HANDLE}
+                client={client}
+                active={active}
+                firstLaunch={firstLaunch}
+                onFirstLaunchHandled={onFirstLaunchHandled}
+                openRequest={open?.request ?? null}
+                onOpenRequestHandled={open?.onHandled}
+                onOpenProject={openProject}
+                onOpenThread={onOpenThread}
+                onOpenAgent={onOpenAgent}
+                onOpenKnowledge={onOpenKnowledge}
+                homeSignal={homeSignal}
+              />
+            </CameFromContext>
           </BeforeSendGuardsContext.Provider>
           <NoticeHost />
         </NoticeHostProvider>
@@ -782,10 +790,26 @@ async function edit(): Promise<void> {
   await pickOption('Member ');
 }
 
+/** A field of the open stage, by its label. */
+function stageField(label: string): HTMLInputElement | HTMLTextAreaElement {
+  const found = [
+    ...container.querySelectorAll<HTMLLabelElement>(
+      '[data-slot="stage-sheet"] label',
+    ),
+  ].find((candidate) => candidate.textContent === label);
+  if (found === undefined) {
+    throw new Error(`no stage field ${label}`);
+  }
+  return document.getElementById(found.htmlFor) as
+    HTMLInputElement | HTMLTextAreaElement;
+}
+
 /** Pick a row of the open picker or menu by its text. */
 async function pickOption(label: string): Promise<void> {
   const row = [
-    ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ...document.body.querySelectorAll<HTMLElement>(
+      '[role="option"], [data-slot="bottom-sheet"] [role="menuitem"]',
+    ),
   ].find((option) => option.textContent?.includes(label));
   if (row === undefined) {
     throw new Error(`no option ${label}`);
@@ -875,13 +899,7 @@ const memberRowOf = (name: string): HTMLElement | null =>
 /** Opens one of the team's settings rows. */
 async function openSection(
   section:
-    | 'instructions'
-    | 'stages'
-    | 'knowledge'
-    | 'memory'
-    | 'stats'
-    | 'based'
-    | 'used-by',
+    'instructions' | 'knowledge' | 'memory' | 'stats' | 'first-read' | 'based',
 ): Promise<void> {
   const row = container.querySelector<HTMLButtonElement>(
     `[data-section-row="${section}"]`,
@@ -917,7 +935,9 @@ async function pickMemberActionOn(name: string, label: string): Promise<void> {
 async function pickMemberAction(name: string, label: string): Promise<void> {
   await press(`More actions for ${name}`);
   const row = [
-    ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ...document.body.querySelectorAll<HTMLElement>(
+      '[role="option"], [data-slot="bottom-sheet"][data-state="open"] [role^="menuitem"]',
+    ),
   ].find((option) => option.textContent?.includes(label));
   if (row === undefined) {
     throw new Error(`no member action ${label}`);
@@ -929,7 +949,6 @@ async function pickMemberAction(name: string, label: string): Promise<void> {
 
 /** Presses the first stage row, which opens the stages editor on that stage. */
 async function openFirstStage(): Promise<void> {
-  await openSection('stages');
   const row = container.querySelector<HTMLButtonElement>(
     '[data-slot="stage-card"]',
   );
@@ -946,11 +965,6 @@ const memberNames = (): (string | undefined)[] =>
   memberRowPresses().map((button) =>
     button.getAttribute('aria-label')?.replace(/^Open /, ''),
   );
-
-/** From a section back to the open team. */
-async function backToTeam(): Promise<void> {
-  await press('Dev Team');
-}
 
 /** The builder's header crumb: back to the team library. */
 async function backToTeams(): Promise<void> {
@@ -1001,6 +1015,47 @@ async function typeExtra(text: string): Promise<void> {
 }
 
 describe('Teams — the library list', () => {
+  it('says every team is listed when the projects did not load, and narrows to the kept project on Retry', async () => {
+    localStorage.setItem('geniro:teams-project', 'web');
+    listTeams.mockImplementation(async () => [
+      summary('dev-team', 'Dev Team'),
+      { ...summary('web-team', 'Web Team'), projectId: 'web' },
+    ]);
+    listProjects.mockRejectedValue(new Error('daemon away'));
+    await paint(true);
+    expect(container.textContent).toContain('Dev Team');
+    expect(container.textContent).toContain('Couldn’t load the projects');
+
+    listProjects.mockImplementation(async () => [
+      { id: 'web', name: 'acme-web', folder: '/repos/web', teamSlug: null },
+    ]);
+    await press('Retry');
+
+    expect(container.textContent).toContain('Web Team');
+    expect(container.textContent).not.toContain('Dev Team');
+    expect(container.textContent).not.toContain('Couldn’t load');
+  });
+
+  it('says so with All projects chosen too, and keeps that choice on Retry', async () => {
+    listTeams.mockImplementation(async () => [
+      summary('dev-team', 'Dev Team'),
+      { ...summary('web-team', 'Web Team'), projectId: 'web' },
+    ]);
+    listProjects.mockRejectedValue(new Error('daemon away'));
+    await paint(true);
+    expect(container.textContent).toContain('Couldn’t load the projects');
+
+    listProjects.mockImplementation(async () => [
+      { id: 'web', name: 'acme-web', folder: '/repos/web', teamSlug: null },
+    ]);
+    await press('Retry');
+
+    expect(container.textContent).toContain('Dev Team');
+    expect(container.textContent).toContain('Web Team');
+    expect(container.textContent).toContain('All projects');
+    expect(container.textContent).not.toContain('Couldn’t load');
+  });
+
   /**
    * The library is `*.team.yaml` on disk, and this screen stays MOUNTED while
    * hidden so an unsaved builder edit survives a glance at Chats. Without a
@@ -1441,18 +1496,22 @@ describe('Teams — the projects that run it', () => {
       ] satisfies LibraryPlace[],
     }));
     await openBuilder();
-    await openSection('used-by');
 
-    const row = [...container.querySelectorAll('button')].find((button) =>
-      button.textContent?.includes('Manifest'),
-    );
-    await act(async () => row!.click());
+    const links = container.querySelector('[data-slot="foot-links"]');
+    expect(links?.textContent).toContain('Default for Manifest');
+    await act(async () => links!.querySelector('button')!.click());
 
     expect(openProject).toHaveBeenCalledWith('p1');
   });
+
+  it('draws no line when no project defaults to it', async () => {
+    await openBuilder();
+
+    expect(container.querySelector('[data-slot="foot-links"]')).toBeNull();
+  });
 });
 
-describe('Teams — the Change with chat control', () => {
+describe('Teams — the Edit by chatting control', () => {
   beforeEach(() => {
     client = fakeClient();
   });
@@ -1460,7 +1519,7 @@ describe('Teams — the Change with chat control', () => {
   it('sets up a new chat when the team has none, then starts it on the agent picked and opens it', async () => {
     await openBuilder();
 
-    await press('Change with chat');
+    await press('Edit by chatting');
 
     expect(listTeamChats).toHaveBeenCalledWith({ slug: 'dev-team' });
     expect(
@@ -1497,7 +1556,7 @@ describe('Teams — the Change with chat control', () => {
     }));
     await openBuilder();
 
-    await press('Change with chat');
+    await press('Edit by chatting');
 
     const latest = document.querySelector('[data-slot="change-chat-latest"]');
     expect(latest?.textContent).toContain('Chat from');
@@ -1522,7 +1581,7 @@ describe('Teams — the Change with chat control', () => {
   });
 
   const control = (): HTMLButtonElement =>
-    container.querySelector('[aria-label="Change with chat"]')!;
+    container.querySelector('[aria-label="Edit by chatting"]')!;
   const shown = (slot: string): HTMLElement | null =>
     document.querySelector(`[data-slot="${slot}"]`);
 
@@ -1532,7 +1591,7 @@ describe('Teams — the Change with chat control', () => {
     );
     await openBuilder();
 
-    await press('Change with chat');
+    await press('Edit by chatting');
 
     expect(shown('change-chat-failed')!.textContent).toContain('boom');
     expect(shown('change-chat-chooser')).toBeNull();
@@ -1548,7 +1607,7 @@ describe('Teams — the Change with chat control', () => {
 
 /**
  * A question or approval card the builder chat's agent raises is a turn
- * waiting on an answer. The Change with chat control carries the mark while it
+ * waiting on an answer. The Edit by chatting control carries the mark while it
  * waits, so the page says so without the chat on screen.
  */
 describe('Teams — the chat agent waiting on the user', () => {
@@ -1559,7 +1618,7 @@ describe('Teams — the chat agent waiting on the user', () => {
     client = fakeClient();
   });
 
-  it('marks the Change with chat control while the followed chat waits for an answer', async () => {
+  it('marks the Edit by chatting control while the followed chat waits for an answer', async () => {
     await openBuilder();
     await startTurn();
 
@@ -1568,7 +1627,7 @@ describe('Teams — the chat agent waiting on the user', () => {
     expect(mark()).not.toBeNull();
     expect(
       container.querySelector(
-        '[aria-label="Change with chat — the agent is waiting for your answer"]',
+        '[aria-label="Edit by chatting — the agent is waiting for your answer"]',
       ),
     ).not.toBeNull();
 
@@ -1753,7 +1812,7 @@ describe('Teams — edits made while the chat agent works', () => {
     await openBuilder();
     await startTurn();
 
-    await menuRow('Versions…');
+    await menuRow('Versions');
     await press('Show version 5d06e8b7');
 
     expect(document.body.textContent).toContain(
@@ -1765,24 +1824,30 @@ describe('Teams — edits made while the chat agent works', () => {
     expect(restore?.disabled).toBe(true);
   });
 
-  it('does not leave over held-back edits — it asks, and leaves only on Discard', async () => {
-    await openBuilder();
-    await startTurn();
-    await edit();
+  it.each([
+    ['the crumb', backToTeams],
+    ['the ‹ before it', () => press('Back to Teams')],
+  ])(
+    'does not leave by %s over held-back edits — it asks, and leaves only on Discard',
+    async (_way, leave) => {
+      await openBuilder();
+      await startTurn();
+      await edit();
 
-    await backToTeams();
+      await leave();
 
-    expect(inBuilder()).toBe(true);
-    expect(document.body.textContent).toContain('Leave without saving?');
-    expect(document.body.textContent).toContain(
-      'The chat agent is still editing this team',
-    );
-    expect(saveTeamDefinition).not.toHaveBeenCalled();
+      expect(inBuilder()).toBe(true);
+      expect(document.body.textContent).toContain('Leave without saving?');
+      expect(document.body.textContent).toContain(
+        'The chat agent is still editing this team',
+      );
+      expect(saveTeamDefinition).not.toHaveBeenCalled();
 
-    await press('Discard changes');
+      await press('Discard changes');
 
-    expect(inBuilder()).toBe(false);
-  });
+      expect(inBuilder()).toBe(false);
+    },
+  );
 });
 
 describe('Teams — a save the daemon refused', () => {
@@ -1802,6 +1867,34 @@ describe('Teams — a save the daemon refused', () => {
 });
 
 describe('Teams — leaving the builder', () => {
+  it('goes back where a link opened the team, once its edits are written or given up', async () => {
+    const go = vi.fn();
+    cameFrom = {
+      view: 'teams',
+      id: 'dev-team',
+      label: 'the project',
+      page: 'Acme',
+      fromView: 'projects',
+      go,
+      forget: vi.fn(),
+    };
+    saveTeamDefinition.mockRejectedValue(new Error('disk full'));
+    await openBuilder();
+    await edit();
+
+    await press('Back to the project');
+    expect(document.body.textContent).toContain('Leave without saving?');
+    expect(go).not.toHaveBeenCalled();
+
+    await press('Discard changes');
+    expect(go).toHaveBeenCalledOnce();
+
+    await openBuilder();
+    await press('Acme');
+    expect(inBuilder()).toBe(false);
+    expect(go).toHaveBeenCalledTimes(2);
+  });
+
   it('stays, with the reason on screen, when the last save was refused', async () => {
     saveTeamDefinition.mockRejectedValue(
       new Error('daemon PUT failed (400): {"code":"ENOSPC"}'),
@@ -1838,7 +1931,10 @@ describe('Teams — leaving the builder', () => {
     expect(pageOfEntry()).toEqual(expect.stringMatching(/^team-member:/));
     await afterPopstate(() => history.back(), 'closing the sheet');
     await wait(50);
-    expect(pageOfEntry()).toEqual(expect.stringMatching(/^team:/));
+    expect(
+      document.body.querySelector('[data-slot="member-sheet"]'),
+    ).toBeNull();
+    expect(inBuilder()).toBe(true);
 
     await afterPopstate(() => history.back(), 'the platform back');
     await wait(50);
@@ -1859,16 +1955,23 @@ describe('Teams — leaving the builder', () => {
       removeEventListener: () => undefined,
     }));
     history.replaceState(null, '');
+    const questionOf = (): Element | null =>
+      document.body.querySelector(
+        '[role="dialog"]:not([data-slot="bottom-sheet"])',
+      );
     await openBuilder();
     await edit();
     await pickMemberAction('Member 2', 'Take out of the team');
-    await wait(50);
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    await wait(200);
+    expect(
+      document.body.querySelector('[data-slot="bottom-sheet"]'),
+    ).toBeNull();
+    expect(questionOf()).not.toBeNull();
 
     await afterPopstate(() => history.back(), 'the platform back');
     await wait(50);
 
-    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(questionOf()).toBeNull();
     expect(
       document.body.querySelector('[data-slot="member-sheet"]'),
     ).not.toBeNull();
@@ -2012,6 +2115,23 @@ describe('Teams — an answer that arrives after the builder moved on', () => {
 });
 
 describe('Teams — the members', () => {
+  it('keeps one panel while it shows another member, so it slides in only when it opens', async () => {
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) =>
+      teamFile(
+        teamOf({ members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA' }] }),
+        { slug, hash: 'loaded-1' },
+      ),
+    );
+    await openBuilder();
+    await selectMember('Lead');
+    const panel = document.querySelector('[data-slot="side-sheet"]');
+
+    await selectMember('QA');
+
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBe(panel);
+    expect(panel?.textContent).toContain('QA');
+  });
+
   const STAGES = [
     {
       id: 'plan',
@@ -2081,17 +2201,19 @@ describe('Teams — the members', () => {
       container.querySelector('[data-slot="person-foot"]')?.textContent ?? '';
     await openBuilder();
 
-    expect(
-      container.querySelector('[data-slot="member-unsure"]'),
-    ).not.toBeNull();
     expect(foot()).toContain('Default model');
+    await selectMember('Lead');
+    expect(
+      container.querySelector('[data-slot="member-sheet-problems"]')
+        ?.textContent,
+    ).toContain('Sign in to claude');
 
     loggedIn = false;
     act(() => root.unmount());
     root = createRoot(container);
     await openBuilder();
 
-    expect(foot()).toContain('Sign in');
+    expect(foot()).toContain('Sign in to claude');
     expect(foot()).not.toContain('Default model');
   });
 
@@ -2100,9 +2222,7 @@ describe('Teams — the members', () => {
 
     await selectMember('Lead');
     await pickMemberAction('Lead', 'Take out of the team');
-    expect(document.body.textContent).toContain(
-      'It is responsible for the stage Plan.',
-    );
+    expect(document.body.textContent).toContain('It does the stage Plan.');
     await press('Take out');
     await wait(900);
 
@@ -2249,7 +2369,7 @@ describe('Teams — text typed just before a write or a read-back', () => {
     await selectMember('QA');
     await typeExtra('Tests changes.');
 
-    await menuRow('Versions…');
+    await menuRow('Versions');
     await press('Show version 5d06e8b7');
     await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
@@ -2301,9 +2421,8 @@ describe('Teams — who handles the first message', () => {
 
   it('hands the trigger to the member picked', async () => {
     await openBuilder();
-    await openSection('stages');
 
-    await press('First message goes to Lead');
+    await press('Starts with Lead');
     await pickOption('QA');
     await wait(900);
 
@@ -2336,12 +2455,11 @@ describe('Teams — stages and the lead', () => {
       ),
     );
     await openBuilder();
-    await openSection('stages');
 
     expect(container.querySelector('[data-slot="lead-mode"]')).toBeNull();
     expect(container.querySelector('[aria-label="Who leads"]')).toBeNull();
 
-    await press('First message goes to Lead');
+    await press('Starts with Lead');
     await pickOption('QA');
     await wait(900);
 
@@ -2382,7 +2500,7 @@ describe('Teams — instruction blocks', () => {
     ]);
 
     await press('Reaches Everyone');
-    await press('Picked members');
+    await press('Picked agents');
     await press('QA');
     await wait(900);
 
@@ -2511,6 +2629,7 @@ describe('Teams — a member’s CLI', () => {
     summary: '',
     details: [],
     icon: 'bot',
+    mark: null,
     callerEscalatesQuestions: false,
   });
 
@@ -2573,14 +2692,14 @@ describe('Teams — what a member’s panel says about its approvals and backups
     followUps: [],
   });
 
-  it('says so under Approvals when the member’s CLI does not offer its mode', async () => {
+  it('says so under Permissions when the member’s CLI does not offer its mode', async () => {
     getCapabilities.mockImplementation(capabilities(['ask']));
     await openBuilder();
     await selectMember('Lead');
 
     expect(
       document.querySelector('[data-slot="member-approval-note"]')?.textContent,
-    ).toContain('This CLI does not offer');
+    ).toContain('This agent app does not offer');
   });
 
   it('says nothing there while the CLI offers the mode', async () => {
@@ -2670,7 +2789,7 @@ describe('Teams — a member’s profile', () => {
     await openBuilder();
     await selectMember('Lead');
     await openAccountRow();
-    await pickOption('Choose config directory');
+    await pickOption('Choose settings folder');
     await selectMember('QA');
     await act(async () => {
       pickFolder('/profiles/picked');
@@ -2731,7 +2850,7 @@ describe('Teams — a member’s MCP switches', () => {
     // The listing is debounced behind a selection.
     await wait(700);
     await openView('tools');
-    await press('MCP servers');
+    await press('Connections');
   }
 
   const switchFor = (server: string): HTMLElement | null =>
@@ -2838,7 +2957,7 @@ describe('Teams — a member’s MCP switches', () => {
       ...container.querySelectorAll<HTMLButtonElement>(
         '[data-slot="member-sheet"] button',
       ),
-    ].find((button) => button.textContent?.trim() === 'Open MCP');
+    ].find((button) => button.textContent?.trim() === 'Open Connections');
     expect(sheetFix).toBeDefined();
     act(() => {
       sheetFix!.click();
@@ -2852,7 +2971,7 @@ describe('Teams — a member’s MCP switches', () => {
       document.body.querySelector<HTMLElement>(
         '[data-slot="mcp-row"][data-mcp-server="linear"] [data-slot="mcp-row-state"]',
       )?.title,
-    ).toBe('Off on Geniro’s turns: Geniro’s linear runs instead');
+    ).toBe('Off in Geniro’s chats: Geniro’s linear runs instead');
     const copySwitch = document.body.querySelector<HTMLElement>(
       '[aria-label="Load linear"]',
     );
@@ -2878,6 +2997,24 @@ describe('Teams — a member’s MCP switches', () => {
 });
 
 describe('Teams — a team’s stages', () => {
+  it('keeps one panel while another stage is picked, so it slides in only when it opens', async () => {
+    opens(STAGES);
+    await openBuilder();
+    const cards = (): HTMLButtonElement[] => [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="stage-card"]',
+      ),
+    ];
+    await act(async () => cards()[0]!.click());
+    const panel = document.querySelector('[data-slot="side-sheet"]');
+
+    await act(async () => cards()[1]!.click());
+
+    expect(panel).not.toBeNull();
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBe(panel);
+    expect(stageField('Title').value).toBe(STAGES[1]!.title);
+  });
+
   const STAGES = [
     { id: 'plan', title: 'Plan', goal: 'Plan agreed', next: ['build'] },
     { id: 'build', title: 'Build', goal: 'Built' },
@@ -2920,19 +3057,76 @@ describe('Teams — a team’s stages', () => {
     ).toBe(false);
   });
 
-  it('saves stages edited in the editor through autosave', async () => {
+  it('saves a stage as it is edited beside the list, with no button', async () => {
     opens(STAGES);
     await openBuilder();
 
     await openFirstStage();
-    const htmlFor = [...document.querySelectorAll('label')].find(
-      (label) => label.textContent === 'Title',
-    )!.htmlFor;
-    await type(document.getElementById(htmlFor) as HTMLInputElement, 'Plan it');
-    await press('Done');
-    await wait(900);
+    await type(stageField('Title'), 'Plan it');
+    await wait(1700);
 
     expect(lastSaved().stages?.[0]?.title).toBe('Plan it');
+  });
+
+  it('keeps a stage that cannot be saved, says why, and saves everything else with the last saved stages', async () => {
+    const file = diskFile(
+      teamOf({
+        members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA' }],
+        stages: STAGES,
+      }),
+    );
+    await openBuilder();
+    await openFirstStage();
+    await type(stageField('What to do'), 'Ask first.');
+    await wait(1700);
+    await type(stageField('Title'), '');
+    await wait(1700);
+
+    expect(saveStateOf()).toBe('error');
+    expect(
+      container.querySelector('[data-slot="stage-field-issue"]')?.textContent,
+    ).toBe('A stage needs a title');
+    expect(stageField('What to do').value).toBe('Ask first.');
+    expect(file.read().team.stages?.[0]).toMatchObject({
+      title: 'Plan',
+      howToWork: 'Ask first.',
+    });
+
+    await press('Close');
+    expect(
+      container.querySelector('[data-slot="stage-card"][data-error]'),
+    ).not.toBeNull();
+    await edit();
+    await wait(900);
+    expect(memberNames()).toContain('Member 2');
+    expect(file.read().team.members).toHaveLength(3);
+    expect(file.read().team.stages?.[0]?.title).toBe('Plan');
+    expect(saveStateOf()).toBe('error');
+
+    await backToTeams();
+    expect(document.body.textContent).toContain('Leave without saving?');
+    expect(document.body.textContent).toContain(
+      'the team keeps working with the last saved stages',
+    );
+  });
+
+  it('adds a stage after the last one and opens it on its title', async () => {
+    opens(STAGES);
+    await openBuilder();
+
+    await press('Add stage');
+
+    expect(stageField('Title').value).toBe('Stage 3');
+    expect(document.activeElement).toBe(stageField('Title'));
+    expect(saveStateOf()).toBe('error');
+    await type(stageField('Goal'), 'Shipped');
+    await wait(1700);
+    expect(lastSaved().stages?.map((stage) => stage.next)).toEqual([
+      ['build'],
+      [expect.any(String)],
+      undefined,
+    ]);
+    expect(saveStateOf()).toBe('saved');
   });
 });
 
@@ -2956,11 +3150,13 @@ describe('Teams — a team’s lessons setting', () => {
     await openBuilder();
     await openSection('memory');
 
-    await press('Off');
+    await press('Learn from finished chats');
+    await pickOption('Off');
     await wait(900);
     expect(lastSaved().lessons).toBe('off');
 
-    await press('Inherit');
+    await press('Learn from finished chats');
+    await pickOption('Same as project');
     await wait(900);
     expect('lessons' in lastSaved()).toBe(false);
   });
@@ -2985,13 +3181,13 @@ describe('Teams — commit marking', () => {
     opens(undefined);
     await openBuilder();
 
-    await press('Commit marking');
+    await press('Sign agents’ commits');
     await pickOption('Off');
     await wait(900);
     expect(lastDefinition().commitAttribution).toBe('off');
 
-    await press('Commit marking');
-    await pickOption('Inherit');
+    await press('Sign agents’ commits');
+    await pickOption('Same as Settings');
     await wait(900);
     expect('commitAttribution' in lastDefinition()).toBe(false);
   });
@@ -3079,6 +3275,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     expect(measureInstructionSizes).not.toHaveBeenCalled();
 
     await openSection('stats');
+    await openSection('first-read');
     await wait(700);
 
     expect(lastRequest().team.members.map((member) => member.id)).toEqual([
@@ -3104,6 +3301,7 @@ describe('Teams — a member’s always-on instruction size', () => {
   it('opens a member’s row into what its size is made of, a block by its title', async () => {
     await openBuilder();
     await openSection('stats');
+    await openSection('first-read');
     await wait(700);
     const row = [
       ...container.querySelectorAll('[data-slot="team-instruction-size-row"]'),
@@ -3180,7 +3378,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     ).toBe('Russian');
   });
 
-  it('shows on the Statistics page what each member’s fresh session starts with, per project', async () => {
+  it('shows behind What agents read first what each agent’s new session starts with, per project', async () => {
     measureFreshSessionBases.mockImplementation(async () => ({
       runsRead: 12,
       measuredAt: '2026-11-24T00:00:00.000Z',
@@ -3315,6 +3513,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     await wait(700);
     expect(measureFreshSessionBases).not.toHaveBeenCalled();
     await openSection('stats');
+    await openSection('first-read');
     await wait(700);
 
     expect(measureFreshSessionBases).toHaveBeenCalledWith(
@@ -3330,7 +3529,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     ).toBe('≈145k tokens');
     expect(block?.textContent).toContain('Geniro instructions~36k25%');
     expect(block?.textContent).toContain('Repository files~17.9k12%');
-    expect(block?.textContent).toContain('Added by the CLI~91.1k63%');
+    expect(block?.textContent).toContain('Added by the agent app~91.1k63%');
     expect(block?.textContent).toContain('3 requests');
     expect(
       block?.querySelector('[data-slot="fresh-session-mcp"]')?.textContent,
@@ -3353,10 +3552,10 @@ describe('Teams — a member’s always-on instruction size', () => {
       'Repository files: not measured — REPO-REASON.',
     );
     expect(pooled?.textContent).toContain(
-      'MCP servers: not measured — MCP-REASON.',
+      'Connections: not measured — MCP-REASON.',
     );
     expect(pooled?.textContent).toContain(
-      'Added by the CLI, repository files included',
+      'Added by the agent app, repository files included',
     );
     expect(
       [
@@ -3366,7 +3565,7 @@ describe('Teams — a member’s always-on instruction size', () => {
       ].map((row) => row.textContent),
     ).toEqual([
       'Geniro instructions: not measured — BLOCK-REASON.',
-      'Added by the CLI: not measured — REMAINDER-REASON.',
+      'Added by the agent app: not measured — REMAINDER-REASON.',
     ]);
     expect(
       primary?.querySelector('[data-slot="fresh-session-part-unmeasured"]'),
@@ -3379,10 +3578,31 @@ describe('Teams — a member’s always-on instruction size', () => {
 });
 
 describe('Teams — the builder header', () => {
+  it('offers Improve from past chats as a button of its own, and no longer in the menu', async () => {
+    await openBuilder();
+    await press('Team actions');
+
+    const rows = [...document.body.querySelectorAll('[role="option"]')].map(
+      (row) => row.textContent?.trim(),
+    );
+    expect(rows.filter((row) => row?.startsWith('Improve'))).toEqual([]);
+    expect(
+      container.querySelectorAll('[aria-label="Improve from past chats"]'),
+    ).toHaveLength(1);
+  });
+
+  it('says nothing about saving until something changes', async () => {
+    await openBuilder();
+
+    const state = container.querySelector('[data-slot="save-state"]')!;
+    expect(state.parentElement!.getAttribute('aria-hidden')).toBe('true');
+    expect(state.parentElement!.classList).toContain('opacity-0');
+  });
+
   it('sets up an analysis of the team’s runs over the last 7 days when it has none, then opens its chat', async () => {
     await openBuilder();
 
-    await menuRow('Analyze & improve…');
+    await press('Improve from past chats');
 
     expect(listTeamAnalyses).toHaveBeenCalledWith({ slug: 'dev-team' });
     expect(
@@ -3408,7 +3628,7 @@ describe('Teams — the builder header', () => {
     ]);
     await paint(true);
     await press('Open Dev Team');
-    await menuRow('Analyze & improve…');
+    await press('Improve from past chats');
     await backToTeams();
     await press('Open Docs');
 
@@ -3424,11 +3644,11 @@ describe('Teams — the builder header', () => {
     }));
     await openBuilder();
 
-    await menuRow('Analyze & improve…');
+    await press('Improve from past chats');
 
     const latest = document.querySelector('[data-slot="team-analysis-latest"]');
     expect(latest?.textContent).toContain('Analysis from');
-    expect(latest?.textContent).toContain('4 recommendations · 6 runs read');
+    expect(latest?.textContent).toContain('4 recommendations · 6 chats read');
     expect(onOpenThread).not.toHaveBeenCalled();
 
     await press('Continue');
@@ -3452,7 +3672,7 @@ describe('Teams — the builder header', () => {
     }));
     await openBuilder();
 
-    await menuRow('Analyze & improve…');
+    await press('Improve from past chats');
 
     expect(
       document.querySelector('[data-slot="team-analysis-archived"]')
@@ -3474,7 +3694,7 @@ describe('Teams — the builder header', () => {
     await openBuilder();
     expect(readTeamVersions).not.toHaveBeenCalled();
 
-    await menuRow('Versions…');
+    await menuRow('Versions');
 
     expect(readTeamVersions).toHaveBeenCalledWith({ slug: 'dev-team' });
     expect(document.body.textContent).toContain('0 runs · 0 versions');
@@ -3492,7 +3712,7 @@ describe('Teams — the builder header', () => {
     await openBuilder();
     const readsBefore = getTeam.mock.calls.length;
 
-    await menuRow('Versions…');
+    await menuRow('Versions');
     await press('Show version 5d06e8b7');
     await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
@@ -3521,7 +3741,7 @@ describe('Teams — the builder header', () => {
     });
     await openBuilder();
 
-    await menuRow('Versions…');
+    await menuRow('Versions');
     await press('Show version 5d06e8b7');
     await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
@@ -3786,7 +4006,7 @@ describe('Teams — an export with edits not yet written', () => {
   it('writes the held edits before it reads what the file holds, then writes the file picked', async () => {
     await openBuilder();
     await edit();
-    await menuRow('Export…');
+    await menuRow('Export to a file');
 
     expect(saveTeamDefinition.mock.invocationCallOrder[0]).toBeLessThan(
       getLibraryExportOptions.mock.invocationCallOrder[0]!,
@@ -3809,7 +4029,7 @@ describe('Teams — an export with edits not yet written', () => {
     });
     await openBuilder();
     await edit();
-    await menuRow('Export…');
+    await menuRow('Export to a file');
 
     expect(getLibraryExportOptions).not.toHaveBeenCalled();
     expect(saveStateOf()).toBe('error');
@@ -4136,16 +4356,37 @@ describe('Teams — the knowledge question of a delete from the library', () => 
 });
 
 describe('first team from onboarding', () => {
-  it('creates the example once, then opens it without starting a run', async () => {
-    const launch: TeamLaunch = {
-      route: 'team',
-      agent: 'codex',
-      teamMethod: 'example',
-      brief: '',
-    };
+  const launch = (
+    brief = '',
+    teamMethod: TeamLaunch['teamMethod'] = 'ai',
+  ): TeamLaunch => ({ route: 'team', agent: 'codex', teamMethod, brief });
+  const inDialog = (text: string): HTMLButtonElement =>
+    [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+    ].find((button) => button.textContent?.startsWith(text))!;
+  const pressInDialog = (text: string): Promise<void> =>
+    act(async () => inDialog(text).click());
+
+  it('asks how to start once the view is active, making nothing before a press; Cancel leaves the list', async () => {
     const handled = vi.fn();
-    await paint(true, launch, handled);
-    await paint(true, launch, handled);
+    const first = launch();
+    await paint(false, first, handled);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await paint(true, first, handled);
+    expect(inDialog('Start with an example')).toBeDefined();
+
+    await pressInDialog('Cancel');
+    await paint(true, first, handled);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(createTeam).not.toHaveBeenCalled();
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates the example and opens it without starting a run', async () => {
+    const handled = vi.fn();
+    await paint(true, launch(), handled);
+    await pressInDialog('Start with an example');
+
     expect(createTeam).toHaveBeenCalledTimes(1);
     expect(createTeam).toHaveBeenCalledWith({
       createTeamDto: { team: starterTeam('codex') },
@@ -4155,16 +4396,10 @@ describe('first team from onboarding', () => {
     expect(startTeamChat).not.toHaveBeenCalled();
   });
 
-  it('creates a one-member team for manual setup, on the chosen CLI, once the view is active', async () => {
-    const launch: TeamLaunch = {
-      route: 'team',
-      agent: 'codex',
-      teamMethod: 'graph',
-      brief: '',
-    };
-    await paint(false, launch);
-    expect(createTeam).not.toHaveBeenCalled();
-    await paint(true, launch);
+  it('Start empty creates a one-member team on the chosen agent', async () => {
+    await paint(true, launch());
+    await pressInDialog('Start empty');
+
     expect(createTeam).toHaveBeenCalledWith({
       createTeamDto: {
         team: {
@@ -4185,15 +4420,9 @@ describe('first team from onboarding', () => {
     expect(startTeamChat).not.toHaveBeenCalled();
   });
 
-  it('opens the builder chat on the brief typed at first launch, on the CLI chosen', async () => {
-    const launch: TeamLaunch = {
-      route: 'team',
-      agent: 'codex',
-      teamMethod: 'ai',
-      brief: 'Add a QA member',
-    };
-
-    await paint(true, launch, vi.fn());
+  it('opens the builder chat on the described job, a job typed in an older setup included', async () => {
+    await paint(true, launch('Add a QA member'), vi.fn());
+    await pressInDialog('Make the team');
 
     expect(startTeamChat).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -4201,8 +4430,65 @@ describe('first team from onboarding', () => {
         startTeamChatDto: expect.objectContaining({ agentKind: 'codex' }),
       }),
     );
-    expect(listTeamChats).not.toHaveBeenCalled();
     expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
+  });
+
+  it('keeps the dialog and the described job when the team could not be made', async () => {
+    createTeam.mockRejectedValueOnce(new Error('disk full'));
+    await paint(true, launch('Add a QA member'), vi.fn());
+    await pressInDialog('Make the team');
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('disk full');
+    expect(dialog.querySelector('textarea')?.value).toBe('Add a QA member');
+    expect(startTeamChat).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dialog and the described job when only the chat did not open, and tries the chat alone again', async () => {
+    const handled = vi.fn();
+    startTeamChat.mockRejectedValueOnce(new Error('service unavailable'));
+    await paint(true, launch('Add a QA member'), handled);
+    await pressInDialog('Make the team');
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('service unavailable');
+    expect(dialog.querySelector('textarea')?.value).toBe('Add a QA member');
+    expect(handled).not.toHaveBeenCalled();
+    expect(inDialog('Start with an example').disabled).toBe(true);
+
+    await pressInDialog('Open the chat');
+
+    expect(createTeam).toHaveBeenCalledTimes(1);
+    expect(startTeamChat).toHaveBeenCalledTimes(2);
+    expect(startTeamChat).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slug: 'first-team' }),
+    );
+    expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot be left while the team is being made', async () => {
+    let answer: (saved: { slug: string }) => void = () => {};
+    createTeam.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await paint(true, launch('Add a QA member'), vi.fn());
+    await pressInDialog('Make the team');
+
+    expect(inDialog('Cancel').disabled).toBe(true);
+    await act(async () => answer({ slug: 'first-team' }));
+    expect(onOpenThread).toHaveBeenCalledWith('run-1', 'Add a QA member');
+  });
+
+  it('starts on the way picked in an older setup, and makes nothing by itself', async () => {
+    await paint(true, launch('', 'example'));
+
+    expect(document.activeElement).toBe(inDialog('Start with an example'));
+    expect(createTeam).not.toHaveBeenCalled();
   });
 });
 
@@ -4287,7 +4573,7 @@ describe('Teams — a team another screen asked to open', () => {
         }),
     );
     await openBuilder();
-    await menuRow('Versions…');
+    await menuRow('Versions');
     await press('Show version 5d06e8b7');
     await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
@@ -4354,6 +4640,15 @@ describe('Teams — a save over a file changed outside the builder', () => {
       );
     });
     await openBuilder();
+    const read = getTeam.getMockImplementation()!;
+    getTeam.mockImplementation(async (request) => {
+      const file = (await read(request)) as TeamFileDto;
+      return {
+        ...file,
+        hash: 'elsewhere',
+        team: { ...file.team, description: 'Changed.' },
+      };
+    });
 
     await edit();
     await wait(900);
@@ -4648,30 +4943,26 @@ describe('Teams — an open team changed on another device', () => {
     expect(saveStateOf()).toBe('saved');
   });
 
-  describe('while the Stages dialog is open', () => {
+  describe('while a stage is edited', () => {
     const plan = { id: 'plan', title: 'Plan', goal: 'Agreed' };
     const review = { id: 'review', title: 'Review', goal: 'Reviewed' };
     const elsewhere = teamOf({
       stages: [{ ...plan, next: ['review'] }, review],
     });
+    const stagesNotice = (): string | null =>
+      container.querySelector('[data-slot="stages-changed-notice"]')
+        ?.textContent ?? null;
 
-    /** Opens the dialog, types in it, and lets `change` move the file under it. */
+    /** Opens a stage, types in it, and lets `change` move the file under it. */
     async function typedOver(
       change: (file: ReturnType<typeof diskFile>) => Promise<void>,
     ): Promise<ReturnType<typeof diskFile>> {
       const file = diskFile(teamOf({ stages: [plan] }));
       await openBuilder();
       await openFirstStage();
-      const howToWork = [...document.querySelectorAll('label')].find(
-        (label) => label.textContent === 'How to work',
-      );
-      await type(
-        document.getElementById(howToWork!.htmlFor) as HTMLTextAreaElement,
-        'Ask first.',
-      );
+      await type(stageField('What to do'), 'Ask first.');
       await change(file);
-      await press('Done');
-      await wait(900);
+      await wait(1700);
       return file;
     }
 
@@ -4680,6 +4971,11 @@ describe('Teams — an open team changed on another device', () => {
     ): Promise<void> => {
       file.write(elsewhere);
       await announceWrite();
+    };
+    const unannounced = async (
+      file: ReturnType<typeof diskFile>,
+    ): Promise<void> => {
+      file.write(elsewhere);
     };
     const byTheBuilderChat = async (
       file: ReturnType<typeof diskFile>,
@@ -4692,29 +4988,112 @@ describe('Teams — an open team changed on another device', () => {
 
     it.each([
       ['another device', byAnotherDevice],
+      ['another device, with no word of it', unannounced],
       ['the builder chat', byTheBuilderChat],
     ])(
-      'has Done ask instead of writing over the stages %s changed',
+      'asks whose stages stand instead of writing over the ones %s changed',
       async (_who, change) => {
         const file = await typedOver(change);
 
         expect(file.read().team).toEqual(elsewhere);
-        const question = [...document.querySelectorAll('[role="dialog"]')].at(
-          -1,
-        )!;
-        expect(question.textContent).toContain('The stages changed elsewhere');
-        expect(question.textContent).toContain(
-          'Added: “Review”. Changed: “Plan”.',
+        expect(saveStateOf()).toBe('error');
+        expect(stagesNotice()).toContain('The stages changed elsewhere');
+        expect(stagesNotice()).toContain(
+          'Plan · What to doMineAsk first.NewEmpty',
         );
+        expect(stagesNotice()).toContain('Plan · Next stageMineEmptyNewReview');
+        expect(stagesNotice()).toContain(
+          'ReviewMineNot in the listNewIn the list',
+        );
+        expect(stageField('What to do').value).toBe('Ask first.');
 
-        await act(async () => confirmInDialog('Save mine').click());
+        await press('Save mine');
         await wait(900);
         expect(file.read().team.stages).toEqual([
           { ...plan, howToWork: 'Ask first.' },
         ]);
+        expect(stagesNotice()).toBeNull();
         expect(saveStateOf()).toBe('saved');
       },
     );
+
+    it('takes the other side’s stages on Use the new ones', async () => {
+      const file = await typedOver(byAnotherDevice);
+
+      await press('Use the new ones');
+      await wait(900);
+
+      expect(stageField('What to do').value).toBe('');
+      expect(file.read().team).toEqual(elsewhere);
+      expect(saveStateOf()).toBe('saved');
+    });
+
+    it('keeps both when the other side changed something else', async () => {
+      const file = await typedOver(async (disk) => {
+        disk.write({ ...teamOf({ stages: [plan] }), description: 'Ships it.' });
+        await announceWrite();
+      });
+
+      expect(stagesNotice()).toBeNull();
+      expect(file.read().team).toMatchObject({
+        description: 'Ships it.',
+        stages: [{ ...plan, howToWork: 'Ask first.' }],
+      });
+    });
+
+    it('writes the goal two sides saved alike, never the one before it, while another stage is refused', async () => {
+      const line = [{ ...plan, next: ['review'] }, review];
+      const agreed = [{ ...line[0]!, goal: 'Agreed by both' }, review];
+      const file = diskFile({ ...WITH_QA, stages: line });
+      await openBuilder();
+      await openFirstStage();
+      await type(stageField('Goal'), 'Agreed by both');
+      file.write({ ...WITH_QA, stages: agreed });
+      await wait(1700);
+      expect(saveStateOf()).toBe('saved');
+
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[data-stage-id="review"]')!
+          .click(),
+      );
+      await type(stageField('Title'), '');
+      await wait(1700);
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('[data-slot="entry-card"]')!
+          .click(),
+      );
+      await pickOption('QA');
+      await wait(1700);
+
+      expect(file.read().team.triggers[0]?.member).toBe('qa');
+      expect(file.read().team.stages).toEqual(agreed);
+      expect(saveStateOf()).toBe('error');
+    });
+
+    it('still asks about the stages when Reload drops the other edits', async () => {
+      const file = diskFile(teamOf({ stages: [plan] }));
+      await openBuilder();
+      await edit();
+      await press('Close');
+      await openFirstStage();
+      await type(stageField('What to do'), 'Ask first.');
+      file.write(elsewhere);
+      await announceWrite();
+      await wait(1700);
+      expect(saveStateOf()).toBe('changed-elsewhere');
+      expect(stagesNotice()).toBeNull();
+
+      await press('Reload');
+      expect(stagesNotice()).toContain('The stages changed elsewhere');
+      await press('Save mine');
+      await wait(900);
+      expect(file.read().team.members).toHaveLength(1);
+      expect(file.read().team.stages).toEqual([
+        { ...plan, howToWork: 'Ask first.' },
+      ]);
+    });
   });
 
   it('reads again when a save landed before a slow read answered', async () => {
@@ -4892,15 +5271,6 @@ describe('Teams — a window that goes away over edits', () => {
     await selectMember('Lead');
     await typeExtra(text);
   };
-  const typeGoal = async (text: string): Promise<void> => {
-    const goal = [...document.querySelectorAll('label')].find(
-      (label) => label.textContent === 'Goal',
-    )!;
-    await type(
-      document.getElementById(goal.htmlFor) as HTMLTextAreaElement,
-      text,
-    );
-  };
   const quit = async (): Promise<string[]> => {
     const answers: string[][] = [];
     window.geniro.editsSaved = async (_id, unsaved) => {
@@ -4937,7 +5307,7 @@ describe('Teams — a window that goes away over edits', () => {
     expect(saveTeamDefinition).not.toHaveBeenCalled();
   });
 
-  it('asks before a quit or a closing tab drops the stages draft, until Done saves it', async () => {
+  it('writes a stage being typed before a quit, and asks about one that cannot be saved', async () => {
     const file = diskFile(
       teamOf({ stages: [{ id: 'plan', title: 'Plan', goal: 'Agreed' }] }),
     );
@@ -4946,51 +5316,34 @@ describe('Teams — a window that goes away over edits', () => {
     expect(await quit()).toEqual([]);
     expect(await leave()).toBe(false);
 
-    await typeGoal('Agreed by all');
-
-    expect(await quit()).toEqual(['the stages of the team “Dev Team”']);
-    expect(await leave()).toBe(true);
-    expect(saveTeamDefinition).not.toHaveBeenCalled();
-    expect(
-      document.querySelector('[data-slot="stages-dialog"]'),
-    ).not.toBeNull();
-
-    await press('Done');
+    await type(stageField('Goal'), 'Agreed by all');
     expect(await quit()).toEqual([]);
     expect(file.read().team.stages).toEqual([
       { id: 'plan', title: 'Plan', goal: 'Agreed by all' },
     ]);
+
+    await type(stageField('Goal'), '');
+    expect(await quit()).toEqual(['the team “Dev Team”']);
+    expect(await leave()).toBe(true);
+    expect(stageField('Title').value).toBe('Plan');
   });
 
   it('names a team of any length in words main takes, so the quit still asks', async () => {
-    const team = teamOf({
-      name: 'Long '.repeat(400).trim(),
-      stages: [{ id: 'plan', title: 'Plan', goal: 'Agreed' }],
-    });
-    diskFile(team);
+    diskFile(
+      teamOf({
+        name: 'Long '.repeat(400).trim(),
+        stages: [{ id: 'plan', title: 'Plan', goal: 'Agreed' }],
+      }),
+    );
     await openBuilder();
     await openFirstStage();
-    await typeGoal('Agreed by all');
+    await type(stageField('Goal'), '');
 
     const unsaved = await quit();
 
     expect(unsaved).toHaveLength(1);
-    expect(unsaved[0]).toMatch(/^the stages of the team “Long Long/);
+    expect(unsaved[0]).toMatch(/^the team “Long Long/);
     expect(unsavedEditsSchema.safeParse(unsaved).success).toBe(true);
-  });
-
-  it('asks nothing about a stages draft the user has discarded', async () => {
-    diskFile(
-      teamOf({ stages: [{ id: 'plan', title: 'Plan', goal: 'Agreed' }] }),
-    );
-    await openBuilder();
-    await openFirstStage();
-    await typeGoal('Agreed by all');
-    await press('Cancel');
-    await act(async () => confirmInDialog('Discard').click());
-
-    expect(await quit()).toEqual([]);
-    expect(await leave()).toBe(false);
   });
 
   it('writes typed text as a browser tab closes, and asks until it is on disk', async () => {
@@ -5038,7 +5391,6 @@ describe('Teams — the team page', () => {
     expect(
       container.querySelector('[data-slot="team-no-lead"]'),
     ).not.toBeNull();
-    await openSection('stages');
 
     const entry = (): HTMLButtonElement =>
       container.querySelector<HTMLButtonElement>('[data-slot="entry-card"]')!;
@@ -5046,15 +5398,13 @@ describe('Teams — the team page', () => {
     expect(entry().getAttribute('aria-invalid')).toBe('true');
     const describedBy = entry().getAttribute('aria-describedby')!;
     expect(document.getElementById(describedBy)?.textContent).toBe(
-      'Choose who receives the first message',
+      'Choose who takes the first message',
     );
-    await backToTeam();
     await selectMember('QA');
     await typeExtra('Reviews.');
     await wait(900);
     expect(saveTeamChanges).not.toHaveBeenCalled();
 
-    await openSection('stages');
     await act(async () => {
       entry().click();
     });
@@ -5088,7 +5438,7 @@ describe('Teams — the team page', () => {
               kind: 'profile_missing',
               level: 'error',
               message:
-                'The profile folder set for this member no longer exists.',
+                'The profile folder set for this agent no longer exists.',
               agent: 'claude',
               poolMember: null,
               configDir: '/gone',
@@ -5108,14 +5458,14 @@ describe('Teams — the team page', () => {
     expect(
       memberRowOf('Lead')?.querySelector('[data-slot="member-problem"]')
         ?.textContent,
-    ).toContain('Choose profile');
+    ).toContain('Choose account');
 
     await selectMember('Lead');
     expect(document.body.textContent).toContain(
-      'The profile folder set for this member no longer exists.',
+      'The profile folder set for this agent no longer exists.',
     );
     const fix = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Choose profile',
+      (button) => button.textContent === 'Choose account',
     )!;
     await act(async () => {
       fix.click();
@@ -5142,6 +5492,7 @@ describe('Teams — the team page', () => {
         notNeeded: 0,
       },
       days: [],
+      metrics: NO_METRICS,
       byMember: [
         {
           memberId: 'lead',
@@ -5178,7 +5529,7 @@ describe('Teams — the team page', () => {
     expect(readTeamFigures).toHaveBeenCalledWith({ slug: 'dev-team' });
     expect(
       container.querySelector('[data-section-row="stats"]')!.textContent,
-    ).toContain('7 runs');
+    ).toContain('7 chats');
     const opened = readTeamFigures.mock.calls.length;
     recordTurn();
     await wait(LIVE_REFRESH_DEBOUNCE_MS + 50);
@@ -5286,7 +5637,7 @@ describe('Teams — the phone’s Teams tab pressed again', () => {
     expect(openButton()).toBeDefined();
   });
 
-  it('keeps an open team on the desktop when the signal comes', async () => {
+  it('goes back to the library on the desktop too', async () => {
     await openBuilder();
     await wait(50);
     expect(inBuilder()).toBe(true);
@@ -5294,7 +5645,7 @@ describe('Teams — the phone’s Teams tab pressed again', () => {
     await paint(true, undefined, undefined, undefined, 1);
     await wait(50);
 
-    expect(inBuilder()).toBe(true);
+    expect(inBuilder()).toBe(false);
   });
 });
 
@@ -5331,46 +5682,55 @@ describe('Teams — a member’s model', () => {
 
 describe('the Mac’s file dialogs on a paired phone', () => {
   async function openImportRow(): Promise<HTMLButtonElement> {
-    await press('Teams actions');
+    await press('More team actions');
     return [
-      ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+      ...document.body.querySelectorAll<HTMLButtonElement>(
+        '[role="option"], [role="menuitem"]',
+      ),
     ].find((row) => row.textContent?.startsWith('Import'))!;
   }
 
   const exportRow = (): HTMLButtonElement | undefined =>
     [
       ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
-    ].find((row) => row.textContent?.startsWith('Export…'));
+    ].find((row) => row.textContent?.startsWith('Export to a file'));
 
   async function openLibrary(): Promise<void> {
     listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
     await paint(true);
   }
 
-  it('greys Import, says it works on the Mac, and never asks for the Mac’s dialog', async () => {
-    runtime.remote = true;
-    const pickTeamImport = vi.fn(async () => null);
-    window.geniro = createPreloadStub({ pickTeamImport });
-    await openLibrary();
+  it.each([
+    ['a wide paired screen', false],
+    ['a paired phone', true],
+  ])(
+    'on %s greys Import, says it works on the Mac, and never asks for the Mac’s dialog',
+    async (_where, phone) => {
+      if (phone) {
+        stubPhoneViewport();
+      }
+      runtime.remote = true;
+      const pickTeamImport = vi.fn(async () => null);
+      window.geniro = createPreloadStub({ pickTeamImport });
+      await openLibrary();
 
-    const button = await openImportRow();
-    await act(async () => {
-      button.click();
-    });
+      const button = await openImportRow();
+      await act(async () => {
+        button.click();
+      });
 
-    expect(button.disabled).toBe(true);
-    expect(button.textContent).toContain('On your Mac');
-    expect(pickTeamImport).not.toHaveBeenCalled();
-  });
+      expect(button.disabled).toBe(true);
+      expect(button.textContent).toContain('On your Mac');
+      expect(pickTeamImport).not.toHaveBeenCalled();
+    },
+  );
 
   it('leaves Import live on the Mac, with no caption', async () => {
     const pickTeamImport = vi.fn(async () => null);
     window.geniro = createPreloadStub({ pickTeamImport });
     await openLibrary();
 
-    const button = [...document.body.querySelectorAll('button')].find(
-      (entry) => entry.textContent === 'Import…',
-    )!;
+    const button = await openImportRow();
     await act(async () => {
       button.click();
     });
@@ -5577,8 +5937,8 @@ describe('Teams — a team based on another', () => {
       return {};
     });
 
-    await menuRow('Make independent…');
-    await press('Make independent');
+    await menuRow('Stop following Core Team');
+    await press('Stop following');
 
     expect(makeTeamIndependent).toHaveBeenCalledWith({ slug: 'dev-team' });
     expect(saveTeamChanges.mock.invocationCallOrder[0]).toBeLessThan(
@@ -5659,6 +6019,21 @@ describe('Teams — agents a team is made of', () => {
     expect(onOpenAgent).toHaveBeenCalledWith('nina');
   });
 
+  it('goes with the keyboard from the stages to the agents, and only then to the instructions', async () => {
+    await openBuilder();
+    const inOrder = [
+      '[data-slot="team-stages"]',
+      '[data-slot="add-person"]',
+      '[data-section-row="instructions"]',
+    ].map((selector) => container.querySelector(selector)!);
+
+    expect(
+      [...container.querySelectorAll('*')].filter((node) =>
+        inOrder.includes(node),
+      ),
+    ).toEqual(inOrder);
+  });
+
   it('offers a shared team’s new agent no single project, which the team could not take', async () => {
     listProjects.mockImplementation(async () => [
       { id: 'p1', name: 'Manifest', folder: '/repos/manifest' },
@@ -5669,7 +6044,7 @@ describe('Teams — agents a team is made of', () => {
     await act(async () =>
       document
         .querySelector<HTMLButtonElement>(
-          '[role="dialog"] [aria-label="Lives in"]',
+          '[role="dialog"] [aria-label="Available in"]',
         )!
         .click(),
     );
@@ -5689,11 +6064,11 @@ describe('Teams — agents a team is made of', () => {
     );
     await openBuilder();
 
-    await press('Commit marking');
+    await press('Sign agents’ commits');
     await pickOption('Off');
     await wait(900);
-    await press('Commit marking');
-    await pickOption('Inherit');
+    await press('Sign agents’ commits');
+    await pickOption('Same as Settings');
     await wait(900);
 
     expect(saveTeam).toHaveBeenCalledTimes(1);
@@ -5722,14 +6097,16 @@ describe('Teams — agents a team is made of', () => {
       return made;
     });
     await openBuilder();
-    await menuRow('New team based on this…');
+    await menuRow('Make a copy that follows this team');
     await press('Create');
 
     expect(createBasedTeam).toHaveBeenCalledWith({
       slug: 'dev-team',
       createBasedTeamDto: { name: 'Dev Team 2', projectId: null },
     });
-    expect(container.textContent).toContain('Based on Dev Team');
+    expect(container.textContent).toContain(
+      'FollowsWhat is different here is bold or markedDev Team',
+    );
   });
 
   it('refuses to delete a team something names, and lists what does', async () => {
@@ -5811,6 +6188,56 @@ describe('Teams — agents a team is made of', () => {
     expect(moveKnowledge).toHaveBeenCalledWith({
       id: 'k1',
       moveKnowledgeDto: { to: 'team:dev-team', rev: 3, consent: 'consent-1' },
+    });
+  });
+
+  it('moves a document under a free name where the team holds its own, with nothing to pick', async () => {
+    const note = {
+      id: 'k1',
+      title: 'Release steps',
+      place: 'global',
+      status: 'active',
+      pending: 0,
+      rev: 3,
+    };
+    listKnowledge.mockImplementation(async ({ place }) => ({
+      documents: place === 'global' ? [note] : [],
+      next: null,
+    }));
+    previewKnowledgeMove.mockImplementation(async ({ handle }) => ({
+      document: note,
+      from: 'global',
+      to: 'team:dev-team',
+      handle: handle ?? 'release-steps',
+      unchanged: false,
+      conflict:
+        handle === undefined
+          ? { handle: 'release-steps', suggested: 'release-steps-2' }
+          : null,
+      gains: [],
+      loses: [],
+      shadowedBy: [],
+      hides: [],
+      references: [],
+      incomplete: [],
+      earlierVersions: 0,
+      consent: 'consent-2',
+    }));
+    moveKnowledge.mockImplementation(async () => ({}));
+    await openBuilder();
+    await openSection('knowledge');
+    await press('Add document');
+    await pickOption('Release steps');
+    await act(async () => confirmInDialog('Move').click());
+
+    expect(moveKnowledge).toHaveBeenCalledWith({
+      id: 'k1',
+      moveKnowledgeDto: {
+        to: 'team:dev-team',
+        rev: 3,
+        consent: 'consent-2',
+        handle: 'release-steps-2',
+      },
     });
   });
 });

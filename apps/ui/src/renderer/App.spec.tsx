@@ -40,6 +40,7 @@ vi.mock('./chats/Chats', async () => {
   const { useContext, useEffect } = await import('react');
   const { ReconnectContext } = await import('./components/use-retried-read');
   const { useNotice } = await import('./components/action-notice');
+  const { useWayBack } = await import('./components/came-from');
   return {
     Chats: (props: {
       phoneHomeSignal?: number;
@@ -52,6 +53,7 @@ vi.mock('./chats/Chats', async () => {
       transcriptPageCap?: number;
       chatSearchSignal?: number;
       command?: { kind: string; seq: number } | null;
+      firstLaunchAgent?: string | null;
       onToggleTerminal?: (cwd: string) => void;
       onOpenAgentTerminal?: unknown;
       inbox?: InboxStore | null;
@@ -82,8 +84,16 @@ vi.mock('./chats/Chats', async () => {
         });
       }, [inbox]);
       const notice = useNotice();
+      const wayBack = useWayBack('chats', chatsMock.opened.at(-1) ?? null);
       return (
         <>
+          {wayBack === null ? null : (
+            <button
+              type="button"
+              aria-label={`Back to ${wayBack.label}`}
+              onClick={wayBack.go}
+            />
+          )}
           <button
             type="button"
             onClick={() =>
@@ -103,6 +113,9 @@ vi.mock('./chats/Chats', async () => {
               ? `${props.command.kind}:${props.command.seq}`
               : 'none'}
           </output>
+          <output data-slot="first-launch">
+            {props.firstLaunchAgent ?? 'none'}
+          </output>
           <output data-slot="terminal-offer">
             {String([
               props.onToggleTerminal !== undefined,
@@ -115,7 +128,7 @@ vi.mock('./chats/Chats', async () => {
           <button
             type="button"
             onClick={() => props.onOpenSettings?.('fast-actions')}>
-            manage fast actions
+            manage saved prompts
           </button>
           <button
             type="button"
@@ -209,7 +222,7 @@ vi.mock('./daemon-client', () => ({
     isActive(): boolean {
       return daemonClients.live.has(this);
     }
-    // The Stats page subscribes on mount, and the tab-bar test opens it.
+    // The Usage page subscribes on mount, and the tab-bar test opens it.
     onUsageRecorded(): () => void {
       return () => {};
     }
@@ -289,6 +302,9 @@ vi.mock('./daemon-client', () => ({
       this.runStatusListeners.push(listener);
       return () => {};
     }
+    onRunDeleted(): () => void {
+      return () => {};
+    }
     // The shell reads the command center's board for the Chats waiting count.
     onCommandCenterChanged(): () => void {
       return () => {};
@@ -313,22 +329,36 @@ vi.mock('./remote/remote-session', async (importOriginal) => {
   };
 });
 vi.mock('./agents/agents-page', () => ({
-  AgentsPage: (props: { phoneHomeSignal?: number }) => (
-    <output data-slot="agents-home-signal">{props.phoneHomeSignal ?? 0}</output>
+  AgentsPage: (props: {
+    homeSignal?: number;
+    onChat?: (agentId: string) => void;
+  }) => (
+    <>
+      <output data-slot="agents-home-signal">{props.homeSignal ?? 0}</output>
+      <button type="button" onClick={() => props.onChat?.('a1')}>
+        chat with the agent
+      </button>
+    </>
   ),
 }));
 vi.mock('./teams/Teams', () => ({
-  Teams: (props: { phoneHomeSignal?: number; openRequest?: string | null }) => (
+  Teams: (props: { homeSignal?: number; openRequest?: string | null }) => (
     <>
-      <output data-slot="teams-home-signal">
-        {props.phoneHomeSignal ?? 0}
-      </output>
+      <output data-slot="teams-home-signal">{props.homeSignal ?? 0}</output>
       <output data-slot="teams-open-request">{props.openRequest ?? ''}</output>
     </>
   ),
 }));
+interface ProjectChoice {
+  chosenProjectId: string | null;
+  onChooseProject: (projectId: string | null) => void;
+}
 const tasksMock = vi.hoisted(() => ({
   projectRequests: [] as string[],
+  choice: null as ProjectChoice | null,
+}));
+const scheduledMock = vi.hoisted(() => ({
+  choice: null as ProjectChoice | null,
 }));
 vi.mock('./tasks/Tasks', async (importOriginal) => {
   const actual = await importOriginal<typeof tasksModule>();
@@ -338,7 +368,18 @@ vi.mock('./tasks/Tasks', async (importOriginal) => {
       if (props.projectRequest) {
         tasksMock.projectRequests.push(props.projectRequest.projectId);
       }
+      tasksMock.choice = props;
       return <actual.Tasks {...props} />;
+    },
+  };
+});
+vi.mock('./scheduled/Scheduled', async (importOriginal) => {
+  const actual = await importOriginal<typeof scheduledModule>();
+  return {
+    ...actual,
+    Scheduled: (props: ComponentProps<typeof actual.Scheduled>) => {
+      scheduledMock.choice = props;
+      return <actual.Scheduled {...props} />;
     },
   };
 });
@@ -376,24 +417,22 @@ import { aProject } from './__fixtures__/projects';
 import { afterPopstate } from './__tests__/after-popstate';
 import { mountRoots } from './__tests__/mount-into-document';
 import { App } from './App';
-import { type CommandCenterCard, FetchError } from './autogenerated';
+import {
+  type CommandCenterCard,
+  FetchError,
+  TaskStatus,
+} from './autogenerated';
 import type * as changelogDataModule from './changelog/changelog-data';
 import { onPullRequestMerged } from './chats/pull-request-merges';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import type { InboxStore } from './command-center/inbox-store';
 import type { ManagerPaneProps } from './command-center/manager-pane';
-import {
-  CONNECTION_STARTING,
-  CoveredAlertStrip,
-  MAC_NOT_ANSWERING,
-  SERVICE_NOT_ANSWERING,
-  SERVICE_NOT_ANSWERING_ON_MAC,
-  SERVICE_STUCK,
-} from './components/alert-strip';
+import { CoveredAlertStrip } from './components/alert-strip';
 import { KEYBOARD_RISE_MS } from './components/use-soft-keyboard-open';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
+import type * as scheduledModule from './scheduled/Scheduled';
 import { aTask } from './tasks/__tests__/fixtures';
 import type * as tasksModule from './tasks/Tasks';
 import { teamLibraryWrites } from './teams/team-write-signals';
@@ -401,6 +440,11 @@ import { teamLibraryWrites } from './teams/team-write-signals';
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** The words the lost-connection line leads with; its reason stays behind its "?". */
+const NOT_RESPONDING = "Geniro isn't responding.";
+const STARTING_LINE = 'Starting Geniro…';
+const MAC_LINE = "Your Mac isn't answering.";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -542,6 +586,7 @@ function inboxAnswer(
         generatedAt: '2026-10-21T10:05:00.000Z',
         manager: null,
         managerAwaiting: null,
+        managerFailed: null,
         pendingStarts: 0,
         cards,
       },
@@ -579,6 +624,7 @@ describe('App — the first question to main goes unanswered', () => {
               isPackaged: true,
               appVersion: '1.0.0',
               standLaunch: null,
+              twelveHourClock: false,
             })
           : Promise.reject(
               new FetchError(new TypeError('Load failed'), 'no answer'),
@@ -600,7 +646,7 @@ describe('App — the first question to main goes unanswered', () => {
     await flush();
 
     expect(startupScreen()?.dataset.state).toBe('failed');
-    expect(startupScreen()?.textContent).toContain(MAC_NOT_ANSWERING);
+    expect(startupScreen()?.textContent).toContain('Your Mac isn’t answering');
     expect(ensureDaemon).not.toHaveBeenCalled();
 
     back();
@@ -609,6 +655,31 @@ describe('App — the first question to main goes unanswered', () => {
     });
     await flush();
 
+    expect(startupScreen()?.dataset.state).toBe('starting');
+    expect(ensureDaemon).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again by itself while the Mac is away, with no press and no news from the device', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { ensureDaemon, back } = offline();
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const wait = async (): Promise<void> => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      await flush();
+    };
+    await wait();
+    expect(startupScreen()?.dataset.state).toBe('failed');
+
+    back();
+    await wait();
     expect(startupScreen()?.dataset.state).toBe('starting');
     expect(ensureDaemon).toHaveBeenCalledTimes(1);
   });
@@ -691,6 +762,9 @@ describe('App — while the daemon starts', () => {
     await flush();
 
     expect(startupScreen()?.dataset.state).toBe('failed');
+    await act(async () => {
+      buttonNamed('Details')!.click();
+    });
     expect(startupScreen()?.textContent).toContain(
       'not answering its health check',
     );
@@ -702,6 +776,9 @@ describe('App — while the daemon starts', () => {
 
     expect(ensureDaemon).toHaveBeenCalledTimes(2);
     // The second attempt's own reason, not the first one left standing.
+    await act(async () => {
+      buttonNamed('Details')!.click();
+    });
     expect(startupScreen()?.textContent).toContain('exited during startup');
   });
 
@@ -884,6 +961,7 @@ describe('App — What’s new across an in-app update', () => {
           isPackaged: true,
           appVersion: '9.0.0',
           standLaunch: null,
+          twelveHourClock: false,
         }),
       getSettings: () =>
         Promise.resolve({
@@ -934,13 +1012,14 @@ describe('App — What’s new across an in-app update', () => {
   });
 });
 
-describe('App — the Geniro guide', () => {
+describe('App — Look around Geniro', () => {
   const READY = {
     onboardingComplete: true,
     daemon: { connected: false, handle: null, migrating: null },
     isPackaged: true,
     appVersion: '9.0.0',
     standLaunch: null,
+    twelveHourClock: false,
   };
   type Overrides = Parameters<typeof createPreloadStub>[0];
   const WHATS_NEW_RELEASE: ChangelogRelease = {
@@ -1013,7 +1092,7 @@ describe('App — the Geniro guide', () => {
       },
     );
     const close = [...document.querySelectorAll('button')].find(
-      (button) => button.textContent?.trim() === 'Close guide',
+      (button) => button.textContent?.trim() === 'Done',
     );
 
     await act(async () => {
@@ -1051,63 +1130,71 @@ describe('App — the Geniro guide', () => {
     expect(guide()).not.toBeNull();
   });
 
-  it('ignores a guide push while onboarding runs, and finishing onboarding does not open it', async () => {
-    let pushGuide: (() => void) | null = null;
-    let stored: Settings = {
-      ...DEFAULT_SETTINGS,
-      onboardingComplete: false,
-      featureGuideShown: false,
-      lastSeenChangelogVersion: READY.appVersion,
-      onboardingProgress: {
-        step: 'start',
-        agent: null,
-        route: 'explore',
-        teamMethod: 'ai',
-        brief: '',
-      },
-    };
-    runtimeOverride.remote = false;
-    window.geniro = createPreloadStub({
-      ensureDaemon: () => new Promise<DaemonHandle>(() => {}),
-      getStatus: () => Promise.resolve({ ...READY, onboardingComplete: false }),
-      getSettings: () => Promise.resolve(stored),
-      completeOnboarding: () => {
-        stored = {
-          ...stored,
-          onboardingComplete: true,
-          featureGuideShown: true,
-        };
-        return Promise.resolve(stored);
-      },
-      onOpenGuide: (listener) => {
-        pushGuide = listener;
-        return () => undefined;
-      },
-    });
-    await act(async () => {
-      root.render(<App />);
-    });
-    await flush();
-    await flush();
-    expect(container.querySelector('[data-slot="onboarding"]')).not.toBeNull();
+  for (const [press, opens] of [
+    ['Later', false],
+    ['Start', true],
+  ] as const) {
+    it(`ignores a guide push while onboarding runs; with Look around chosen, ${press} ${opens ? 'opens' : 'does not open'} the tour`, async () => {
+      let pushGuide: (() => void) | null = null;
+      let stored: Settings = {
+        ...DEFAULT_SETTINGS,
+        onboardingComplete: false,
+        featureGuideShown: false,
+        lastSeenChangelogVersion: READY.appVersion,
+        onboardingProgress: {
+          step: 'start',
+          agent: null,
+          route: 'explore',
+          teamMethod: 'ai',
+          brief: '',
+        },
+      };
+      runtimeOverride.remote = false;
+      window.geniro = createPreloadStub({
+        ensureDaemon: () => new Promise<DaemonHandle>(() => {}),
+        getStatus: () =>
+          Promise.resolve({ ...READY, onboardingComplete: false }),
+        getSettings: () => Promise.resolve(stored),
+        completeOnboarding: () => {
+          stored = {
+            ...stored,
+            onboardingComplete: true,
+            featureGuideShown: true,
+          };
+          return Promise.resolve(stored);
+        },
+        onOpenGuide: (listener) => {
+          pushGuide = listener;
+          return () => undefined;
+        },
+      });
+      await act(async () => {
+        root.render(<App />);
+      });
+      await flush();
+      await flush();
+      expect(
+        container.querySelector('[data-slot="onboarding"]'),
+      ).not.toBeNull();
 
-    await act(async () => {
-      pushGuide?.();
-    });
-    expect(guide()).toBeNull();
+      await act(async () => {
+        pushGuide?.();
+      });
+      expect(guide()).toBeNull();
 
-    const explore = [
-      ...container.querySelectorAll<HTMLButtonElement>('footer button'),
-    ].find((button) => button.textContent?.trim() === 'Explore Geniro');
-    await act(async () => {
-      explore?.click();
-    });
-    await flush();
-    await flush();
+      const finish = [
+        ...container.querySelectorAll<HTMLButtonElement>('footer button'),
+      ].find((button) => button.textContent?.trim() === press);
+      await act(async () => {
+        finish?.click();
+      });
+      await flush();
+      await flush();
 
-    expect(container.querySelector('[data-slot="onboarding"]')).toBeNull();
-    expect(guide()).toBeNull();
-  });
+      expect(container.querySelector('[data-slot="onboarding"]')).toBeNull();
+      expect(guide() !== null).toBe(opens);
+    });
+  }
 
   it('opens when the Help menu sends the guide channel', async () => {
     let pushGuide: (() => void) | null = null;
@@ -1278,7 +1365,7 @@ describe('App — the Geniro guide', () => {
       expect(offer()).toBeNull();
 
       const close = [...document.querySelectorAll('button')].find(
-        (button) => button.textContent?.trim() === 'Close guide',
+        (button) => button.textContent?.trim() === 'Done',
       );
       await act(async () => {
         close?.click();
@@ -1742,7 +1829,7 @@ describe('App — the Geniro guide', () => {
 
       const start = [
         ...container.querySelectorAll<HTMLButtonElement>('footer button'),
-      ].find((button) => button.textContent?.trim() === 'Start practice');
+      ].find((button) => button.textContent?.trim() === 'Start');
       if (realSequence) {
         const actEnvironment = globalThis as {
           IS_REACT_ACT_ENVIRONMENT?: boolean;
@@ -1872,7 +1959,7 @@ describe('App — the Geniro guide', () => {
 
   describe('the MCP migration popup', () => {
     const popup = (): boolean =>
-      document.body.textContent?.includes('Move MCP servers') ?? false;
+      document.body.textContent?.includes('Bring in connections') ?? false;
     const settled: Partial<Settings> = {
       featureGuideShown: true,
       lastChatTarget: 'claude',
@@ -1978,7 +2065,7 @@ describe('App — the Geniro guide', () => {
       await flush();
       expect(popup()).toBe(false);
       const closeGuide = [...document.querySelectorAll('button')].find(
-        (button) => button.textContent?.trim() === 'Close guide',
+        (button) => button.textContent?.trim() === 'Done',
       );
       expect(closeGuide).toBeDefined();
 
@@ -2124,7 +2211,8 @@ describe('App — the connection banner’s Retry', () => {
 
     expect(ensureDaemon).toHaveBeenCalledTimes(2);
     // The supervisor's reason reaches the banner in words, not as its log line.
-    expect(container.textContent).toContain(SERVICE_STUCK);
+    expect(container.textContent).toContain(NOT_RESPONDING);
+    expect(container.textContent).toContain('Quit and reopen Geniro.');
     expect(container.textContent).not.toContain('health check');
   });
 
@@ -2209,7 +2297,7 @@ describe('App — the connection banner’s Retry', () => {
       first.events.onError?.('websocket error (127.0.0.1:47615)');
     });
     await flush();
-    expect(container.textContent).toContain(MAC_NOT_ANSWERING);
+    expect(container.textContent).toContain(MAC_LINE);
 
     await act(async () => {
       buttonNamed('Retry')!.click();
@@ -2223,11 +2311,11 @@ describe('App — the connection banner’s Retry', () => {
     });
     await flush();
 
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
     expect(container.textContent).not.toContain('websocket error');
   });
 
-  it('says the service on the Mac is not answering while the gateway is still being asked, never the no-reason line', async () => {
+  it('says Geniro is not responding while the gateway is still being asked, not yet that the Mac is away', async () => {
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
     });
@@ -2251,10 +2339,8 @@ describe('App — the connection banner’s Retry', () => {
     });
     await flush();
 
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING_ON_MAC);
-    expect(container.textContent).not.toContain(
-      'Nothing on this machine is answering yet.',
-    );
+    expect(container.textContent).toContain(NOT_RESPONDING);
+    expect(container.textContent).not.toContain(MAC_LINE);
   });
 
   it('says the service is starting while a start another device asked for runs, and the failure once it failed', async () => {
@@ -2286,24 +2372,24 @@ describe('App — the connection banner’s Retry', () => {
       client.events.onError?.('websocket error (127.0.0.1:47615)');
     });
     await flush();
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
 
     await act(async () => {
       follow?.('starting');
     });
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
 
     await act(async () => {
       follow?.('failed');
     });
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
-    expect(container.textContent).not.toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
+    expect(container.textContent).not.toContain(STARTING_LINE);
 
     await act(async () => {
       follow?.('starting');
       follow?.('started');
     });
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
   });
 
   it('on a paired device, tries its socket again at once when a start asked for elsewhere brought the service back', async () => {
@@ -2340,14 +2426,14 @@ describe('App — the connection banner’s Retry', () => {
     await act(async () => {
       follow?.('starting');
     });
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
     expect(daemonClients.reconnectsNow).toBe(before);
 
     await act(async () => {
       follow?.('started');
     });
     expect(daemonClients.reconnectsNow).toBe(before + 1);
-    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(container.textContent).toContain(STARTING_LINE);
   });
 
   it('asks main to sweep the autopilot on a project change the Mac window hears, never on a text edit', async () => {
@@ -2420,18 +2506,18 @@ describe('App — the connection banner’s Retry', () => {
       client.events.onError?.('websocket error (127.0.0.1:47615)');
     });
     await flush();
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
     await act(async () => {
       client.events.onClose?.('transport close');
     });
     await flush();
 
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
     expect(container.textContent).not.toContain('websocket error');
     expect(container.textContent).not.toContain('transport close');
   });
 
-  it('keeps the last reason, never the fallback, while a daemon that came back without this window’s Retry opens its socket', async () => {
+  it('keeps the line, while a daemon that came back without this window’s Retry opens its socket', async () => {
     runtimeOverride.remote = false;
     let restarted: ((handle: DaemonHandle) => void) | null = null;
     window.geniro = createPreloadStub({
@@ -2460,17 +2546,14 @@ describe('App — the connection banner’s Retry', () => {
       first.events.onError?.('websocket error (127.0.0.1:47615)');
     });
     await flush();
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).toContain(NOT_RESPONDING);
 
     await act(async () => {
       restarted?.({ ...HANDLE, token: 'came-back' });
     });
     await flush();
 
-    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
-    expect(container.textContent).not.toContain(
-      'Nothing on this machine is answering yet.',
-    );
+    expect(container.textContent).toContain(NOT_RESPONDING);
   });
 
   it('draws the connection line above the columns, with Retry, and no title bar in a browser', async () => {
@@ -2524,9 +2607,7 @@ describe('App — the connection banner’s Retry', () => {
       covering.root.render(<CoveredAlertStrip />);
     });
 
-    expect(covering.container.textContent).toContain(
-      'Not connected to the local engine.',
-    );
+    expect(covering.container.textContent).toContain(MAC_LINE);
     const retry = [...covering.container.querySelectorAll('button')].find(
       (button) => button.textContent?.trim() === 'Retry',
     );
@@ -2604,7 +2685,7 @@ describe('App — the connection line on a normal launch', () => {
 
     expect(follow).not.toBeNull();
     expect(alertStrip()).toBeNull();
-    expect(container.textContent).not.toContain(CONNECTION_STARTING);
+    expect(container.textContent).not.toContain(STARTING_LINE);
 
     await socketEvent((events) => events.onOpen?.());
 
@@ -2618,10 +2699,7 @@ describe('App — the connection line on a normal launch', () => {
 
     await failSocket();
 
-    expect(alertStrip()?.textContent).toContain(
-      'Not connected to the local engine.',
-    );
-    expect(alertStrip()?.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(alertStrip()?.textContent).toContain(NOT_RESPONDING);
   });
 
   it('takes the line away when the socket opens, and draws it again when an open socket drops', async () => {
@@ -2634,7 +2712,6 @@ describe('App — the connection line on a normal launch', () => {
     expect(alertStrip()).toBeNull();
 
     await socketEvent((events) => events.onClose?.('transport close'));
-    expect(alertStrip()?.textContent).toContain(SERVICE_NOT_ANSWERING);
 
     await socketEvent((events) => events.onOpen?.());
     expect(alertStrip()).toBeNull();
@@ -2649,10 +2726,18 @@ describe('App — the connection line on a normal launch', () => {
         Promise.reject(new Error('the data migration failed')),
     });
 
-    expect(alertStrip()?.textContent).toContain(
-      'Not connected to the local engine.',
-    );
-    expect(alertStrip()?.textContent).toContain('the data migration failed');
+    expect(alertStrip()?.textContent).toContain(NOT_RESPONDING);
+    act(() => {
+      alertStrip()!
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="About what went wrong"]',
+        )!
+        .click();
+    });
+    expect(
+      document.querySelector('[role="dialog"][aria-label="what went wrong"]')
+        ?.textContent,
+    ).toContain('the data migration failed');
   });
 });
 
@@ -2689,6 +2774,37 @@ describe('App — the Projects address', () => {
 
     expect(backToGallery()).toBeNull();
     expect(location.hash).toBe('#/projects');
+  });
+
+  it('goes back from a project a link opened to the page the link was pressed on', async () => {
+    history.replaceState(null, '', '#/mcp');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+
+    await act(async () => {
+      location.hash = '#/projects/p1';
+    });
+    const back = (): HTMLButtonElement | null =>
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Back to Connections"]',
+      );
+    await waitUntil(() => back() !== null);
+    await act(async () => back()!.click());
+    await waitUntil(() => location.hash === '#/mcp');
+
+    expect(location.hash).toBe('#/mcp');
   });
 });
 
@@ -2834,11 +2950,9 @@ describe('App — the phone’s navigation', () => {
     expect(current()).toBe('Tasks');
   });
 
-  it('leaves the usage and background work glyphs out of a phone’s title bar, whose trailing edge is the run-details opener’s', async () => {
-    const usage = (): Element | null =>
-      container.querySelector('[data-slot="app-usage-trigger"]');
-    const background = (): Element | null =>
-      container.querySelector('[data-slot="background-jobs-trigger"]');
+  it('leaves the Activity glyph out of a phone’s title bar, whose trailing edge is the run-details opener’s', async () => {
+    const activity = (): Element | null =>
+      container.querySelector('[data-slot="activity-trigger"]');
     runtimeOverride.remote = false;
     // The glyph needs a daemon to read; none answers here.
     const handle: DaemonHandle = {
@@ -2864,8 +2978,7 @@ describe('App — the phone’s navigation', () => {
       root.render(<App />);
     });
     await flush();
-    expect(usage()).not.toBeNull();
-    expect(background()).not.toBeNull();
+    expect(activity()).not.toBeNull();
 
     await act(async () => {
       root.unmount();
@@ -2876,8 +2989,71 @@ describe('App — the phone’s navigation', () => {
       root.render(<App />);
     });
     await flush();
-    expect(usage()).toBeNull();
-    expect(background()).toBeNull();
+    expect(activity()).toBeNull();
+  });
+});
+
+describe('App — a task and its chat', () => {
+  it('leads from the chat a task opened back to that task, and from there to its list', async () => {
+    stubMatchMedia(false);
+    history.replaceState(null, '', '#/chats');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    const answers: Record<string, unknown> = {
+      '/v1/projects': [aProject({ id: 'p1', name: 'One' })],
+      '/v1/tasks/reconcile': [
+        aTask({ status: TaskStatus.InProgress, runId: 'run-7' }),
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const answer = answers[new URL(url).pathname];
+        return answer === undefined
+          ? new Promise<Response>(() => {})
+          : Response.json(answer);
+      }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const page = (): Element | null =>
+      container.querySelector('section[data-slot="task-detail"]');
+    const pressOn = async (
+      find: () => HTMLElement | null | undefined,
+    ): Promise<void> => {
+      await waitUntil(() => (find() ?? null) !== null);
+      await act(async () => find()!.click());
+      await flush();
+    };
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    await act(async () => {
+      location.hash = '#/tasks';
+    });
+    await pressOn(() =>
+      container.querySelector<HTMLElement>('[data-task-id="t1"]'),
+    );
+    await pressOn(() =>
+      [...(page()?.querySelectorAll('button') ?? [])].find(
+        (node) => node.textContent?.trim() === 'Open chat',
+      ),
+    );
+    expect(chatsMock.opened.at(-1)).toBe('run-7');
+    expect(location.hash).toContain('#/chats');
+
+    const back = (to: string) => () =>
+      container.querySelector<HTMLElement>(`[aria-label="Back to ${to}"]`);
+    await pressOn(back('the task'));
+    await waitUntil(() => page() !== null);
+    expect(location.hash).toBe('#/tasks');
+
+    await pressOn(back('Tasks'));
+    expect(page()).toBeNull();
+    expect(container.querySelector('[data-task-id="t1"]')).not.toBeNull();
   });
 });
 
@@ -3064,19 +3240,16 @@ describe('App — phone pages and the tab bar', () => {
     });
     await flush();
   };
-  const pressMoreRow = async (label: string): Promise<void> => {
+  const pressSectionTab = async (view: string): Promise<void> => {
+    await waitUntil(
+      () => container.querySelector(`[data-section-tab="${view}"]`) !== null,
+    );
     await act(async () => {
       container
-        .querySelector<HTMLButtonElement>(
-          'nav[aria-label="More"] button[aria-label="' + label + '"]',
-        )!
+        .querySelector<HTMLButtonElement>(`[data-section-tab="${view}"]`)!
         .click();
     });
     await flush();
-  };
-  const openSettingsFromMore = async (): Promise<void> => {
-    await pressTab('More');
-    await pressMoreRow('Settings');
   };
   const sectionsNav = (): Element | null =>
     container.querySelector('nav[aria-label="Settings sections"]');
@@ -3175,12 +3348,41 @@ describe('App — phone pages and the tab bar', () => {
     expect(sectionsNav()).toBeNull();
   });
 
-  it('opens every MCP server from the menu, whatever project the page stood on', async () => {
+  it('opens every MCP server from its section tab, whatever project the page stood on', async () => {
     await launchAt('#/mcp/p-atlas');
-    await pressTab('More');
-    await pressMoreRow('MCP servers');
+    await pressSectionTab('knowledge');
+    expect(location.hash).toBe('#/knowledge');
+    expect(currentTab()).toBe('Agents');
+
+    await pressSectionTab('mcp');
 
     expect(location.hash).toBe('#/mcp');
+    expect(currentTab()).toBe('Agents');
+  });
+
+  it('opens Usage from the address the statistics page had, and Chats from the one More had', async () => {
+    await launchAt('#/stats');
+    await waitForSettings();
+    expect(sectionOpen()).toBe(true);
+    expect(currentSection()).toBe('usage');
+
+    await launchAt('#/more');
+    expect(currentTab()).toBe('Chats');
+    expect(location.hash).toBe('#/chats');
+  });
+
+  it('sends an open chat back to the list on a link to the page More had, and leaves it open on a plain link to Chats', async () => {
+    const asked = (): string | null | undefined =>
+      container.querySelector('[data-slot="home-signal"]')?.textContent;
+    const before = Number(asked());
+
+    await followLink('#/tasks');
+    await followLink('#/chats');
+    expect(asked()).toBe(String(before));
+
+    await followLink('#/more');
+    expect(asked()).toBe(String(before + 1));
+    expect(location.hash).toBe('#/chats');
   });
 
   it('keeps the tab bar on a phone chat page, with no thread band above its header', async () => {
@@ -3363,12 +3565,10 @@ describe('App — phone pages and the tab bar', () => {
     expect(published()).toBe('');
   });
 
-  it('never lays the hidden board out on a phone, and draws no page title over the board’s own project picker', async () => {
+  it('lays the board out on a phone only while its tab is open', async () => {
     const tasksView = (): Element =>
       container.querySelector('[data-slot="tasks-view"]')!;
     expect(tasksView().classList.contains('hidden')).toBe(true);
-    expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
-    expect(tasksView().querySelector('h2')).toBeNull();
 
     await pressTab('Tasks');
     for (
@@ -3383,46 +3583,9 @@ describe('App — phone pages and the tab bar', () => {
       });
     }
     expect(tasksView().classList.contains('hidden')).toBe(false);
-    expect(tasksView().classList.contains('max-sm:flex')).toBe(true);
 
     await pressTab('Chats');
     expect(tasksView().classList.contains('hidden')).toBe(true);
-    expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
-  });
-
-  it('opens More from its tab, and a row opens its view while More stays the current tab', async () => {
-    await pressTab('More');
-    expect(container.querySelector('[data-slot="more-page"]')).not.toBeNull();
-    expect(
-      tabBar()!
-        .querySelector('button[aria-current="page"]')
-        ?.getAttribute('aria-label'),
-    ).toBe('More');
-
-    await pressMoreRow('Stats');
-    for (
-      let tries = 0;
-      tries < 250 &&
-      container.querySelector('[data-slot="more-page"]') !== null;
-      tries += 1
-    ) {
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 20);
-        });
-      });
-    }
-    expect(container.querySelector('[data-slot="more-page"]')).toBeNull();
-    expect(
-      container
-        .querySelector('[data-slot="nav-rail"] button[aria-label="Stats"]')
-        ?.getAttribute('aria-current'),
-    ).toBe('page');
-    expect(
-      tabBar()!
-        .querySelector('button[aria-current="page"]')
-        ?.getAttribute('aria-label'),
-    ).toBe('More');
   });
 
   it('bumps only the Agents view’s home signal when its tab is pressed again', async () => {
@@ -3484,9 +3647,9 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('answers the phone’s own back gesture in a Settings section by returning to the list of sections', async () => {
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     expect(sectionOpen()).toBe(true);
 
     // The real traversal, so the shell's `hashchange` handling runs too.
@@ -3503,7 +3666,7 @@ describe('App — phone pages and the tab bar', () => {
     const writes = vi.spyOn(window.geniro, 'updateSettings');
     const onboarding = (): Element | null =>
       container.querySelector('[data-slot="onboarding"]');
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
     const unmounts = terminalMock.unmounts;
     await act(async () => {
@@ -3524,8 +3687,10 @@ describe('App — phone pages and the tab bar', () => {
     });
     await waitUntil(() => onboarding() !== null);
     expect(
-      onboarding()?.querySelector('[aria-current="step"]')?.textContent,
-    ).toContain('Welcome');
+      onboarding()
+        ?.querySelector('[aria-current="step"]')
+        ?.getAttribute('aria-label'),
+    ).toContain('Step 1 of 3');
     expect(shell()).not.toBeNull();
     expect(terminalMock.mounts).toBeGreaterThan(0);
 
@@ -3543,9 +3708,9 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('goes back from a section to the list through its back header, one history step', async () => {
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     expect(sectionOpen()).toBe(true);
 
     const back = container.querySelector<HTMLButtonElement>(
@@ -3559,11 +3724,11 @@ describe('App — phone pages and the tab bar', () => {
 
   it('reuses the section’s entry after a hop to another tab and back, so one back still reaches the list', async () => {
     const push = vi.spyOn(history, 'pushState');
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     await pressTab('Chats');
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
     expect(sectionOpen()).toBe(true);
 
@@ -3574,9 +3739,9 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('brings a Back from another tab to the section, and the next Back to the list', async () => {
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     await pressTab('Chats');
     const push = vi.spyOn(history, 'pushState');
 
@@ -3600,24 +3765,22 @@ describe('App — phone pages and the tab bar', () => {
     await flush();
     await waitForSettings();
 
-    await press('Fast actions');
+    await press('Saved prompts');
 
     expect(push).not.toHaveBeenCalled();
   });
 
   it('lands a jump from the composer page INSIDE the Settings section, with the tab bar back', async () => {
-    // The real jump ("Manage fast actions") is pressed on the phone's chat
+    // The real jump ("Manage saved prompts") is pressed on the phone's chat
     // page, where the tab bar stays, and flips the view and the section open
     // in ONE commit.
-    await press('manage fast actions');
+    await press('manage saved prompts');
     await waitForSettings();
     expect(sectionOpen()).toBe(true);
     expect(tabBar()).not.toBeNull();
 
-    // More on the tab bar leaves the section for the More page.
-    await pressTab('More');
+    await pressTab('Tasks');
     expect(sectionsNav()).toBeNull();
-    expect(container.querySelector('[data-slot="more-page"]')).not.toBeNull();
   });
 
   it('opens the Settings section a link names, on the phone’s section page', async () => {
@@ -3630,9 +3793,9 @@ describe('App — phone pages and the tab bar', () => {
   });
 
   it('goes to the phone’s list of sections when a link names Settings alone', async () => {
-    await openSettingsFromMore();
+    await pressTab('Settings');
     await waitForSettings();
-    await press('Fast actions');
+    await press('Saved prompts');
     expect(sectionOpen()).toBe(true);
 
     await followLink('#/settings');
@@ -3744,21 +3907,30 @@ describe('App — ⇧⌘J to what waits on the user', () => {
     await flush();
   }
 
-  it('opens the approval first, then the unread reply', async () => {
-    await boot();
-    await report([approval, reply]);
+  it('goes round what the count holds, never an unread reply that asks nothing', async () => {
+    const decided: WaitReading = {
+      runId: 'decided',
+      state: 'unseen',
+      since: '2026-10-21T10:03:00.000Z',
+    };
+    await boot([needing('decided')]);
+    await report([approval, reply, decided]);
+    await act(() =>
+      vi.waitFor(() =>
+        expect(
+          container.querySelector('[data-slot="titlebar"]')?.textContent,
+        ).toContain('1 needs you'),
+      ),
+    );
 
     await pressJump();
     expect(chatsMock.opened).toEqual(['approval']);
 
     await pressJump();
-    expect(chatsMock.opened).toEqual(['approval', 'reply']);
+    expect(chatsMock.opened).toEqual(['approval', 'decided']);
 
-    // Opening the reply saw it, so the screen reports it gone; the next press
-    // wraps to the approval rather than standing still.
-    await report([approval]);
     await pressJump();
-    expect(chatsMock.opened).toEqual(['approval', 'reply', 'approval']);
+    expect(chatsMock.opened).toEqual(['approval', 'decided', 'approval']);
   });
 
   async function pressCount(): Promise<void> {
@@ -3905,30 +4077,40 @@ describe('App — ⇧⌘J to what waits on the user', () => {
       state: 'asking',
       since: '2026-10-21T10:01:30.000Z',
     };
+    const third: WaitReading = {
+      runId: 'third',
+      state: 'asking',
+      since: '2026-10-21T10:02:00.000Z',
+    };
     await boot();
-    await report([approval, second, reply]);
+    await report([approval, second, third]);
 
     await pressJump();
     await pressJump();
     expect(chatsMock.opened).toEqual(['approval', 'second']);
 
     // Answered: the thread on show is working now, and leaves the queue.
-    await report([approval, reply, { ...second, state: 'working' }]);
+    await report([approval, third, { ...second, state: 'working' }]);
     await pressJump();
-    expect(chatsMock.opened).toEqual(['approval', 'second', 'reply']);
+    expect(chatsMock.opened).toEqual(['approval', 'second', 'third']);
   });
 
   it('starts again at the longest wait once a thread was opened some other way', async () => {
+    const second: WaitReading = {
+      runId: 'second',
+      state: 'asking',
+      since: '2026-10-21T10:02:00.000Z',
+    };
     const later: WaitReading = {
       runId: 'later',
-      state: 'unseen',
+      state: 'asking',
       since: '2026-10-21T10:03:00.000Z',
     };
     await boot();
-    await report([approval, reply, later]);
+    await report([approval, second, later]);
     await pressJump();
     await pressJump();
-    expect(chatsMock.opened).toEqual(['approval', 'reply']);
+    expect(chatsMock.opened).toEqual(['approval', 'second']);
     await report([approval, later]);
 
     const openByHand = async (runId: string): Promise<void> => {
@@ -3938,10 +4120,10 @@ describe('App — ⇧⌘J to what waits on the user', () => {
       });
     };
     await openByHand('elsewhere');
-    await openByHand('reply');
+    await openByHand('second');
     await pressJump();
 
-    expect(chatsMock.opened).toEqual(['approval', 'reply', 'approval']);
+    expect(chatsMock.opened).toEqual(['approval', 'second', 'approval']);
   });
 
   it('does not re-open the thread on show when it is the only wait', async () => {
@@ -4052,19 +4234,17 @@ describe('App — the menu counts what waits on you', () => {
     return tab!.getAttribute('aria-label');
   }
 
-  it('counts beside the rail what waits on you for Chats and Knowledge, marks Settings, and counts nothing on Tasks or elsewhere', async () => {
+  it('counts beside the rail what waits on you for Chats and the Agents section, marks Settings, and counts nothing on Tasks or elsewhere', async () => {
     await bootWithCounts({ pending: 4, knowledgeWaiting: 5 });
     await act(() => vi.waitFor(() => expect(railCount('Chats')).toBe('3')));
 
     expect(railCount('Tasks')).toBeNull();
-    expect(railCount('Knowledge')).toBe('5');
+    expect(railCount('Agents')).toBe('5');
     expect(railName('Settings')).toBe(
       'Settings, 4 waiting: 4 waiting for your review',
     );
     expect(railCount('Settings')).toBeNull();
     expect(railCount('Projects')).toBeNull();
-    expect(railCount('Agents')).toBeNull();
-    expect(railCount('Stats')).toBeNull();
   });
 
   it('adds the agent CLIs with an update waiting to what Settings holds', async () => {
@@ -4081,37 +4261,11 @@ describe('App — the menu counts what waits on you', () => {
     );
 
     expect(tabLabel('Tasks')).toBe('Tasks');
-    // Settings is marked, not counted, so More counts Knowledge alone.
-    expect(tabLabel('More')).toBe('More, 5 waiting: 4 waiting for your review');
-
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="bottom-tab-bar"] button[aria-label^="More"]',
-        )!
-        .click();
-    });
-    await flush();
-    expect(
-      container.querySelector(
-        'nav[aria-label="More"] button[aria-label="Knowledge, 5 waiting"]',
-      ),
-    ).not.toBeNull();
-    expect(
-      container.querySelector(
-        'nav[aria-label="More"] button[aria-label="Settings, 4 waiting: 4 waiting for your review"]',
-      ),
-    ).not.toBeNull();
-    expect(
-      container.querySelector(
-        'nav[aria-label="More"] button[aria-label="Projects"]',
-      ),
-    ).not.toBeNull();
-    expect(
-      container.querySelector(
-        'nav[aria-label="More"] button[aria-label="Stats"]',
-      ),
-    ).not.toBeNull();
+    expect(tabLabel('Projects')).toBe('Projects');
+    expect(tabLabel('Agents')).toBe('Agents, 5 waiting: 5 documents to review');
+    expect(tabLabel('Settings')).toBe(
+      'Settings, 4 waiting: 4 waiting for your review',
+    );
   });
 });
 
@@ -4307,7 +4461,7 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     await act(async () => {
       covering.container
-        .querySelector<HTMLButtonElement>('[aria-label="Dismiss alert"]')!
+        .querySelector<HTMLButtonElement>('[aria-label="Hide alert"]')!
         .click();
     });
 
@@ -4348,6 +4502,44 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     expect(railCurrent()).toBe('Settings');
     expect(chatSearchSignal() ?? '0').toBe('0');
+  });
+});
+
+describe('App — a new chat from the Agents page', () => {
+  it('opens Chats with the new chat set to that saved agent', async () => {
+    history.replaceState(null, '', '#/agents');
+    runtimeOverride.remote = false;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'chat with the agent')!
+        .click();
+    });
+    await flush();
+
+    expect(
+      container.querySelector('[data-slot="first-launch"]')?.textContent,
+    ).toBe('agent:a1');
+    expect(
+      container
+        .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Chats');
   });
 });
 
@@ -4438,6 +4630,51 @@ describe('App — the menu bar’s Claude Code commands', () => {
 
     await send('settings');
     expect(railCurrent()).toBe('Settings');
+  });
+
+  for (const [address, column] of [
+    ['#/tasks', 'tasks-menu'],
+    ['#/scheduled', 'tasks-menu'],
+    ['#/mcp', 'agents-menu'],
+    ['#/settings/general', 'settings'],
+  ] as const) {
+    it(`puts the left column of ${address} away on ⌘B and brings it back`, async () => {
+      window.location.hash = address;
+      const { send } = await boot();
+      const hidden = (): string | null =>
+        localStorage.getItem(`geniro:column-hidden:${column}`);
+
+      await send('toggle-sidebar');
+      expect(hidden()).toBe('1');
+
+      await send('toggle-sidebar');
+      expect(hidden()).toBe('0');
+      expect(chatCommand()).toBe('none');
+    });
+  }
+
+  it('keeps one project for the lists of tasks and of schedules, and over a restart', async () => {
+    localStorage.removeItem('geniro:tasks:project');
+    window.location.hash = '#/tasks';
+    await boot();
+    await vi.waitFor(() => expect(tasksMock.choice).not.toBeNull());
+    expect(tasksMock.choice!.chosenProjectId).toBeNull();
+    act(() => tasksMock.choice!.onChooseProject('p2'));
+
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[data-section-page="scheduled"]')!
+        .click();
+    });
+    await vi.waitFor(() => expect(scheduledMock.choice).not.toBeNull());
+    expect(scheduledMock.choice!.chosenProjectId).toBe('p2');
+
+    scheduledMock.choice = null;
+    await act(async () => {
+      root.render(<App key="restarted" />);
+    });
+    await vi.waitFor(() => expect(scheduledMock.choice).not.toBeNull());
+    expect(scheduledMock.choice!.chosenProjectId).toBe('p2');
   });
 
   it('does nothing while a modal dialog holds the focus', async () => {

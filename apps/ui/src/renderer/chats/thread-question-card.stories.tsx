@@ -143,6 +143,18 @@ export const NotDelivered: Story = {
   args: { verdict: true, outcome: 'not-delivered' },
 };
 
+export const WaitingForTheThread: Story = {
+  args: { verdict: true, outcome: 'waiting' },
+};
+
+export const Unconfirmed: Story = {
+  args: { verdict: true, outcome: 'unconfirmed' },
+};
+
+export const NotSent: Story = {
+  args: { verdict: true, outcome: 'not-sent' },
+};
+
 const ASKED: RelayedQuestionLine = {
   heading: 'Flag',
   line: 'Should the fallback viewer ship behind a flag?',

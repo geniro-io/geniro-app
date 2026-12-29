@@ -117,9 +117,9 @@ describe('MemoryRow', () => {
 
     expect(labels(el)).toEqual(['Approve', '']);
     expect(await memoryRowActions(el)).toEqual(['Edit', 'Forget…']);
-    expect(el.textContent).toContain('Waiting for review');
+    expect(el.textContent).toContain('Waiting for you');
     expect(row('pending', { showStatus: false }).textContent).not.toContain(
-      'Waiting for review',
+      'Waiting for you',
     );
   });
 
@@ -167,7 +167,7 @@ describe('MemoryRow', () => {
       showReach: true,
     });
 
-    expect(searchOnly.textContent).toContain('Search only');
+    expect(searchOnly.textContent).toContain('Only when searched');
     await pressMemoryRowAction(searchOnly, 'Load into every chat');
     expect(onIndexed).toHaveBeenLastCalledWith(true);
 
@@ -179,7 +179,7 @@ describe('MemoryRow', () => {
       onIndexed,
     });
     expect(loaded.textContent).not.toContain('In every chat');
-    await pressMemoryRowAction(loaded, 'Search only');
+    await pressMemoryRowAction(loaded, 'Only when searched');
     expect(onIndexed).toHaveBeenLastCalledWith(false);
   });
 

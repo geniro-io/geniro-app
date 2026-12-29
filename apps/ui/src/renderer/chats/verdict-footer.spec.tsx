@@ -52,7 +52,7 @@ function draw(layout: CardLayout): HTMLElement {
 }
 
 describe('VerdictFooter in the gallery layout', () => {
-  it('draws Approve and the option from the left of the footer bar, and Deny last, pushed to its far end', () => {
+  it('draws Allow first, the offered option after it and the refusal last', () => {
     const el = draw('gallery');
     const footer = el.querySelector<HTMLElement>(
       '[data-slot="transcript-card-footer"]',
@@ -60,25 +60,10 @@ describe('VerdictFooter in the gallery layout', () => {
     expect(footer.dataset.layout).toBe('gallery');
     const buttons = [...footer.querySelectorAll('button')];
     expect(buttons.map((b) => b.textContent)).toEqual([
-      'Approve',
+      'Allow',
       'Allow for this run',
-      'Deny',
+      'Don’t allow',
     ]);
-    expect(buttons[2]!.className).toContain('ml-auto');
-    expect(buttons[2]!.parentElement!.className).not.toContain(
-      'justify-center',
-    );
-  });
-});
-
-describe('VerdictFooter in the manager chat', () => {
-  it('keeps Deny pushed to the far end of its row', () => {
-    const el = draw('chat');
-    const deny = [...el.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Deny',
-    )!;
-    expect(deny.className).toContain('ml-auto');
-    expect(deny.parentElement!.className).not.toContain('justify-center');
   });
 });
 

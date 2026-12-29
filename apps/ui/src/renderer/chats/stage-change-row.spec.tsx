@@ -190,14 +190,14 @@ describe('StageChangeRow', () => {
     expect(part('stage-lead')).toBe('ada');
   });
 
-  it('opens the agents panel for its thread when the row is pressed', () => {
+  it('opens the goals and stages for its thread when the row is pressed', () => {
     writeThreadFlag('run-1', AGENTS_PANEL_COLLAPSED_FLAG, true);
     render({}, {}, 'run-1');
     const reveal = container.querySelector<HTMLButtonElement>(
       '[data-slot="stage-reveal"]',
     )!;
     expect(reveal.getAttribute('aria-label')).toBe(
-      'Show stage Review in the agents panel',
+      'Show stage Review in Details',
     );
     act(() => reveal.click());
     expect(readThreadFlag('run-1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);

@@ -127,12 +127,9 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(
-  api: ReturnType<typeof fakeApi> | null,
-  remote = false,
-): Promise<void> {
+async function render(api: ReturnType<typeof fakeApi> | null): Promise<void> {
   await act(async () => {
-    root.render(<Sharing api={api} remote={remote} />);
+    root.render(<Sharing api={api} />);
   });
 }
 
@@ -150,6 +147,16 @@ async function press(element: HTMLElement): Promise<void> {
   await act(async () => {
     element.click();
   });
+}
+
+/** Presses `item` in the ⋯ menu of the row named `row`. */
+async function pick(row: string, item: string): Promise<void> {
+  await press(
+    container.querySelector<HTMLButtonElement>(
+      `button[aria-label="Actions for ${row}"]`,
+    )!,
+  );
+  await press(optionNamed(item));
 }
 
 /** The control a visible `<label>` reading exactly `text` points at. */
@@ -398,7 +405,7 @@ describe('Settings → Sharing', () => {
     expect(api.checkShareDestination).not.toHaveBeenCalled();
     expect(container.textContent).toContain('Not checked');
 
-    await press(button('Check'));
+    await pick('Company', 'Check');
 
     expect(api.checkShareDestination).toHaveBeenCalledWith({
       checkShareDestinationDto: { destination: GCS },
@@ -420,7 +427,7 @@ describe('Settings → Sharing', () => {
       signIn: { cli: 'gcloud', label: 'Google Cloud' },
     });
     await render(api);
-    await press(button('Check'));
+    await pick('Company', 'Check');
     expect(container.textContent).toContain('Sign-in required');
     const listsBefore = api.listShares.mock.calls.length;
 
@@ -473,7 +480,7 @@ describe('Settings → Sharing', () => {
     const idle = glyphBox();
     expect(idle).toContain('size-[14px]');
 
-    await press(button('Check'));
+    await pick('Company', 'Check');
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
       'Checking…',
     );
@@ -556,7 +563,8 @@ describe('Settings → Sharing', () => {
     expect(container.textContent).toContain('by an agent');
     expect(button('Get link')).toBeTruthy();
 
-    await press(button('Revoke'));
+    await pick('Delivery report', 'Revoke…');
+    expect(api.revokeShare).not.toHaveBeenCalled();
     await press(confirmInDialog('Revoke'));
 
     expect(api.revokeShare).toHaveBeenCalledWith({ shareId: 'share-1' });
@@ -597,9 +605,9 @@ describe('Settings → Sharing', () => {
       configReceivedAt: '2026-10-15T00:00:00Z',
     });
 
-    await press(button('Revoke all'));
+    await press(button('Stop all'));
     expect(api.revokeAllShares).not.toHaveBeenCalled();
-    await press(confirmInDialog('Revoke all'));
+    await press(confirmInDialog('Stop all'));
 
     expect(api.revokeAllShares).toHaveBeenCalledWith(
       { revokeSharesDto: { shareIds: ['share-1', 'share-2'] } },
@@ -621,8 +629,8 @@ describe('Settings → Sharing', () => {
     api.revokeAllShares.mockRejectedValue(new Error('daemon unreachable'));
     await render(api);
 
-    await press(button('Revoke all'));
-    await press(confirmInDialog('Revoke all'));
+    await press(button('Stop all'));
+    await press(confirmInDialog('Stop all'));
 
     expect(container.textContent).toContain('daemon unreachable');
     expect(api.listShares).toHaveBeenCalledTimes(2);
@@ -643,8 +651,8 @@ describe('Settings → Sharing', () => {
     });
     await render(api);
 
-    await press(button('Revoke all'));
-    await press(confirmInDialog('Revoke all'));
+    await press(button('Stop all'));
+    await press(confirmInDialog('Stop all'));
 
     expect(container.textContent).toContain(
       '1 of 2 links could not be removed: ERROR: permission denied',
@@ -681,19 +689,71 @@ describe('Settings → Sharing', () => {
     });
   });
 
-  it('on a paired phone says sharing is set up on the Mac and offers nothing to change', async () => {
+  it('makes another place the default from its menu', async () => {
+    const other = { ...GCS, id: 'other', name: 'Other' };
+    install({
+      destinations: [GCS, other],
+      defaultDestinationId: 'company',
+      agentsMayShare: false,
+      autoRevokeAfterDays: null,
+    });
+    await render(fakeApi());
+    expect(container.textContent).toContain(
+      'Google Cloud Storage, used by default',
+    );
+
+    await pick('Other', 'Use by default');
+
+    expect(writes[0]?.sharing?.defaultDestinationId).toBe('other');
+  });
+
+  it('asks before removing a place, and a removed default leaves none', async () => {
+    install({
+      destinations: [GCS],
+      defaultDestinationId: 'company',
+      agentsMayShare: false,
+      autoRevokeAfterDays: null,
+    });
+    await render(fakeApi());
+
+    await pick('Company', 'Remove…');
+    expect(document.body.textContent).toContain(
+      'Links already shared to it keep working until you revoke them.',
+    );
+    expect(writes).toEqual([]);
+    await press(button('Cancel'));
+    expect(writes).toEqual([]);
+
+    await pick('Company', 'Remove…');
+    await press(confirmInDialog('Remove'));
+
+    expect(writes).toEqual([
+      {
+        sharing: {
+          destinations: [],
+          defaultDestinationId: null,
+          agentsMayShare: false,
+          autoRevokeAfterDays: null,
+        },
+      },
+    ]);
+  });
+
+  it('says sharing is off while the background service has not picked up the settings', async () => {
     install({
       destinations: [GCS],
       defaultDestinationId: 'company',
       agentsMayShare: true,
       autoRevokeAfterDays: null,
     });
-    const api = fakeApi([SHARED]);
-    await render(api, true);
+    const api = fakeApi();
+    api.listShares.mockResolvedValue({
+      shares: [],
+      configReceivedAt: null as unknown as string,
+    });
+    await render(api);
 
-    expect(container.textContent).toContain('Sharing is set up on the Mac.');
-    expect(container.querySelector('#settings-agents-share')).toBeNull();
-    expect(api.listShares).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('sharing is off until it does');
   });
 });
 
@@ -725,15 +785,15 @@ describe('Sharing — explanations and long lists', () => {
       '[data-slot="show-all"]',
     )!;
     expect(toggle.textContent).toContain('Show all 7 pages');
-    const shared = container.querySelector('[aria-label="Shared pages"]');
+    const shared = container.querySelector('[aria-label="Shared now"]');
     expect(shared?.querySelector('.tabular-nums')?.textContent).toBe('7');
-    expect(button('Revoke all').textContent).toBe('Revoke all');
+    expect(button('Stop all').textContent).toBe('Stop all');
 
     await press(toggle);
     expect(sharedTitles()).toHaveLength(7);
 
-    await press(button('Revoke all'));
-    await press(confirmInDialog('Revoke all'));
+    await press(button('Stop all'));
+    await press(confirmInDialog('Stop all'));
     expect(api.revokeAllShares).toHaveBeenCalledWith(
       {
         revokeSharesDto: {
@@ -757,9 +817,7 @@ describe('Sharing — explanations and long lists', () => {
     await render(fakeApi());
 
     const places = (): number =>
-      [...container.querySelectorAll('li')].filter((row) =>
-        row.textContent?.includes('gs://'),
-      ).length;
+      container.querySelectorAll('[data-slot="sharing-place"]').length;
     expect(places()).toBe(5);
     await press(
       container.querySelector<HTMLButtonElement>('[data-slot="show-all"]')!,

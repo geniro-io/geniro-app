@@ -119,6 +119,7 @@ import {
   CODEX_USER_INSTRUCTION_FILES,
   CODEX_WAITING_FOR_NETWORK,
 } from './codex.const';
+import { CODEX_MARK } from './codex.mark';
 import type { CodexThreadFacts } from './codex.types';
 import { CodexSession } from './codex-session';
 import type { CodexTurnOptions } from './codex-turn.driver';
@@ -238,6 +239,7 @@ export class CodexAdapter extends AgentAdapter {
           'Signs itself in with your ChatGPT account or an API key — no key to enter here.',
         ],
         icon: 'code',
+        mark: CODEX_MARK,
       },
       lightModel: CODEX_LIGHT_MODEL,
       autoCompact: {
@@ -366,7 +368,7 @@ export class CodexAdapter extends AgentAdapter {
           signIn: { where: 'everywhere', perProfile: true },
         },
         approveUnavailableReason:
-          'Codex loads every configured MCP server without asking for approval first',
+          'Codex loads every configured connection without asking for approval first',
         /**
          * The figure geniro SETS rather than one it measured: the thread config
          * carries a day-long `tool_timeout_sec` on geniro's entry alone
@@ -1170,7 +1172,7 @@ export class CodexAdapter extends AgentAdapter {
   ): Promise<void> {
     if (CODEX_UNSAFE_SERVER_NAME.test(server)) {
       throw new Error(
-        `Codex cannot address the MCP server "${server}" by name — its config key would be ambiguous`,
+        `Codex cannot address the connection "${server}" by name — its config key would be ambiguous`,
       );
     }
     const config = await this.oneshotReply(
@@ -1200,12 +1202,12 @@ export class CodexAdapter extends AgentAdapter {
     );
     if (reply === null) {
       throw new Error(
-        'Codex did not answer the request to change its MCP servers',
+        'Codex did not answer the request to change its connections',
       );
     }
     if (!reply.ok) {
       throw new Error(
-        `Codex refused to change its MCP servers: ${reply.message}`,
+        `Codex refused to change its connections: ${reply.message}`,
       );
     }
   }
@@ -1372,7 +1374,7 @@ export class CodexAdapter extends AgentAdapter {
     if (CODEX_UNSAFE_SERVER_NAME.test(server.name)) {
       return {
         ok: false,
-        reason: `Codex cannot address an MCP server named "${server.name}" — its config key would be ambiguous; use letters, digits, - and _`,
+        reason: `Codex cannot address a connection named "${server.name}" — its config key would be ambiguous; use letters, digits, - and _`,
       };
     }
     const current = await this.readMcpConfigDocument(

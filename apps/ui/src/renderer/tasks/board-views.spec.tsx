@@ -34,6 +34,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
         waiting: 0,
         eligible: [],
         blocked: [],
+        working: [],
       }),
     },
     tasks: { reconcileTasks: mocks.reconcileTasks },
@@ -132,7 +133,7 @@ describe('the cards a view shows', () => {
 });
 
 describe('the board’s lists of tasks', () => {
-  it('never lists an epic among the tasks', async () => {
+  it('lists an initiative among the others', async () => {
     window.geniro = createPreloadStub();
     mocks.reconcileTasks.mockResolvedValue([
       aTask(),
@@ -151,7 +152,10 @@ describe('the board’s lists of tasks', () => {
             startedAt: '2026-01-01T00:00:00.000Z',
           }}
           client={null}
+          page="tasks"
           active
+          chosenProjectId={null}
+          onChooseProject={() => undefined}
         />,
       );
     });
@@ -160,6 +164,6 @@ describe('the board’s lists of tasks', () => {
       [...container.querySelectorAll<HTMLElement>('[data-task-id]')].map(
         (row) => row.dataset.taskId,
       ),
-    ).toEqual(['t1']);
+    ).toEqual(['t1', 'e1']);
   });
 });

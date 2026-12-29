@@ -35,7 +35,6 @@ function render(
     busy?: boolean;
     error?: string | null;
     initial?: TeamMeta;
-    maxActiveTurnsCeiling?: number | null;
   } = {},
 ): void {
   act(() => {
@@ -47,11 +46,6 @@ function render(
         title="New team"
         submitLabel="Create"
         {...(props.initial ? { initial: props.initial } : {})}
-        maxActiveTurnsCeiling={
-          props.maxActiveTurnsCeiling === undefined
-            ? 8
-            : props.maxActiveTurnsCeiling
-        }
         onClose={onClose}
         onSubmit={onSubmit}
       />,
@@ -76,26 +70,6 @@ function nameInput(): HTMLInputElement {
 
 function descriptionInput(): HTMLTextAreaElement {
   return document.querySelector<HTMLTextAreaElement>('#team-description')!;
-}
-
-function limitSwitch(): HTMLButtonElement {
-  return document.querySelector<HTMLButtonElement>('#team-limit-turns')!;
-}
-
-function capValue(): string | null {
-  return (
-    document
-      .querySelector('[role="spinbutton"]')
-      ?.getAttribute('aria-valuenow') ?? null
-  );
-}
-
-function press(label: string): void {
-  act(() => {
-    document
-      .querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
-      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
 }
 
 function submitButton(): HTMLButtonElement {
@@ -190,48 +164,5 @@ describe('TeamMetaDialog', () => {
     render({ open: false });
     render({ open: true });
     expect(nameInput().value).toBe('');
-  });
-
-  it('submits the limit set with the stepper once switched on', () => {
-    render();
-    type(nameInput(), 'Team');
-    act(() => {
-      limitSwitch().dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(capValue()).toBe('4');
-    press('Decrease Agents working at once');
-    submit();
-    expect(onSubmit).toHaveBeenCalledWith({ name: 'Team', maxActiveTurns: 3 });
-  });
-
-  it('keeps the limit between 1 and this Mac’s ceiling', () => {
-    render({
-      initial: { name: 'Team', maxActiveTurns: 2 },
-      maxActiveTurnsCeiling: 2,
-    });
-    expect(capValue()).toBe('2');
-    expect(
-      document.querySelector<HTMLButtonElement>(
-        'button[aria-label="Increase Agents working at once"]',
-      )!.disabled,
-    ).toBe(true);
-    press('Decrease Agents working at once');
-    expect(
-      document.querySelector<HTMLButtonElement>(
-        'button[aria-label="Decrease Agents working at once"]',
-      )!.disabled,
-    ).toBe(true);
-    expect(capValue()).toBe('1');
-  });
-
-  it('prefills a saved limit, and drops it when switched off', () => {
-    render({ initial: { name: 'Team', maxActiveTurns: 6 } });
-    expect(limitSwitch().getAttribute('aria-checked')).toBe('true');
-    expect(capValue()).toBe('6');
-    act(() => {
-      limitSwitch().dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    submit();
-    expect(onSubmit).toHaveBeenCalledWith({ name: 'Team' });
   });
 });

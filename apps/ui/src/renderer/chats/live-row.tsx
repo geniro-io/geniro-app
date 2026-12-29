@@ -10,7 +10,11 @@ import { ComposingCard, formatComposedBytes } from './composing-card';
 import type { GeniroCardKind } from './geniro-tool';
 import { THINKING_WORDS, useLiveWord, WORKING_WORDS } from './live-words';
 import { MessageBubble } from './message-bubble';
-import { heldWaitPhrase, WAITING_FOR_AGENTS } from './run-status';
+import {
+  heldWaitPhrase,
+  WAITING_FOR_AGENTS,
+  waitingStatusOf,
+} from './run-status';
 import { NestedThreadContext } from './subagent-context';
 import { ThinkingScroller } from './thinking-block';
 import type { RunSettleAt } from './transcript-groups';
@@ -359,7 +363,10 @@ export function WorkingRow({
       ? `Writing ${writing.tool}`
       : waiting !== null
         ? awaitingPhrase(waiting)
-        : (heldPhrase ?? (waitingForAgents ? WAITING_FOR_AGENTS : activity));
+        : (heldPhrase ??
+          (waitingForAgents
+            ? WAITING_FOR_AGENTS
+            : (waitingStatusOf(activity) ?? activity)));
   const paused =
     writing === null &&
     ((waiting !== null && !waiting.inScript) ||

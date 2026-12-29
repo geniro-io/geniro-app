@@ -20,7 +20,8 @@ const DOWNLOADING: FooterUpdate = {
 const READY: FooterUpdate = {
   kind: 'restart',
   label: 'Restart to update',
-  title: 'Geniro 1.48.5 is ready — restart to use it.',
+  title: 'Geniro 1.49.0 is ready.',
+  version: '1.49.0',
 };
 const FAILED: FooterUpdate = {
   kind: 'error',
@@ -56,9 +57,10 @@ export const ThreeNeedYou: Story = {
     waiting: (
       <WaitingStatus
         store={inboxStoreOf({
-          counts: { needsYou: 3, questions: 2, finished: 1 },
+          counts: { needsYou: 3, questions: 2, decisions: 1 },
         })}
-        onJump={() => undefined}
+        onOpenThread={() => undefined}
+        onOpenCard={() => undefined}
       />
     ),
   },
@@ -70,7 +72,8 @@ export const NarrowWindow: Story = {
     waiting: (
       <WaitingStatus
         store={inboxStoreOf({ counts: { needsYou: 29, questions: 29 } })}
-        onJump={() => undefined}
+        onOpenThread={() => undefined}
+        onOpenCard={() => undefined}
       />
     ),
   },

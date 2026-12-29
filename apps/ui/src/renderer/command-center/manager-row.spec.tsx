@@ -50,11 +50,8 @@ function draw(
 const needWords = (el: HTMLElement): string | null | undefined =>
   el.querySelector('[data-slot="need-words"]')?.textContent;
 
-const bar = (el: HTMLElement): Element | null =>
-  el.querySelector('[data-slot="attention-bar"]');
-
 describe('ManagerRow', () => {
-  it('says what the manager itself asks, and marks its row', () => {
+  it('says what the manager itself asks', () => {
     const el = draw({
       run: managerRun({ awaiting: 'question' }),
       agentLabel: 'Claude',
@@ -62,7 +59,6 @@ describe('ManagerRow', () => {
     });
 
     expect(needWords(el)).toBe('Answer · Which release first?');
-    expect(bar(el)).not.toBeNull();
   });
 
   it('does not wait on the user for a thread’s question it only relays', () => {
@@ -73,9 +69,42 @@ describe('ManagerRow', () => {
     });
 
     expect(needWords(el)).toBeUndefined();
-    expect(bar(el)).toBeNull();
     expect(el.textContent).toContain('Working');
     expect(el.textContent).not.toContain('Needs your answer');
+  });
+
+  it('says when it last moved while it works, as every chat row does', () => {
+    const el = draw({
+      run: managerRun({}),
+      agentLabel: 'Claude',
+      need: null,
+    });
+
+    expect(el.querySelector('time')?.dateTime).toBe('2026-11-27T10:00:00.000Z');
+  });
+
+  it('draws the saved agent the manager works as in place of its own mark, also once that agent is deleted', () => {
+    const own = draw({
+      run: managerRun({ status: 'completed' }),
+      agentLabel: 'Claude',
+      need: null,
+    });
+    expect(own.querySelector('.lucide-radio-tower')).not.toBeNull();
+
+    const tony = draw({
+      run: managerRun({
+        status: 'completed',
+        agentId: 'tony',
+        workerName: 'Tony Stark · Engineer',
+      }),
+      agentLabel: 'Tony Stark · Engineer',
+      need: null,
+    });
+    expect(tony.querySelector('.lucide-radio-tower')).toBeNull();
+    expect(
+      tony.querySelector('[title="Tony Stark · Engineer"]'),
+    ).not.toBeNull();
+    expect(tony.textContent).toContain('Tony Stark · Nothing said yet');
   });
 
   it('stands there before there is a manager, and a press opens it', () => {

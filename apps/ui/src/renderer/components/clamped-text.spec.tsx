@@ -73,6 +73,38 @@ describe('ClampedText on a box its line clamp cuts', () => {
   });
 });
 
+describe('ClampedText with empty lines', () => {
+  const body = (): string =>
+    container.querySelector('[data-slot="body"]')!.textContent;
+  const text = 'One.\n\nTwo.\n \n\nThree.';
+
+  it('drops them while the text is cut, and brings them back unfolded', () => {
+    cutText(true);
+    act(() => {
+      root.render(<ClampedText text={text} lines={4} slot="body" />);
+    });
+    expect(body()).toBe('One.\nTwo.\nThree.');
+
+    act(() => container.querySelector('button')!.click());
+    expect(body()).toBe(text);
+  });
+
+  it('shows the whole text and offers nothing more when it fits without them', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        return this.textContent === text ? 200 : 40;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
+    act(() => {
+      root.render(<ClampedText text={text} lines={4} slot="body" />);
+    });
+
+    expect(body()).toBe('One.\nTwo.\nThree.');
+    expect(container.querySelector('button')).toBeNull();
+  });
+});
+
 describe('ClampedText measured beside others', () => {
   type Delivery = (entries: { target: Element }[]) => void;
   const observers: { deliver: Delivery; targets: Set<Element> }[] = [];

@@ -3,6 +3,7 @@ import { reportRendererIssue } from '../debug/report-ui-errors';
 import { compactionFacts, writtenByCompaction } from './compaction-payload';
 import { placedBoxOf } from './offscreen-rows';
 import {
+  entryCreatedAt,
   entryEndSeq,
   entryStartSeq,
   isPairCardEntry,
@@ -179,11 +180,15 @@ export function holdsNewMessage(
  * Whether `entry` is news in its own right: it starts past `newFrom` and holds
  * a row the reader did not write. Rows landing in a block that stood before
  * (a callee's rows in its call card, a late tool result) update it and are not
- * news; a turn block is news where one of its own pieces is.
+ * news; a turn block, or a fold of team notes, is news where one of its own
+ * pieces is.
  */
 export function isNewEntry(entry: TranscriptEntry, newFrom: number): boolean {
   if (entry.type === 'turn-block') {
     return entry.entries.some((inner) => isNewEntry(inner, newFrom));
+  }
+  if (entry.type === 'team-notes') {
+    return entry.notes.some((note) => isNewToReader(note, newFrom));
   }
   const start = entryStartSeq(entry);
   return (
@@ -198,6 +203,21 @@ export function isNewEntry(entry: TranscriptEntry, newFrom: number): boolean {
 export interface NewMessagesStart {
   entry: TranscriptEntry;
   from: number;
+  /** When the first row under the line was written; empty when it has no time. */
+  at: string;
+}
+
+function firstNewAt(entry: TranscriptEntry, from: number): string {
+  if (entry.type === 'turn-block') {
+    const inner = entry.entries.find((each) => isNewEntry(each, from));
+    return inner === undefined ? '' : firstNewAt(inner, from);
+  }
+  if (entry.type === 'team-notes') {
+    return (
+      entry.notes.find((note) => isNewToReader(note, from))?.createdAt ?? ''
+    );
+  }
+  return entryCreatedAt(entry);
 }
 
 /**
@@ -230,7 +250,9 @@ export function firstNewEntry(
     return null;
   }
   const entry = entries.slice(after).find((each) => isNewEntry(each, from));
-  return entry === undefined ? null : { entry, from };
+  return entry === undefined
+    ? null
+    : { entry, from, at: firstNewAt(entry, from) };
 }
 
 const ANCHOR_SELECTOR = '[data-transcript-seq],[data-row-seq],[data-call-seq]';

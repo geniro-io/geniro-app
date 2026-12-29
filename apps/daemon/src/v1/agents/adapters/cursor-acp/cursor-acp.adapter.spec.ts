@@ -7493,6 +7493,7 @@ describe('CursorAcpAdapter — MCP tool calls', () => {
         id: 'n:0',
         toolName: TITLE,
         input: args,
+        toolCallId: 'one',
       });
 
       child.stdout.emitData(wrapped('one', 'create_issue', args));

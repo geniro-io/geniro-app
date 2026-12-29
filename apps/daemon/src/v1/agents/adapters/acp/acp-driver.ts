@@ -5085,6 +5085,7 @@ export class AcpTurnDriver {
         ...(details?.inputNote === undefined
           ? {}
           : { inputNote: details.inputNote }),
+        ...(details === null ? {} : { toolCallId: toolCall.toolCallId }),
         ...(remembering.length > 0 ? { options: remembering } : {}),
       },
     ];

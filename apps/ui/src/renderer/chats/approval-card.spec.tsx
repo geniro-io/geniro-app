@@ -144,6 +144,25 @@ describe('ApprovalCard', () => {
     ).toBeUndefined();
   });
 
+  it('wraps the tool’s name and the title on a phone, where one line would cut them', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="linear-create_issue: create_issue_with_a_long_name"
+        input={null}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const header = el.querySelector('[data-slot="transcript-card-header"]')!;
+    expect(header.className).toContain('max-sm:flex-wrap');
+    expect(header.querySelector('[data-slot="row-text"]')!.className).toContain(
+      'max-sm:whitespace-normal',
+    );
+    expect(
+      header.querySelector('[data-slot="tag"] > span')!.className,
+    ).toContain('max-sm:whitespace-normal');
+  });
+
   it('the freeze re-arms after the retry window when no verdict ever arrives', () => {
     // The verdict item can fail to persist (or the ack can be 'invalid');
     // the daemon settles a request exactly once, so re-offering the buttons
@@ -263,6 +282,11 @@ describe('ApprovalCard', () => {
     expect(diff?.textContent).toContain('SEALED');
     expect(el.textContent).toContain('/proj/stamp.txt');
     // The raw JSON body is replaced by the diff for edits under review.
+    expect(
+      el.querySelector<HTMLElement>(
+        '[data-slot="edit-file"] [data-slot="path-text"]',
+      )?.dataset.full,
+    ).toBe('/proj/stamp.txt');
     expect(el.textContent).not.toContain('"old_string"');
   });
 

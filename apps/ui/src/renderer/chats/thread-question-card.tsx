@@ -446,7 +446,7 @@ function ThreadRequestDockHead({
   );
 }
 
-/** Set around a docked relayed request's card: the thread line is drawn above it, so a question or a permission draws no header row of its own. */
+/** Set around a docked relayed request's card: the thread line is drawn above it, so a question draws no header row of its own. */
 export const DockedRelayContext = createContext(false);
 
 /** The messages a waiting request was asked after, with the pages it attached. */

@@ -377,6 +377,32 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBeNull();
   });
 
+  it('docked, a relayed permission names the tool under the line naming its thread', () => {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="docked">
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_PERMISSION,
+              toolName: 'Delete `src/a.ts`',
+              input: { path: 'src/a.ts' },
+            }}
+            requestId="relay-1"
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </CardLayoutProvider>,
+      ),
+    );
+    expect(slotText('transcript-card-header')).toBe(
+      'Agent wants to run a toolDelete `src/a.ts`',
+    );
+    expect(
+      container.querySelectorAll('[data-slot="thread-question-head"]'),
+    ).toHaveLength(1);
+  });
+
   it('docked on a phone, the line naming the thread folds its whole name beside the dock’s controls, one press to the thread', () => {
     stubPhoneViewport();
     onTestFinished(() => {

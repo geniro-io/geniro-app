@@ -125,7 +125,7 @@ export function TranscriptCardHeader({
 }: {
   icon?: React.ReactNode;
   title: React.ReactNode;
-  /** For a title the user must read whole before answering: it wraps below `sm`. */
+  /** For a title the user must read whole before answering: it wraps below `sm`, and a meta it leaves no room for goes under it. */
   wrapTitleOnPhone?: boolean;
   /**
    * Labels drawn after the title on the same line (a thread's pull request,
@@ -143,6 +143,8 @@ export function TranscriptCardHeader({
   const titleAlone = [chips, meta, aside].every(
     (part) => part === undefined || part === null,
   );
+  const metaUnderTitle =
+    wrapTitleOnPhone && meta !== undefined && meta !== null;
   const wrapsUnderControls =
     wrapTitleOnPhone && titleAlone && layout === 'docked';
   const row = (
@@ -151,9 +153,9 @@ export function TranscriptCardHeader({
       data-slot="transcript-card-header"
       className={cn(
         'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
-        // The gallery's ✕ stands over the row's end.
-        gallery && 'pr-[44px] max-sm:flex-wrap max-sm:gap-y-1 max-sm:pr-[48px]',
+        gallery && 'max-sm:flex-wrap max-sm:gap-y-1',
         wrapTitleOnPhone && 'max-sm:items-baseline max-sm:py-[7px]',
+        metaUnderTitle && 'max-sm:flex-wrap max-sm:gap-y-[4px]',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
         DOCKED_HEAD_CLASS,
         wrapsUnderControls && WRAPPED_HEAD_CLASS,
@@ -180,7 +182,10 @@ export function TranscriptCardHeader({
           ],
           layout === 'docked' &&
             'group-data-[needs-you]/card:text-attention max-sm:text-[15px]',
-          gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',
+          metaUnderTitle
+            ? 'max-sm:max-w-[calc(100%-22px)]'
+            : gallery && 'max-sm:flex-1 max-sm:basis-0',
+          gallery && !titleAlone && 'sm:max-w-1/2 sm:shrink-0',
         )}>
         {title}
       </RowText>
@@ -195,7 +200,11 @@ export function TranscriptCardHeader({
         </span>
       )}
       {meta === undefined || meta === null ? null : (
-        <span className="max-w-1/2 min-w-0 shrink-0 truncate text-[12px] text-hint">
+        <span
+          className={cn(
+            'max-w-1/2 min-w-0 shrink-0 truncate text-[12px] text-hint',
+            metaUnderTitle && 'max-sm:max-w-full max-sm:whitespace-normal',
+          )}>
           {meta}
         </span>
       )}

@@ -85,6 +85,7 @@ import {
 } from './goal-cards';
 import { MarkdownContent } from './markdown-content';
 import { insertPastedFilePaths } from './paste-file-paths';
+import { PathText } from './path-text';
 import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
 import { pluginCardOf, PluginProposalCard } from './plugin-proposal-card';
 import { QuestionAttachments } from './question-attachments';
@@ -1731,7 +1732,7 @@ function PermissionCard({
   requestId: string | null;
   /** The fold, when the card around it owns it. */
   fold?: CardFold;
-  /** The gallery's title row, drawn in place of the card's own header. */
+  /** The gallery's title row, drawn above the card's own header. */
   headline?: React.ReactNode;
   /** The folder the run works in, drawn under a command. */
   folder: string | null;
@@ -1755,10 +1756,7 @@ function PermissionCard({
   ) => void | Promise<void>;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
-  const layout = useCardLayout();
-  const gallery = layout === 'gallery';
-  const docked = layout === 'docked';
-  const relayed = useContext(DockedRelayContext);
+  const gallery = useCardLayout() === 'gallery';
   // A file edit under review reads as a diff, not as raw JSON — the same
   // red/green view the tool-group rows use once the call has run.
   const diff = editDiffOf(toolName, input);
@@ -1925,8 +1923,12 @@ function PermissionCard({
   const headerMeta =
     resourceHeader?.meta ??
     (headerTitle === `${requester ?? 'Agent'} wants to run a tool` ? (
-      <Tag className="min-w-0 max-w-full shrink" title={toolName}>
-        <span className="truncate">{toolName}</span>
+      <Tag
+        className="min-w-0 max-w-full shrink max-sm:h-auto max-sm:min-h-[18px] max-sm:py-[2px] max-sm:leading-[14px]"
+        title={toolName}>
+        <span className="truncate max-sm:wrap-anywhere max-sm:whitespace-normal">
+          {toolName}
+        </span>
       </Tag>
     ) : undefined);
   const headerAside =
@@ -1936,37 +1938,38 @@ function PermissionCard({
         <span className="text-destructive">−{diffFiguresOf(diff).removed}</span>
       </>
     );
-  const permissionHeader =
-    docked && relayed ? null : (
-      <SettledCardHeader
-        fold={settledFold}
-        time={verdictTime}
-        outcome={verdict === true && !notSaved}
-        summary={settledSummary(
-          verdictVerb,
-          verdictDetail,
-          notSaved
-            ? null
-            : resource !== null
-              ? settledFold.collapsed && typeof headerTitle === 'string'
-                ? headerTitle
-                : null
-              : changeCard
-                ? proposal
-                : permissionReceiptDetail,
-        )}
-        summaryWhole={notSaved}
-        icon={headerIcon}
-        title={headerTitle}
-        meta={headerMeta}
-        aside={headerAside}
-      />
-    );
+  const permissionHeader = (
+    <SettledCardHeader
+      fold={settledFold}
+      time={verdictTime}
+      outcome={verdict === true && !notSaved}
+      summary={settledSummary(
+        verdictVerb,
+        verdictDetail,
+        notSaved
+          ? null
+          : resource !== null
+            ? settledFold.collapsed && typeof headerTitle === 'string'
+              ? headerTitle
+              : null
+            : changeCard
+              ? proposal
+              : permissionReceiptDetail,
+      )}
+      summaryWhole={notSaved}
+      icon={headerIcon}
+      title={headerTitle}
+      meta={headerMeta}
+      aside={headerAside}
+      wrapTitleOnPhone
+    />
+  );
   const card = (
     <TranscriptCard
       needsYou={verdict === null && !expired}
       className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
-      {headline ?? permissionHeader}
+      {headline}
+      {permissionHeader}
       {settledFold.collapsed ? null : (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
           {/* Sits OUTSIDE the diff/pre ternary below on purpose: both arms are one
@@ -1997,7 +2000,9 @@ function PermissionCard({
                     aria-hidden="true"
                     className="size-[14px] shrink-0"
                   />
-                  <RowText>{filePath}</RowText>
+                  <RowText title={filePath}>
+                    <PathText text={filePath} />
+                  </RowText>
                 </Row>
               ) : null}
               {projectCard !== null && projectCard.ids.length > 0 ? (
@@ -2193,16 +2198,16 @@ function ThreadMessageApproval({
     <TranscriptCard
       needsYou={verdict === null && !expired}
       className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
-      {headline ?? (
-        <SettledCardHeader
-          fold={settledFold}
-          time={verdictTime}
-          outcome={verdict === true}
-          summary={settledSummary(verb, oneLine(text))}
-          icon={<ShieldQuestion aria-hidden="true" />}
-          title={`${requester ?? 'Agent'} wants to send a message to ${title}`}
-        />
-      )}
+      {headline}
+      <SettledCardHeader
+        fold={settledFold}
+        time={verdictTime}
+        outcome={verdict === true}
+        summary={settledSummary(verb, oneLine(text))}
+        icon={<ShieldQuestion aria-hidden="true" />}
+        wrapTitleOnPhone
+        title={`${requester ?? 'Agent'} wants to send a message to ${title}`}
+      />
       {settledFold.collapsed ? null : (
         <TranscriptCardBody className="flex flex-col gap-[8px]">
           <HazardWarning hazards={gate.hazards} subject="this message" />
@@ -2763,6 +2768,7 @@ function RelayedRequestCard({
           toolName={relay.toolName}
           input={relay.input}
           inputNote={relay.inputNote}
+          requester={known?.agentLabel ?? null}
           questions={card}
           options={relay.options}
           requestId={requestId}

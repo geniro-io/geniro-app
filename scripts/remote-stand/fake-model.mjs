@@ -73,7 +73,7 @@ function nextStep(turns, tools) {
     return { say: rest };
   }
   const tool = tools.find((name) => name === verb || name.endsWith(`__${verb}`));
-  return tool === undefined ? { say: `No tool ${verb} here.` } : { tool, input: JSON.parse(rest || '{}') };
+  return tool === undefined ? { say: `No tool ${verb} here, only ${tools.join(', ')}.` } : { tool, input: JSON.parse(rest || '{}') };
 }
 
 async function anthropic(body, send) {

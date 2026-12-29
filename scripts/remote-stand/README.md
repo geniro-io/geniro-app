@@ -32,6 +32,12 @@ node scripts/remote-stand/program-flow.mjs release/server/geniro-server-0.1.0-li
 
 The same for a program: two stands of its own, a server and a machine without Geniro. There the `geniro` command of the archive signs in through that machine's own `ssh` with a key read from stdin, starts a chat, answers a question and a command, is left, watches on and has its `ssh` cut; what it was told is compared with the server's database. Run it after a change to `packages/client/`, `main/remote/api-gate.ts` or the daemon's `v1/external-api/`.
 
+```bash
+node scripts/remote-stand/board-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
+```
+
+The same for a server nobody has a window open to: the autopilot takes cards within its limit to a pull request, a press merges one, finished copies go, unsaved work stays, a second Geniro is refused the folder, a restart, a kill and a dead daemon are survived, and schedules run or are missed. GitHub is `fake-gh.mjs`: its repositories and pull requests are the folder `~/github` there. Run it after a change to `main/background-work.ts`, `main/worktree-service.ts` or `src/server/`.
+
 ## The Docker machine is shared
 
 Every project on this Mac runs its containers in one virtual machine.
@@ -59,12 +65,13 @@ wire_api = "responses"
 
 A message drives the model, one line a step:
 
-| Line                       | What the agent does               |
-| -------------------------- | --------------------------------- |
-| `@@ Bash {"command":"ls"}` | calls that tool with that input   |
-| `@@ say Done.`             | answers with those words          |
-| `@@ slow 120`              | writes 120 words, one a second    |
-| `@@ fail 529`              | answers the call with that status |
+| Line                       | What the agent does                   |
+| -------------------------- | ------------------------------------- |
+| `@@ Bash {"command":"ls"}` | calls that tool with that input       |
+| `@@ execute {"code":"…"}`  | calls a tool of Geniro's the same way |
+| `@@ say Done.`             | answers with those words              |
+| `@@ slow 120`              | writes 120 words, one a second        |
+| `@@ fail 529`              | answers the call with that status     |
 
 ## What it does not show
 

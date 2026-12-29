@@ -11,6 +11,8 @@ RUN useradd -m -s /bin/bash -G sudo geniro \
   && echo 'geniro ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/geniro \
   && mkdir -p /opt/stand && rm -f /etc/ssh/ssh_host_*
 COPY fake-model.mjs /opt/stand/fake-model.mjs
+COPY --chmod=755 fake-gh.mjs /opt/stand/fake-gh.mjs
+RUN ln -s /opt/stand/fake-gh.mjs /usr/local/bin/gh
 COPY fake-model.service ssh-host-keys.service /etc/systemd/system/
 RUN systemctl enable ssh fake-model ssh-host-keys \
   && systemctl disable ssh.socket \

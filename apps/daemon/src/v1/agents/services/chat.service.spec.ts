@@ -20103,6 +20103,53 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     expect(itemDao.items.map((i) => i.kind)).not.toContain('turn_cancelled');
   });
 
+  it('leaves the first words of the next turn to it while the last one is still being closed', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await service.sendMessage(run.id, 'go');
+    await drain();
+    const gate = Promise.withResolvers<void>();
+    const create = itemDao.create.bind(itemDao);
+    itemDao.create = async (data) => {
+      if (data.kind === 'unanswerable') {
+        await gate.promise;
+      }
+      return create(data);
+    };
+    claude.emit({
+      type: 'approval_request',
+      id: 'a-1',
+      toolName: 'Bash',
+      input: {},
+    });
+    await drain();
+    claude.emit({
+      type: 'turn_complete',
+      usage: null,
+      stopReason: null,
+      finalText: null,
+    });
+    claude.finish();
+    await drain();
+
+    await service.sendMessage(run.id, 'next');
+    await drain();
+    claude.emit({ type: 'text_delta', text: 'You' });
+    gate.resolve();
+    await drain();
+    claude.emit({ type: 'text', text: 'You are done.' });
+    await drain();
+
+    expect(
+      itemDao.items
+        .filter((i) => i.kind === 'message' && i.role === 'assistant')
+        .map((i) => JSON.parse(i.payload) as unknown),
+    ).toEqual([{ text: 'You are done.' }]);
+  });
+
   it('persists BOTH halves of a tool call that arrives after its turn settled', async () => {
     // A run-scoped CLI keeps talking after a turn ends — most visibly after a
     // Stop. Only the RESULT half used to be persisted, on the argument that it

@@ -10813,11 +10813,20 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // written but that no durable item covers. Persist it once, flagged,
           // so an afterSeq replay shows the same transcript they saw. The only
           // item row the live plane is ever allowed to create.
-          const tail = this.partials.takeTail(runId, SINGLE_AGENT_NODE, null);
-          if (handle.detached !== true) {
-            await this.persistPartialTail(em, runId, tail);
+          // Once the next turn has begun, the words being written are its own.
+          if (!this.registry.has(runId)) {
+            const tail = this.partials.takeTail(
+              runId,
+              SINGLE_AGENT_NODE,
+              null,
+            );
+            if (handle.detached !== true) {
+              await this.persistPartialTail(em, runId, tail);
+            }
           }
-          this.partials.clearRun(runId);
+          if (!this.registry.has(runId)) {
+            this.partials.clearRun(runId);
+          }
           // The turn is over, so nothing is being held for anything. Cleared
           // on EVERY settle path (the finalizer runs for a failure and a cancel
           // too), or a run that was held when it died would keep telling every

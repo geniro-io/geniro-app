@@ -229,6 +229,8 @@ export class RemoteGateway {
     Socket,
     { deviceId: string; upgrade: ProxiedUpgrade }
   >();
+  /** The launch of the daemon each connection was told of, by its token. */
+  private readonly toldOf = new WeakMap<Socket, string>();
   private readonly routes: ReturnType<typeof createRemoteRoutes>;
   private readonly events: RemoteEvents;
   private bonjourName: string | null = null;
@@ -435,7 +437,21 @@ export class RemoteGateway {
       res.end('bad request');
       return;
     }
+    if (this.toldOfAnother(req.socket)) {
+      req.socket.destroy();
+      return;
+    }
     void this.route(req, res, url);
+  }
+
+  /**
+   * Whether this connection was told of a daemon that runs no more. A Mac's
+   * window checks who answers once a connection, so what it sends on this one
+   * is meant for that Geniro and never reaches the one that runs now.
+   */
+  private toldOfAnother(socket: Socket): boolean {
+    const told = this.toldOf.get(socket);
+    return told !== undefined && told !== this.options.daemonHandle()?.token;
   }
 
   private handleUpgrade(
@@ -446,7 +462,7 @@ export class RemoteGateway {
     // The Host guard applies to the upgrade path too — an upgrade that
     // skipped it would be exactly the DNS-rebinding hole the guard exists
     // to close, just reached over `/ws` instead of an ordinary fetch.
-    if (!this.hostAllowed(req)) {
+    if (!this.hostAllowed(req) || this.toldOfAnother(socket)) {
       socket.destroy();
       return;
     }
@@ -661,6 +677,10 @@ export class RemoteGateway {
     url: URL,
   ): Promise<void> {
     const routeReq = await this.buildRouteRequest(req);
+    if (this.toldOfAnother(req.socket)) {
+      req.socket.destroy();
+      return;
+    }
     const server = this.options.server;
     if (
       server !== undefined &&
@@ -668,6 +688,10 @@ export class RemoteGateway {
       req.method === 'GET'
     ) {
       const identity = server.identity();
+      const launch = this.options.daemonHandle()?.token;
+      if (identity !== null && launch !== undefined) {
+        this.toldOf.set(req.socket, launch);
+      }
       const body = JSON.stringify(identity ?? { error: 'starting' });
       // With a length: the app on a Mac goes on using this connection (`machine-relay.ts`).
       res.writeHead(identity === null ? 503 : 200, {

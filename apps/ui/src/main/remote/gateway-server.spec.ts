@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import type { IncomingHttpHeaders, Server } from 'node:http';
 import { createServer, request as httpRequest } from 'node:http';
@@ -66,8 +67,12 @@ afterEach(async () => {
 });
 
 /** A daemon that answers every request with the headers it was sent. */
-async function echoDaemon(): Promise<DaemonHandle> {
+async function echoDaemon(
+  token = 'launch-token',
+  got: string[] = [],
+): Promise<DaemonHandle> {
   const server: Server = createServer((req, res) => {
+    got.push(`${req.url}`);
     res.end(JSON.stringify(req.headers));
   });
   await new Promise<void>((resolve) => {
@@ -87,7 +92,7 @@ async function echoDaemon(): Promise<DaemonHandle> {
   return {
     host: '127.0.0.1',
     port: address.port,
-    token: 'launch-token',
+    token,
   } as DaemonHandle;
 }
 
@@ -104,12 +109,12 @@ async function serverGateway(
     filePath: join(dir, 'remote-devices.json'),
   });
   const ipcRegistry = new IpcRegistry();
-  const daemon = await echoDaemon();
+  const behind = { daemon: await echoDaemon() };
   const gateway = new RemoteGateway({
     pairing: new Pairing(),
     deviceRegistry,
     ipcRegistry,
-    daemonHandle: () => daemon,
+    daemonHandle: () => behind.daemon,
     staticRoot: dir,
     preferredPort,
     server: {
@@ -125,7 +130,7 @@ async function serverGateway(
   if (port === null) {
     throw new Error('the gateway has no port');
   }
-  return { port, deviceRegistry, ipcRegistry };
+  return { port, deviceRegistry, ipcRegistry, behind };
 }
 
 /** The way a Mac takes to a server, without the SSH in between. */
@@ -154,6 +159,48 @@ describe('a server gateway', () => {
     expect((await ask(relay.port, '/')).status).toBe(200);
     expect(seen).toEqual(['g-1']);
   });
+
+  it.each([
+    ['a request', 'GET /v1/chats HTTP/1.1'],
+    ['the live feed', 'GET /ws/ HTTP/1.1\r\nConnection: upgrade\r\nUpgrade: x'],
+    ['a call of the page', `POST ${REMOTE_ROUTE_BRIDGE} HTTP/1.1`],
+  ])(
+    'never carries %s of a window it told of one Geniro to another that took its place',
+    async (_what, asked) => {
+      const { port, deviceRegistry, ipcRegistry, behind } =
+        await serverGateway();
+      deviceRegistry.add({ token: 't', label: 'Mac', owner: true });
+      const called: string[] = [];
+      ipcRegistry.register('any', denyGuests('no'), () => called.push('any'));
+      const window = connect(port, '127.0.0.1');
+      window.on('error', () => undefined);
+      const closed = once(window, 'close');
+      const ask = (line: string): boolean =>
+        window.write(
+          [
+            line,
+            'Host: 127.0.0.1',
+            `Cookie: ${cookie('t')}`,
+            `${REMOTE_CSRF_HEADER}: 1`,
+            'Content-Length: 27',
+            '',
+            '{"channel":"any","args":[]}',
+          ].join('\r\n'),
+        );
+      ask(`GET ${MACHINE_ROUTE_IDENTITY} HTTP/1.1`);
+      await once(window, 'data');
+      ask('GET /v1/chats HTTP/1.1');
+      expect(String((await once(window, 'data'))[0])).toContain('200 OK');
+
+      const got: string[] = [];
+      behind.daemon = await echoDaemon('another-launch', got);
+      ask(asked);
+
+      await closed;
+      expect(got).toEqual([]);
+      expect(called).toEqual([]);
+    },
+  );
 
   it('answers a loopback name on any port, and exactly the names the user wrote down', async () => {
     const { port } = await serverGateway();

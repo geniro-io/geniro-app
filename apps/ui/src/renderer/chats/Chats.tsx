@@ -5583,8 +5583,8 @@ export function Chats({
   });
   const activeRun = findRunRow(runs, offScopeRuns, activeRunId) ?? null;
   const machine = activeRun?.machine ?? null;
-  const machineSilent =
-    activeRun !== null && silentSinceOf(places, activeRun) !== null;
+  const machineSilentSince =
+    activeRun === null ? null : silentSinceOf(places, activeRun);
   const folderHost = folderHostOf(machine);
   const chatLocation =
     activeRunId === null ? placing.location : (activeRun?.location ?? null);
@@ -9381,10 +9381,10 @@ export function Chats({
   // settling several turns a minute (a delegate reporting back opens a
   // continuation turn of its own) does not spend its life running `git diff`.
   useEffect(() => {
-    if (!streaming && !machineSilent) {
+    if (!streaming && machineSilentSince === null) {
       refreshChatChanges();
     }
-  }, [streaming, machineSilent, refreshChatChanges]);
+  }, [streaming, machineSilentSince, refreshChatChanges]);
 
   /** Each of the open thread's pull requests' newest recorded outcome. */
   // Keyed on the list and GitHub's answers alone, never `activeRun`: a
@@ -11684,7 +11684,7 @@ export function Chats({
       threadTotals.current &&
       runStateCurrent,
   );
-  useHeldClock(machineSilent);
+  useHeldClock(machineSilentSince);
   const threadLiveCost = useSettlingCost(
     liveRunCost(liveText),
     threadTotals.costUsd,

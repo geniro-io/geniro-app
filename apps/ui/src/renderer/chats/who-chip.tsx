@@ -531,7 +531,7 @@ export function WhoChip({
           <Server
             role="img"
             aria-label={placeText}
-            className="shrink-0 sm:hidden"
+            className="shrink-0 text-muted-foreground sm:hidden"
           />
         </>
       )}

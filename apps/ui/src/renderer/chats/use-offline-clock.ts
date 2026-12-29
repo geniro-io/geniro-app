@@ -3,9 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { holdSecond } from '../components/use-second-tick';
 import type { DaemonClient } from '../daemon-client';
 
-/** Stops the clocks while nothing confirms that what they count goes on: the open chat's machine is silent. */
-export function useHeldClock(held: boolean): void {
-  useEffect(() => (held ? holdSecond() : undefined), [held]);
+/** Stands the clocks at `since`, when the open chat's machine was last heard, until it answers again. */
+export function useHeldClock(since: string | null): void {
+  useEffect(
+    () => (since === null ? undefined : holdSecond(Date.parse(since))),
+    [since],
+  );
 }
 
 /**

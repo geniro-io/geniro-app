@@ -13,7 +13,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -69,9 +74,7 @@ function macApp() {
     script('boot.mjs', WORKTREE, '--built', '--fresh', '--remote-access'),
   );
   const page = (code) => JSON.parse(script('cdp.mjs', launchId, 'eval', code));
-  const { host, port, token } = page(
-    'window.geniro.getDaemonHandle()',
-  );
+  const { host, port, token } = page('window.geniro.getDaemonHandle()');
   return {
     launchId,
     page,
@@ -142,9 +145,7 @@ async function scenario([{ address, there }]) {
       return row?.status === 'completed' && row;
     });
   const source = () =>
-    mac.page(
-      `window.geniro.getRepositorySource(${JSON.stringify(folder)})`,
-    );
+    mac.page(`window.geniro.getRepositorySource(${JSON.stringify(folder)})`);
   const start = () =>
     mac.ask('POST', '/v1/chats', {
       runId: randomUUID(),
@@ -262,9 +263,7 @@ async function scenario([{ address, there }]) {
   assert.equal(archived.status, 200, JSON.stringify(archived.body));
   await until('the folder to go', async () => !(await exists(cwd)));
   assert.equal(
-    await there(
-      `git -C ~/Geniro/shelf show 'geniro/chat-${id}:note.txt'`,
-    ),
+    await there(`git -C ~/Geniro/shelf show 'geniro/chat-${id}:note.txt'`),
     'mine',
   );
 

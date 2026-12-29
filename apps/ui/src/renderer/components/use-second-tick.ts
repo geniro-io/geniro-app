@@ -34,9 +34,10 @@ function wake(): void {
 /**
  * Stops the shared second for every readout until the function it answers is
  * called: with the daemon out of reach nothing says the work still goes on.
+ * `at` is the last moment something did say so; now when it is left out.
  */
-export function holdSecond(): () => void {
-  stoodAt ??= wholeSecond();
+export function holdSecond(at = Date.now()): () => void {
+  stoodAt ??= Math.floor(at / SECOND_MS) * SECOND_MS;
   holds += 1;
   let released = false;
   return () => {

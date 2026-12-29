@@ -13,14 +13,14 @@ import { useHeldClock } from './use-offline-clock';
 let container: HTMLDivElement;
 let root: Root;
 
-function Clock({ held }: { held: boolean }): ReactElement {
-  useHeldClock(held);
+function Clock({ since }: { since: string | null }): ReactElement {
+  useHeldClock(since);
   return <span>{useSecondNow(true)}</span>;
 }
 
-const paint = (held: boolean): void => {
+const paint = (since: string | null): void => {
   act(() => {
-    root.render(<Clock held={held} />);
+    root.render(<Clock since={since} />);
   });
 };
 
@@ -47,16 +47,16 @@ afterEach(() => {
 });
 
 describe('useHeldClock', () => {
-  it('stops counting while the machine is silent and shows the real time once it answers', () => {
-    paint(false);
-    pass(3_000);
-    expect(shown()).toBe(1_003_000);
+  it('shows the time the machine was last heard while it is silent, and the real time once it answers', () => {
+    paint(null);
+    pass(9_000);
+    expect(shown()).toBe(1_009_000);
 
-    paint(true);
+    paint(new Date(1_003_400).toISOString());
     pass(20_000);
     expect(shown()).toBe(1_003_000);
 
-    paint(false);
-    expect(shown()).toBe(1_023_000);
+    paint(null);
+    expect(shown()).toBe(1_029_000);
   });
 });

@@ -109,7 +109,10 @@ export class CloudChatsService {
       site: cloud.site,
       needsKey,
       hasKey,
-      unavailableReason: await adapter.cloudUnavailableReason(configDir),
+      unavailableReason:
+        needsKey && !hasKey
+          ? 'It needs an API key'
+          : await adapter.cloudUnavailableReason(configDir),
     };
   }
 
@@ -177,6 +180,10 @@ export class CloudChatsService {
     agent: AgentKind,
     configDir: string | null,
   ): Promise<CloudModels> {
+    const place = await this.placeOf(agent, configDir);
+    if (place?.unavailableReason !== null) {
+      return { models: [] };
+    }
     const models = await this.adapters
       .for(agent)
       .listCloudModels(configDir)

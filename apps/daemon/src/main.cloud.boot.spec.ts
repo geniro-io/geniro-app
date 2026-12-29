@@ -213,7 +213,7 @@ it('refuses a chat before anything is kept: no key, no pushed branch, no reposit
   expect(cloud.agents.size).toBe(0);
 });
 
-it('offers the Codex cloud by the sign-in of the very profile', async () => {
+it('offers a cloud by the key or the sign-in of the very profile, and asks no models of one it cannot use', async () => {
   const bin = join(root, 'bin');
   const paid = join(root, 'codex-paid');
   mkdirSync(paid);
@@ -224,6 +224,10 @@ it('offers the Codex cloud by the sign-in of the very profile', async () => {
         `/v1/clouds/${agent}${configDir === undefined ? '' : `?configDir=${encodeURIComponent(configDir)}`}`,
       )
     ).body.place.unavailableReason as string | null;
+  const modelsOf = async () =>
+    (await call('GET', '/v1/clouds/cursor-agent/models')).body.models as {
+      id: string;
+    }[];
 
   writeFileSync(join(bin, 'api-key'), '');
   expect(await reasonOf('codex')).toBe('Sign in with ChatGPT');
@@ -232,6 +236,20 @@ it('offers the Codex cloud by the sign-in of the very profile', async () => {
   writeFileSync(join(paid, 'api-key'), '');
   expect(await reasonOf('codex')).toBeNull();
   expect(await reasonOf('codex', paid)).toBe('Sign in with ChatGPT');
+
+  expect(await reasonOf('cursor-agent')).toBeNull();
+  expect(await modelsOf()).not.toEqual([]);
+  const asked = (): number =>
+    cloud.requests.filter((line) => line === 'GET /v1/models').length;
+  const before = asked();
+  await call('PUT', '/v1/clouds/config', { enabled: false });
+  expect(await modelsOf()).toEqual([]);
+  await call('PUT', '/v1/clouds/config', { enabled: true });
+  await close('key');
+  expect(await reasonOf('cursor-agent')).not.toBeNull();
+  expect(await modelsOf()).toEqual([]);
+  expect(asked()).toBe(before);
+  await call('PUT', '/v1/clouds/key', { key: FAKE_CLOUD_KEY });
 });
 
 it('lets only this Mac give a key or switch remote work', async () => {

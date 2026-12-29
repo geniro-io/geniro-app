@@ -100,8 +100,12 @@ export function useCloudModels(
   wanted: boolean,
 ): { models: AgentModel[]; loading: boolean } {
   const { api } = useContext(CloudPlacesContext);
+  const usable = useCloudPlace(agent, configDir)?.unavailableReason === null;
   const { value, busy } = useRetriedRead({
-    id: wanted && agent !== null ? JSON.stringify([agent, configDir]) : null,
+    id:
+      wanted && usable && agent !== null
+        ? JSON.stringify([agent, configDir])
+        : null,
     source: api,
     read: (source) =>
       source.listCloudModels({

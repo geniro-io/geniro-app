@@ -158,6 +158,45 @@ async function draw(
   )!;
 }
 
+describe('the transcript over a docked question', () => {
+  it('stays at its end while the block is measured at its smallest', async () => {
+    layOut({ scroller: 400 });
+    const region = await draw('pinned-request-cards');
+    const dock = document.createElement('div');
+    dock.dataset.slot = 'pinned-request';
+    const transcript = document.createElement('div');
+    transcript.dataset.slot = 'transcript';
+    let top = 0;
+    Object.defineProperty(transcript, 'scrollTop', {
+      get: () => {
+        const most = region.style.maxHeight === '0px' ? 1067 : 1095;
+        top = Math.min(top, most);
+        return top;
+      },
+      set: (value: number) => {
+        top = value;
+      },
+    });
+    const least = vi.spyOn(Element.prototype, 'scrollHeight', 'get');
+    least.mockImplementation(() => {
+      void transcript.scrollTop;
+      return 0;
+    });
+    const cards = region.closest('[data-slot="pinned-request-cards"]')!;
+    cards.replaceWith(transcript, dock);
+    dock.append(cards);
+    transcript.scrollTop = 1095;
+
+    capRegion(region);
+
+    expect(least).toHaveBeenCalled();
+    expect(transcript.scrollTop).toBe(1095);
+
+    dock.replaceWith(cards);
+    transcript.remove();
+  });
+});
+
 describe('the block above a question in a card that scrolls', () => {
   // 250px down the scroller stands the question, 200 of them the block itself:
   // 50 + a 20px line + 50px of buttons are what the block must leave.

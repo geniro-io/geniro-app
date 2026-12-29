@@ -697,7 +697,16 @@ describe('a project’s board', () => {
     const el = await board({
       inbox: inboxStoreOf({
         needs: new Map([
-          ['run-1', { count: 1, word: 'Answer', text: 'Which port?' }],
+          [
+            'run-1',
+            {
+              count: 1,
+              kind: 'question',
+              action: null,
+              word: 'Answer',
+              text: 'Which port?',
+            },
+          ],
         ]),
       }),
       onOpenThread,

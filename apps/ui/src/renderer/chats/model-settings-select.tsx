@@ -305,6 +305,8 @@ export interface RunsOn {
   location: string | null;
   /** Absent for a chat already started: its place is shown and stays. */
   onLocationChange?: (location: string | null) => void;
+  /** The conversation there has begun, and keeps its model. */
+  modelFixed?: boolean;
 }
 
 /** The name of the place `runsOn` stands at, or null for this Mac. */
@@ -664,7 +666,7 @@ export function modelSettingsRows(
     cloudLabel !== null && p.runsOn?.cloud?.needsKey !== false;
 
   const listed = customModel ? models : withSelectedModel(models, model);
-  const modelRow: MenuItem = {
+  const modelRowOpen: MenuItem = {
     value: 'axis:model:',
     icon: <Sparkles />,
     label: 'Model',
@@ -744,6 +746,18 @@ export function modelSettingsRows(
         : []),
     ],
   };
+
+  const modelRow: MenuItem =
+    p.runsOn?.modelFixed === true
+      ? {
+          value: modelRowOpen.value,
+          icon: modelRowOpen.icon,
+          label: modelRowOpen.label,
+          hint: modelRowOpen.hint,
+          disabled: true,
+          title: 'A cloud keeps the model its conversation began on',
+        }
+      : modelRowOpen;
 
   const agentRow: MenuItem | null =
     p.onAgentChange === undefined

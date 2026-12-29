@@ -165,7 +165,11 @@ import {
   withCompactionTurnMark,
 } from '../utils/carried-compaction-rows';
 import { withCarriedContext } from '../utils/carried-context';
-import { type CloudState, isCloudRun } from '../utils/cloud-state';
+import {
+  type CloudState,
+  isCloudRun,
+  readCloudState,
+} from '../utils/cloud-state';
 import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
 import { mapInSlices } from '../utils/event-loop-slices';
@@ -3725,13 +3729,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   ): Promise<RunWire> {
     const em = this.em.fork();
     const run = assertChatRun(await this.runDao.getById(runId, em), runId);
+    // Neither vendor takes a model with a message into a conversation it already has.
+    const conversing =
+      (readCloudState(run.remoteState)?.agentId ?? null) !== null;
     if (
       isCloudRun(run) &&
-      (patch.approval !== undefined || patch.configDir !== undefined)
+      (patch.approval !== undefined ||
+        patch.configDir !== undefined ||
+        (patch.model !== undefined && conversing))
     ) {
       throw new ConflictException(
         'SET_BY_THE_CLOUD',
-        'This chat runs in a cloud: its account and its permissions stay as they started',
+        'This chat runs in a cloud: its model, its account and its permissions stay as they started',
       );
     }
     if (patch.approval !== undefined) {

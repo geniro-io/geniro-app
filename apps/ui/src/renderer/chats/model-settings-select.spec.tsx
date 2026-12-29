@@ -259,6 +259,14 @@ describe('where the chat runs', () => {
     expect(moved).toEqual(['cloud', null]);
   });
 
+  it('offers no other model once the conversation there has begun', () => {
+    const { el } = render({
+      runsOn: { cloud: CURSOR_CLOUD, location: 'cloud', modelFixed: true },
+    });
+    open(el);
+    expect(axisRow(el, 'Model')?.hasAttribute('disabled')).toBe(true);
+  });
+
   it('drops the settings a cloud does not take', () => {
     const { el } = render({
       efforts: EFFORTS,

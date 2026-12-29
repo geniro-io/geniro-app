@@ -408,6 +408,20 @@ it('keeps remote work on while a stop is not confirmed, until the user says they
   await call('PUT', '/v1/clouds/config', { enabled: true });
 });
 
+it.each(['codex', 'cursor-agent'])(
+  'changes the model of a %s cloud chat only before its conversation has begun',
+  async (agentKind) => {
+    const { id } = (await chat({ agentKind })).body;
+    const pick = (model: string) =>
+      call('PATCH', `/v1/chats/${id}/settings`, { model });
+    expect((await pick('first')).body.model).toBe('first');
+    await say(id, 'Hello');
+    await settled(id, 'completed');
+    expect((await pick('second')).body.code).toBe('SET_BY_THE_CLOUD');
+    expect((await runOf(id)).model).toBe('first');
+  },
+);
+
 it('starts a saved agent where its file says, with its instructions, and nobody can join it', async () => {
   const started = await call('POST', '/v1/agent-library/ada/runs', {
     cwd: shelf,

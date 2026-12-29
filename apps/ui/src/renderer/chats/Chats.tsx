@@ -18214,6 +18214,8 @@ export function Chats({
                                                       ),
                                                       location:
                                                         activeRun.location,
+                                                      modelFixed:
+                                                        activeRun.sessionStarted,
                                                     },
                                             }}
                                           />

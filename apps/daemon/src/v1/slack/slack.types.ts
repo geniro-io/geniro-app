@@ -4,11 +4,27 @@ export const SLACK_KEYCHAIN_SERVICE = 'geniro.slack';
 export const SLACK_COMMAND_RUNNER = Symbol('SLACK_COMMAND_RUNNER');
 export const SLACK_API_URL = Symbol('SLACK_API_URL');
 
+const SlackTokensSchema = z.object({
+  appToken: z.string(),
+  botToken: z.string(),
+});
 /** Both of the user's own Slack app: one opens the connection, the other speaks as the bot. */
-export interface SlackTokens {
-  appToken: string;
-  botToken: string;
-}
+export type SlackTokens = z.infer<typeof SlackTokensSchema>;
+
+/** The workspace and the bot a pair of tokens belongs to. */
+const SlackAppSchema = z.object({
+  teamId: z.string(),
+  teamName: z.string(),
+  botUserId: z.string(),
+  botName: z.string(),
+});
+export type SlackApp = z.infer<typeof SlackAppSchema>;
+
+/** What the Keychain keeps: whose the tokens are stands beside them, so the two are never of different apps. */
+export const SlackCredentialsSchema = SlackTokensSchema.extend({
+  app: SlackAppSchema,
+});
+export type SlackCredentials = z.infer<typeof SlackCredentialsSchema>;
 
 export const SlackStateSchema = z
   .enum(['none', 'connecting', 'connected', 'offline', 'failed'])

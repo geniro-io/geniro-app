@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 
+import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
 import {
   type KeychainCommandRunner,
   KeychainStore,
@@ -8,10 +9,12 @@ import { registerSecret } from '../../diagnostics/utils/redact';
 import {
   SLACK_COMMAND_RUNNER,
   SLACK_KEYCHAIN_SERVICE,
+  type SlackCredentials,
+  SlackCredentialsSchema,
   type SlackTokens,
 } from '../slack.types';
 
-/** The two tokens of a connection, in one Keychain item named by its id. */
+/** The two tokens of a connection and whose they are, in one Keychain item named by its id. */
 @Injectable()
 export class SlackSecretsService {
   private readonly store: KeychainStore;
@@ -27,22 +30,27 @@ export class SlackSecretsService {
     });
   }
 
-  async read(id: string): Promise<SlackTokens | null> {
+  /** Null when there is no item, or none this version can read. */
+  async read(id: string): Promise<SlackCredentials | null> {
     const stored = await this.store.read(id);
-    if (stored === null) {
-      return null;
+    const kept =
+      stored === null
+        ? null
+        : (SlackCredentialsSchema.safeParse(
+            asRecord(
+              parseJsonColumn(Buffer.from(stored, 'base64').toString('utf8')),
+            ),
+          ).data ?? null);
+    if (kept !== null) {
+      registerTokens(kept);
     }
-    const tokens = JSON.parse(
-      Buffer.from(stored, 'base64').toString('utf8'),
-    ) as SlackTokens;
-    registerTokens(tokens);
-    return tokens;
+    return kept;
   }
 
-  async write(id: string, tokens: SlackTokens): Promise<void> {
+  async write(id: string, credentials: SlackCredentials): Promise<void> {
     await this.store.write(
       id,
-      Buffer.from(JSON.stringify(tokens), 'utf8').toString('base64'),
+      Buffer.from(JSON.stringify(credentials), 'utf8').toString('base64'),
     );
   }
 

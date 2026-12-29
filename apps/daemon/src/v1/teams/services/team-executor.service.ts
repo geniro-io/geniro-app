@@ -3566,6 +3566,8 @@ export class TeamExecutorService
     resends?: readonly string[],
     /** {@link SendExtras.byPerson}; left out for a message of geniro's own. */
     byPerson?: boolean,
+    /** {@link SendExtras.ownTurn}. */
+    ownTurn?: boolean,
   ): Promise<ItemWire> {
     const em = this.em.fork();
     const run = await this.assertRunTakesMessage(em, runId, text, images);
@@ -3646,7 +3648,7 @@ export class TeamExecutorService
           backgroundWork,
           said.storedText,
           review,
-          { resends, ...byPersonActs },
+          { resends, ownTurn, ...byPersonActs },
         );
       },
       pressTrace,
@@ -3809,6 +3811,12 @@ export class TeamExecutorService
     extras?: SendExtras,
   ): Promise<ItemWire> {
     const driving = this.drivesStarting.get(run.id);
+    if (
+      extras?.ownTurn === true &&
+      (driving !== undefined || this.liveRuns.has(run.id))
+    ) {
+      throw runBusy('this team is working');
+    }
     if (driving !== undefined) {
       await driving.ready;
       if (driving.stopped) {

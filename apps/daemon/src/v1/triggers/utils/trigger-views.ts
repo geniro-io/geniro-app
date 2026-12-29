@@ -7,13 +7,18 @@ import type { TriggerView } from '../triggers.types';
 
 const ABOUT_MAX_CHARS = 200;
 
-export const ANSWER_IN_GENIRO: TriggerView = {
-  kind: 'note',
-  text: 'The agent is waiting for you in Geniro. This one can only be answered there.',
-};
+/** Said in place of a card that only Geniro can show. */
+export function answerInGeniro(question: boolean): TriggerView {
+  return {
+    kind: 'note',
+    text: question
+      ? 'The agent asks something that can only be answered in Geniro. What it says after that stays there until you write here again.'
+      : 'The agent is waiting for you in Geniro. This one can only be answered there.',
+  };
+}
 
 /**
- * What a pending request looks like away from Geniro, or {@link ANSWER_IN_GENIRO}:
+ * What a pending request looks like away from Geniro, or {@link answerInGeniro}:
  * a hidden answer, a question with nothing to pick beside others, and every
  * card that is not the agent asking or asking leave are Geniro's own.
  */
@@ -30,7 +35,7 @@ export function requestView(
         questions.every(({ options }) => options.length > 0));
     return answerable
       ? { kind: 'question', cardId, questions }
-      : ANSWER_IN_GENIRO;
+      : answerInGeniro(true);
   }
   return entry.agentCall === true
     ? {
@@ -39,7 +44,7 @@ export function requestView(
         toolName: entry.toolName,
         request: requestText(entry.input),
       }
-    : ANSWER_IN_GENIRO;
+    : answerInGeniro(false);
 }
 
 /** The view with every registered secret in it masked. */

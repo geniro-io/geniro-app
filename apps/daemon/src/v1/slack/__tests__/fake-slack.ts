@@ -7,8 +7,32 @@ import { SLACK_BOT_SCOPES } from '../utils/slack-app';
 
 export const APP_TOKEN = 'xapp-1-A1-0000000000-fakefakefake';
 export const BOT_TOKEN = 'xoxb-0000000000-fakefakefake';
+/** The tokens of a second app in the same workspace. */
+export const OTHER_APP_TOKEN = 'xapp-1-A2-0000000000-otherother';
+export const OTHER_BOT_TOKEN = 'xoxb-0000000002-otherother';
 export const TEAM = 'T1';
-export const BOT_USER = 'UBOT';
+
+interface App {
+  appToken: string;
+  botToken: string;
+  name: string;
+  botUser: string;
+}
+
+const APPS: readonly App[] = [
+  {
+    appToken: APP_TOKEN,
+    botToken: BOT_TOKEN,
+    name: 'geniro',
+    botUser: 'UBOT',
+  },
+  {
+    appToken: OTHER_APP_TOKEN,
+    botToken: OTHER_BOT_TOKEN,
+    name: 'geniro2',
+    botUser: 'UBOT2',
+  },
+];
 
 export interface PostedMessage {
   channel: string;
@@ -38,7 +62,8 @@ export class FakeSlack {
   readonly refusals = new Map<string, string>();
   /** What goes wrong once with a method: `lost` does what was asked and never answers, `busy` is a 429 of the proxy in front. */
   readonly mishaps = new Map<string, 'lost' | 'busy'>();
-  botUser = BOT_USER;
+  /** How often each method was called. */
+  readonly asked = new Map<string, number>();
   /** Connections of the same app from elsewhere. */
   strangers = 0;
   scopes: readonly string[] = SLACK_BOT_SCOPES;
@@ -46,6 +71,7 @@ export class FakeSlack {
   channels = [{ id: 'C1', name: 'dev', is_private: false }];
   connections = 0;
   private clock = 0;
+  private readonly appOf = new WeakMap<WebSocket, App>();
   private readonly http = createServer((request, response) => {
     void this.answer(request).then(({ status, headers, body }) => {
       const method = methodOf(request);
@@ -70,8 +96,9 @@ export class FakeSlack {
   private readonly sockets = new WebSocketServer({ server: this.http });
 
   constructor() {
-    this.sockets.on('connection', (socket) => {
+    this.sockets.on('connection', (socket, request) => {
       this.connections += 1;
+      this.appOf.set(socket, APPS[Number(request.url!.split('app=')[1])]!);
       socket.on('message', (data) => {
         const answer = JSON.parse((data as Buffer).toString()) as {
           envelope_id: string;
@@ -126,8 +153,9 @@ export class FakeSlack {
 
   /** A moment as Slack writes it; each call names a later one. */
   ts(ageMs = 0): string {
-    this.clock += 1;
-    return `${Math.floor((Date.now() - ageMs) / 1000)}.${String(this.clock).padStart(6, '0')}`;
+    this.clock = Math.max(this.clock + 1, Date.now());
+    const at = this.clock - ageMs;
+    return `${Math.floor(at / 1000)}.${String(at % 1000).padStart(3, '0')}000`;
   }
 
   /** What a person wrote to the bot; sending the same `ts` again is Slack's own retry. */
@@ -156,7 +184,7 @@ export class FakeSlack {
         authorizations: [
           {
             team_id: TEAM,
-            user_id: where.botUser ?? this.botUser,
+            user_id: where.botUser ?? this.listening().botUser,
             is_bot: true,
           },
         ],
@@ -207,6 +235,11 @@ export class FakeSlack {
     });
   }
 
+  /** The app of the newest connection. */
+  private listening(): App {
+    return this.appOf.get([...this.sockets.clients].at(-1)!) ?? APPS[0]!;
+  }
+
   private get port(): number {
     return (this.http.address() as AddressInfo).port;
   }
@@ -224,13 +257,17 @@ export class FakeSlack {
       new URLSearchParams(Buffer.concat(chunks).toString()),
     );
     const method = methodOf(request);
+    this.asked.set(method, (this.asked.get(method) ?? 0) + 1);
+    const token = request.headers.authorization?.replace('Bearer ', '');
+    const app = APPS.find(({ appToken, botToken }) =>
+      method === 'apps.connections.open'
+        ? appToken === token
+        : botToken === token,
+    );
     const refusal =
       this.refusals.get(method) ??
-      (request.headers.authorization ===
-      `Bearer ${method === 'apps.connections.open' ? APP_TOKEN : BOT_TOKEN}`
-        ? undefined
-        : 'invalid_auth');
-    if (refusal !== undefined) {
+      (app === undefined ? 'invalid_auth' : undefined);
+    if (refusal !== undefined || app === undefined) {
       return { status: 200, body: { ok: false, error: refusal } };
     }
     switch (method) {
@@ -242,14 +279,17 @@ export class FakeSlack {
             ok: true,
             team: 'Acme',
             team_id: this.teamId,
-            user: 'geniro',
-            user_id: this.botUser,
+            user: app.name,
+            user_id: app.botUser,
           },
         };
       case 'apps.connections.open':
         return {
           status: 200,
-          body: { ok: true, url: `ws://127.0.0.1:${this.port}/link` },
+          body: {
+            ok: true,
+            url: `ws://127.0.0.1:${this.port}/link?app=${APPS.indexOf(app)}`,
+          },
         };
       case 'users.conversations':
         return { status: 200, body: { ok: true, channels: this.channels } };

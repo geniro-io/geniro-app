@@ -44,6 +44,11 @@ const PressSchema = z.object({
     .min(1),
 });
 
+/** When a message was written, by Slack's own clock: its id is that time. */
+export function writtenAt(ts: string): Date {
+  return new Date(Number(ts) * 1000);
+}
+
 /** Whether Slack sent this to another app's bot, so the two tokens belong to different apps. */
 export function isForAnotherBot(payload: unknown, botUserId: string): boolean {
   const parsed = EventSchema.safeParse(payload);
@@ -81,7 +86,7 @@ export function messageOf(
     rootId: event.thread_ts ?? event.ts,
     externalId: `slack:${teamId}:${event.channel}:${event.ts}`,
     text: typedText(event.text, botUserId),
-    sentAt: new Date(Number(event.ts) * 1000),
+    sentAt: writtenAt(event.ts),
     hasFiles: (event.files ?? []).length > 0,
   };
 }

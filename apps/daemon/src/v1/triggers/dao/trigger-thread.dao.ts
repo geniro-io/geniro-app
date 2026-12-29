@@ -8,7 +8,11 @@ import {
   type TriggerMessageState,
 } from '../entity/trigger-message.entity';
 import { TriggerThread } from '../entity/trigger-thread.entity';
-import type { TriggerSource, TriggerThreadRef } from '../triggers.types';
+import type {
+  TriggerSource,
+  TriggerThreadRef,
+  WrittenMessage,
+} from '../triggers.types';
 
 /** A conversation with its messages and cards: the three are read, moved and removed together. */
 @Injectable()
@@ -41,6 +45,7 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
     );
   }
 
+  /** False when the conversation is gone. */
   async change(
     id: string,
     fields: Partial<
@@ -49,8 +54,10 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
         'runId' | 'cwd' | 'statusMessageId' | 'askedHere' | 'repliedSeq'
       >
     >,
-  ): Promise<void> {
-    await this.getRepo(this.em.fork()).nativeUpdate({ id }, fields);
+  ): Promise<boolean> {
+    return (
+      (await this.getRepo(this.em.fork()).nativeUpdate({ id }, fields)) === 1
+    );
   }
 
   /** False when this event was kept before. */
@@ -93,7 +100,7 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
     from: TriggerMessageState,
     state: TriggerMessageState,
     fields: Partial<
-      Pick<TriggerMessage, 'reason' | 'approvedAt' | 'runId'>
+      Pick<TriggerMessage, 'reason' | 'approvedAt' | 'runId' | 'asked'>
     > = {},
   ): Promise<boolean> {
     return (
@@ -116,7 +123,24 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
   }
 
   async markAsked(id: string): Promise<void> {
-    await this.em.fork().nativeUpdate(TriggerMessage, { id }, { asked: true });
+    await this.em
+      .fork()
+      .nativeUpdate(TriggerMessage, { id, state: 'stale' }, { asked: true });
+  }
+
+  /** What of a conversation was said at the source: its messages by id, its answers by the request they answer. */
+  async saidHere(
+    threadId: string,
+  ): Promise<{ messages: TriggerMessage[]; answers: Set<string> }> {
+    const em = this.em.fork();
+    const [messages, cards] = await Promise.all([
+      em.find(TriggerMessage, { threadId }),
+      em.find(TriggerCard, { threadId, answeredHere: true }),
+    ]);
+    return {
+      messages,
+      answers: new Set(cards.map(({ requestId }) => requestId)),
+    };
   }
 
   async addCard(card: TriggerCard): Promise<void> {
@@ -131,6 +155,12 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
       .findOne(TriggerCard, { id }, { disableIdentityMap: true });
   }
 
+  cardOf(runId: string, requestId: string): Promise<TriggerCard | null> {
+    return this.em
+      .fork()
+      .findOne(TriggerCard, { runId, requestId }, { disableIdentityMap: true });
+  }
+
   openCards(threadId: string): Promise<TriggerCard[]> {
     return this.em
       .fork()
@@ -141,17 +171,49 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
       );
   }
 
-  async cardWritten(id: string, messageId: string): Promise<void> {
-    await this.em.fork().nativeUpdate(TriggerCard, { id }, { messageId });
+  async cardWritten(
+    id: string,
+    { messageId, at }: WrittenMessage,
+  ): Promise<void> {
+    await this.em
+      .fork()
+      .nativeUpdate(TriggerCard, { id }, { messageId, writtenAt: at });
   }
 
-  /** False when it was closed before: whoever closes it says how it ended. */
-  async closeCard(id: string): Promise<boolean> {
-    return (
-      (await this.em
-        .fork()
-        .nativeUpdate(TriggerCard, { id, open: true }, { open: false })) === 1
+  /** A request that waits after all: its card is written again, under the same id. */
+  async reopenCard(id: string): Promise<void> {
+    await this.em.fork().nativeUpdate(
+      TriggerCard,
+      { id },
+      {
+        open: true,
+        answeredHere: false,
+        messageId: null,
+        writtenAt: null,
+      },
     );
+  }
+
+  async closeCard(id: string, answeredHere: boolean): Promise<void> {
+    await this.em
+      .fork()
+      .nativeUpdate(TriggerCard, { id }, { open: false, answeredHere });
+  }
+
+  /** A reply was given to its question: the two are noted together, so it is never sent as a message as well. */
+  settleAnswer(cardId: string, messageId: string): Promise<void> {
+    return this.em.fork().transactional(async (em) => {
+      await em.nativeUpdate(
+        TriggerCard,
+        { id: cardId },
+        { open: false, answeredHere: true },
+      );
+      await em.nativeUpdate(
+        TriggerMessage,
+        { id: messageId },
+        { state: 'delivered' },
+      );
+    });
   }
 
   async forgetRun(runId: string): Promise<void> {

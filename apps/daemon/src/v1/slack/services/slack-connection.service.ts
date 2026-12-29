@@ -12,11 +12,12 @@ import { TriggerChatsService } from '../../triggers/services/trigger-chats.servi
 import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import { TriggerPorts } from '../../triggers/services/trigger-ports.registry';
 import { TriggerSendersService } from '../../triggers/services/trigger-senders.service';
-import type { InboundMessage } from '../../triggers/triggers.types';
 import { SlackConnectionDao } from '../dao/slack-connection.dao';
 import { SlackConnection } from '../entity/slack-connection.entity';
 import type {
+  SlackApp,
   SlackChannel,
+  SlackCredentials,
   SlackState,
   SlackStatus,
   SlackTokens,
@@ -28,12 +29,7 @@ import {
   messageOf,
 } from '../utils/slack-envelope';
 import { SlackPort } from './slack.port';
-import {
-  SlackApiClient,
-  SlackApiError,
-  type SlackIdentity,
-  TOKEN_GONE,
-} from './slack-api.client';
+import { SlackApiClient, SlackApiError, TOKEN_GONE } from './slack-api.client';
 import { registerTokens, SlackSecretsService } from './slack-secrets.service';
 import { SlackSocket } from './slack-socket';
 
@@ -120,43 +116,65 @@ export class SlackConnectionService
     checkShape(tokens);
     registerTokens(tokens);
     await this.changes.run(SOURCE, async () => {
-      const identity = await this.checked(tokens);
+      const app = await this.checked(tokens);
+      const credentials = { ...tokens, app };
       const standing = await this.own();
-      if (standing !== null && standing.teamId !== identity.teamId) {
+      if (standing === null) {
+        await this.connectFirst(credentials);
+      } else if (standing.teamId !== app.teamId) {
         throw new ConflictException(
           'SLACK_OTHER_WORKSPACE',
-          `These tokens are for ${identity.teamName}; disconnect ${standing.teamName} first`,
+          `These tokens are for ${app.teamName}; disconnect ${standing.teamName} first`,
         );
+      } else {
+        await this.secrets.write(standing.id, credentials);
+        try {
+          await this.adopt(standing, credentials);
+        } catch (error) {
+          this.close();
+          this.tell('failed', 'Slack was not connected to the end, try again');
+          throw error;
+        }
       }
-      if (standing === null) {
-        // Rows of a database copied here belong to another profile's app.
-        await this.chats.forgetSource(SOURCE);
-      }
-      const row = Object.assign(new SlackConnection(), standing, {
-        profileId: await this.profiles.ownId(),
-        teamId: identity.teamId,
-        teamName: identity.teamName,
-        botUserId: identity.botUserId,
-        botName: identity.botName,
-      });
-      await this.dao.save(row);
-      try {
-        await this.secrets.write(row.id, tokens);
-      } catch (error) {
-        await (standing === null
-          ? this.dao.remove(row.id)
-          : this.dao.save(standing));
-        throw error;
-      }
-      if (standing !== null && standing.botUserId !== identity.botUserId) {
-        await this.chats.forgetConversations(SOURCE);
-      }
-      this.open(row, tokens);
       if ((await this.senders.ownerOf(SOURCE)) === null) {
         this.senders.issueCode(SOURCE);
       }
     });
     return this.status();
+  }
+
+  private async connectFirst(credentials: SlackCredentials): Promise<void> {
+    // Rows of a database copied here belong to another profile's app.
+    await this.chats.forgetSource(SOURCE);
+    const row = Object.assign(new SlackConnection(), credentials.app, {
+      profileId: await this.profiles.ownId(),
+    });
+    await this.dao.save(row);
+    try {
+      await this.secrets.write(row.id, credentials);
+    } catch (error) {
+      await this.dao.remove(row.id);
+      throw error;
+    }
+    this.open(row, credentials);
+  }
+
+  /**
+   * Connect as the app the Keychain names. The row follows it, also after a
+   * stop between the two: what was said to another bot is forgotten first.
+   */
+  private async adopt(
+    row: SlackConnection,
+    credentials: SlackCredentials,
+  ): Promise<void> {
+    const { app } = credentials;
+    if (row.teamId !== app.teamId || row.botUserId !== app.botUserId) {
+      this.close();
+      await this.chats.forgetConversations(SOURCE);
+    }
+    const adopted = Object.assign(new SlackConnection(), row, app);
+    await this.dao.save(adopted);
+    this.open(adopted, credentials);
   }
 
   /** Forget the tokens, the owner and every place that starts work; the chats stay. */
@@ -180,10 +198,12 @@ export class SlackConnectionService
   }
 
   async issueCode(): Promise<SlackStatus> {
-    if ((await this.own()) === null) {
-      throw notConnected();
-    }
-    this.senders.issueCode(SOURCE);
+    await this.changes.run(SOURCE, async () => {
+      if ((await this.own()) === null) {
+        throw notConnected();
+      }
+      this.senders.issueCode(SOURCE);
+    });
     return this.status();
   }
 
@@ -205,12 +225,12 @@ export class SlackConnectionService
     if (row === null) {
       return;
     }
-    const tokens = await this.secrets.read(row.id);
-    if (tokens === null) {
+    const credentials = await this.secrets.read(row.id);
+    if (credentials === null) {
       this.tell('failed', 'the Slack tokens are no longer in the Keychain');
       return;
     }
-    this.open(row, tokens);
+    await this.adopt(row, credentials);
   }
 
   private open(row: SlackConnection, tokens: SlackTokens): void {
@@ -218,11 +238,16 @@ export class SlackConnectionService
     if (this.destroyed) {
       return;
     }
-    const port = new SlackPort(this.api, tokens.botToken, (refusal) => {
-      if (this.live?.port === port) {
-        this.noteDelivery(refusal);
-      }
-    });
+    const port = new SlackPort(
+      this.api,
+      row.teamId,
+      tokens.botToken,
+      (refusal) => {
+        if (this.live?.port === port) {
+          this.noteDelivery(refusal);
+        }
+      },
+    );
     const socket = new SlackSocket({
       address: () => this.api.socketUrl(tokens.appToken),
       deliver: (type, payload, taken) => {
@@ -298,47 +323,18 @@ export class SlackConnectionService
       return;
     }
     const message = messageOf(payload, row.botUserId);
-    if (message !== null && !(await this.claimed(row, message))) {
+    if (message !== null) {
       await this.chats.receive(message);
     }
     taken();
   }
 
-  /** Whether the message was the code that makes its sender the owner. */
-  private async claimed(
-    row: SlackConnection,
-    message: InboundMessage,
-  ): Promise<boolean> {
-    const owner = await this.senders.ownerOf(SOURCE);
-    if (owner?.claimedBy === message.externalId) {
-      return true;
-    }
-    if (
-      !message.direct ||
-      message.sender.workspaceId !== row.teamId ||
-      !(await this.senders.claim(SOURCE, message.sender, message, () =>
-        this.chats.forgetConversations(SOURCE),
-      ))
-    ) {
-      return false;
-    }
-    void this.live?.port
-      .post(message, {
-        kind: 'note',
-        text: 'This is your Geniro now. Only you can start agents and answer them from here.',
-      })
-      .catch((error: unknown) => {
-        this.logger.warn(`the owner was not greeted: ${wordsOf(error)}`);
-      });
-    return true;
-  }
-
-  private async checked(tokens: SlackTokens): Promise<SlackIdentity> {
-    const identity = await this.asked('The bot token (xoxb-)', () =>
+  private async checked(tokens: SlackTokens): Promise<SlackApp> {
+    const { scopes, ...app } = await this.asked('The bot token (xoxb-)', () =>
       this.api.identity(tokens.botToken),
     );
     const missing = SLACK_BOT_SCOPES.filter(
-      (scope) => identity.scopes?.includes(scope) === false,
+      (scope) => scopes?.includes(scope) === false,
     );
     if (missing.length > 0) {
       throw new BadRequestException(
@@ -349,7 +345,7 @@ export class SlackConnectionService
     await this.asked('The app token (xapp-)', () =>
       this.api.socketUrl(tokens.appToken),
     );
-    return identity;
+    return app;
   }
 
   private async asked<T>(what: string, ask: () => Promise<T>): Promise<T> {

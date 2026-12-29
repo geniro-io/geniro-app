@@ -8694,6 +8694,47 @@ describe('TeamExecutorService — follow-up messages', () => {
     expect(hostTurnSettles).toEqual([]);
   });
 
+  it('keeps a message that asks for a turn of its own out of work begun by another, from its first moment to its end', async () => {
+    const { service, claude, itemDao } = setup();
+    const run = await service.startRun({
+      slug: 'one',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'something private',
+    });
+    const sendOwn = () =>
+      service.sendMessage(
+        run.id,
+        'and deploy it',
+        [],
+        'msg-1',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        true,
+        true,
+      );
+    await expect(sendOwn()).rejects.toMatchObject({ errorCode: 'RUN_BUSY' });
+    await drain();
+    await expect(sendOwn()).rejects.toMatchObject({ errorCode: 'RUN_BUSY' });
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+    expect(userTexts(itemDao, run.id)).toEqual(['something private']);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    await sendOwn();
+    await drain();
+    expect(claude.starts).toHaveLength(2);
+    expect(userTexts(itemDao, run.id)).toEqual([
+      'something private',
+      'and deploy it',
+    ]);
+    completeTurn(claude.starts[1]!, 'done');
+    await drain();
+  });
+
   it('refuses a review while the lead’s turn runs, and writes nothing', async () => {
     const { service, claude, itemDao } = setup();
     const run = await service.startRun({

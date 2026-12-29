@@ -4716,6 +4716,8 @@ export interface SendExtras {
    * again (`PullRequestNewsService.personActed`).
    */
   byPerson?: boolean;
+  /** Refused while the team works rather than joined to what it does. */
+  ownTurn?: boolean;
 }
 
 /** The refusal of a send its sender took back before the agent had it. */

@@ -92,12 +92,21 @@ export class TriggersService implements OnModuleInit {
     return row?.enabled === true ? row : null;
   }
 
-  /** The trigger of the place a conversation is held in; null once it is off or gone, and nothing from there counts any more. */
-  ofThread({
+  /**
+   * The trigger that opened a conversation, null once it is off, gone or moved
+   * to another place: nothing said there counts any more, whatever trigger the
+   * place has now.
+   */
+  async ofThread({
+    triggerId,
     source,
     place,
-  }: Pick<TriggerThread, 'source' | 'place'>): Promise<MessageTrigger | null> {
-    return this.startedIn(source, place);
+  }: Pick<
+    TriggerThread,
+    'triggerId' | 'source' | 'place'
+  >): Promise<MessageTrigger | null> {
+    const row = await this.startedIn(source, place);
+    return row?.id === triggerId ? row : null;
   }
 
   async create(input: CreateTriggerInput): Promise<TriggerWire> {
@@ -140,7 +149,7 @@ export class TriggersService implements OnModuleInit {
     return this.toWire(row);
   }
 
-  /** The chats it started stay, and go on answering where they were asked. */
+  /** The chats it started stay, and take nothing more from where they were asked. */
   async remove(id: string): Promise<void> {
     if (!(await this.dao.remove(id))) {
       throw noTrigger(id);

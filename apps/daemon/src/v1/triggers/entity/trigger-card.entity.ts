@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { DateTimeType } from '@mikro-orm/core';
 import {
   Entity,
   PrimaryKey,
@@ -29,6 +30,10 @@ export class TriggerCard extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   messageId: string | null = null;
 
+  /** When the source says it was written: words older than that are no answer to it. */
+  @Property({ type: DateTimeType, nullable: true })
+  writtenAt: Date | null = null;
+
   /** What was asked, in short: it stays above the outcome once the request is closed. */
   @Property({ type: 'text', default: '' })
   about: string = '';
@@ -39,4 +44,8 @@ export class TriggerCard extends TimestampsEntity {
 
   @Property({ type: 'boolean', default: true })
   open: boolean = true;
+
+  /** Whether it was answered at the source; an answer given in Geniro is the user's own there. */
+  @Property({ type: 'boolean', default: false })
+  answeredHere: boolean = false;
 }

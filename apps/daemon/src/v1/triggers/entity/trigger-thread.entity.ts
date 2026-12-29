@@ -20,7 +20,11 @@ export class TriggerThread extends TimestampsEntity {
   @Property({ type: 'string' })
   source!: TriggerSource;
 
-  /** Which place's trigger it lives by: a channel, or `direct`. */
+  /** The trigger that opened it, and the only one it lives by. */
+  @Property({ type: 'string' })
+  triggerId!: string;
+
+  /** The place it is held in: a channel, or `direct`. */
   @Property({ type: 'string' })
   place!: string;
 

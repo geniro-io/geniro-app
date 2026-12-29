@@ -103,13 +103,24 @@ export class TriggerPostError extends Error {
   }
 }
 
-/** Where a source's conversations are written to. */
+/** A message as the source has it. */
+export interface WrittenMessage {
+  messageId: string;
+  /** By the source's own clock, as {@link InboundMessage.sentAt} is. */
+  at: Date;
+}
+
+/**
+ * Where a source's conversations are written to. One stands for one connection,
+ * and nothing is written over one that is no longer the source's own.
+ */
 export interface TriggerPort {
   readonly source: TriggerSource;
+  /** Where the owner has to be from. */
+  readonly workspaceId: string;
   /** Whether `view` can be shown there whole; a request cut short is never offered for approval. */
   fits(view: TriggerView): boolean;
-  /** The id of the message written. */
-  post(thread: TriggerThreadRef, view: TriggerView): Promise<string>;
+  post(thread: TriggerThreadRef, view: TriggerView): Promise<WrittenMessage>;
   update(
     thread: TriggerThreadRef,
     messageId: string,

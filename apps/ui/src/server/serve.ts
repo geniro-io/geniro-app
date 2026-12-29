@@ -9,6 +9,8 @@ import {
 import { installFetchDispatcher } from '../main/fetch-dispatcher';
 import { pushFirstAccountReading } from '../main/first-account-reading';
 import { registerIpc } from '../main/ipc';
+import { daemonKeyring } from '../main/machines/own-server/keyring';
+import { SshWay } from '../main/machines/own-server/ssh-way';
 import { AccessKeys } from '../main/remote/access-keys';
 import {
   AccessKeysService,
@@ -34,6 +36,9 @@ import type { DaemonHandle, UpdateState } from '../shared/contracts';
 import { MACHINE_PROTOCOL, type MachineIdentity } from '../shared/machines';
 import { registerServerChannels } from './channels';
 import type { ServerConfig } from './config';
+import { AuthorizedKeys } from './connect/authorized-keys';
+import { hostKeyAt } from './connect/front-door';
+import { Joining } from './connect/joining';
 import { controlSocketPath, serveControl } from './control';
 import { holdDataDir } from './data-lock';
 import { adoptUserShell, serverDataDir, serverVersion } from './electron';
@@ -221,11 +226,29 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
   access = gateway;
   onKeptReasonsChanged(() => gateway.keptWorktreesChanged());
 
+  const keyring = daemonKeyring(() => supervisor.getHandle());
+  const joining = new Joining({
+    keys: new AuthorizedKeys(),
+    sshd: { hostKeyAt, way: (door) => new SshWay(door, keyring) },
+    port: config.port,
+    acceptCommand: `${GENIRO_COMMAND} accept`,
+    requireReady: () => {
+      if (identity() === null) {
+        throw new Error(
+          problem ?? 'Geniro is starting. Try again in a moment.',
+        );
+      }
+    },
+    signOut: (accessId) => gateway.revokeAccess(accessId),
+    lastSeen: (accessId) => gateway.accessLastSeen(accessId),
+  });
+  joining.start();
+
   const control = await serveControl(controlSocketPath(dataDir), {
     status: () => ({
       identity: identity(),
       port: config.port,
-      arch: process.arch,
+      hostName: config.hostName,
       proxyHosts: config.proxyHosts,
       problem,
     }),
@@ -236,7 +259,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       }
       return { code: pairingCode, expiresAt: pairingCodeExpiresAt };
     },
-    pair: (label) => {
+    pair: (label, accessId) => {
       const identified = identity();
       if (identified === null) {
         throw new Error(
@@ -246,13 +269,18 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       return {
         ...identified,
         port: config.port,
-        sessionToken: gateway.pairOverSsh(label.slice(0, 120) || 'Geniro app'),
+        sessionToken: gateway.pairOverSsh(
+          label.slice(0, 120) || 'Geniro app',
+          accessId,
+        ),
       };
     },
     keys: accessKeys,
+    joining,
   });
 
   const stopAll = async (): Promise<void> => {
+    joining.stop();
     clearInterval(watch);
     for (const stop of background.stops()) {
       stop();
@@ -309,6 +337,9 @@ const DAEMON_ENTRY = join(
   'dist',
   'main.js',
 );
+
+/** Beside `ui` in an installed server. */
+const GENIRO_COMMAND = join(__dirname, '..', '..', '..', 'bin', 'geniro');
 
 async function readGeniroId(handle: DaemonHandle): Promise<string> {
   const response = await fetch(

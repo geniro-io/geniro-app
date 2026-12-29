@@ -17,7 +17,7 @@ const control: ServerControl = {
   status: () => ({
     identity: { geniroId: 'g-1', protocol: 1, version: '1.0.0' },
     port: 47617,
-    arch: 'arm64',
+    hostName: 'box',
     proxyHosts: [],
     problem: null,
   }),
@@ -46,6 +46,15 @@ const control: ServerControl = {
       problem: null,
       commandFolder: null,
     }),
+  },
+  joining: {
+    connect: async (session, address) => ({
+      line: `${session}|${address}`,
+      expiresAt: '2026-12-29T10:15:00.000Z',
+    }),
+    accept: () => ({ accepted: true }),
+    macs: () => [],
+    remove: () => true,
   },
 };
 
@@ -93,6 +102,20 @@ describe('the control socket', () => {
     await expect(
       askControl(path, 'POST', `/pair?label=${encodeURIComponent('Mac & co')}`),
     ).resolves.toMatchObject({ sessionToken: 'for Mac & co', port: 47617 });
+  });
+
+  it('passes on where whoever asks for a line came in, and the address they name', async () => {
+    const path = controlSocketPath(dataDir());
+    servers.push(await serveControl(path, control));
+    const asked = new URLSearchParams({
+      session: '203.0.113.9 50000 10.0.0.4 22',
+      address: '[2001:db8::7]:2222',
+    });
+    await expect(
+      askControl(path, 'POST', `/connect?${asked}`),
+    ).resolves.toMatchObject({
+      line: '203.0.113.9 50000 10.0.0.4 22|[2001:db8::7]:2222',
+    });
   });
 
   it('makes a key with a name and a right, and nothing with anything else', async () => {

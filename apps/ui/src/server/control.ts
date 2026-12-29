@@ -9,6 +9,7 @@ import {
 } from '../main/ipc-schemas';
 import type { AccessKeysService } from '../main/remote/access-keys.service';
 import type { MachinePairing, MachineServiceStatus } from '../shared/machines';
+import type { Joining } from './connect/joining';
 
 /** What the running service answers its own `geniro` command. */
 export interface ServerControl {
@@ -16,8 +17,10 @@ export interface ServerControl {
   /** A six-digit code for a phone or a browser, typed on its pairing screen. */
   code: () => { code: string; expiresAt: string | null };
   /** A session for the app that asked over SSH. */
-  pair: (label: string) => MachinePairing;
+  pair: (label: string, accessId: string | undefined) => MachinePairing;
   keys: Pick<AccessKeysService, 'state' | 'create' | 'revoke'>;
+  /** The Macs let in over SSH, and the line that lets one more in. */
+  joining: Pick<Joining, 'connect' | 'accept' | 'macs' | 'remove'>;
 }
 
 /** The service is not running, or another user runs it. */
@@ -41,7 +44,18 @@ type ControlRoute = (control: ServerControl, asked: URLSearchParams) => unknown;
 const ROUTES: Record<string, ControlRoute> = {
   'GET /status': (control) => control.status(),
   'POST /code': (control) => control.code(),
-  'POST /pair': (control, asked) => control.pair(asked.get('label') ?? ''),
+  'POST /pair': (control, asked) =>
+    control.pair(asked.get('label') ?? '', asked.get('access') ?? undefined),
+  'POST /connect': (control, asked) =>
+    control.joining.connect(
+      asked.get('session') ?? '',
+      asked.get('address') ?? '',
+    ),
+  'POST /accept': (control, asked) =>
+    control.joining.accept(asked.get('given') ?? ''),
+  'GET /macs': (control) => control.joining.macs(),
+  'POST /macs/remove': (control, asked) =>
+    control.joining.remove(asked.get('id') ?? ''),
   'GET /keys': (control) => control.keys.state(),
   'POST /keys': (control, asked) =>
     control.keys.create(
@@ -101,25 +115,23 @@ export function askControl(
   socketPath: string,
   method: 'GET' | 'POST',
   path: string,
+  timeout = 10_000,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const req = request(
-      { socketPath, method, path, timeout: 10_000 },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('end', () => {
-          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-            error?: string;
-          };
-          if (res.statusCode === 200) {
-            resolve(body);
-          } else {
-            reject(new Error(body.error ?? `answered ${res.statusCode}`));
-          }
-        });
-      },
-    );
+    const req = request({ socketPath, method, path, timeout }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          error?: string;
+        };
+        if (res.statusCode === 200) {
+          resolve(body);
+        } else {
+          reject(new Error(body.error ?? `answered ${res.statusCode}`));
+        }
+      });
+    });
     req.on('timeout', () => req.destroy(new Error('the service is silent')));
     req.on('error', (error: NodeJS.ErrnoException) => {
       const code = error.code ?? '';

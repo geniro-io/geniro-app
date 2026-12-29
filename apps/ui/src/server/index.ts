@@ -8,13 +8,25 @@ import type {
 } from '../shared/access-keys';
 import type { MachineServiceStatus } from '../shared/machines';
 import { loadServerEnv, readServerConfig, serverEnvFile } from './config';
+import {
+  type IssuedLine,
+  type KnownMac,
+  LINE_MINUTES,
+} from './connect/joining';
 import { askControl, controlSocketPath } from './control';
 import { readDataVersion } from './data-version';
 import { serverDataDir, serverVersion } from './electron';
 import { MIGRATION_EXIT_CODE, serve } from './serve';
 
+/** The way in is tried before the line is given out: two sign-ins over SSH. */
+const CONNECT_TIMEOUT_MS = 90_000;
+const MAX_HANDED_IN_CHARS = 2_000;
+
 const HELP = `geniro ${serverVersion()} — Geniro on this machine, without a window
 
+  geniro connect           a line to paste into Geniro on your Mac: Settings, Machines, Add machine
+                           --address <host[:port]> when the Mac reaches this machine by another one
+  geniro devices           the Macs it lets in; geniro devices remove <name or id> shuts one out
   geniro status [--json]   whether it runs, its version and its address here
   geniro pair              a code to type on a phone or in a browser
   geniro serve             run in the foreground; the service does this
@@ -37,6 +49,8 @@ async function main(argv: readonly string[]): Promise<void> {
     options: {
       json: { type: 'boolean', default: false },
       device: { type: 'string', default: '' },
+      access: { type: 'string', default: '' },
+      address: { type: 'string', default: '' },
       right: { type: 'string', default: 'read' },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -71,12 +85,11 @@ async function main(argv: readonly string[]): Promise<void> {
     }
     case 'pair': {
       if (values.json) {
-        const label = encodeURIComponent(values.device);
-        const pairing = await askControl(
-          socket,
-          'POST',
-          `/pair?label=${label}`,
-        );
+        const asked = new URLSearchParams({
+          label: values.device,
+          ...(values.access === '' ? {} : { access: values.access }),
+        });
+        const pairing = await askControl(socket, 'POST', `/pair?${asked}`);
         process.stdout.write(`${JSON.stringify(pairing)}\n`);
         return;
       }
@@ -88,12 +101,104 @@ async function main(argv: readonly string[]): Promise<void> {
       );
       return;
     }
+    case 'connect':
+      await printLine(socket, values);
+      return;
+    case 'accept': {
+      const given = new URLSearchParams({ given: await firstLineOfInput() });
+      const taken = await askControl(socket, 'POST', `/accept?${given}`);
+      process.stdout.write(`${JSON.stringify(taken)}\n`);
+      return;
+    }
+    case 'devices':
+      await runDevices(socket, words, values.json);
+      return;
     case 'keys':
       await runKeys(socket, words, values);
       return;
     default:
       throw new Error(`unknown command: ${command}\n\n${HELP}`);
   }
+}
+
+async function printLine(
+  socket: string,
+  { address, json }: { address: string; json: boolean },
+): Promise<void> {
+  const asked = new URLSearchParams({
+    session: process.env.SSH_CONNECTION ?? '',
+    address,
+  });
+  const issued = (await askControl(
+    socket,
+    'POST',
+    `/connect?${asked}`,
+    CONNECT_TIMEOUT_MS,
+  )) as IssuedLine;
+  process.stdout.write(
+    json
+      ? `${JSON.stringify(issued)}\n`
+      : `Geniro ${serverVersion()} is running on ${readServerConfig().hostName}.
+
+On your Mac open Geniro, Settings, Machines, Add machine and paste this line:
+
+  ${issued.line}
+
+It works once, for ${LINE_MINUTES} minutes. Whoever pastes it first gets this machine, so keep it to yourself.
+A new line: geniro connect
+`,
+  );
+}
+
+/** What the Mac hands in is one line; whoever sends more is not one. */
+async function firstLineOfInput(): Promise<string> {
+  let text = '';
+  for await (const chunk of process.stdin.setEncoding('utf8')) {
+    text += String(chunk);
+    if (text.includes('\n') || text.length > MAX_HANDED_IN_CHARS) {
+      break;
+    }
+  }
+  return text.split('\n')[0]?.slice(0, MAX_HANDED_IN_CHARS) ?? '';
+}
+
+async function runDevices(
+  socket: string,
+  [action, name, ...more]: string[],
+  json: boolean,
+): Promise<void> {
+  const macs = (await askControl(socket, 'GET', '/macs')) as KnownMac[];
+  if (action === undefined) {
+    process.stdout.write(
+      json
+        ? `${JSON.stringify(macs)}\n`
+        : macs.map(macLine).join('') ||
+            'No Mac is let in. Add one: geniro connect\n',
+    );
+    return;
+  }
+  if (action !== 'remove' || name === undefined || more.length > 0) {
+    throw new Error(
+      'geniro devices remove needs one name or id, in quotes if it has spaces',
+    );
+  }
+  const matching = macs.filter(
+    ({ keyId, label }) => keyId === name || label === name,
+  );
+  const [mac] = matching;
+  if (mac === undefined || matching.length > 1) {
+    throw new Error(
+      mac === undefined
+        ? `No Mac called ${name} is let in.`
+        : `Several are called ${name}. Name one by its id:\n${matching.map(macLine).join('')}`,
+    );
+  }
+  await askControl(socket, 'POST', `/macs/remove?id=${mac.keyId}`);
+  process.stdout.write(`Shut out: ${mac.label}\n`);
+}
+
+function macLine({ keyId, label, lastSeenAt }: KnownMac): string {
+  return `${keyId}  ${label}  (${lastSeenAt === null ? 'not seen yet' : `last seen ${lastSeenAt}`})\n`;
 }
 
 async function runKeys(

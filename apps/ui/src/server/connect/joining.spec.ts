@@ -1,0 +1,211 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { type AddressInfo, connect, createServer, type Server } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { MachineError } from '../../main/machines/machine-way';
+import { readJoinLine } from '../../main/machines/own-server/join-line';
+import { ed25519Line } from '../../main/machines/own-server/ssh-entry';
+import type { SshDoor } from '../../main/machines/own-server/ssh-way';
+import { AuthorizedKeys } from './authorized-keys';
+import { Joining } from './joining';
+import { keyIdOf } from './key-id';
+
+const HOST_KEY = 'H'.repeat(43);
+const CAME_IN = '198.51.100.9 50000 10.0.0.4 2222';
+const MACS_KEY = ed25519Line('M'.repeat(43));
+
+let home: string;
+let file: string;
+let geniro: Server;
+let joining: Joining;
+let lines: string[][];
+let refuses: 'nothing' | 'keys' | 'tunnels' | 'utc';
+let tried: string[];
+let signedOut: string[];
+
+const allowed = () => {
+  try {
+    return readFileSync(file, 'utf8').trimEnd().split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+};
+
+/** An sshd that lets in by what the file says at that moment, as the real one does. */
+const way = ({ address }: SshDoor) => {
+  tried.push(address);
+  lines.push(allowed());
+  const line = allowed().at(-1) ?? '';
+  const refuse = (): never => {
+    throw new MachineError('Permission denied (publickey).');
+  };
+  return {
+    accessId: null,
+    asks: (problem: string) => new MachineError(problem),
+    run: async (_command: string, { input = '' }: { input?: string }) => {
+      if (
+        refuses === 'keys' ||
+        !line.includes('command="/geniro accept"') ||
+        (refuses === 'utc' && /expiry-time="\d+Z"/.test(line))
+      ) {
+        return refuse();
+      }
+      return JSON.stringify(joining.accept(input));
+    },
+    tunnel: async (port: number) => {
+      if (!line.includes(`permitopen="127.0.0.1:${port}"`)) {
+        return refuse();
+      }
+      const to = refuses === 'tunnels' ? 1 : port;
+      return {
+        isOpen: () => true,
+        connect: () => connect(to, '127.0.0.1'),
+        close: () => undefined,
+      };
+    },
+  };
+};
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.setSystemTime(new Date('2026-12-29T10:00:00Z'));
+  home = mkdtempSync(join(tmpdir(), 'geniro-joining-'));
+  file = join(home, 'authorized_keys');
+  lines = [];
+  tried = [];
+  signedOut = [];
+  refuses = 'nothing';
+  const identity = JSON.stringify({
+    geniroId: 'g-1',
+    protocol: 1,
+    version: '1.0.0',
+  });
+  geniro = createServer((socket) => {
+    socket.on('error', () => undefined);
+    socket.once('data', () =>
+      socket.end(
+        `HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${identity.length}\r\n\r\n${identity}`,
+      ),
+    );
+  });
+  await new Promise<void>((resolve) => {
+    geniro.listen(0, '127.0.0.1', resolve);
+  });
+  joining = new Joining({
+    keys: new AuthorizedKeys(file),
+    sshd: { hostKeyAt: async () => HOST_KEY, way },
+    port: (geniro.address() as AddressInfo).port,
+    acceptCommand: '/geniro accept',
+    requireReady: () => undefined,
+    signOut: (id) => signedOut.push(id),
+    lastSeen: () => null,
+  });
+});
+afterEach(async () => {
+  joining.stop();
+  vi.useRealTimers();
+  await new Promise<void>((resolve) => {
+    geniro.close(() => resolve());
+  });
+  rmSync(home, { recursive: true, force: true });
+});
+
+const handIn = (label = 'Geniro on Ann') =>
+  joining.accept(JSON.stringify({ publicKey: MACS_KEY, label }));
+
+describe('a line of this server', () => {
+  it('names the way the owner came in, is tried before it is given out, and lets one Mac in', async () => {
+    const { line, expiresAt } = await joining.connect(CAME_IN, '');
+    expect(readJoinLine(line)).toMatchObject({
+      host: '10.0.0.4',
+      port: 2222,
+      hostKey: HOST_KEY,
+      expiresAt: new Date('2026-12-29T10:15:00Z'),
+    });
+    expect(expiresAt).toBe('2026-12-29T10:15:00.000Z');
+    expect(tried).toHaveLength(2);
+    expect(allowed()).toEqual([expect.stringContaining('geniro-once')]);
+
+    expect(handIn()).toEqual({ accepted: true });
+    expect(joining.macs()).toEqual([
+      { keyId: keyIdOf(MACS_KEY), label: 'Geniro on Ann', lastSeenAt: null },
+    ]);
+    expect(allowed()).toHaveLength(1);
+    expect(() => handIn('Someone else')).toThrow('used already');
+    expect(joining.macs()).toHaveLength(1);
+  });
+
+  it('works for fifteen minutes, by this server’s own clock too, and gives way to the next one', async () => {
+    await joining.connect(CAME_IN, '');
+    vi.setSystemTime(new Date('2026-12-29T10:15:00Z'));
+    expect(() => handIn()).toThrow('expired');
+    await joining.connect(CAME_IN, '');
+    await joining.connect(CAME_IN, '');
+    expect(allowed()).toHaveLength(1);
+    vi.advanceTimersByTime(15 * 60_000);
+    expect(allowed()).toEqual([]);
+  });
+
+  it('names the address it is told to, and tries the way in at its own', async () => {
+    const { line } = await joining.connect(CAME_IN, '[2001:db8::7]:2022');
+    expect(readJoinLine(line)).toMatchObject({
+      host: '2001:db8::7',
+      port: 2022,
+    });
+    expect(tried[0]).toMatch(/@10\.0\.0\.4:2222$/);
+    await expect(joining.connect(CAME_IN, 'ann@box')).rejects.toThrow(
+      'not an address',
+    );
+  });
+
+  it.each(['keys', 'tunnels'] as const)(
+    'is not given out where the SSH server refuses %s, and leaves nothing there',
+    async (what) => {
+      refuses = what;
+      await expect(joining.connect(CAME_IN, '')).rejects.toThrow(
+        'so no line was made',
+      );
+      expect(allowed()).toEqual([]);
+      expect(() => handIn()).toThrow();
+    },
+  );
+
+  it('is told in the server’s own time to an sshd that does not read UTC', async () => {
+    refuses = 'utc';
+    await joining.connect(CAME_IN, '');
+    expect(allowed()[0]).toMatch(/expiry-time="\d{14}"/);
+  });
+
+  it('is closed by a start of the service', async () => {
+    await joining.connect(CAME_IN, '');
+    joining.start();
+    expect(allowed()).toEqual([]);
+  });
+
+  it('takes nothing but an ed25519 key and a name', async () => {
+    await joining.connect(CAME_IN, '');
+    for (const given of [
+      { publicKey: `${MACS_KEY}\nssh-rsa AAAA`, label: 'x' },
+      { publicKey: `command="x" ${MACS_KEY}`, label: 'x' },
+      { publicKey: MACS_KEY },
+    ]) {
+      expect(() => joining.accept(JSON.stringify(given))).toThrow();
+    }
+    expect(joining.macs()).toEqual([]);
+    expect(handIn('two\nlines')).toEqual({ accepted: true });
+    expect(joining.macs()[0]?.label).toBe('two lines');
+  });
+
+  it('shuts a Mac out with its sessions', async () => {
+    await joining.connect(CAME_IN, '');
+    handIn();
+    const keyId = keyIdOf(MACS_KEY);
+    expect(joining.remove(keyId)).toBe(true);
+    expect(joining.remove(keyId)).toBe(false);
+    expect(signedOut).toEqual([keyId, keyId]);
+    expect(allowed()).toEqual([]);
+  });
+});

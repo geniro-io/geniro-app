@@ -179,7 +179,7 @@ async function projectAt(folder: string, texts = {}): Promise<string> {
     ...texts,
   });
   expect(status, JSON.stringify(body)).toBe(201);
-  return body.id;
+  return String(body.id);
 }
 
 async function agentNamed(name: string, place = {}): Promise<string> {
@@ -189,7 +189,7 @@ async function agentNamed(name: string, place = {}): Promise<string> {
     ...place,
   });
   expect(status, JSON.stringify(body)).toBe(201);
-  return body.id;
+  return String(body.id);
 }
 
 beforeAllDaemon(async () => {

@@ -1,22 +1,23 @@
 ---
 description: Run processes — the run tag, attribution, usage readout, reaper and sweeps, idle reap, left commands, resource alerts
 paths:
-  - "apps/daemon/src/v1/agents/**/run-process*"
-  - "apps/daemon/src/v1/agents/**/run-idle-reap*"
-  - "apps/daemon/src/v1/agents/**/run-teardown*"
-  - "apps/daemon/src/v1/agents/**/resource-*"
-  - "apps/daemon/src/v1/agents/**/process-*"
-  - "apps/daemon/src/v1/agents/**/stranded-*"
-  - "apps/daemon/src/v1/agents/**/kill-tree*"
-  - "apps/daemon/src/v1/agents/**/child-*"
-  - "apps/daemon/src/v1/agents/**/run-ps*"
-  - "apps/daemon/src/v1/agents/**/managed-*"
-  - "apps/daemon/src/v1/agents/**/action-command*"
-  - "apps/daemon/src/v1/agents/**/chat-shells*"
-  - "apps/daemon/src/utils/process-identity*"
-  - "apps/daemon/src/v1/agents/**/monitor.registry*"
-  - "apps/daemon/src/v1/agents/**/agent-session*"
+  - 'apps/daemon/src/v1/agents/**/run-process*'
+  - 'apps/daemon/src/v1/agents/**/run-idle-reap*'
+  - 'apps/daemon/src/v1/agents/**/run-teardown*'
+  - 'apps/daemon/src/v1/agents/**/resource-*'
+  - 'apps/daemon/src/v1/agents/**/process-*'
+  - 'apps/daemon/src/v1/agents/**/stranded-*'
+  - 'apps/daemon/src/v1/agents/**/kill-tree*'
+  - 'apps/daemon/src/v1/agents/**/child-*'
+  - 'apps/daemon/src/v1/agents/**/run-ps*'
+  - 'apps/daemon/src/v1/agents/**/managed-*'
+  - 'apps/daemon/src/v1/agents/**/action-command*'
+  - 'apps/daemon/src/v1/agents/**/chat-shells*'
+  - 'apps/daemon/src/utils/process-identity*'
+  - 'apps/daemon/src/v1/agents/**/monitor.registry*'
+  - 'apps/daemon/src/v1/agents/**/agent-session*'
 ---
+
 # Run processes
 
 `utils/run-process-scan.ts`, `services/run-process-attribution.service.ts`.

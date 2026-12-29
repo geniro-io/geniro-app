@@ -1,9 +1,10 @@
 ---
 description: Packaging config — an env-signal branch must own every value it controls
 paths:
-  - "scripts/**"
-  - "apps/ui/electron-builder.yml"
+  - 'scripts/**'
+  - 'apps/ui/electron-builder.yml'
 ---
+
 # Packaging config
 
 ## One branch owns every value an env signal controls

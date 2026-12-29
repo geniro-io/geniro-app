@@ -22,6 +22,7 @@ paths:
   - "apps/ui/src/main/search-model/**"
   - "apps/ui/src/shared/contracts*"
 ---
+
 # Storage split
 
 A new kind of data goes to the home its kind has here, and says whether a run's teardown takes it.

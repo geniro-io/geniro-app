@@ -18,6 +18,13 @@ const MAC_LINE = new RegExp(
   ` (ssh-ed25519 \\S+) ${MAC_MARK}:([0-9a-f]{16}):([\\w-]*)$`,
 );
 
+/** Tells a command which key its connection came in by; whoever connected does not say it. */
+export const MAC_KEY_ENV = 'GENIRO_MAC_KEY';
+
+/** What was asked for, or a shell, as sshd itself would run it. In words of `sh`: the user's own shell may be any. */
+const shellOf = (keyId: string): string =>
+  `exec env ${MAC_KEY_ENV}=${keyId} sh -c 'if [ -n "$SSH_ORIGINAL_COMMAND" ]; then exec "$SHELL" -c "$SSH_ORIGINAL_COMMAND"; fi; exec "$SHELL" -l'`;
+
 /** A Mac that is let in by a key of its own. */
 export interface AllowedMac {
   keyId: string;
@@ -63,7 +70,7 @@ export class AuthorizedKeys {
     const named = Buffer.from(label).toString('base64url');
     this.write([
       ...this.lines().filter((line) => macOf(line)?.keyId !== keyId),
-      `restrict,port-forwarding,permitopen="127.0.0.1:${port}",permitlisten="127.0.0.1:1" ${publicKey} ${MAC_MARK}:${keyId}:${named}`,
+      `restrict,port-forwarding,permitopen="127.0.0.1:${port}",permitlisten="127.0.0.1:1",command="${shellOf(keyId).replaceAll('"', '\\"')}" ${publicKey} ${MAC_MARK}:${keyId}:${named}`,
     ]);
   }
 

@@ -1,8 +1,9 @@
 ---
 description: Grok Build transport — launch argv and env, the vendor notification prefix, the account refusal, and which features are built without a live turn
 paths:
-  - "apps/daemon/src/v1/agents/adapters/grok/**"
+  - 'apps/daemon/src/v1/agents/adapters/grok/**'
 ---
+
 # Grok Build adapter
 
 `adapters/grok/` composes the shared ACP client (`daemon-cursor-acp.md`).

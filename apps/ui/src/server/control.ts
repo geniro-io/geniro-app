@@ -9,7 +9,7 @@ import {
 } from '../main/ipc-schemas';
 import type { AccessKeysService } from '../main/remote/access-keys.service';
 import type { MachinePairing, MachineServiceStatus } from '../shared/machines';
-import type { Joining } from './connect/joining';
+import type { AskedAccess, Joining } from './connect/joining';
 
 /** What the running service answers its own `geniro` command. */
 export interface ServerControl {
@@ -17,7 +17,7 @@ export interface ServerControl {
   /** A six-digit code for a phone or a browser, typed on its pairing screen. */
   code: () => { code: string; expiresAt: string | null };
   /** A session for the app that asked over SSH. */
-  pair: (label: string, accessId: string | undefined) => MachinePairing;
+  pair: (label: string, asked: AskedAccess) => MachinePairing;
   keys: Pick<AccessKeysService, 'state' | 'create' | 'revoke'>;
   /** The Macs let in over SSH, and the line that lets one more in. */
   joining: Pick<Joining, 'connect' | 'accept' | 'macs' | 'remove'>;
@@ -45,7 +45,10 @@ const ROUTES: Record<string, ControlRoute> = {
   'GET /status': (control) => control.status(),
   'POST /code': (control) => control.code(),
   'POST /pair': (control, asked) =>
-    control.pair(asked.get('label') ?? '', asked.get('access') ?? undefined),
+    control.pair(asked.get('label') ?? '', {
+      key: asked.get('key'),
+      named: asked.get('access'),
+    }),
   'POST /connect': (control, asked) =>
     control.joining.connect(
       asked.get('session') ?? '',

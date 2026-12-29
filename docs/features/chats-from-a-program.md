@@ -6,9 +6,9 @@ Let a script, a scheduled job or another program of yours start a chat, follow i
 
 **Settings → Access keys → New key** makes a key. It is shown once.
 
-| Right | What a program with the key can do |
-| --- | --- |
-| Read | See every chat and what is said in it. Nothing else. |
+| Right     | What a program with the key can do                                                                                                                                                                                |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read      | See every chat and what is said in it. Nothing else.                                                                                                                                                              |
 | Run chats | The same, and start chats, write to them, answer a question, allow a command once and stop a turn. Such a program can run commands on this Mac through your agents, so give it only to one you trust as yourself. |
 
 - **The address works on this Mac only.** It stands under the keys. It is not on your network and not on the link outside your Wi-Fi.

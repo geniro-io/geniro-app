@@ -7,6 +7,7 @@ paths:
   - "apps/daemon/src/v1/agents/**/host-browser*"
   - "apps/daemon/src/v1/agents/**/event-to-item*"
 ---
+
 # Host tools — the in-app browser
 
 `browser_*` drives the chat's tabs in Electron main (`BrowserBroker` over `v1/browser`, a leaf module); limits: `network-constraints.md`, item 8.

@@ -29,7 +29,7 @@ export interface Tunnel {
 
 /** How this app talks to one machine, whoever made it. */
 export interface MachineWay {
-  /** Names this Mac's access there, so its sessions go with it; null when the machine keeps no such list. */
+  /** Names this Mac's access there, so its session goes with it; null for one of the user's own SSH, where the machine's id in the list names it. */
   readonly accessId: string | null;
   /** A failure that ends once `command` was run on the machine, with the command as this user can type it. */
   asks: (problem: string, command: string) => MachineError;

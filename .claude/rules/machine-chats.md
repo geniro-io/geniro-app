@@ -1,19 +1,20 @@
 ---
 description: Chats of this Mac on a server of the user's own — who runs them, the copy kept here, which requests go there, what an unreachable machine changes — and how a server is set up and signed in
 paths:
-  - "apps/daemon/src/v1/machine-chats/**"
-  - "apps/daemon/src/v1/machines/**"
-  - "apps/daemon/src/v1/machine-setup/**"
-  - "apps/daemon/src/v1/agents/adapters/**/*machine-login*"
-  - "apps/ui/src/main/machine-chats/**"
-  - "apps/ui/src/main/machines/**"
-  - "apps/ui/src/main/repository-source*"
-  - "apps/ui/src/renderer/folder-host*"
-  - "apps/ui/src/renderer/chats/agents-api-at*"
-  - "apps/ui/src/renderer/chats/machine-*"
-  - "apps/ui/src/renderer/chats/runs-on-row*"
-  - "apps/ui/src/renderer/chats/use-new-chat-place*"
+  - 'apps/daemon/src/v1/machine-chats/**'
+  - 'apps/daemon/src/v1/machines/**'
+  - 'apps/daemon/src/v1/machine-setup/**'
+  - 'apps/daemon/src/v1/agents/adapters/**/*machine-login*'
+  - 'apps/ui/src/main/machine-chats/**'
+  - 'apps/ui/src/main/machines/**'
+  - 'apps/ui/src/main/repository-source*'
+  - 'apps/ui/src/renderer/folder-host*'
+  - 'apps/ui/src/renderer/chats/agents-api-at*'
+  - 'apps/ui/src/renderer/chats/machine-*'
+  - 'apps/ui/src/renderer/chats/runs-on-row*'
+  - 'apps/ui/src/renderer/chats/use-new-chat-place*'
 ---
+
 # Chats on a machine of the user's own
 
 A chat with `Run.location = 'machine:<id>'` runs on that machine. This Mac keeps a copy under the same run id and the same row numbers. For the user it is a chat like any other (user decision): no look, dialog, warning or setting of its own. What cannot be the same is hidden, never greyed with a story.

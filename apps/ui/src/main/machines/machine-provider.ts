@@ -36,7 +36,7 @@ export abstract class MachineProvider<Request> {
    * work any more.
    */
   abstract remove(
-    machine: Pick<Machine, 'address' | 'access'>,
+    machine: Pick<Machine, 'id' | 'address' | 'access'>,
     work: MachineWork & { through?: MachineWay },
   ): Promise<AccessLeft>;
 }

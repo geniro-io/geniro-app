@@ -261,7 +261,7 @@ describe('MachinesService', () => {
 
     expect(state.opened).toEqual([BOX.id, BOX.id]);
     expect(state.commands.filter((c) => c.startsWith('geniro pair'))).toEqual([
-      `geniro pair --json --device 'Geniro on Ann'\\''s Mac'`,
+      `geniro pair --json --device 'Geniro on Ann'\\''s Mac' --access ${BOX.id}`,
     ]);
     expect(service.list()[0]).toMatchObject({ status: 'ready', problem: null });
   });

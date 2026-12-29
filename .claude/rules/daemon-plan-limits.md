@@ -1,11 +1,12 @@
 ---
 description: Plan limits — the account-keyed plan-limits ledger and each CLI's reader
 paths:
-  - "apps/daemon/src/v1/agents/**/plan-limits*"
-  - "apps/daemon/src/v1/agents/adapters/**/*plan-limits*"
-  - "apps/daemon/src/v1/teams/**/pool-cooldowns*"
-  - "apps/daemon/src/v1/agents/**/agent-session*"
+  - 'apps/daemon/src/v1/agents/**/plan-limits*'
+  - 'apps/daemon/src/v1/agents/adapters/**/*plan-limits*'
+  - 'apps/daemon/src/v1/teams/**/pool-cooldowns*'
+  - 'apps/daemon/src/v1/agents/**/agent-session*'
 ---
+
 # Plan limits
 
 - They are the ACCOUNT's: the ledger (`utils/plan-limits-ledger.ts`) is keyed by CLI plus the account's config directory, in memory only.

@@ -9,6 +9,7 @@ paths:
   - "apps/daemon/src/v1/mcp/tools/stop-monitor/**"
   - "apps/daemon/src/v1/mcp/tools/list-monitors/**"
 ---
+
 # Host tools — monitors
 
 `monitor` / `stop_monitor` / `list_monitors`: `MonitorBroker` over the leaf `MonitorRegistry`, an agent's shell command whose output wakes it.

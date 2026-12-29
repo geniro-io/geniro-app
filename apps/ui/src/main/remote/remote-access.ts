@@ -64,6 +64,13 @@ export interface RemoteAccessOptions {
   readSettings?: () => Pick<Settings, 'remoteAccessEnabled'>;
 }
 
+/** Another Geniro of the owner's, let in over SSH by the access it names. */
+export interface SignedInOwner {
+  accessId: string;
+  label: string;
+  lastSeenAt: string;
+}
+
 /**
  * Owns the LAN gateway's whole lifetime — construction, start/stop, and the
  * one state a spec needs — so `index.ts` stays a thin wiring list and `ipc.ts`
@@ -243,14 +250,15 @@ export class RemoteAccess {
     return this.state();
   }
 
-  /** Pair the app that asked over SSH: a session of its own, no code, the owner's rights. */
-  pairOverSsh(label: string, accessId?: string): string {
+  /** Pair the app that asked over SSH: the one session of its access, no code, the owner's rights. */
+  pairOverSsh(label: string, accessId: string): string {
+    this.revokeAccess(accessId);
     const token = this.pairing.mintSessionToken();
     this.deviceRegistry.add({ token, label, owner: true, accessId });
     return token;
   }
 
-  /** Signs out whoever came in by this SSH key. */
+  /** Signs out whoever came in by this access. */
   revokeAccess(accessId: string): void {
     for (const device of this.deviceRegistry.list()) {
       if (device.accessId === accessId) {
@@ -259,14 +267,13 @@ export class RemoteAccess {
     }
   }
 
-  /** When a holder of this SSH key was last seen, or null for one who never signed in. */
-  accessLastSeen(accessId: string): string | null {
-    const seen = this.deviceRegistry
+  /** Whoever was let in over SSH, by the access they came in by. */
+  owners(): SignedInOwner[] {
+    return this.deviceRegistry
       .list()
-      .filter((device) => device.accessId === accessId)
-      .map(({ lastSeenAt }) => lastSeenAt)
-      .toSorted();
-    return seen.at(-1) ?? null;
+      .flatMap(({ accessId, label, lastSeenAt }) =>
+        accessId === undefined ? [] : [{ accessId, label, lastSeenAt }],
+      );
   }
 
   /** Whether this device was let in over SSH rather than with a code. */

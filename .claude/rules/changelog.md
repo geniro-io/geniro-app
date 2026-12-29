@@ -1,16 +1,17 @@
 ---
 description: The changelog — one fragment per change, one release note per stable release, the CHANGELOG.md format, how versions are resolved, folding
 paths:
-  - "CHANGELOG.md"
-  - "changelog/**"
-  - "apps/ui/scripts/changelog*"
-  - "apps/ui/src/shared/changelog*"
-  - "apps/ui/src/renderer/changelog/**"
-  - "apps/ui/src/renderer/settings/changelog*"
-  - "apps/ui/src/renderer/components/changelog-*"
-  - "apps/ui/src/renderer/components/release-note*"
-  - "scripts/release/**"
+  - 'CHANGELOG.md'
+  - 'changelog/**'
+  - 'apps/ui/scripts/changelog*'
+  - 'apps/ui/src/shared/changelog*'
+  - 'apps/ui/src/renderer/changelog/**'
+  - 'apps/ui/src/renderer/settings/changelog*'
+  - 'apps/ui/src/renderer/components/changelog-*'
+  - 'apps/ui/src/renderer/components/release-note*'
+  - 'scripts/release/**'
 ---
+
 # Changelog
 
 Every pull request adds exactly one fragment, `changelog/unreleased/<short-slug>.md`. The app shows these notes to the person using Geniro.

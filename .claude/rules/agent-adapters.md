@@ -1,8 +1,9 @@
 ---
 description: CLI agent adapters — abstract base class + one subdirectory per adapter
 paths:
-  - "apps/daemon/src/v1/agents/**"
+  - 'apps/daemon/src/v1/agents/**'
 ---
+
 # Agent adapters
 
 Every fact about a specific CLI lives in its `adapters/<name>/` directory, as a field of its `AdapterConfig` or behind an abstract method of `AgentAdapter` (types: `adapters/adapter.types.ts`). Nothing else in the daemon branches on which agent it is talking to.

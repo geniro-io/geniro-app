@@ -1,26 +1,27 @@
 ---
 description: Host tools — messages between threads and their delivery, the command center's manager tools, a thread's last activity, host wakes
 paths:
-  - "apps/daemon/src/v1/command-center/**"
-  - "apps/daemon/src/v1/agents/**/thread-inbox*"
-  - "apps/daemon/src/v1/agents/**/command-center*.broker*"
-  - "apps/daemon/src/v1/agents/**/host-wake*"
-  - "apps/daemon/src/v1/agents/**/host-thread-message*"
-  - "apps/daemon/src/v1/agents/**/host-command-center*"
-  - "apps/daemon/src/v1/agents/**/thread-message-text*"
-  - "apps/daemon/src/v1/agents/**/thread-list-cursor*"
-  - "apps/daemon/src/v1/agents/**/run-activity*"
-  - "apps/daemon/src/v1/teams/services/*-delivery*"
-  - "apps/daemon/src/v1/mcp/tools/list-threads/**"
-  - "apps/daemon/src/v1/mcp/tools/message-thread/**"
-  - "apps/daemon/src/v1/mcp/tools/tell-threads/**"
-  - "apps/daemon/src/v1/mcp/tools/note-thread/**"
-  - "apps/daemon/src/v1/mcp/tools/start-thread/**"
-  - "apps/daemon/src/v1/mcp/tools/read-command-center/**"
-  - "apps/daemon/src/v1/mcp/tools/restore-threads/**"
-  - "apps/daemon/src/v1/mcp/tools/search-chats/**"
-  - "apps/daemon/src/v1/mcp/tools/thread-tools-offer*"
+  - 'apps/daemon/src/v1/command-center/**'
+  - 'apps/daemon/src/v1/agents/**/thread-inbox*'
+  - 'apps/daemon/src/v1/agents/**/command-center*.broker*'
+  - 'apps/daemon/src/v1/agents/**/host-wake*'
+  - 'apps/daemon/src/v1/agents/**/host-thread-message*'
+  - 'apps/daemon/src/v1/agents/**/host-command-center*'
+  - 'apps/daemon/src/v1/agents/**/thread-message-text*'
+  - 'apps/daemon/src/v1/agents/**/thread-list-cursor*'
+  - 'apps/daemon/src/v1/agents/**/run-activity*'
+  - 'apps/daemon/src/v1/teams/services/*-delivery*'
+  - 'apps/daemon/src/v1/mcp/tools/list-threads/**'
+  - 'apps/daemon/src/v1/mcp/tools/message-thread/**'
+  - 'apps/daemon/src/v1/mcp/tools/tell-threads/**'
+  - 'apps/daemon/src/v1/mcp/tools/note-thread/**'
+  - 'apps/daemon/src/v1/mcp/tools/start-thread/**'
+  - 'apps/daemon/src/v1/mcp/tools/read-command-center/**'
+  - 'apps/daemon/src/v1/mcp/tools/restore-threads/**'
+  - 'apps/daemon/src/v1/mcp/tools/search-chats/**'
+  - 'apps/daemon/src/v1/mcp/tools/thread-tools-offer*'
 ---
+
 # Host tools — thread messages, the command center and host wakes
 
 ## Messages between threads

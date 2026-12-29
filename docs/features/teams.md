@@ -59,6 +59,7 @@ flowchart LR
   - who leads.
 
   Every one of them has a way back to the shared team's value; text you wrote stays until you delete it. Stages, limits, lessons and signed commits are always the shared team's. **Stop following** in its ⋯ copies what it takes today and cuts the tie. Documents, memory, versions and analyses are one set for the shared team and all those that follow it; results count them together, and each shows its own share.
+
 - **The project's own team stands in for the shared one.** In a project with a team based on Dev Team, that team is the one offered, and a card or a schedule that names Dev Team runs it. In another project the same name is the shared team. A project whose team file cannot be read does not run as the shared team instead: its runs and cards say which file to fix.
 - **Settings a project kept for its team before** became such a team, "Dev Team · acme", when Geniro was updated. It runs exactly as before. The earlier files are kept in `backups/`, and the window shown once after the update draws each team before and after with its agents, names what was made for each project and lists what could not be carried over.
 - **Older teams**, graphs of nodes and wires, are converted when Geniro starts, with the original kept in `backups/`; older runs keep showing the team they ran.

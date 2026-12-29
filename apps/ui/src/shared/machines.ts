@@ -186,7 +186,7 @@ export type AddMachineResult =
 
 /** What Remove could not take back; the machine is off the list all the same. */
 export interface RemovedMachine {
-  /** The machine did not say that it lets this Mac in no more: what ends that, run there. Null when it did, and for one reached by the user's own ssh. */
+  /** The machine did not say that it lets this Mac in no more: what ends that, run there. Null when it did. */
   accessCommand: string | null;
   /** The name of the key of this Mac that the Keychain did not let go of. */
   keyKept: string | null;

@@ -6,14 +6,14 @@ Agents often point you at a file they wrote: a report, a plan in Markdown, a log
 
 ## What opens where
 
-| The link names | A click |
-| --- | --- |
-| Markdown (`.md`) | opens in Geniro, drawn as a page, with a **Source** switch |
-| Text, code, JSON, YAML, CSV, logs, diffs | opens in Geniro as numbered, highlighted lines |
-| HTML and SVG | opens in Geniro as their source; nothing in them runs |
-| A picture (png, jpg, gif, webp) | opens in the image viewer |
-| A name with no extension (`/etc/shells`, `bin/deploy`) | is read first: a text file opens in Geniro, a folder or a binary file is shown in Finder |
-| Video, audio, an archive, a PDF, other binary data, a folder | is shown in Finder |
+| The link names                                               | A click                                                                                  |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Markdown (`.md`)                                             | opens in Geniro, drawn as a page, with a **Source** switch                               |
+| Text, code, JSON, YAML, CSV, logs, diffs                     | opens in Geniro as numbered, highlighted lines                                           |
+| HTML and SVG                                                 | opens in Geniro as their source; nothing in them runs                                    |
+| A picture (png, jpg, gif, webp)                              | opens in the image viewer                                                                |
+| A name with no extension (`/etc/shells`, `bin/deploy`)       | is read first: a text file opens in Geniro, a folder or a binary file is shown in Finder |
+| Video, audio, an archive, a PDF, other binary data, a folder | is shown in Finder                                                                       |
 
 The link wears a small icon for its kind of file, and its tooltip says what the click does: **Open in Geniro** or **Show in Finder**.
 

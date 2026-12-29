@@ -160,7 +160,7 @@ export class MachinesService {
       session = await this.prove(machine);
     } catch (error) {
       await provider
-        .remove(found, { signal })
+        .remove(machine, { signal })
         .catch((failure: unknown) => this.logOf(machine, failure));
       signal.throwIfAborted();
       return refuse(error);

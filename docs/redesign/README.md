@@ -4,14 +4,14 @@ This folder is the design the owner approved, screen by screen, and the only sou
 
 ## What is here
 
-| Path | What it is |
-| --- | --- |
-| `spec.md` | Every step's findings and decisions, the owner's four rules, the design-system sheet, the plan, the part-0 implementation log and the resolved open questions |
-| `references.md` | Every reference screenshot, labelled final or partial, with what it shows and, for a partial one, which element was later replaced and where its final drawing is |
-| `shots/step-<n>/` | The reference screenshots (252). Rejected and alternative drawings are not kept here |
+| Path              | What it is                                                                                                                                                                                                                 |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `spec.md`         | Every step's findings and decisions, the owner's four rules, the design-system sheet, the plan, the part-0 implementation log and the resolved open questions                                                              |
+| `references.md`   | Every reference screenshot, labelled final or partial, with what it shows and, for a partial one, which element was later replaced and where its final drawing is                                                          |
+| `shots/step-<n>/` | The reference screenshots (252). Rejected and alternative drawings are not kept here                                                                                                                                       |
 | `step-<n>-*.html` | The mock pages the owner decided on, as shown. Open one in a browser (it loads Inter and the Lucide icons from their CDNs); the theme switch and the notes of each step are on the page. Their CSS carries the exact sizes |
-| `build/` | The generators and style sheets the mock pages were made with, for the exact CSS values |
-| `assets/` | The logo the mock pages use |
+| `build/`          | The generators and style sheets the mock pages were made with, for the exact CSS values                                                                                                                                    |
+| `assets/`         | The logo the mock pages use                                                                                                                                                                                                |
 
 ## What wins when two sources disagree
 
@@ -42,16 +42,16 @@ A reference that shows something the app cannot do is not skipped silently and n
 
 ## Parts and cards
 
-| Part | Card |
-| --- | --- |
-| 0 Foundation: tokens and base primitives | done (pull request #738) |
-| Design system: shared components and rules, before part 1 | GEN-428 |
-| 1 Frame | GEN-420 |
-| 2 Chats | GEN-421 |
-| 3 Command center | GEN-422 |
-| 4 Teams, Tasks, Projects | GEN-423 |
-| 5 Knowledge and Stats | GEN-424 |
-| 6 Settings | GEN-425 |
-| 7 Service screens and the README screenshots | GEN-426 |
+| Part                                                      | Card                     |
+| --------------------------------------------------------- | ------------------------ |
+| 0 Foundation: tokens and base primitives                  | done (pull request #738) |
+| Design system: shared components and rules, before part 1 | GEN-428                  |
+| 1 Frame                                                   | GEN-420                  |
+| 2 Chats                                                   | GEN-421                  |
+| 3 Command center                                          | GEN-422                  |
+| 4 Teams, Tasks, Projects                                  | GEN-423                  |
+| 5 Knowledge and Stats                                     | GEN-424                  |
+| 6 Settings                                                | GEN-425                  |
+| 7 Service screens and the README screenshots              | GEN-426                  |
 
 The folder is removed once the last part has shipped and the README screenshots are re-shot.

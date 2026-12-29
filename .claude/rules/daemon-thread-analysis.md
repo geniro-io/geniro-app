@@ -1,32 +1,33 @@
 ---
 description: Thread analysis — the analysis chat, its cards, member assessments, team analysis
 paths:
-  - "apps/daemon/src/v1/agents/**/*analys*"
-  - "apps/daemon/src/v1/agents/**/recommendations-*"
-  - "apps/daemon/src/v1/agents/**/run-snapshots*"
-  - "apps/daemon/src/v1/agents/**/team-runs-fold*"
-  - "apps/daemon/src/v1/agents/**/host-project-instructions*"
-  - "apps/daemon/src/v1/teams/**/*analys*"
-  - "apps/daemon/src/v1/teams/**/*instruction-sizes*"
-  - "apps/daemon/src/v1/teams/**/fresh-session-base*"
-  - "apps/daemon/src/v1/agents/**/repo-instruction-files*"
-  - "apps/daemon/src/v1/teams/**/team-change*"
-  - "apps/daemon/src/v1/teams/**/team-edits*"
-  - "apps/daemon/src/v1/teams/**/team-instruction-review*"
-  - "apps/daemon/src/v1/teams/**/team-text-fields*"
-  - "apps/daemon/src/v1/teams/**/card-edits*"
-  - "apps/daemon/src/v1/agents/**/english-text*"
-  - "apps/daemon/src/v1/mcp/tools/read-analyzed-thread/**"
-  - "apps/daemon/src/v1/mcp/tools/*-recommendations/**"
-  - "apps/daemon/src/v1/mcp/tools/save-*/**"
-  - "apps/daemon/src/v1/agents/**/knowledge-items*"
-  - "apps/daemon/src/v1/agents/**/project-instructions*"
-  - "apps/daemon/src/v1/agents/**/team-builder*"
-  - "apps/daemon/src/v1/teams/**/team-proposal*"
-  - "apps/daemon/src/v1/stats/**/recommendation-*"
-  - "apps/daemon/src/v1/stats/**/team-spend-fold*"
-  - "apps/daemon/src/v1/system-analysis/**"
+  - 'apps/daemon/src/v1/agents/**/*analys*'
+  - 'apps/daemon/src/v1/agents/**/recommendations-*'
+  - 'apps/daemon/src/v1/agents/**/run-snapshots*'
+  - 'apps/daemon/src/v1/agents/**/team-runs-fold*'
+  - 'apps/daemon/src/v1/agents/**/host-project-instructions*'
+  - 'apps/daemon/src/v1/teams/**/*analys*'
+  - 'apps/daemon/src/v1/teams/**/*instruction-sizes*'
+  - 'apps/daemon/src/v1/teams/**/fresh-session-base*'
+  - 'apps/daemon/src/v1/agents/**/repo-instruction-files*'
+  - 'apps/daemon/src/v1/teams/**/team-change*'
+  - 'apps/daemon/src/v1/teams/**/team-edits*'
+  - 'apps/daemon/src/v1/teams/**/team-instruction-review*'
+  - 'apps/daemon/src/v1/teams/**/team-text-fields*'
+  - 'apps/daemon/src/v1/teams/**/card-edits*'
+  - 'apps/daemon/src/v1/agents/**/english-text*'
+  - 'apps/daemon/src/v1/mcp/tools/read-analyzed-thread/**'
+  - 'apps/daemon/src/v1/mcp/tools/*-recommendations/**'
+  - 'apps/daemon/src/v1/mcp/tools/save-*/**'
+  - 'apps/daemon/src/v1/agents/**/knowledge-items*'
+  - 'apps/daemon/src/v1/agents/**/project-instructions*'
+  - 'apps/daemon/src/v1/agents/**/team-builder*'
+  - 'apps/daemon/src/v1/teams/**/team-proposal*'
+  - 'apps/daemon/src/v1/stats/**/recommendation-*'
+  - 'apps/daemon/src/v1/stats/**/team-spend-fold*'
+  - 'apps/daemon/src/v1/system-analysis/**'
 ---
+
 # Thread analysis
 
 "Analyze thread" (`ThreadAnalysisService`), a team's Analyze & improve (`TeamAnalysisService`), the builder chat's own analysis, and Settings → System analysis share one reader, one card and one Apply.

@@ -67,24 +67,24 @@ Then actually open `/tmp/shots/chats.png`. Blank frame = launch failed.
 
 ### Commands
 
-| command | what it does |
-|---|---|
-| `launch` | boot daemon + warm probe + Chromium + stub, open the renderer |
-| `caps` | print `GET /v1/capabilities` (the claude modes probe verdict) |
+| command                                                            | what it does                                                                                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `launch`                                                           | boot daemon + warm probe + Chromium + stub, open the renderer                                                                                    |
+| `caps`                                                             | print `GET /v1/capabilities` (the claude modes probe verdict)                                                                                    |
 | `nav <Chats\|Tasks\|Scheduled\|Projects\|Agents\|Teams\|Settings>` | click a row of the main menu. Matches VISIBLE text: a page of a folded section, or of the 64px rail (a window under 1200px), returns `NOT_FOUND` |
-| `seed-team` | drop a demo team (an acceptEdits + an auto agent) — run AFTER `launch`, then `nav Teams` |
-| `fill <css-sel> <text>` | fill an input/textarea |
-| `click <css-sel>` / `click-text <text>` | click (DOM click; coords not needed) |
-| `send` | click the composer's Send button |
-| `approve` / `deny` | answer a pending approval card |
-| `mdrag <from-sel> -> <to-sel>` | pointer drag from one element's centre to another's, in 12 steps — for React Flow edges, whose handles are not clickable and take no HTML5 drag |
-| `ss [name]` | screenshot → `/tmp/shots/<name>.png` |
-| `ss-el <name> <css-sel>` | screenshot of the first matching ELEMENT only → `/tmp/shots/<name>.png` (`ss-el: NOT_FOUND` if nothing matches) |
-| `text [css-sel]` | print innerText |
-| `options <css-sel>` | print an open menu's `[role="option"]` rows within the matched element (label, `aria-selected`, `disabled`) |
-| `js <expr>` | run an expression in the page (Playwright `page.evaluate`) |
-| `help` | list every command name |
-| `quit` | close browser, kill daemon, exit |
+| `seed-team`                                                        | drop a demo team (an acceptEdits + an auto agent) — run AFTER `launch`, then `nav Teams`                                                         |
+| `fill <css-sel> <text>`                                            | fill an input/textarea                                                                                                                           |
+| `click <css-sel>` / `click-text <text>`                            | click (DOM click; coords not needed)                                                                                                             |
+| `send`                                                             | click the composer's Send button                                                                                                                 |
+| `approve` / `deny`                                                 | answer a pending approval card                                                                                                                   |
+| `mdrag <from-sel> -> <to-sel>`                                     | pointer drag from one element's centre to another's, in 12 steps — for React Flow edges, whose handles are not clickable and take no HTML5 drag  |
+| `ss [name]`                                                        | screenshot → `/tmp/shots/<name>.png`                                                                                                             |
+| `ss-el <name> <css-sel>`                                           | screenshot of the first matching ELEMENT only → `/tmp/shots/<name>.png` (`ss-el: NOT_FOUND` if nothing matches)                                  |
+| `text [css-sel]`                                                   | print innerText                                                                                                                                  |
+| `options <css-sel>`                                                | print an open menu's `[role="option"]` rows within the matched element (label, `aria-selected`, `disabled`)                                      |
+| `js <expr>`                                                        | run an expression in the page (Playwright `page.evaluate`)                                                                                       |
+| `help`                                                             | list every command name                                                                                                                          |
+| `quit`                                                             | close browser, kill daemon, exit                                                                                                                 |
 
 Environment knobs, set before `node .claude/skills/run-desktop/driver.mjs`:
 
@@ -149,7 +149,7 @@ composer's profile chip shows it and every run created carries it.
   the locally-served renderer bundle — never a remote origin — since it can
   reach the daemon and its bearer token.
 - **The browser keeps `BROWSER_KEYCHAIN_FLAGS`** (`--use-mock-keychain
-  --password-store=basic`, the one list in `scripts/stand/lib.mjs`, which the
+--password-store=basic`, the one list in `scripts/stand/lib.mjs`, which the
   driver imports). Without them a Chrome for Testing on a Mac reads Chromium's
   "Safe Storage" key from the user's login Keychain and macOS shows them a
   password popup. A browser acting as the paired phone is

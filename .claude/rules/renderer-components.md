@@ -1,8 +1,9 @@
 ---
 description: Renderer components — reuse layers, no duplication, directory structure
 paths:
-  - "apps/ui/src/renderer/**"
+  - 'apps/ui/src/renderer/**'
 ---
+
 # Renderer components — reuse & structure
 
 Every styled element goes through the layers in order: token (`renderer-design-system.md`) → primitive (`components/ui/`, `data-slot`, `cva`, `cn()`) → shared component (`components/`) → feature screen (one directory per screen, layout and state wiring only).

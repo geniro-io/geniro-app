@@ -1,8 +1,9 @@
 ---
 description: The codex CLI adapter — app-server per conversation, steering, stop grace, turn fencing
 paths:
-  - "apps/daemon/src/v1/agents/adapters/codex/**"
+  - 'apps/daemon/src/v1/agents/adapters/codex/**'
 ---
+
 # The codex adapter
 
 `codex app-server`, one process per conversation. Sentences below that say "never" were measured on codex-cli 0.162–0.177; re-measure before relaxing one.

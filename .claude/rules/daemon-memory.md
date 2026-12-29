@@ -1,13 +1,14 @@
 ---
 description: Shared memory — the memory store, handles, FTS, marks, triage, the cleanup check, import
 paths:
-  - "apps/daemon/src/v1/memory/**"
-  - "apps/daemon/src/v1/mcp/tools/**/memory-*"
-  - "apps/daemon/src/v1/agents/**/memory-*"
-  - "apps/daemon/src/v1/agents/**/host-memory*"
-  - "apps/daemon/src/v1/agents/adapters/**/*memory*"
-  - "apps/daemon/src/db/memory-*"
+  - 'apps/daemon/src/v1/memory/**'
+  - 'apps/daemon/src/v1/mcp/tools/**/memory-*'
+  - 'apps/daemon/src/v1/agents/**/memory-*'
+  - 'apps/daemon/src/v1/agents/**/host-memory*'
+  - 'apps/daemon/src/v1/agents/adapters/**/*memory*'
+  - 'apps/daemon/src/db/memory-*'
 ---
+
 # Shared memory
 
 `v1/memory` — one memory every agent shares, whatever its CLI, through geniro's own tools (base `MemoryMcpTool`, `mcp-tools.md`). `MemoryModule` imports only `ProjectsModule`; agents, teams and MCP import it, never the reverse.

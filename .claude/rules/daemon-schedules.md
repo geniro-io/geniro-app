@@ -1,10 +1,11 @@
 ---
 description: Scheduled tasks — fires and their states, claiming, missed and busy rules, the pause, keep-5, fire worktrees and their oracle
 paths:
-  - "apps/daemon/src/v1/schedules/**"
-  - "apps/ui/src/main/schedule-conductor.ts"
-  - "apps/ui/src/renderer/scheduled/**"
+  - 'apps/daemon/src/v1/schedules/**'
+  - 'apps/ui/src/main/schedule-conductor.ts'
+  - 'apps/ui/src/renderer/scheduled/**'
 ---
+
 # Scheduled tasks
 
 - A schedule belongs to a project and goes with it. Each due time gets one fire row, kept as history: `claimed` → `started` | `failed` | `missed`; `started` → `done` | `failed`; `skipped` and `missed` are written final.

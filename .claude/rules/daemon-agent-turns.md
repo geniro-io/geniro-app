@@ -1,25 +1,26 @@
 ---
 description: Agent turns and off-turn work — held turn_complete, background commands and delegates, command-end wakes, sub-agent recovery
 paths:
-  - "apps/daemon/src/v1/agents/**/spawn-cli*"
-  - "apps/daemon/src/v1/agents/**/chat.service*"
-  - "apps/daemon/src/v1/agents/**/message-send*"
-  - "apps/daemon/src/v1/agents/**/fold-turn-complete*"
-  - "apps/daemon/src/v1/agents/**/compaction-rows*"
-  - "apps/daemon/src/v1/agents/**/open-delegates*"
-  - "apps/daemon/src/v1/agents/**/open-shells*"
-  - "apps/daemon/src/v1/agents/**/background-work*"
-  - "apps/daemon/src/v1/agents/**/follow-up-background-work*"
-  - "apps/daemon/src/v1/agents/**/*delegate*"
-  - "apps/daemon/src/v1/agents/**/command-end-wake*"
-  - "apps/daemon/src/v1/agents/**/subagent-recovery*"
-  - "apps/daemon/src/v1/agents/**/chat-shells*"
-  - "apps/daemon/src/v1/agents/**/failed-turn*"
-  - "apps/daemon/src/v1/agents/**/shell-output*"
-  - "apps/daemon/src/v1/agents/adapters/*.ts"
-  - "apps/daemon/src/v1/agents/**/agent-session*"
-  - "apps/daemon/src/v1/agents/**/turn-folder*"
+  - 'apps/daemon/src/v1/agents/**/spawn-cli*'
+  - 'apps/daemon/src/v1/agents/**/chat.service*'
+  - 'apps/daemon/src/v1/agents/**/message-send*'
+  - 'apps/daemon/src/v1/agents/**/fold-turn-complete*'
+  - 'apps/daemon/src/v1/agents/**/compaction-rows*'
+  - 'apps/daemon/src/v1/agents/**/open-delegates*'
+  - 'apps/daemon/src/v1/agents/**/open-shells*'
+  - 'apps/daemon/src/v1/agents/**/background-work*'
+  - 'apps/daemon/src/v1/agents/**/follow-up-background-work*'
+  - 'apps/daemon/src/v1/agents/**/*delegate*'
+  - 'apps/daemon/src/v1/agents/**/command-end-wake*'
+  - 'apps/daemon/src/v1/agents/**/subagent-recovery*'
+  - 'apps/daemon/src/v1/agents/**/chat-shells*'
+  - 'apps/daemon/src/v1/agents/**/failed-turn*'
+  - 'apps/daemon/src/v1/agents/**/shell-output*'
+  - 'apps/daemon/src/v1/agents/adapters/*.ts'
+  - 'apps/daemon/src/v1/agents/**/agent-session*'
+  - 'apps/daemon/src/v1/agents/**/turn-folder*'
 ---
+
 # Agents: turns and off-turn work
 
 In `utils/spawn-cli.ts` unless noted.

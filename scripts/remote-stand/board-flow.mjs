@@ -9,6 +9,7 @@
  *
  *   node scripts/remote-stand/board-flow.mjs release/server/geniro-server-<version>-linux-arm64.tar.gz [--keep]
  */
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
 
@@ -152,7 +153,9 @@ async function scenario([{ there }]) {
     ['OPEN', 'OPEN'],
   );
   const { sessionToken } = JSON.parse(
-    await there('geniro pair --json --device "Board flow"'),
+    await there(
+      `geniro pair --json --device "Board flow" --access ${randomUUID()}`,
+    ),
   );
   const press = async (channel, ...args) => {
     const { value, error, refusal } = await ask({

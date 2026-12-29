@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   lstatSync,
   mkdirSync,
@@ -52,12 +53,30 @@ describe('AuthorizedKeys', () => {
     expect(text().trimEnd().split('\n')).toEqual([
       'restrict,command="/opt/geniro/bin/geniro accept",expiry-time="20261229101500Z" ssh-ed25519 AAAAonce geniro-once',
       expect.stringMatching(
-        /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617",permitlisten="127\.0\.0\.1:1" ssh-ed25519 AAAAmac geniro-mac:a{16}:/,
+        /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617",permitlisten="127\.0\.0\.1:1",command="(?:[^"\\]|\\")+" ssh-ed25519 AAAAmac geniro-mac:a{16}:/,
       ),
     ]);
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(statSync(dirname(path)).mode & 0o777).toBe(0o700);
     expect(keys.macs()).toEqual([{ keyId: MAC.keyId, label: MAC.label }]);
+  });
+
+  it('runs what a Mac asks for as before, and tells it which key let it in', () => {
+    keys.allowMac(MAC);
+    const [, forced = ''] = /command="((?:[^"\\]|\\")+)"/.exec(text()) ?? [];
+    const run = (asked: string) =>
+      execFileSync('/bin/sh', ['-c', forced.replaceAll('\\"', '"')], {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          SHELL: '/bin/sh',
+          SSH_ORIGINAL_COMMAND: asked,
+        },
+      });
+    expect(run('printf %s "$GENIRO_MAC_KEY"')).toBe(MAC.keyId);
+    expect(run(`printf '%s|' 'two  words' "it's" '"$x"'`)).toBe(
+      `two  words|it's|"$x"|`,
+    );
   });
 
   it('leaves every line of the user’s own as it was, a last one without its end too', () => {

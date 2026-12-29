@@ -1,13 +1,14 @@
 ---
 description: Agent adapters — static CLI facts, the first-prompt MCP gate, kept sessions, run-teardown of CLI transcripts
 paths:
-  - "apps/daemon/src/v1/agents/adapters/**"
-  - "apps/daemon/src/v1/agents/**/agent-adapter*"
-  - "apps/daemon/src/v1/agents/**/agent-session*"
-  - "apps/daemon/src/v1/agents/**/session-*"
-  - "apps/daemon/src/v1/agents/**/run-teardown*"
-  - "apps/daemon/src/v1/teams/utils/parallelism*"
+  - 'apps/daemon/src/v1/agents/adapters/**'
+  - 'apps/daemon/src/v1/agents/**/agent-adapter*'
+  - 'apps/daemon/src/v1/agents/**/agent-session*'
+  - 'apps/daemon/src/v1/agents/**/session-*'
+  - 'apps/daemon/src/v1/agents/**/run-teardown*'
+  - 'apps/daemon/src/v1/teams/utils/parallelism*'
 ---
+
 # Agents: adapters
 
 Static CLI facts and the base class: `agent-adapters.md`. codex: `codex-adapter.md`. cursor: `daemon-cursor-acp.md`.

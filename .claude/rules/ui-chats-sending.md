@@ -1,28 +1,29 @@
 ---
 description: Chats page — sending, the message queue, Send now, not-sent messages, attachments and pasted files
 paths:
-  - "apps/ui/src/renderer/chats/follow-up-delivery*"
-  - "apps/ui/src/renderer/chats/use-message-queue*"
-  - "apps/ui/src/renderer/chats/use-missed-turn-end*"
-  - "apps/ui/src/renderer/chats/queued-message-store*"
-  - "apps/ui/src/renderer/chats/composer-draft-store*"
-  - "apps/ui/src/renderer/chats/draft-images*"
-  - "apps/ui/src/renderer/chats/send-attempts*"
-  - "apps/ui/src/renderer/chats/queued-strip*"
-  - "apps/ui/src/renderer/chats/use-chat-run*"
-  - "apps/ui/src/renderer/chats/not-sent-*"
-  - "apps/ui/src/renderer/chats/message-composer*"
-  - "apps/ui/src/renderer/chats/composer-placeholder*"
-  - "apps/ui/src/renderer/chats/use-attachments*"
-  - "apps/ui/src/renderer/chats/attach-files-button*"
-  - "apps/ui/src/renderer/chats/use-file-attach*"
-  - "apps/ui/src/renderer/chats/paste-file-paths*"
-  - "apps/ui/src/renderer/chats/team-root*"
-  - "apps/ui/src/renderer/chats/screen/use-new-turn*"
-  - "apps/ui/src/renderer/chats/screen/use-follow-ups*"
-  - "apps/ui/src/renderer/chats/screen/use-unsent-messages*"
-  - "apps/ui/src/renderer/chats/screen/use-composer-drafts*"
+  - 'apps/ui/src/renderer/chats/follow-up-delivery*'
+  - 'apps/ui/src/renderer/chats/use-message-queue*'
+  - 'apps/ui/src/renderer/chats/use-missed-turn-end*'
+  - 'apps/ui/src/renderer/chats/queued-message-store*'
+  - 'apps/ui/src/renderer/chats/composer-draft-store*'
+  - 'apps/ui/src/renderer/chats/draft-images*'
+  - 'apps/ui/src/renderer/chats/send-attempts*'
+  - 'apps/ui/src/renderer/chats/queued-strip*'
+  - 'apps/ui/src/renderer/chats/use-chat-run*'
+  - 'apps/ui/src/renderer/chats/not-sent-*'
+  - 'apps/ui/src/renderer/chats/message-composer*'
+  - 'apps/ui/src/renderer/chats/composer-placeholder*'
+  - 'apps/ui/src/renderer/chats/use-attachments*'
+  - 'apps/ui/src/renderer/chats/attach-files-button*'
+  - 'apps/ui/src/renderer/chats/use-file-attach*'
+  - 'apps/ui/src/renderer/chats/paste-file-paths*'
+  - 'apps/ui/src/renderer/chats/team-root*'
+  - 'apps/ui/src/renderer/chats/screen/use-new-turn*'
+  - 'apps/ui/src/renderer/chats/screen/use-follow-ups*'
+  - 'apps/ui/src/renderer/chats/screen/use-unsent-messages*'
+  - 'apps/ui/src/renderer/chats/screen/use-composer-drafts*'
 ---
+
 # Chats — sending and the queue
 
 ## When a message queues

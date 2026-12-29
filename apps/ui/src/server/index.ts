@@ -9,9 +9,12 @@ import type {
 } from '../shared/access-keys';
 import type { MachineServiceStatus } from '../shared/machines';
 import { loadServerEnv, readServerConfig, serverEnvFile } from './config';
+import { MAC_KEY_ENV } from './connect/authorized-keys';
 import {
   type IssuedLine,
   type KnownMac,
+  type RemovedMac,
+  type SignInsLeft,
   LINE_MINUTES,
 } from './connect/joining';
 import { askControl, controlSocketPath } from './control';
@@ -22,6 +25,10 @@ import { MIGRATION_EXIT_CODE, serve } from './serve';
 /** The way in is tried before the line is given out: two sign-ins over SSH. */
 const CONNECT_TIMEOUT_MS = 90_000;
 const MAX_HANDED_IN_CHARS = 2_000;
+/** A vendor is told that a sign-in ended, and one that is renewing now is waited for. */
+const ERASE_TIMEOUT_MS = 45_000;
+/** As `geniro devices` and Geniro on the Mac write it. */
+const MAC_ID = /^(?:[0-9a-f]{16}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
 const HELP = `geniro ${serverVersion()} — Geniro on this machine, without a window
 
@@ -86,9 +93,11 @@ async function main(argv: readonly string[]): Promise<void> {
     }
     case 'pair': {
       if (values.json) {
+        const cameBy = process.env[MAC_KEY_ENV];
         const asked = new URLSearchParams({
           label: values.device,
           ...(values.access === '' ? {} : { access: values.access }),
+          ...(cameBy === undefined ? {} : { key: cameBy }),
         });
         const pairing = await askControl(socket, 'POST', `/pair?${asked}`);
         process.stdout.write(`${JSON.stringify(pairing)}\n`);
@@ -190,20 +199,60 @@ async function runDevices(
     ({ keyId, label }) => keyId === name || label === name,
   );
   const [mac] = matching;
-  if (mac === undefined || matching.length > 1) {
+  if (matching.length > 1) {
     throw new Error(
-      mac === undefined
-        ? `No Mac called ${name} is let in.`
-        : `Several are called ${name}. Name one by its id:\n${matching.map(macLine).join('')}`,
+      `Several are called ${name}. Name one by its id:\n${matching.map(macLine).join('')}`,
     );
   }
-  await askControl(socket, 'POST', `/macs/remove?id=${mac.keyId}`);
-  process.stdout.write(`Shut out: ${mac.label}
+  // One taken out already may have left sign-ins that could not be erased then.
+  const id = mac?.keyId ?? (MAC_ID.test(name) ? name : null);
+  if (id === null) {
+    throw new Error(`No Mac called ${name} is let in.`);
+  }
+  const { was, signIns } = (await askControl(
+    socket,
+    'POST',
+    `/macs/remove?id=${id}`,
+    ERASE_TIMEOUT_MS,
+  )) as RemovedMac;
+  process.stdout.write(
+    `${
+      was
+        ? `Shut out: ${mac?.label ?? id}
 It cannot come in again, and what it had open in Geniro is signed out.
 A connection over SSH it holds now goes on until it ends. A Mac let in here
 may run commands as ${userInfo().username}, so one you do not trust may have
 left another way in: look through ~/.ssh/authorized_keys.
-`);
+`
+        : `${id} is let in no more.\n`
+    }${signInsText(signIns, id)}`,
+  );
+}
+
+/** What the owner has to know of the sign-ins that did not go, and what to do. */
+function signInsText(
+  { left, unconfirmed, problem }: SignInsLeft,
+  id: string,
+): string {
+  const kept = [
+    ...(problem === null
+      ? []
+      : [`The sign-ins its Mac gave may still be here: ${problem}`]),
+    ...(left.length === 0
+      ? []
+      : [`Not erased here, so agents still work by it: ${left.join(', ')}.`]),
+  ];
+  return [
+    ...kept,
+    ...(kept.length === 0 ? [] : [`Try again: geniro devices remove ${id}`]),
+    ...(unconfirmed.length === 0
+      ? []
+      : [
+          `Erased here, but not confirmed as ended: ${unconfirmed.join(', ')}. You can end it in that account too.`,
+        ]),
+  ]
+    .map((line) => `${line}\n`)
+    .join('');
 }
 
 function macLine({ keyId, label, lastSeenAt }: KnownMac): string {

@@ -1,17 +1,18 @@
 ---
 description: Projects and tasks — a run's project, project chats, the task board, its types, epics and views, and its runs
 paths:
-  - "apps/daemon/src/v1/projects/**"
-  - "apps/daemon/src/v1/tasks/**"
-  - "apps/daemon/src/v1/teams/**/project-chat*"
-  - "apps/daemon/src/v1/teams/**/task-board*"
-  - "apps/daemon/src/v1/agents/**/host-board*"
-  - "apps/daemon/src/v1/agents/**/project-*"
-  - "apps/daemon/src/v1/agents/**/*epic*"
-  - "apps/daemon/src/v1/mcp/tools/board/**"
-  - "apps/daemon/src/v1/mcp/tools/*epic*/**"
-  - "apps/daemon/src/utils/stop-cause*"
+  - 'apps/daemon/src/v1/projects/**'
+  - 'apps/daemon/src/v1/tasks/**'
+  - 'apps/daemon/src/v1/teams/**/project-chat*'
+  - 'apps/daemon/src/v1/teams/**/task-board*'
+  - 'apps/daemon/src/v1/agents/**/host-board*'
+  - 'apps/daemon/src/v1/agents/**/project-*'
+  - 'apps/daemon/src/v1/agents/**/*epic*'
+  - 'apps/daemon/src/v1/mcp/tools/board/**'
+  - 'apps/daemon/src/v1/mcp/tools/*epic*/**'
+  - 'apps/daemon/src/utils/stop-cause*'
 ---
+
 # Projects and tasks
 
 ## Which project a run belongs to

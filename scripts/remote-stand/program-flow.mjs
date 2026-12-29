@@ -9,6 +9,7 @@
  *
  * It puts up two stands of its own and takes them down, unless told to keep them.
  */
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -65,7 +66,7 @@ async function scenario([server, client]) {
     ),
   );
   const { sessionToken } = JSON.parse(
-    await geniroThere('pair --json --device flow'),
+    await geniroThere(`pair --json --device flow --access ${randomUUID()}`),
   );
   await server.there(
     `read -r owner; curl -sf -o /dev/null -H "cookie: geniro_remote=$owner" -H 'content-type: application/json' -d '{"name":"Work","folder":"/home/geniro/work"}' http://127.0.0.1:47617/v1/projects`,

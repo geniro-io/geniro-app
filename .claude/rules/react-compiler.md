@@ -1,14 +1,15 @@
 ---
 description: The React Compiler on the Chats, Teams and App screens — what it compiles, why a value drawn there goes stale, refs, ages and cleanups
 paths:
-  - "apps/ui/src/renderer/App.tsx"
-  - "apps/ui/src/renderer/app/**"
-  - "apps/ui/src/renderer/chats/Chats.tsx"
-  - "apps/ui/src/renderer/chats/screen/**"
-  - "apps/ui/src/renderer/teams/Teams.tsx"
-  - "apps/ui/src/renderer/teams/screen/**"
-  - "apps/ui/scripts/react-compiler*"
+  - 'apps/ui/src/renderer/App.tsx'
+  - 'apps/ui/src/renderer/app/**'
+  - 'apps/ui/src/renderer/chats/Chats.tsx'
+  - 'apps/ui/src/renderer/chats/screen/**'
+  - 'apps/ui/src/renderer/teams/Teams.tsx'
+  - 'apps/ui/src/renderer/teams/screen/**'
+  - 'apps/ui/scripts/react-compiler*'
 ---
+
 # React Compiler
 
 - It compiles the three screens and their parts, nothing else: `REACT_COMPILER_SOURCES` (`apps/ui/scripts/react-compiler.ts`), read by the build and by the specs, so a spec runs the code the app ships. `react-compiler.spec.ts` fails on a component or hook left as written.

@@ -29,7 +29,8 @@ const DAEMON_MAIN = path.join(APP_DIR, 'apps/daemon/dist/main.js');
 const UD = path.join(os.tmpdir(), 'geniro-run-ud');
 const SHOT_DIR = process.env.SCREENSHOT_DIR || '/tmp/shots';
 // The agent's working dir for chats — a throwaway so tool calls never touch the repo.
-const RUN_CWD = process.env.GENIRO_RUN_CWD || path.join(os.tmpdir(), 'geniro-run-cwd');
+const RUN_CWD =
+  process.env.GENIRO_RUN_CWD || path.join(os.tmpdir(), 'geniro-run-cwd');
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 fs.mkdirSync(RUN_CWD, { recursive: true });
 
@@ -72,7 +73,9 @@ function findChromium() {
     }
   }
   if (found.length === 0) {
-    throw new Error(`Chromium not found under ${roots.join(', ')} — run: npx playwright install chromium`);
+    throw new Error(
+      `Chromium not found under ${roots.join(', ')} — run: npx playwright install chromium`,
+    );
   }
   return found[found.length - 1];
 }
@@ -82,40 +85,78 @@ function findChromium() {
 // all, and anything to be shown about that agent had to be created behind the
 // UI's back (where the chat list never picks it up).
 function findCli(name) {
-  try { return execSync(`command -v ${name}`, { shell: '/bin/bash' }).toString().trim() || null; } catch { return null; }
+  try {
+    return (
+      execSync(`command -v ${name}`, { shell: '/bin/bash' })
+        .toString()
+        .trim() || null
+    );
+  } catch {
+    return null;
+  }
 }
 // Load playwright-core from a SIDE dir — never the repo's pnpm node_modules
 // (npm-installing into a pnpm workspace prunes hoisted deps and breaks it).
 async function loadChromium() {
   const dirs = [];
   if (process.env.GENIRO_PW) dirs.push(process.env.GENIRO_PW);
-  dirs.push(path.join(os.homedir(), '.geniro-run-pw/node_modules/playwright-core'));
+  dirs.push(
+    path.join(os.homedir(), '.geniro-run-pw/node_modules/playwright-core'),
+  );
   for (const dir of dirs) {
     try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(dir, 'package.json'), 'utf8'),
+      );
       const entry = path.join(dir, pkg.main || 'index.js');
       const mod = await import(pathToFileURL(entry).href);
       // playwright-core is CJS: from ESM its exports land on `.default`.
       const chromium = mod.chromium ?? mod.default?.chromium;
       if (chromium) return chromium;
-    } catch { /* try next candidate */ }
+    } catch {
+      /* try next candidate */
+    }
   }
-  try { const mod = await import('playwright-core'); return mod.chromium ?? mod.default?.chromium; } catch { /* not in repo either */ }
-  throw new Error('playwright-core not found. Install it OUTSIDE the repo:\n  mkdir -p ~/.geniro-run-pw && npm i --prefix ~/.geniro-run-pw playwright-core');
+  try {
+    const mod = await import('playwright-core');
+    return mod.chromium ?? mod.default?.chromium;
+  } catch {
+    /* not in repo either */
+  }
+  throw new Error(
+    'playwright-core not found. Install it OUTSIDE the repo:\n  mkdir -p ~/.geniro-run-pw && npm i --prefix ~/.geniro-run-pw playwright-core',
+  );
 }
 
-const CT = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff': 'font/woff', '.woff2': 'font/woff2', '.json': 'application/json', '.map': 'application/json', '.ico': 'image/x-icon' };
+const CT = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json',
+  '.map': 'application/json',
+  '.ico': 'image/x-icon',
+};
 function startStatic() {
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {
       let p = decodeURIComponent(req.url.split('?')[0]);
       if (p === '/' || p === '') p = '/index.html';
       const file = path.join(OUT, p);
-      if (!file.startsWith(OUT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      if (
+        !file.startsWith(OUT) ||
+        !fs.existsSync(file) ||
+        fs.statSync(file).isDirectory()
+      ) {
         res.writeHead(200, { 'content-type': 'text/html' });
         return res.end(fs.readFileSync(path.join(OUT, 'index.html')));
       }
-      res.writeHead(200, { 'content-type': CT[path.extname(file)] || 'application/octet-stream' });
+      res.writeHead(200, {
+        'content-type': CT[path.extname(file)] || 'application/octet-stream',
+      });
       fs.createReadStream(file).pipe(res);
     });
     srv.listen(0, '127.0.0.1', () => resolve(srv));
@@ -127,8 +168,10 @@ function startStatic() {
  * on PATH, and the one that matters is the version the app ships with.
  */
 function ELECTRON_BIN() {
-  for (const rel of ['node_modules/electron/dist/Electron.app/Contents/MacOS/Electron',
-                     'node_modules/electron/dist/electron']) {
+  for (const rel of [
+    'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron',
+    'node_modules/electron/dist/electron',
+  ]) {
     const p = path.join(APP_DIR, rel);
     if (fs.existsSync(p)) return p;
   }
@@ -144,7 +187,10 @@ function startDaemon() {
     const electron = ELECTRON_BIN();
     const child = spawn(electron ?? process.execPath, [DAEMON_MAIN], {
       env: {
-        ...process.env, GENIRO_USER_DATA: UD, GENIRO_PORT: '0', NODE_ENV: 'production',
+        ...process.env,
+        GENIRO_USER_DATA: UD,
+        GENIRO_PORT: '0',
+        NODE_ENV: 'production',
         ...(electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -153,13 +199,37 @@ function startDaemon() {
     child.stdout.on('data', (d) => {
       buf += d.toString();
       if (/GENIRO_DAEMON_READY \{"port":(\d+)\}/.test(buf)) {
-        const pf = JSON.parse(fs.readFileSync(path.join(UD, 'daemon.json'), 'utf8'));
-        resolve({ child, handle: { host: pf.host, port: pf.port, token: pf.token, version: pf.version } });
+        const pf = JSON.parse(
+          fs.readFileSync(path.join(UD, 'daemon.json'), 'utf8'),
+        );
+        resolve({
+          child,
+          handle: {
+            host: pf.host,
+            port: pf.port,
+            token: pf.token,
+            version: pf.version,
+          },
+        });
       }
     });
-    child.stderr.on('data', (d) => { buf += d.toString(); });
-    child.on('exit', (c) => reject(new Error('daemon exited code=' + c + '. Does better-sqlite3 load (Electron present in node_modules/electron/dist: `pnpm rebuild:native` checks it), and is the daemon built (`pnpm build`)?\n' + buf.slice(-1200))));
-    setTimeout(() => reject(new Error('daemon ready timeout\n' + buf.slice(-1200))), 30000);
+    child.stderr.on('data', (d) => {
+      buf += d.toString();
+    });
+    child.on('exit', (c) =>
+      reject(
+        new Error(
+          'daemon exited code=' +
+            c +
+            '. Does better-sqlite3 load (Electron present in node_modules/electron/dist: `pnpm rebuild:native` checks it), and is the daemon built (`pnpm build`)?\n' +
+            buf.slice(-1200),
+        ),
+      ),
+    );
+    setTimeout(
+      () => reject(new Error('daemon ready timeout\n' + buf.slice(-1200))),
+      30000,
+    );
   });
 }
 function stubScript(handle) {
@@ -332,14 +402,25 @@ layout:
   runner: { x: 600, y: 160 }
 `;
 
-let daemon = null, staticSrv = null, browser = null, ctx = null, page = null, handle = null;
+let daemon = null,
+  staticSrv = null,
+  browser = null,
+  ctx = null,
+  page = null,
+  handle = null;
 
-const clickByText = (text) => page.evaluate((t) => {
-  const els = [...document.querySelectorAll('button, a, [role="button"]')].filter((e) => e.offsetParent !== null);
-  const el = els.find((e) => e.textContent.trim() === t) ?? els.find((e) => e.textContent.includes(t));
-  if (!el) return 'NOT_FOUND';
-  el.click(); return 'OK';
-}, text);
+const clickByText = (text) =>
+  page.evaluate((t) => {
+    const els = [
+      ...document.querySelectorAll('button, a, [role="button"]'),
+    ].filter((e) => e.offsetParent !== null);
+    const el =
+      els.find((e) => e.textContent.trim() === t) ??
+      els.find((e) => e.textContent.includes(t));
+    if (!el) return 'NOT_FOUND';
+    el.click();
+    return 'OK';
+  }, text);
 
 const COMMANDS = {
   async launch() {
@@ -347,13 +428,27 @@ const COMMANDS = {
     const chromium = await loadChromium();
     staticSrv = await startStatic();
     const staticPort = staticSrv.address().port;
-    const d = await startDaemon(); daemon = d.child; handle = d.handle;
+    const d = await startDaemon();
+    daemon = d.child;
+    handle = d.handle;
     log('daemon on', handle.port, '· warming capabilities probe…');
     // Warm every CLI's approval-mode probe so a probed option is live before we render.
     const capUrl = `http://${handle.host}:${handle.port}/v1/capabilities`;
     const auth = { headers: { authorization: `Bearer ${handle.token}` } };
-    const probesSettled = (j) => j.approvals.every((a) => !a.probe || a.probe.modes.every((m) => m.status !== 'unknown'));
-    for (let i = 0; i < 20; i++) { try { const j = await (await fetch(capUrl, auth)).json(); if (probesSettled(j)) { log('capabilities:', JSON.stringify(j)); break; } } catch {} await sleep(2000); }
+    const probesSettled = (j) =>
+      j.approvals.every(
+        (a) => !a.probe || a.probe.modes.every((m) => m.status !== 'unknown'),
+      );
+    for (let i = 0; i < 20; i++) {
+      try {
+        const j = await (await fetch(capUrl, auth)).json();
+        if (probesSettled(j)) {
+          log('capabilities:', JSON.stringify(j));
+          break;
+        }
+      } catch {}
+      await sleep(2000);
+    }
     // Headless by default (the Linux container has no display), but a real
     // window on request: `GENIRO_HEADED=1` is how a human on a Mac watches the
     // same session the driver is scripting, instead of reading screenshots of
@@ -363,7 +458,13 @@ const COMMANDS = {
     browser = await chromium.launch({
       executablePath: findChromium(),
       headless: !headed,
-      args: ['--no-sandbox', ...BROWSER_KEYCHAIN_FLAGS, '--disable-web-security', '--force-color-profile=srgb', ...(headed ? [] : ['--disable-gpu'])],
+      args: [
+        '--no-sandbox',
+        ...BROWSER_KEYCHAIN_FLAGS,
+        '--disable-web-security',
+        '--force-color-profile=srgb',
+        ...(headed ? [] : ['--disable-gpu']),
+      ],
     });
     // `GENIRO_RUN_PHONE=1` is an iPhone-sized touch viewport: the layout a
     // paired phone gets below `sm`, which a desktop-sized window never draws.
@@ -371,27 +472,82 @@ const COMMANDS = {
     ctx = await browser.newContext({
       bypassCSP: true,
       ...(phone
-        ? { viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
+        ? {
+            viewport: { width: 393, height: 852 },
+            deviceScaleFactor: 3,
+            isMobile: true,
+            hasTouch: true,
+          }
         : { viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 }),
     });
     page = await ctx.newPage();
     page.on('pageerror', (e) => log('PAGEERROR', e.message));
     page.on('console', async (m) => {
       if (m.type() !== 'error' && !m.text().startsWith('[run-desktop]')) return;
-      const stack = await m.args()[0]?.evaluate((e) => (e instanceof Error ? e.stack : null)).catch(() => null);
+      const stack = await m
+        .args()[0]
+        ?.evaluate((e) => (e instanceof Error ? e.stack : null))
+        .catch(() => null);
       log('CONSOLE', (stack ?? m.text()).slice(0, 900));
     });
     await page.addInitScript(stubScript(handle));
-    await page.goto(`http://127.0.0.1:${staticPort}/index.html`, { waitUntil: 'domcontentloaded' });
-    try { await page.waitForSelector('[aria-label="Tool-approval mode"], nav', { timeout: 20000 }); log('app shell ready ✓'); }
-    catch { log('WARN: app shell not detected in 20s'); }
+    await page.goto(`http://127.0.0.1:${staticPort}/index.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+    try {
+      await page.waitForSelector('[aria-label="Tool-approval mode"], nav', {
+        timeout: 20000,
+      });
+      log('app shell ready ✓');
+    } catch {
+      log('WARN: app shell not detected in 20s');
+    }
   },
-  async caps() { const j = await (await fetch(`http://${handle.host}:${handle.port}/v1/capabilities`, { headers: { authorization: `Bearer ${handle.token}` } })).json(); log(JSON.stringify(j, null, 2)); },
-  async nav(view) { log('nav', view, '→', await clickByText(view)); await sleep(700); },
-  async 'seed-team'() { fs.writeFileSync(path.join(UD, 'teams', 'permission-demo.team.yaml'), SEED_TEAM); log('seeded permission-demo.team.yaml (nav Teams to see it)'); },
-  async fill(rest) { const i = rest.indexOf(' '); const sel = rest.slice(0, i); const val = rest.slice(i + 1); await page.fill(sel, val); log('filled', sel); },
-  async click(sel) { try { await page.click(sel, { timeout: 5000 }); log('clicked', sel); } catch { log('click via DOM', await page.evaluate((s) => { const e = document.querySelector(s); if (!e) return 'NOT_FOUND'; e.click(); return 'OK'; }, sel)); } },
-  async 'click-text'(text) { log('click-text', JSON.stringify(text), '→', await clickByText(text)); },
+  async caps() {
+    const j = await (
+      await fetch(`http://${handle.host}:${handle.port}/v1/capabilities`, {
+        headers: { authorization: `Bearer ${handle.token}` },
+      })
+    ).json();
+    log(JSON.stringify(j, null, 2));
+  },
+  async nav(view) {
+    log('nav', view, '→', await clickByText(view));
+    await sleep(700);
+  },
+  async 'seed-team'() {
+    fs.writeFileSync(
+      path.join(UD, 'teams', 'permission-demo.team.yaml'),
+      SEED_TEAM,
+    );
+    log('seeded permission-demo.team.yaml (nav Teams to see it)');
+  },
+  async fill(rest) {
+    const i = rest.indexOf(' ');
+    const sel = rest.slice(0, i);
+    const val = rest.slice(i + 1);
+    await page.fill(sel, val);
+    log('filled', sel);
+  },
+  async click(sel) {
+    try {
+      await page.click(sel, { timeout: 5000 });
+      log('clicked', sel);
+    } catch {
+      log(
+        'click via DOM',
+        await page.evaluate((s) => {
+          const e = document.querySelector(s);
+          if (!e) return 'NOT_FOUND';
+          e.click();
+          return 'OK';
+        }, sel),
+      );
+    }
+  },
+  async 'click-text'(text) {
+    log('click-text', JSON.stringify(text), '→', await clickByText(text));
+  },
   // Pointer drag between two elements' centres: `mdrag <fromSel> -> <toSel>`.
   // React Flow wires an edge from pointer events on its handles, which neither
   // `click` nor an HTML5 drag can express — the handles are not clickable and
@@ -408,10 +564,30 @@ const COMMANDS = {
     await page.mouse.up();
     log('mdrag', from, '→', to);
   },
-  async send() { log('send →', await page.evaluate(() => { const b = document.querySelector('button[aria-label="Send"], button[aria-label="Start run"]'); if (!b) return 'NOT_FOUND'; b.click(); return 'OK'; })); },
-  async approve() { log('approve →', await clickByText('Approve')); },
-  async deny() { log('deny →', await clickByText('Deny')); },
-  async ss(name) { const f = path.join(SHOT_DIR, (name || `ss-${Date.now()}`) + '.png'); await page.screenshot({ path: f }); log('screenshot:', f); },
+  async send() {
+    log(
+      'send →',
+      await page.evaluate(() => {
+        const b = document.querySelector(
+          'button[aria-label="Send"], button[aria-label="Start run"]',
+        );
+        if (!b) return 'NOT_FOUND';
+        b.click();
+        return 'OK';
+      }),
+    );
+  },
+  async approve() {
+    log('approve →', await clickByText('Approve'));
+  },
+  async deny() {
+    log('deny →', await clickByText('Deny'));
+  },
+  async ss(name) {
+    const f = path.join(SHOT_DIR, (name || `ss-${Date.now()}`) + '.png');
+    await page.screenshot({ path: f });
+    log('screenshot:', f);
+  },
   // One ELEMENT, not the window: `ss-el <name> <css-sel>`. A full-window shot of
   // a 220px rail or a status row is mostly empty page, and the detail the change
   // is about ends up a few pixels tall — which is exactly the case where a
@@ -421,27 +597,71 @@ const COMMANDS = {
     if (i === -1) return log('usage: ss-el <name> <css-sel>');
     const f = path.join(SHOT_DIR, rest.slice(0, i) + '.png');
     const el = page.locator(rest.slice(i + 1)).first();
-    if (await el.count() === 0) return log('ss-el: NOT_FOUND', rest.slice(i + 1));
+    if ((await el.count()) === 0)
+      return log('ss-el: NOT_FOUND', rest.slice(i + 1));
     await el.screenshot({ path: f });
     log('screenshot:', f);
   },
   // Run an expression in the page (Playwright page.evaluate — page context, not Node).
-  async js(expr) { try { log(JSON.stringify(await page.evaluate(expr))); } catch (e) { log('ERROR', e.message); } },
-  async text(sel) { log(await page.evaluate((s) => (s ? document.querySelector(s) : document.body)?.innerText ?? '(null)', sel || null)); },
+  async js(expr) {
+    try {
+      log(JSON.stringify(await page.evaluate(expr)));
+    } catch (e) {
+      log('ERROR', e.message);
+    }
+  },
+  async text(sel) {
+    log(
+      await page.evaluate(
+        (s) =>
+          (s ? document.querySelector(s) : document.body)?.innerText ??
+          '(null)',
+        sel || null,
+      ),
+    );
+  },
   // This app has no native <select> — a picker's rows are `role="option"`
   // buttons in the open Menu panel (menu.tsx), not <option> tags, and they
   // carry no data-value: read `label` off textContent plus the two real
   // attributes the markup has, `aria-selected` and `disabled`. `sel` scopes
   // the search to one element (e.g. the `[data-slot="select"]` wrapper); the
   // menu must already be open (`click [data-menu-trigger]`) or this returns [].
-  async options(sel) { log(JSON.stringify(await page.evaluate((s) => { const root = document.querySelector(s); if (!root) return null; return [...root.querySelectorAll('[role="option"]')].map((o) => ({ label: o.textContent.trim(), selected: o.getAttribute('aria-selected') === 'true', disabled: o.hasAttribute('disabled') })); }, sel))); },
-  async quit() { try { await browser?.close(); } catch {} try { daemon?.kill('SIGTERM'); } catch {} staticSrv?.close(); },
-  help() { log('commands:', Object.keys(COMMANDS).join(', ')); },
+  async options(sel) {
+    log(
+      JSON.stringify(
+        await page.evaluate((s) => {
+          const root = document.querySelector(s);
+          if (!root) return null;
+          return [...root.querySelectorAll('[role="option"]')].map((o) => ({
+            label: o.textContent.trim(),
+            selected: o.getAttribute('aria-selected') === 'true',
+            disabled: o.hasAttribute('disabled'),
+          }));
+        }, sel),
+      ),
+    );
+  },
+  async quit() {
+    try {
+      await browser?.close();
+    } catch {}
+    try {
+      daemon?.kill('SIGTERM');
+    } catch {}
+    staticSrv?.close();
+  },
+  help() {
+    log('commands:', Object.keys(COMMANDS).join(', '));
+  },
 };
 
 // Read the raw fd so Chromium/Node don't fight over the REPL's stdin.
 const stdin = fs.createReadStream(null, { fd: fs.openSync('/dev/stdin', 'r') });
-const rl = readline.createInterface({ input: stdin, output: process.stdout, prompt: 'driver> ' });
+const rl = readline.createInterface({
+  input: stdin,
+  output: process.stdout,
+  prompt: 'driver> ',
+});
 rl.on('line', async (line) => {
   const trimmed = line.trim();
   const sp = trimmed.indexOf(' ');
@@ -449,11 +669,24 @@ rl.on('line', async (line) => {
   const arg = sp === -1 ? '' : trimmed.slice(sp + 1);
   if (!cmd) return rl.prompt();
   const fn = COMMANDS[cmd];
-  if (!fn) { log('unknown:', cmd, '— try: help'); return rl.prompt(); }
-  try { await fn.call(COMMANDS, arg); } catch (e) { log('ERROR:', e.message); }
-  if (cmd === 'quit') { rl.close(); process.exit(0); }
+  if (!fn) {
+    log('unknown:', cmd, '— try: help');
+    return rl.prompt();
+  }
+  try {
+    await fn.call(COMMANDS, arg);
+  } catch (e) {
+    log('ERROR:', e.message);
+  }
+  if (cmd === 'quit') {
+    rl.close();
+    process.exit(0);
+  }
   rl.prompt();
 });
-rl.on('close', async () => { await COMMANDS.quit(); process.exit(0); });
+rl.on('close', async () => {
+  await COMMANDS.quit();
+  process.exit(0);
+});
 log('geniro run-desktop driver — "help" for commands, "launch" to start');
 rl.prompt();

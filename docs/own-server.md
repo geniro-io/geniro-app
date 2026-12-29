@@ -47,7 +47,7 @@ Both end with a line:
 
 **What the Mac may do with it.** It makes a key for this server alone, kept in its Keychain, and signs in as the same user your agents work as. The key reaches no port there but Geniro's and opens none. It is a sign-in as that user all the same: whoever holds the key can run commands as them, which is how the Mac restarts and updates Geniro there.
 
-`geniro devices` lists the Macs let in. `geniro devices remove <name>` takes the key back and signs that Mac's Geniro out; with the last Mac go the sign-ins it gave the server. Two things it cannot do: an SSH connection that is already open goes on until it ends, and a Mac that ran commands of its own there may have left another way in. For a Mac you do not trust, restart the server's SSH sessions (`sudo pkill -u <user> sshd`) and look through that user's `~/.ssh/authorized_keys`.
+`geniro devices` lists the Macs let in. `geniro devices remove <name>` takes the key back and signs that Mac's Geniro out; with the last Mac go the sign-ins it gave the server. It says which of them it could not erase, and which a vendor did not confirm as ended; the same command with the id tries again. Two things it cannot do: an SSH connection that is already open goes on until it ends, and a Mac that ran commands of its own there may have left another way in. For a Mac you do not trust, restart the server's SSH sessions (`sudo pkill -u <user> sshd`) and look through that user's `~/.ssh/authorized_keys`.
 
 **By your own SSH instead.** The same field takes an address you already reach by a key: `you@server`, or a `Host` from your `~/.ssh/config`. Use it for a jump host or Tailscale SSH. Geniro then uses your `ssh`, its keys and its settings, and keeps none of them.
 
@@ -55,14 +55,14 @@ Both end with a line:
 
 Once the server is in the list, your Mac gets it ready. The window **Set up <name>** shows each step; it goes on when you close it, and the list says how far it is. **⋯ → Setup and sign-ins…** opens it again.
 
-| Step | What happens |
-| --- | --- |
-| Agent apps | The server installs the agent apps your Mac has, each with its vendor's own installer. |
-| Git name, time zone and language | The server takes the name and email your Mac's git signs with, unless it has its own, and shows and schedules everything in your Mac's time zone. |
-| GitHub | `gh` on the server gets the sign-in of `gh` on your Mac, so agents reach your private repositories and pull requests. |
-| Claude | You press **Sign in to Claude** once. It makes a token for a year, kept in your Keychain and given to every server you add. Geniro offers a new one 30 days before it ends. |
-| Codex | You press **Continue with ChatGPT** once. Each server then gets a session of its own, which it renews by itself. |
-| Cursor, Grok | They have no sign-in that several machines can share. Press **Sign in** on each server; the page opens on your Mac. |
+| Step                             | What happens                                                                                                                                                                |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent apps                       | The server installs the agent apps your Mac has, each with its vendor's own installer.                                                                                      |
+| Git name, time zone and language | The server takes the name and email your Mac's git signs with, unless it has its own, and shows and schedules everything in your Mac's time zone.                           |
+| GitHub                           | `gh` on the server gets the sign-in of `gh` on your Mac, so agents reach your private repositories and pull requests.                                                       |
+| Claude                           | You press **Sign in to Claude** once. It makes a token for a year, kept in your Keychain and given to every server you add. Geniro offers a new one 30 days before it ends. |
+| Codex                            | You press **Continue with ChatGPT** once. Each server then gets a session of its own, which it renews by itself.                                                            |
+| Cursor, Grok                     | They have no sign-in that several machines can share. Press **Sign in** on each server; the page opens on your Mac.                                                         |
 
 A second server asks for no sign-in to Claude, Codex or GitHub. A step that failed says why and has **Try again**, and the others go on without it. An agent you are not signed in to on the Mac either is offered and not asked for.
 
@@ -94,15 +94,15 @@ Close the window, the app or the Mac whenever you like. The agents go on, and th
 
 So does the board of the server: autopilot takes its next card, schedules run in the server's own time zone, and failed checks of a pull request go back to its agent. Nothing is merged by itself. A schedule whose time passed while the server was off is marked missed, as on a Mac.
 
-| In the list | What it means |
-| --- | --- |
-| Setting up · 3 of 6 | Its steps are under way. |
-| Needs you | A step waits for you or failed. **Set up** beside it shows which. |
-| Ready | Its Geniro answers, and nothing waits. |
-| No answer | The machine or its Geniro has said nothing for 30 seconds. Geniro keeps trying. |
-| Needs update | Its Geniro is too old for this app. The commands that update it stand under the list. |
-| Update this app | The app on this Mac is too old for that Geniro. |
-| Another Geniro | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
+| In the list         | What it means                                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Setting up · 3 of 6 | Its steps are under way.                                                                                                     |
+| Needs you           | A step waits for you or failed. **Set up** beside it shows which.                                                            |
+| Ready               | Its Geniro answers, and nothing waits.                                                                                       |
+| No answer           | The machine or its Geniro has said nothing for 30 seconds. Geniro keeps trying.                                              |
+| Needs update        | Its Geniro is too old for this app. The commands that update it stand under the list.                                        |
+| Update this app     | The app on this Mac is too old for that Geniro.                                                                              |
+| Another Geniro      | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
 
 **⋯ → Remove…** takes the machine off the list, has the server erase the sign-ins this Mac gave it and takes the Mac's key back. Agents there that worked with those sign-ins stop; the chats stay. When the server does not answer at that moment, the window says **Removed from this Mac only** and shows the command to run there, `geniro devices remove <id>`, which does the rest. Chats you started there from the Mac stay in your list to read.
 

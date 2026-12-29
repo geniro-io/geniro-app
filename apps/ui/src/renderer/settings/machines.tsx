@@ -482,7 +482,7 @@ interface LeftBehind {
 
 /** What the user has to do or know after a removal that did not reach everything, or null. */
 function leftBehind(
-  { name, access }: MachineView,
+  { id, name, access }: MachineView,
   {
     accessCommand,
     keyKept,
@@ -494,7 +494,7 @@ function leftBehind(
   const parts: LeftBehind['parts'] = [];
   if (accessCommand !== null) {
     parts.push({
-      text: `${name} did not answer, so it still trusts the key of this Mac${signInsLeft ? ' and keeps the sign-ins it was given' : ''}. Run this there:`,
+      text: `${name} did not answer, so it still ${access.by === 'geniro-key' ? 'trusts the key of this Mac' : 'has this Mac signed in'}${signInsLeft ? ' and keeps the sign-ins it was given' : ''}. Run this there:`,
       command: accessCommand,
     });
   } else if (signInsLeft) {
@@ -504,10 +504,9 @@ function leftBehind(
     });
   }
   if (notErased.length > 0) {
-    const again = access.by === 'geniro-key';
     parts.push({
-      text: `${name} could not erase a sign-in this Mac gave it, so agents there still work by it: ${notErased.join(', ')}. ${again ? 'Run this there to try again:' : 'To try again, add it and remove it once more.'}`,
-      command: again ? `geniro devices remove ${access.keyId}` : null,
+      text: `${name} could not erase a sign-in this Mac gave it, so agents there still work by it: ${notErased.join(', ')}. Run this there to try again:`,
+      command: `geniro devices remove ${access.by === 'geniro-key' ? access.keyId : id}`,
     });
   }
   if (unconfirmed.length > 0) {

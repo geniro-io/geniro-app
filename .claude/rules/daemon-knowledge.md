@@ -1,13 +1,14 @@
 ---
 description: Knowledge store — documents, revisions, places, review of agent writes, the knowledge tools
 paths:
-  - "apps/daemon/src/v1/knowledge/**"
-  - "apps/daemon/src/v1/mcp/tools/**/knowledge-*"
-  - "apps/daemon/src/v1/mcp/tools/paged-text*"
-  - "apps/daemon/src/v1/agents/**/knowledge-*"
-  - "apps/daemon/src/v1/agents/**/host-knowledge*"
-  - "apps/daemon/src/db/knowledge-*"
+  - 'apps/daemon/src/v1/knowledge/**'
+  - 'apps/daemon/src/v1/mcp/tools/**/knowledge-*'
+  - 'apps/daemon/src/v1/mcp/tools/paged-text*'
+  - 'apps/daemon/src/v1/agents/**/knowledge-*'
+  - 'apps/daemon/src/v1/agents/**/host-knowledge*'
+  - 'apps/daemon/src/db/knowledge-*'
 ---
+
 # Knowledge store
 
 `v1/knowledge` — Markdown documents filed in a project, a team or Global, listed to agents by a short index and reached through `knowledge_search`, `knowledge_read` and `knowledge_save` (base `KnowledgeMcpTool`, `mcp-tools.md`), and managed through `knowledge_manage` (a resource card). Instructions keep a line naming a document's handle; the agent reads the body only when it helps.

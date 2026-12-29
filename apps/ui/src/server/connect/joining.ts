@@ -15,6 +15,7 @@ import {
   type SshDoor,
 } from '../../main/machines/own-server/ssh-way';
 import { hostAndPort, parseSshAddress } from '../../shared/machines';
+import type { SignedInOwner } from '../../main/remote/remote-access';
 import type { AllowedMac, AuthorizedKeys } from './authorized-keys';
 import { addressOf, type Door, doorOf, whyRefused } from './front-door';
 import { keyIdOf } from './key-id';
@@ -47,9 +48,34 @@ export interface IssuedLine {
   expiresAt: string;
 }
 
+/** A Mac with a key of Geniro's, or one that comes by the user's own SSH and is signed in. */
 export interface KnownMac extends AllowedMac {
   lastSeenAt: string | null;
 }
+
+/** By what a Mac asks to be signed in: the key sshd let it in by, or a name of its own when that key is none of Geniro's. */
+export interface AskedAccess {
+  key: string | null;
+  named: string | null;
+}
+
+/** What became of the sign-ins the Macs gave this machine, once the last of them went. */
+export interface SignInsLeft {
+  /** Still here, and agents work by them. */
+  left: string[];
+  /** Erased here, and the vendor did not say that they ended. */
+  unconfirmed: string[];
+  /** Why nothing is known of them. */
+  problem: string | null;
+}
+
+export interface RemovedMac {
+  /** False when it was let in no more already. */
+  was: boolean;
+  signIns: SignInsLeft;
+}
+
+const ALL_GONE: SignInsLeft = { left: [], unconfirmed: [], problem: null };
 
 export interface JoiningDeps {
   keys: AuthorizedKeys;
@@ -66,8 +92,8 @@ export interface JoiningDeps {
   requireReady: () => void;
   signOut: (accessId: string) => void;
   /** The last Mac was shut out: what they signed this machine in with is erased. */
-  nobodyLeft: () => Promise<void>;
-  lastSeen: (accessId: string) => string | null;
+  nobodyLeft: () => Promise<Omit<SignInsLeft, 'problem'>>;
+  signedIn: () => SignedInOwner[];
 }
 
 interface OpenLine {
@@ -180,19 +206,59 @@ export class Joining {
   }
 
   macs(): KnownMac[] {
-    return this.deps.keys
-      .macs()
-      .map((mac) => ({ ...mac, lastSeenAt: this.deps.lastSeen(mac.keyId) }));
+    const known = new Map<string, KnownMac>(
+      this.deps.keys
+        .macs()
+        .map((mac) => [mac.keyId, { ...mac, lastSeenAt: null }]),
+    );
+    for (const { accessId, label, lastSeenAt } of this.deps.signedIn()) {
+      known.set(accessId, {
+        keyId: accessId,
+        label: known.get(accessId)?.label ?? label,
+        lastSeenAt,
+      });
+    }
+    return [...known.values()];
   }
 
-  /** Both what lets it in and what it is signed in with; with the last Mac go the sign-ins they gave. False when there was no such key. */
-  async remove(keyId: string): Promise<boolean> {
-    this.deps.signOut(keyId);
-    const was = this.deps.keys.removeMac(keyId);
-    if (was && this.deps.keys.macs().length === 0) {
-      await this.deps.nobodyLeft();
+  /**
+   * The access a session is tied to, so that taking that one back ends it. A
+   * key that was taken back signs nobody in, though its connection is still open.
+   */
+  accessOf({ key, named }: AskedAccess): string {
+    const keys = this.deps.keys.macs().map(({ keyId }) => keyId);
+    if (key !== null) {
+      if (!keys.includes(key)) {
+        throw new Error('This Mac is let in here no more.');
+      }
+      return key;
     }
-    return was;
+    const access = z.uuid().safeParse(named);
+    if (!access.success) {
+      throw new Error('This app is too old for the Geniro here. Update it.');
+    }
+    return access.data;
+  }
+
+  /**
+   * Both what lets it in and what it is signed in with; with the last Mac go
+   * the sign-ins they gave. Done again, it erases what the first time could not.
+   */
+  async remove(keyId: string): Promise<RemovedMac> {
+    const was = this.macs().some((mac) => mac.keyId === keyId);
+    this.deps.signOut(keyId);
+    this.deps.keys.removeMac(keyId);
+    if (was && this.macs().length > 0) {
+      return { was, signIns: ALL_GONE };
+    }
+    const signIns = await this.deps.nobodyLeft().then(
+      (gone) => ({ ...gone, problem: null }),
+      (error: unknown) => ({
+        ...ALL_GONE,
+        problem: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return { was, signIns };
   }
 
   private close(): void {

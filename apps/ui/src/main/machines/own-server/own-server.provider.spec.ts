@@ -266,7 +266,7 @@ describe('OwnServerProvider', () => {
 
   it('takes its key back on both sides, twice as well as once', async () => {
     const { state, provider, work, add } = world();
-    const machine = await add(lineTo('203.0.113.7'));
+    const machine = { id: 'm-1', ...(await add(lineTo('203.0.113.7'))) };
     const nothing = { command: null, keyKept: false };
     await expect(provider.remove(machine, work)).resolves.toEqual(nothing);
     await expect(provider.remove(machine, work)).resolves.toEqual(nothing);
@@ -281,7 +281,7 @@ describe('OwnServerProvider', () => {
     'names the command that shuts this Mac out where the server %s',
     async (_what, breaks) => {
       const { state, provider, work, add } = world();
-      const machine = await add(lineTo('203.0.113.7'));
+      const machine = { id: 'm-1', ...(await add(lineTo('203.0.113.7'))) };
       breaks(state);
       await expect(provider.remove(machine, work)).resolves.toEqual({
         command: 'geniro devices remove 0000000000000001',
@@ -292,9 +292,24 @@ describe('OwnServerProvider', () => {
     },
   );
 
+  it('ends the session of a Mac that comes by the user’s own SSH', async () => {
+    const { state, provider, work, add } = world({ at: 'you@box' });
+    const machine = { id: 'm-1', ...(await add('you@box')) };
+    await provider.remove(machine, work);
+    expect(state.asked.at(-1)).toMatchObject({
+      by: 'user-ssh',
+      command: 'geniro devices remove m-1',
+    });
+    state.fails = 'devices';
+    await expect(provider.remove(machine, work)).resolves.toEqual({
+      command: 'geniro devices remove m-1',
+      keyKept: false,
+    });
+  });
+
   it('says when the Keychain keeps the key', async () => {
     const { state, provider, work, add } = world();
-    const machine = await add(lineTo('203.0.113.7'));
+    const machine = { id: 'm-1', ...(await add(lineTo('203.0.113.7'))) };
     state.keychainRefuses = true;
     await expect(provider.remove(machine, work)).resolves.toEqual({
       command: null,

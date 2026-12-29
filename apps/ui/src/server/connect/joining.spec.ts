@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MachineError } from '../../main/machines/machine-way';
+import type { SignedInOwner } from '../../main/remote/remote-access';
 import { readJoinLine } from '../../main/machines/own-server/join-line';
 import { ed25519Line } from '../../main/machines/own-server/ssh-entry';
 import type { SshDoor } from '../../main/machines/own-server/ssh-way';
@@ -26,6 +27,8 @@ let refuses: 'nothing' | 'keys' | 'tunnels' | 'utc';
 let tried: string[];
 let signedOut: string[];
 let erased: number;
+let eraseFails: boolean;
+let owners: SignedInOwner[];
 
 const allowed = () => {
   try {
@@ -80,6 +83,8 @@ beforeEach(async () => {
   tried = [];
   signedOut = [];
   erased = 0;
+  eraseFails = false;
+  owners = [];
   refuses = 'nothing';
   const identity = JSON.stringify({
     geniroId: 'g-1',
@@ -103,11 +108,18 @@ beforeEach(async () => {
     port: (geniro.address() as AddressInfo).port,
     acceptCommand: (lineId) => `/geniro accept ${lineId}`,
     requireReady: () => undefined,
-    signOut: (id) => signedOut.push(id),
-    nobodyLeft: async () => {
-      erased += 1;
+    signOut: (id) => {
+      signedOut.push(id);
+      owners = owners.filter(({ accessId }) => accessId !== id);
     },
-    lastSeen: () => null,
+    nobodyLeft: async () => {
+      if (eraseFails) {
+        throw new Error('Geniro is starting.');
+      }
+      erased += 1;
+      return { left: ['GitHub'], unconfirmed: ['Codex'] };
+    },
+    signedIn: () => owners,
   });
 });
 afterEach(async () => {
@@ -182,7 +194,7 @@ describe('a line of this server', () => {
     );
     expect(allowed()[0]).toContain('expiry-time="20261229101500Z"');
     vi.setSystemTime(new Date('2026-12-29T10:15:00Z'));
-    expect(() => handIn()).toThrow('expired');
+    expect(() => handIn()).toThrow('not valid');
   });
 
   it('names the address it is told to, and tries the way in at its own', async () => {
@@ -245,12 +257,60 @@ describe('a line of this server', () => {
       JSON.stringify({ publicKey: other, label: 'Work Mac' }),
     );
     const keyId = keyIdOf(MACS_KEY);
-    await expect(joining.remove(keyId)).resolves.toBe(true);
-    await expect(joining.remove(keyId)).resolves.toBe(false);
-    expect(signedOut).toEqual([keyId, keyId]);
+    await expect(joining.remove(keyId)).resolves.toMatchObject({ was: true });
+    expect(signedOut).toEqual([keyId]);
     expect(erased).toBe(0);
     await joining.remove(keyIdOf(other));
     expect(erased).toBe(1);
     expect(allowed()).toEqual([]);
+  });
+
+  it('says what became of the sign-ins, and tries again for a Mac that is out already', async () => {
+    await joining.connect(CAME_IN, '');
+    handIn();
+    const keyId = keyIdOf(MACS_KEY);
+    eraseFails = true;
+    await expect(joining.remove(keyId)).resolves.toEqual({
+      was: true,
+      signIns: { left: [], unconfirmed: [], problem: 'Geniro is starting.' },
+    });
+    expect(allowed()).toEqual([]);
+    eraseFails = false;
+    await expect(joining.remove(keyId)).resolves.toEqual({
+      was: false,
+      signIns: { left: ['GitHub'], unconfirmed: ['Codex'], problem: null },
+    });
+    expect(allowed()).toEqual([]);
+  });
+
+  it('ties a session to the key its connection came in by, whatever the Mac calls itself', async () => {
+    await joining.connect(CAME_IN, '');
+    handIn();
+    const key = keyIdOf(MACS_KEY);
+    const named = '3f0f6c1e-8a0f-4c37-9a61-0d5f6c2b7a11';
+    expect(joining.accessOf({ key, named })).toBe(key);
+    await joining.remove(key);
+    expect(() => joining.accessOf({ key, named })).toThrow('no more');
+    expect(joining.accessOf({ key: null, named })).toBe(named);
+    for (const nameless of [null, key]) {
+      expect(() => joining.accessOf({ key: null, named: nameless })).toThrow(
+        'too old',
+      );
+    }
+  });
+
+  it('lists a Mac that comes by the user’s own SSH, and shuts it out by its session', async () => {
+    const accessId = '3f0f6c1e-8a0f-4c37-9a61-0d5f6c2b7a11';
+    const mac = {
+      label: 'Geniro on Ann',
+      lastSeenAt: '2026-12-29T09:00:00.000Z',
+    };
+    owners = [{ accessId, ...mac }];
+    expect(joining.macs()).toEqual([{ keyId: accessId, ...mac }]);
+    await expect(joining.remove(accessId)).resolves.toMatchObject({
+      was: true,
+    });
+    expect(joining.macs()).toEqual([]);
+    expect(erased).toBe(1);
   });
 });

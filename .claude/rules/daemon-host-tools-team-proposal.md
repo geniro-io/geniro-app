@@ -1,25 +1,26 @@
 ---
 description: Host tools — read_teams and propose_team, the builder chat's save_team_change, the deferred team card, and a team run lead's card sinks
 paths:
-  - "apps/daemon/src/v1/teams/services/team-proposal*"
-  - "apps/daemon/src/v1/teams/services/team-cards*"
-  - "apps/daemon/src/v1/teams/**/team-reading*"
-  - "apps/daemon/src/v1/teams/**/team-chat-instructions*"
-  - "apps/daemon/src/v1/agents/**/team-proposal.broker*"
-  - "apps/daemon/src/v1/agents/**/team-builder.broker*"
-  - "apps/daemon/src/v1/agents/**/project-chat.broker*"
-  - "apps/daemon/src/v1/agents/**/project-instructions.broker*"
-  - "apps/daemon/src/v1/agents/**/goal-writers.broker*"
-  - "apps/daemon/src/v1/agents/**/any-team-or-project*"
-  - "apps/daemon/src/v1/agents/**/host-teams*"
-  - "apps/daemon/src/v1/agents/**/host-project-instructions*"
-  - "apps/daemon/src/v1/mcp/tools/read-teams/**"
-  - "apps/daemon/src/v1/mcp/tools/propose-team/**"
-  - "apps/daemon/src/v1/mcp/tools/save-team-change/**"
-  - "apps/daemon/src/v1/mcp/tools/save-project-instructions/**"
-  - "apps/daemon/src/v1/mcp/tools/team-edit-args*"
-  - "apps/daemon/src/v1/mcp/tools/project-block-args*"
+  - 'apps/daemon/src/v1/teams/services/team-proposal*'
+  - 'apps/daemon/src/v1/teams/services/team-cards*'
+  - 'apps/daemon/src/v1/teams/**/team-reading*'
+  - 'apps/daemon/src/v1/teams/**/team-chat-instructions*'
+  - 'apps/daemon/src/v1/agents/**/team-proposal.broker*'
+  - 'apps/daemon/src/v1/agents/**/team-builder.broker*'
+  - 'apps/daemon/src/v1/agents/**/project-chat.broker*'
+  - 'apps/daemon/src/v1/agents/**/project-instructions.broker*'
+  - 'apps/daemon/src/v1/agents/**/goal-writers.broker*'
+  - 'apps/daemon/src/v1/agents/**/any-team-or-project*'
+  - 'apps/daemon/src/v1/agents/**/host-teams*'
+  - 'apps/daemon/src/v1/agents/**/host-project-instructions*'
+  - 'apps/daemon/src/v1/mcp/tools/read-teams/**'
+  - 'apps/daemon/src/v1/mcp/tools/propose-team/**'
+  - 'apps/daemon/src/v1/mcp/tools/save-team-change/**'
+  - 'apps/daemon/src/v1/mcp/tools/save-project-instructions/**'
+  - 'apps/daemon/src/v1/mcp/tools/team-edit-args*'
+  - 'apps/daemon/src/v1/mcp/tools/project-block-args*'
 ---
+
 # Host tools — team proposals and the lead's cards
 
 - Who may (user decisions): every chat, and a team run's LEAD in its own conversation, may read and change any team or project, each change behind the same card; never another member, and never the lead answering a call. What a call leaves unnamed is the chat's own team or project (`proposalTargetOf`), never the model's guess.

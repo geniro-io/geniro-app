@@ -54,7 +54,10 @@ const control: ServerControl = {
     }),
     accept: () => ({ accepted: true }),
     macs: () => [],
-    remove: async () => true,
+    remove: async () => ({
+      was: true,
+      signIns: { left: [], unconfirmed: [], problem: null },
+    }),
   },
 };
 

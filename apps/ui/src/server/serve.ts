@@ -10,6 +10,7 @@ import { installFetchDispatcher } from '../main/fetch-dispatcher';
 import { pushFirstAccountReading } from '../main/first-account-reading';
 import { registerIpc } from '../main/ipc';
 import { askDaemon } from '../main/machine-chats/daemon-json';
+import { readForgotten } from '../main/machines/machine-answers';
 import { daemonKeyring } from '../main/machines/own-server/keyring';
 import { SshWay } from '../main/machines/own-server/ssh-way';
 import { AccessKeys } from '../main/remote/access-keys';
@@ -248,13 +249,13 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     nobodyLeft: async () => {
       const handle = supervisor.getHandle();
       if (handle === null) {
-        throw new Error(
-          'The sign-ins its Mac gave are still here: Geniro is starting. Try again in a moment.',
-        );
+        throw new Error('Geniro is starting.');
       }
-      await askDaemon(handle, 'DELETE', '/v1/machine-intake/logins');
+      return readForgotten(
+        await askDaemon(handle, 'DELETE', '/v1/machine-intake/logins'),
+      );
     },
-    lastSeen: (accessId) => gateway.accessLastSeen(accessId),
+    signedIn: () => gateway.owners(),
   });
   joining.start();
 
@@ -273,7 +274,8 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       }
       return { code: pairingCode, expiresAt: pairingCodeExpiresAt };
     },
-    pair: (label, accessId) => {
+    pair: (label, asked) => {
+      const access = joining.accessOf(asked);
       const identified = identity();
       if (identified === null) {
         throw new Error(
@@ -285,7 +287,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
         port: config.port,
         sessionToken: gateway.pairOverSsh(
           label.slice(0, 120) || 'Geniro app',
-          accessId,
+          access,
         ),
       };
     },

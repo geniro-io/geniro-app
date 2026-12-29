@@ -304,10 +304,10 @@ export class MachineConnection {
   }
 
   private async pair(): Promise<MachinePairing> {
-    const { accessId } = this.deps.way;
+    const accessId = this.deps.way.accessId ?? this.machine.id;
     return readPairing(
       await this.deps.way.run(
-        `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}${accessId === null ? '' : ` --access ${accessId}`}`,
+        `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)} --access ${accessId}`,
         { signal: this.live.work.signal },
       ),
     );

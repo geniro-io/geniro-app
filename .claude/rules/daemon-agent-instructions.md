@@ -1,19 +1,20 @@
 ---
 description: Agent instructions — the one seam that composes every turn's instruction block, its parts and their order
 paths:
-  - "apps/daemon/src/v1/agents/**/agent-instructions*"
-  - "apps/daemon/src/v1/agents/**/user-instruction-files*"
-  - "apps/daemon/src/v1/agents/**/host-project-instructions*"
-  - "apps/daemon/src/v1/teams/**/*-instructions*"
-  - "apps/daemon/src/v1/teams/**/stage-text*"
-  - "apps/daemon/src/v1/teams/**/callee-text*"
-  - "apps/daemon/src/v1/teams/**/*instruction-sizes*"
-  - "apps/daemon/src/v1/projects/utils/project-instruction*"
-  - "apps/daemon/src/v1/mcp/services/mcp-server.service*"
-  - "apps/daemon/src/v1/mcp/tools/**/*.instructions.ts"
-  - "apps/daemon/src/v1/agents/adapters/agent-adapter*"
-  - "apps/daemon/src/v1/teams/**/team-chat*"
+  - 'apps/daemon/src/v1/agents/**/agent-instructions*'
+  - 'apps/daemon/src/v1/agents/**/user-instruction-files*'
+  - 'apps/daemon/src/v1/agents/**/host-project-instructions*'
+  - 'apps/daemon/src/v1/teams/**/*-instructions*'
+  - 'apps/daemon/src/v1/teams/**/stage-text*'
+  - 'apps/daemon/src/v1/teams/**/callee-text*'
+  - 'apps/daemon/src/v1/teams/**/*instruction-sizes*'
+  - 'apps/daemon/src/v1/projects/utils/project-instruction*'
+  - 'apps/daemon/src/v1/mcp/services/mcp-server.service*'
+  - 'apps/daemon/src/v1/mcp/tools/**/*.instructions.ts'
+  - 'apps/daemon/src/v1/agents/adapters/agent-adapter*'
+  - 'apps/daemon/src/v1/teams/**/team-chat*'
 ---
+
 # Agent instructions
 
 ## Composition

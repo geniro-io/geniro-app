@@ -1,8 +1,9 @@
 ---
 description: Daemon module layout, layers, the HTTP contract, and queries through typed builders, never raw SQL
 paths:
-  - "apps/daemon/src/**"
+  - 'apps/daemon/src/**'
 ---
+
 # Daemon modules and queries
 
 A feature module (`apps/daemon/src/v1/<name>/`) keeps only `<name>.module.ts` and its types file at its root. Everything else goes in a kind-directory from the start, even temporarily; create only the ones it needs. Reference layout: `v1/agents/`.

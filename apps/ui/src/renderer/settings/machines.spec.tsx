@@ -169,6 +169,16 @@ describe('Settings → Machines', () => {
   });
 
   it('never calls a server that still trusts this Mac removed, and gives the command that ends it', async () => {
+    list = [
+      {
+        ...BOX,
+        access: {
+          by: 'geniro-key',
+          keyId: '0123456789abcdef',
+          hostKey: 'ssh-ed25519 A',
+        },
+      },
+    ];
     removeMachine.mockResolvedValueOnce({
       ...GONE,
       accessCommand: 'geniro devices remove 0123456789abcdef',

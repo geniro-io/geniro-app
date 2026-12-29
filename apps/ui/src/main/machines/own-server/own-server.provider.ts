@@ -110,15 +110,38 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
   }
 
   async remove(
-    machine: Pick<Machine, 'address' | 'access'>,
-    { signal, through }: MachineWork & { through?: MachineWay },
+    { id, ...door }: Pick<Machine, 'id' | 'address' | 'access'>,
+    work: MachineWork & { through?: MachineWay },
   ): Promise<AccessLeft> {
-    const { access } = machine;
+    const { access } = door;
     if (access.by !== 'geniro-key') {
-      return { command: null, keyKept: false };
+      return { command: await this.shutOut(id, door, work), keyKept: false };
     }
-    const command = `geniro devices remove ${access.keyId}`;
-    const ended = await (through ?? this.wayTo(machine))
+    return this.giveUp({ address: door.address, access }, work);
+  }
+
+  /** Both ends of a key of Geniro's. */
+  private async giveUp(
+    door: KeyedDoor,
+    work: MachineWork & { through?: MachineWay },
+  ): Promise<AccessLeft> {
+    const { keyId } = door.access;
+    const command = await this.shutOut(keyId, door, work);
+    const keyKept = await this.deps.keyring.delete(keyId).then(
+      () => false,
+      () => true,
+    );
+    return { command, keyKept };
+  }
+
+  /** Ends the access of that name and the session tied to it. Answers the command that does it when the machine did not. */
+  private async shutOut(
+    accessId: string,
+    door: Pick<Machine, 'address' | 'access'>,
+    { signal, through }: MachineWork & { through?: MachineWay },
+  ): Promise<string | null> {
+    const command = `geniro devices remove ${accessId}`;
+    const ended = await (through ?? this.wayTo(door))
       .run(command, {
         signal: AbortSignal.any([
           signal,
@@ -129,13 +152,11 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
         () => true,
         // Shut out already: by the owner there, or by an earlier try.
         (error: unknown) =>
-          through === undefined && error instanceof KeyRefusedError,
+          through === undefined &&
+          door.access.by === 'geniro-key' &&
+          error instanceof KeyRefusedError,
       );
-    const keyKept = await this.deps.keyring.delete(access.keyId).then(
-      () => false,
-      () => true,
-    );
-    return { command: ended ? null : command, keyKept };
+    return ended ? null : command;
   }
 
   private async join(
@@ -177,7 +198,7 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     try {
       return await this.meet({ address, access }, work);
     } catch (error) {
-      await this.remove({ address, access }, work).catch(() => undefined);
+      await this.giveUp({ address, access }, work).catch(() => undefined);
       throw error;
     }
   }
@@ -209,7 +230,7 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
         }
         if (!(error instanceof NoAnswerError)) {
           this.unheard.delete(line.secret);
-          await this.remove(door, work).catch(() => undefined);
+          await this.giveUp(door, work).catch(() => undefined);
           throw error;
         }
         if (asked === ASKS_AFTER_LOSS) {
@@ -226,7 +247,7 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     this.unheard.set(line.secret, door);
     setTimeout(() => {
       if (this.unheard.delete(line.secret)) {
-        void this.remove(door, { signal: AbortSignal.timeout(60_000) }).catch(
+        void this.giveUp(door, { signal: AbortSignal.timeout(60_000) }).catch(
           () => undefined,
         );
       }

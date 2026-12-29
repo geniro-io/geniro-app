@@ -151,7 +151,7 @@ async function addProject(
   key: string,
   handle: DaemonHandle,
 ): Promise<KnownProject> {
-  const name = basename(key);
+  const name = basename(key, '.git');
   const folder = join(homedir(), 'Geniro', name);
   if (!existsSync(folder)) {
     await clone(repositoryUrl, folder);

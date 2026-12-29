@@ -1,8 +1,9 @@
 ---
 description: Encrypted share links — destinations, sign-in waits, revoke and auto-revoke
 paths:
-  - "apps/daemon/src/v1/shares/**"
+  - 'apps/daemon/src/v1/shares/**'
 ---
+
 # Shares
 
 `v1/shares`: encrypted share links for artifacts. What may leave the Mac and what a paired device may do: `network-constraints.md` item 6; `shares.controller.spec.ts` pins the routes a paired device reaches.

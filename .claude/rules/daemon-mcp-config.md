@@ -1,13 +1,14 @@
 ---
 description: Agent caches and MCP configuration — vocabulary cache invalidation and writes to each CLI's own MCP config
 paths:
-  - "apps/daemon/src/v1/agents/**/model-vocabulary*"
-  - "apps/daemon/src/v1/agents/**/cache-reset*"
-  - "apps/daemon/src/v1/agents/**/agent-mcp*"
-  - "apps/daemon/src/v1/agents/**/mcp-mismatch*"
-  - "apps/daemon/src/v1/agents/adapters/**/*mcp*"
-  - "apps/daemon/src/v1/agents/adapters/**/*.adapter.ts"
+  - 'apps/daemon/src/v1/agents/**/model-vocabulary*'
+  - 'apps/daemon/src/v1/agents/**/cache-reset*'
+  - 'apps/daemon/src/v1/agents/**/agent-mcp*'
+  - 'apps/daemon/src/v1/agents/**/mcp-mismatch*'
+  - 'apps/daemon/src/v1/agents/adapters/**/*mcp*'
+  - 'apps/daemon/src/v1/agents/adapters/**/*.adapter.ts'
 ---
+
 # Agent caches and MCP configuration
 
 ## Caches

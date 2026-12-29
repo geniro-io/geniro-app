@@ -1,42 +1,43 @@
 ---
 description: Local-first network constraints — the twelve kinds of outbound call geniro allows, the LAN gateway and the public tunnel, each with its limits
 paths:
-  - "apps/ui/src/main/**"
-  - "apps/ui/src/renderer/index.html"
-  - "apps/ui/src/renderer/chats/use-show-in-finder*"
-  - "apps/ui/src/renderer/chats/browser/chat-link*"
-  - "apps/ui/src/renderer/chats/artifact-frame*"
-  - "apps/ui/src/renderer/chats/plugin-page-frame*"
-  - "apps/daemon/src/auth/**"
-  - "apps/daemon/src/v1/**/remote-*"
-  - "apps/daemon/src/v1/shares/**"
-  - "apps/daemon/src/v1/plugins/**"
-  - "apps/daemon/src/v1/browser/**"
-  - "apps/daemon/src/v1/agents/adapters/cursor-acp/**"
-  - "apps/daemon/src/v1/agents/adapters/**/*machine-login*"
-  - "apps/daemon/src/v1/machine-setup/**"
-  - "apps/daemon/src/v1/agents/services/polled-spend*"
-  - "apps/daemon/src/v1/agents/utils/polled-spend*"
-  - "apps/daemon/src/v1/agents/services/pull-request-lifecycle*"
-  - "apps/daemon/src/v1/agents/utils/pull-request-lifecycle*"
-  - "apps/daemon/src/v1/agents/services/model-price-catalog*"
-  - "apps/daemon/src/v1/agents/utils/model-prices*"
-  - "apps/daemon/src/v1/agents/utils/artifact-page*"
-  - "apps/daemon/src/v1/agents/services/artifact-store*"
-  - "apps/daemon/src/v1/agents/controllers/artifacts.controller*"
-  - "apps/daemon/src/v1/agents/utils/host-gallery*"
-  - "apps/daemon/src/v1/agents/utils/host-ui*"
-  - "apps/daemon/src/v1/agents/services/gallery-image*"
-  - "apps/daemon/src/v1/agents/services/surface-media*"
-  - "apps/daemon/src/v1/agents/services/run-download-budget*"
-  - "apps/daemon/src/v1/agents/utils/remote-image*"
-  - "apps/daemon/src/v1/mcp/tools/show-artifact/**"
-  - "apps/daemon/src/v1/mcp/tools/show-gallery/**"
-  - "apps/daemon/src/v1/mcp/tools/show-ui/**"
-  - "apps/daemon/src/v1/mcp/tools/browser-*/**"
-  - "scripts/fetch-search-model.mjs"
-  - ".github/workflows/model-assets.yaml"
+  - 'apps/ui/src/main/**'
+  - 'apps/ui/src/renderer/index.html'
+  - 'apps/ui/src/renderer/chats/use-show-in-finder*'
+  - 'apps/ui/src/renderer/chats/browser/chat-link*'
+  - 'apps/ui/src/renderer/chats/artifact-frame*'
+  - 'apps/ui/src/renderer/chats/plugin-page-frame*'
+  - 'apps/daemon/src/auth/**'
+  - 'apps/daemon/src/v1/**/remote-*'
+  - 'apps/daemon/src/v1/shares/**'
+  - 'apps/daemon/src/v1/plugins/**'
+  - 'apps/daemon/src/v1/browser/**'
+  - 'apps/daemon/src/v1/agents/adapters/cursor-acp/**'
+  - 'apps/daemon/src/v1/agents/adapters/**/*machine-login*'
+  - 'apps/daemon/src/v1/machine-setup/**'
+  - 'apps/daemon/src/v1/agents/services/polled-spend*'
+  - 'apps/daemon/src/v1/agents/utils/polled-spend*'
+  - 'apps/daemon/src/v1/agents/services/pull-request-lifecycle*'
+  - 'apps/daemon/src/v1/agents/utils/pull-request-lifecycle*'
+  - 'apps/daemon/src/v1/agents/services/model-price-catalog*'
+  - 'apps/daemon/src/v1/agents/utils/model-prices*'
+  - 'apps/daemon/src/v1/agents/utils/artifact-page*'
+  - 'apps/daemon/src/v1/agents/services/artifact-store*'
+  - 'apps/daemon/src/v1/agents/controllers/artifacts.controller*'
+  - 'apps/daemon/src/v1/agents/utils/host-gallery*'
+  - 'apps/daemon/src/v1/agents/utils/host-ui*'
+  - 'apps/daemon/src/v1/agents/services/gallery-image*'
+  - 'apps/daemon/src/v1/agents/services/surface-media*'
+  - 'apps/daemon/src/v1/agents/services/run-download-budget*'
+  - 'apps/daemon/src/v1/agents/utils/remote-image*'
+  - 'apps/daemon/src/v1/mcp/tools/show-artifact/**'
+  - 'apps/daemon/src/v1/mcp/tools/show-gallery/**'
+  - 'apps/daemon/src/v1/mcp/tools/show-ui/**'
+  - 'apps/daemon/src/v1/mcp/tools/browser-*/**'
+  - 'scripts/fetch-search-model.mjs'
+  - '.github/workflows/model-assets.yaml'
 ---
+
 # Network constraints (local-first & security)
 
 No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly twelve kinds of outbound call are allowed; a thirteenth is a user decision. Other rules cite these numbers.
@@ -170,7 +171,7 @@ User decisions 2026-12-28 and 2026-12-29. Mechanics: `apps/ui/src/main/AGENTS.md
 - Pairing is a 6-digit code shown on the Mac, rate-limited per address and globally; the global limit rotates the code.
 - A `Host` geniro would not hand out is refused (only loopback, private IPv4, link-local/unique-local IPv6, `*.local`).
 - **Geniro without a window** (a Linux server, `apps/ui/src/server/`) listens on `127.0.0.1` alone, never on the network; the way in is SSH, or a proxy the user runs. Its `Host` list is loopback and the exact names in `GENIRO_SERVER_PROXY_HOSTS`, never a mask.
-  - Its pairing code is given to its owner alone: `geniro pair` prints it over SSH, through a socket only the service's own user may open, and an owner's window shows it. A paired device gets no code and cannot revoke an owner's session. `geniro pair --json` makes an owner's device instead of a code: who can sign in as that user already holds everything it guards.
+  - Its pairing code is given to its owner alone: `geniro pair` prints it over SSH, through a socket only the service's own user may open, and an owner's window shows it. A paired device gets no code and cannot revoke an owner's session. `geniro pair --json` makes an owner's device instead of a code: who can sign in as that user already holds everything it guards. Its session is tied to the key sshd let that Mac in by (`server/connect/authorized-keys.ts` tells the command, the Mac does not), or to the machine's id for the user's own SSH, so taking the Mac out ends it.
   - An owner's session is let through where a paired device is refused for being one, never where the request is malformed. It exists on a server only; the Mac's gateway makes none.
 - Local files on a paired device (user decision 2026-12-17, `LocalFileService`): the viewer's routes may read a file a chat or card link names. One outside the run's or card's folders, a hard link, or one whose name says it holds a secret (`utils/sensitive-path.ts`) answers a question and a one-time token; only a read carrying that token reads it, for that scope and that very file (device and inode), within ten minutes. This guards the user from an unasked secret, on the Mac too; it is no control against the paired device.
   - Geniro's own data folder is refused outright (`utils/geniro-own-data.ts`): `daemon.json`, settings, database, logs and plugins never leave the Mac. Files it keeps for chats and cards, `worktrees/`, `practice/` and a work folder the thread runs in are read like any other file.

@@ -19,11 +19,11 @@ The first trailer is written by the agent's own CLI and Geniro leaves it alone. 
 
 **Settings → Git and commits → Who is named** picks one of three modes. A project's own choice (**Sign agents’ commits** on its page) wins over the team's (the same row on the team's page), and the team's wins over Settings. **Same as Settings** (on a project, **Same as team or Settings**) follows the level above; Off is a choice of its own.
 
-| Mode | Author | Committer | Message |
-| --- | --- | --- | --- |
-| **Off** | you | you | as the agent wrote it |
-| **Co-author** (default) | you | you | plus one `Co-authored-by` line for the member |
-| **Author** | the member | you | as the agent wrote it |
+| Mode                    | Author     | Committer | Message                                       |
+| ----------------------- | ---------- | --------- | --------------------------------------------- |
+| **Off**                 | you        | you       | as the agent wrote it                         |
+| **Co-author** (default) | you        | you       | plus one `Co-authored-by` line for the member |
+| **Author**              | the member | you       | as the agent wrote it                         |
 
 - **Co-author** changes nothing about who is accountable: signatures, DCO sign-offs and CLA checks keep working as they do for your own commits.
 - **Author** shows the member at the top of the commit on GitHub and in your git client, but repositories that check DCO sign-offs, CLAs or commit authors may refuse those commits, and GitHub's squash merge lists every member again as a co-author of the squashed commit.

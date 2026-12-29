@@ -468,22 +468,13 @@ export function callResultLabel(callee: string): string {
 
 /**
  * The newest steps to show, the callee's last words dropped when they are the
- * result the card shows below them, its turn's end line kept. Words that answer
- * the user stay under the user's.
+ * result the card shows below them, its turn's end line kept.
  */
 function latestSteps(steps: readonly CallStep[], result: string): CallStep[] {
   const lastSaid = steps.findLastIndex((step) => step.kind !== 'turn-end');
   const said = steps[lastSaid];
-  const answersUser =
-    steps
-      .slice(0, Math.max(lastSaid, 0))
-      .findLast((step) => step.kind === 'sent' || step.kind === 'message')
-      ?.kind === 'sent';
   const kept =
-    result !== '' &&
-    !answersUser &&
-    said?.kind === 'message' &&
-    said.text === oneLine(result)
+    result !== '' && said?.kind === 'message' && said.text === oneLine(result)
       ? steps.filter((_, index) => index !== lastSaid)
       : steps;
   return kept.slice(-RECENT_CALL_MESSAGES);

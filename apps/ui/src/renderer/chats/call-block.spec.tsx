@@ -1685,7 +1685,7 @@ describe('CallBlock', () => {
     expect(container.textContent).toContain('Result from Poet');
   });
 
-  it('keeps the answer to the user’s message under it when it is also the call’s result', () => {
+  it('says an answer to the user that is also the call’s result once: under their message in the whole conversation, as the result on the card', () => {
     const entries = groupTranscript([
       item(
         'call_started',
@@ -1741,10 +1741,8 @@ describe('CallBlock', () => {
     );
     expect(
       container.querySelector('[data-slot="call-steps-list"]')?.textContent,
-    ).toMatch(/Is it about rain\?.*Yes, rain on a roof/s);
-    expect(
-      container.querySelector('[data-slot="block-result"]')?.textContent,
-    ).toContain('Yes, rain on a roof');
+    ).toContain('Is it about rain?');
+    expect(container.textContent.match(/Yes, rain on a roof/g)).toHaveLength(1);
   });
 
   describe('the callee’s working time', () => {

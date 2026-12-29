@@ -408,6 +408,15 @@ it('keeps remote work on while a stop is not confirmed, until the user says they
   await call('PUT', '/v1/clouds/config', { enabled: true });
 });
 
+it('says in an export that a chat ran in a cloud, and nothing of the vendor’s side of it', async () => {
+  const { id } = (await chat()).body;
+  await say(id, 'Hello');
+  await settled(id, 'completed');
+  const { run } = (await call('GET', `/v1/chats/${id}/export`)).body;
+  expect(run.location).toBe('cloud');
+  expect(JSON.stringify(run)).not.toContain(newestAgent().id);
+});
+
 it.each(['codex', 'cursor-agent'])(
   'changes the model of a %s cloud chat only before its conversation has begun',
   async (agentKind) => {

@@ -89,6 +89,7 @@ function doc(items: ItemDto[]): ChatExportDto {
       status: 'completed',
       title: 'Sizing the bloom filter',
       agentKind: 'claude',
+      location: null,
       cwd: '/work/app',
       startSha: 'a'.repeat(40),
       startDirty: false,

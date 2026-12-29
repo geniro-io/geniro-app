@@ -4247,6 +4247,12 @@ export interface ChatExportRun {
      * @type {string}
      * @memberof ChatExportRun
      */
+    location: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatExportRun
+     */
     cwd: string | null;
     /**
      * 

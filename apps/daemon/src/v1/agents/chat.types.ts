@@ -9621,6 +9621,10 @@ export const ChatExportRunSchema = z
     status: RunStatusSchema,
     title: z.string().nullable(),
     agentKind: AgentKindSchema.nullable(),
+    location: z
+      .string()
+      .nullable()
+      .describe('Where it ran: `cloud` is its CLI’s vendor; null is this Mac'),
     cwd: z.string().nullable(),
     startSha: z
       .string()

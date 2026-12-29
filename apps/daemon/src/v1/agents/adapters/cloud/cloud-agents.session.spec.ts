@@ -81,7 +81,7 @@ function turn(
       return;
     }
     const { cloudState, ...row } = event;
-    written.rows.push(row as AgentEvent);
+    written.rows.push(row);
     if (cloudState !== undefined) {
       written.state = cloudState;
     }

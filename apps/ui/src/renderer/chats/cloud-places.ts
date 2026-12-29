@@ -72,9 +72,10 @@ export function useCloudModels(
   const listed = value?.models;
   const models = useMemo(
     () =>
-      listed?.map(
-        (model): AgentModel => ({ ...model, source: AgentModelSourceEnum.Cli }),
-      ) ?? NO_MODELS,
+      listed?.map((model): AgentModel => ({
+        ...model,
+        source: AgentModelSourceEnum.Cli,
+      })) ?? NO_MODELS,
     [listed],
   );
   return { models, loading: busy };

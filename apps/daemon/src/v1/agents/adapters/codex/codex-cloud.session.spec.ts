@@ -48,7 +48,7 @@ function turn(
   );
   const handle = session.startTurn({ prompt, cwd: dir, ...more }, (event) => {
     const { cloudState, ...row } = event;
-    rows.push(row as AgentEvent);
+    rows.push(row);
     state = cloudState ?? state;
   })!;
   return { handle, session };

@@ -16255,9 +16255,7 @@ describe('Chats — where a new chat starts, and with what', () => {
 
     it('starts an agent that lives in a cloud there, on the folder’s repository', async () => {
       agentLibraryApi.listSavedAgents.mockResolvedValue({
-        agents: [
-          aSavedAgent('ada', { agent: 'codex' }, { location: 'cloud' }),
-        ],
+        agents: [aSavedAgent('ada', { agent: 'codex' }, { location: 'cloud' })],
         unreadable: [],
       });
       window.geniro.getCloudSource = vi.fn().mockResolvedValue({

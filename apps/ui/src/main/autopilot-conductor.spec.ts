@@ -27,7 +27,7 @@ interface QueueBody {
     folder?: string;
     runAttached?: boolean;
     checkout?: boolean;
-  inCloud?: boolean;
+    inCloud?: boolean;
   }[];
   /**
    * The free slots, when a test needs the daemon's narrowing: the handout is

@@ -17261,8 +17261,7 @@ export function Chats({
                                 )
                               }
                               notice={
-                                composerNotice ||
-                                offeredPrompt !== null ? (
+                                composerNotice || offeredPrompt !== null ? (
                                   <div className="flex flex-col gap-[8px]">
                                     {composerNotice ? (
                                       <ErrorBanner

@@ -225,7 +225,10 @@ describe('where the chat runs', () => {
 
   it.each([
     ['whose vendor has no cloud', null],
-    ['whose cloud cannot take a chat', { ...CURSOR_CLOUD, unavailableReason: 'No key' }],
+    [
+      'whose cloud cannot take a chat',
+      { ...CURSOR_CLOUD, unavailableReason: 'No key' },
+    ],
   ])('offers no place for an agent %s', (_which, cloud) => {
     const { el } = render({
       runsOn: { cloud, location: null, onLocationChange: () => {} },

@@ -494,7 +494,9 @@ export const TranscriptItem = memo(function TranscriptItem({
           <TurnEndFigures
             label={
               cloudOutcomeWords({
-                outcome: readCloudOutcome(item.payload.outcome),
+                outcome: readCloudOutcome(
+                  (item.payload as { outcome?: unknown }).outcome,
+                ),
               }) ??
               (continuesAfterInterrupt(item.payload)
                 ? 'Interrupted'

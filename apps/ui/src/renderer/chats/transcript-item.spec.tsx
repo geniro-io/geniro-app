@@ -1496,7 +1496,9 @@ describe('turn_complete — how long the turn worked', () => {
 
   it('never says the user stopped a cloud turn whose end nobody here saw', () => {
     render(
-      <TranscriptItem item={item('turn_cancelled', { outcome: 'asked' }, null)} />,
+      <TranscriptItem
+        item={item('turn_cancelled', { outcome: 'asked' }, null)}
+      />,
     );
     expect(container.textContent).not.toContain('Stopped by you');
     expect(container.textContent).toContain('Asked a question');

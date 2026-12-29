@@ -10815,11 +10815,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // item row the live plane is ever allowed to create.
           // Once the next turn has begun, the words being written are its own.
           if (!this.registry.has(runId)) {
-            const tail = this.partials.takeTail(
-              runId,
-              SINGLE_AGENT_NODE,
-              null,
-            );
+            const tail = this.partials.takeTail(runId, SINGLE_AGENT_NODE, null);
             if (handle.detached !== true) {
               await this.persistPartialTail(em, runId, tail);
             }

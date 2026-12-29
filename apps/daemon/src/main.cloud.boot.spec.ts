@@ -32,9 +32,21 @@ import { writeFakeCodex } from './v1/agents/__tests__/fake-codex-cloud';
 
 /** Chats in a vendor's cloud over the real daemon, the vendor played on this machine. */
 
-interface Reply {
+interface Reply<T = any> {
   status: number;
-  body: any;
+  body: T;
+}
+
+interface Run {
+  id: string;
+  status: string;
+  [field: string]: any;
+}
+
+interface Row {
+  kind: string;
+  role: string | null;
+  payload: any;
 }
 
 let root: string;
@@ -50,12 +62,12 @@ const SOURCE = {
   pushed: true,
 };
 
-async function call(
+async function call<T = any>(
   method: string,
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
-): Promise<Reply> {
+): Promise<Reply<T>> {
   const { info } = daemon;
   const response = await fetch(`http://${info.host}:${info.port}${path}`, {
     method,
@@ -106,18 +118,19 @@ const say = (id: string, text: string): Promise<Reply> =>
     clientMessageId: randomUUID(),
   });
 
-const runOf = async (id: string): Promise<any> =>
-  (await call('GET', '/v1/chats')).body.find((run: any) => run.id === id);
+const runOf = async (id: string): Promise<Run> =>
+  (await call<Run[]>('GET', '/v1/chats')).body.find((run) => run.id === id)!;
 
-const settled = (id: string, status: string): Promise<any> =>
+const settled = (id: string, status: string): Promise<Run> =>
   vi.waitFor(async () => {
     const run = await runOf(id);
     expect(run.status).toBe(status);
     return run;
   });
 
-const rowsOf = async (id: string): Promise<any[]> =>
-  (await call('GET', `/v1/chats/${id}/items?limit=200`)).body.items;
+const rowsOf = async (id: string): Promise<Row[]> =>
+  (await call<{ items: Row[] }>('GET', `/v1/chats/${id}/items?limit=200`)).body
+    .items;
 
 const wordsOf = async (id: string): Promise<string[]> =>
   (await rowsOf(id))
@@ -172,7 +185,9 @@ it('refuses a chat before anything is kept: no key, no pushed branch, no reposit
       cloudSource: { ...SOURCE, repositoryUrl: 'https://gitlab.com/a/b' },
     }),
   ];
-  expect(refused.map(({ status, body }) => [status, body.code])).toEqual([
+  expect(
+    refused.map(({ status, body }) => [status, String(body.code)]),
+  ).toEqual([
     [409, 'CLOUD_BRANCH_NOT_PUSHED'],
     [409, 'CLOUD_NO_REPOSITORY'],
     [400, 'LOCATION_UNKNOWN'],

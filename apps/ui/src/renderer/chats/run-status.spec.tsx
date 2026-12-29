@@ -245,16 +245,17 @@ describe('a chat in a vendor’s cloud', () => {
     );
   });
 
-  it.each([CloudOutcome.NotConfirmed, CloudOutcome.Unknown, CloudOutcome.Asked])(
-    'never calls an end nobody saw stopped by the user: %s',
-    (outcome) => {
-      const plain = phrase('cancelled', { reconnecting: false, outcome: null });
+  it.each([
+    CloudOutcome.NotConfirmed,
+    CloudOutcome.Unknown,
+    CloudOutcome.Asked,
+  ])('never calls an end nobody saw stopped by the user: %s', (outcome) => {
+    const plain = phrase('cancelled', { reconnecting: false, outcome: null });
 
-      expect(phrase('cancelled', { reconnecting: false, outcome })).not.toBe(
-        plain,
-      );
-    },
-  );
+    expect(phrase('cancelled', { reconnecting: false, outcome })).not.toBe(
+      plain,
+    );
+  });
 });
 
 describe('RUN_STATUS_META', () => {

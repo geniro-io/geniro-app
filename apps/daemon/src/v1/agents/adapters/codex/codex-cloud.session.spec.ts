@@ -143,6 +143,17 @@ describe('a turn of codex in its cloud', () => {
     expect(state.outcome).toBeNull();
   });
 
+  it('does not take a lost connection for a stop the cloud confirmed', async () => {
+    const { handle } = turn('@@ say One.\n@@ cut');
+    await vi.waitFor(() => expect(kinds()).toContain('text'));
+    handle.cancel();
+    await handle.done;
+    expect(signals()).toEqual(['SIGINT']);
+    expect(state.outcome).toBe('not-confirmed');
+    expect(state.url).toMatch(/^https:/);
+    expect(kinds().slice(-2)).toEqual(['notice', 'turn_cancelled']);
+  });
+
   it('says that a stop was not confirmed when codex gives no answer to it', async () => {
     const { handle } = turn('@@ say One.\n@@ deaf');
     await vi.waitFor(() => expect(kinds()).toContain('text'));

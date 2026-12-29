@@ -23,6 +23,8 @@ import { readCodexCloudLine } from './utils/codex-cloud-events.utils';
 /** codex passes the stop on and waits for the cloud to answer it. */
 const STOP_WAIT_MS = 30_000;
 const STDERR_KEPT_CHARS = 4_000;
+const STOP_NOT_CONFIRMED =
+  'Codex did not confirm the stop. The agent may still be working: open it in ChatGPT to be sure.';
 /** Where a conversation is read and answered: codex prints no address of its own. */
 const CODEX_CLOUD_URL = 'https://chatgpt.com/codex';
 
@@ -100,6 +102,8 @@ class CodexCloudTurn implements AgentTurnHandle {
   private readonly turnId = randomUUID().slice(0, 8);
   private readonly opened = new Set<string>();
   private stopping = false;
+  /** This command has opened its conversation, which it does before it sends anything. */
+  private threadNamed = false;
   private stderr = '';
   private finalText: string | null = null;
   /** How the turn ends once its process has, when codex said so. */
@@ -236,9 +240,9 @@ class CodexCloudTurn implements AgentTurnHandle {
       this.fail(error.message);
       this.exited.resolve();
     });
-    child.on('close', () => {
+    child.on('close', (code, signal) => {
       lines.flush();
-      this.close();
+      this.close({ code, signal });
       this.exited.resolve();
     });
     child.stdin?.on('error', () => undefined);
@@ -252,6 +256,7 @@ class CodexCloudTurn implements AgentTurnHandle {
         this.unread(JSON.stringify(value));
         return;
       case 'thread':
+        this.threadNamed = true;
         this.state = { ...this.state, agentId: line.threadId, sending: false };
         this.emit({ type: 'session', sessionId: line.threadId });
         // Kept ahead of the first row: without it the conversation is lost.
@@ -286,19 +291,26 @@ class CodexCloudTurn implements AgentTurnHandle {
   }
 
   /** The process is gone: what it said last tells how the turn ended. */
-  private close(): void {
+  private close(exit: {
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }): void {
     if (this.ended) {
       return;
     }
     if (this.ending !== null) {
       this.end(this.ending);
-      return;
-    }
-    if (this.stopping) {
-      this.end({ type: 'turn_cancelled' });
-      return;
-    }
-    if (/waiting for approval or user input/.test(this.stderr)) {
+    } else if (/already has an active turn/.test(this.stderr)) {
+      this.fail(
+        'The agent is still working in Codex’s cloud, so your message was not sent. Try again when it is done.',
+      );
+    } else if (this.stopping) {
+      if (this.stopWasTaken(exit)) {
+        this.end({ type: 'turn_cancelled' });
+      } else {
+        this.outcome('not-confirmed', STOP_NOT_CONFIRMED);
+      }
+    } else if (/waiting for approval or user input/.test(this.stderr)) {
       this.outcome('asked');
     } else if (/before retrying submission/.test(this.stderr)) {
       this.outcome(
@@ -310,10 +322,6 @@ class CodexCloudTurn implements AgentTurnHandle {
         'unknown',
         'Codex lost its connection to the cloud. The agent may have gone on: open it in ChatGPT to see how it ended.',
       );
-    } else if (/already has an active turn/.test(this.stderr)) {
-      this.fail(
-        'The agent is still working in Codex’s cloud, so your message was not sent. Try again when it is done.',
-      );
     } else {
       this.fail(
         this.trouble ??
@@ -323,13 +331,27 @@ class CodexCloudTurn implements AgentTurnHandle {
     }
   }
 
+  /**
+   * Read in codex-rs/exec of 0.177.4: once the cloud says the turn was
+   * interrupted codex leaves with 1 and no words, and whatever else ends it is
+   * an `Error:` line. A signal ends it only before it has sent anything.
+   */
+  private stopWasTaken({
+    code,
+    signal,
+  }: {
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }): boolean {
+    return this.threadNamed
+      ? code === 1 && !/^Error: /m.test(this.stderr)
+      : signal === 'SIGINT';
+  }
+
   private interrupt(child: SpawnedProcess): void {
     child.kill('SIGINT');
     const deadline = setTimeout(() => {
-      this.outcome(
-        'not-confirmed',
-        'Codex did not confirm the stop. The agent may still be working: open it in ChatGPT to be sure.',
-      );
+      this.outcome('not-confirmed', STOP_NOT_CONFIRMED);
       this.dismiss(child);
     }, STOP_WAIT_MS);
     void this.gone.then(() => clearTimeout(deadline));

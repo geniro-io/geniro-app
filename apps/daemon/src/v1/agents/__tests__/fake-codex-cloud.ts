@@ -12,7 +12,7 @@ import { join } from 'node:path';
  *   @@ ask                asks a question, which ends the command
  *   @@ drop | @@ unsure   loses the connection, or the answer to the message
  *   @@ busy | @@ fail     is still working, or fails
- *   @@ deaf               does not answer a stop
+ *   @@ deaf | @@ cut      does not answer a stop, or loses the connection over it
  *
  * Every start and signal is a line of `log` there.
  */
@@ -60,8 +60,12 @@ function fakeCodex(dir: string): void {
   const thread =
     args[1] === 'resume' ? args[3]! : '019c0000-0000-7000-8000-000000000001';
   let deaf = false;
+  let cut = false;
   process.on('SIGINT', () => {
     log('SIGINT');
+    if (cut) {
+      quit('Error: app-server disconnected: the socket closed');
+    }
     if (!deaf) {
       setTimeout(() => process.exit(1), 20);
     }
@@ -142,8 +146,9 @@ function fakeCodex(dir: string): void {
         error: { message: 'The plan has no cloud' },
       });
       quit('Error: The plan has no cloud');
-    } else if (verb === 'wait' || verb === 'deaf') {
+    } else if (verb === 'wait' || verb === 'deaf' || verb === 'cut') {
       deaf = verb === 'deaf';
+      cut = verb === 'cut';
       const poll = setInterval(() => {
         if (existsSync(`${dir}/release`)) {
           clearInterval(poll);

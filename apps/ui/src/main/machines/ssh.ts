@@ -24,6 +24,9 @@ export class SshError extends Error {
   }
 }
 
+/** Silence, which the machine's state already says in full. */
+export class NoAnswerError extends SshError {}
+
 export interface Tunnel {
   /** Whether requests may still go through it. */
   isOpen: () => boolean;
@@ -157,7 +160,7 @@ function run(
       } else {
         reject(
           timedOut
-            ? new SshError(`Nothing answers at ${address}.`)
+            ? new NoAnswerError(`Nothing answers at ${address}.`)
             : sshFailure(address, code, said()),
         );
       }
@@ -325,5 +328,5 @@ export function sshFailure(
       `ssh-copy-id ${sshWords(address)}`,
     );
   }
-  return new SshError(`Nothing answers at ${address}.`);
+  return new NoAnswerError(`Nothing answers at ${address}.`);
 }

@@ -18,7 +18,13 @@ import {
   readStatus,
 } from './machine-answers';
 import type { MachineRelay, MachineRelayDeps } from './machine-relay';
-import { type MachineSsh, SshError, sshWords, type Tunnel } from './ssh';
+import {
+  type MachineSsh,
+  NoAnswerError,
+  SshError,
+  sshWords,
+  type Tunnel,
+} from './ssh';
 
 /** How often a connected machine is asked whether it still answers. */
 export const CHECK_EVERY_MS = 15_000;
@@ -303,7 +309,7 @@ export class MachinesService {
       ) {
         this.silent(
           live,
-          new SshError(`Nothing answers at ${machine.address}.`),
+          new NoAnswerError(`Nothing answers at ${machine.address}.`),
         );
       }
       if (now < live.nextTryAt || live.connecting !== null) {
@@ -497,7 +503,7 @@ export class MachinesService {
     live.tunnel = null;
     this.set(live, {
       status: 'no-answer',
-      problem: failure.message,
+      problem: failure instanceof NoAnswerError ? null : failure.message,
       fix: failure.fix,
       silentSince:
         live.silentSince ??

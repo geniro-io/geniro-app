@@ -12,7 +12,7 @@ import {
   MachinesService,
   SILENCE_MS,
 } from './machines.service';
-import { SshError, type Tunnel } from './ssh';
+import { NoAnswerError, type Tunnel } from './ssh';
 
 /** What a machine's opening waits for, in order. */
 const STEPS = [
@@ -71,7 +71,7 @@ function world(machines: Machine[] = [BOX]) {
   };
   const answer = (): MachineIdentity => {
     if (state.there === null) {
-      throw new SshError('Nothing answers at me@box.');
+      throw new NoAnswerError('Nothing answers at me@box.');
     }
     return state.there;
   };
@@ -285,7 +285,7 @@ describe('MachinesService', () => {
     await vi.advanceTimersByTimeAsync(SILENCE_MS);
     expect(service.list()[0]).toMatchObject({
       status: 'no-answer',
-      problem: 'Nothing answers at me@box.',
+      problem: null,
       silentSince: lastAnswer,
     });
 

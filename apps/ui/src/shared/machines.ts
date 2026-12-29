@@ -79,7 +79,7 @@ export type MachineStatus =
 export interface MachineView extends Machine {
   status: MachineStatus;
   version: string | null;
-  /** One sentence for the user when the machine cannot be opened; null while it can. */
+  /** One sentence for the user when the machine cannot be opened; null while it can, and while the state says it all. */
   problem: string | null;
   /** While it does not answer: its last answer, or when it was first tried without one. */
   silentSince: string | null;

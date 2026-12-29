@@ -80,7 +80,7 @@ Close the window, the app or the Mac whenever you like. The agents go on, and th
 | --- | --- |
 | Ready | Its Geniro answers. |
 | No answer | The machine or its Geniro has said nothing for 30 seconds. Geniro keeps trying. |
-| Needs update | Its Geniro is too old for this app. The row shows the commands that update it. |
+| Needs update | Its Geniro is too old for this app. The commands that update it stand under the list. |
 | Update this app | The app on this Mac is too old for that Geniro. |
 | Another Geniro | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
 

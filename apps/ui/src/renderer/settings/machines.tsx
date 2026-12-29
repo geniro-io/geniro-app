@@ -153,6 +153,11 @@ export function Machines({
             Add and open them in Geniro on your Mac.
           </p>
         ) : null}
+        {machines
+          ?.filter(({ problem }) => problem !== null)
+          .map((machine) => (
+            <Problem key={machine.id} machine={machine} />
+          ))}
       </SettingsGroup>
 
       <AddMachineDialog
@@ -191,36 +196,44 @@ function MachineRow({
 }): React.JSX.Element {
   const { tone, word } = STATUS[opening ? 'connecting' : machine.status];
   const silent = machine.status === 'no-answer';
+  const [, user = '', host, port = ''] =
+    /^(.*@)?(.*?)(:\d+)?$/.exec(machine.address) ?? [];
   return (
     <li data-slot="machine-row" data-status={machine.status}>
       <Row
         gap={3}
         className="min-h-[54px] px-[14px] py-[8px] max-sm:min-h-[60px]">
-        <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <RowText
-            wrapOnPhone
-            title={machine.name}
-            className="text-[13px] font-medium max-sm:text-[15px]">
-            {machine.name}
-          </RowText>
-          <RowText
-            wrapOnPhone
-            title={machine.address}
-            className="type-mono text-muted-foreground max-sm:text-[13px] max-sm:break-all">
-            {machine.address}
-          </RowText>
-        </span>
-        <span className="flex shrink-0 flex-col items-end text-[12px]/[16px] text-muted-foreground max-sm:text-[13px]/[18px] sm:flex-row sm:items-center sm:gap-[4px]">
-          <StatusDot
-            tone={tone}
-            word={word}
-            className="max-sm:text-[13px]/[18px]"
-          />
-          {machine.silentSince === null || opening ? null : (
-            <span className="whitespace-nowrap">
-              since {formatDayAndClock(machine.silentSince)}
-            </span>
-          )}
+        <span className="flex min-w-0 flex-1 flex-col gap-[2px] sm:flex-row sm:items-center sm:gap-[12px]">
+          <span className="flex min-w-0 flex-col gap-[2px] sm:flex-1">
+            <RowText
+              wrapOnPhone
+              title={machine.name}
+              className="text-[13px] font-medium max-sm:text-[15px]">
+              {machine.name}
+            </RowText>
+            <RowText
+              wrapOnPhone
+              title={machine.address}
+              className="type-mono text-muted-foreground max-sm:text-[13px]">
+              {user}
+              <wbr />
+              {host}
+              <wbr />
+              <span className="whitespace-nowrap">{port}</span>
+            </RowText>
+          </span>
+          <span className="flex shrink-0 items-center gap-[4px] text-[12px]/[16px] text-muted-foreground max-sm:text-[13px]/[18px]">
+            <StatusDot
+              tone={tone}
+              word={word}
+              className="max-sm:text-[13px]/[18px]"
+            />
+            {machine.silentSince === null || opening ? null : (
+              <span className="whitespace-nowrap">
+                since {formatDayAndClock(machine.silentSince)}
+              </span>
+            )}
+          </span>
         </span>
         {remote ? null : (
           <>
@@ -228,7 +241,7 @@ function MachineRow({
               type="button"
               variant="outline"
               size="sm"
-              className="min-w-[76px] shrink-0 max-sm:h-touch"
+              className="min-w-[80px] shrink-0 max-sm:h-touch"
               busy={opening}
               title={
                 silent
@@ -253,26 +266,27 @@ function MachineRow({
           </>
         )}
       </Row>
-      {machine.problem === null ? null : (
-        <Problem problem={machine.problem} fix={machine.fix} />
-      )}
     </li>
   );
 }
 
-/** Why it cannot be opened, and the command for the user's own terminal that fixes it. */
+/**
+ * Why a machine cannot be opened, and the command for the user's own terminal
+ * that fixes it. Under the list, so a machine that stops never moves the
+ * buttons of the others.
+ */
 function Problem({
-  problem,
-  fix,
+  machine: { name, problem, fix },
 }: {
-  problem: string;
-  fix: string | null;
+  machine: MachineView;
 }): React.JSX.Element {
   return (
     <div
       data-slot="machine-problem"
-      className="flex flex-col gap-[6px] px-[14px] pb-[12px] text-[12.5px] text-muted-foreground">
-      <p className="break-words">{problem}</p>
+      className="flex flex-col gap-[6px] px-[14px] text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13px]">
+      <p className="m-0 break-words">
+        <span className="font-medium text-foreground">{name}</span>: {problem}
+      </p>
       {fix === null ? null : (
         <span className="flex min-w-0 items-center gap-[6px] rounded-md bg-accent py-[4px] pr-[4px] pl-[10px]">
           <code

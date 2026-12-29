@@ -106,7 +106,6 @@ describe('Settings → Machines', () => {
       {
         ...BOX,
         status: 'no-answer',
-        problem: 'Nothing answers at me@box.',
         silentSince: new Date(2020, 0, 2, 14, 2).toISOString(),
       },
     ];

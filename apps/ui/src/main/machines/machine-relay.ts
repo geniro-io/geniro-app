@@ -5,7 +5,7 @@ import {
   type MachineIdentity,
 } from '../../shared/machines';
 import { readIdentity } from './machine-answers';
-import type { Tunnel } from './ssh';
+import { NoAnswerError, type Tunnel } from './ssh';
 
 const ANSWER_TIMEOUT_MS = 10_000;
 const MAX_ANSWER_BYTES = 8_192;
@@ -117,7 +117,7 @@ function askIdentity(socket: Socket): Promise<MachineIdentity> {
       finish();
     };
     const fail = (): void =>
-      settle(() => reject(new Error('This machine does not answer.')));
+      settle(() => reject(new NoAnswerError('This machine does not answer.')));
     const onClose = fail;
     const onData = (chunk: Buffer): void => {
       said = Buffer.concat([said, chunk]);

@@ -1,17 +1,16 @@
 ---
 description: Teams page — the builder, versions, based teams, a project's people, the project chat, member sheets
 paths:
-  - 'apps/ui/src/renderer/teams/**'
-  - 'apps/ui/src/renderer/components/instruction-*'
-  - 'apps/ui/src/renderer/components/member-*'
-  - 'apps/ui/src/renderer/components/avatar-*'
-  - 'apps/ui/src/renderer/projects/project-team-*'
-  - 'apps/ui/src/renderer/projects/project-detail*'
-  - 'apps/ui/src/renderer/projects/project-page-slots*'
-  - 'apps/ui/src/renderer/components/stage-graph*'
-  - 'apps/ui/src/renderer/chats/pool-slot-control*'
+  - "apps/ui/src/renderer/teams/**"
+  - "apps/ui/src/renderer/components/instruction-*"
+  - "apps/ui/src/renderer/components/member-*"
+  - "apps/ui/src/renderer/components/avatar-*"
+  - "apps/ui/src/renderer/projects/project-team-*"
+  - "apps/ui/src/renderer/projects/project-detail*"
+  - "apps/ui/src/renderer/projects/project-page-slots*"
+  - "apps/ui/src/renderer/components/stage-graph*"
+  - "apps/ui/src/renderer/chats/pool-slot-control*"
 ---
-
 # Teams
 
 ## Page

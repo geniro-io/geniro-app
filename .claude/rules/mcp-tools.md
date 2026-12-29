@@ -1,10 +1,9 @@
 ---
 description: geniro's own MCP tools — one module, one directory per tool, a shared base class and interface
 paths:
-  - 'apps/daemon/src/v1/mcp/**'
-  - 'apps/daemon/src/v1/agents/utils/host-*.ts'
+  - "apps/daemon/src/v1/mcp/**"
+  - "apps/daemon/src/v1/agents/utils/host-*.ts"
 ---
-
 # geniro's MCP tools
 
 Every tool geniro's own MCP endpoint serves lives in `apps/daemon/src/v1/mcp/tools/<tool-name>/` in one shape, extending the shared base class. (A CLI's slash-command skills, `SkillsService`, are not covered.)

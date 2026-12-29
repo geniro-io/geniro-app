@@ -1,11 +1,10 @@
 ---
 description: Host tools — move_stage and the stage writer, the user's own stage moves, and the stalled-stage nudge
 paths:
-  - 'apps/daemon/src/v1/teams/**/stage*'
-  - 'apps/daemon/src/v1/teams/services/run-team*'
-  - 'apps/daemon/src/v1/mcp/tools/move-stage/**'
+  - "apps/daemon/src/v1/teams/**/stage*"
+  - "apps/daemon/src/v1/teams/services/run-team*"
+  - "apps/daemon/src/v1/mcp/tools/move-stage/**"
 ---
-
 # Host tools — stages
 
 - `StageService` is the ONE writer of `stage_change` rows: a move is checked against the progress folded from every row (`teams/utils/stage-fold.ts`), written, folded into `Run.stageProgress` and announced, all in one chain per run (`RunWriteQueue`, which archiving shares; deleting does not, so a move and a nudge re-read that the run exists), so two agents finishing the same stage cannot both succeed (`STAGE_NOT_CURRENT`). Rules: `teams/utils/stage-validate.ts`, twin of the renderer's. A refusal names its fix.

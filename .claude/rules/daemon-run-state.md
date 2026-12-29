@@ -1,23 +1,22 @@
 ---
 description: Runs and runtime columns — run, node-state and call-context columns, call clock and membership, wall work, payload refs
 paths:
-  - 'apps/daemon/src/v1/runs/**'
-  - 'apps/daemon/src/v1/agents/dao/**'
-  - 'apps/daemon/src/v1/agents/**/run-group*'
-  - 'apps/daemon/src/v1/agents/**/run-hold*'
-  - 'apps/daemon/src/v1/agents/**/run-context*'
-  - 'apps/daemon/src/v1/agents/**/item-call-index*'
-  - 'apps/daemon/src/v1/agents/**/payload-refs*'
-  - 'apps/daemon/src/v1/agents/**/wall-work*'
-  - 'apps/daemon/src/v1/agents/**/call-*'
-  - 'apps/daemon/src/v1/agents/**/collapse-image-blocks*'
-  - 'apps/ui/src/renderer/chats/call-clock*'
-  - 'apps/daemon/src/v1/agents/**/run-teardown*'
-  - 'apps/daemon/src/v1/agents/**/run-kind*'
-  - 'apps/daemon/src/v1/agents/**/item-seq*'
-  - 'apps/daemon/src/v1/agents/**/chat-history*'
+  - "apps/daemon/src/v1/runs/**"
+  - "apps/daemon/src/v1/agents/dao/**"
+  - "apps/daemon/src/v1/agents/**/run-group*"
+  - "apps/daemon/src/v1/agents/**/run-hold*"
+  - "apps/daemon/src/v1/agents/**/run-context*"
+  - "apps/daemon/src/v1/agents/**/item-call-index*"
+  - "apps/daemon/src/v1/agents/**/payload-refs*"
+  - "apps/daemon/src/v1/agents/**/wall-work*"
+  - "apps/daemon/src/v1/agents/**/call-*"
+  - "apps/daemon/src/v1/agents/**/collapse-image-blocks*"
+  - "apps/ui/src/renderer/chats/call-clock*"
+  - "apps/daemon/src/v1/agents/**/run-teardown*"
+  - "apps/daemon/src/v1/agents/**/run-kind*"
+  - "apps/daemon/src/v1/agents/**/item-seq*"
+  - "apps/daemon/src/v1/agents/**/chat-history*"
 ---
-
 # Runs and runtime columns
 
 - `run_groups` (sidebar folders) are runtime state in SQLite, not YAML. `Run.notes` is the user's alone and is never composed into a turn's instructions. A notes write names the text it began from (`base`): one begun from notes another device replaced is refused (`saved: false`, with the notes that stand), and the user picks. What is typed stays on its device (`thread-notes-held.ts`) from the first key until the daemon has stored it or the user gives it up, a pick included. Each browser tab writes a record of its own per thread; a tab opened later works on a copy of what another one left.

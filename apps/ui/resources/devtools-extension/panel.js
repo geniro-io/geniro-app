@@ -54,9 +54,7 @@ function matchesFilter(entry) {
   return (
     entry.message.toLowerCase().includes(needle) ||
     entry.channel.includes(needle) ||
-    JSON.stringify(entry.context ?? {})
-      .toLowerCase()
-      .includes(needle)
+    JSON.stringify(entry.context ?? {}).toLowerCase().includes(needle)
   );
 }
 

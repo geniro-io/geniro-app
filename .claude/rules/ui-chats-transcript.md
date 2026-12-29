@@ -1,10 +1,9 @@
 ---
 description: Chats page — the transcript window, how far a thread was read, new messages and scrolling, a team run's own flow, anchors and run state, jumps, and the one home of each concern
 paths:
-  - 'apps/ui/src/renderer/chats/**'
-  - 'apps/ui/src/renderer/run-settings*'
+  - "apps/ui/src/renderer/chats/**"
+  - "apps/ui/src/renderer/run-settings*"
 ---
-
 # Chats
 
 ## The transcript is a window

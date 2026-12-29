@@ -1,7 +1,7 @@
 ---
 description: Packages vendored from the sibling Geniro repo — keep changes minimal; the deliberate local changes
 paths:
-  - 'packages/**'
+  - "packages/**"
 ---
 
 # A note on vendored packages

@@ -1,10 +1,9 @@
 ---
 description: Storybook story conventions for renderer components
 paths:
-  - 'apps/ui/src/renderer/**/*.stories.tsx'
-  - 'apps/ui/.storybook/**'
+  - "apps/ui/src/renderer/**/*.stories.tsx"
+  - "apps/ui/.storybook/**"
 ---
-
 # Component stories
 
 - `components/catalog-coverage.spec.ts` fails when a component has no story, a story outlives its component, or either is filed outside its namespace (`Primitives/`, `Components/`, `Foundations/`).

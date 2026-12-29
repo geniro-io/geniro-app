@@ -1,38 +1,37 @@
 ---
 description: Chats page — thread UI memory, the thread inspector, browser pane and side panes, what looks redundant but is not, the manager on Chats, the Inbox and what not to reintroduce
 paths:
-  - 'apps/ui/src/renderer/chats/thread-ui-memory*'
-  - 'apps/ui/src/renderer/chats/panel-flags*'
-  - 'apps/ui/src/renderer/chats/agents-panel*'
-  - 'apps/ui/src/renderer/chats/browser/**'
-  - 'apps/ui/src/renderer/chats/goals-history*'
-  - 'apps/ui/src/renderer/chats/details-rows*'
-  - 'apps/ui/src/renderer/terminal/terminal-dock*'
-  - 'apps/ui/src/renderer/chats/notes-dialog*'
-  - 'apps/ui/src/renderer/chats/composer-shelf*'
-  - 'apps/ui/src/renderer/chats/shelf-*'
-  - 'apps/ui/src/renderer/chats/waiting-messages-strip*'
-  - 'apps/ui/src/renderer/chats/plugin-strip*'
-  - 'apps/ui/src/renderer/chats/thread-inspector*'
-  - 'apps/ui/src/renderer/chats/chat-header*'
-  - 'apps/ui/src/renderer/chats/chat-place-menu*'
-  - 'apps/ui/src/renderer/chats/thread-details*'
-  - 'apps/ui/src/renderer/chats/chat-list-*'
-  - 'apps/ui/src/renderer/chats/chat-row-look*'
-  - 'apps/ui/src/renderer/chats/group-header*'
-  - 'apps/ui/src/renderer/chats/subagent-block*'
-  - 'apps/ui/src/renderer/chats/task-list*'
-  - 'apps/ui/src/renderer/chats/scroll-follow*'
-  - 'apps/ui/src/renderer/command-center/**'
-  - 'apps/ui/src/renderer/components/browser-occlusion*'
-  - 'apps/ui/src/renderer/components/color-rename-menu*'
-  - 'apps/ui/src/renderer/chats/screen/use-inspector-panel*'
-  - 'apps/ui/src/renderer/chats/screen/thread-inspector-pane*'
-  - 'apps/ui/src/renderer/chats/screen/use-composer-shelf*'
-  - 'apps/ui/src/renderer/chats/screen/chat-list-*'
-  - 'apps/ui/src/renderer/chats/screen/use-chat-sections*'
+  - "apps/ui/src/renderer/chats/thread-ui-memory*"
+  - "apps/ui/src/renderer/chats/panel-flags*"
+  - "apps/ui/src/renderer/chats/agents-panel*"
+  - "apps/ui/src/renderer/chats/browser/**"
+  - "apps/ui/src/renderer/chats/goals-history*"
+  - "apps/ui/src/renderer/chats/details-rows*"
+  - "apps/ui/src/renderer/terminal/terminal-dock*"
+  - "apps/ui/src/renderer/chats/notes-dialog*"
+  - "apps/ui/src/renderer/chats/composer-shelf*"
+  - "apps/ui/src/renderer/chats/shelf-*"
+  - "apps/ui/src/renderer/chats/waiting-messages-strip*"
+  - "apps/ui/src/renderer/chats/plugin-strip*"
+  - "apps/ui/src/renderer/chats/thread-inspector*"
+  - "apps/ui/src/renderer/chats/chat-header*"
+  - "apps/ui/src/renderer/chats/chat-place-menu*"
+  - "apps/ui/src/renderer/chats/thread-details*"
+  - "apps/ui/src/renderer/chats/chat-list-*"
+  - "apps/ui/src/renderer/chats/chat-row-look*"
+  - "apps/ui/src/renderer/chats/group-header*"
+  - "apps/ui/src/renderer/chats/subagent-block*"
+  - "apps/ui/src/renderer/chats/task-list*"
+  - "apps/ui/src/renderer/chats/scroll-follow*"
+  - "apps/ui/src/renderer/command-center/**"
+  - "apps/ui/src/renderer/components/browser-occlusion*"
+  - "apps/ui/src/renderer/components/color-rename-menu*"
+  - "apps/ui/src/renderer/chats/screen/use-inspector-panel*"
+  - "apps/ui/src/renderer/chats/screen/thread-inspector-pane*"
+  - "apps/ui/src/renderer/chats/screen/use-composer-shelf*"
+  - "apps/ui/src/renderer/chats/screen/chat-list-*"
+  - "apps/ui/src/renderer/chats/screen/use-chat-sections*"
 ---
-
 # Chats — layout, thread UI memory, the manager and the Inbox
 
 A line marked (user decision) is not reopened without asking the user.

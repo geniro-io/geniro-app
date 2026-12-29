@@ -1,16 +1,15 @@
 ---
 description: Stats — usage and activity ledgers, run-outcome upserts, the stats folds, version diffs
 paths:
-  - 'apps/daemon/src/v1/stats/**'
-  - 'apps/daemon/src/v1/agents/**/usage-figures*'
-  - 'apps/daemon/src/v1/agents/**/tool-metric*'
-  - 'apps/daemon/src/v1/agents/**/tool-usage*'
-  - 'apps/daemon/src/v1/agents/**/chat-metrics*'
-  - 'apps/daemon/src/v1/agents/adapters/**/*tool-metric*'
-  - 'apps/daemon/src/v1/teams/**/team-version*'
-  - 'apps/daemon/src/v1/agents/**/run-outcome*'
+  - "apps/daemon/src/v1/stats/**"
+  - "apps/daemon/src/v1/agents/**/usage-figures*"
+  - "apps/daemon/src/v1/agents/**/tool-metric*"
+  - "apps/daemon/src/v1/agents/**/tool-usage*"
+  - "apps/daemon/src/v1/agents/**/chat-metrics*"
+  - "apps/daemon/src/v1/agents/adapters/**/*tool-metric*"
+  - "apps/daemon/src/v1/teams/**/team-version*"
+  - "apps/daemon/src/v1/agents/**/run-outcome*"
 ---
-
 # Stats
 
 ## Whole-history figures

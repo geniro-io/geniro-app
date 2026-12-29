@@ -1,25 +1,24 @@
 ---
 description: Host tools — the sink broker base, tools kept past the turn, receipts, the render tools, show_artifact, propose_plan, notify_user, description audit and member sinks
 paths:
-  - 'apps/daemon/src/v1/mcp/*.ts'
-  - 'apps/daemon/src/v1/mcp/controllers/**'
-  - 'apps/daemon/src/v1/mcp/services/**'
-  - 'apps/daemon/src/v1/mcp/tools/*.ts'
-  - 'apps/daemon/src/v1/mcp/tools/show-*/**'
-  - 'apps/daemon/src/v1/mcp/tools/artifact-answers/**'
-  - 'apps/daemon/src/v1/mcp/tools/propose-plan/**'
-  - 'apps/daemon/src/v1/mcp/tools/notify-user/**'
-  - 'apps/daemon/src/v1/agents/**/host-*'
-  - 'apps/daemon/src/v1/agents/**/*.broker*'
-  - 'apps/daemon/src/v1/agents/**/artifact-*'
-  - 'apps/daemon/src/v1/agents/**/chat-artifacts*'
-  - 'apps/daemon/src/v1/agents/**/gallery-*'
-  - 'apps/daemon/src/v1/agents/**/remote-image*'
-  - 'apps/daemon/src/v1/agents/**/surface*'
-  - 'apps/daemon/src/v1/agents/**/a2ui/**'
-  - 'apps/daemon/src/v1/agents/**/write-containment*'
+  - "apps/daemon/src/v1/mcp/*.ts"
+  - "apps/daemon/src/v1/mcp/controllers/**"
+  - "apps/daemon/src/v1/mcp/services/**"
+  - "apps/daemon/src/v1/mcp/tools/*.ts"
+  - "apps/daemon/src/v1/mcp/tools/show-*/**"
+  - "apps/daemon/src/v1/mcp/tools/artifact-answers/**"
+  - "apps/daemon/src/v1/mcp/tools/propose-plan/**"
+  - "apps/daemon/src/v1/mcp/tools/notify-user/**"
+  - "apps/daemon/src/v1/agents/**/host-*"
+  - "apps/daemon/src/v1/agents/**/*.broker*"
+  - "apps/daemon/src/v1/agents/**/artifact-*"
+  - "apps/daemon/src/v1/agents/**/chat-artifacts*"
+  - "apps/daemon/src/v1/agents/**/gallery-*"
+  - "apps/daemon/src/v1/agents/**/remote-image*"
+  - "apps/daemon/src/v1/agents/**/surface*"
+  - "apps/daemon/src/v1/agents/**/a2ui/**"
+  - "apps/daemon/src/v1/agents/**/write-containment*"
 ---
-
 # Host tools: brokers, render tools, pages
 
 geniro's render and card tools. Layout and wiring: `mcp-tools.md`. Brokers live in `v1/agents/services/` over `HostSinkBroker`.

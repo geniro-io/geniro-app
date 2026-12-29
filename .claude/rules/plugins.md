@@ -1,20 +1,20 @@
 ---
 description: Custom plugins — the plugin folder and its page, approval by exact copy, where a plugin shows, the command runner, buttons, save_plugin and read_plugin, the block and the line above the composer
 paths:
-  - 'apps/daemon/src/v1/plugins/**'
-  - 'apps/daemon/src/v1/mcp/tools/save-plugin/**'
-  - 'apps/daemon/src/v1/mcp/tools/read-plugin/**'
-  - 'apps/daemon/src/v1/agents/**/plugin-proposal*'
-  - 'apps/daemon/src/v1/agents/**/host-plugin*'
-  - 'apps/ui/src/renderer/chats/plugin-*'
-  - 'apps/ui/src/renderer/chats/use-plugin-runs*'
-  - 'apps/ui/src/renderer/components/plugin-summary*'
-  - 'apps/ui/src/renderer/project-plugins/**'
-  - 'apps/ui/src/main/plugin-site-admission*'
-  - 'apps/ui/src/renderer/settings/plugins-*'
-  - 'apps/ui/src/renderer/settings/plugin-data-*'
-  - 'apps/ui/src/renderer/notifications/use-plugin-notifications*'
-  - 'apps/daemon/src/v1/mcp/tools/plugin-item/**'
+  - "apps/daemon/src/v1/plugins/**"
+  - "apps/daemon/src/v1/mcp/tools/save-plugin/**"
+  - "apps/daemon/src/v1/mcp/tools/read-plugin/**"
+  - "apps/daemon/src/v1/agents/**/plugin-proposal*"
+  - "apps/daemon/src/v1/agents/**/host-plugin*"
+  - "apps/ui/src/renderer/chats/plugin-*"
+  - "apps/ui/src/renderer/chats/use-plugin-runs*"
+  - "apps/ui/src/renderer/components/plugin-summary*"
+  - "apps/ui/src/renderer/project-plugins/**"
+  - "apps/ui/src/main/plugin-site-admission*"
+  - "apps/ui/src/renderer/settings/plugins-*"
+  - "apps/ui/src/renderer/settings/plugin-data-*"
+  - "apps/ui/src/renderer/notifications/use-plugin-notifications*"
+  - "apps/daemon/src/v1/mcp/tools/plugin-item/**"
 ---
 
 # Plugins
@@ -52,7 +52,7 @@ A Geniro Plugin is a folder with one shell command and a view or a page of its J
 - The daemon builds one HTML document from the approved copy, its styles, scripts and pictures written in, and serves it at `/v1/plugin-pages/:id` by a 256-bit key; it holds no data. `renderer/chats/plugin-page-frame.tsx` and `utils/plugin-page-script.ts` are twin parsers of its messages, over the frame code published pages use.
 - Scripts run by the hash of their text (`script-src`), so what runs is what was approved. A handler written in the HTML, a remote script or stylesheet, or a script that imports what it names (user decision 2026-12-27: refused, neighbouring files are not bundled in) makes the plugin `invalid`: it would otherwise fail in silence. A dynamic import with a computed address, or of a bare name, is let through: one-file bundles such as pdf.js hold one they never reach, and one that does run fails in the page.
 - The page is read in the daemon's own process, so its cost is bounded by its size: elements nest at most 512 deep, and the scan of its CSS is linear.
-- One id per plugin, built page and network state for the daemon's life, _open_ with its sites only while approved and on, _shut_ otherwise. An id made on each read would reload the page in the middle of a press. The frame is keyed by it: a reused window leaves every button dead.
+- One id per plugin, built page and network state for the daemon's life, *open* with its sites only while approved and on, *shut* otherwise. An id made on each read would reload the page in the middle of a press. The frame is keyed by it: a reused window leaves every button dead.
 - A page is framed at the block's own width (336px in a 360px column) with nothing round it, the width its author is told; so its focus ring is drawn inside each control.
 - A preview (a waiting card, Review) has an id of its own, is always shut, gets only the agent's `sample` and never presses or opens a link. Real data never enters an unapproved page, and a paired device gets a picture of it (`renderPluginPicture`), never its key.
 - A press leaves the page only by the private port Geniro's script took before the page ran, on a click the browser marks as the user's, with the `at` of the data it was drawn from; the host refuses one drawn from older data.

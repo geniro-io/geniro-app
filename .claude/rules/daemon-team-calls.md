@@ -1,21 +1,20 @@
 ---
 description: Team call runtime — call tokens, the call broker, the agent pool and cooldowns, call-tool admission
 paths:
-  - 'apps/daemon/src/v1/teams/**/call-broker*'
-  - 'apps/daemon/src/v1/teams/**/team-executor*'
-  - 'apps/daemon/src/v1/teams/**/pool-cooldowns*'
-  - 'apps/daemon/src/v1/teams/**/agent-pool*'
-  - 'apps/daemon/src/v1/teams/**/turn-semaphore*'
-  - 'apps/daemon/src/v1/teams/**/callee-*'
-  - 'apps/daemon/src/v1/teams/**/caller-key*'
-  - 'apps/daemon/src/v1/teams/**/open-call-work*'
-  - 'apps/daemon/src/v1/teams/teams.types*'
-  - 'apps/daemon/src/auth/call-token*'
-  - 'apps/daemon/src/v1/agents/**/call-seed*'
-  - 'apps/daemon/src/v1/mcp/tools/*-agent/**'
-  - 'apps/daemon/src/v1/mcp/tools/list-agent-threads/**'
+  - "apps/daemon/src/v1/teams/**/call-broker*"
+  - "apps/daemon/src/v1/teams/**/team-executor*"
+  - "apps/daemon/src/v1/teams/**/pool-cooldowns*"
+  - "apps/daemon/src/v1/teams/**/agent-pool*"
+  - "apps/daemon/src/v1/teams/**/turn-semaphore*"
+  - "apps/daemon/src/v1/teams/**/callee-*"
+  - "apps/daemon/src/v1/teams/**/caller-key*"
+  - "apps/daemon/src/v1/teams/**/open-call-work*"
+  - "apps/daemon/src/v1/teams/teams.types*"
+  - "apps/daemon/src/auth/call-token*"
+  - "apps/daemon/src/v1/agents/**/call-seed*"
+  - "apps/daemon/src/v1/mcp/tools/*-agent/**"
+  - "apps/daemon/src/v1/mcp/tools/list-agent-threads/**"
 ---
-
 # Team call runtime
 
 A caller is a conversation, not a member: everything the broker keys uses `callerKey(nodeId, conversationId)`. Never wake a node in a fresh process with no session.

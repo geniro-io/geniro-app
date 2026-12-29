@@ -1,17 +1,16 @@
 ---
 description: Auto-compaction — the percent setting, the CLI control, the compaction inside a turn, the between-turn compact, the first-turn window
 paths:
-  - 'apps/daemon/src/v1/agents/**/auto-compact*'
-  - 'apps/daemon/src/v1/agents/**/first-turn-window*'
-  - 'apps/daemon/src/v1/agents/**/compaction-rows*'
-  - 'apps/daemon/src/v1/agents/**/context-window*'
-  - 'apps/daemon/src/v1/agents/adapters/**/*context-window*'
-  - 'apps/daemon/src/v1/teams/**/team-executor*'
-  - 'apps/ui/src/renderer/chats/auto-compact*'
-  - 'apps/daemon/src/v1/agents/**/partial-stream*'
-  - 'apps/daemon/src/v1/agents/adapters/acp/**'
+  - "apps/daemon/src/v1/agents/**/auto-compact*"
+  - "apps/daemon/src/v1/agents/**/first-turn-window*"
+  - "apps/daemon/src/v1/agents/**/compaction-rows*"
+  - "apps/daemon/src/v1/agents/**/context-window*"
+  - "apps/daemon/src/v1/agents/adapters/**/*context-window*"
+  - "apps/daemon/src/v1/teams/**/team-executor*"
+  - "apps/ui/src/renderer/chats/auto-compact*"
+  - "apps/daemon/src/v1/agents/**/partial-stream*"
+  - "apps/daemon/src/v1/agents/adapters/acp/**"
 ---
-
 # Auto-compaction
 
 One number, `autoCompactPercent` (10–95, null = never), per chat or member. Asked of the CLI where it has a control, performed by geniro where it has none.

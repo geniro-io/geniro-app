@@ -1,13 +1,12 @@
 ---
 description: Placement internals of the menu/popover/dialog/bottom-sheet primitives
 paths:
-  - 'apps/ui/src/renderer/components/ui/menu.tsx'
-  - 'apps/ui/src/renderer/components/ui/popover.tsx'
-  - 'apps/ui/src/renderer/components/ui/dialog.tsx'
-  - 'apps/ui/src/renderer/components/ui/context-menu.tsx'
-  - 'apps/ui/src/renderer/components/ui/bottom-sheet.tsx'
+  - "apps/ui/src/renderer/components/ui/menu.tsx"
+  - "apps/ui/src/renderer/components/ui/popover.tsx"
+  - "apps/ui/src/renderer/components/ui/dialog.tsx"
+  - "apps/ui/src/renderer/components/ui/context-menu.tsx"
+  - "apps/ui/src/renderer/components/ui/bottom-sheet.tsx"
 ---
-
 # Overlay primitives — placement contracts
 
 ## Placement

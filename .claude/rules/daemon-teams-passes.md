@@ -1,10 +1,9 @@
 ---
 description: Teams and passes — the team store, project differences, member health, the one lead, stage passes
 paths:
-  - 'apps/daemon/src/v1/teams/**'
-  - 'apps/daemon/src/v1/agents/**/item-seq*'
+  - "apps/daemon/src/v1/teams/**"
+  - "apps/daemon/src/v1/agents/**/item-seq*"
 ---
-
 # Teams and passes
 
 `v1/teams/` (library: `*.team.yaml` under `<userData>/teams/`).

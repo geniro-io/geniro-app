@@ -1,14 +1,13 @@
 ---
 description: Suggested replies — who writes them, when a model is asked, what is counted
 paths:
-  - 'apps/daemon/src/v1/suggested-replies/**'
-  - 'apps/daemon/src/v1/agents/**/thread-excerpt*'
-  - 'apps/ui/src/main/suggested-replies-config-push*'
-  - 'apps/ui/src/renderer/chats/suggested-reply*'
-  - 'apps/ui/src/renderer/chats/use-suggested-reply*'
-  - 'apps/ui/src/renderer/settings/suggested-replies*'
+  - "apps/daemon/src/v1/suggested-replies/**"
+  - "apps/daemon/src/v1/agents/**/thread-excerpt*"
+  - "apps/ui/src/main/suggested-replies-config-push*"
+  - "apps/ui/src/renderer/chats/suggested-reply*"
+  - "apps/ui/src/renderer/chats/use-suggested-reply*"
+  - "apps/ui/src/renderer/settings/suggested-replies*"
 ---
-
 # Suggested replies
 
 `v1/suggested-replies`: the user's likely next message, asked for by a client that shows the thread. The daemon never asks by itself, so a thread nobody looks at spends nothing.

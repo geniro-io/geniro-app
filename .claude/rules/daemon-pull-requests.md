@@ -1,21 +1,20 @@
 ---
 description: Pull requests and task lists captured from the transcript, following the pull requests a thread opened, and named paths
 paths:
-  - 'apps/daemon/src/v1/agents/**/pull-request-capture*'
-  - 'apps/daemon/src/v1/agents/**/named-paths*'
-  - 'apps/daemon/src/v1/agents/**/run-named-paths*'
-  - 'apps/daemon/src/v1/agents/**/task-list-*'
-  - 'apps/daemon/src/v1/tasks/**/task-merge*'
-  - 'apps/daemon/src/v1/agents/**/pull-request-lifecycle*'
-  - 'apps/daemon/src/v1/agents/**/pull-request-after-done*'
-  - 'apps/daemon/src/v1/agents/**/pull-request-done-marks*'
-  - 'apps/daemon/src/v1/agents/**/pull-request-news*'
-  - 'apps/daemon/src/v1/agents/**/pull-request-fix*'
-  - 'apps/daemon/src/v1/agents/**/pull-request-follow*'
-  - 'apps/daemon/src/v1/runs/entity/pull-request-follow*'
-  - 'apps/daemon/src/v1/pull-requests/**'
+  - "apps/daemon/src/v1/agents/**/pull-request-capture*"
+  - "apps/daemon/src/v1/agents/**/named-paths*"
+  - "apps/daemon/src/v1/agents/**/run-named-paths*"
+  - "apps/daemon/src/v1/agents/**/task-list-*"
+  - "apps/daemon/src/v1/tasks/**/task-merge*"
+  - "apps/daemon/src/v1/agents/**/pull-request-lifecycle*"
+  - "apps/daemon/src/v1/agents/**/pull-request-after-done*"
+  - "apps/daemon/src/v1/agents/**/pull-request-done-marks*"
+  - "apps/daemon/src/v1/agents/**/pull-request-news*"
+  - "apps/daemon/src/v1/agents/**/pull-request-fix*"
+  - "apps/daemon/src/v1/agents/**/pull-request-follow*"
+  - "apps/daemon/src/v1/runs/entity/pull-request-follow*"
+  - "apps/daemon/src/v1/pull-requests/**"
 ---
-
 # Pull requests and task lists
 
 ## Which pull requests are a thread's

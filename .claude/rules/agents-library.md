@@ -1,21 +1,20 @@
 ---
 description: Saved agents and based teams — files, inheritance, places, the split of a team change, calls from a chat, import and export
 paths:
-  - 'apps/daemon/src/v1/agent-library/**'
-  - 'apps/daemon/src/v1/teams/services/team-store*'
-  - 'apps/daemon/src/v1/teams/services/team-overlay*'
-  - 'apps/daemon/src/v1/teams/services/team-library*'
-  - 'apps/daemon/src/v1/teams/services/library-exchange*'
-  - 'apps/daemon/src/v1/teams/services/agent-calls*'
-  - 'apps/daemon/src/v1/teams/services/saved-agent-card*'
-  - 'apps/daemon/src/v1/teams/utils/team-resolve*'
-  - 'apps/daemon/src/v1/teams/utils/team-split*'
-  - 'apps/daemon/src/v1/teams/utils/library-exchange*'
-  - 'apps/daemon/src/v1/migrations/utils/m0009-*'
-  - 'apps/ui/src/renderer/agents/**'
-  - 'apps/ui/src/renderer/teams/team-file*'
+  - "apps/daemon/src/v1/agent-library/**"
+  - "apps/daemon/src/v1/teams/services/team-store*"
+  - "apps/daemon/src/v1/teams/services/team-overlay*"
+  - "apps/daemon/src/v1/teams/services/team-library*"
+  - "apps/daemon/src/v1/teams/services/library-exchange*"
+  - "apps/daemon/src/v1/teams/services/agent-calls*"
+  - "apps/daemon/src/v1/teams/services/saved-agent-card*"
+  - "apps/daemon/src/v1/teams/utils/team-resolve*"
+  - "apps/daemon/src/v1/teams/utils/team-split*"
+  - "apps/daemon/src/v1/teams/utils/library-exchange*"
+  - "apps/daemon/src/v1/migrations/utils/m0009-*"
+  - "apps/ui/src/renderer/agents/**"
+  - "apps/ui/src/renderer/teams/team-file*"
 ---
-
 # Saved agents and based teams
 
 An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a file naming agents (`members[] = {id, uses, changes}`). Everything that runs or shows a team reads it assembled (`TeamStoreService.get`), never the raw file.

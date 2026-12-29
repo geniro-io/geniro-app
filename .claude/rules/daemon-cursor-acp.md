@@ -1,11 +1,10 @@
 ---
 description: ACP and cursor transport — the throwaway config dir, named configurations, ACP sessions, instruction delivery
 paths:
-  - 'apps/daemon/src/v1/agents/adapters/acp/**'
-  - 'apps/daemon/src/v1/agents/adapters/cursor-acp/**'
-  - 'apps/daemon/src/v1/agents/adapters/utils/**'
+  - "apps/daemon/src/v1/agents/adapters/acp/**"
+  - "apps/daemon/src/v1/agents/adapters/cursor-acp/**"
+  - "apps/daemon/src/v1/agents/adapters/utils/**"
 ---
-
 # ACP and cursor transport
 
 `adapters/acp/` is shared by cursor ("Cursor (legacy)" in the UI) and grok (`daemon-grok.md`).

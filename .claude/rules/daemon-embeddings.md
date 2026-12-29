@@ -1,9 +1,8 @@
 ---
 description: Search by meaning — the embedding child, embeddings.db and the fused searches
 paths:
-  - 'apps/daemon/src/v1/embeddings/**'
+  - "apps/daemon/src/v1/embeddings/**"
 ---
-
 # Daemon — search by meaning
 
 `v1/embeddings` serves on-device meaning search for memory, knowledge, chat search and team notes. Electron main downloads the model and pushes `PUT /v1/embeddings/config`; the daemon holds that config in memory only.

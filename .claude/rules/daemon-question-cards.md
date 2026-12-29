@@ -1,19 +1,18 @@
 ---
 description: Question cards — standing ask_user_question cards and deferred questions for team members
 paths:
-  - 'apps/daemon/src/v1/agents/**/standing-questions*'
-  - 'apps/daemon/src/v1/agents/**/host-question*'
-  - 'apps/daemon/src/v1/agents/**/pending-question*'
-  - 'apps/daemon/src/v1/agents/**/card-questions*'
-  - 'apps/daemon/src/v1/agents/**/team-member-questions*'
-  - 'apps/daemon/src/v1/agents/**/unanswerable*'
-  - 'apps/daemon/src/v1/agents/**/user-question*'
-  - 'apps/daemon/src/v1/agents/**/approval-*'
-  - 'apps/daemon/src/v1/teams/**/answer-images*'
-  - 'apps/daemon/src/v1/agents/adapters/**/*question*'
-  - 'apps/daemon/src/v1/mcp/tools/ask-user-question/**'
+  - "apps/daemon/src/v1/agents/**/standing-questions*"
+  - "apps/daemon/src/v1/agents/**/host-question*"
+  - "apps/daemon/src/v1/agents/**/pending-question*"
+  - "apps/daemon/src/v1/agents/**/card-questions*"
+  - "apps/daemon/src/v1/agents/**/team-member-questions*"
+  - "apps/daemon/src/v1/agents/**/unanswerable*"
+  - "apps/daemon/src/v1/agents/**/user-question*"
+  - "apps/daemon/src/v1/agents/**/approval-*"
+  - "apps/daemon/src/v1/teams/**/answer-images*"
+  - "apps/daemon/src/v1/agents/adapters/**/*question*"
+  - "apps/daemon/src/v1/mcp/tools/ask-user-question/**"
 ---
-
 # Question cards
 
 ## One card per question

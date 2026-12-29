@@ -9,7 +9,6 @@ paths:
   - "apps/daemon/src/v1/mcp/tools/publish-action/**"
   - "apps/daemon/src/v1/mcp/tools/remove-action/**"
 ---
-
 # Host tools — agent buttons
 
 `publish_action` / `remove_action` (`ActionBroker` → `ActionPublishService`).

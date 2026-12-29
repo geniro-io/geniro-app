@@ -1,10 +1,9 @@
 ---
 description: Renderer styling — design tokens only, never hardcoded colours
 paths:
-  - 'apps/ui/src/renderer/**'
-  - 'apps/ui/.storybook/**'
+  - "apps/ui/src/renderer/**"
+  - "apps/ui/.storybook/**"
 ---
-
 # Renderer design system — tokens & styling
 
 Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardcode a colour.

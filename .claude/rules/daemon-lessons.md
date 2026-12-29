@@ -1,13 +1,12 @@
 ---
 description: Lessons — reflection runs, the segments runner, proposals, the lessons check and its spend
 paths:
-  - 'apps/daemon/src/v1/lessons/**'
-  - 'apps/daemon/src/v1/agents/**/host-analysis*'
-  - 'apps/daemon/src/v1/mcp/tools/propose-lessons/**'
-  - 'apps/daemon/src/v1/mcp/tools/check-lessons/**'
-  - 'apps/daemon/src/v1/mcp/tools/hidden-lessons-gate*'
+  - "apps/daemon/src/v1/lessons/**"
+  - "apps/daemon/src/v1/agents/**/host-analysis*"
+  - "apps/daemon/src/v1/mcp/tools/propose-lessons/**"
+  - "apps/daemon/src/v1/mcp/tools/check-lessons/**"
+  - "apps/daemon/src/v1/mcp/tools/hidden-lessons-gate*"
 ---
-
 # Lessons
 
 `v1/lessons`: automatic on archive, plus Save lessons now. A reflection is a thread analysis with `Run.analysisPurpose = 'lessons'`, its second-model check `'lessons_check'`. Both share the analysis machinery but never replace, hide or are read as the user's own review (`listReviewAnalysesOf`).

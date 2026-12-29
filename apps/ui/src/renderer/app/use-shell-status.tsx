@@ -9,7 +9,7 @@ import {
 import {
   type AppView,
   type NavDetails,
-  sectionPages,
+  sectionOf,
 } from '../components/nav-rail';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { pushViewOverPage } from '../components/use-phone-back-entry';
@@ -50,9 +50,19 @@ export function useShellStatus({
   daemonParts: DaemonConnectionPart;
   shellActions: ShellActionsPart;
 }) {
-  const { view, taskWaits } = appPages;
+  const {
+    view,
+    setView,
+    taskWaits,
+    shownProjectId,
+    setProjectRequest,
+    shownScheduleId,
+    setScheduleRequest,
+    shownDocumentId,
+    setKnowledgeRequest,
+  } = appPages;
   const { showFirstPage } = windowState;
-  const { forgetJumps } = wayAround;
+  const { forgetJumps, projectPartRef } = wayAround;
   const { apis, client, agentIdentities, remote, needsYou } = shellData;
   const { openView } = startParts;
   const { daemonConnection } = daemonParts;
@@ -160,14 +170,32 @@ export function useShellStatus({
     },
     [view, openView, showFirstPage],
   );
-  /** A press in the menu: its list from its own section, from another one the page with what it keeps. */
+  /** Asks a page that is drawn afresh for what stood open on it when it was left. */
+  const reopenKept = (next: AppView): void => {
+    if (next === 'projects' && shownProjectId !== null) {
+      setProjectRequest({
+        projectId: shownProjectId,
+        section: projectPartRef.current,
+        kept: true,
+      });
+    } else if (next === 'scheduled' && shownScheduleId !== null) {
+      setScheduleRequest({ scheduleId: shownScheduleId });
+    } else if (next === 'knowledge' && shownDocumentId !== null) {
+      setKnowledgeRequest({ documentId: shownDocumentId, kept: true });
+    }
+  };
+  /** A press in the menu: its list from its own section, from another one the page as it was left. */
   const openFromMenu = useLatestCallback(
     (next: AppView): void => {
-      const pages = sectionPages(next);
-      if (pages.length > 1 && pages.some((page) => page.view === view)) {
-        openPage(next);
-      } else {
+      if (sectionOf(next) !== sectionOf(view)) {
+        forgetJumps();
+        reopenKept(next);
+        setView(next);
+      } else if (next === 'chats' || next === 'settings') {
+        // Their list stands beside what is open.
         openView(next);
+      } else {
+        openPage(next);
       }
     },
     [view, openView, openPage],

@@ -159,6 +159,7 @@ export function useWayAround({
     setShownTeamSlug,
     noteShownCard,
     noteProjectPart,
+    projectPartRef,
     settingsBack,
   };
 }

@@ -479,6 +479,7 @@ What the owner decided:
 - **Menu:** 208px, rows of 30, the section's first page is the section's own row, its other pages stand 12px in. A chevron at the right edge opens and folds a section; a press on the name goes there and folds nothing. Tasks and Agents start open. What the owner folded stays folded, over links into the section and restarts, and still shows the row of the page on show.
 - **From the rail the whole menu opens over the page** (chosen out of three drawn; a panel with one section's pages beside its tile was shown and rejected). It covers the rail and the page's edge and moves nothing. It can still be kept open beside the page, and accidental openings by a passing mouse are kept few.
 - **Settings keeps its own column** (owner, verbatim: "We dont need this submenu for serrings - keep sidebar there"), with its groups, search and hide button, and no rows in the menu.
+- **Coming back to a section** through the menu opens the page as it was left: the open project, schedule or document, and Connections still narrowed to the project picked there. A press on the section or row on show goes to its list, a link goes where it says, and what was deleted meanwhile gives way to the list. For the session alone; a phone's tabs are as before.
 
 The team's defaults, which the owner was told about and has not decided:
 

@@ -15,7 +15,7 @@ import { showInTopLayer, TOP_LAYER_PANEL } from './ui/top-layer';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 import { useFocusOverSwap } from './use-main-menu';
-import { type Point, POINTER_GRACE_MS, pointOf } from './use-pointer-grace';
+import { type Point, pointOf, usePointerGrace } from './use-pointer-grace';
 
 /** How long the mouse lies still on the rail before the menu opens. */
 export const OPEN_REST_MS = 400;
@@ -95,7 +95,7 @@ function RailMenu({
     at: Point;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
-  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const grace = usePointerGrace();
   const mouse = useRef<Point | null>(null);
   /** Set where the mouse pressed a tile or closed the menu: it opens none until it leaves the rail. */
   const quietAt = useRef<Point | null>(null);
@@ -107,12 +107,6 @@ function RailMenu({
   const stopRest = useLatestCallback((): void => {
     clearTimeout(rest.current?.timer);
     rest.current = null;
-  }, []);
-  const stay = useLatestCallback((): void => {
-    if (leaving.current !== null) {
-      clearTimeout(leaving.current);
-      leaving.current = null;
-    }
   }, []);
 
   const open = useLatestCallback(
@@ -137,7 +131,7 @@ function RailMenu({
   );
 
   const close = useLatestCallback((): void => {
-    stay();
+    grace.stop();
     const held = document.activeElement?.closest<HTMLElement>(
       '[data-nav], [data-nav-fold]',
     );
@@ -150,7 +144,7 @@ function RailMenu({
     quietAt.current =
       box !== undefined && at !== null && at.x < box.right ? at : null;
     setOpened(null);
-  }, [stay]);
+  }, [grace]);
 
   const isOpen = opened !== null;
   const openedBy = opened?.by;
@@ -219,7 +213,7 @@ function RailMenu({
     const leave = (): void => {
       dropAim();
       mouse.current = null;
-      leaving.current ??= setTimeout(close, POINTER_GRACE_MS);
+      grace.away(close);
     };
     const follow = (event: PointerEvent): void => {
       if (event.pointerType !== 'mouse') {
@@ -231,7 +225,7 @@ function RailMenu({
         if (aimedFrom !== null && movedFrom(aimedFrom, at) >= STILL_PX) {
           dropAim();
         }
-        stay();
+        grace.stop();
       } else {
         leave();
       }
@@ -249,14 +243,8 @@ function RailMenu({
       document.removeEventListener('pointerover', follow);
       page.removeEventListener('pointerleave', leave);
     };
-  }, [openedBy, aimedFrom, close, stay]);
-  useEffect(
-    () => () => {
-      stopRest();
-      stay();
-    },
-    [stopRest, stay],
-  );
+  }, [openedBy, aimedFrom, close, grace]);
+  useEffect(() => stopRest, [stopRest]);
 
   const go = (next: AppView): void => {
     close();

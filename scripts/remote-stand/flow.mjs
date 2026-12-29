@@ -10,14 +10,11 @@
  * It puts up a stand of its own and takes it down, unless told to keep it.
  */
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
-import { delimiter, join, resolve } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { parseArgs, promisify } from 'node:util';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { playModel, until, withStands } from './own-stands.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -28,37 +25,12 @@ if (archive === undefined) {
   throw new Error('use: flow.mjs <geniro-server-….tar.gz> [--keep]');
 }
 
-const STAND = join(import.meta.dirname, 'remote-stand.mjs');
 const UI = join(import.meta.dirname, '..', '..', 'apps', 'ui');
-const NAME = `flow-${randomBytes(6).toString('hex')}`;
-const WAIT_MS = 180_000;
 const COMMAND =
   'echo ran >> ~/began; while [ ! -e ~/go ]; do sleep 1; done; echo finished';
 const ASKED = `@@ Bash ${JSON.stringify({ command: COMMAND })}\n@@ say All of it is done.`;
 
 const step = (text) => console.log(`- ${text}`);
-
-async function until(what, read) {
-  for (const end = Date.now() + WAIT_MS; ;) {
-    const answer = await read();
-    if (answer) {
-      return answer;
-    }
-    if (Date.now() > end) {
-      throw new Error(`never came: ${what}`);
-    }
-    await sleep(500);
-  }
-}
-
-async function freePort() {
-  const probe = createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address();
-  probe.close();
-  await once(probe, 'close');
-  return port;
-}
 
 const { runnerImport } = await import(
   createRequire(join(UI, 'package.json')).resolve('vite')
@@ -147,38 +119,10 @@ function launch() {
   };
 }
 
-const port = await freePort();
 let mac = null;
-let ours = false;
-try {
-  step(
-    'a machine with systemd and sshd, and Geniro installed on it by install.sh',
-  );
-  const { address, path } = JSON.parse(
-    execFileSync(
-      process.execPath,
-      [
-        STAND,
-        'up',
-        NAME,
-        '--port',
-        String(port),
-        '--memory',
-        '3g',
-        '--archive',
-        resolve(archive),
-      ],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
-    ),
-  );
-  ours = true;
-  process.env.PATH = `${path}${delimiter}${process.env.PATH}`;
-  const run = promisify(execFile);
-  const there = async (script) =>
-    (await run(join(path, 'ssh'), [address, script])).stdout.trim();
-  await there(
-    'printf "ANTHROPIC_BASE_URL=http://127.0.0.1:8099\\nCLAUDE_CODE_OAUTH_TOKEN=any-words\\n" >> ~/.config/geniro/server.env; mkdir -p ~/work; sudo systemctl restart geniro',
-  );
+
+async function scenario([{ address, there }]) {
+  await playModel(there);
   assert.equal(
     await there(
       "ss -Hltn | awk '{print $4}' | grep -v ':22$' | grep -cv '^127\\.' || true",
@@ -246,14 +190,13 @@ try {
     seqs,
     [...new Set(seqs)].sort((a, b) => a - b),
   );
-  console.log('ok');
+}
+
+try {
+  step(
+    'a machine with systemd and sshd, and Geniro installed on it by install.sh',
+  );
+  await withStands([{ archive, memory: '3g' }], values.keep, scenario);
 } finally {
   mac?.service.stop();
-  if (!ours) {
-    console.log('no stand was put up');
-  } else if (values.keep) {
-    console.log(`kept: ${NAME} on port ${port}`);
-  } else {
-    execFileSync(process.execPath, [STAND, 'down', NAME], { stdio: 'inherit' });
-  }
 }

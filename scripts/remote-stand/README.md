@@ -26,6 +26,12 @@ node scripts/remote-stand/flow.mjs release/server/geniro-server-0.1.0-linux-arm6
 
 It puts up a stand of its own and goes from the installer to a turn that outlives a restart: `install.sh` under systemd, the app's own code adding and opening the machine over `ssh`, a turn of the real Claude Code cut off by `systemctl restart` while the Mac is away, and the same session finding it finished, with no message and no command twice. It ends with `ok` or the step that failed, and takes the stand down (`--keep` leaves it). CI does not run it: run it after a change to `main/machines/`, `src/server/` or `scripts/server/`.
 
+```bash
+node scripts/remote-stand/program-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
+```
+
+The same for a program: two stands of its own, a server and a machine without Geniro. There the `geniro` command of the archive signs in through that machine's own `ssh` with a key read from stdin, starts a chat, answers a question and a command, is left, watches on and has its `ssh` cut; what it was told is compared with the server's database. Run it after a change to `packages/client/`, `main/remote/api-gate.ts` or the daemon's `v1/external-api/`.
+
 ## The Docker machine is shared
 
 Every project on this Mac runs its containers in one virtual machine.

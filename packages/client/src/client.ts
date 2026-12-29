@@ -30,7 +30,12 @@ export interface GeniroClientOptions {
   key: string;
 }
 
-export interface RepeatOptions {
+export interface CallOptions {
+  /** Gives the call up. What had already left for Geniro may still be done there. */
+  signal?: AbortSignal;
+}
+
+export interface RepeatOptions extends CallOptions {
   /** The same one again means the same start or message again, never a second one. Left out, one is made up. */
   idempotencyKey?: string;
 }
@@ -47,25 +52,28 @@ export class GeniroClient {
 
   start(
     { agent, project, message }: StartInput,
-    { idempotencyKey = crypto.randomUUID() }: RepeatOptions = {},
+    { idempotencyKey = crypto.randomUUID(), signal }: RepeatOptions = {},
   ): Promise<Chat> {
     return this.json('POST', 'chats', {
       body: { agent, project, message },
       idempotencyKey,
+      signal,
     });
   }
 
   list(
     query: { project?: string; limit?: number; before?: string } = {},
+    { signal }: CallOptions = {},
   ): Promise<ChatPage> {
-    return this.json('GET', 'chats', { query });
+    return this.json('GET', 'chats', { query, signal });
   }
 
   read(
     id: string,
     query: { after?: number; limit?: number } = {},
+    { signal }: CallOptions = {},
   ): Promise<ChatReading> {
-    return this.json('GET', chatPath(id), { query });
+    return this.json('GET', chatPath(id), { query, signal });
   }
 
   /**
@@ -109,11 +117,12 @@ export class GeniroClient {
   send(
     id: string,
     message: string,
-    { idempotencyKey = crypto.randomUUID() }: RepeatOptions = {},
+    { idempotencyKey = crypto.randomUUID(), signal }: RepeatOptions = {},
   ): Promise<Sent> {
     return this.json('POST', `${chatPath(id)}/messages`, {
       body: { message },
       idempotencyKey,
+      signal,
     });
   }
 
@@ -121,16 +130,24 @@ export class GeniroClient {
     id: string,
     question: string,
     answer: Answer,
+    { signal }: CallOptions = {},
   ): Promise<{ status: ChatStatus }> {
     return this.json('POST', `${chatPath(id)}/answers`, {
       body: { question, ...answer },
+      signal,
     });
   }
 
   /** `stopped` is false when nothing was running. */
-  stop(id: string): Promise<{ stopped: boolean }> {
+  stop(
+    id: string,
+    { signal }: CallOptions = {},
+  ): Promise<{ stopped: boolean }> {
     // Never repeated by itself: the second answer would say that nothing ran.
-    return this.json('POST', `${chatPath(id)}/stop`, { tries: 1 });
+    return this.json('POST', `${chatPath(id)}/stop`, {
+      tries: 1,
+      signal,
+    });
   }
 
   private async *connection(
@@ -176,6 +193,7 @@ export class GeniroClient {
           throw this.unreachable(error);
         })) as T;
       } catch (error) {
+        request.signal?.throwIfAborted();
         if (
           !(error instanceof GeniroError && error.passes) ||
           failures >= tries
@@ -183,7 +201,7 @@ export class GeniroClient {
           throw error;
         }
       }
-      await sleep(pauseAfter(failures));
+      await sleep(pauseAfter(failures), undefined, { signal: request.signal });
     }
   }
 
@@ -247,7 +265,7 @@ interface Asked {
   query?: Record<string, string | number | undefined>;
   body?: unknown;
   idempotencyKey?: string;
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 function chatPath(id: string): string {

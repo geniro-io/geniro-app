@@ -101,7 +101,9 @@ async function login(at: Login['at'], io: Console): Promise<number> {
   if (!/^[\x21-\x7e]+$/.test(key)) {
     throw new UsageError('geniro login reads one access key from stdin');
   }
-  await withClient({ at, key }, (client) => client.list({ limit: 1 }));
+  await withClient({ at, key }, (client) =>
+    client.list({ limit: 1 }, { signal: io.left }),
+  );
   await io.logins.write({ at, key });
   io.note('Signed in.\n');
   return EXIT.done;
@@ -144,17 +146,24 @@ class Session {
 
   async run(command: ChatCommand): Promise<number> {
     const { client } = this;
+    const { left: signal } = this.io;
     switch (command.name) {
       case 'chat': {
         const { name: _name, ...asked } = command;
-        const { id } = await client.start(asked);
+        const { id } = await this.landed(
+          client.start(asked, { signal }),
+          'The chat may have started all the same: geniro list',
+        );
         if (!this.json) {
           this.io.note(`Chat ${id}\n`);
         }
         return this.follow(id, -1, { ownWords: false });
       }
       case 'send': {
-        const { seq }: Sent = await client.send(command.chat, command.message);
+        const { seq }: Sent = await this.landed(
+          client.send(command.chat, command.message, { signal }),
+          mayHaveArrived(command.chat),
+        );
         return this.follow(command.chat, seq);
       }
       case 'watch':
@@ -163,7 +172,7 @@ class Session {
         return this.read(command.chat);
       case 'list': {
         const { name: _name, ...query } = command;
-        const { chats, next } = await client.list(query);
+        const { chats, next } = await client.list(query, { signal });
         for (const chat of chats) {
           this.io.out(this.json ? line(chat) : chatLine(chat));
         }
@@ -174,16 +183,36 @@ class Session {
       }
       case 'answer':
         return this.told(
-          await client.answer(command.chat, command.question, command.answer),
+          await this.landed(
+            client.answer(command.chat, command.question, command.answer, {
+              signal,
+            }),
+            mayHaveArrived(command.chat),
+          ),
           'Answered.',
         );
       case 'stop': {
-        const stopped = await client.stop(command.chat);
+        const stopped = await this.landed(
+          client.stop(command.chat, { signal }),
+          mayHaveArrived(command.chat),
+        );
         return this.told(
           stopped,
           stopped.stopped ? 'Stopped.' : 'Nothing was running.',
         );
       }
+    }
+  }
+
+  /** What the reader left waiting for may be done already, so they are told where to look. */
+  private async landed<T>(asked: Promise<T>, look: string): Promise<T> {
+    try {
+      return await asked;
+    } catch (error) {
+      if (this.io.left.aborted) {
+        this.io.note(`\nYou left before Geniro answered. ${look}\n`);
+      }
+      throw error;
     }
   }
 
@@ -194,10 +223,11 @@ class Session {
 
   private async read(id: string): Promise<number> {
     for (let after = -1; ;) {
-      const { events, next } = await this.client.read(id, {
-        after,
-        limit: 200,
-      });
+      const { events, next } = await this.client.read(
+        id,
+        { after, limit: 200 },
+        { signal: this.io.left },
+      );
       for (const event of events) {
         this.io.out(this.json ? line(event) : eventText(event));
       }
@@ -288,12 +318,16 @@ class Session {
         return;
       }
       try {
-        await this.client.answer(
-          id,
-          data.id,
-          event === 'question'
-            ? { answer: said }
-            : { allow: /^y(es)?$/i.test(said.trim()) },
+        await this.landed(
+          this.client.answer(
+            id,
+            data.id,
+            event === 'question'
+              ? { answer: said }
+              : { allow: /^y(es)?$/i.test(said.trim()) },
+            { signal: this.io.left },
+          ),
+          mayHaveArrived(id),
         );
       } catch (error) {
         // Someone was quicker in Geniro: what they answered is what counts.
@@ -304,6 +338,10 @@ class Session {
       }
     }
   }
+}
+
+function mayHaveArrived(chat: string): string {
+  return `It may have arrived all the same: geniro watch ${chat}`;
 }
 
 function line(value: object): string {

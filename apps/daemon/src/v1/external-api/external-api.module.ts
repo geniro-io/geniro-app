@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AgentLibraryModule } from '../agent-library/agent-library.module';
 import { AgentsModule } from '../agents/agents.module';
+import { MachinesModule } from '../machines/machines.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { TeamsModule } from '../teams/teams.module';
@@ -15,6 +16,7 @@ import { ExternalEventsService } from './services/external-events.service';
   imports: [
     AgentLibraryModule,
     AgentsModule,
+    MachinesModule,
     NotificationsModule,
     ProjectsModule,
     TeamsModule,

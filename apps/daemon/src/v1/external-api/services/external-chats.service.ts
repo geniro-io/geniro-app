@@ -21,11 +21,13 @@ import { readCardOrigin } from '../../agents/utils/card-origin';
 import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
 import { isChatRun } from '../../agents/utils/run-kind';
 import { readStartedBy } from '../../agents/utils/started-by';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import { AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import { AnswerImagesService } from '../../teams/services/answer-images.service';
+import { RunMessagesService } from '../../teams/services/run-messages.service';
 import { TeamExecutorService } from '../../teams/services/team-executor.service';
 import type {
   AccessKey,
@@ -74,7 +76,17 @@ export class ExternalChatsService {
     private readonly executor: TeamExecutorService,
     private readonly answers: AnswerImagesService,
     private readonly events: ExternalEventsService,
-  ) {}
+    private readonly messages: RunMessagesService,
+    private readonly acts: MachineActs,
+  ) {
+    this.acts.answers('programSend', (chatId, { text, messageId }) =>
+      this.sendHere(chatId, text, messageId),
+    );
+    this.acts.answers('programAnswer', (chatId, { kind: _, ...request }) =>
+      this.answerHere(chatId, request),
+    );
+    this.acts.answers('programStop', (chatId) => this.stopHere(chatId));
+  }
 
   /** Where a new chat will work, asked before its start so the caller can read what the folder has checked out. */
   async startFolder(
@@ -147,7 +159,7 @@ export class ExternalChatsService {
     // Before the rows: a turn it says is over has all of them below.
     const chat = await this.wireOf(chatId);
     const page = await this.events.page(chatId, after, limit);
-    return { chat, waiting: this.events.waiting(chatId), ...page };
+    return { chat, waiting: await this.events.waiting(chatId), ...page };
   }
 
   /** The chat, or `404 CHAT_NOT_FOUND`: a team's run and Geniro's own chats are none of a program's. */
@@ -165,13 +177,30 @@ export class ExternalChatsService {
     idempotencyKey: string,
     message: string,
   ): Promise<ExternalSent> {
+    await this.require(chatId);
+    return this.acts.ask(chatId, {
+      kind: 'programSend',
+      text: message,
+      messageId: messageIdOf(key, chatId, idempotencyKey),
+    });
+  }
+
+  private async sendHere(
+    chatId: string,
+    message: string,
+    messageId: string,
+  ): Promise<ExternalSent> {
     const run = await this.require(chatId);
-    const { seq } = await this.deliver(
-      run,
-      message,
-      messageIdOf(key, chatId, idempotencyKey),
-    );
+    const { seq } = await this.deliver(run, message, messageId);
     return { id: chatId, status: await this.statusOf(chatId), seq };
+  }
+
+  async answer(
+    chatId: string,
+    request: AnswerExternal,
+  ): Promise<ExternalAnswered> {
+    await this.require(chatId);
+    return this.acts.ask(chatId, { kind: 'programAnswer', ...request });
   }
 
   /**
@@ -179,7 +208,7 @@ export class ExternalChatsService {
    * kind of card it is is judged by where the card was raised, before anything
    * is answered: every other card is a person's in Geniro.
    */
-  async answer(
+  private async answerHere(
     chatId: string,
     request: AnswerExternal,
   ): Promise<ExternalAnswered> {
@@ -220,6 +249,11 @@ export class ExternalChatsService {
   }
 
   async stop(chatId: string): Promise<ExternalStopped> {
+    await this.require(chatId);
+    return this.acts.ask(chatId, { kind: 'programStop' });
+  }
+
+  private async stopHere(chatId: string): Promise<ExternalStopped> {
     const run = await this.require(chatId);
     const { cancelled } =
       run.teamId === null
@@ -316,26 +350,11 @@ export class ExternalChatsService {
       );
     }
     try {
-      if (run.teamId === null) {
-        return await this.chats.sendMessage(run.id, message, [], {
-          clientMessageId: messageId,
-          byPerson: true,
-        });
-      } else {
-        return await this.executor.sendMessage(
-          run.id,
-          message,
-          [],
-          messageId,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          false,
-          undefined,
-          true,
-        );
-      }
+      return await this.messages.sendHere(run, {
+        text: message,
+        byPerson: true,
+        messageId,
+      });
     } catch (error) {
       if (error instanceof ConflictException) {
         if (error.errorCode === 'RUN_BUSY') {
@@ -470,7 +489,7 @@ export class ExternalChatsService {
       id: wire.id,
       status: externalStatusOf(
         wire.status,
-        this.approvals.awaitingFor(wire.id) !== null,
+        this.approvals.awaitingFor(wire.id) !== null || awaitsThere(wire),
       ),
       title: wire.title,
       agent: this.agentOf(wire),
@@ -500,6 +519,11 @@ export class ExternalChatsService {
     }
     return state.status;
   }
+}
+
+/** A copy holds no open card, only its machine's word that there is one. */
+function awaitsThere({ machine, awaiting }: RunWire): boolean {
+  return (machine ?? null) !== null && (awaiting ?? null) !== null;
 }
 
 function keyReused(): ConflictException {

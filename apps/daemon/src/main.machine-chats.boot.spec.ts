@@ -720,6 +720,76 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(attended(runId)).toBe(1);
   });
 
+  it('gives a program its documented actions there, within its key', async () => {
+    const program = (
+      right: 'read' | 'run',
+      method: string,
+      path: string,
+      body?: unknown,
+      number: string = randomUUID(),
+    ) =>
+      ask(mac, method, `/api/v1/chats/${path}`, body, {
+        'idempotency-key': number,
+        'x-geniro-key': Buffer.from(
+          JSON.stringify({ id: KEY_ID, name: 'Nightly', right }),
+        ).toString('base64url'),
+      });
+    const read = async (runId: string) =>
+      (await program('run', 'GET', runId)).body;
+
+    const runId = await start(`WORK ${join(root, 'never-done')}`);
+    await same(runId);
+    expect((await program('read', 'POST', `${runId}/stop`)).status).toBe(403);
+    expect(await row(server, runId)).toMatchObject({ status: 'running' });
+    expect(await program('run', 'POST', `${runId}/stop`)).toMatchObject({
+      status: 200,
+      body: { stopped: true },
+    });
+    await vi.waitFor(async () =>
+      expect((await row(server, runId)).status).toBe('cancelled'),
+    );
+    await vi.waitFor(async () =>
+      expect((await read(runId)).chat.status).toBe('stopped'),
+    );
+
+    const number = randomUUID();
+    const send = () =>
+      program('run', 'POST', `${runId}/messages`, { message: 'ASK' }, number);
+    const sent = await send();
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    expect((await send()).body.seq).toBe(sent.body.seq);
+    const question = await vi.waitFor(async () => {
+      const { chat, waiting } = await read(runId);
+      expect(chat.status).toBe('waiting');
+      expect(waiting).toMatchObject([{ event: 'question' }]);
+      return waiting[0].data.id as string;
+    });
+    const answered = await program('run', 'POST', `${runId}/answers`, {
+      question,
+      answer: 'Switch to UTC',
+    });
+    expect(answered.status, JSON.stringify(answered.body)).toBe(202);
+    await settled(runId);
+    await same(runId);
+    expect(JSON.stringify(itemsOf('mac', runId))).toContain('Heard: ');
+    expect((await read(runId)).waiting).toEqual([]);
+
+    const locked = await start('RUN make');
+    await vi.waitFor(async () =>
+      expect((await read(locked)).waiting).toMatchObject([
+        { event: 'approval', data: { text: 'make' } },
+      ]),
+    );
+    const [{ data }] = (await read(locked)).waiting;
+    expect(
+      await program('run', 'POST', `${locked}/answers`, {
+        question: data.id,
+        answer: 'Yes, and always',
+      }),
+    ).toMatchObject({ status: 400 });
+    await program('run', 'POST', `${locked}/stop`);
+  });
+
   it('goes on in the thread a card’s lost start made there, and makes no second one', async () => {
     const card = await ask(mac, 'POST', '/v1/tasks', {
       projectId: await projectAt('lost'),

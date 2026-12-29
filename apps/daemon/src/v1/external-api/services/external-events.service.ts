@@ -10,8 +10,18 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { itemToWire } from '../../agents/utils/item-wire';
+import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
+import {
+  type MachineState,
+  readMachineState,
+} from '../../machines/utils/machine-state';
 import { WsPresenceService } from '../../notifications/services/ws-presence.service';
-import type { ExternalState, NumberedEvent } from '../external-api.types';
+import type {
+  ExternalEventBody,
+  ExternalState,
+  ExternalWaiting,
+  NumberedEvent,
+} from '../external-api.types';
 import { externalEventOf, waitingOf } from '../utils/external-event';
 import { externalStatusOf } from '../utils/external-status';
 
@@ -86,18 +96,65 @@ export class ExternalEventsService {
   /** Null once the chat is gone. */
   async state(runId: string): Promise<ExternalState | null> {
     const run = await this.runs.getById(runId, this.em.fork());
-    return run === null
-      ? null
-      : {
-          status: externalStatusOf(
-            run.status,
-            this.approvals.awaitingFor(runId) !== null,
-          ),
-          waiting: this.waiting(runId),
-        };
+    if (run === null) {
+      return null;
+    }
+    const there = readMachineState(run.remoteState ?? null);
+    const waiting =
+      there === null
+        ? this.openHere(runId)
+        : await this.openThere(runId, there);
+    return {
+      status: externalStatusOf(
+        run.status,
+        there === null
+          ? this.approvals.awaitingFor(runId) !== null
+          : isAwaited(there),
+      ),
+      waiting,
+    };
   }
 
-  waiting(runId: string): ExternalState['waiting'] {
+  async waiting(runId: string): Promise<ExternalState['waiting']> {
+    return (await this.state(runId))?.waiting ?? [];
+  }
+
+  /**
+   * The cards of a chat another machine runs, off the copy's own rows, so they
+   * never run ahead of the events read beside them.
+   */
+  private async openThere(
+    runId: string,
+    there: MachineState,
+  ): Promise<ExternalState['waiting']> {
+    if (!isAwaited(there)) {
+      return [];
+    }
+    const rows = await this.items.rowsOfKinds(
+      runId,
+      ['approval_request', 'approval_verdict'],
+      undefined,
+      this.em.fork(),
+    );
+    const open = new Map<string, NumberedEvent>();
+    for (const row of rows) {
+      const id = asRecord(parseJsonColumn(row.payload))?.id;
+      if (typeof id !== 'string') {
+        continue;
+      }
+      const event = externalEventOf(itemToWire(row));
+      if (row.kind === 'approval_request' && event !== null) {
+        open.set(id, event);
+      } else {
+        open.delete(id);
+      }
+    }
+    return [...open.values()].flatMap(({ seq: _, at: __, ...event }) =>
+      isWaiting(event) ? [event] : [],
+    );
+  }
+
+  private openHere(runId: string): ExternalState['waiting'] {
     return this.approvals.listByRun(runId).map((card) =>
       waitingOf(card.origin, {
         id: card.requestId,
@@ -215,6 +272,18 @@ export class ExternalEventsService {
       }
     }
   }
+}
+
+function isAwaited({ wire }: MachineState): boolean {
+  return (wire.awaiting ?? null) !== null;
+}
+
+function isWaiting(event: ExternalEventBody): event is ExternalWaiting {
+  return (
+    event.event === 'question' ||
+    event.event === 'approval' ||
+    event.event === 'waiting_in_geniro'
+  );
 }
 
 /** Counts what happened to a chat, so nothing that came while its rows were read is slept through. */

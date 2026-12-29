@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { CardOrigin } from '../../agents/utils/card-origin';
+import { noMachineActs } from '../../machines/__tests__/no-machine-acts';
 import { ExternalChatsService } from './external-chats.service';
 
 const RUN = '7b1ab30a-6f0c-4a8e-9f61-3f2f7ec5a001';
@@ -44,6 +45,8 @@ beforeEach(() => {
     {
       state: () => Promise.resolve({ status: 'running', waiting: [] }),
     } as never,
+    {} as never,
+    noMachineActs(),
   );
 });
 

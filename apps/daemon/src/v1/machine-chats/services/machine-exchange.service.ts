@@ -5,6 +5,7 @@ import { Injectable } from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
+  InternalException,
   NotFoundException,
 } from '@packages/common';
 
@@ -60,8 +61,30 @@ export class MachineExchangeService {
     };
   }
 
-  /** Starts the chat as it was put together elsewhere; this library and its projects' instructions take no part. */
-  async start({
+  /**
+   * Starts the chat as it was put together elsewhere; this library and its
+   * projects' instructions take no part. The asker drops a start it is refused,
+   * so an error after the chat was made is never answered as a refusal.
+   */
+  async start(asked: MachineStart): Promise<CopyPage> {
+    try {
+      return await this.make(asked);
+    } catch (error) {
+      const runId = asked.chat?.runId ?? asked.team?.runId;
+      if (
+        runId !== undefined &&
+        (await this.rows.runRow(runId)) !== undefined
+      ) {
+        throw new InternalException(
+          'MACHINE_START_UNFINISHED',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async make({
     format,
     projectInstructions,
     chat,

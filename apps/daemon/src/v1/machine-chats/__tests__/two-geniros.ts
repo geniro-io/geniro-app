@@ -23,13 +23,15 @@ export const SOURCE = {
  * back between them; `loseCopies` leaves that many asks for a copy unanswered;
  * `holdCopy` keeps the next copy back until it is let go; `facts` stands in
  * for what the server says it speaks; `loseStart` breaks the next answer to a
- * start off after its headers, and with `cut` takes the way there with it.
+ * start off after its headers, and with `cut` takes the way there with it;
+ * `failStart` answers the next start with an error once the server made it.
  */
 export class Gateway {
   readonly session = randomUUID();
   readonly seen: { method: string; path: string; via: unknown }[] = [];
   readonly calls: { channel: string; args: unknown[] }[] = [];
   private startLost: { cut: boolean } | null = null;
+  private startFailed = false;
   facts: { status: number; body: unknown } | null = null;
   private left: number | null = null;
   private lost = 0;
@@ -101,6 +103,18 @@ export class Gateway {
               asked();
             }
             void released.then(() => {
+              if (this.startFailed && path === '/v1/machine-exchange/chats') {
+                this.startFailed = false;
+                answer.resume().on('end', () => {
+                  outgoing.writeHead(500, {
+                    'content-type': 'application/json',
+                  });
+                  outgoing.end(
+                    JSON.stringify({ code: 'INTERNAL_SERVER_ERROR' }),
+                  );
+                });
+                return;
+              }
               outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
               if (
                 this.startLost !== null &&
@@ -186,6 +200,10 @@ export class Gateway {
 
   loseStart(cut = false): void {
     this.startLost = { cut };
+  }
+
+  failStart(): void {
+    this.startFailed = true;
   }
 
   holdCopy(): { asked: Promise<void>; release: () => void } {

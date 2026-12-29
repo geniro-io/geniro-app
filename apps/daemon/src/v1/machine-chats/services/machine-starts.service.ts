@@ -401,6 +401,7 @@ export class MachineStartsService implements OnModuleInit {
     { link, worker, source, mac, ask }: Start,
   ): Promise<void> {
     const from = placeSourceOf(source, link.name);
+    let reached: 'placing' | 'asking' | 'copying' = 'placing';
     try {
       const start = ask(await this.placement.place(link, runId, from));
       await this.asked.save({
@@ -411,6 +412,7 @@ export class MachineStartsService implements OnModuleInit {
         mac: JSON.stringify(mac),
         source: JSON.stringify(from),
       });
+      reached = 'asking';
       const page = CopyPageSchema.parse(
         await this.client.json(link, {
           method: 'POST',
@@ -424,15 +426,20 @@ export class MachineStartsService implements OnModuleInit {
           timeoutMs: START_TIMEOUT_MS,
         }),
       );
+      reached = 'copying';
       await this.copies.adopt(link, page, { mac, source: from });
     } catch (error) {
-      if (error instanceof MachineRefusal) {
+      // The start is dropped only where no chat can have been made of it: a 5xx may follow the making.
+      if (
+        error instanceof MachineRefusal &&
+        (reached === 'placing' || (reached === 'asking' && error.status < 500))
+      ) {
         await this.asked.forget(runId);
         await this.placement.release(link, runId);
-        throw asHttp(error);
+      } else {
+        setImmediate(() => void this.findUnheard());
       }
-      setImmediate(() => void this.findUnheard());
-      throw error;
+      throw error instanceof MachineRefusal ? asHttp(error) : error;
     }
     await this.asked.forget(runId);
     this.sockets.sync();

@@ -494,6 +494,18 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(again.body.id).toBe(runId);
   });
 
+  it('lists a chat the server made though it answered the start with an error, and starts no second one', async () => {
+    const runId = randomUUID();
+    gateway.failStart();
+    expect((await askToStart(runId)).status).toBe(500);
+    await listed(runId);
+
+    const again = await askToStart(runId);
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body.id).toBe(runId);
+    expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
+  });
+
   it('lists a chat the server started though this Mac could not write it at first', async () => {
     const runId = randomUUID();
     const database = new DatabaseSync(join(root, 'mac', 'geniro.db'));

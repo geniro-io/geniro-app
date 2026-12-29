@@ -5,7 +5,7 @@
 
 ### Fixed
 
-- Usage, and a team’s statistics, opened while the connection was down fill in by themselves once it is back
+- Usage, and a team’s results, opened while the connection was down fill in by themselves once it is back
 - **Settings → Usage:** a failed refresh is said at the foot of the page, with Retry, and moves none of the figures
 - **Settings → Usage:** the Total of a single day is a point, not a slope that no figure stands behind
 - A long tool or connection name in a table of tools is shown whole on a phone

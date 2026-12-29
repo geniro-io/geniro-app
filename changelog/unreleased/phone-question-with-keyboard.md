@@ -1,7 +1,7 @@
 ### Improved
 
-- On a phone, while you type an answer to a question, the chat's name and Back stay on screen, the answer field and its buttons stand right above the keyboard, and the question scrolls above them. The message box and the "Waiting on you" row step aside until the keyboard is away.
-- On a phone, a waiting question folds to one line while you type a message; press the line to go back to it.
+- On a phone, while you type an answer to a question, the chat's name and Back stay on screen, the answer field and its buttons stand right above the keyboard, and the question scrolls above them.
+- On a phone, **Write a message instead** folds a waiting question to one line; press the line to go back to it.
 
 ### Fixed
 

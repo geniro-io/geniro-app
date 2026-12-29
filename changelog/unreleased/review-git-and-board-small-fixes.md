@@ -1,7 +1,7 @@
 ### Improved
 
 - A review of more than 50 comments goes out 50 at a time instead of being refused, and the rest stay drafts
-- A finished card whose worktree was kept says why on the board
+- When a finished task's separate copy is kept, a notice says why
 - A pull request in a repository your account cannot open says you have no access instead of a failed read
 - A pull request whose status could not be read says why on its row, on a phone too
 
@@ -16,7 +16,7 @@
 - An archived thread's review no longer offers to edit, resolve or send comments
 - The changes screen reads folders where git is told to colour everything, and leaves out worktrees standing inside the folder
 - A monitor that could not be stopped says why under its row, and an open command closes when you go to another thread
-- The timeline offers Retry after a failed read and shows goals you close yourself
+- A chat's History offers Retry after a failed read and shows goals you close yourself
 - The side panel says why a thread's processes could not be read
 - Team notes that were all replaced no longer read as hidden by a filter
 - A branch that shares its name with a tag shows, switches and pulls under its own name

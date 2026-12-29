@@ -1,3 +1,3 @@
 ### Fixed
 
-- Closing an agent page or the Inbox leaves you on the thread you were on. It could open another thread, even one you had archived.
+- Closing an agent's page or Needs you (it was the Inbox) leaves you on the chat you were on. It could open another chat, even one you had archived.

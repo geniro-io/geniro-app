@@ -10,14 +10,31 @@ import { WhatsNewDialog } from './whats-new-dialog';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const NOTED: ChangelogRelease = {
-  version: '1.4.0',
+const release = (
+  version: string,
+  notes: string | undefined,
+  noteImages: string[] = [],
+): ChangelogRelease => ({
+  version,
   date: '2026-04-01',
-  notes:
-    'A lead.\n\n## Highlights\n\n### Talk to your agents\nPress the microphone.\n\n![Row](./assets/row.png)',
-  noteImages: ['./assets/row.png'],
-  sections: [{ kind: 'new', entries: [{ text: 'Dictation' }] }],
-};
+  notes,
+  noteImages,
+  sections: [
+    { kind: 'fixed', entries: [{ text: `**Small:** fix of ${version}` }] },
+  ],
+});
+
+const NEWER = release(
+  '1.4.0',
+  'A lead.\n\n## Highlights\n\n### Talk to your agents\nPress the microphone. Nothing is sent.\n\n![Row](./assets/row.png)\n\n### Goals\nGive a goal.\n\n![Goals](./assets/goals.png)',
+  ['./assets/row.png', './assets/goals.png'],
+);
+const OLDER = release(
+  '1.3.0',
+  'A lead.\n\n## Highlights\n\n### Linked files\nOpen a file.\n\n![Files](./assets/files.png)',
+  ['./assets/files.png'],
+);
+const PATCH = release('1.4.1', 'Only a lead.');
 
 let container: HTMLDivElement;
 let root: Root;
@@ -33,16 +50,16 @@ afterEach(() => {
   container.remove();
 });
 
-function render(release: ChangelogRelease) {
+function render(...releases: ChangelogRelease[]) {
   const onClose = vi.fn();
   const onOpenFullChangelog = vi.fn();
   act(() =>
     root.render(
       <WhatsNewDialog
         open
-        releases={[release]}
+        releases={releases}
         changes={23}
-        current="1.4.0"
+        current="1.4.1"
         onClose={onClose}
         onOpenFullChangelog={onOpenFullChangelog}
       />,
@@ -51,10 +68,14 @@ function render(release: ChangelogRelease) {
   return { onClose, onOpenFullChangelog };
 }
 
-const picture = (): string | null | undefined =>
-  document
-    .querySelector('[data-slot="whats-new-picture"]')
-    ?.getAttribute('src');
+const content = (): HTMLElement =>
+  document.querySelector<HTMLElement>('[data-slot="whats-new"]')!;
+const texts = (selector: string): (string | null)[] =>
+  [...content().querySelectorAll(selector)].map((node) => node.textContent);
+const pictures = (): (string | null)[] =>
+  [...content().querySelectorAll('img')].map((node) =>
+    node.getAttribute('src'),
+  );
 
 function press(label: string): void {
   const button = [...document.querySelectorAll('button')].find(
@@ -64,13 +85,42 @@ function press(label: string): void {
 }
 
 describe('WhatsNewDialog', () => {
-  it('shows one highlight with its picture, and leads to all the changes by their number', () => {
-    const { onClose, onOpenFullChangelog } = render(NOTED);
+  it('shows every highlight of every missed release in full, newest first, nothing folded and no patch line in the way', () => {
+    render(PATCH, NEWER, OLDER);
 
-    expect(
-      document.querySelector('[data-slot="whats-new"] h3')?.textContent,
-    ).toBe('Talk to your agents');
-    expect(picture()).toBe('./assets/row.png');
+    expect(texts('h3')).toEqual([
+      'Talk to your agents',
+      'Goals',
+      'Linked files',
+    ]);
+    expect(pictures()).toEqual([
+      './assets/row.png',
+      './assets/goals.png',
+      './assets/files.png',
+    ]);
+    expect(content().textContent).toContain(
+      'Press the microphone. Nothing is sent.',
+    );
+    expect(texts('header')).toEqual(['1.4.0Apr 1, 2026', '1.3.0Apr 1, 2026']);
+    expect(content().querySelector('details, [aria-expanded]')).toBeNull();
+    expect(content().textContent).not.toContain('fix of');
+  });
+
+  it('names no version over the only release it shows', () => {
+    render(PATCH, NEWER);
+
+    expect(texts('h3')).toEqual(['Talk to your agents', 'Goals']);
+    expect(texts('header')).toEqual([]);
+  });
+
+  it('lists the small changes when no release has a highlight', () => {
+    render(PATCH, release('1.4.0', undefined));
+
+    expect(texts('li')).toEqual(['Small: fix of 1.4.1', 'Small: fix of 1.4.0']);
+  });
+
+  it('leads to all the changes by their number, and closes on Got it', () => {
+    const { onClose, onOpenFullChangelog } = render(NEWER);
 
     press('All 23 changes');
     expect(onOpenFullChangelog).toHaveBeenCalledTimes(1);
@@ -79,10 +129,16 @@ describe('WhatsNewDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('never fetches a picture the build did not carry', () => {
-    render({ ...NOTED, noteImages: [] });
+  it('opens with the focus on the text, so the keys scroll it and none of them presses a button', () => {
+    render(NEWER);
 
-    expect(document.querySelector('[data-slot="whats-new"] img')).toBeNull();
+    expect(document.activeElement).toBe(content());
+  });
+
+  it('never fetches a picture the build did not carry', () => {
+    render({ ...NEWER, noteImages: ['./assets/goals.png'] });
+
+    expect(pictures()).toEqual(['./assets/goals.png']);
     expect(document.body.textContent).toContain('Press the microphone.');
   });
 });

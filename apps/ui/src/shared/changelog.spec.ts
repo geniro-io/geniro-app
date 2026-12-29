@@ -6,7 +6,7 @@ import {
   parseChangelog,
   parseFragment,
   planWhatsNew,
-  releaseHighlight,
+  releaseNews,
   renderChangelog,
 } from './changelog';
 
@@ -405,7 +405,79 @@ describe('planWhatsNew', () => {
   });
 });
 
-describe('releaseHighlight', () => {
+describe('planWhatsNew over the window that showed one highlight', () => {
+  const noted = (version: string): ChangelogRelease => ({
+    ...release(version),
+    notes: `Lead.\n\n## Highlights\n\n### News of ${version}\nWords.`,
+  });
+  const releases = [
+    noted('1.452.0'),
+    release('1.451.2', 'fixed'),
+    { ...release('1.451.1', 'fixed'), notes: 'Only a lead.' },
+    noted('1.451.0'),
+    { ...release('1.450.0-beta.170'), prerelease: true },
+    noted('1.450.0'),
+    noted('1.449.0'),
+    release('1.448.6'),
+  ];
+  const shown = (
+    lastSeen: string | null,
+    current: string,
+    onboardingComplete = true,
+  ): (string | null)[] =>
+    planWhatsNew({
+      releases,
+      lastSeen,
+      current,
+      isPackaged: true,
+      onboardingComplete,
+    }).show.map(({ version }) => version);
+
+  const MISSED = ['1.451.1', '1.451.0', '1.450.0'];
+
+  it('shows each missed release once to a profile that skipped them, whatever beta it ran', () => {
+    expect(shown('1.449.0', '1.450.0-beta.170')).toEqual([]);
+    expect(shown('1.449.0', '1.451.1')).toEqual(MISSED);
+  });
+
+  it.each(['1.450.0', '1.451.0'])(
+    'shows both once more to a profile that recorded %s in the old window',
+    (lastSeen) => {
+      const plan = planWhatsNew({
+        releases,
+        lastSeen,
+        current: '1.451.1',
+        isPackaged: true,
+        onboardingComplete: true,
+      });
+
+      expect(plan.show.map(({ version }) => version)).toEqual(MISSED);
+      expect(plan.changes).toBe(3);
+      expect(shown(plan.record, '1.451.1')).toEqual([]);
+      expect(shown(plan.record, '1.451.2')).toEqual(['1.451.2']);
+    },
+  );
+
+  it('still shows them when the first release with the new window was skipped too', () => {
+    expect(shown('1.451.0', '1.452.0')).toEqual([
+      '1.452.0',
+      '1.451.2',
+      ...MISSED,
+    ]);
+  });
+
+  it('leaves older records and fresh installs as they were', () => {
+    expect(shown('1.448.6', '1.451.1')).toEqual([...MISSED, '1.449.0']);
+    expect(shown(null, '1.451.1', false)).toEqual([]);
+  });
+
+  it('reaches back to the newest highlights for a profile with no record, so a patch does not hide them', () => {
+    expect(shown(null, '1.451.2')).toEqual(['1.451.2', '1.451.1', '1.451.0']);
+    expect(shown(null, '1.452.0')).toEqual(['1.452.0']);
+  });
+});
+
+describe('releaseNews', () => {
   const NOTE = `A short lead.
 
 ## Highlights
@@ -413,43 +485,65 @@ describe('releaseHighlight', () => {
 ### Talk instead of typing
 Press the microphone and talk. **Nothing** is sent.
 
+Your Mac turns it into words.
+
 ![Dictation settings](./assets/dictation.png)
 
 ### A second one
-Not this.
+Words only.
 
 ## Also new
+
+### Not a highlight
 - A line`;
 
-  it('is the first highlight of the newest note, its picture apart from its words', () => {
+  it('is every highlight of every release that has them, the picture apart from the words', () => {
     expect(
-      releaseHighlight([
-        release('1.5.1', 'fixed'),
+      releaseNews([
+        {
+          ...release('1.5.1', 'fixed'),
+          notes: 'Only a lead.\n\n## Fixed\n- A',
+        },
         { ...release('1.5.0'), notes: NOTE },
-        { ...release('1.4.0'), notes: '### Older' },
+        release('1.4.1'),
+        {
+          ...release('1.4.0'),
+          notes: '## Highlights\r\n\r\n### Older\r\nOld.',
+        },
       ]),
-    ).toEqual({
-      title: 'Talk instead of typing',
-      text: 'Press the microphone and talk. **Nothing** is sent.',
-      picture: { src: './assets/dictation.png', alt: 'Dictation settings' },
-    });
+    ).toEqual([
+      {
+        version: '1.5.0',
+        date: '2026-01-01',
+        highlights: [
+          {
+            title: 'Talk instead of typing',
+            text: 'Press the microphone and talk. **Nothing** is sent.\n\nYour Mac turns it into words.',
+            picture: {
+              src: './assets/dictation.png',
+              alt: 'Dictation settings',
+            },
+          },
+          { title: 'A second one', text: 'Words only.', picture: null },
+        ],
+      },
+      {
+        version: '1.4.0',
+        date: '2026-01-01',
+        highlights: [{ title: 'Older', text: 'Old.', picture: null }],
+      },
+    ]);
   });
 
   it('reads the address a packaged build writes in angle brackets', () => {
     const src = 'file:///Applications/Geniro%20(1).app/assets/row.png';
     expect(
-      releaseHighlight([
-        { ...release('1.5.0'), notes: `### Rows\n![The row](<${src}>)` },
-      ])?.picture,
+      releaseNews([
+        {
+          ...release('1.5.0'),
+          notes: `## Highlights\n\n### Rows\n![The row](<${src}>)`,
+        },
+      ])[0]?.highlights[0]?.picture,
     ).toEqual({ src, alt: 'The row' });
-  });
-
-  it('is the newest release’s first change when no release has a note with a highlight', () => {
-    expect(
-      releaseHighlight([
-        { ...release('1.5.0', 'fixed'), notes: 'Only a lead.' },
-        release('1.4.0'),
-      ]),
-    ).toEqual({ title: 'entry 1.5.0', text: '', picture: null });
   });
 });

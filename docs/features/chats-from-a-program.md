@@ -13,7 +13,7 @@ Let a script, a scheduled job or another program of yours start a chat, follow i
 
 - **The address works on this Mac only.** It stands under the keys. It is not on your network and not on the link outside your Wi-Fi.
 - **Revoke** ends a key at once, with everything it had open. The chats it started stay.
-- What only you may decide stays in Geniro: a plan, a card that changes your settings, a secret. The program is told that the chat waits for you there.
+- What only you may decide stays in Geniro: a change of a file, a plan, a card that changes your settings, a secret. The program is told that the chat waits for you there.
 
 ## From a console
 
@@ -35,6 +35,8 @@ The key is kept in the Keychain on a Mac, and on Linux in `~/.config/geniro/cred
 ```bash
 curl http://127.0.0.1:51234/api/v1/chats -H "Authorization: Bearer $GENIRO_KEY"
 ```
+
+A monitor needs no key: `/health/check` at the same address answers 200 while Geniro is ready for programs.
 
 ## On your own server
 

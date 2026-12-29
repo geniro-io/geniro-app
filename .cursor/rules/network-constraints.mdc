@@ -138,8 +138,9 @@ User decision 2026-12-28. `main/remote/api-gate.ts`, the daemon's `v1/external-a
 
 - A key opens `/api/v1` and nothing else: seven actions on chats, never the daemon's other routes, `/ws` or the gateway's own. A missing, unknown and revoked key get one 401. The right `read` starts and answers nothing.
 - On a Mac it is a loopback listener of its own (`local-api.ts`), there only while `Settings.remoteWorkEnabled` is on and a key exists. The LAN gateway and the tunnel answer 404 on `/api`. On a server the gateway, itself on loopback, answers it.
+- `GET /health/check` answers there too, without a key: whether the daemon is ready, and nothing else.
 - `Host` and `Origin` are checked as on the gateway. The daemon gets the key's id, name and right in `x-geniro-key`, never the key; whatever a client sent under that name is dropped, and no answer carries the daemon's token.
-- A program names a saved agent or a CLI and a project, never a folder, a permission mode or a team. It may answer a question without a secret field and allow a CLI's own command once. Every other card is the user's: where a card is put up it names its origin, and a new kind is closed until that is decided (`ANSWER_IN_GENIRO`).
+- A program names a saved agent or a CLI and a project, never a folder, a permission mode or a team. It may answer a question without a secret field and allow a CLI's own shell command once. Every other card is the user's, the CLI's own ask to read or change a file included: where a card is put up it names its origin, and a new kind is closed until that is decided (`ANSWER_IN_GENIRO`).
 - Revoking a key ends every stream it holds. Keys are made on the Mac or by a server's owner; a paired device lists and revokes them.
 - The `geniro` command and `packages/client` reach only the address the user logged in to: `https`, or `http` on loopback, never through a redirect. `--ssh` is the user's own `ssh`, for as long as the command runs (item 12's limits).
 

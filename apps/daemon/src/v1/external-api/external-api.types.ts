@@ -66,7 +66,7 @@ export const ExternalApprovalSchema = z
   .object({
     id: z.string().describe('What an answer names in `question`'),
     tool: z.string(),
-    text: z.string().describe('The command or the file it is about'),
+    text: z.string().describe('The command it asks to run'),
   })
   .meta({ id: 'Approval' });
 

@@ -10,7 +10,7 @@ const meta = {
     place: { ...CURSOR_CLOUD, hasKey: false },
     api: {
       setCloudKey: () => Promise.resolve({ enabled: true, places: [] }),
-      removeCloudKey: () => Promise.resolve({ enabled: true, places: [] }),
+      closeClouds: () => Promise.resolve({ closed: true, chats: [] }),
     },
     sharedWith: [],
     guest: false,

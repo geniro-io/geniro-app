@@ -114,6 +114,7 @@ import { ChatUploadStoreService } from './services/chat-upload-store.service';
 import { ChatWaterfallService } from './services/chat-waterfall.service';
 import { CliSessionsService } from './services/cli-sessions.service';
 import { CloudChatsService } from './services/cloud-chats.service';
+import { CloudClosingService } from './services/cloud-closing.service';
 import { CLOUD_SECRETS_PLACE, CloudKeys } from './services/cloud-keys.service';
 import { CodeModeBroker } from './services/code-mode.broker';
 import { CodeStampService } from './services/code-stamp.service';
@@ -804,6 +805,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
     CloudKeys,
     CloudChatsService,
+    CloudClosingService,
     {
       // Every CLI the daemon drives, each built by its own `forDaemon` — which
       // is where that CLI decides its directories, its stores and its probes.

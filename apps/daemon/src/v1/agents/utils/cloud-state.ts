@@ -59,7 +59,7 @@ const CloudStateSchema = z.object({
   sending: z.boolean().default(false),
   /** Messages sent into the turn, until a run after `runId` is known to have taken them. */
   deliveries: z.array(CloudDeliverySchema).default([]),
-  /** The user's Stop has yet to be confirmed. */
+  /** The user's Stop has yet to be confirmed; kept on a chat whose turn ended without it. */
   stopping: z.boolean().default(false),
   outcome: CloudOutcomeSchema.nullable().catch(null).default(null),
 });

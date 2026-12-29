@@ -15,11 +15,17 @@
 
 import * as runtime from '../runtime';
 import type {
+  CloseCloudsDto,
+  ClosedCloudsDto,
   CloudKeyDto,
   CloudModelsDto,
   CloudPlacesDto,
   RemoteWorkConfigDto,
 } from '../models/index';
+
+export interface CloudsApiCloseCloudsRequest {
+    closeCloudsDto: CloseCloudsDto;
+}
 
 export interface CloudsApiListCloudModelsRequest {
     agent: string;
@@ -38,6 +44,53 @@ export interface CloudsApiSetRemoteWorkRequest {
  * 
  */
 export class CloudsApi extends runtime.BaseAPI {
+
+    /**
+     * 
+     */
+    async closeCloudsRaw(requestParameters: CloudsApiCloseCloudsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ClosedCloudsDto>> {
+        if (requestParameters['closeCloudsDto'] == null) {
+            throw new runtime.RequiredError(
+                'closeCloudsDto',
+                'Required parameter "closeCloudsDto" was null or undefined when calling closeClouds().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/clouds/close`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['closeCloudsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async closeClouds(requestParameters: CloudsApiCloseCloudsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ClosedCloudsDto> {
+        const response = await this.closeCloudsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
 
     /**
      * 
@@ -122,43 +175,6 @@ export class CloudsApi extends runtime.BaseAPI {
      */
     async listClouds(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CloudPlacesDto> {
         const response = await this.listCloudsRaw(initOverrides);
-        return await response.value();
-    }
-
-    /**
-     * 
-     */
-    async removeCloudKeyRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CloudPlacesDto>> {
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/clouds/key`;
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'DELETE',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async removeCloudKey(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CloudPlacesDto> {
-        const response = await this.removeCloudKeyRaw(initOverrides);
         return await response.value();
     }
 

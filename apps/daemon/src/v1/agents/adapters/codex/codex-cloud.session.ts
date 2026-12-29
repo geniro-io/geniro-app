@@ -201,6 +201,7 @@ class CodexCloudTurn implements AgentTurnHandle {
     this.state = {
       ...this.state,
       sending: true,
+      stopping: false,
       outcome: null,
       url: CODEX_CLOUD_URL,
     };
@@ -325,7 +326,7 @@ class CodexCloudTurn implements AgentTurnHandle {
       if (this.stopWasTaken(exit)) {
         this.end({ type: 'turn_cancelled' });
       } else {
-        this.outcome('not-confirmed', STOP_NOT_CONFIRMED);
+        this.stopNotConfirmed();
       }
     } else if (/waiting for approval or user input/.test(this.stderr)) {
       this.outcome('asked');
@@ -368,10 +369,15 @@ class CodexCloudTurn implements AgentTurnHandle {
   private interrupt(child: SpawnedProcess): void {
     child.kill('SIGINT');
     const deadline = setTimeout(() => {
-      this.outcome('not-confirmed', STOP_NOT_CONFIRMED);
+      this.stopNotConfirmed();
       this.dismiss(child);
     }, STOP_WAIT_MS);
     void this.gone.then(() => clearTimeout(deadline));
+  }
+
+  private stopNotConfirmed(): void {
+    this.state = { ...this.state, stopping: !this.ended };
+    this.outcome('not-confirmed', STOP_NOT_CONFIRMED);
   }
 
   /** Ends the watcher here. The agent in the cloud works on. */

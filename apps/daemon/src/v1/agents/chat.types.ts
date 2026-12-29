@@ -5645,6 +5645,41 @@ export const RunCloudSchema = z
   .meta({ id: 'RunCloud' });
 export type RunCloud = z.infer<typeof RunCloudSchema>;
 
+/** Turning remote work off, or taking the key away, while agents may work there. */
+export const CloseCloudsSchema = z.object({
+  what: z.enum(['remote-work', 'key']),
+  shown: z
+    .array(z.string())
+    .max(1_000)
+    .default([])
+    .describe(
+      'The chats the user was shown and agreed to stop. One not among them is answered back, and nothing is stopped',
+    ),
+  sure: z
+    .boolean()
+    .default(false)
+    .describe('The user looked at the ones whose stop nobody confirmed'),
+});
+export type CloseClouds = z.infer<typeof CloseCloudsSchema>;
+
+export const UnfinishedCloudChatSchema = z
+  .object({
+    runId: z.string(),
+    title: z.string().nullable(),
+    cloud: RunCloudSchema,
+    stop: z
+      .enum(['working', 'unconfirmed'])
+      .describe('`unconfirmed`: it was told to stop and never said it did'),
+  })
+  .meta({ id: 'UnfinishedCloudChat' });
+export type UnfinishedCloudChat = z.infer<typeof UnfinishedCloudChatSchema>;
+
+export const ClosedCloudsSchema = z.object({
+  closed: z.boolean().describe('False: everything is as it was'),
+  chats: z.array(UnfinishedCloudChatSchema).describe('What keeps it open'),
+});
+export type ClosedClouds = z.infer<typeof ClosedCloudsSchema>;
+
 /**
  * How many kept processes a user may allow (`Settings.keptSessionLimit`), and
  * the floor of the automatic ceiling too: below two there is no point keeping

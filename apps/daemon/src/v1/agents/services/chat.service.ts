@@ -3460,12 +3460,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   /**
    * Watches the turn a cloud went on with while no daemon was here. Nothing is
    * sent: the vendor's own record says what was missed and how it ended.
+   * `ended` watches one whose turn is over here and whose Stop was never
+   * confirmed: the turn asks for the stop again.
    */
-  async watchCloud(runId: string): Promise<void> {
+  async watchCloud(
+    runId: string,
+    { ended = false }: { ended?: boolean } = {},
+  ): Promise<void> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (
-      run?.status !== 'running' ||
+      run === null ||
+      (run.status === 'running') === ended ||
       run.teamId !== null ||
       !isCloudRun(run) ||
       this.registry.has(runId)

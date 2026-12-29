@@ -52,7 +52,9 @@ export class CloudChatsService {
   /** What the windows last heard of each chat's place: most rows change nothing they show. */
   private readonly told = new Map<string, string>();
   /** Chats with a turn in a cloud, which needs this Mac awake for nothing. */
-  private readonly working = new Set<string>();
+  private readonly working = new Map<string, Promise<void>>();
+  /** CLIs whose cloud is being closed: no new turn starts there meanwhile. */
+  private readonly closing = new Set<AgentKind>();
   private readonly changed = new Set<() => void>();
 
   constructor(
@@ -122,8 +124,42 @@ export class CloudChatsService {
             : 'Cursor could not be asked about this key. Try again',
         );
       });
+    await this.assertFollows(key);
     await this.keys.write(key);
     this.announceChange();
+  }
+
+  /** A key of another account would leave the agents under this one where nothing here can stop them. */
+  private async assertFollows(key: string): Promise<void> {
+    if ((await this.keys.read()) === null) {
+      return;
+    }
+    const client = new CloudAgentsClient({
+      baseUrl: environment.cloudApiUrl,
+      key: async () => key,
+    });
+    const agents = this.agentsOfKey();
+    for (const run of await this.runs.listUnfinishedInCloud(this.em.fork())) {
+      const state = readCloudState(run.remoteState);
+      if (!state?.agentId || !agents.includes(state.agent)) {
+        continue;
+      }
+      await client.agent(state.agentId).catch((error: unknown) => {
+        if (
+          error instanceof CloudApiError &&
+          [401, 403, 404].includes(error.status)
+        ) {
+          throw new ConflictException(
+            'CLOUD_KEY_OTHER_ACCOUNT',
+            'This key is of another account, and an agent still works under the one you have. Remove that key first: Geniro stops its agents',
+          );
+        }
+        throw new BadRequestException(
+          'CLOUD_NOT_REACHED',
+          'Cursor could not be asked about this key. Try again',
+        );
+      });
+    }
   }
 
   async removeKey(): Promise<void> {
@@ -213,12 +249,7 @@ export class CloudChatsService {
     if (cloud.kind === 'unavailable') {
       return;
     }
-    if (!this.enabled) {
-      throw new ConflictException(
-        'REMOTE_WORK_OFF',
-        `This runs in ${cloud.label}, and remote work is turned off in Settings → General`,
-      );
-    }
+    this.assertOpen(agent, cloud.label);
     if (cloud.kind === 'agents-api' && (await this.keys.read()) === null) {
       throw new ConflictException(
         'CLOUD_KEY_MISSING',
@@ -234,6 +265,21 @@ export class CloudChatsService {
     }
   }
 
+  private assertOpen(agent: AgentKind, label: string): void {
+    if (!this.enabled) {
+      throw new ConflictException(
+        'REMOTE_WORK_OFF',
+        `This runs in ${label}, and remote work is turned off in Settings → General`,
+      );
+    }
+    if (this.closing.has(agent)) {
+      throw new ConflictException(
+        'CLOUD_UNAVAILABLE',
+        `${label} cannot be used: its agents are being stopped`,
+      );
+    }
+  }
+
   /** What the next turn of a cloud chat is given; undefined for one on this Mac. */
   async turnOf(
     runId: string,
@@ -243,6 +289,13 @@ export class CloudChatsService {
     const state = readCloudState(run?.remoteState ?? null);
     if (run === null || state === null) {
       return undefined;
+    }
+    if (!attach) {
+      const { cloud } = this.adapters.for(state.agent).getConfig();
+      this.assertOpen(
+        state.agent,
+        cloud.kind === 'unavailable' ? state.agent : cloud.label,
+      );
     }
     return {
       state,
@@ -269,11 +322,54 @@ export class CloudChatsService {
 
   /** Counts a turn as the cloud's until it is over. */
   holdWhile(runId: string, turn: Promise<void>): void {
-    this.working.add(runId);
+    this.working.set(runId, turn);
     void turn.finally(() => {
-      this.working.delete(runId);
-      this.told.delete(runId);
+      if (this.working.get(runId) === turn) {
+        this.working.delete(runId);
+        this.told.delete(runId);
+      }
     });
+  }
+
+  /** Resolves once the turn this chat has in a cloud is over, its last write included. */
+  async turnEnd(runId: string): Promise<void> {
+    await this.working.get(runId)?.catch(() => undefined);
+  }
+
+  /** Lets no turn start in these clouds until the answer is called. */
+  shut(agents: readonly AgentKind[]): () => void {
+    const shut = agents.filter((agent) => !this.closing.has(agent));
+    shut.forEach((agent) => this.closing.add(agent));
+    return () => shut.forEach((agent) => this.closing.delete(agent));
+  }
+
+  /** The CLIs that have a cloud. */
+  agents(): AgentKind[] {
+    return [...this.adapters.all()].flatMap(([agent, adapter]) =>
+      adapter.getConfig().cloud.kind === 'unavailable' ? [] : [agent],
+    );
+  }
+
+  /** Those whose cloud the user's one key opens. */
+  agentsOfKey(): AgentKind[] {
+    return this.agents().filter(
+      (agent) =>
+        this.adapters.for(agent).getConfig().cloud.kind === 'agents-api',
+    );
+  }
+
+  /** The user looked for themselves: a stop nobody confirmed is asked about no more. */
+  async forgetStop(runId: string): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runs.getById(runId, em);
+    const state = readCloudState(run?.remoteState ?? null);
+    if (state !== null) {
+      await this.runs.updateWithoutActivity(
+        runId,
+        { remoteState: JSON.stringify({ ...state, stopping: false }) },
+        em,
+      );
+    }
   }
 
   isWorkingInCloud(runId: string): boolean {

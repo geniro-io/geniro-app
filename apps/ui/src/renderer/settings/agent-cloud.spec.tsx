@@ -16,21 +16,23 @@ const openRoot = mountRoots();
 function mount(over: { place?: CloudPlace; guest?: boolean } = {}): {
   container: HTMLElement;
   setCloudKey: ReturnType<typeof vi.fn>;
+  closeClouds: ReturnType<typeof vi.fn>;
 } {
   const setCloudKey = vi.fn().mockResolvedValue(undefined);
+  const closeClouds = vi.fn().mockResolvedValue({ closed: true, chats: [] });
   const { root, container } = openRoot();
   act(() => {
     root.render(
       <AgentCloud
         place={{ ...CURSOR_CLOUD, hasKey: false }}
-        api={{ setCloudKey, removeCloudKey: vi.fn() }}
+        api={{ setCloudKey, closeClouds }}
         sharedWith={[]}
         guest={false}
         {...over}
       />,
     );
   });
-  return { container, setCloudKey };
+  return { container, setCloudKey, closeClouds };
 }
 
 const button = (at: HTMLElement, name: string): HTMLButtonElement | undefined =>
@@ -71,6 +73,22 @@ describe('AgentCloud', () => {
 
     expect(container.querySelector('input')?.value).toBe('made-up-key');
     expect(container.textContent).toContain('Cursor refused this key');
+  });
+
+  it('removes the key only on the answer to a question', async () => {
+    const { container, closeClouds } = mount({ place: CURSOR_CLOUD });
+    act(() => button(container, 'Remove')!.click());
+    expect(closeClouds).not.toHaveBeenCalled();
+
+    const dialog = document.querySelector('dialog') ?? document.body;
+    const confirm = [...dialog.querySelectorAll('button')].findLast(
+      (node) => node.textContent === 'Remove',
+    )!;
+    await act(async () => confirm.click());
+    expect(closeClouds).toHaveBeenCalledWith(
+      { closeCloudsDto: { what: 'key', shown: [], sure: false } },
+      expect.anything(),
+    );
   });
 
   it('offers no key on a paired device', () => {

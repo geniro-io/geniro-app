@@ -1,9 +1,10 @@
 import {
   Body,
   Controller,
-  Delete,
   Get,
+  HttpCode,
   Param,
+  Post,
   Put,
   Query,
   UseGuards,
@@ -13,8 +14,10 @@ import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { type AgentKind, AgentKindSchema } from '../../runs/runs.types';
-import type { CloudModels, CloudPlaces } from '../chat.types';
+import type { ClosedClouds, CloudModels, CloudPlaces } from '../chat.types';
 import {
+  CloseCloudsDto,
+  ClosedCloudsDto,
   CloudKeyDto,
   CloudModelsDto,
   CloudModelsQueryDto,
@@ -22,13 +25,17 @@ import {
   RemoteWorkConfigDto,
 } from '../dto/clouds.dto';
 import { CloudChatsService } from '../services/cloud-chats.service';
+import { CloudClosingService } from '../services/cloud-closing.service';
 
 /** The vendor clouds a chat may run in. A paired device reads them; the key and the switch are the Mac's. */
 @Controller('v1/clouds')
 @ApiTags('clouds')
 @ApiBearerAuth()
 export class CloudsController {
-  constructor(private readonly clouds: CloudChatsService) {}
+  constructor(
+    private readonly clouds: CloudChatsService,
+    private readonly closing: CloudClosingService,
+  ) {}
 
   @Get()
   @ApiOperation({ operationId: 'listClouds' })
@@ -56,13 +63,14 @@ export class CloudsController {
     return this.clouds.places();
   }
 
-  @Delete('key')
+  /** Remote work off, or the key gone, once every agent the user was shown has stopped. */
+  @Post('close')
+  @HttpCode(200)
   @UseGuards(DesktopOnlyGuard)
-  @ApiOperation({ operationId: 'removeCloudKey' })
-  @ZodResponse({ status: 200, type: CloudPlacesDto })
-  async removeKey(): Promise<CloudPlaces> {
-    await this.clouds.removeKey();
-    return this.clouds.places();
+  @ApiOperation({ operationId: 'closeClouds' })
+  @ZodResponse({ status: 200, type: ClosedCloudsDto })
+  close(@Body() body: CloseCloudsDto): Promise<ClosedClouds> {
+    return this.closing.close(body);
   }
 
   @Get(':agent/models')

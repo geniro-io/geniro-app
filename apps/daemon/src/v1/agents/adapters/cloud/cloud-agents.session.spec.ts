@@ -226,6 +226,22 @@ describe('a turn in a cloud', () => {
     expect(ending().type).toBe('turn_cancelled');
   });
 
+  it('asks for a stop nobody confirmed again, and sends nothing else', async () => {
+    const first = turn('@@ say One.\n@@ wait');
+    await vi.waitFor(() => expect(live).toBe('One.'));
+    first.handle.detach!();
+    await first.handle.done;
+    written.state = {
+      ...written.state,
+      stopping: true,
+      outcome: 'not-confirmed',
+    };
+    await turn('', { attach: true }).handle.done;
+    expect(agent().runs[0]!.status).toBe('CANCELLED');
+    expect(written.state).toMatchObject({ stopping: false, outcome: null });
+    expect(posts()).toHaveLength(2);
+  });
+
   it('starts one agent when the answer to its start is lost', async () => {
     cloud.loseAnswerTo = /^POST \/v1\/agents$/;
     await turn('Hello').handle.done;

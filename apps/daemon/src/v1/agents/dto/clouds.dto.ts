@@ -2,6 +2,8 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import {
+  CloseCloudsSchema,
+  ClosedCloudsSchema,
   CloudKeySchema,
   CloudModelsSchema,
   CloudPlacesSchema,
@@ -12,6 +14,10 @@ import {
 export class RemoteWorkConfigDto extends createZodDto(RemoteWorkConfigSchema) {}
 
 export class CloudKeyDto extends createZodDto(CloudKeySchema) {}
+
+export class CloseCloudsDto extends createZodDto(CloseCloudsSchema) {}
+
+export class ClosedCloudsDto extends createZodDto(ClosedCloudsSchema) {}
 
 export class CloudPlacesDto extends createZodDto(CloudPlacesSchema) {}
 

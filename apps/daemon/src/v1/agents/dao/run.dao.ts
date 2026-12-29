@@ -2480,6 +2480,20 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  /** Chats in a cloud whose agent works, or was told to stop and never said it did. Archived ones too. */
+  async listUnfinishedInCloud(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      {
+        location: CLOUD_LOCATION,
+        $or: [
+          { status: 'running' },
+          { remoteState: { $like: '%"stopping":true%' } },
+        ],
+      },
+      { disableIdentityMap: true, orderBy: { createdAt: 'asc' } },
+    );
+  }
+
   /**
    * Release every run filed under a group — used when the group is deleted.
    *

@@ -5091,6 +5091,42 @@ export interface CliAccount {
 /**
  * 
  * @export
+ * @interface CloseCloudsDto
+ */
+export interface CloseCloudsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CloseCloudsDto
+     */
+    what: CloseCloudsDtoWhatEnum;
+    /**
+     * The chats the user was shown and agreed to stop. One not among them is answered back, and nothing is stopped
+     * @type {Array<string>}
+     * @memberof CloseCloudsDto
+     */
+    shown?: Array<string>;
+    /**
+     * The user looked at the ones whose stop nobody confirmed
+     * @type {boolean}
+     * @memberof CloseCloudsDto
+     */
+    sure?: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const CloseCloudsDtoWhatEnum = {
+    RemoteWork: 'remote-work',
+    Key: 'key'
+} as const;
+export type CloseCloudsDtoWhatEnum = typeof CloseCloudsDtoWhatEnum[keyof typeof CloseCloudsDtoWhatEnum];
+
+/**
+ * 
+ * @export
  * @interface CloseRunGoalDto
  */
 export interface CloseRunGoalDto {
@@ -5154,6 +5190,25 @@ export interface CloseRunGoalDtoGoalSeen {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface ClosedCloudsDto
+ */
+export interface ClosedCloudsDto {
+    /**
+     * False: everything is as it was
+     * @type {boolean}
+     * @memberof ClosedCloudsDto
+     */
+    closed: boolean;
+    /**
+     * What keeps it open
+     * @type {Array<UnfinishedCloudChat>}
+     * @memberof ClosedCloudsDto
+     */
+    chats: Array<UnfinishedCloudChat>;
+}
 /**
  * 
  * @export
@@ -35935,6 +35990,48 @@ export interface UiLogDto {
     context?: { [key: string]: string; } | null;
 }
 
+
+/**
+ * 
+ * @export
+ * @interface UnfinishedCloudChat
+ */
+export interface UnfinishedCloudChat {
+    /**
+     * 
+     * @type {string}
+     * @memberof UnfinishedCloudChat
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnfinishedCloudChat
+     */
+    title: string | null;
+    /**
+     * 
+     * @type {RunCloud}
+     * @memberof UnfinishedCloudChat
+     */
+    cloud: RunCloud;
+    /**
+     * `unconfirmed`: it was told to stop and never said it did
+     * @type {string}
+     * @memberof UnfinishedCloudChat
+     */
+    stop: UnfinishedCloudChatStopEnum;
+}
+
+
+/**
+ * @export
+ */
+export const UnfinishedCloudChatStopEnum = {
+    Working: 'working',
+    Unconfirmed: 'unconfirmed'
+} as const;
+export type UnfinishedCloudChatStopEnum = typeof UnfinishedCloudChatStopEnum[keyof typeof UnfinishedCloudChatStopEnum];
 
 /**
  * 

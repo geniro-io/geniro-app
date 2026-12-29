@@ -126,7 +126,9 @@ class CloudAgentTurn implements AgentTurnHandle {
     private readonly promptText: (input: AgentTurnInput) => string,
     private readonly onEvent: (event: AgentEvent) => void,
   ) {
-    this.state = cloud.state;
+    this.state = cloud.attach
+      ? cloud.state
+      : { ...cloud.state, stopping: false };
     this.done = this.run()
       .catch((error: unknown) => {
         if (!this.left.signal.aborted) {
@@ -535,9 +537,7 @@ class CloudAgentTurn implements AgentTurnHandle {
     const spent = addCloudRun(
       this.state.spent,
       await this.unlessLeft(
-        this.vendor.client
-          .usage(this.state.agentId!, run.id)
-          .catch(() => null),
+        this.vendor.client.usage(this.state.agentId!, run.id).catch(() => null),
       ),
       run.durationMs ?? null,
     );
@@ -559,6 +559,7 @@ class CloudAgentTurn implements AgentTurnHandle {
       spent: null,
       deliveries: [],
       stopping: false,
+      outcome: null,
     };
     const lost = this.state.stopping
       ? []
@@ -698,13 +699,14 @@ class CloudAgentTurn implements AgentTurnHandle {
     } else {
       this.notConfirmed(
         `${this.vendor.name} did not confirm the stop. The agent may still be working: open it there to be sure.`,
+        { ofStop: true },
       );
     }
     this.left.abort();
   }
 
   /** Not an ending anybody saw: the chat says so itself, and nothing is sent again. */
-  private notConfirmed(message: string): void {
+  private notConfirmed(message: string, { ofStop = false } = {}): void {
     this.tellNotConfirmed(message);
     this.end(
       { type: 'turn_cancelled', outcome: 'not-confirmed' },
@@ -712,7 +714,7 @@ class CloudAgentTurn implements AgentTurnHandle {
         outcome: 'not-confirmed',
         sending: false,
         deliveries: [],
-        stopping: false,
+        stopping: ofStop,
       },
     );
   }

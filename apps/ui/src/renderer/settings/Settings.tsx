@@ -2359,7 +2359,7 @@ export function Settings({
                           <SettingsPanel>
                             <RemoteWorkRow
                               checked={remoteWork}
-                              chats={apis?.chats ?? null}
+                              clouds={apis?.clouds ?? null}
                               onChange={onToggleRemoteWork}
                             />
                           </SettingsPanel>

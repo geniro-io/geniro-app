@@ -27,8 +27,10 @@ import { REMOTE_VIA_HEADER, REMOTE_VIA_VALUE } from './auth/remote-marker';
 import {
   FAKE_CLOUD_KEY,
   FakeCloudAgents,
+  OTHER_CLOUD_KEY,
 } from './v1/agents/__tests__/fake-cloud-agents';
 import { writeFakeCodex } from './v1/agents/__tests__/fake-codex-cloud';
+import type { ClosedClouds } from './v1/agents/chat.types';
 
 /** Chats in a vendor's cloud over the real daemon, the vendor played on this machine. */
 
@@ -112,6 +114,13 @@ const chat = async (over: object = {}): Promise<Reply> =>
     ...over,
   });
 
+const close = async (
+  what: 'key' | 'remote-work',
+  over: object = {},
+): Promise<ClosedClouds> =>
+  (await call<ClosedClouds>('POST', '/v1/clouds/close', { what, ...over }))
+    .body;
+
 const say = (id: string, text: string): Promise<Reply> =>
   call('POST', `/v1/chats/${id}/messages`, {
     text,
@@ -167,7 +176,7 @@ afterEach(() => cloud.release());
 
 it('refuses a chat before anything is kept: no key, no pushed branch, no repository, remote work off', async () => {
   const before = (await call('GET', '/v1/chats')).body.length;
-  await call('DELETE', '/v1/clouds/key');
+  await close('key');
   expect((await chat()).body.code).toBe('CLOUD_KEY_MISSING');
   expect(
     (await call('PUT', '/v1/clouds/key', { key: 'somebody-elses' })).body.code,
@@ -206,7 +215,7 @@ it('lets only this Mac give a key or switch remote work', async () => {
   const phone = { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE };
   const answers = [
     await call('PUT', '/v1/clouds/key', { key: 'x' }, phone),
-    await call('DELETE', '/v1/clouds/key', undefined, phone),
+    await call('POST', '/v1/clouds/close', { what: 'key' }, phone),
     await call('PUT', '/v1/clouds/config', { enabled: false }, phone),
   ];
   expect(answers.map(({ status }) => status)).toEqual([403, 403, 403]);
@@ -298,6 +307,65 @@ it(
   }),
   Infinity,
 );
+
+it('takes the key away only once every agent under it is shown, told to stop and has stopped', async () => {
+  const { id } = (await chat()).body;
+  await say(id, '@@ say One.\n@@ wait');
+  await vi.waitFor(() =>
+    expect(newestAgent().runs[0]!.events.length).toBeGreaterThan(0),
+  );
+  const working = { closed: false, chats: [{ runId: id, stop: 'working' }] };
+
+  expect(
+    (await call('PUT', '/v1/clouds/key', { key: OTHER_CLOUD_KEY })).body.code,
+  ).toBe('CLOUD_KEY_OTHER_ACCOUNT');
+  expect(await close('key')).toMatchObject(working);
+  expect(await close('key', { shown: [randomUUID()] })).toMatchObject(working);
+  expect(newestAgent().runs[0]!.status).toBe('RUNNING');
+
+  cloud.hold = /cancel$/;
+  const closing = close('key', { shown: [id] });
+  await vi.waitFor(() => expect(cloud.requests.at(-1)).toMatch(/cancel$/));
+  expect((await chat()).body.code).toBe('CLOUD_UNAVAILABLE');
+  expect((await call('GET', '/v1/clouds')).body.places).toContainEqual(
+    expect.objectContaining({ agent: 'cursor-agent', hasKey: true }),
+  );
+  cloud.hold = null;
+  cloud.stopAll();
+  expect(await closing).toEqual({ closed: true, chats: [] });
+  expect((await runOf(id)).status).toBe('cancelled');
+  expect((await chat()).body.code).toBe('CLOUD_KEY_MISSING');
+  await call('PUT', '/v1/clouds/key', { key: FAKE_CLOUD_KEY });
+});
+
+it('keeps remote work on while a stop is not confirmed, until the user says they looked', async () => {
+  const { id } = (await chat({ agentKind: 'codex' })).body;
+  await say(id, '@@ say One.\n@@ cut');
+  await vi.waitFor(async () =>
+    expect((await wordsOf(id)).at(-1)).toBe('assistant: One.'),
+  );
+  const unconfirmed = {
+    closed: false,
+    chats: [{ runId: id, stop: 'unconfirmed' }],
+  };
+  expect(await close('remote-work', { shown: [id] })).toMatchObject(
+    unconfirmed,
+  );
+  expect(await close('remote-work')).toMatchObject(unconfirmed);
+  expect(await close('remote-work', { shown: [id] })).toMatchObject(
+    unconfirmed,
+  );
+  expect((await call('GET', '/v1/clouds')).body.enabled).toBe(true);
+
+  expect(await close('remote-work', { shown: [id], sure: true })).toEqual({
+    closed: true,
+    chats: [],
+  });
+  expect((await call('GET', '/v1/clouds')).body.enabled).toBe(false);
+  await call('PUT', '/v1/clouds/config', { enabled: true });
+  expect(await close('remote-work')).toEqual({ closed: true, chats: [] });
+  await call('PUT', '/v1/clouds/config', { enabled: true });
+});
 
 it('starts a saved agent where its file says, with its instructions, and nobody can join it', async () => {
   const started = await call('POST', '/v1/agent-library/ada/runs', {
@@ -442,21 +510,21 @@ it(
   withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
     const made = await chat({ agentKind: 'codex' });
     const { id } = made.body;
-    await say(id, '@@ say One.\n@@ wait');
     const log = join(root, 'bin', 'log');
-    await vi.waitFor(async () => {
-      expect(existsSync(log)).toBe(true);
-      expect((await wordsOf(id)).at(-1)).toBe('assistant: One.');
-    });
+    const before = existsSync(log) ? readFileSync(log, 'utf8').length : 0;
+    await say(id, '@@ say One.\n@@ wait');
+    await vi.waitFor(async () =>
+      expect((await wordsOf(id)).at(-1)).toBe('assistant: One.'),
+    );
     await restart();
     const run = await settled(id, 'cancelled');
     expect(run.cloud).toMatchObject({
       label: 'Codex cloud',
       outcome: 'unknown',
     });
-    const said = readFileSync(log, 'utf8');
+    const said = readFileSync(log, 'utf8').slice(before);
     expect(said).not.toContain('SIGINT');
-    expect(said.match(/"args"/g)).toHaveLength(1);
+    expect(said.match(/"--cloud"/g)).toHaveLength(1);
   }),
   Infinity,
 );

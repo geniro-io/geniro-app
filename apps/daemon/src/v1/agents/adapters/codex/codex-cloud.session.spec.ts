@@ -150,7 +150,10 @@ describe('a turn of codex in its cloud', () => {
     await handle.done;
     expect(signals()).toEqual(['SIGINT']);
     expect(state.outcome).toBe('not-confirmed');
-    expect(state.url).toMatch(/^https:/);
+    expect(state).toMatchObject({
+      stopping: true,
+      url: expect.stringMatching(/^https:/),
+    });
     expect(kinds().slice(-2)).toEqual(['notice', 'turn_cancelled']);
   });
 

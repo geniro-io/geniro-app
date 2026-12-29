@@ -17,7 +17,7 @@ export function addCloudRun(
     cacheReadTokens: (spent?.cacheReadTokens ?? 0) + usage.cacheReadTokens,
     cacheWriteTokens: (spent?.cacheWriteTokens ?? 0) + usage.cacheWriteTokens,
     durationMs:
-      spent?.durationMs == null && durationMs === null
+      (spent?.durationMs ?? null) === null && durationMs === null
         ? null
         : (spent?.durationMs ?? 0) + (durationMs ?? 0),
   };

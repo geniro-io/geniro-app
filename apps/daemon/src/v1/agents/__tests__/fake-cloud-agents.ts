@@ -30,6 +30,8 @@ interface FakeAgent {
 }
 
 export const FAKE_CLOUD_KEY = 'synthetic-cloud-key-marker';
+/** A key of an account that has no agents. */
+export const OTHER_CLOUD_KEY = 'synthetic-other-account-key';
 const OVER = ['FINISHED', 'ERROR', 'CANCELLED'];
 
 /**
@@ -92,6 +94,15 @@ export class FakeCloudAgents {
     this.waiting = Promise.withResolvers();
   }
 
+  /** Stops every agent at work, as its vendor's own page does. */
+  stopAll(): void {
+    for (const { runs } of this.agents.values()) {
+      for (const run of runs.filter(({ status }) => !OVER.includes(status))) {
+        this.finish(run, 'CANCELLED');
+      }
+    }
+  }
+
   /** Ends every open stream without a word, as a deploy of the vendor's does. */
   cut(): void {
     for (const stream of this.streams) {
@@ -131,7 +142,8 @@ export class FakeCloudAgents {
     const refuse = (status: number, code: string, message = code): void =>
       reply(status, { error: { code, message } });
 
-    if (req.headers.authorization !== `Bearer ${FAKE_CLOUD_KEY}`) {
+    const key = req.headers.authorization?.replace('Bearer ', '');
+    if (key !== FAKE_CLOUD_KEY && key !== OTHER_CLOUD_KEY) {
       return refuse(401, 'unauthorized', 'Invalid API key');
     }
     if (asked === 'GET /v1/me') {
@@ -168,7 +180,10 @@ export class FakeCloudAgents {
       return reply(200, { agent: this.shown(agent), run: runOf(run) });
     }
     const [, , , agentId, part, runId, action] = pathname.split('/');
-    const agent = this.agents.get(decodeURIComponent(agentId ?? ''));
+    const agent =
+      key === FAKE_CLOUD_KEY
+        ? this.agents.get(decodeURIComponent(agentId ?? ''))
+        : undefined;
     if (agent === undefined) {
       return refuse(404, 'agent_not_found');
     }

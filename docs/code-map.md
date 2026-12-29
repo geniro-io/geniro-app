@@ -54,7 +54,7 @@ Base: `apps/ui/src/main/`. Guide: `apps/ui/src/main/AGENTS.md`.
 | Daemon start, replacement, crash recovery | `daemon-supervisor.ts`, `daemon-pidfile.ts` | the guide | `apps/daemon/src/main.ts` |
 | Phone pairing, the LAN gateway, the tunnel, any new outbound call | `remote/gateway.ts`, `network-lockdown.ts` | `network-constraints.md` | ui `remote/` |
 | Task worktrees, git reads | `worktree-service.ts`, `git-changes.ts` | the guide | daemon `tasks/utils/task-worktree.ts` (its twin) |
-| Machines of the user's own over SSH | `machines/machines.service.ts`, `machines/ssh.ts` | `network-constraints.md` item 12, `apps/ui/src/main/AGENTS.md` → _Machines_ | ui `settings/machines.tsx`; `scripts/remote-stand/` |
+| Machines of the user's own over SSH | `machines/machines.service.ts`, `machines/ssh.ts` | `network-constraints.md` item 12, `apps/ui/src/main/AGENTS.md` → _Machines_ | ui `settings/machines.tsx`; `scripts/remote-stand/` (`flow.mjs` runs the whole way) |
 | Geniro without a window on Linux: service, pairing over SSH, archive | `apps/ui/src/server/`, `remote/gateway.ts` | `apps/ui/src/main/AGENTS.md` → _Geniro without a window_ | `scripts/build-server.mjs`, `scripts/server/`, `scripts/host-text.ts`; daemon `agents/utils/keychain-store.ts` |
 | Chats by access key: the gate, the keys, the Mac's own port | `remote/api-gate.ts`, `remote/access-keys.ts`, `remote/local-api.ts` | `network-constraints.md` → _Programs with an access key_ | daemon `external-api/`; ui `settings/access-keys.tsx`; `packages/client/` |
 | A settings key | `settings.ts`, `settings-migrations.ts` | `ui-settings.md` | `apps/ui/AGENTS.md` → Settings keys |

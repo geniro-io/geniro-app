@@ -31,7 +31,9 @@ const seen = vi.hoisted(() => {
               ? `${name}.${method}(${first})`
               : `${name}.${method}`,
           );
-          return typeof answer === 'function' ? answer(...args) : answer;
+          return typeof answer === 'function'
+            ? (answer as (...given: unknown[]) => unknown)(...args)
+            : answer;
         },
       ]),
     );

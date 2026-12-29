@@ -18,11 +18,5 @@ export const Long: Story = {
     command:
       'ssh -t -p 2222 you@server.example.com sudo systemctl start geniro',
   },
-  decorators: [
-    (Story) => (
-      <div className="w-[320px]">
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [(story) => <div className="w-[320px]">{story()}</div>],
 };

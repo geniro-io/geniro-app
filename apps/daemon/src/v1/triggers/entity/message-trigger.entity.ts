@@ -10,7 +10,7 @@ import { TimestampsEntity } from '@packages/mikroorm';
 
 import type { TriggerSource } from '../triggers.types';
 
-/** Which messages start a chat, in which project and by whom. */
+/** What starts a team besides a chat in Geniro: messages in one place, and the project the team then works in. */
 @Entity({ tableName: 'message_triggers' })
 @Unique({ properties: ['source', 'place'] })
 export class MessageTrigger extends TimestampsEntity {
@@ -27,12 +27,12 @@ export class MessageTrigger extends TimestampsEntity {
   @Property({ type: 'string' })
   placeName!: string;
 
+  /** The team it belongs to. In a project with a team of its own based on this one, that one runs. */
+  @Property({ type: 'string', index: true })
+  teamSlug!: string;
+
   @Property({ type: 'string', index: true })
   projectId!: string;
-
-  /** A `ScheduleTarget` as JSON. */
-  @Property({ type: 'text' })
-  target!: string;
 
   @Property({ type: 'boolean', default: true })
   enabled: boolean = true;

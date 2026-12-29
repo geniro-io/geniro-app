@@ -59,7 +59,7 @@ import {
   TriggerRepliesService,
 } from './trigger-replies.service';
 import { TriggerSendersService } from './trigger-senders.service';
-import { TriggersService, triggerTargetOf } from './triggers.service';
+import { TriggersService } from './triggers.service';
 
 /** The wait before a chat that took no message, or a source that took no reply, is asked again. */
 const AGAIN_MS = 5_000;
@@ -291,19 +291,14 @@ export class TriggerChatsService
     let runId: string;
     this.making.add(startId);
     try {
-      const target = triggerTargetOf(trigger);
       ({ runId } = await this.taskRuns.startProjectRun({
         ...settings,
         runId: kept,
-        clientMessageId: startId,
         projectId: trigger.projectId,
         folder: message.folder ?? undefined,
         title: triggerTitle(message.text),
         prompt: message.text,
-        target: {
-          ...target,
-          modelParameters: JSON.stringify(target.modelParameters),
-        },
+        target: { teamSlug: trigger.teamSlug },
         startedBy: 'user',
         worktree: branch === null ? undefined : `sched-${startId}`,
       }));
@@ -878,27 +873,20 @@ export class TriggerChatsService
     message: TriggerMessage,
     ownTurn: boolean,
   ): Promise<void> {
-    await (run.teamId === null
-      ? this.chats.sendMessage(run.id, message.text, [], {
-          clientMessageId: message.id,
-          byPerson: true,
-          waitForAnswer: true,
-          ownTurn,
-        })
-      : this.executor.sendMessage(
-          run.id,
-          message.text,
-          [],
-          message.id,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          true,
-          undefined,
-          true,
-          ownTurn,
-        ));
+    await this.executor.sendMessage(
+      run.id,
+      message.text,
+      [],
+      message.id,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      true,
+      ownTurn,
+    );
   }
 
   /** False when the conversation was forgotten while its chat was made: the chat stays, and is told nowhere. */
@@ -938,10 +926,8 @@ export class TriggerChatsService
       return;
     }
     await this.link(thread, run.id);
-    // A chat that never began to work has not read its first words.
-    const begun =
-      run.status !== 'pending' &&
-      (await this.items.firstUserMessage(run.id)) !== null;
+    // A team that never began to work has not read its first words.
+    const begun = (await this.items.firstUserMessage(run.id)) !== null;
     await this.dao.move(message.id, 'starting', begun ? 'delivered' : 'queued');
   }
 

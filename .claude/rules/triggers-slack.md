@@ -1,11 +1,14 @@
 ---
-description: Messages that start chats — triggers, the owner gate, one thread per chat, late messages, and the user's own Slack app over Socket Mode
+description: Messages that start a team — a team's triggers, the owner gate, one thread per chat, late messages, and the user's own Slack app over Socket Mode
 paths:
   - "apps/daemon/src/v1/triggers/**"
   - "apps/daemon/src/v1/slack/**"
   - "apps/ui/src/main/trigger-conductor.ts"
   - "apps/ui/src/main/fire-start.ts"
   - "apps/ui/src/renderer/slack/**"
+  - "apps/ui/src/renderer/teams/team-triggers.tsx"
+  - "apps/ui/src/renderer/teams/trigger-editor.tsx"
+  - "apps/ui/src/renderer/teams/use-team-triggers.ts"
   - "apps/ui/src/renderer/settings/slack.tsx"
 ---
 # Triggers and Slack
@@ -23,7 +26,9 @@ paths:
 
 ## A chat from a message
 
-- A trigger is a place (direct messages or one channel) with its project, agent or team, and permissions. A place has one trigger. Permissions stand on Ask unless the user picks another mode, a stored value that no longer parses included.
+- A trigger belongs to a team, and Slack is one kind of it (user decision): never to a saved agent, a bare CLI or a project's default. It is a place (direct messages or one channel) and the project the team works in, kept in the database, never in the team's file: the file's own `triggers` key only says who takes the first message. A place has one trigger.
+- Which team runs is what its slug means in the project (`TeamOverlayService.teamHere`): `Trigger.runs` names it, and the page of either team shows the trigger. A team of one project has triggers in that project alone. A trigger whose team's file is gone is listed nowhere, and its place is free.
+- The team works with its own permissions, as a scheduled run does (user decision): nothing about them is asked or changed for a message, and the trigger's window says that agents set to work without asking act on it without confirmation.
 - A place switched off or deleted takes nothing: no start, no reply and no press in the conversations it opened. The chats stay in Geniro.
 - Nothing is handed out, started or passed on while the source has no port in this process, so a queue in a copied database starts nothing. A first connection forgets what the database held.
 - A conversation belongs to the trigger that opened it (`TriggerThread.triggerId`), not to whatever stands at its place later.
@@ -50,8 +55,8 @@ paths:
 
 - Every user has an app of their own, from the manifest link (`utils/slack-app.ts`): Geniro has no app, client secret or server (user decision). A scope added there needs every user to install again, so the check of the granted scopes names what is missing.
 - Both tokens live in one Keychain item (service `geniro.slack`, account the connection's id), are registered for redaction before any use, and are in no response, row or log. A refused body is answered and logged without its values (`hidesInput` on the DTO). The item also holds whose the tokens are, and is the truth: the connection's row, and the conversations of another bot, follow it before anything is opened (`adopt`), after a stop between the two as well. A first connect that fails leaves no row.
-- Nothing connects before the user pastes the tokens. The connection's row carries the profile's id, so a copied database opens none. Slack settings and every route are desktop only.
+- Nothing connects before the user pastes the tokens. The connection's row carries the profile's id, so a copied database opens none. The connection is app-level, in Settings → Slack; the triggers are on each team's page. Both are the Mac's alone, their routes too: a phone's Triggers row reads "On your Mac" and opens nothing.
 - Once Slack asks to wait, nothing is written there before that time (`SlackPort.waitUntil`).
 - The next socket opens before Slack closes the old one. A passing failure is tried again; a refused token, a switched off Socket Mode and two tokens of different apps stop with their reason on the page.
-- **Disconnect** forgets the tokens, the owner, the places and the conversations. The chats stay.
+- **Disconnect** forgets the tokens, the owner, every team's triggers and the conversations, and its question says so. The chats stay. A refused token removes nothing.
 - `GENIRO_SLACK_API_URL` names another Slack only with `GENIRO_STAND=1` and only on loopback. Specs and a stand talk to `slack/__tests__/fake-slack.ts`.

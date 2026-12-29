@@ -8,10 +8,14 @@ import {
   MikroORM,
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
-import { ConflictException } from '@packages/common';
+import { BadRequestException, ConflictException } from '@packages/common';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import {
+  type LibraryEntry,
+  lookUp,
+} from '../../agent-library/utils/library-scope';
 import { fakeKeychain } from '../../agents/__tests__/fake-keychain';
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -29,11 +33,12 @@ import { Project } from '../../projects/entity/project.entity';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
-import type { ScheduleTarget } from '../../schedules/schedules.types';
 import type { TaskRunsService } from '../../tasks/services/task-runs.service';
 import type { ProjectRunStart } from '../../tasks/tasks.types';
 import type { AnswerImagesService } from '../../teams/services/answer-images.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
+import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { MessageTriggerDao } from '../../triggers/dao/message-trigger.dao';
 import { TriggerOwnerDao } from '../../triggers/dao/trigger-owner.dao';
 import { TriggerThreadDao } from '../../triggers/dao/trigger-thread.dao';
@@ -72,7 +77,7 @@ export const OTHER_TOKENS = {
   appToken: OTHER_APP_TOKEN,
   botToken: OTHER_BOT_TOKEN,
 };
-const TEAM = 'crew';
+export const TEAM = 'crew';
 export const START = { branch: 'geniro/slack-x' };
 export const PROFILE = randomUUID();
 export const HOUR_MS = 60 * 60_000;
@@ -82,7 +87,20 @@ export let slack: FakeSlack;
 export let keychain: ReturnType<typeof fakeKeychain>;
 export let baseUrl: string;
 export let project: Project;
+/** The teams there are. */
+export let library: LibraryEntry[];
 let daemons: { close: () => void }[];
+
+export function aTeam(over: Partial<LibraryEntry> = {}): LibraryEntry {
+  return {
+    id: TEAM,
+    name: 'Crew',
+    projectId: null,
+    basedOn: null,
+    insteadOf: null,
+    ...over,
+  };
+}
 
 /** The Slack and triggers modules over a real database and a stand-in for Slack; the chats are doubles. */
 export function daemon(profileId = PROFILE) {
@@ -105,6 +123,21 @@ export function daemon(profileId = PROFILE) {
     projects,
     new ProjectEventBus(),
     events,
+    {
+      files: async () => ({}),
+      entriesOf: () => library,
+    } as unknown as TeamStoreService,
+    {
+      effectiveBySlug: async (slug: string, projectId: string) => {
+        if (lookUp(library, slug, projectId, null).kind !== 'found') {
+          throw new BadRequestException('TEAM_NOT_HERE', slug);
+        }
+      },
+      teamHere: async (slug: string, projectId: string) => {
+        const found = lookUp(library, slug, projectId, null);
+        return { slug: found.kind === 'found' ? found.id : slug };
+      },
+    } as unknown as TeamOverlayService,
   );
   const replies = new TriggerRepliesService(
     em,
@@ -119,22 +152,8 @@ export function daemon(profileId = PROFILE) {
   );
 
   const startProjectRun = vi.fn(async (input: ProjectRunStart) => {
-    const { teamSlug = null } = input.target;
-    const run = await seedRun({
-      id: input.runId,
-      teamId: teamSlug ?? null,
-    });
-    await row(
-      run.id,
-      'message',
-      {
-        text: input.prompt,
-        ...(run.teamId === null
-          ? { clientMessageId: input.clientMessageId }
-          : {}),
-      },
-      'user',
-    );
+    const run = await seedRun({ id: input.runId });
+    await row(run.id, 'message', { text: input.prompt }, 'user');
     return { runId: run.id };
   });
   const take = async (
@@ -145,7 +164,7 @@ export function daemon(profileId = PROFILE) {
     await orm.em.fork().nativeUpdate(Run, { id: runId }, { status: 'running' });
     await row(runId, 'message', { text, clientMessageId }, 'user');
   };
-  /** What reached the agent: a chat's and a team's sends alike. */
+  /** What reached the team. */
   const sendMessage = vi.fn(
     async (
       runId: string,
@@ -190,15 +209,7 @@ export function daemon(profileId = PROFILE) {
     runs,
     items,
     { startProjectRun } as unknown as TaskRunsService,
-    {
-      sendMessage: (
-        runId: string,
-        text: string,
-        _images: unknown,
-        extras: object,
-      ) => sendMessage(runId, text, extras),
-      noteInfo: async () => undefined,
-    } as unknown as ChatService,
+    { noteInfo: async () => undefined } as unknown as ChatService,
     {
       sendMessage: (runId: string, text: string, ...rest: unknown[]) =>
         sendMessage(runId, text, {
@@ -263,7 +274,7 @@ export async function seedRun(over: Partial<Run> = {}): Promise<Run> {
     id: randomUUID(),
     status: 'running',
     title: 'x',
-    agentKind: 'claude',
+    teamId: TEAM,
     cwd: project.folder,
     ...over,
   } as Run);
@@ -303,9 +314,7 @@ export async function connected(built: Daemon): Promise<void> {
 }
 
 /** Connected, claimed by the owner and starting work from direct messages. */
-export async function ready(
-  target: Partial<ScheduleTarget> = { teamSlug: TEAM },
-): Promise<Daemon> {
+export async function ready(): Promise<Daemon> {
   const built = daemon();
   const { code } = await built.connection.connect(TOKENS);
   await connected(built);
@@ -316,7 +325,7 @@ export async function ready(
     projectId: project.id,
     place: DIRECT_PLACE,
     placeName: 'Direct messages',
-    target,
+    teamSlug: TEAM,
   });
   return built;
 }
@@ -400,10 +409,7 @@ export async function answer(
 export async function turn(runId: string, text: string): Promise<void> {
   await row(runId, 'message', { text }, 'assistant');
   await row(runId, 'turn_complete', {});
-  const run = await orm.em.fork().findOneOrFail(Run, { id: runId });
-  if (run.teamId !== null) {
-    await row(runId, 'turn_complete', { stopReason: 'team_completed' });
-  }
+  await row(runId, 'turn_complete', { stopReason: 'team_completed' });
 }
 
 /** Make every message look written that long ago. */
@@ -431,6 +437,7 @@ export const states = async (): Promise<string[]> =>
 export function freshWorld(): void {
   beforeEach(async () => {
     daemons = [];
+    library = [aTeam()];
     keychain = fakeKeychain();
     slack = new FakeSlack();
     baseUrl = await slack.start();

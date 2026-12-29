@@ -138,17 +138,19 @@ export function runsAsCli(target: RunnerFields): AgentKind | null {
 }
 
 /**
- * The approval kept when who runs it changes: its own while the new agent
- * offers it, or while what that agent offers is not known; else `fallback`.
+ * The approval a schedule keeps when who runs it changes: its own while the
+ * new agent offers it, or while what that agent offers is not known; else auto.
  */
 export function keptApproval(
   approval: ChatApprovalMode | null,
   offered: readonly ChatApprovalMode[] | null,
-  fallback: ChatApprovalMode = ChatApprovalMode.Auto,
 ): ChatApprovalMode {
-  return approval !== null && (offered === null || offered.includes(approval))
+  if (approval === null) {
+    return ChatApprovalMode.Auto;
+  }
+  return offered === null || offered.includes(approval)
     ? approval
-    : fallback;
+    : ChatApprovalMode.Auto;
 }
 export const COPY_NOTE =
   'Each run works in its own copy of the project, on a branch of its own. The branch stands beside the run.';

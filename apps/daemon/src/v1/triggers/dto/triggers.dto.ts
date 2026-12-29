@@ -1,7 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
-import { ScheduleTargetSchema } from '../../schedules/schedules.types';
 import { startTaskRunSchema } from '../../tasks/dto/task-run.dto';
 import {
   DueTriggerStartSchema,
@@ -11,21 +10,17 @@ import {
 
 const createTriggerSchema = z.object({
   source: TriggerSourceSchema,
+  teamSlug: z.string().min(1),
   projectId: z.string().min(1),
   place: z.string().min(1).max(64),
   placeName: z.string().trim().min(1).max(120),
-  target: ScheduleTargetSchema.partial()
-    .optional()
-    .describe(
-      'Who runs it; anything left out falls back to the project. Approval defaults to ask',
-    ),
   enabled: z.boolean().optional(),
 });
 export type CreateTriggerInput = z.infer<typeof createTriggerSchema>;
 export class CreateTriggerDto extends createZodDto(createTriggerSchema) {}
 
 const updateTriggerSchema = createTriggerSchema
-  .omit({ source: true })
+  .omit({ source: true, teamSlug: true })
   .partial();
 export type UpdateTriggerInput = z.infer<typeof updateTriggerSchema>;
 export class UpdateTriggerDto extends createZodDto(updateTriggerSchema) {}

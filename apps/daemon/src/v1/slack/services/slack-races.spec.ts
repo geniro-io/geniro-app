@@ -64,7 +64,7 @@ const RULE = {
   source: 'slack',
   place: DIRECT_PLACE,
   placeName: 'Direct messages',
-  target: { teamSlug: 'crew' },
+  teamSlug: 'crew',
 } as const;
 
 describe('S1: who is heard changes while a message is on its way in', () => {
@@ -394,9 +394,7 @@ describe('S4: one conversation starts one chat', () => {
     const { startId } = await dueStart(built);
     let made: string | null = null;
     built.startProjectRun.mockImplementation(async (input) => {
-      const run = await seedRun({ id: input.runId, status: 'pending' });
-      await row(run.id, 'message', { text: 'fix the login' }, 'user');
-      made = run.id;
+      made = (await seedRun({ id: input.runId })).id;
       return never;
     });
     void built.chats.start(startId, START);
@@ -489,7 +487,7 @@ describe('S5: a message that waited too long, again', () => {
     const { startId } = await dueStart(built);
     let made = false;
     built.startProjectRun.mockImplementation(async (input) => {
-      await seedRun({ id: input.runId, status: 'pending' });
+      await seedRun({ id: input.runId, status: 'failed' });
       made = true;
       return never;
     });

@@ -362,12 +362,8 @@ export class TriggerRepliesService {
       const next = ends[index + 1]?.seq ?? Infinity;
       const newest = next === Infinity;
       const settled = newest
-        ? held ||
-          (isTerminalRunStatus(run.status) && !waits) ||
-          (run.teamId === null &&
-            (await this.saidBetween(thread, runId, end.seq)).length > 0)
-        : run.teamId === null ||
-          rows.some(
+        ? held || (isTerminalRunStatus(run.status) && !waits)
+        : rows.some(
             (row) => row.seq > end.seq && row.seq < next && !isOwnTurnEnd(row),
           );
       if (!settled) {

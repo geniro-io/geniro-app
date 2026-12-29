@@ -11,9 +11,9 @@ export const SLACK_SETTINGS = defineSettings('slack', {
     words: 'owner who may start agents code',
     desktopOnly: true,
   },
-  places: {
-    label: 'Where messages start work',
-    words: 'trigger channel direct message mention start an agent',
+  teams: {
+    label: 'Teams it starts',
+    words: 'trigger channel direct message mention start a team',
     desktopOnly: true,
   },
 });

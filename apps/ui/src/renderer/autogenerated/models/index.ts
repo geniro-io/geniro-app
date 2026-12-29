@@ -7470,6 +7470,12 @@ export interface CreateTriggerDto {
      * @type {string}
      * @memberof CreateTriggerDto
      */
+    teamSlug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDto
+     */
     projectId: string;
     /**
      * 
@@ -7485,79 +7491,10 @@ export interface CreateTriggerDto {
     placeName: string;
     /**
      * 
-     * @type {CreateTriggerDtoTarget}
-     * @memberof CreateTriggerDto
-     */
-    target?: CreateTriggerDtoTarget;
-    /**
-     * 
      * @type {boolean}
      * @memberof CreateTriggerDto
      */
     enabled?: boolean;
-}
-
-
-/**
- * Who runs it; anything left out falls back to the project. Approval defaults to ask
- * @export
- * @interface CreateTriggerDtoTarget
- */
-export interface CreateTriggerDtoTarget {
-    /**
-     * 
-     * @type {AgentKind}
-     * @memberof CreateTriggerDtoTarget
-     */
-    agentKind?: AgentKind | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateTriggerDtoTarget
-     */
-    teamSlug?: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateTriggerDtoTarget
-     */
-    agentId?: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateTriggerDtoTarget
-     */
-    model?: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateTriggerDtoTarget
-     */
-    effort?: string | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateTriggerDtoTarget
-     */
-    contextWindow?: string | null;
-    /**
-     * 
-     * @type {{ [key: string]: string; }}
-     * @memberof CreateTriggerDtoTarget
-     */
-    modelParameters?: { [key: string]: string; };
-    /**
-     * 
-     * @type {ChatApprovalMode}
-     * @memberof CreateTriggerDtoTarget
-     */
-    approval?: ChatApprovalMode | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof CreateTriggerDtoTarget
-     */
-    configDir?: string | null;
 }
 
 
@@ -35594,6 +35531,18 @@ export interface Trigger {
      */
     source: TriggerSource;
     /**
+     * The team it belongs to
+     * @type {TriggerTeam}
+     * @memberof Trigger
+     */
+    team: TriggerTeam;
+    /**
+     * The team a message starts now: the project's own one based on `team`, else `team` itself
+     * @type {TriggerTeam}
+     * @memberof Trigger
+     */
+    runs: TriggerTeam;
+    /**
      * 
      * @type {string}
      * @memberof Trigger
@@ -35611,12 +35560,6 @@ export interface Trigger {
      * @memberof Trigger
      */
     placeName: string;
-    /**
-     * 
-     * @type {ScheduleTarget}
-     * @memberof Trigger
-     */
-    target: ScheduleTarget;
     /**
      * 
      * @type {boolean}
@@ -35667,6 +35610,25 @@ export interface TriggerStartFailedDto {
      * @memberof TriggerStartFailedDto
      */
     reason: string;
+}
+/**
+ * 
+ * @export
+ * @interface TriggerTeam
+ */
+export interface TriggerTeam {
+    /**
+     * 
+     * @type {string}
+     * @memberof TriggerTeam
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TriggerTeam
+     */
+    name: string;
 }
 /**
  * 
@@ -36639,12 +36601,6 @@ export interface UpdateTriggerDto {
      * @memberof UpdateTriggerDto
      */
     placeName?: string;
-    /**
-     * 
-     * @type {CreateTriggerDtoTarget}
-     * @memberof UpdateTriggerDto
-     */
-    target?: CreateTriggerDtoTarget;
     /**
      * 
      * @type {boolean}

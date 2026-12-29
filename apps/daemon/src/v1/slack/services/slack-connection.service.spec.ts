@@ -16,6 +16,7 @@ import {
   announce,
   answer,
   ask,
+  aTeam,
   baseUrl,
   chatFromSlack,
   connected,
@@ -26,6 +27,7 @@ import {
   heardOut,
   HOUR_MS,
   keychain,
+  library,
   messagesOf,
   never,
   orm,
@@ -42,6 +44,7 @@ import {
   START,
   states,
   STRANGER,
+  TEAM,
   TOKENS,
   turn,
   writeInGeniro,
@@ -125,19 +128,57 @@ describe('setting Slack up', () => {
     });
   });
 
-  it('starts one project’s work from a place, asking first when no permissions are named', async () => {
+  it('gives a place to one team, and a team only where it works', async () => {
     const built = await ready();
+    library.push(aTeam({ id: 'away', name: 'Away', projectId: 'elsewhere' }));
     const place = {
       source: 'slack',
+      teamSlug: TEAM,
       projectId: project.id,
       placeName: '#dev',
       place: 'C1',
-      target: { agentKind: 'claude' },
     } as const;
-    expect((await built.triggers.create(place)).target.approval).toBe('ask');
+    await expect(
+      built.triggers.create({ ...place, teamSlug: 'away' }),
+    ).rejects.toMatchObject({ errorCode: 'TEAM_NOT_HERE' });
+    await built.triggers.create(place);
     await expect(built.triggers.create(place)).rejects.toMatchObject({
       errorCode: 'TRIGGER_PLACE_TAKEN',
     });
+  });
+
+  it('names the project’s own team where that one runs instead', async () => {
+    const built = await ready();
+    library.push(
+      aTeam({
+        id: 'crew-shop',
+        name: 'Crew · Shop',
+        projectId: project.id,
+        basedOn: TEAM,
+      }),
+    );
+    expect(await built.triggers.list()).toMatchObject([
+      {
+        team: { slug: TEAM },
+        runs: { slug: 'crew-shop', name: 'Crew · Shop' },
+      },
+    ]);
+  });
+
+  it('frees the place of a team whose file is gone', async () => {
+    const built = await ready();
+    library.splice(0, 1, aTeam({ id: 'other', name: 'Other' }));
+    expect(await built.triggers.list()).toEqual([]);
+    await built.triggers.create({
+      source: 'slack',
+      teamSlug: 'other',
+      projectId: project.id,
+      place: DIRECT_PLACE,
+      placeName: 'Direct messages',
+    });
+    expect(await built.triggers.list()).toMatchObject([
+      { team: { slug: 'other' } },
+    ]);
   });
 
   it('says so when the two tokens belong to different apps', async () => {
@@ -258,6 +299,7 @@ describe('who may write', () => {
     const built = await ready();
     await built.triggers.create({
       source: 'slack',
+      teamSlug: TEAM,
       projectId: project.id,
       place: 'C1',
       placeName: '#dev',
@@ -303,6 +345,7 @@ describe('starting a chat', () => {
     const { runId, ts } = await chatFromSlack(built);
     expect(built.startProjectRun).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
+        target: { teamSlug: TEAM },
         projectId: project.id,
         prompt: 'fix the login',
         worktree: expect.stringMatching(/^sched-msg-/) as string,
@@ -344,6 +387,7 @@ describe('starting a chat', () => {
     await said('This channel does not start work yet');
     await built.triggers.create({
       source: 'slack',
+      teamSlug: TEAM,
       projectId: project.id,
       place: 'C1',
       placeName: '#dev',
@@ -661,26 +705,21 @@ describe('a connection that is not this one’s any more', () => {
 });
 
 describe('what is told in Slack', () => {
-  it.each(['agent', 'team'])(
-    'keeps out of Slack the answer of a turn the user wrote to in Geniro as well, for one %s',
-    async (kind) => {
-      const built = await ready(
-        kind === 'team' ? undefined : { agentKind: 'claude' },
-      );
-      const { runId, ts } = await chatFromSlack(built);
-      await writeInGeniro(runId, 'and between us');
-      await answer(built, runId, 'a private answer');
-      await said('You went on with this chat in Geniro');
+  it('keeps out of Slack the answer of a turn the user wrote to in Geniro as well', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    await writeInGeniro(runId, 'and between us');
+    await answer(built, runId, 'a private answer');
+    await said('You went on with this chat in Geniro');
 
-      slack.write(OWNER, 'back here', { threadTs: ts });
-      await vi.waitFor(() => {
-        expect(built.sendMessage).toHaveBeenCalledOnce();
-      });
-      await answer(built, runId, 'a public answer');
-      await said('a public answer');
-      expect(shownIn(ts).join()).not.toContain('private');
-    },
-  );
+    slack.write(OWNER, 'back here', { threadTs: ts });
+    await vi.waitFor(() => {
+      expect(built.sendMessage).toHaveBeenCalledOnce();
+    });
+    await answer(built, runId, 'a public answer');
+    await said('a public answer');
+    expect(shownIn(ts).join()).not.toContain('private');
+  });
 
   it('never adds a reply from Slack to a turn begun in Geniro: it waits for a turn of its own', async () => {
     const built = await ready();
@@ -1050,6 +1089,7 @@ describe('a place, an owner or a folder that is gone', () => {
     await connected(built);
     await built.triggers.create({
       source: 'slack',
+      teamSlug: TEAM,
       projectId: project.id,
       place: DIRECT_PLACE,
       placeName: 'Direct messages',

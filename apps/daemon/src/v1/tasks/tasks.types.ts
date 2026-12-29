@@ -767,9 +767,8 @@ export interface ProjectRunStart extends Pick<
   folder?: string;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */
   worktree?: string;
-  /** The id the run takes, and the one its first message is kept under; absent, the run gets one of its own. */
+  /** The id the run takes; absent, it gets one of its own. */
   runId?: string;
-  clientMessageId?: string;
   title: string;
   prompt: string;
   /** The agent or team the request named and its settings, read before the project's. */

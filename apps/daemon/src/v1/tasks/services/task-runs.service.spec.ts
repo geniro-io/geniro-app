@@ -3195,14 +3195,9 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(createChat).toHaveBeenCalledTimes(1);
     });
 
-    it('makes the run, and its first message, under the ids its caller kept', async () => {
-      await service.startProjectRun(
-        cardless({ runId: 'kept', clientMessageId: 'msg-1' }),
-      );
+    it('makes the run under the id its caller kept', async () => {
+      await service.startProjectRun(cardless({ runId: 'kept' }));
       expect(createChat.mock.calls[0]![0]).toMatchObject({ runId: 'kept' });
-      expect(sendMessage.mock.calls[0]![3]).toMatchObject({
-        clientMessageId: 'msg-1',
-      });
       await service.startProjectRun(
         cardless({ runId: 'kept-team', target: { teamSlug: 'dev-team' } }),
       );

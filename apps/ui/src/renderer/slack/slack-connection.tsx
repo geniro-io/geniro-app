@@ -22,7 +22,10 @@ export type SlackConnectionApi = Pick<
   'connectSlack' | 'disconnectSlack' | 'issueSlackOwnerCode'
 >;
 
-const STATE: Record<SlackState, { tone: StatusTone; word: string }> = {
+export const SLACK_STATE: Record<
+  SlackState,
+  { tone: StatusTone; word: string }
+> = {
   none: { tone: 'unknown', word: 'Not connected' },
   connecting: { tone: 'info', word: 'Connecting' },
   connected: { tone: 'ok', word: 'Connected' },
@@ -56,7 +59,7 @@ export function SlackConnection({
 }): React.JSX.Element {
   const [replacing, setReplacing] = useState(false);
   const problem = trouble(status);
-  const { tone, word } = STATE[status.state];
+  const { tone, word } = SLACK_STATE[status.state];
   return (
     <SettingsGroup
       title={SLACK_SETTINGS.app.label}
@@ -65,7 +68,7 @@ export function SlackConnection({
         <ConfirmActionButton
           variant="ghost"
           question="Disconnect Slack?"
-          description="Geniro forgets both tokens, who you are in Slack and every place that starts work. The chats that came from Slack stay. The app itself stays in Slack until you delete it there."
+          description="Geniro forgets both tokens, who you are in Slack and the Slack triggers of all your teams. The chats that came from Slack stay. The app itself stays in Slack until you delete it there."
           confirmLabel="Disconnect"
           busyLabel="Disconnecting…"
           onConfirm={async () => {

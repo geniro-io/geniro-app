@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import type { CardQuestion } from '../agents/adapters/adapter.types';
-import { ScheduleTargetSchema } from '../schedules/schedules.types';
 
 /** An older message is not run by itself: its sender is asked first. */
 export const TRIGGER_STALE_MS = 10 * 60_000;
@@ -14,16 +13,23 @@ export const TriggerSourceSchema = z
   .meta({ id: 'TriggerSource' });
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
+const TriggerTeamSchema = z
+  .object({ slug: z.string(), name: z.string() })
+  .meta({ id: 'TriggerTeam' });
+
 export const TriggerWireSchema = z
   .object({
     id: z.string(),
     source: TriggerSourceSchema,
+    team: TriggerTeamSchema.describe('The team it belongs to'),
+    runs: TriggerTeamSchema.describe(
+      "The team a message starts now: the project's own one based on `team`, else `team` itself",
+    ),
     projectId: z.string(),
     place: z
       .string()
       .describe('The channel it listens in, or `direct` for direct messages'),
     placeName: z.string(),
-    target: ScheduleTargetSchema,
     enabled: z.boolean(),
     createdAt: z.string(),
   })

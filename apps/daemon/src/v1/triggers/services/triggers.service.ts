@@ -6,19 +6,11 @@ import {
   NotFoundException,
 } from '@packages/common';
 
-import { CHAT_DEFAULT_APPROVAL } from '../../agents/chat.types';
+import type { LibraryEntry } from '../../agent-library/utils/library-scope';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
-import {
-  type ScheduleTarget,
-  ScheduleTargetSchema,
-} from '../../schedules/schedules.types';
-import {
-  isRunTargetProblem,
-  resolveRunTarget,
-  RUN_TARGET_PROBLEM_REASON,
-} from '../../tasks/utils/run-target';
-import { namedWorker, projectLevel } from '../../tasks/utils/worker';
+import { TeamOverlayService } from '../../teams/services/team-overlay.service';
+import { TeamStoreService } from '../../teams/services/team-store.service';
 import { MessageTriggerDao } from '../dao/message-trigger.dao';
 import type {
   CreateTriggerInput,
@@ -29,34 +21,7 @@ import type { TriggerThread } from '../entity/trigger-thread.entity';
 import type { TriggerSource, TriggerWire } from '../triggers.types';
 import { TriggerEventBus } from './trigger-events.bus';
 
-const NOBODY: ScheduleTarget = {
-  agentKind: null,
-  teamSlug: null,
-  agentId: null,
-  model: null,
-  effort: null,
-  contextWindow: null,
-  modelParameters: {},
-  approval: null,
-  configDir: null,
-};
-
-export function triggerTargetOf(
-  row: Pick<MessageTrigger, 'target'>,
-): ScheduleTarget {
-  return ScheduleTargetSchema.parse(JSON.parse(row.target));
-}
-
-/** One worker, with what only a bare CLI takes. An app of its own asks before it acts unless the user chose otherwise. */
-function settled(target: ScheduleTarget): ScheduleTarget {
-  const named = namedWorker(target);
-  if (named === 'teamSlug' || named === 'agentId') {
-    return { ...NOBODY, [named]: target[named] };
-  }
-  return { ...target, approval: target.approval ?? CHAT_DEFAULT_APPROVAL };
-}
-
-/** Which messages start work: saved, edited and dropped with their project. */
+/** What messages start which team: saved, edited and dropped with their project. */
 @Injectable()
 export class TriggersService implements OnModuleInit {
   private readonly logger = new Logger(TriggersService.name);
@@ -67,6 +32,8 @@ export class TriggersService implements OnModuleInit {
     private readonly projects: ProjectDao,
     private readonly projectEvents: ProjectEventBus,
     private readonly events: TriggerEventBus,
+    private readonly teams: TeamStoreService,
+    private readonly overlays: TeamOverlayService,
   ) {}
 
   onModuleInit(): void {
@@ -80,7 +47,12 @@ export class TriggersService implements OnModuleInit {
   }
 
   async list(): Promise<TriggerWire[]> {
-    return (await this.dao.list()).map((row) => this.toWire(row));
+    const library = await this.library();
+    return Promise.all(
+      (await this.dao.list())
+        .filter((row) => isIn(library, row))
+        .map((row) => this.toWire(row, library)),
+    );
   }
 
   /** The trigger a message in this place starts, when it is on. */
@@ -110,22 +82,21 @@ export class TriggersService implements OnModuleInit {
   }
 
   async create(input: CreateTriggerInput): Promise<TriggerWire> {
-    const target = settled({ ...NOBODY, ...input.target });
-    await this.assertRunnable(input.projectId, target);
+    await this.assertRunnable(input.projectId, input.teamSlug);
     await this.assertPlaceFree(input.source, input.place, null);
     const em = this.em.fork();
     const row = Object.assign(new MessageTrigger(), {
       source: input.source,
       place: input.place,
       placeName: input.placeName,
+      teamSlug: input.teamSlug,
       projectId: input.projectId,
-      target: JSON.stringify(target),
       enabled: input.enabled ?? true,
     });
     em.persist(row);
     await em.flush();
     this.events.publish();
-    return this.toWire(row);
+    return this.toWire(row, await this.library());
   }
 
   async update(id: string, input: UpdateTriggerInput): Promise<TriggerWire> {
@@ -134,19 +105,16 @@ export class TriggersService implements OnModuleInit {
     if (row === null) {
       throw noTrigger(id);
     }
-    const { target: change, ...fields } = input;
-    Object.assign(row, fields);
-    if (change !== undefined || input.projectId !== undefined) {
-      const target = settled({ ...triggerTargetOf(row), ...change });
-      await this.assertRunnable(row.projectId, target);
-      row.target = JSON.stringify(target);
+    Object.assign(row, input);
+    if (input.projectId !== undefined) {
+      await this.assertRunnable(row.projectId, row.teamSlug);
     }
     if (input.place !== undefined) {
       await this.assertPlaceFree(row.source, row.place, id);
     }
     await em.flush();
     this.events.publish();
-    return this.toWire(row);
+    return this.toWire(row, await this.library());
   }
 
   /** The chats it started stay, and take nothing more from where they were asked. */
@@ -170,55 +138,77 @@ export class TriggersService implements OnModuleInit {
     }
   }
 
+  /** A place whose team's file is gone starts nothing and shows nowhere, so it is taken over. */
   private async assertPlaceFree(
     source: TriggerSource,
     place: string,
     own: string | null,
   ): Promise<void> {
     const holder = await this.dao.forPlace(source, place);
-    if (holder !== null && holder.id !== own) {
+    if (holder === null || holder.id === own) {
+      return;
+    }
+    const library = await this.library();
+    if (isIn(library, holder)) {
       throw new ConflictException(
         'TRIGGER_PLACE_TAKEN',
-        `${holder.placeName} already starts work in a project`,
+        `${holder.placeName} already starts ${teamIn(library, holder.teamSlug).name}`,
       );
     }
+    await this.dao.remove(holder.id);
   }
 
   private async assertRunnable(
     projectId: string,
-    target: ScheduleTarget,
+    teamSlug: string,
   ): Promise<void> {
-    const project = await this.projects.getById(projectId, this.em.fork());
-    if (project === null) {
+    if ((await this.projects.getById(projectId, this.em.fork())) === null) {
       throw new BadRequestException(
         'TRIGGER_INVALID',
         `no project ${projectId}`,
       );
     }
-    const resolved = resolveRunTarget([
-      { ...target, modelParameters: JSON.stringify(target.modelParameters) },
-      projectLevel(project),
-    ]);
-    if (isRunTargetProblem(resolved)) {
-      throw new BadRequestException(
-        'TRIGGER_INVALID',
-        RUN_TARGET_PROBLEM_REASON[resolved.reason],
-      );
-    }
+    await this.overlays.effectiveBySlug(teamSlug, projectId);
   }
 
-  private toWire(row: MessageTrigger): TriggerWire {
+  private async library(): Promise<LibraryEntry[]> {
+    return this.teams.entriesOf(await this.teams.files());
+  }
+
+  private async toWire(
+    row: MessageTrigger,
+    library: readonly LibraryEntry[],
+  ): Promise<TriggerWire> {
+    const { slug } = await this.overlays.teamHere(row.teamSlug, row.projectId);
     return {
       id: row.id,
       source: row.source,
+      team: teamIn(library, row.teamSlug),
+      runs: teamIn(library, slug),
       projectId: row.projectId,
       place: row.place,
       placeName: row.placeName,
-      target: triggerTargetOf(row),
       enabled: row.enabled,
       createdAt: row.createdAt.toISOString(),
     };
   }
+}
+
+function isIn(
+  library: readonly LibraryEntry[],
+  { teamSlug }: Pick<MessageTrigger, 'teamSlug'>,
+): boolean {
+  return library.some(({ id }) => id === teamSlug);
+}
+
+function teamIn(
+  library: readonly LibraryEntry[],
+  slug: string,
+): TriggerWire['team'] {
+  return {
+    slug,
+    name: library.find(({ id }) => id === slug)?.name ?? slug,
+  };
 }
 
 function noTrigger(id: string): NotFoundException {

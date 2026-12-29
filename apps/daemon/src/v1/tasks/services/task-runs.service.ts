@@ -556,11 +556,7 @@ export class TaskRunsService implements OnModuleInit {
     }
     if (target.kind === 'agent') {
       try {
-        await (input.clientMessageId === undefined
-          ? this.chats.sendMessage(run.id, input.prompt)
-          : this.chats.sendMessage(run.id, input.prompt, [], {
-              clientMessageId: input.clientMessageId,
-            }));
+        await this.chats.sendMessage(run.id, input.prompt);
       } catch (error) {
         await this.discardRun(run.id, target.kind);
         throw error;

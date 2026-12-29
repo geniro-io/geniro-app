@@ -312,6 +312,13 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     libraryExchange: { getLibraryExportOptions, exportLibrary },
     memories: { listMemories },
     projects: { listProjects },
+    slack: {
+      slackStatus: vi.fn(async () => ({
+        state: 'connected',
+        workspace: { id: 'T1', name: 'Acme' },
+      })),
+    },
+    triggers: { listTriggers: vi.fn(async () => ({ triggers: [] })) },
     knowledge: {
       knowledgeCounts,
       listKnowledge,
@@ -392,6 +399,7 @@ function fakeClient(): DaemonClient {
     onUsageRecorded: () => () => {},
     onMemoryChanged: () => () => {},
     onKnowledgeChanged: () => () => {},
+    onTriggersChanged: () => () => {},
   } as unknown as DaemonClient;
 }
 
@@ -899,7 +907,13 @@ const memberRowOf = (name: string): HTMLElement | null =>
 /** Opens one of the team's settings rows. */
 async function openSection(
   section:
-    'instructions' | 'knowledge' | 'memory' | 'stats' | 'first-read' | 'based',
+    | 'instructions'
+    | 'knowledge'
+    | 'memory'
+    | 'stats'
+    | 'first-read'
+    | 'based'
+    | 'triggers',
 ): Promise<void> {
   const row = container.querySelector<HTMLButtonElement>(
     `[data-section-row="${section}"]`,
@@ -6032,6 +6046,21 @@ describe('Teams — agents a team is made of', () => {
         inOrder.includes(node),
       ),
     ).toEqual(inOrder);
+  });
+
+  it('opens what starts the team on a page of its own', async () => {
+    await openBuilder();
+    await openSection('triggers');
+    expect(container.textContent).toContain(
+      'Nothing in Slack starts this team',
+    );
+  });
+
+  it('opens nothing for what starts the team on a phone, where the Mac sets it', async () => {
+    runtime.remote = true;
+    await openBuilder();
+    expect(container.textContent).toContain('TriggersOn your Mac');
+    expect(container.querySelector('[data-section-row="triggers"]')).toBeNull();
   });
 
   it('offers a shared team’s new agent no single project, which the team could not take', async () => {

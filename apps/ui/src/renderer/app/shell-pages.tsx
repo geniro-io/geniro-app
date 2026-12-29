@@ -316,6 +316,11 @@ export function ShellPages({
                   setView('agents');
                 }}
                 onOpenKnowledge={openKnowledge}
+                onOpenSchedule={(scheduleId) => {
+                  noteJump('scheduled', scheduleId);
+                  setScheduleRequest({ scheduleId });
+                  setView('scheduled');
+                }}
                 onOpenThread={openThreadFromPage}
               />
             ) : null}
@@ -490,6 +495,15 @@ export function ShellPages({
                 onSectionChange={setSettingsSection}
                 onAddMcpByHand={addMcpByHand}
                 onOpenKnowledge={() => openKnowledge({})}
+                onOpenTeam={(slug) => {
+                  if (slug === null) {
+                    openView('teams');
+                    return;
+                  }
+                  noteJump('teams', slug);
+                  setTeamRequest(slug);
+                  setView('teams');
+                }}
                 onRunOnboarding={runOnboardingAgain}
                 countWorking={countWorking}
                 practice={practice}

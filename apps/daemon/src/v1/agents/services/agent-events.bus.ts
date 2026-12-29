@@ -25,7 +25,7 @@ export const ACTIVITY_AT_EVERY_MS = 1_000;
 /**
  * Who a stream is for. A chat that runs on another machine is only copied here,
  * and what happens in it was counted, named and followed there. So nobody hears
- * of it unless they ask to: the windows, the cards and the schedules do.
+ * of it unless they ask to, as the windows, the board and the schedules do.
  */
 export interface Hearing {
   copies?: boolean;

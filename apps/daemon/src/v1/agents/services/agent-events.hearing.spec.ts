@@ -12,6 +12,16 @@ import { AgentEventBus } from './agent-events.bus';
  * count, follow or continue it a second time; the machine did already.
  */
 const HEARD_BY: Readonly<Record<string, string[]>> = {
+  'command-center/services/command-center-events.service.ts': [
+    'all',
+    'allChanged',
+    'allStatuses',
+  ],
+  'external-api/services/external-events.service.ts': [
+    'all',
+    'allChanged',
+    'allStatuses',
+  ],
   'notifications/gateways/notifications.gateway.ts': [
     'all',
     'allActivityTimes',
@@ -26,7 +36,7 @@ const HEARD_BY: Readonly<Record<string, string[]>> = {
 };
 
 describe('a chat of another machine on the event bus', () => {
-  it('is told to the windows, the cards and the schedules, and to no one else', () => {
+  it('is told to the windows, the board, the cards, the schedules and a program that follows it, and to no one else', () => {
     const source = join(import.meta.dirname, '../..');
     const hearing: Record<string, string[]> = {};
     for (const path of readdirSync(source, {

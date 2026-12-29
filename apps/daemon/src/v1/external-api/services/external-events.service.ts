@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
-import { filter, map, merge } from 'rxjs';
+import { filter, map, merge, mergeAll } from 'rxjs';
 
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
@@ -121,11 +121,14 @@ export class ExternalEventsService {
     const cursor = { seq: after };
     const changes = new Changes();
     const listening = merge(
-      this.bus.all(),
-      this.bus.allStatuses(),
+      this.bus.all({ copies: true }),
+      this.bus.allStatuses({ copies: true }),
+      this.bus.allChanged({ copies: true }).pipe(mergeAll()),
       this.bus.allDeleted().pipe(map((deleted) => ({ runId: deleted }))),
     )
-      .pipe(filter((event) => event.runId === runId))
+      .pipe(
+        filter((event) => ('runId' in event ? event.runId : event.id) === runId),
+      )
       .subscribe(() => changes.note());
     const abort = (): void => changes.note();
     signal.addEventListener('abort', abort);

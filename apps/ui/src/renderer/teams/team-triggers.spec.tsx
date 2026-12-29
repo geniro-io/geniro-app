@@ -47,6 +47,7 @@ function aTrigger(over: Partial<Trigger> = {}): Trigger {
     source: TriggerSource.Slack,
     team: CREW,
     runs: CREW,
+    problem: null,
     projectId: 'p1',
     place: 'direct',
     placeName: 'Direct messages',
@@ -280,6 +281,17 @@ describe('what starts a team', () => {
     });
     expect(shown()).toContain('disk is full');
     expect(toggle.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('says that a message would start nothing, and why', async () => {
+    const broken = aTrigger({
+      runs: null,
+      problem: 'the team it is based on is gone',
+    });
+    triggers.listTriggers.mockResolvedValue({ triggers: [broken] });
+    await mount();
+    expect(rowValue()).toBe('Cannot start');
+    expect(shown()).toContain('the team it is based on is gone');
   });
 
   it('leads to Settings while Slack is not set up, and says so when its connection is lost', async () => {

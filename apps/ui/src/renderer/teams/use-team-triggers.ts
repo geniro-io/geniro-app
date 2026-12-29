@@ -41,6 +41,6 @@ export function triggersOf(
   slug: string,
 ): Trigger[] {
   return triggers.filter(
-    ({ team, runs }) => team.slug === slug || runs.slug === slug,
+    ({ team, runs }) => team.slug === slug || runs?.slug === slug,
   );
 }

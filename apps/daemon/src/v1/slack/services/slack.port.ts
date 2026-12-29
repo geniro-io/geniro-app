@@ -95,7 +95,10 @@ export class SlackPort implements TriggerPort {
         throw error;
       }
       if (error.retryAfterMs !== null) {
-        this.waitUntil = Date.now() + error.retryAfterMs;
+        this.waitUntil = Math.max(
+          this.waitUntil,
+          Date.now() + error.retryAfterMs,
+        );
       }
       throw new TriggerPostError(
         error.message,

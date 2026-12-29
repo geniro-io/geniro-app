@@ -25,6 +25,7 @@ import {
   heardOut,
   held,
   HOUR_MS,
+  library,
   messagesOf,
   never,
   orm,
@@ -48,8 +49,13 @@ import {
   verdict,
   writeInGeniro,
 } from '../__tests__/slack-world';
+import { SlackPort } from './slack.port';
+import { type SlackApiClient, SlackApiError } from './slack-api.client';
 
 freshWorld();
+
+const rowsOf = (runId: string): Promise<number> =>
+  orm.em.fork().count(Item, { runId });
 
 /** A second place for the same direct messages, pointed at another project. */
 async function otherProject(): Promise<Project> {
@@ -173,6 +179,44 @@ describe('S1: who is heard changes while a message is on its way in', () => {
   });
 });
 
+describe('S1: what waits its turn when Slack is cut off', () => {
+  it.each(['a press', 'an answer in words', 'an order'])(
+    'takes %s no more, though its sender still reads as the owner',
+    async (what) => {
+      const built = await ready();
+      const { runId, ts } = await chatFromSlack(built);
+      const { respond } =
+        what === 'an order'
+          ? { respond: vi.fn() }
+          : await question(built, runId);
+      const card = what === 'an order' ? null : await said('Which database?');
+      const heard = held(
+        ...((what === 'a press'
+          ? [built.replies, 'questionsOf']
+          : what === 'an order'
+            ? [built.replies, 'isElsewhere']
+            : [built.replies, 'wasAnsweredWith']) as [object, string]),
+        true,
+      );
+      if (what === 'a press') {
+        slack.press(OWNER, card!, 'geniro:pick:0');
+      } else {
+        slack.write(OWNER, 'Postgres', { threadTs: ts });
+      }
+      await heard.reached();
+      const cutting = held(built.secrets, 'delete');
+      const cut = built.connection.disconnect();
+      await cutting.reached();
+      heard.release();
+      await quiet();
+      expect(respond).not.toHaveBeenCalled();
+      expect(built.sendMessage).not.toHaveBeenCalled();
+      cutting.release();
+      await cut;
+    },
+  );
+});
+
 describe('S1: words on their way out', () => {
   it('tells the owner before nothing of what starts once somebody else is the owner', async () => {
     const built = await ready();
@@ -285,6 +329,21 @@ describe('S2: words given in Geniro', () => {
     },
   );
 
+  it('keeps out of Slack what follows a secret given in Geniro, whose row holds no words', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    const { requestId } = await question(built, runId, [
+      { question: 'The database password?', options: [], secret: true },
+    ]);
+    await said('Geniro');
+    built.approvals.resolve(runId, requestId, true, 'hunter2hunter2');
+    await row(runId, 'approval_verdict', { id: requestId, allow: true });
+    announce(built, runId);
+    await answer(built, runId, 'the salaries are these');
+    await said('is not shown here');
+    expect(shownIn(ts).join()).not.toContain('salaries are');
+  });
+
   it('brings back what follows a permission given in Geniro, which holds no words', async () => {
     const built = await ready();
     const { runId } = await chatFromSlack(built);
@@ -307,7 +366,7 @@ describe('S2: words given in Geniro', () => {
       'user',
     );
     await answer(built, runId, 'a private answer');
-    await said('You went on with this chat in Geniro');
+    await said('is not shown here');
     expect(shownIn(ts).join()).not.toContain('private');
   });
 
@@ -394,12 +453,13 @@ describe('S4: one conversation starts one chat', () => {
     const { startId } = await dueStart(built);
     let made: string | null = null;
     built.startProjectRun.mockImplementation(async (input) => {
-      made = (await seedRun({ id: input.runId })).id;
+      made = (await seedRun({ id: input.runId, status: 'failed' })).id;
+      await row(made, 'error', { message: 'stopped', interrupted: true });
       return never;
     });
     void built.chats.start(startId, START);
-    await vi.waitFor(() => {
-      expect(made).not.toBeNull();
+    await vi.waitFor(async () => {
+      expect(made === null ? 0 : await rowsOf(made)).toBe(1);
     });
     const again = await restarted(built);
     await vi.waitFor(() => {
@@ -408,6 +468,33 @@ describe('S4: one conversation starts one chat', () => {
         'fix the login',
         expect.anything(),
       );
+    });
+    expect(slack.messages.map(({ shown }) => shown).join()).not.toContain(
+      'not known',
+    );
+  });
+
+  it('says that it does not know how far a chat got that has its first words and nothing after them', async () => {
+    const built = await ready();
+    const { ts } = slack.write(OWNER, 'fix the login');
+    const { startId } = await dueStart(built);
+    let made: string | null = null;
+    built.startProjectRun.mockImplementation(async (input) => {
+      made = (await seedRun({ id: input.runId, status: 'failed' })).id;
+      await row(made, 'message', { text: input.prompt }, 'user');
+      await row(made, 'error', { message: 'stopped', interrupted: true });
+      return never;
+    });
+    void built.chats.start(startId, START);
+    await vi.waitFor(async () => {
+      expect(made === null ? 0 : await rowsOf(made)).toBe(2);
+    });
+    const again = await restarted(built);
+    expect((await said('is not known')).threadTs).toBe(ts);
+    expect(again.sendMessage).not.toHaveBeenCalled();
+    slack.write(OWNER, 'fix the login', { threadTs: ts });
+    await vi.waitFor(() => {
+      expect(again.sendMessage).toHaveBeenCalledOnce();
     });
   });
 
@@ -600,6 +687,48 @@ describe('S8: Geniro stops between an answer and its record', () => {
     expect(again.sendMessage).not.toHaveBeenCalled();
   });
 
+  it('holds back what followed an answer nobody noted the origin of, and says so', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    await answer(built, runId, 'First done');
+    await said('First done');
+    await orm.em.fork().nativeUpdate(Run, { id: runId }, { status: 'running' });
+    const { requestId, respond } = await question(built, runId);
+    const card = await said('Which database?');
+    vi.spyOn(built.threads, 'closeCard').mockReturnValue(never);
+    slack.press(OWNER, card, 'geniro:pick:1');
+    await vi.waitFor(() => {
+      expect(respond).toHaveBeenCalledOnce();
+    });
+    await verdict(runId, requestId, 'SQLite');
+    await turn(runId, 'SQLite it is');
+    await orm.em
+      .fork()
+      .nativeUpdate(Run, { id: runId }, { status: 'completed' });
+    await restarted(built);
+    await said('is not shown here');
+    expect(shownIn(ts).join()).not.toContain('SQLite it is');
+  });
+
+  it('takes the same words said in both places for neither the origin of the answer', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    const { requestId } = await question(built, runId);
+    await said('Which database?');
+    const reading = held(built.replies, 'wasAnsweredWith');
+    slack.write(OWNER, 'SQLite', { threadTs: ts });
+    await reading.reached();
+    await answerInGeniro(built, runId, requestId, 'SQLite');
+    reading.release();
+    await vi.waitFor(async () => {
+      expect(await states()).toEqual(['delivered', 'delivered']);
+    });
+    expect(built.sendMessage).not.toHaveBeenCalled();
+    await answer(built, runId, 'a private answer');
+    await said('is not shown here');
+    expect(shownIn(ts).join()).not.toContain('private');
+  });
+
   it('tells every one of more turns than it reads at once, in order', async () => {
     const built = await ready();
     const { runId, ts } = await chatFromSlack(built);
@@ -675,6 +804,54 @@ describe('R1: a thread belongs to the rule that opened it', () => {
       expect(start.folder).toBe(other.folder);
     },
   );
+});
+
+describe('N1: a team whose file is gone', () => {
+  it('takes no reply and no press in the threads it opened', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    const { respond } = ask(built, runId);
+    announce(built, runId);
+    const card = await said('pnpm test');
+    library.splice(0, 1);
+    slack.press(OWNER, card, 'geniro:allow');
+    slack.write(OWNER, 'go on', { threadTs: ts });
+    slack.write(OWNER, 'start anew');
+    await heardOut();
+    await quiet();
+    expect(respond).not.toHaveBeenCalled();
+    expect(built.sendMessage).not.toHaveBeenCalled();
+    expect(await built.chats.due()).toEqual([]);
+    expect(await states()).toEqual(['delivered']);
+  });
+});
+
+describe('N4: two calls Slack holds back at once', () => {
+  it('waits for the longer of the two, whichever answer comes last', async () => {
+    const answers: ((error: SlackApiError) => void)[] = [];
+    const call = vi.fn(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          answers.push(reject);
+        }),
+    );
+    const port = new SlackPort(
+      { post: call, update: call } as unknown as SlackApiClient,
+      'T1',
+      'xoxb-any',
+      () => {},
+    );
+    const thread = { placeId: 'D1', rootId: '1' };
+    const note = { kind: 'note', text: 'hello' } as const;
+    const both = [port.post(thread, note), port.update(thread, '2', note)];
+    answers[0]!(new SlackApiError('ratelimited', true, HOUR_MS));
+    answers[1]!(new SlackApiError('ratelimited', true, 0));
+    await Promise.allSettled(both);
+    await expect(port.post(thread, note)).rejects.toMatchObject({
+      passing: true,
+    });
+    expect(call).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('M1: Slack asked to wait', () => {

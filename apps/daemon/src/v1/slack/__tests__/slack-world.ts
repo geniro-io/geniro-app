@@ -133,6 +133,14 @@ export function daemon(profileId = PROFILE) {
           throw new BadRequestException('TEAM_NOT_HERE', slug);
         }
       },
+      refusalOf: async (slug: string, projectId: string) => {
+        const { kind } = lookUp(library, slug, projectId, null);
+        return kind === 'several'
+          ? { reason: 'TEAM_SEVERAL_HERE' }
+          : kind === 'found'
+            ? null
+            : { reason: 'TEAM_NOT_HERE' };
+      },
       teamHere: async (slug: string, projectId: string) => {
         const found = lookUp(library, slug, projectId, null);
         return { slug: found.kind === 'found' ? found.id : slug };

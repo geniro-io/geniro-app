@@ -43,10 +43,15 @@ const TURN_ENDS = ['turn_complete', 'turn_cancelled', 'error'] as const;
 /** How many rows of a kind one statement reads; a longer stretch is read in several. */
 const PAGE = 200;
 const FAILURE_MAX_CHARS = 500;
-export const NO_LONGER_NEEDED = 'Answered in Geniro, or no longer needed.';
-const ANSWERED_IN_GENIRO: TriggerView = {
+export const NO_LONGER_NEEDED = 'No longer waits for an answer.';
+/** Also said when it cannot be told where the user answered. */
+const NOT_SHOWN: TriggerView = {
   kind: 'note',
-  text: 'You went on with this chat in Geniro, so the answer is there.',
+  text: 'What came next is not shown here. Open the chat in Geniro to read it.',
+};
+const CUT_OFF: TriggerView = {
+  kind: 'note',
+  text: 'Geniro stopped here, and how far the agent got is not known. Look in Geniro, or write again.',
 };
 const HELD: TriggerView = {
   kind: 'note',
@@ -57,8 +62,10 @@ const POST_RETRIES_MS = [2_000, 5_000, 15_000, 60_000];
 
 /** One of the user's own words to the chat: a message, or an answer given in words. */
 interface Said {
-  /** Whether it was written at the source. */
+  /** Whether it is known to have been written at the source. */
   here: boolean;
+  /** Whether whoever reads there waits to hear of it: they wrote it, or saw the question it answers. */
+  awaited: boolean;
 }
 
 /** One turn as its end is told. */
@@ -67,13 +74,8 @@ interface EndedTurn {
   /** Its words are those after this row. */
   from: number;
   newest: boolean;
-  /** Whether the user wrote to it. */
-  asked: boolean;
-  /**
-   * Whether its words answer more than one turn: messages the agent took at
-   * once can all be answered before the first of the turns ends.
-   */
-  several: boolean;
+  /** How many times the user wrote to it. */
+  asked: number;
 }
 
 /**
@@ -166,7 +168,7 @@ export class TriggerRepliesService {
       undefined,
       this.em.fork(),
     );
-    return rows.some(({ payload }) => answerIn(payload)?.words === text);
+    return rows.some(({ payload }) => verdictIn(payload)?.words === text);
   }
 
   /** Put the outcome in the place of a closed card's buttons. */
@@ -355,7 +357,6 @@ export class TriggerRepliesService {
         // Work that goes on by itself did not end there; work that waits to be continued did.
         (!goesOn(row) || (held && index === rows.length - 1)),
     );
-    const doubled = await this.doubledEnds(thread, runId, ends);
     const waits = this.approvals.listByRun(runId).length > 0;
     let { repliedSeq: from, askedHere: here } = thread;
     for (const [index, end] of ends.entries()) {
@@ -376,11 +377,10 @@ export class TriggerRepliesService {
             end,
             from,
             newest,
-            asked: said.length > 0,
-            several: doubled.some((seq) => seq > from),
+            asked: said.length,
           })
-        : said.some((words) => words.here)
-          ? ANSWERED_IN_GENIRO
+        : said.some(({ awaited }) => awaited)
+          ? NOT_SHOWN
           : null;
       if (view !== null && (await this.tell(thread.id, view)) === null) {
         return false;
@@ -389,26 +389,6 @@ export class TriggerRepliesService {
       await this.dao.change(thread.id, { repliedSeq: from, askedHere: here });
     }
     return true;
-  }
-
-  /** Ends the next one follows with nothing said between: that one's answer came before them. */
-  private async doubledEnds(
-    thread: TriggerThread,
-    runId: string,
-    ends: readonly OwnFlowRow[],
-  ): Promise<number[]> {
-    const doubled: number[] = [];
-    for (const [index, { seq }] of ends.entries()) {
-      const next = ends[index + 1];
-      if (
-        next?.kind === 'turn_complete' &&
-        (await this.wordsBetween(runId, seq, next.seq, 1)).length === 0 &&
-        (await this.saidBetween(thread, runId, seq, next.seq)).length === 0
-      ) {
-        doubled.push(seq);
-      }
-    }
-    return doubled;
   }
 
   /** What the user said to the chat between two rows, answers to its questions included. */
@@ -429,6 +409,7 @@ export class TriggerRepliesService {
       ),
       this.dao.saidHere(thread.id),
     ]);
+    const answers = await this.answersIn(runId, verdicts);
     const ids = new Set(kept.messages.map(({ id }) => id));
     // A team's first message is written with its run and carries no id.
     const opening = kept.messages.find((message) => message.runId === runId);
@@ -437,51 +418,102 @@ export class TriggerRepliesService {
         const fields = asRecord(parseJsonColumn(payload));
         const id = asString(fields?.clientMessageId);
         // Its words stand in the verdict before it.
-        return cardIdsOf(fields).length > 0
-          ? []
-          : [
-              {
-                here:
-                  id === null
-                    ? after === -1 &&
-                      index === 0 &&
-                      fields?.text === opening?.text
-                    : ids.has(id),
-              },
-            ];
+        if (cardIdsOf(fields).length > 0) {
+          return [];
+        }
+        const here =
+          id === null
+            ? after === -1 && index === 0 && fields?.text === opening?.text
+            : ids.has(id);
+        return [{ here, awaited: here }];
       }),
-      ...verdicts.flatMap(({ payload }) => {
-        const answer = answerIn(payload);
-        return answer === null
-          ? []
-          : [{ here: kept.answers.has(answer.requestId) }];
-      }),
+      ...answers.map((requestId) => ({
+        here: kept.cards.get(requestId) === true,
+        awaited: kept.cards.has(requestId),
+      })),
     ];
   }
 
-  /** What the agent said between two rows, in order: all of it, or the newest `most`. */
-  private async wordsBetween(
+  /** The questions these verdicts answer. A secret one's row holds no words; a plain permission is no question. */
+  private async answersIn(
+    runId: string,
+    verdicts: readonly Pick<OwnFlowRow, 'payload'>[],
+  ): Promise<string[]> {
+    const given = verdicts.flatMap(({ payload }) => verdictIn(payload) ?? []);
+    const wordless = given.filter(
+      ({ allow, words }) => allow && words === null,
+    );
+    const requests =
+      wordless.length === 0
+        ? []
+        : await this.items.rowsByPayloadId(
+            runId,
+            ['approval_request'],
+            wordless.map(({ requestId }) => requestId),
+            undefined,
+            this.em.fork(),
+          );
+    const secret = new Set(
+      requests
+        .filter(({ payload }) => questionsIn(payload).length > 0)
+        .map(({ payload }) => asRecord(parseJsonColumn(payload))?.id),
+    );
+    return given
+      .filter(({ requestId, words }) => words !== null || secret.has(requestId))
+      .map(({ requestId }) => requestId);
+  }
+
+  /**
+   * What the agent answered between two rows, in order. A team closes its pass
+   * once, however many messages it took meanwhile, and nothing in the rows says
+   * which words answer which: every one it did not go on working after is told.
+   */
+  private async answersBetween(
     runId: string,
     after: number,
     before: number,
-    most?: number,
   ): Promise<string[]> {
-    const window = {
-      runId,
-      kind: 'message',
-      role: 'assistant',
-      before,
-    } as const;
-    const rows =
-      most === undefined
-        ? await this.everyRow([window], after)
-        : await this.items.ownFlowRows(
-            [{ ...window, after, newest: most }],
-            this.em.fork(),
-          );
+    const rows = (
+      await this.everyRow(
+        [
+          { runId, kind: 'message', role: 'assistant', before },
+          ...(['tool_call', ...TURN_ENDS] as const).map((kind) => ({
+            runId,
+            kind,
+            before,
+          })),
+        ],
+        after,
+      )
+    ).filter((row) => row.kind !== 'message' || wordsIn(row) !== '');
     return rows
-      .map(({ payload }) => messageText(payload) ?? '')
-      .filter((text) => text.trim() !== '');
+      .filter(
+        ({ kind }, index) =>
+          kind === 'message' && rows[index + 1]?.kind !== 'tool_call',
+      )
+      .map(wordsIn);
+  }
+
+  /** The last thing the agent said between two rows. */
+  private async lastWordsBetween(
+    runId: string,
+    after: number,
+    before: number,
+  ): Promise<string | undefined> {
+    const [row] = await this.items.ownFlowRows(
+      [
+        {
+          runId,
+          kind: 'message',
+          role: 'assistant',
+          after,
+          before,
+          newest: 1,
+        },
+      ],
+      this.em.fork(),
+    );
+    return row === undefined ? undefined : wordsIn(row) || undefined;
   }
 
   /** Every row of these windows after `after`, in order. */
@@ -507,7 +539,7 @@ export class TriggerRepliesService {
   /** Null when there is nothing to tell: a turn nobody wrote to that said nothing. */
   private async endingView(
     { id: runId, status }: Run,
-    { end, from, newest, asked, several }: EndedTurn,
+    { end, from, newest, asked }: EndedTurn,
   ): Promise<TriggerView | null> {
     if (goesOn(end)) {
       return HELD;
@@ -516,7 +548,11 @@ export class TriggerRepliesService {
       return { kind: 'note', text: 'Stopped in Geniro.' };
     }
     if (end.kind === 'error' || (newest && status === 'failed')) {
-      const why = asRecord(parseJsonColumn(end.payload))?.message;
+      const failure = asRecord(parseJsonColumn(end.payload));
+      if (failure?.interrupted === true) {
+        return CUT_OFF;
+      }
+      const why = failure?.message;
       return {
         kind: 'note',
         text:
@@ -525,20 +561,15 @@ export class TriggerRepliesService {
             : 'The agent stopped with an error. Open the chat in Geniro to see it.',
       };
     }
-    const words = await this.wordsBetween(
-      runId,
-      from,
-      end.seq,
-      several ? undefined : 1,
-    );
-    const last = words.at(-1);
+    const last = await this.lastWordsBetween(runId, from, end.seq);
     if (last === undefined) {
-      return asked
+      return asked > 0
         ? { kind: 'note', text: 'The agent finished without a message.' }
         : null;
     }
-    if (several) {
-      return { kind: 'answer', text: words.join('\n\n') };
+    if (asked > 1) {
+      const answers = await this.answersBetween(runId, from, end.seq);
+      return { kind: 'answer', text: answers.join('\n\n') || last };
     }
     if (newest) {
       const { text, quiet } = await this.answers.endingOf(runId, Infinity);
@@ -567,21 +598,28 @@ function askedHere(said: readonly Said[], before: boolean): boolean {
   return said.length === 0 ? before : said.every(({ here }) => here);
 }
 
+function wordsIn({ payload }: Pick<OwnFlowRow, 'payload'>): string {
+  return messageText(payload)?.trim() ?? '';
+}
+
 /** Work a stop cut off that is taken up again rather than over. */
 function goesOn({ payload }: Pick<OwnFlowRow, 'payload'>): boolean {
   return asRecord(parseJsonColumn(payload))?.continues === true;
 }
 
-/** The words a question was answered with; null for a plain yes or no. */
-function answerIn(
+/** What a request was answered with; no words for a plain yes or no, and for a secret. */
+function verdictIn(
   payload: string,
-): { requestId: string; words: string } | null {
+): { requestId: string; allow: boolean; words: string | null } | null {
   const fields = asRecord(parseJsonColumn(payload));
   const requestId = asString(fields?.id);
-  const words = asString(fields?.answer);
-  return requestId === null || words === null || words === ''
+  return requestId === null
     ? null
-    : { requestId, words };
+    : {
+        requestId,
+        allow: fields?.allow === true,
+        words: asString(fields?.answer) || null,
+      };
 }
 
 function questionsIn(

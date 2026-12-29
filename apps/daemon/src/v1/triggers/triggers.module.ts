@@ -55,13 +55,16 @@ import { TriggersService } from './services/triggers.service';
 export class TriggersModule implements OnModuleInit {
   constructor(
     private readonly places: LibraryPlacesService,
-    private readonly triggers: MessageTriggerDao,
+    private readonly triggers: TriggersService,
   ) {}
 
   onModuleInit(): void {
     this.places.addSource(async ({ kind, id }) =>
       (await this.triggers.list())
-        .filter(({ teamSlug }) => kind === 'team' && teamSlug === id)
+        .filter(
+          ({ team, runs }) =>
+            kind === 'team' && (team.slug === id || runs?.slug === id),
+        )
         .map((row) => ({
           kind: 'trigger',
           id: row.id,

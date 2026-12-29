@@ -39,6 +39,9 @@ export function triggersValue(
     return <StatusDot tone="warn" word="Slack is not connected" />;
   }
   const on = own.filter(({ enabled }) => enabled);
+  if (on.some(({ problem }) => problem !== null)) {
+    return <StatusDot tone="warn" word="Cannot start" />;
+  }
   return `Slack · ${on.map(({ placeName }) => placeName).join(', ') || 'Off'}`;
 }
 
@@ -91,6 +94,8 @@ export function TeamTriggers({
   const connected =
     status.data !== null && status.data.state !== SlackState.None;
   const own = triggers.data === null ? null : triggersOf(triggers.data, slug);
+  const projectNameOf = ({ projectId }: Trigger): string =>
+    projects.find(({ id }) => id === projectId)?.name ?? 'A deleted project';
 
   const toggle = async (trigger: Trigger): Promise<void> => {
     setSwitching((held) => new Set(held).add(trigger.id));
@@ -183,16 +188,21 @@ export function TeamTriggers({
                   key={trigger.id}
                   label={trigger.placeName}
                   htmlFor={`trigger-${trigger.id}`}
-                  error={refused?.id === trigger.id ? refused.why : undefined}
+                  error={
+                    refused?.id === trigger.id
+                      ? refused.why
+                      : trigger.enabled && trigger.problem !== null
+                        ? `${projectNameOf(trigger)}: ${trigger.problem}`
+                        : undefined
+                  }
                   description={
                     <span className="flex min-w-0 items-center gap-[6px]">
                       <ProjectDot
                         color={projectColors.get(trigger.projectId)}
                       />
                       <span className="min-w-0">
-                        {projects.find(({ id }) => id === trigger.projectId)
-                          ?.name ?? 'A deleted project'}
-                        {trigger.runs.slug === slug
+                        {projectNameOf(trigger)}
+                        {trigger.runs === null || trigger.runs.slug === slug
                           ? ''
                           : ` · runs ${trigger.runs.name}`}
                       </span>

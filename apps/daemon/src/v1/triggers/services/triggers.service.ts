@@ -38,9 +38,9 @@ export class TriggersService implements OnModuleInit {
 
   onModuleInit(): void {
     this.projectEvents.allChanges().subscribe(({ projectId }) => {
-      void this.dropIfProjectGone(projectId).catch((error: unknown) => {
+      void this.followProject(projectId).catch((error: unknown) => {
         this.logger.warn(
-          `could not drop the triggers of project ${projectId}: ${error instanceof Error ? error.message : String(error)}`,
+          `could not follow the change of project ${projectId}: ${error instanceof Error ? error.message : String(error)}`,
         );
       });
     });
@@ -55,13 +55,15 @@ export class TriggersService implements OnModuleInit {
     );
   }
 
-  /** The trigger a message in this place starts, when it is on. */
+  /** The trigger a message in this place starts, when it is on and its team is in the library. */
   async startedIn(
     source: TriggerSource,
     place: string,
   ): Promise<MessageTrigger | null> {
     const row = await this.dao.forPlace(source, place);
-    return row?.enabled === true ? row : null;
+    return row?.enabled === true && isIn(await this.library(), row)
+      ? row
+      : null;
   }
 
   /**
@@ -129,10 +131,14 @@ export class TriggersService implements OnModuleInit {
     await this.dao.removeOfSource(source);
   }
 
-  private async dropIfProjectGone(projectId: string): Promise<void> {
+  /** Its triggers go with a project; while it stands, its settings decide which team they start. */
+  private async followProject(projectId: string): Promise<void> {
+    const gone =
+      (await this.projects.getById(projectId, this.em.fork())) === null;
     if (
-      (await this.projects.getById(projectId, this.em.fork())) === null &&
-      (await this.dao.removeOfProject(projectId)) > 0
+      gone
+        ? (await this.dao.removeOfProject(projectId)) > 0
+        : (await this.dao.list()).some((row) => row.projectId === projectId)
     ) {
       this.events.publish();
     }
@@ -179,13 +185,21 @@ export class TriggersService implements OnModuleInit {
     row: MessageTrigger,
     library: readonly LibraryEntry[],
   ): Promise<TriggerWire> {
-    const { slug } = await this.overlays.teamHere(row.teamSlug, row.projectId);
+    const { teamSlug, projectId } = row;
+    const refusal = await this.overlays.refusalOf(teamSlug, projectId);
     return {
       id: row.id,
       source: row.source,
-      team: teamIn(library, row.teamSlug),
-      runs: teamIn(library, slug),
-      projectId: row.projectId,
+      team: teamIn(library, teamSlug),
+      runs:
+        refusal === null
+          ? teamIn(
+              library,
+              (await this.overlays.teamHere(teamSlug, projectId)).slug,
+            )
+          : null,
+      problem: refusal?.reason ?? null,
+      projectId,
       place: row.place,
       placeName: row.placeName,
       enabled: row.enabled,

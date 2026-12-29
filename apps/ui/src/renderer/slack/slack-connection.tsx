@@ -36,8 +36,7 @@ export const SLACK_STATE: Record<
 /** What the user must know about the connection beyond its state; null while it simply works. */
 function trouble(status: SlackStatusDto): string | null {
   if (status.state === SlackState.Failed) {
-    const why = status.problem ?? 'Slack closed the connection';
-    return `${why.charAt(0).toUpperCase()}${why.slice(1)}. Enter the tokens again.`;
+    return `${sentence(status.problem ?? 'Slack closed the connection')}. Enter the tokens again.`;
   }
   if (status.state === SlackState.Connected && status.problem !== null) {
     return `Slack did not take the last message: ${status.problem}.`;
@@ -87,7 +86,7 @@ export function SlackConnection({
           error={problem ?? undefined}
           description={
             status.state === SlackState.Offline
-              ? 'Slack cannot be reached. Geniro keeps trying.'
+              ? `${sentence(status.problem ?? 'Slack cannot be reached')}. Geniro keeps trying.`
               : `Write to ${botOf(status)} or mention it`
           }>
           <StatusDot tone={tone} word={word} />
@@ -118,6 +117,10 @@ export function SlackConnection({
       </Dialog>
     </SettingsGroup>
   );
+}
+
+function sentence(words: string): string {
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 function botOf({ botName }: SlackStatusDto): string {

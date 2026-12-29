@@ -195,6 +195,18 @@ describe('Settings → Slack', () => {
     expect(shown()).toContain('The Slack token was revoked');
   });
 
+  it('says what keeps it from connecting while it tries again by itself', async () => {
+    slack.slackStatus.mockResolvedValue({
+      ...CONNECTED,
+      state: SlackState.Offline,
+      problem: 'the Slack tokens could not be read from the Keychain',
+    });
+    await mount();
+    expect(shown()).toContain('could not be read from the Keychain');
+    expect(shown()).toContain('keeps trying');
+    expect(shown()).not.toContain('Enter the tokens again');
+  });
+
   it('leads to each team a message there starts, and to the library while there is none', async () => {
     await mount();
     await press('Open Teams');
@@ -203,8 +215,8 @@ describe('Settings → Slack', () => {
     const crew = { slug: 'crew', name: 'Crew' };
     triggers.listTriggers.mockResolvedValue({
       triggers: [
-        { id: 't1', team: crew },
-        { id: 't2', team: crew },
+        { id: 't1', team: crew, runs: crew, enabled: true },
+        { id: 't2', team: crew, runs: crew, enabled: true },
       ],
     });
     act(announce);
@@ -216,6 +228,31 @@ describe('Settings → Slack', () => {
         ({ textContent }) => textContent === 'Crew',
       ),
     ).toHaveLength(1);
+  });
+
+  it('names the version that runs, and no team as started by a trigger that is off or cannot start', async () => {
+    const crew = { slug: 'crew', name: 'Crew' };
+    const own = { slug: 'crew-shop', name: 'Crew · Shop' };
+    const off = { slug: 'off', name: 'Off Team' };
+    const broken = { slug: 'broken', name: 'Broken Team' };
+    triggers.listTriggers.mockResolvedValue({
+      triggers: [
+        { id: 't1', team: crew, runs: own, enabled: true },
+        { id: 't2', team: off, runs: off, enabled: false },
+        { id: 't3', team: broken, runs: null, enabled: true },
+      ],
+    });
+    await mount();
+    const lines = [
+      ...document.body.querySelectorAll('[data-slot="foot-links"]'),
+    ].map((line) =>
+      [...line.querySelectorAll('button')].map(
+        ({ textContent }) => textContent,
+      ),
+    );
+    expect(lines).toEqual([['Crew · Shop'], ['Off Team', 'Broken Team']]);
+    await press('Crew · Shop');
+    expect(onOpenTeam).toHaveBeenLastCalledWith('crew-shop');
   });
 
   it('never reads as starting no team when the teams could not be read', async () => {

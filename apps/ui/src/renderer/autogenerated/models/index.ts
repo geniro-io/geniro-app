@@ -35537,11 +35537,17 @@ export interface Trigger {
      */
     team: TriggerTeam;
     /**
-     * The team a message starts now: the project's own one based on `team`, else `team` itself
+     * 
      * @type {TriggerTeam}
      * @memberof Trigger
      */
-    runs: TriggerTeam;
+    runs: TriggerTeam | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    problem: string | null;
     /**
      * 
      * @type {string}

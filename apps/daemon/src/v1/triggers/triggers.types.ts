@@ -22,9 +22,13 @@ export const TriggerWireSchema = z
     id: z.string(),
     source: TriggerSourceSchema,
     team: TriggerTeamSchema.describe('The team it belongs to'),
-    runs: TriggerTeamSchema.describe(
-      "The team a message starts now: the project's own one based on `team`, else `team` itself",
+    runs: TriggerTeamSchema.nullable().describe(
+      "The team a message starts now: the project's own one based on `team`, else `team` itself; null when it would start none",
     ),
+    problem: z
+      .string()
+      .nullable()
+      .describe('Why a message would start no team, null when it would'),
     projectId: z.string(),
     place: z
       .string()

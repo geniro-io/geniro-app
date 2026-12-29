@@ -34,6 +34,8 @@ import { registerTokens, SlackSecretsService } from './slack-secrets.service';
 import { SlackSocket } from './slack-socket';
 
 const SOURCE = 'slack';
+/** How long after a start that failed the next is made, the last for every one after; a Keychain that did not answer refuses for the first minute. */
+const RESUME_AGAIN_MS = [65_000, 2 * 60_000, 5 * 60_000, 15 * 60_000];
 
 interface Live {
   row: SlackConnection;
@@ -60,6 +62,7 @@ export class SlackConnectionService
   private unsent: string | null = null;
   private sharedWithAnother = false;
   private destroyed = false;
+  private resuming: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly dao: SlackConnectionDao,
@@ -73,15 +76,28 @@ export class SlackConnectionService
   ) {}
 
   onApplicationBootstrap(): void {
+    this.resumeUntilDone(0);
+  }
+
+  /** The tokens may be there and only out of reach, as in a Keychain that is busy or locked at login. */
+  private resumeUntilDone(failures: number): void {
     void this.changes
       .run(SOURCE, () => this.resume())
       .catch((error: unknown) => {
-        this.tell('failed', wordsOf(error));
+        if (this.destroyed) {
+          return;
+        }
+        this.tell('offline', wordsOf(error));
+        this.resuming = setTimeout(
+          () => this.resumeUntilDone(failures + 1),
+          RESUME_AGAIN_MS[Math.min(failures, RESUME_AGAIN_MS.length - 1)],
+        ).unref();
       });
   }
 
   onModuleDestroy(): void {
     this.destroyed = true;
+    clearTimeout(this.resuming);
     this.live?.socket.stop();
   }
 
@@ -281,6 +297,7 @@ export class SlackConnectionService
   }
 
   private close(): void {
+    clearTimeout(this.resuming);
     this.live?.socket.stop();
     this.live = null;
     this.sharedWithAnother = false;

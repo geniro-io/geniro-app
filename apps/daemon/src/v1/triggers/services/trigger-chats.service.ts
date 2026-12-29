@@ -327,15 +327,18 @@ export class TriggerChatsService
   }> {
     const message = await this.requireStart(startId);
     const thread = await this.requireThread(message);
+    const place = await this.placeOf(message, thread);
+    if (typeof place === 'string') {
+      throw new BadRequestException('TRIGGER_CHANGED', place);
+    }
+    const taken =
+      thread.runId !== null ||
+      (await this.dao.messagesIn('starting', thread.id)).length > 0;
     if (this.ports.of(thread.source) === null) {
       throw new ConflictException(
         'TRIGGER_SOURCE_AWAY',
         `${SOURCE_NAME[thread.source]} is not connected`,
       );
-    }
-    const place = await this.placeOf(message, thread);
-    if (typeof place === 'string') {
-      throw new BadRequestException('TRIGGER_CHANGED', place);
     }
     if (isLate(message, new Date())) {
       await this.askFirst(message);
@@ -345,8 +348,7 @@ export class TriggerChatsService
       );
     }
     if (
-      thread.runId !== null ||
-      (await this.dao.messagesIn('starting', thread.id)).length > 0 ||
+      taken ||
       !(await this.dao.move(startId, 'queued', 'starting', { runId }))
     ) {
       throw new ConflictException(
@@ -671,6 +673,9 @@ export class TriggerChatsService
       answer = combinedAnswer(values, questions);
       outcome = `Answered: ${values.join(' · ')}`;
     }
+    if (this.ports.of(thread.source) === null) {
+      return;
+    }
     let counted = true;
     try {
       if (answer !== null) {
@@ -791,16 +796,13 @@ export class TriggerChatsService
   > {
     const thread = await this.dao.read(threadId);
     const message = await this.dao.message(messageId);
-    if (
-      thread === null ||
-      message?.state !== 'queued' ||
-      this.ports.of(source) === null
-    ) {
+    if (thread === null || message?.state !== 'queued') {
       return 'wait';
     }
     const run = await this.requireRun(thread);
-    if (await this.answered(thread, message)) {
-      return 'done';
+    const answered = await this.answered(thread, message);
+    if (answered !== 'no') {
+      return answered;
     }
     if (this.approvals.awaitingFor(run.id) === 'question') {
       return 'wait';
@@ -808,6 +810,9 @@ export class TriggerChatsService
     const late = isLate(message, new Date());
     const working = isWorking(run);
     if (working && (late || (await this.replies.isElsewhere(thread, run.id)))) {
+      return 'wait';
+    }
+    if (this.ports.of(source) === null) {
       return 'wait';
     }
     if (late) {
@@ -838,19 +843,22 @@ export class TriggerChatsService
   private async answered(
     thread: TriggerThread,
     message: TriggerMessage,
-  ): Promise<boolean> {
+  ): Promise<'done' | 'wait' | 'no'> {
     const card =
       message.cardId === null ? null : await this.dao.card(message.cardId);
     if (card === null) {
-      return false;
+      return 'no';
     }
-    // Given before a stop that came before it was noted.
+    // The agent has these words. Whether they came from here is not known.
     if (await this.replies.wasAnsweredWith(card, message.text)) {
-      await this.dao.settleAnswer(card.id, message.id);
-      return true;
+      await this.dao.move(message.id, 'queued', 'delivered');
+      return 'done';
     }
     if (!card.open || isLate(message, new Date())) {
-      return false;
+      return 'no';
+    }
+    if (this.ports.of(thread.source) === null) {
+      return 'wait';
     }
     try {
       this.give(card, message.text);
@@ -860,11 +868,11 @@ export class TriggerChatsService
       }
       await this.dao.closeCard(card.id, false);
       this.replies.sayClosed(thread, card, NO_LONGER_NEEDED);
-      return false;
+      return 'no';
     }
     await this.dao.settleAnswer(card.id, message.id);
     this.replies.sayClosed(thread, card, 'Answered.');
-    return true;
+    return 'done';
   }
 
   /** `ownTurn`: a turn of its own or none, so it never joins one the user began in Geniro meanwhile. */
@@ -926,8 +934,13 @@ export class TriggerChatsService
       return;
     }
     await this.link(thread, run.id);
-    // A team that never began to work has not read its first words.
+    // A team without its first words never began: it is given them, so where it stopped is not told.
     const begun = (await this.items.firstUserMessage(run.id)) !== null;
+    if (!begun) {
+      await this.dao.change(thread.id, {
+        repliedSeq: await this.items.maxSeq(run.id, this.em.fork()),
+      });
+    }
     await this.dao.move(message.id, 'starting', begun ? 'delivered' : 'queued');
   }
 

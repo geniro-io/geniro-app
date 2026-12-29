@@ -128,18 +128,20 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
       .nativeUpdate(TriggerMessage, { id, state: 'stale' }, { asked: true });
   }
 
-  /** What of a conversation was said at the source: its messages by id, its answers by the request they answer. */
+  /** What of a conversation was said at the source: its messages, and by request each card shown there, true when answered there. */
   async saidHere(
     threadId: string,
-  ): Promise<{ messages: TriggerMessage[]; answers: Set<string> }> {
+  ): Promise<{ messages: TriggerMessage[]; cards: Map<string, boolean> }> {
     const em = this.em.fork();
     const [messages, cards] = await Promise.all([
       em.find(TriggerMessage, { threadId }),
-      em.find(TriggerCard, { threadId, answeredHere: true }),
+      em.find(TriggerCard, { threadId }),
     ]);
     return {
       messages,
-      answers: new Set(cards.map(({ requestId }) => requestId)),
+      cards: new Map(
+        cards.map(({ requestId, answeredHere }) => [requestId, answeredHere]),
+      ),
     };
   }
 

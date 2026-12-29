@@ -4,11 +4,13 @@ import { rmSync } from 'node:fs';
 import { ConflictException } from '@packages/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import { LibraryPlacesService } from '../../agent-library/services/library-places.service';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { TriggerThread } from '../../triggers/entity/trigger-thread.entity';
+import { TriggersModule } from '../../triggers/triggers.module';
 import { DIRECT_PLACE } from '../../triggers/triggers.types';
 import { APP_TOKEN, BOT_TOKEN } from '../__tests__/fake-slack';
 import {
@@ -35,6 +37,7 @@ import {
   OWNER,
   project,
   question,
+  quiet,
   ready,
   row,
   said,
@@ -162,6 +165,31 @@ describe('setting Slack up', () => {
         team: { slug: TEAM },
         runs: { slug: 'crew-shop', name: 'Crew · Shop' },
       },
+    ]);
+  });
+
+  it('counts a trigger as a use of the team that runs and of the one it belongs to', async () => {
+    const built = await ready();
+    library.push(
+      aTeam({ id: 'crew-shop', projectId: project.id, basedOn: TEAM }),
+    );
+    const places = new LibraryPlacesService();
+    new TriggersModule(places, built.triggers).onModuleInit();
+    for (const id of [TEAM, 'crew-shop']) {
+      expect(await places.of({ kind: 'team', id })).toMatchObject([
+        { kind: 'trigger', name: 'Direct messages' },
+      ]);
+    }
+    expect(await places.of({ kind: 'team', id: 'other' })).toEqual([]);
+  });
+
+  it('names no team while a message would start none, and says why', async () => {
+    const built = await ready();
+    for (const id of ['one', 'two']) {
+      library.push(aTeam({ id, projectId: project.id, basedOn: TEAM }));
+    }
+    expect(await built.triggers.list()).toMatchObject([
+      { team: { slug: TEAM }, runs: null, problem: 'TEAM_SEVERAL_HERE' },
     ]);
   });
 
@@ -614,7 +642,7 @@ describe('answering from Slack', () => {
     const stale = { ...card };
     built.approvals.resolve(runId, requestId, false);
     announce(built, runId);
-    await said('Answered in Geniro');
+    await said('No longer waits for an answer');
     slack.press(OWNER, stale, 'geniro:allow');
     slack.write(OWNER, 'one more thing');
     await dueStart(built);
@@ -684,6 +712,31 @@ describe('a connection that is not this one’s any more', () => {
     expect(keychain.items.size).toBe(0);
   });
 
+  it('connects by itself once a Keychain that did not answer at the start answers again', async () => {
+    const built = await ready();
+    built.close();
+    keychain.answering = false;
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+      shouldAdvanceTime: true,
+    });
+    try {
+      const again = daemon();
+      again.connection.onApplicationBootstrap();
+      await vi.waitFor(async () => {
+        expect(await again.connection.status()).toMatchObject({
+          state: 'offline',
+          problem: expect.stringContaining('Keychain') as string,
+        });
+      });
+      keychain.answering = true;
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      await connected(again);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the working tokens when the Keychain refuses new ones, and nothing of a first connection', async () => {
     const first = daemon();
     keychain.answering = false;
@@ -710,7 +763,7 @@ describe('what is told in Slack', () => {
     const { runId, ts } = await chatFromSlack(built);
     await writeInGeniro(runId, 'and between us');
     await answer(built, runId, 'a private answer');
-    await said('You went on with this chat in Geniro');
+    await said('is not shown here');
 
     slack.write(OWNER, 'back here', { threadTs: ts });
     await vi.waitFor(() => {
@@ -744,27 +797,48 @@ describe('what is told in Slack', () => {
     expect(shownIn(ts).join()).not.toContain('private');
   });
 
-  it('tells both answers when a second message came before the first was answered', async () => {
-    const built = await ready();
-    const { runId, ts } = await chatFromSlack(built);
-    slack.write(OWNER, 'and the logout', { threadTs: ts });
-    await vi.waitFor(async () => {
-      expect(await messagesOf(runId)).toHaveLength(2);
-    });
-    // The rows as they came in when both were answered at once.
-    await row(runId, 'message', { text: 'Login done' }, 'assistant');
-    await row(runId, 'message', { text: 'Logout done' }, 'assistant');
-    await row(runId, 'turn_complete', {});
-    await row(runId, 'turn_complete', {});
-    await finish(built, runId);
-    await said('Logout done');
-    await vi.waitFor(async () => {
-      const [thread] = await orm.em.fork().find(TriggerThread, { runId });
-      expect(thread!.repliedSeq).toBeGreaterThan(4);
-    });
-    expect(shownIn(ts).join()).toContain('Login done');
-    expect(shownIn(ts).join()).not.toContain('without a message');
-  });
+  it.each([
+    ['one after the other', ['say login', 'end', 'say logout', 'end']],
+    ['before the first turn ended', ['say login', 'say logout', 'end', 'end']],
+    ['in one turn', ['say login', 'say logout', 'end']],
+    [
+      'with work before each',
+      ['say look', 'work', 'say login', 'end', 'work', 'say logout', 'end'],
+    ],
+  ])(
+    'tells both answers of a team that took a second message at work, given %s',
+    async (_how, steps) => {
+      const built = await ready();
+      const { runId, ts } = await chatFromSlack(built);
+      slack.write(OWNER, 'and the logout', { threadTs: ts });
+      await vi.waitFor(async () => {
+        expect(await messagesOf(runId)).toHaveLength(2);
+      });
+      const memberId = 'lead';
+      for (const step of steps) {
+        if (step === 'end') {
+          await row(runId, 'turn_complete', { stopReason: 'end_turn' });
+        } else if (step === 'work') {
+          await row(runId, 'tool_call', { id: 't', name: 'Bash', memberId });
+        } else {
+          await row(runId, 'message', { text: `${step} done` }, 'assistant');
+        }
+        // Each row is announced as it comes, long before the team is through.
+        announce(built, runId);
+        await quiet();
+      }
+      await row(runId, 'status', { nodeId: memberId, status: 'completed' });
+      await row(runId, 'turn_complete', { stopReason: 'team_completed' });
+      await finish(built, runId);
+      await said('logout done');
+      const shown = shownIn(ts).join('\n');
+      expect(shown).toContain('login done');
+      expect(shown.indexOf('login done')).toBeLessThan(
+        shown.indexOf('logout done'),
+      );
+      expect(shown).not.toContain('look done');
+    },
+  );
 
   it('tells every turn that ended while Slack was out of reach, in order', async () => {
     const built = await ready();

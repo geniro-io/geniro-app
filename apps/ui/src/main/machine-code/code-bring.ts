@@ -24,7 +24,7 @@ import {
   type PackInput,
   type ReadPieceInput,
 } from './code-wire';
-import { changesOf, planChanges } from './folder-changes';
+import { changesOf, planChanges, treeWith, type Unit } from './folder-changes';
 import { turnedRound, writeUnits } from './folder-write';
 import { codeRoot, putPiece } from './pieces';
 import { Turns } from './turns';
@@ -172,7 +172,7 @@ export async function bringChat(
       brought: {
         head: packed.head,
         tip,
-        taken: tip,
+        taken: await takenOf(store, taken, tip, new Set(left)),
       },
       branch,
       undo:
@@ -227,6 +227,25 @@ export async function undoBring({
         .toSorted(),
     );
   });
+}
+
+/** What the folder has of the chat's now: all of it but the paths that were left. */
+async function takenOf(
+  store: CodeStore,
+  before: string,
+  tip: string,
+  left: ReadonlySet<string>,
+): Promise<string> {
+  const kept: Unit = (await changesOf(store, before, tip))
+    .filter(({ path }) => left.has(path))
+    .map(({ path, was, becomes }) => ({ path, was: becomes, becomes: was }));
+  const tree = await treeWith(
+    store,
+    await store.treeOf(tip),
+    kept,
+    join(store.dir, 'next.index'),
+  );
+  return store.commit(tree, null, 'taken');
 }
 
 async function isAlike(

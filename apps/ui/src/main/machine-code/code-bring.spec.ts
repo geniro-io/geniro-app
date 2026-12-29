@@ -410,4 +410,31 @@ describe('the work of a chat on a server', { timeout: TIMEOUT_MS }, () => {
     expect(await moveBranch(two.mac, ref, second, null)).toBe(false);
     expect(git(two.mac, 'rev-parse', ref)).toBe(first);
   });
+
+  it('offers again what was left, until the folder can take it', async () => {
+    two.clone();
+    const { cwd, place } = await two.send();
+    two.write('new.txt', 'agent', cwd);
+    two.write('other.txt', 'agent', cwd);
+    two.write('new.txt', 'user');
+    expect(await two.bring(place)).toMatchObject({
+      files: 1,
+      left: ['new.txt'],
+    });
+
+    expect(await two.bring(place)).toMatchObject({
+      nothingNew: false,
+      files: 0,
+      left: ['new.txt'],
+      branch: BRANCH,
+      canUndo: true,
+    });
+    rmSync(join(two.mac, 'new.txt'));
+    expect(await two.bring(place)).toMatchObject({ files: 1, left: [] });
+    expect(read(two.mac, 'new.txt')).toBe('agent');
+    expect(await two.bring(place)).toMatchObject({
+      nothingNew: true,
+      left: [],
+    });
+  });
 });

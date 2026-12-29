@@ -16,17 +16,7 @@ type Story = StoryObj<typeof meta>;
 /** The link to the vendor is lost; the agent works on. */
 export const Reconnecting: Story = {};
 
-/** A command whose answer never came back. */
-export const NotConfirmed: Story = {
+/** Nobody here saw the end: the vendor's page has it. */
+export const EndNotSeen: Story = {
   args: { cloud: aRunCloud({ outcome: CloudOutcome.NotConfirmed }) },
-};
-
-/** The vendor no longer says how the turn ended. */
-export const OutcomeUnknown: Story = {
-  args: { cloud: aRunCloud({ outcome: CloudOutcome.Unknown }) },
-};
-
-/** The agent asked something only the vendor's page can answer. */
-export const Asked: Story = {
-  args: { cloud: aRunCloud({ outcome: CloudOutcome.Asked }) },
 };

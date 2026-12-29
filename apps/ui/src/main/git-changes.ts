@@ -924,7 +924,11 @@ async function readChanges(
   }
 
   for (const change of changes) {
-    if (change.diff !== null && isServerEnvFile(join(root, change.path))) {
+    if (
+      [change.path, change.oldPath].some(
+        (path) => path !== null && isServerEnvFile(join(root, path)),
+      )
+    ) {
       change.diff = null;
     }
   }

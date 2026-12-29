@@ -106,6 +106,28 @@ describe('readChangesSince — a server’s token file', () => {
       expect(JSON.stringify(answer)).not.toContain('synthetic-token-marker');
     },
   );
+
+  it('shows no word of what it held once it is renamed', async () => {
+    const file = join(dir, 'server.env');
+    vi.stubEnv('GENIRO_SERVER_ENV_FILE', file);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    writeFileSync(
+      file,
+      `TOKEN=synthetic-token-marker\n${'# a note\n'.repeat(20)}`,
+    );
+    const sha = initRepo();
+    run(['mv', 'server.env', 'old.env']);
+    writeFileSync(join(dir, 'old.env'), '# a note\n'.repeat(20));
+
+    const answer = await readChangesSince(dir, sha);
+
+    expect(answer.changes).toMatchObject([
+      { path: 'old.env', oldPath: 'server.env', diff: null },
+    ]);
+    expect(JSON.stringify(answer)).not.toContain('synthetic-token-marker');
+  });
 });
 
 describe('readChangesSince', () => {

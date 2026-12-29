@@ -30,6 +30,10 @@ function isRepositoryPath(path: string): boolean {
   );
 }
 
+const TOKEN_FILE: Content = {
+  refusal: 'This file holds the keys of Geniro here and is never shown.',
+};
+
 async function readWorktreeFile(root: string, path: string): Promise<Content> {
   let realRoot: string;
   let file: string;
@@ -48,9 +52,7 @@ async function readWorktreeFile(root: string, path: string): Promise<Content> {
     return { refusal: 'That path is outside the repository’s files.' };
   }
   if (isServerEnvFile(file)) {
-    return {
-      refusal: 'This file holds the keys of Geniro here and is never shown.',
-    };
+    return TOKEN_FILE;
   }
   let handle;
   try {
@@ -83,6 +85,9 @@ async function readCommitFile(
   sha: string,
   path: string,
 ): Promise<Content> {
+  if (isServerEnvFile(join(root, path))) {
+    return TOKEN_FILE;
+  }
   const text = await git(root, ['cat-file', 'blob', `${sha}:${path}`], config);
   if (text === null) {
     return {

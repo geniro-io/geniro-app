@@ -163,6 +163,32 @@ describe('readFileLines', () => {
       });
     });
 
+    it.each(['still there', 'deleted since'])(
+      'refuses a server’s token file of an earlier commit, %s',
+      async (state) => {
+        const file = join(dir, 'server.env');
+        vi.stubEnv('GENIRO_SERVER_ENV_FILE', file);
+        onTestFinished(() => {
+          vi.unstubAllEnvs();
+        });
+        initGitRepo(dir);
+        commitFileIn(
+          dir,
+          'server.env',
+          'TOKEN=synthetic-token-marker\n',
+          'home',
+        );
+        const at = runGit(dir, ['rev-parse', 'HEAD']);
+        if (state === 'deleted since') {
+          runGit(dir, ['rm', '-q', 'server.env']);
+        }
+
+        expectRefused(
+          await readFileLines(request({ path: 'server.env', at: { sha: at } })),
+        );
+      },
+    );
+
     it('reads a file the working copy has since deleted', async () => {
       initGitRepo(dir);
       commitFileIn(dir, 'notes.txt', numbered(2), 'notes');

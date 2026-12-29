@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentKind } from '../../../runs/runs.types';
 import { writeFakeCodex } from '../../__tests__/fake-codex-cloud';
 import { type CloudState, newCloudState } from '../../utils/cloud-state';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
@@ -21,6 +22,7 @@ beforeEach(() => {
   command = writeFakeCodex(dir);
   rows = [];
   state = newCloudState({
+    agent: AgentKind.Codex,
     folder: dir,
     repositoryUrl: 'https://github.com/acme/shelf',
     ref: 'main',

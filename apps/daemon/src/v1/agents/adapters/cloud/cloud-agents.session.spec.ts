@@ -2,6 +2,7 @@ import type * as timers from 'node:timers/promises';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentKind } from '../../../runs/runs.types';
 import {
   FAKE_CLOUD_KEY,
   FakeCloudAgents,
@@ -28,6 +29,7 @@ vi.mock('node:timers/promises', async (importOriginal) => {
 });
 
 const PLACE = {
+  agent: AgentKind.CursorAgent,
   folder: '/work/shelf',
   repositoryUrl: 'https://github.com/acme/shelf',
   ref: 'main',

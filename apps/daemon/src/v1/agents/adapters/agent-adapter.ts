@@ -138,6 +138,9 @@ import type {
   TurnInstructionInput,
 } from './adapter.types';
 import { NO_LIVE_STREAM, TITLE_TIMEOUT_MS } from './adapter.types';
+import type { CloudTurn } from './cloud/cloud.types';
+import type { CloudAgentsClient } from './cloud/cloud-agents.client';
+import { cloudAgentSession } from './cloud/cloud-agents.session';
 import { denyReadsProfile } from './utils/deny-reads.utils';
 import {
   discoverPluginDirs,
@@ -288,6 +291,8 @@ export interface AgentAdapterOptions {
    * standalone and spec use.
    */
   signIns?: Pick<AccountSignIns, 'lapsedOn' | 'workedOn'>;
+  /** For a CLI whose cloud is the Cloud Agents API (`AdapterConfig.cloud`). */
+  cloudAgents?: CloudAgentsClient;
   /**
    * Replacement process-table reading for tests; defaults to `ps` through
    * `utils/process-descendants`. Read only under a pty, to find the CLI
@@ -3365,6 +3370,59 @@ export abstract class AgentAdapter {
     return null;
   }
 
+  /** A turn on the vendor's machines: no process here, so nothing of a session outlives it. */
+  protected startCloudSession(
+    _input: AgentTurnInput,
+    cloud: CloudTurn,
+    _runTag: Readonly<Record<string, string>>,
+  ): AgentSession {
+    const place = this.getConfig().cloud;
+    const client = this.options.cloudAgents;
+    if (place.kind !== 'agents-api' || client === undefined) {
+      throw new Error(`${this.getConfig().kind} has no cloud to run a turn in`);
+    }
+    return cloudAgentSession({ name: place.site, client }, cloud, (turn) =>
+      cloud.state.runId === null ? this.cloudOpening(turn) : turn.prompt,
+    );
+  }
+
+  /** The first message of a cloud chat: its API has no field for instructions, so they open it. */
+  protected cloudOpening(input: AgentTurnInput): string {
+    const said = [
+      'replyLanguage',
+      'customInstructions',
+      'projectInstructions',
+      'taskInstructions',
+      'instructions',
+      'character',
+    ];
+    const instructions = joinTurnInstructionParts(
+      this.turnInstructionParts(input, false).filter(({ source }) =>
+        said.includes(source),
+      ),
+    );
+    return instructions === ''
+      ? input.prompt
+      : `${instructions}\n\n---\n\n${input.prompt}`;
+  }
+
+  /** The models a cloud chat may name. */
+  listCloudModels(_configDir: string | null): Promise<AgentModel[]> {
+    return this.getConfig().cloud.kind === 'agents-api'
+      ? (this.options.cloudAgents
+          ?.models()
+          .then((models) =>
+            models.map((model) => ({ ...model, source: 'cli' as const })),
+          ) ?? Promise.resolve([]))
+      : Promise.resolve([]);
+  }
+
+  /** Why this account cannot use the CLI's cloud as things stand, in words for the user; null when it can. */
+  cloudUnavailableReason(_configDir: string | null): Promise<string | null> {
+    const { cloud } = this.getConfig();
+    return Promise.resolve(cloud.kind === 'unavailable' ? cloud.reason : null);
+  }
+
   /**
    * Open a CLI process for this run and return the session that owns it.
    *
@@ -3396,6 +3454,9 @@ export abstract class AgentAdapter {
     } = {},
   ): AgentSession {
     input = this.withWithheldCommandsDefused(input);
+    if (input.cloud !== undefined) {
+      return this.startCloudSession(input, input.cloud, opts.runTag ?? {});
+    }
     const runScoped = opts.runScoped === true && this.canHostSession(input);
     // Turn-scoped resources become SESSION-scoped once the process outlives
     // the turn: claude's `--mcp-config` file is named in argv, so it has to

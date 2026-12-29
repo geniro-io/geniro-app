@@ -36,6 +36,7 @@ import type {
 } from '../utils/spawn-cli';
 import type { SubagentRecoveryRefSchema } from '../utils/subagent-recovery-ref';
 import type { CloudTurn } from './cloud/cloud.types';
+import type { CloudAgentsClient } from './cloud/cloud-agents.client';
 
 // ── Geniro's own MCP server (agent-to-agent calls) ──────────────────────────
 // The two names that identify OUR server and OUR tools inside a CLI's config
@@ -6254,6 +6255,22 @@ export interface AdapterConfig {
         readonly reason: string;
       };
 
+  // ── The vendor's own cloud ──────────────────────────────────────────────
+  /**
+   * How a chat of this CLI runs on its vendor's machines, or why it cannot.
+   * `agents-api`: over the Cloud Agents API, with a key of the user's and no
+   * process here. `cli`: through the CLI itself, under the chat's own account.
+   */
+  readonly cloud:
+    | {
+        readonly kind: 'agents-api' | 'cli';
+        /** The place, as every picker and chat names it. */
+        readonly label: string;
+        /** Where its agents are seen and answered, for `Open in …`. */
+        readonly site: string;
+      }
+    | { readonly kind: 'unavailable'; readonly reason: string };
+
   // ── Compacting before the window fills ──────────────────────────────────
   /**
    * How this CLI is told to compact its OWN conversation before the window
@@ -6354,6 +6371,7 @@ export interface AdapterDaemonDeps {
   readonly hostToolResults: HostToolResultLedger;
   /** The record of which accounts are signed out, told what each turn learns. */
   readonly signIns: Pick<AccountSignIns, 'lapsedOn' | 'workedOn'>;
+  readonly cloudAgents: CloudAgentsClient;
 }
 
 /** One rewrite from a CLI's spelling of a model id to its vendor's. */

@@ -18,6 +18,7 @@ import {
 } from '../runs/runs.types';
 import type { AgentUsage, UntrustedFolder } from './adapters/adapter.types';
 import type { AgentOptionsSnapshot } from './utils/agent-options';
+import { CloudOutcomeSchema } from './utils/cloud-state';
 import { hasHiddenText, withoutHiddenText } from './utils/hidden-text';
 import type {
   ManagedCommandOptions,
@@ -5559,6 +5560,88 @@ export const DEFAULT_KEPT_SESSION_IDLE_MINUTES = 60;
 export const MIN_KEPT_SESSION_IDLE_MINUTES = 5;
 export const MAX_KEPT_SESSION_IDLE_MINUTES = 180;
 
+/** TWIN PARSER: the body `apps/ui/src/main/remote-work-push.ts` sends, built from `Settings.remoteWorkEnabled`. */
+export const RemoteWorkConfigSchema = z
+  .object({ enabled: z.boolean() })
+  .meta({ id: 'RemoteWorkConfig' });
+export type RemoteWorkConfig = z.infer<typeof RemoteWorkConfigSchema>;
+
+/** Whether a CLI's vendor cloud can take a chat now. */
+export const CloudPlaceSchema = z
+  .object({
+    agent: AgentKindSchema,
+    label: z.string().describe('The place by name: `Cursor cloud`'),
+    site: z.string().describe('Where its agents are seen: `ChatGPT`'),
+    needsKey: z
+      .boolean()
+      .describe('It takes an API key of the user’s, and no account of the CLI'),
+    hasKey: z.boolean(),
+    unavailableReason: z
+      .string()
+      .nullable()
+      .describe('Why a chat cannot start there as things stand'),
+  })
+  .meta({ id: 'CloudPlace' });
+export type CloudPlace = z.infer<typeof CloudPlaceSchema>;
+
+export const CloudPlacesSchema = z.object({
+  enabled: z.boolean().describe('`Remote work (experimental)` is on'),
+  places: z.array(CloudPlaceSchema),
+});
+export type CloudPlaces = z.infer<typeof CloudPlacesSchema>;
+
+export const CloudModelsSchema = z.object({
+  models: z.array(z.object({ id: z.string(), label: z.string() })),
+});
+export type CloudModels = z.infer<typeof CloudModelsSchema>;
+
+export const CloudKeySchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .regex(/^[\x21-\x7e]{8,512}$/, 'That is not an API key'),
+});
+
+/** What Electron main read of the project folder: the daemon runs no git. */
+export const CloudSourceSchema = z
+  .object({
+    repositoryUrl: z
+      .string()
+      .max(2_000)
+      .nullable()
+      .describe('The folder’s `origin`, with no login in it'),
+    ref: z.string().max(400).nullable().describe('The branch to start from'),
+    pushed: z.boolean().describe('`origin` has that branch'),
+  })
+  .meta({ id: 'CloudSource' });
+export type CloudSource = z.infer<typeof CloudSourceSchema>;
+
+export const RunLocationSchema = z
+  .string()
+  .max(200)
+  .describe('`cloud`: the vendor cloud of the chat’s CLI. Absent: this Mac');
+
+/** What a chat in a vendor's cloud says of it. */
+export const RunCloudSchema = z
+  .object({
+    label: z.string(),
+    site: z.string(),
+    url: z.string().nullable().describe('The agent on the vendor’s site'),
+    repositoryUrl: z.string().nullable(),
+    branch: z
+      .string()
+      .nullable()
+      .describe('The agent’s own branch, else the one it started from'),
+    outcome: CloudOutcomeSchema.nullable().describe(
+      'How the last turn ended when Geniro cannot say; read before the status',
+    ),
+    reconnecting: z
+      .boolean()
+      .describe('The connection is lost; the agent works on'),
+  })
+  .meta({ id: 'RunCloud' });
+export type RunCloud = z.infer<typeof RunCloudSchema>;
+
 /**
  * How many kept processes a user may allow (`Settings.keptSessionLimit`), and
  * the floor of the automatic ceiling too: below two there is no point keeping
@@ -10461,6 +10544,8 @@ export type RunHoldUnit = (typeof RUN_HOLD_UNITS)[number];
  */
 export interface RunStatusEvent {
   runId: string;
+  /** What a cloud chat says of its place, whenever that changes; absent asserts nothing. */
+  cloud?: RunCloud;
   /**
    * Whether this run is parked on the USER, and on what — or `undefined` when
    * this event says nothing about it.
@@ -11865,6 +11950,13 @@ export const RunWireSchema = z.object({
     .describe(
       "That card's own identifier — `GEN-12` — or null for a run no card started, and for a task run made before this was recorded. Denormalized onto the run so the chat list can label a thread with the card it is working without joining two more tables",
     ),
+  location: z
+    .string()
+    .nullable()
+    .describe(
+      'Where the chat runs; null for this Mac, `cloud` for its CLI’s vendor cloud',
+    ),
+  cloud: RunCloudSchema.nullable().describe('Null for a chat on this Mac'),
   workplace: TaskRunPlaceSchema.nullable().describe(
     "Whether this run works in a git worktree of its card's own, in its folder's current checkout or in a folder in no git repository, as recorded when it was put there; null for a run no card started",
   ),

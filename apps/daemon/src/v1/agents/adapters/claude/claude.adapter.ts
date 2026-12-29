@@ -1094,6 +1094,10 @@ export class ClaudeAdapter extends AgentAdapter {
           cacheWriteInputMultiple: 2,
         },
       },
+      cloud: {
+        kind: 'unavailable',
+        reason: 'Geniro does not use Claude’s cloud',
+      },
       handoff: {
         kind: 'resume-command',
         resumeFlag: CLAUDE_RESUME_FLAG,

@@ -651,6 +651,13 @@ export const CODEX_MCP_LOGIN_FAILURE_MARKERS = [
   'Error:',
 ] as const;
 
+/** `codex exec --cloud` came with this version. */
+export const CODEX_CLOUD_MIN_VERSION = '0.175.0';
+
+export const CODEX_LOGIN_STATUS_ARGS = ['login', 'status'] as const;
+/** What that prints, on stderr, for the one sign-in the cloud takes. */
+export const CODEX_CHATGPT_LOGIN = 'Logged in using ChatGPT';
+
 /**
  * A throwaway `codex exec` turn: it prints only the final message on stdout
  * (measured on 0.157.1), keeps no session (`--ephemeral`) and may touch

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { AgentKindSchema } from '../../runs/runs.types';
+
 /** Where a chat runs when it is not this Mac; null on the run is this Mac. */
 export const CLOUD_LOCATION = 'cloud';
 
@@ -15,6 +17,8 @@ export type CloudOutcome = z.infer<typeof CloudOutcomeSchema>;
 
 /** The vendor's side of a chat (`Run.remoteState`): what finds the agent again after a restart. No secrets. */
 const CloudStateSchema = z.object({
+  /** Whose cloud it is: the CLI of the chat. */
+  agent: AgentKindSchema,
   /** The project folder here, which names the repository. The agent never sees it. */
   folder: z.string().nullable().default(null),
   repositoryUrl: z.string().nullable().default(null),
@@ -40,7 +44,7 @@ const CloudStateSchema = z.object({
 export type CloudState = z.infer<typeof CloudStateSchema>;
 
 export function newCloudState(
-  place: Pick<CloudState, 'folder' | 'repositoryUrl' | 'ref'>,
+  place: Pick<CloudState, 'agent' | 'folder' | 'repositoryUrl' | 'ref'>,
 ): CloudState {
   return CloudStateSchema.parse(place);
 }

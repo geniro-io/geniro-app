@@ -1360,6 +1360,7 @@ export class CursorAcpAdapter extends AgentAdapter {
        * generic one), so the panel renders the control inert and says this on
        * hover instead of hiding it.
        */
+      cloud: { kind: 'agents-api', label: 'Cursor cloud', site: 'Cursor' },
       handoff: {
         kind: 'unavailable',
         reason:
@@ -2463,6 +2464,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       hostToolResults: deps.hostToolResults,
       prices: deps.prices,
       signIns: deps.signIns,
+      cloudAgents: deps.cloudAgents,
     });
   }
 

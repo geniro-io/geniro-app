@@ -79,6 +79,14 @@ export const environment = () => {
     // turn it off is the test environment, where nothing may reach the network.
     fetchModelPrices: true,
 
+    // clouds
+    //
+    // The one host a chat in the Cursor cloud reaches. Another address is for a
+    // stand or a spec only: it would be sent the user's API key, so a packaged
+    // app never passes one on (`daemonBaseEnv`).
+    cloudApiUrl:
+      process.env.GENIRO_CLOUD_API_URL?.trim() || 'https://api.cursor.com',
+
     // stands
     //
     // Set by `scripts/stand/boot.mjs` on a throwaway profile; a packaged app

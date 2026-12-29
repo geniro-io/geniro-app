@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
 import type { Item } from '../../runs/entity/item.entity';
-import type { Run } from '../../runs/entity/run.entity';
+import { Run } from '../../runs/entity/run.entity';
 import type { ItemKind } from '../../runs/runs.types';
 import { runTeamHashOf } from '../../teams/utils/team-snapshot';
 import {
@@ -9,6 +9,7 @@ import {
   type ItemWire,
   type RunAwaiting,
   type RunCallsWait,
+  type RunCloud,
   type RunGroupColor,
   RunGroupColorSchema,
   type RunHoldUnit,
@@ -73,6 +74,8 @@ export async function persistItemAndEmit(
     createdAt?: Date;
     /** Its id, for a row something names before it is written. */
     id?: string;
+    /** `Run.remoteState` once this row is written: the two go to the database as one. */
+    remoteState?: string;
   },
 ): Promise<ItemWire> {
   let item: Item;
@@ -81,27 +84,37 @@ export async function persistItemAndEmit(
   // one that failed never will be (`ItemSeqAllocator.writtenThrough`).
   try {
     inCall = await deps.calls.inCallOf(row.runId, row);
-    item = await deps.itemDao.create(
-      {
-        runId: row.runId,
-        memberId: row.memberId,
-        seq: row.seq,
-        kind: row.kind,
-        role: row.role,
-        payload: JSON.stringify(row.payload),
-        // Computed at the insert rather than at query time: the search is a
-        // daemon route precisely because the client holds only the newest page,
-        // and scanning JSON payloads across a long transcript is what the column
-        // exists to avoid.
-        searchText: searchIndexText(row.payload),
-        inCall,
-        ...(row.createdAt !== undefined ? { createdAt: row.createdAt } : {}),
-        ...(row.id !== undefined ? { id: row.id } : {}),
-      },
-      // A fork of its own: the insert flushes this row alone, never another
-      // writer's pending change on the caller's manager.
-      em.fork(),
-    );
+    const { remoteState } = row;
+    const insert = (into: EntityManager): Promise<Item> =>
+      deps.itemDao.create(
+        {
+          runId: row.runId,
+          memberId: row.memberId,
+          seq: row.seq,
+          kind: row.kind,
+          role: row.role,
+          payload: JSON.stringify(row.payload),
+          // Computed at the insert rather than at query time: the search is a
+          // daemon route precisely because the client holds only the newest page,
+          // and scanning JSON payloads across a long transcript is what the column
+          // exists to avoid.
+          searchText: searchIndexText(row.payload),
+          inCall,
+          ...(row.createdAt !== undefined ? { createdAt: row.createdAt } : {}),
+          ...(row.id !== undefined ? { id: row.id } : {}),
+        },
+        into,
+      );
+    // A fork of its own: the insert flushes this row alone, never another
+    // writer's pending change on the caller's manager.
+    const own = em.fork();
+    item =
+      remoteState === undefined
+        ? await insert(own)
+        : await own.transactional(async (tx) => {
+            await tx.nativeUpdate(Run, { id: row.runId }, { remoteState });
+            return insert(tx);
+          });
   } finally {
     deps.seqs.settle(row.runId, row.seq);
   }
@@ -254,6 +267,8 @@ export function runToWire(
   scriptWaits: readonly string[] = [],
   /** Whether geniro fixes the thread's pull requests (`PullRequestNewsService.chatFix`). */
   pullRequestFix: RunPullRequestFix = { on: true, from: 'app' },
+  /** What a cloud chat says of its place (`CloudChatsService.wireOf`). */
+  cloud: RunCloud | null = null,
 ): RunWire {
   return {
     id: run.id,
@@ -331,6 +346,8 @@ export function runToWire(
     groupId: run.groupId,
     taskId: run.taskId,
     taskIdentifier: run.taskIdentifier,
+    location: run.location,
+    cloud,
     workplace: workplaceOf(run),
     scheduleId: run.scheduleId,
     ...startedWithField(run.startedBy),

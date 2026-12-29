@@ -1,7 +1,14 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -79,7 +86,7 @@ export async function withStands(wanted, keep, use) {
     } catch (error) {
       for (const { there } of machines) {
         console.log(
-          await there('sudo journalctl -u geniro -n 60 --no-pager 2>&1').catch(
+          await there("sudo journalctl -u geniro -n 2000 --no-pager 2>&1 | grep -v '\"msg\":\"Request ' | tail -40").catch(
             String,
           ),
         );
@@ -103,4 +110,34 @@ export async function playModel(there) {
   await there(
     'printf "ANTHROPIC_BASE_URL=http://127.0.0.1:8099\\nCLAUDE_CODE_OAUTH_TOKEN=any-words\\n" >> ~/.config/geniro/server.env; mkdir -p ~/work; sudo systemctl restart geniro',
   );
+}
+
+/** The Mac's own copy of a repository, on a branch `origin` has; a server is `origin` for itself. */
+export function repository() {
+  const folder = join(
+    realpathSync(mkdtempSync(join(tmpdir(), 'geniro-shelf-'))),
+    'shelf',
+  );
+  const git = (...args) =>
+    execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8' }).trim();
+  execFileSync('git', ['init', '-q', '-b', 'main', folder]);
+  git('config', 'user.name', 'Shelf');
+  git('config', 'user.email', 'shelf@example.test');
+  writeFileSync(join(folder, 'README.md'), '# Shelf\n');
+  git('add', '-A');
+  git('commit', '-qm', 'feat: a shelf');
+  git('remote', 'add', 'origin', 'git://127.0.0.1/shelf.git');
+  const bundle = `${folder}.bundle`;
+  git('bundle', 'create', '-q', bundle, 'main');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  return {
+    folder,
+    git,
+    serveTo: async (there) => {
+      await there('cat > ~/shelf.bundle.b64', readFileSync(bundle, 'base64'));
+      await there(
+        'mkdir -p ~/git; base64 -d ~/shelf.bundle.b64 > ~/shelf.bundle; git clone -q --bare -b main ~/shelf.bundle ~/git/shelf.git; sudo systemd-run --quiet --unit shelf-git --uid geniro git daemon --export-all --listen=127.0.0.1 --base-path=/home/geniro/git',
+      );
+    },
+  };
 }

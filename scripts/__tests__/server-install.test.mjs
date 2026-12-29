@@ -30,7 +30,7 @@ esac`,
   usermod: ':',
   getent: 'echo "$2:x:1001:1001::$MACHINE/home-of-$2:/bin/bash"',
   runuser: 'echo "$2" >> "$MACHINE/ran-as"; shift 3; exec "$@"',
-  'apt-get': ':',
+  'apt-get': `case " $* " in *" gh "*) [ ! -e "$MACHINE/no-gh" ] ;; esac`,
   apparmor_parser: `[ ! -e "$MACHINE/kernel-refuses" ] || { echo "not loaded: no AppArmor" >&2; exit 1; }
 echo "$2" >> "$MACHINE/loaded"`,
   chown: ':',
@@ -126,6 +126,7 @@ function machine() {
         ? readFileSync(join(readFileSync(join(dir, 'running'), 'utf8').trim(), 'VERSION'), 'utf8')
         : null,
     read: (file) => readFileSync(join(dir, file), 'utf8'),
+    offerNoGh: () => writeFileSync(join(dir, 'no-gh'), ''),
     refuseKeys: () => writeFileSync(join(dir, 'no-way-in'), ''),
     /** An Ubuntu that stops the sandbox until a profile for it is loaded. */
     restrictSandbox: () => {
@@ -207,6 +208,15 @@ describe('installing Geniro on a server', () => {
     assert.equal(status, 0, said);
     assert.equal(box.runs(), '1.0.0');
     assert.match(said, /sshd refuses keys/);
+  });
+
+  it('is installed all the same where the system has no GitHub CLI, and says what waits for it', () => {
+    const box = machine();
+    box.offerNoGh();
+    const { status, said } = box.install('1.0.0', 'healthy');
+    assert.equal(status, 0, said);
+    assert.match(said, /GitHub CLI could not be installed/);
+    assert.equal(box.runs(), '1.0.0');
   });
 
   it('gives the agents a user of their own when root installs it, and never runs as root', () => {

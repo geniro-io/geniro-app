@@ -137,7 +137,7 @@ async function scenario([server]) {
   await until('the server to be ready', () => mac.list()[0].status === 'ready');
   const allowed = await keys();
   assert.equal(allowed.split('\n').length, 1, 'more than the key of the Mac is let in');
-  assert.match(allowed, /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617" ssh-ed25519 /);
+  assert.match(allowed, /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617",permitlisten="127\.0\.0\.1:1" ssh-ed25519 /);
   assert.match(await there('geniro devices'), new RegExp(access.keyId));
 
   step('the same line a second time lets nobody in');

@@ -67,6 +67,12 @@ if [ -n "$packages" ]; then
   # shellcheck disable=SC2086 # a list of names
   apt_install $packages
 fi
+if lacks gh; then
+  echo "Installing GitHub CLI"
+  if ! apt_install gh; then
+    echo "GitHub CLI could not be installed. Private code and pull requests wait for it: sudo apt-get install -y gh" >&2
+  fi
+fi
 if lacks systemctl; then
   echo "This machine has no systemd, and Geniro runs as its service." >&2
   exit 1

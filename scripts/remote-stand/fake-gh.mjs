@@ -8,12 +8,19 @@
  *   gh pr merge <n> -R <owner>/<repo> --<method> --match-head-commit <sha>
  *   gh api graphql …                        one shape for every query, richer than any asks
  *   gh api repos/…                          no rules and no protection
+ *   gh auth login --with-token | status | setup-git | logout   the token goes to ~/.config/gh/hosts.yml
  *
  * What the checks of a branch's last commit say is the word in
  * `~/github/checks/<branch>`: SUCCESS (when there is no file), FAILURE or IN_PROGRESS.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -212,7 +219,44 @@ function graphql() {
   );
 }
 
-if (group === 'pr' && verb === 'create') {
+function auth() {
+  const home = join(homedir(), '.config', 'gh');
+  const hosts = join(home, 'hosts.yml');
+  switch (verb) {
+    case 'login':
+      mkdirSync(home, { recursive: true });
+      writeFileSync(
+        hosts,
+        `github.com:\n    oauth_token: ${readFileSync(0, 'utf8').trim()}\n    user: ${LOGIN}\n`,
+        { mode: 0o600 },
+      );
+      break;
+    case 'status':
+      if (!existsSync(hosts)) {
+        refuse('You are not logged into any GitHub hosts.');
+      }
+      break;
+    case 'setup-git':
+      execFileSync('git', [
+        'config',
+        '--global',
+        'credential.https://github.com.helper',
+        '!gh auth git-credential',
+      ]);
+      break;
+    case 'logout':
+      rmSync(hosts, { force: true });
+      break;
+    default:
+      refuse(`this gh is played by a script and does not know: auth ${verb}`);
+  }
+}
+
+if (group === '--version') {
+  process.stdout.write('gh version 2.0.0 (stand)\n');
+} else if (group === 'auth') {
+  auth();
+} else if (group === 'pr' && verb === 'create') {
   create();
 } else if (group === 'pr' && verb === 'merge') {
   merge();

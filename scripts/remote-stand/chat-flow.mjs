@@ -13,17 +13,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import {
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { playModel, until, withStands } from './own-stands.mjs';
+import { playModel, repository, until, withStands } from './own-stands.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -35,7 +28,6 @@ if (archive === undefined) {
 }
 
 const WORKTREE = resolve(import.meta.dirname, '..', '..');
-const ORIGIN = 'git://127.0.0.1/shelf.git';
 const step = (text) => console.log(`- ${text}`);
 const script = (name, ...args) =>
   execFileSync(
@@ -43,31 +35,6 @@ const script = (name, ...args) =>
     [join(WORKTREE, 'scripts', 'stand', name), ...args],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
   ).trim();
-
-/** The folder of the Mac's own copy, on a branch `origin` has. */
-async function repository(there) {
-  const folder = join(
-    realpathSync(mkdtempSync(join(tmpdir(), 'geniro-shelf-'))),
-    'shelf',
-  );
-  const git = (...args) =>
-    execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8' }).trim();
-  execFileSync('git', ['init', '-q', '-b', 'main', folder]);
-  git('config', 'user.name', 'Shelf');
-  git('config', 'user.email', 'shelf@example.test');
-  writeFileSync(join(folder, 'README.md'), '# Shelf\n');
-  git('add', '-A');
-  git('commit', '-qm', 'feat: a shelf');
-  git('remote', 'add', 'origin', ORIGIN);
-  const bundle = `${folder}.bundle`;
-  git('bundle', 'create', '-q', bundle, 'main');
-  await there('cat > ~/shelf.bundle.b64', readFileSync(bundle, 'base64'));
-  await there(
-    'git config --global user.name Server; git config --global user.email server@example.test; mkdir -p ~/git; base64 -d ~/shelf.bundle.b64 > ~/shelf.bundle; git clone -q --bare -b main ~/shelf.bundle ~/git/shelf.git; sudo systemd-run --quiet --unit shelf-git --uid geniro git daemon --export-all --listen=127.0.0.1 --base-path=/home/geniro/git',
-  );
-  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  return { folder, git };
-}
 
 function macApp() {
   const { launchId } = JSON.parse(
@@ -100,7 +67,11 @@ let launchId = null;
 
 async function scenario([{ line, there }]) {
   await playModel(there);
-  const { folder, git } = await repository(there);
+  await there(
+    'git config --global user.name Server; git config --global user.email server@example.test',
+  );
+  const { folder, git, serveTo } = repository();
+  await serveTo(there);
   /** A chat's rows as the server's own database holds them. */
   const thereRows = async (runId) =>
     JSON.parse(

@@ -170,6 +170,17 @@ export class MachineCopiesService {
     }
   }
 
+  async holds(runId: string, path: string): Promise<boolean> {
+    const target = copiedPath(runId, path);
+    return (
+      target !== null &&
+      (await stat(target).then(
+        (found) => found.isFile(),
+        () => false,
+      ))
+    );
+  }
+
   /** Forgets the copy's bookkeeping; its rows go the way any chat's do. */
   forget(runId: string): void {
     const following = this.following.get(runId);
@@ -365,16 +376,18 @@ export class MachineCopiesService {
     files: readonly CopyFile[],
   ): Promise<void> {
     let room = MAX_COPIED_FILE_BYTES;
-    for (const { path, size, stamp } of files) {
+    // The small ones first: one long video never keeps the page it stands on away.
+    for (const { path, size, stamp } of files.toSorted(
+      (a, b) => a.size - b.size,
+    )) {
       if (!this.runs.follows(runId, link.id)) {
         return;
       }
       const target = copiedPath(runId, path);
-      room -= size;
-      if (target === null || room < 0) {
-        room = target === null ? room + size : room;
+      if (target === null || size > room) {
         continue;
       }
+      room -= size;
       const at = Number(stamp.split('-')[1]) / 1_000;
       const here = await stat(target).catch(() => null);
       if (

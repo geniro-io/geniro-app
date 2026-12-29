@@ -5,9 +5,10 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { EMPTY, from, type Observable, of, switchMap } from 'rxjs';
+import { from, type Observable, of, switchMap } from 'rxjs';
 
 import { cameViaRemote } from '../../../auth/remote-marker';
+import { ARTIFACT_RESPONSE_HEADERS } from '../../agents/utils/artifact-page';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import { machineIdOf } from '../../machines/utils/machine-location';
 import { chatRouteOf } from '../utils/chat-routes';
@@ -16,6 +17,15 @@ import {
   type ChatRequest,
   MachineForwardService,
 } from './machine-forward.service';
+
+/** What an answer passed on as it comes keeps of its own headers; the rest this daemon says itself. */
+const PASSED_ON = [
+  'content-type',
+  'content-disposition',
+  'content-length',
+  'content-range',
+  'accept-ranges',
+];
 
 /** Of an archive and its undoing: the card, the pin and the lessons are this Mac's. */
 const OWN_QUERY = /\?.*$/;
@@ -75,6 +85,13 @@ export class MachineChatsInterceptor implements NestInterceptor {
         return from(this.forward.act(asked));
       case 'both':
         return this.both(asked, next);
+      case 'media':
+        return this.media(
+          asked,
+          request,
+          context.switchToHttp().getResponse(),
+          next,
+        );
       case 'files':
         return from(this.copies.bringFiles(runId)).pipe(
           switchMap(() => next.handle()),
@@ -101,6 +118,21 @@ export class MachineChatsInterceptor implements NestInterceptor {
     return next.handle();
   }
 
+  private async media(
+    asked: ChatRequest,
+    request: FastifyRequest,
+    reply: FastifyReply,
+    next: CallHandler,
+  ): Promise<Observable<unknown>> {
+    const { artifactId, file } = request.params as Record<string, string>;
+    const path = `artifacts/${asked.runId}/${artifactId}/media/${file}`;
+    if (await this.copies.holds(asked.runId, path)) {
+      return next.handle();
+    }
+    void reply.headers(ARTIFACT_RESPONSE_HEADERS);
+    return this.stream({ ...asked, range: request.headers.range }, reply, next);
+  }
+
   private async stream(
     asked: ChatRequest,
     reply: FastifyReply,
@@ -110,14 +142,14 @@ export class MachineChatsInterceptor implements NestInterceptor {
     if (answer === null) {
       return next.handle();
     }
-    for (const name of ['content-type', 'content-disposition']) {
+    for (const name of PASSED_ON) {
       const value = answer.headers[name];
       if (value !== undefined) {
         void reply.header(name, value);
       }
     }
-    void reply.status(200).send(answer);
-    return EMPTY;
+    void reply.status(answer.statusCode ?? 200).send(answer);
+    return of(undefined);
   }
 }
 

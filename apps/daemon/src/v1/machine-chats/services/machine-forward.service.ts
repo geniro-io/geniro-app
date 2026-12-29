@@ -43,6 +43,8 @@ export interface ChatRequest {
   body: unknown;
   /** A device paired with this Mac asked, not its owner's window. */
   guest: boolean;
+  /** The part of a file that is wanted. */
+  range?: string;
 }
 
 /** Passes what the user does with a chat of another machine to that machine. */
@@ -122,10 +124,15 @@ export class MachineForwardService implements OnModuleInit {
     const answer = await this.client
       .send(link, asked(request))
       .catch(() => null);
-    if (answer !== null && answer.statusCode !== 200) {
+    if (answer === null) {
+      return null;
+    }
+    if (![200, 206, 416].includes(answer.statusCode ?? 0)) {
       answer.resume();
       return null;
     }
+    // A paused player reads nothing for as long as it likes.
+    answer.setTimeout(0);
     return answer;
   }
 
@@ -319,11 +326,12 @@ export class MachineForwardService implements OnModuleInit {
   }
 }
 
-function asked({ method, path, body, guest }: ChatRequest) {
+function asked({ method, path, body, guest, range }: ChatRequest) {
   return {
     method,
     path,
     guest,
+    ...(range === undefined ? {} : { headers: { range } }),
     ...(body === undefined || body === null || method === 'GET'
       ? {}
       : { body }),

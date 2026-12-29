@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -300,6 +302,57 @@ describe('a chat of this Mac on the user’s server', () => {
     await settled(runId);
     await same(runId);
     expect(JSON.stringify(itemsOf('mac', runId))).toContain('Ran it');
+  });
+
+  it('saves the whole of a chat as a file, from the server', async () => {
+    const runId = await start('Save it.');
+    await settled(runId);
+    await same(runId);
+    const saved = await ask(mac, 'GET', `/v1/chats/${runId}/export`);
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.items).toHaveLength(itemsOf('mac', runId).length);
+  });
+
+  it('shows a page whose video is too large to copy, and plays the video from the server', async () => {
+    const runId = await start('Show it.');
+    await settled(runId);
+    const artifact = randomUUID();
+    const key = 'k'.repeat(43);
+    const video = `${'a'.repeat(64)}.mp4`;
+    const folder = join(root, 'server', 'artifacts', runId, artifact);
+    mkdirSync(join(folder, 'media'), { recursive: true });
+    writeFileSync(
+      join(folder, 'meta.json'),
+      JSON.stringify({ key, version: 1, kind: 'report' }),
+    );
+    writeFileSync(join(folder, 'v1.html'), '<p>What it looks like</p>');
+    writeFileSync(join(folder, 'media', video), 'the film begins');
+    truncateSync(join(folder, 'media', video), 51 * 1024 * 1024);
+    const at = `http://${mac.info.host}:${mac.info.port}/v1/artifacts/${runId}/${artifact}`;
+
+    const page = await fetch(`${at}?key=${key}&v=1`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('What it looks like');
+
+    const play = (with_: string) =>
+      fetch(`${at}/media/${video}?key=${with_}`, {
+        headers: { range: 'bytes=4-7' },
+      });
+    const played = await play(key);
+    expect(played.status).toBe(206);
+    expect(await played.text()).toBe('film');
+    expect(Object.fromEntries(played.headers)).toMatchObject({
+      'content-type': 'video/mp4',
+      'content-range': `bytes 4-7/${51 * 1024 * 1024}`,
+      'accept-ranges': 'bytes',
+      'cross-origin-resource-policy': 'cross-origin',
+    });
+    expect((await play('x'.repeat(43))).status).toBe(404);
+    expect(
+      existsSync(
+        join(root, 'mac', 'artifacts', runId, artifact, 'media', video),
+      ),
+    ).toBe(false);
   });
 
   it('refuses while the server is silent, writes nothing, and catches up after', async () => {

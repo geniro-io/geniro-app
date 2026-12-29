@@ -4,17 +4,20 @@
  * - `act`: done there or refused, also a read that only that machine can answer.
  * - `both`: done there, then here with the copy.
  * - `files`: answered here once the chat's files are.
+ * - `media`: played from the copy, or from there while the copy lacks it.
  * - `here`: this Mac's own matter.
  * - `place`: names no chat but where it runs, or will: what that machine's CLI offers.
  */
-export type ChatRoute = 'read' | 'act' | 'both' | 'files' | 'here' | 'place';
+export type ChatRoute =
+  'read' | 'act' | 'both' | 'files' | 'media' | 'here' | 'place';
 
 type Marks = Readonly<Record<string, readonly [ChatRoute, string][]>>;
 
 /** Every route that can name a chat, by controller. A route of none is listed in the spec beside this. */
 const MARKS: Marks = {
   ArtifactsController: [
-    ['files', 'page media'],
+    ['files', 'page'],
+    ['media', 'media'],
     ['here', 'preview'],
   ],
   ChatController: [

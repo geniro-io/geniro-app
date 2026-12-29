@@ -143,7 +143,7 @@ export const GroupHeader = memo(function GroupHeader({
    * Reordering, by dragging this header onto another group.
    *
    * Only the two ENDS of the gesture live here. What the pointer passes over is
-   * the SECTION's business (`Chats.tsx`), because a section is header + rail +
+   * the SECTION's business (`screen/chat-list-sections.tsx`), because a section is header + rail +
    * rows and a drag has to be answerable anywhere inside it — `dragover`
    * bubbles, so a handler here would only ever cover the 26px strip.
    */
@@ -394,7 +394,7 @@ export const GroupHeader = memo(function GroupHeader({
   );
 
   return (
-    // A DIV, not an `li`: the section around it is the list item (`Chats.tsx`
+    // A DIV, not an `li`: the section around it is the list item (`screen/chat-list-sections.tsx`
     // renders one per group, and it is what carries the drop zone), so a
     // second `li` here would nest one list item directly inside another.
     <div className="group/header">

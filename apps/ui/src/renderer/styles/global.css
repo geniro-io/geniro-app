@@ -486,6 +486,24 @@
     both;
 }
 
+/*
+ * The main menu grows out of the rail it covers. By a clip, never a mask or a
+ * fade: what is not drawn yet takes no press. The inset past its edge leaves
+ * its shadow in sight.
+ */
+@keyframes menu-over-in {
+  from {
+    clip-path: inset(0 calc(100% - 64px) 0 0);
+  }
+  to {
+    clip-path: inset(0 -64px 0 0);
+  }
+}
+
+@utility animate-menu-over-in {
+  animation: menu-over-in var(--motion-base) var(--motion-ease);
+}
+
 @utility animate-notice-in {
   animation: rise-in 160ms var(--motion-ease);
 }
@@ -499,6 +517,10 @@
   .animate-sheet-in-up,
   .animate-notice-in {
     animation: fade-in var(--motion-fast) var(--motion-ease);
+  }
+
+  .animate-menu-over-in {
+    animation: none;
   }
 
   .animate-sheet-out-right,

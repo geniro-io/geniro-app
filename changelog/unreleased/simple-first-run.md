@@ -7,8 +7,8 @@
 - **Pairing a phone:** six boxes for the number, which takes a paste, with Connect in view above the keyboard; a refusal says what to do and how long to wait
 - **Updates:** Restart to update opens a small card that says how many chats are working, with Restart now and Later; Settings opens the same card
 - **What’s new** after an update shows the main news with its picture, and one press opens every change
-- **After a crash:** the chats that stopped are listed and ticked at once, so one press continues them
-- When Geniro cannot start or a page breaks, the screen says what happened and that your chats are safe, with Copy details that never holds a token or a key
+- **After a crash:** the team chats that stopped are listed and ticked at once, so one press continues them
+- When Geniro cannot start or a page breaks, the screen says what happened, with Copy details that hides what looks like a token or a key
 
 ### Fixed
 

@@ -30,6 +30,7 @@ import {
 } from './plugin-surface';
 import { formatRelativeTime } from './relative-time';
 import type { FramePress } from './use-frame-links';
+import { useMinuteNow } from './use-minute-clock';
 import {
   type PluginPressInput,
   type PluginRuns,
@@ -226,6 +227,7 @@ export function PluginBody({
   onReview: () => void;
   onOpenLarge?: () => void;
 }): React.JSX.Element {
+  const now = useMinuteNow();
   const view = usePluginView(runs, block);
   const { approved, result, newest, requestError, loading, pressed } = view;
   const [confirming, setConfirming] = useState<Confirming | null>(null);
@@ -314,7 +316,7 @@ export function PluginBody({
   const checked =
     newest === null
       ? `not ${verb} yet`
-      : `${verb} ${formatRelativeTime(newest.at)}`;
+      : `${verb} ${formatRelativeTime(newest.at, now)}`;
   const review =
     block.state === 'changed' || block.state === 'unapproved' ? (
       <Button

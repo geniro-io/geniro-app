@@ -24,15 +24,6 @@ export const Sheet: Story = {
   ),
 };
 
-/** With the section's menu put away, the button that brings it back stands first. */
-export const MenuHidden: Story = {
-  args: { view: 'tasks' },
-  beforeEach: () => {
-    localStorage.setItem('geniro:column-hidden:tasks-menu', '1');
-    return () => localStorage.removeItem('geniro:column-hidden:tasks-menu');
-  },
-};
-
 export const Phone: Story = {
   render: (args) => (
     <PhoneWidth>

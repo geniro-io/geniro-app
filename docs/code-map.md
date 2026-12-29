@@ -7,6 +7,7 @@ Where a task lives: the files to open first, the rule to read before editing, an
 - A file's spec sits beside it with the same base name (`<name>.spec.ts`, `<Name>.spec.tsx`); `*.stories.tsx` is a component's catalog entry, `__tests__/` holds shared helpers. `chats/Chats.spec.tsx` and `teams/Teams.spec.tsx` are the nets for their whole page.
 - Daemon: `v1/<module>/` holds `controllers/ services/ dao/ dto/ entity/ utils/` and `<module>.types.ts` (the wire shapes). A tool agents call is one directory, `mcp/tools/<tool-name>/`. `services/*.broker.ts` is one kind of tool sink, `*.registry.ts` process-wide state, `utils/host-*` the daemon's side of geniro's own tools.
 - UI: pages are PascalCase, everything else kebab-case; `use-*` is a hook, `*-payload.ts` parses one kind of transcript row, `*-store.ts` is state outside React. Shared components live in `components/` and `components/ui/`.
+- The Chats, Teams and App screens are composed in `chats/Chats.tsx`, `teams/Teams.tsx` and `App.tsx` from the parts in `chats/screen/`, `teams/screen/` and `app/`: one hook or pane per concern, named after it. The React Compiler builds them: `react-compiler.md`.
 - A hub file serves many areas, so no rule's `paths:` names them all: `chats/Chats.tsx`, `chat.service.ts`, `run.dao.ts`, `item.dao.ts`, `agent-adapter.ts`, `team-executor.service.ts`, `call-broker.service.ts`, `run-team.service.ts`, `team-chat.service.ts`, `project-scope.service.ts`, `projects.service.ts`. Before changing one, open the rule of the area you are changing.
 
 ## How one message travels
@@ -25,19 +26,19 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 <!-- prettier-ignore -->
 | Task | Open first | Rule | Crosses into |
 | --- | --- | --- | --- |
-| Send, the queue and its counter, Send now, not sent | `chats/follow-up-delivery.ts`, `chats/use-message-queue.ts`, `chats/queued-strip.tsx` (the counter; `chats/queued-strip.spec.tsx`) | `ui-chats-sending.md` | daemon `agents/services/message-send.service.ts` |
+| Send, the queue and its counter, Send now, not sent | `chats/screen/use-new-turn.tsx`, `chats/screen/use-follow-ups.tsx`, `chats/follow-up-delivery.ts`, `chats/use-message-queue.ts`, `chats/queued-strip.tsx` (the counter; `chats/queued-strip.spec.tsx`) | `ui-chats-sending.md` | daemon `agents/services/message-send.service.ts` |
 | Run status, clocks, context ring, money | `chats/run-status.tsx`, `chats/thread-state.ts`, `chats/chat-header.tsx` | `ui-chats-run-status.md` | daemon `runs/runs.types.ts` |
-| The transcript window, scrolling, New messages, jumps | `chats/use-run-stream.ts`, `chats/scroll-follow.ts`, `chats/use-transcript-jump.ts` | `ui-chats-transcript.md` | daemon `agents/dao/item.dao.ts` |
+| The transcript window, scrolling, New messages, jumps | `chats/screen/use-transcript-scroll.tsx`, `chats/use-run-stream.ts`, `chats/scroll-follow.ts`, `chats/use-transcript-jump.ts` | `ui-chats-transcript.md` | daemon `agents/dao/item.dao.ts` |
 | How far a thread was read | `chats/use-new-messages-line.ts`, `chats/read-marks.ts`, `chats/read-reports.ts`, `chats/reading-surface.ts` | `ui-chats-transcript.md` | daemon `agents/services/chat.service.ts` (`markRead`), `agents/dao/run.dao.ts` |
 | Calls, sub-agents, system chats, the waterfall | `chats/call-block.tsx`, `chats/agent-standing.ts`, `chats/subagent-block.tsx`, `chats/run-waterfall.tsx` | `ui-chats-calls.md` | daemon `teams/services/call-broker.service.ts` |
-| Cards: approvals, questions, show_ui, artifacts, shells | `chats/approval-card.tsx`, `chats/artifact-frame.tsx`, `chats/a2ui-surface.tsx` | `ui-chats-cards.md` | daemon `mcp/tools/` |
-| Composer chips, model settings, saved setups | `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |
+| Cards: approvals, questions, show_ui, artifacts, shells | `chats/screen/use-request-cards.tsx`, `chats/approval-card.tsx`, `chats/artifact-frame.tsx`, `chats/a2ui-surface.tsx` | `ui-chats-cards.md` | daemon `mcp/tools/` |
+| Composer chips, model settings, saved setups | `chats/screen/use-thread-chips.tsx`, `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |
 | Pull requests, the Changes review, stage progress | `chats/use-thread-pull-requests.ts`, `chats/changes-review-dialog.tsx` | `ui-chats-pull-requests.md` | main `git-changes.ts`, `pull-requests.ts` |
 | Inspector, shelf, browser pane, the manager, the Inbox | `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `command-center/inbox-host.tsx`, `command-center/manager-pane.tsx` | `ui-chats-layout.md` | daemon `command-center/` |
-| Sections, their menus, phone tabs, addresses | `components/nav-rail.tsx`, `components/section-column.tsx`, `components/section-tabs.tsx`, `routing.ts`, `App.tsx` | `apps/ui/AGENTS.md` → _Renderer shell_ | |
-| Chat list, unread, notifications, title bar, phone shell | `chats/chat-list-item.tsx`, `chats/chat-list-menu.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts`, `App.tsx` | `apps/ui/AGENTS.md` | main `notifications/` |
+| The main menu, sections, phone tabs, addresses | `components/main-menu.tsx`, `components/nav-menu.tsx`, `components/nav-rail.tsx`, `components/use-main-menu.ts`, `components/section-tabs.tsx`, `routing.ts`, `app/shell-pages.tsx`, `app/use-way-around.tsx`, `app/use-shell-actions.tsx` | `apps/ui/AGENTS.md` → _Renderer shell_ | |
+| Chat list, unread, notifications, title bar, phone shell | `chats/screen/use-chat-sections.tsx`, `chats/chat-list-item.tsx`, `chats/chat-list-menu.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts`, `app/shell-top.tsx` | `apps/ui/AGENTS.md` | main `notifications/` |
 | Agents page, import and export | `agents/agents-page.tsx` | `ui-teams.md`, `agents-library.md` | daemon `agent-library/` |
-| Teams page | `teams/Teams.tsx`, `teams/team-page.tsx`, `teams/team-file.ts` | `ui-teams.md` | daemon `teams/` |
+| Teams page | `teams/screen/open-team-page.tsx`, `teams/screen/use-team-saving.tsx`, `teams/team-page.tsx`, `teams/team-file.ts` | `ui-teams.md` | daemon `teams/` |
 | Settings pages, Knowledge | `settings/Settings.tsx`, `knowledge/Knowledge.tsx` | `ui-settings.md` | main `settings.ts` |
 | Projects and the board | `projects/project-detail.tsx`, `tasks/use-board.ts` | `daemon-projects-tasks.md` | daemon `projects/`, `tasks/` |
 | Menus, popovers, dialogs, sheets | `components/ui/menu.tsx`, `components/ui/popover.tsx`, `components/ui/dialog.tsx` | `renderer-overlay-primitives.md` | |

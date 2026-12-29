@@ -123,7 +123,7 @@ export function CallMessagePanel({
     }
   }, [draft, restoreImages]);
   const fileAttach = useFileAttach({
-    remote: isRemoteRuntime(),
+    remote: isRemoteRuntime,
     stageImages: attachments.addFiles,
     resolvePath: (file) => window.geniro.filePath(file),
     upload: (file) =>

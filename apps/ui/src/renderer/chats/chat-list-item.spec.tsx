@@ -43,7 +43,6 @@ function props(
     status: 'completed' as const,
     lastMessage: 'All checks passed on the auth module.',
     lastActivityAt: new Date(Date.now() - 5 * 60_000).toISOString(),
-    age: '5m',
     createdAt: '2026-01-01T00:00:00.000Z',
     active: false,
     onActivate: vi.fn(),
@@ -686,7 +685,11 @@ describe('ChatListItem', () => {
   it('says a word for what it needs once, though its sentence opens with it', async () => {
     const sub = async (word: string, text: string): Promise<string | null> => {
       const container = await mount(
-        <ChatListItem {...props({ need: { count: 1, word, text } })} />,
+        <ChatListItem
+          {...props({
+            need: { count: 1, kind: 'question', action: null, word, text },
+          })}
+        />,
       );
       return container.querySelector('[data-slot="chat-row-sub"]')!.textContent;
     };

@@ -21,6 +21,9 @@ paths:
   - "apps/ui/src/renderer/chats/composer-shelf*"
   - "apps/ui/src/renderer/components/model-price*"
   - "apps/ui/src/renderer/stats/stats-format*"
+  - "apps/ui/src/renderer/chats/screen/use-thread-activity*"
+  - "apps/ui/src/renderer/chats/screen/use-thread-notices*"
+  - "apps/ui/src/renderer/chats/screen/use-agent-roster*"
 ---
 # Chats — run status, clocks and the context ring
 

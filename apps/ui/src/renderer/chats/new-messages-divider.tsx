@@ -2,6 +2,7 @@ import { createContext } from 'react';
 
 import { formatDayAndClock } from './relative-time';
 import { TranscriptDivider } from './transcript-divider';
+import { useMinuteNow } from './use-minute-clock';
 
 export const NEW_MESSAGES_DIVIDER_SLOT = 'new-messages-divider';
 
@@ -58,7 +59,7 @@ export function NewMessagesDivider({
   from?: number;
   at?: string;
 }): React.JSX.Element {
-  const time = formatDayAndClock(at);
+  const time = formatDayAndClock(at, useMinuteNow());
   const label = time === '' ? 'New messages' : `New messages · after ${time}`;
   const line = (
     <TranscriptDivider

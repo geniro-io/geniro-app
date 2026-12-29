@@ -598,6 +598,7 @@ export function PinnedRequests<T extends DockCard>({
         )}
         <div
           data-slot="pinned-request-cards"
+          data-steps={requests.length > 1 ? '' : undefined}
           hidden={asLine}
           className={cn(
             TRANSCRIPT_SCROLL_CLASS,

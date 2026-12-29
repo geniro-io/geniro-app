@@ -39,8 +39,8 @@ export function appendPaths(text: string, paths: readonly string[]): string {
 
 /** What {@link useFileAttach} needs from the composer it serves. */
 export interface FileAttachTarget {
-  /** Whether this is a browser on another device, which has no paths here. */
-  remote: boolean;
+  /** Whether the agent is on another computer than the file, so a path of it names nothing there. Asked at each pick. */
+  remote: () => boolean;
   /**
    * Stage what can travel as image bytes and answer with the rest —
    * `useAttachments().addFiles`.
@@ -138,7 +138,7 @@ export function useFileAttach(target: FileAttachTarget): {
     // Whose draft these were picked for, captured NOW: an upload can outlive
     // the switch to another thread.
     const owner = current.currentOwner();
-    if (current.remote) {
+    if (current.remote()) {
       const rest = current.stageImages(files, {
         shrink: true,
         giveBack: (unstaged) => uploadAll(unstaged, owner),

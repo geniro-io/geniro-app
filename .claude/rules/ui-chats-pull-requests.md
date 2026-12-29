@@ -18,6 +18,8 @@ paths:
   - "apps/ui/src/renderer/chats/changes-tree*"
   - "apps/ui/src/renderer/chats/use-run-work-folders*"
   - "apps/ui/src/renderer/components/stage-graph*"
+  - "apps/ui/src/renderer/chats/screen/use-thread-changes*"
+  - "apps/ui/src/renderer/chats/screen/use-thread-progress*"
 ---
 # Chats — pull requests, stage progress and changes
 

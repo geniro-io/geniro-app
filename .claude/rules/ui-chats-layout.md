@@ -26,6 +26,11 @@ paths:
   - "apps/ui/src/renderer/command-center/**"
   - "apps/ui/src/renderer/components/browser-occlusion*"
   - "apps/ui/src/renderer/components/color-rename-menu*"
+  - "apps/ui/src/renderer/chats/screen/use-inspector-panel*"
+  - "apps/ui/src/renderer/chats/screen/thread-inspector-pane*"
+  - "apps/ui/src/renderer/chats/screen/use-composer-shelf*"
+  - "apps/ui/src/renderer/chats/screen/chat-list-*"
+  - "apps/ui/src/renderer/chats/screen/use-chat-sections*"
 ---
 # Chats — layout, thread UI memory, the manager and the Inbox
 
@@ -59,7 +64,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## Pages and the terminal on the Mac (user decision, 2026-12-27)
 
-- Changes, a linked file and an artifact are pages over the app's content (`Dialog` with `page` and `fullScreen`), with Back at the left; the title bar and the rail stay in reach. A press there leaves the page through `use-leave-windows.tsx`, which asks first over typed text.
+- Changes, a linked file and an artifact are pages over the app's content (`Dialog` with `page` and `fullScreen`), with Back at the left; the title bar and the main menu stay in reach. A press there leaves the page through `use-leave-windows.tsx`, which asks first over typed text.
 - The terminal stands at the foot of the open chat's own column, so Details keeps its height, and at the foot of the window on any other page. It is moved whole (`terminal-dock.tsx`): a remount would end every shell.
 
 ## Browser pane (`chats/browser/`)

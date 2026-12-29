@@ -55,7 +55,13 @@ describe('ManagerRow', () => {
     const el = draw({
       run: managerRun({ awaiting: 'question' }),
       agentLabel: 'Claude',
-      need: { count: 1, word: 'Answer', text: 'Which release first?' },
+      need: {
+        count: 1,
+        kind: 'question',
+        action: null,
+        word: 'Answer',
+        text: 'Which release first?',
+      },
     });
 
     expect(needWords(el)).toBe('Answer · Which release first?');

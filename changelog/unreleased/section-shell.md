@@ -1,10 +1,10 @@
 ### Improved
 
-- A back arrow returns to where you came from: open a team, an agent, a task or a document by a link on another page, and Back takes you to that page, and so does the name beside the arrow; on the Mac a chat opened from a task or another page has the arrow too. Opened from its own list, it still goes one level up
+- A back arrow returns to where you came from: open a team, a task or a document by a link on another page, and Back takes you to that page, and so does the name beside the arrow; closing an agent's panel does the same; on the Mac a chat opened from a task or another page has the arrow too. Opened from its own list, it still goes one level up
 - The tabs of a section and its left column no longer blink when you switch between pages, on the first visit after a launch too
 - **Projects:** the list opens at once on what it showed last instead of loading again
 - Knowledge, Connections and Scheduled keep their search, filter and place in the list while you look at another page
-- The same words everywhere: Hide (was Dismiss), page (artifact), agent app (CLI) and separate copy (worktree); the menu of saved setups says who starts by name
+- Plainer words across the app: Hide (was Dismiss), page (artifact), agent app (CLI) and separate copy (worktree); the menu of saved setups says who starts by name
 
 ### Fixed
 

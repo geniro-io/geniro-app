@@ -91,6 +91,7 @@ import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
 import { teamNoteSubjectLabels } from './team-note-subject';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { ChangesReading } from './use-changes-source';
+import { useMinuteNow } from './use-minute-clock';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
 
@@ -355,7 +356,7 @@ export function ResetWakeChip({
   wakes,
   onCancel,
   cancelling = false,
-  now = Date.now(),
+  now: given,
 }: {
   wakes: readonly RunResetWake[];
   onCancel: () => void;
@@ -363,6 +364,8 @@ export function ResetWakeChip({
   now?: number;
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
+  const minute = useMinuteNow();
+  const now = given ?? minute;
   if (wakes.length === 0) {
     return null;
   }
@@ -694,6 +697,7 @@ export function ThreadPullRequestChips({
   fixing?: PullRequestFixing;
 }): React.JSX.Element | null {
   const runId = useContext(ThreadUiMemoryContext);
+  const now = useMinuteNow();
   if (groups !== undefined) {
     const shown = groups.filter((group) => group.results.length > 0);
     return shown.length === 0 ? null : (
@@ -786,7 +790,9 @@ export function ThreadPullRequestChips({
   const outcomeOf = (result: PullRequestRefResult): PullRequestOutcome | null =>
     outcomes.get(pullRequestOutcomeKey(result.ref)) ?? null;
   const chips = results.map((result) =>
-    fixing === undefined ? null : (lineOfResult(result, fixing)?.chip ?? null),
+    fixing === undefined
+      ? null
+      : (lineOfResult(result, fixing, now)?.chip ?? null),
   );
   const tone = chips.some((chip) => chip?.tone === 'attention')
     ? 'attention'
@@ -1080,7 +1086,7 @@ export function RunningSubagentChips({
    *
    * Handed over rather than counted off {@link threads}, because it is a
    * reading taken across every agent of the run where the agents are
-   * (`Chats.tsx`), and the agents panel renders the same number. A second count
+   * (`screen/`), and the agents panel renders the same number. A second count
    * here would be a second answer to a question the app already answers once.
    */
   running: number;
@@ -1280,6 +1286,7 @@ export function TeamNotesChip({
   /** Open the notes popup, on one note or on none. */
   onOpen: (seq: number | null) => void;
 }): React.JSX.Element | null {
+  const now = useMinuteNow();
   const phone = useNarrowViewport();
   if (notes.length === 0) {
     return null;
@@ -1336,7 +1343,7 @@ export function TeamNotesChip({
                         />
                       )}
                       <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                        {formatRelativeTime(note.createdAt)}
+                        {formatRelativeTime(note.createdAt, now)}
                       </span>
                     </span>
                     <span className="line-clamp-2 text-muted-foreground">

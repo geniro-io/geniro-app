@@ -18,6 +18,10 @@ paths:
   - "apps/ui/src/renderer/chats/use-file-attach*"
   - "apps/ui/src/renderer/chats/paste-file-paths*"
   - "apps/ui/src/renderer/chats/team-root*"
+  - "apps/ui/src/renderer/chats/screen/use-new-turn*"
+  - "apps/ui/src/renderer/chats/screen/use-follow-ups*"
+  - "apps/ui/src/renderer/chats/screen/use-unsent-messages*"
+  - "apps/ui/src/renderer/chats/screen/use-composer-drafts*"
 ---
 # Chats — sending and the queue
 

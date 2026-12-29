@@ -1,20 +1,34 @@
-import { useEffect, useReducer } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 
 import type { LiveValue } from '../components/live-value';
 
 export const CLOCK_TICK_MS = 60_000;
 export const CLOCK_WAITS_FOR_TYPING_MS = 3_000;
 
+/** The minute the screen around a part last ticked; null outside one. */
+export const MinuteContext = createContext<number | null>(null);
+
+/** The time now, for a part of a screen that shows ages: it redraws with the screen's minute. */
+export function useMinuteNow(): number {
+  useContext(MinuteContext);
+  return Date.now();
+}
+
 /**
- * Redraws its caller once a minute while `active`, so relative times ("3m")
+ * The time as of the last tick. Redraws its caller once a minute while `active`, so relative times ("3m")
  * keep moving — though never within a few seconds of a change to `typing`: the
  * redraw reaches the whole transcript, and a key pressed during it waits.
  */
 export function useMinuteClock(
   active: boolean,
   typing: LiveValue<string>,
-): void {
-  const [, bump] = useReducer((n: number) => n + 1, 0);
+): number {
+  const [now, setNow] = useState(() => Date.now());
+  const [wasActive, setWasActive] = useState(active);
+  if (active !== wasActive) {
+    setWasActive(active);
+    setNow(Date.now());
+  }
   useEffect(() => {
     if (!active) {
       return;
@@ -30,7 +44,7 @@ export function useMinuteClock(
         timer = setTimeout(tick, quietIn);
         return;
       }
-      bump();
+      setNow(Date.now());
       timer = setTimeout(tick, CLOCK_TICK_MS);
     };
     timer = setTimeout(tick, CLOCK_TICK_MS);
@@ -39,4 +53,5 @@ export function useMinuteClock(
       clearTimeout(timer);
     };
   }, [active, typing]);
+  return now;
 }

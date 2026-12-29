@@ -41,12 +41,10 @@ import {
   type ContextRingReading,
 } from './context-headline';
 import { shortenPath } from './directory-select';
-import {
-  formatAgo,
-  formatClockTime,
-  formatRelativeTime,
-} from './relative-time';
+import { RelativeAge } from './relative-age';
+import { formatAgo, formatClockTime } from './relative-time';
 import { formatDuration } from './turn-duration';
+import { useMinuteNow } from './use-minute-clock';
 
 /**
  * The readout behind the context ring: what this chat's window HOLDS, and what
@@ -369,8 +367,8 @@ function Breakdown({
         ) : (
           <>
             The last reading this chat&rsquo;s agent gave before its process was
-            closed ({formatRelativeTime(takenAt)}). Send a message to take a
-            fresh one.
+            closed (<RelativeAge at={takenAt} />
+            ). Send a message to take a fresh one.
           </>
         )}
       </p>
@@ -654,11 +652,11 @@ function planReadingIsDated(takenMs: number, now: number): boolean {
 function pressOutcomeText(
   outcome: PressOutcome,
   takenAt: string | null,
+  now: number,
 ): string {
   switch (outcome) {
     case 'updated':
-      return takenAt !== null &&
-        planReadingIsDated(Date.parse(takenAt), Date.now())
+      return takenAt !== null && planReadingIsDated(Date.parse(takenAt), now)
         ? 'Updated'
         : 'Updated just now';
     case 'unchanged':
@@ -727,6 +725,7 @@ function PlanHeader({
   /** The CLI's word for the subscription, or null. */
   plan: string | null;
 }): React.JSX.Element {
+  const now = useMinuteNow();
   return (
     <>
       <div className="flex items-center gap-1.5">
@@ -753,7 +752,7 @@ function PlanHeader({
                 ? 'text-destructive'
                 : 'text-muted-foreground',
             )}>
-            {pressOutcomeText(outcome, takenAt)}
+            {pressOutcomeText(outcome, takenAt, now)}
           </span>
         )}
         {plan ? (
@@ -794,7 +793,7 @@ function Plan({
   // Read ONCE for the whole block rather than per row, so three windows cannot
   // be counted down from three different moments. The panel is fetched on open
   // and never polled, so this is the moment the reading itself describes.
-  const now = Date.now();
+  const now = useMinuteNow();
   const takenMs = takenAt === null ? Number.NaN : Date.parse(takenAt);
   const dated = planReadingIsDated(takenMs, now);
   // The agent was asked again just now and the reading is STILL old: it gave

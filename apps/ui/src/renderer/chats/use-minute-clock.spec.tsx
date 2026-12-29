@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, memo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,7 +7,9 @@ import { createLiveValue, type LiveValue } from '../components/live-value';
 import {
   CLOCK_TICK_MS,
   CLOCK_WAITS_FOR_TYPING_MS,
+  MinuteContext,
   useMinuteClock,
+  useMinuteNow,
 } from './use-minute-clock';
 
 (
@@ -59,6 +61,42 @@ afterEach(() => {
   });
   container.remove();
   vi.useRealTimers();
+});
+
+const Age = memo(function Age(): React.JSX.Element {
+  return <time>{useMinuteNow()}</time>;
+});
+
+function Screen({
+  active,
+  typing,
+}: {
+  active: boolean;
+  typing: LiveValue<string>;
+}): React.JSX.Element {
+  return (
+    <MinuteContext.Provider value={useMinuteClock(active, typing)}>
+      <Age />
+    </MinuteContext.Provider>
+  );
+}
+
+describe('useMinuteNow', () => {
+  it('keeps an age moving in a part nothing else redraws, and brings it up to date when the screen comes back', async () => {
+    const typing = createLiveValue('');
+    const show = (active: boolean): Promise<void> =>
+      act(async () => root.render(<Screen active={active} typing={typing} />));
+    await show(true);
+    const opened = Number(container.textContent);
+
+    advance(CLOCK_TICK_MS);
+    expect(Number(container.textContent)).toBe(opened + CLOCK_TICK_MS);
+
+    await show(false);
+    advance(CLOCK_TICK_MS * 5);
+    await show(true);
+    expect(Number(container.textContent)).toBe(opened + CLOCK_TICK_MS * 6);
+  });
 });
 
 describe('useMinuteClock', () => {

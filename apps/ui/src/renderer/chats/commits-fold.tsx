@@ -24,6 +24,7 @@ import {
   type CommitSource,
   useCommitReading,
 } from './use-commit-list';
+import { useMinuteNow } from './use-minute-clock';
 import { useSeatWords } from './use-seat-words';
 
 const EVERYONE = 'everyone';
@@ -75,7 +76,8 @@ function CommitRow({ line }: { line: CommitLine }): React.JSX.Element {
   const name = member === null ? commit.authorName : member.memberName;
   const seatText = member === null || seatWords === '' ? '' : ` · ${seatWords}`;
   const label = `${name}${seatText}`;
-  const ago = formatAgo(commit.committedAt);
+  const now = useMinuteNow();
+  const ago = formatAgo(commit.committedAt, now);
   return (
     <li
       data-slot="commit-row"

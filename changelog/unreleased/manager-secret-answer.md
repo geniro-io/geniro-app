@@ -1,3 +1,3 @@
 ### Fixed
 
-- A password or token you type into a question card in the Manager chat goes only to the agent that asked, and is no longer saved in the Manager chat's history
+- When Codex asks for a password or token in a hidden field, your answer in the Manager's chat goes only to the agent that asked and is no longer saved in that chat's history

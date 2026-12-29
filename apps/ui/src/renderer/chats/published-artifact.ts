@@ -49,8 +49,11 @@ export interface PublishedArtifact {
 }
 
 /** "Updated 14:07", with its day when that is not today; null when the time is unknown. */
-export function updatedText(artifact: PublishedArtifact): string | null {
-  const when = formatDayAndClock(artifact.updatedAt ?? '');
+export function updatedText(
+  artifact: PublishedArtifact,
+  now?: number,
+): string | null {
+  const when = formatDayAndClock(artifact.updatedAt ?? '', now);
   return when === '' ? null : `Updated ${when}`;
 }
 

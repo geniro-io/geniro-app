@@ -6,6 +6,7 @@ import { defineConfig } from 'electron-vite';
 
 import { changelogPlugin } from './scripts/changelog.ts';
 import { hostTextPlugin } from './scripts/host-text.ts';
+import { REACT_COMPILER_SOURCES } from './scripts/react-compiler.ts';
 
 export default defineConfig({
   main: {
@@ -29,7 +30,7 @@ export default defineConfig({
     plugins: [
       tailwindcss(),
       hostTextPlugin(),
-      react(),
+      react({ compiler: { sources: REACT_COMPILER_SOURCES } }),
       changelogPlugin(resolve(__dirname, '..', '..')),
     ],
     server: {

@@ -69,7 +69,6 @@ export function HeaderBack({
  */
 export function PageHeader({
   title,
-  lead,
   titleLead,
   titleTail,
   edgeLead,
@@ -85,8 +84,6 @@ export function PageHeader({
   wrapTitle = false,
 }: {
   title: string;
-  /** First of all, at the band's own left edge: the button that brings a section's menu back. What draws nothing takes no room. */
-  lead?: React.ReactNode;
   /** Drawn just before the title, on its line: a project's colour dot. */
   titleLead?: React.ReactNode;
   /** Drawn just after the title, on its line, only while the whole title fits beside it: a tag such as Sample. */
@@ -171,7 +168,7 @@ export function PageHeader({
             : labelOfParent(parents[parents.length - 1]!))
         }
         className={cn(
-          '-mr-[6px] ml-[var(--back-inset,-7px)] max-sm:mr-0',
+          '-mr-[6px] ml-[-7px] max-sm:mr-0',
           stacked ? 'max-sm:-ml-[12px]' : 'max-sm:-ml-[8px]',
         )}
         onPress={onBack}
@@ -253,15 +250,7 @@ export function PageHeader({
           : stacked
             ? 'h-[60px]'
             : 'h-page-header max-sm:h-[52px] max-sm:border-b-0',
-        lead !== undefined && 'flex',
       )}>
-      {lead === undefined ? null : (
-        <span
-          data-slot="page-header-lead"
-          className="flex h-full shrink-0 items-center pr-[6px] pl-[8px] empty:hidden">
-          {lead}
-        </span>
-      )}
       <div
         className={cn(
           'flex h-full min-w-0',
@@ -270,8 +259,6 @@ export function PageHeader({
             : 'items-center gap-[10px]',
           wraps && 'pb-[6px]',
           column,
-          lead !== undefined &&
-            'flex-1 [[data-slot=page-header-lead]:not(:empty)+&]:pl-0 [[data-slot=page-header-lead]:not(:empty)+&]:[--back-inset:0px]',
         )}>
         {edgeLead ? (
           <span className="absolute top-[9px] left-[8px]">{edgeLead}</span>

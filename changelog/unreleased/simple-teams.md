@@ -13,10 +13,10 @@
 - **Teams:** a team's page shows its stages as one numbered list beside its agents, with instructions, knowledge, memory, results and settings one press away
 - **Teams:** Improve from past chats is a button on a team's page
 - **Teams:** the projects that use a team by default, and an agent's own page, are links at the foot
-- **Teams:** an agent that needs a sign-in says so in the same words on the list, on its card and in its panel, with the button that fixes it
+- **Teams:** the list says when a team needs a sign-in, and the agent's card and panel have the button that fixes it
 - **Teams:** results open on four figures and one line per agent; the rest is one press away
 - **Teams on a phone:** teams, stages and results read as lists, and the agents of a stage are put in order without dragging
-- Plainer names on a team: Results (was Statistics), Follows (Based on), Edit by chatting (Change with chat), Improve from past chats (Analyze & improve), Sign agents’ commits (Commit marking) and Learn from finished chats (Lessons)
+- Plainer names on a team: Results (was Statistics), Edit by chatting (Change with chat), Improve from past chats (Analyze & improve), Sign agents’ commits (Commit marking) and Learn from finished chats (Lessons from threads)
 
 ### Fixed
 

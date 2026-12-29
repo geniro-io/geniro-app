@@ -2,8 +2,8 @@
 
 **Changed 2026-12-27.** These replace what the steps below say about the same things:
 
-- Navigation: five sections on the rail and in the phone's tabs: Chats, Tasks (Tasks, Initiatives, Scheduled), Projects, Agents (Agents, Teams, Knowledge, Connections), Settings (with Usage). No More page. The pages of a section stand in a column of their own beside the rail; on a phone they are tabs (owner, 2026-12-28).
-- The left column of Chats and Settings and the menu of a section can be put away.
+- Navigation: five sections on the rail and in the phone's tabs: Chats, Tasks (Tasks, Initiatives, Scheduled), Projects, Agents (Agents, Teams, Knowledge, Connections), Settings (with Usage). No More page. The pages of a section are rows under it in the main menu, which the owner opens and folds (owner, 2026-12-29; "The main menu" after step 7); on a phone they are tabs.
+- The left column of Chats and Settings can be put away, and the main menu folds to the 64px rail, which opens it over the page.
 - Names on screen: Needs you (Inbox), Connections (MCP servers), Agent apps (CLIs), Usage (Stats), Saved prompts (Fast actions), Initiative (Epic), Later (Backlog), Phone access (Remote access).
 - Settings (replaces Step 11's pages): Notifications is a page of its own, Search is part of Knowledge and search, Memory has no tabs and holds Learn from finished chats as a page inside it, and a row is a name, one line and a control. On a phone Voice, Storage and Sharing are one line, and a row only the Mac can change shows its value and "On your Mac".
 - Tasks (replaces the header, the row and the task page of the board step): two buttons, after Linear (owner, 2026-12-28): Filter holds the views, the saved filters and what to narrow by; Display holds list or board, grouping, ordering, the properties shown and Task instructions. Autopilot says its state in words. A row reads priority, key, type, title, then at the right label pills, the initiative, one state and the due date; a group's head is a full-width band with its name, count and +, which a phone does not draw. Initiatives stand in the group of their status with their progress. A board card: key and who works it, status and title, pills, the day it was created. The task and the initiative are one scroll with no tabs on both clients, and the task's neighbours are in its ⋯. New task shows Type, Status and Agent; the rest is under Add. On a phone Tasks, Initiatives and Scheduled are one row of tabs.
@@ -14,14 +14,14 @@
 - Chat list: one button beside the title narrows it (it was All / Waiting / Working and a filter icon), the Needs you card as it was, its edges included, and the same whatever the list shows (owner, 2026-12-28), rows without the agent's or team's name, group controls in one ⋯.
 - New chat: the place is a chip in the message box, not a pill under the heading; saved prompts, files and skills are under **+**; under the box at most three saved setups (it was both saved prompts and configurations).
 - Details (it was the inspector with tabs): one list in a 328px column, each row opening its page in the same column with Back; on a phone a page with 52px rows, which ⋯ opens and which has the chat's actions at its foot. Always there: Agents, Goals, History, Notes, Time and cost; every other row joins in its own place once it has something. No Context row: the ring in the message box has the whole readout.
-- Changes, a linked file and an agent's page open on the Mac as pages over the content, with Back at the left and the title bar and the rail in sight (they were full-screen windows with a ✕).
+- Changes, a linked file and an agent's page open on the Mac as pages over the content, with Back at the left and the title bar and the main menu in sight (they were full-screen windows with a ✕).
 - The terminal is a drawer under the open chat, 240px high, not across the window; on another page it stands at the window's foot. The browser and the terminal open from ⋯.
 - An agent has one colour everywhere in a chat: its card, its page, its lane in Time and cost.
 - Usage (replaces Step 10's layout): the four figures carry no sparkline, lines added and removed stand under Pull requests, whose chart switches to them, the running total is "Total", and Replies and tokens, How chats ended, Tools and connections and Geniro's own requests are rows that each state a figure and open a page of their own. A phone lists Where it went as name, amount and bar; a press opens the rest of a row.
 - First run (replaces Step 12's onboarding frame and the whole of Step 12b's structure): three steps, Connect an agent app, Bring your work in, Where do you want to start; accounts open inside an app's row, and Later stands on every step. The settings it no longer asks keep their defaults. The tour is **Look around Geniro**, in Help and as the last step's fourth choice; the setup opens again from Settings → General.
 - Pairing: "Connect to your Mac", six boxes in two groups of three over one field, Connect right under them, both in view with the keyboard up.
 - Faults: one screen for a failed start, a Mac that does not answer and a broken page (what happened, what is safe, one button, Copy details); a broken page leaves the navigation in place.
-- Updates: "Restart to update" opens a card with Restart now and Later. What's new is a centred 500px dialog with one highlight and "All N changes" (it was 680px with every kind listed). After a crash the stopped chats stand ticked at once.
+- Updates: "Restart to update" opens a card with Restart now and Later. What's new is a centred 500px dialog, on the Mac and on a paired phone (owner, 2026-12-29): every highlight of every stable release since the last one seen, newest first, each with its 16:10 picture and its whole text, a version and date line over each release when there are several, nothing folded; "All N changes" and Got it stay at its foot. A release without highlights is listed, five short lines at most, only when none of the others has any. (It was one highlight, and before that 680px with every kind listed.) After a crash the stopped chats stand ticked at once.
 - Hint text: `#686868` light, `#929292` dark, for 4.5:1 on every surface; the mocks draw `#6e6e6e` and `#8f8f8f`.
 
 Card GEN-363. The redesign is agreed screen by screen with the user, then implemented in one go after the last screen. This file is the running record: what was shown, what was decided, what the implementation must do. **Repository copy:** start from `README.md`. `references.md` labels every reference screenshot under `shots/`; rejected and alternative drawings, and the screenshots of the app before the redesign (`shots/current*`), are not in the repository. The section "Open questions resolved" near the end overrides earlier steps where they disagree.
@@ -464,11 +464,32 @@ Still the reference: a task full screen on a phone with its Task and Result tabs
 
 ### Follow-up 2026-12-28 — a menu for each section and every project in one list (user decision)
 
-The owner picked the section's own column out of two drawn, "like Settings". It replaces "One project, never all" and the column of projects of 2026-12-26.
+(The column was replaced on 2026-12-29 by rows of the main menu, below.) The owner picked the section's own column out of two drawn, "like Settings". It replaces "One project, never all" and the column of projects of 2026-12-26.
 
 - **Menu:** 184px beside the rail, rows of 30 with an icon, no title. It can be put away for Tasks and for Agents separately; the page's header then starts with the button that brings it back.
 - **Every project in one list.** The project is a label on the row and one button in the header, shared by Tasks, Initiatives and Scheduled. The order is by priority. Saved filters, the manual order and the autopilot's button belong to one project and show once it is picked; a stopped autopilot shows always.
 - **Back:** a task, an initiative, a schedule, a document and a team lead back to the list they were opened from, with its filter.
+
+### Follow-up 2026-12-29 — the main menu holds the pages of a section
+
+The owner asked for the submenus of the left column to stand under the items of the main menu, opened and closed there, and picked the wide menu out of two drawn (the other kept an 84px strip and put small tiles under the open section). It replaces the column of 2026-12-28 for Tasks and Agents and the 64px rail as the only form of the menu. Reference: `shots/step-7/menu-*.png`.
+
+What the owner decided:
+
+- **Menu:** 208px, rows of 30, the section's first page is the section's own row, its other pages stand 12px in. A chevron at the right edge opens and folds a section; a press on the name goes there and folds nothing. Tasks and Agents start open. What the owner folded stays folded, over links into the section and restarts, and still shows the row of the page on show.
+- **From the rail the whole menu opens over the page** (chosen out of three drawn; a panel with one section's pages beside its tile was shown and rejected). It covers the rail and the page's edge and moves nothing. It can still be kept open beside the page, and accidental openings by a passing mouse are kept few.
+- **Settings keeps its own column** (owner, verbatim: "We dont need this submenu for serrings - keep sidebar there"), with its groups, search and hide button, and no rows in the menu.
+
+The team's defaults, which the owner was told about and has not decided:
+
+- **Width:** the menu stands open beside the page from a 1200px window up, in Chats too, and starts as the 64px rail below that. The choice is remembered for each of the two apart.
+- **Button:** after the window's buttons, and at the foot of the menu in a browser. It keeps the menu open or folds it at either width.
+- **⌘B** hides the page's own column in Chats and Settings, as before, and folds the menu everywhere else.
+- **Settings** stands at the foot of the menu.
+- **Mouse:** the menu opens over the page once the mouse has lain still on the rail for 400 ms, never for one that crosses it or presses a tile, and closes 300 ms after the mouse leaves, on Esc or on a press outside. Until the mouse moves, a press goes to the tile it lay on, and that section's row is the one highlighted; once it has moved, a press is for what is under it.
+- **Touch and keyboard:** a tap opens it and a tap on a row goes there; → on a tile opens it for the keyboard.
+- **Counts** stand once: on the page's row, and on a folded section for what it hides.
+- **Keyboard:** Tab walks every row, Enter and Space press, → opens a section, ← folds it, and ← on a page goes to its section.
 
 ## Step 8 — Projects (decided 2026-11-29)
 
@@ -705,7 +726,7 @@ Since this step the mock pages are photographed with `build/shoot.cjs` (plain CD
 
 ### Kept
 
-The six onboarding steps (Step 12b) and every branch of the last one, Where to start; every text of startup, errors, pairing and notifications; nothing installs without a press; What's new opens once per update and only in a packaged build; system banners stay the OS's; the alert actions; onboarding, the update control and What's new are desktop only, a paired device sees pairing, startup, the connection strip and the error screens.
+The six onboarding steps (Step 12b) and every branch of the last one, Where to start; every text of startup, errors, pairing and notifications; nothing installs without a press; What's new opens once per update and only in a packaged build; system banners stay the OS's; the alert actions; onboarding and the update control are desktop only, a paired device sees pairing, startup, What's new (closed on one of the two, it opens on neither again), the connection strip and the error screens.
 
 ### Proposal (direction A, the two user rules)
 
@@ -962,7 +983,7 @@ The card drafts listed 42 unclear or contradictory points. Twelve were put to th
 - **Colour of states.** Step 13 (`ds-colour = meaning`) overrides step 1's "colour only for asking, failed and unread": completed is a green glyph, working is sky wherever a spinner or a working state is drawn (chat rows, the thread header, members, calls, the manager), failed is crimson. Old drawings with grey spinners or the salmon red take their colour from the tokens.
 - **The attention bar** (user rule 1) goes on every card that needs the user, question cards included, and replaces every coloured edge that follows a rounded corner: the 2px line along a project block's top, the stripe along a thread card's top, the left edge that bends with a card's radius. A project's colour is a dot in its block's header.
 - **Hover on a clickable card** is a background tint only; the ring some step-5 and step-6 drawings show is not built.
-- **Rules that a decision contradicts are rewritten in the same pull request:** the Progress window becomes an inspector tab (`inspector = tabs`); the command center keeps its state legend (the "no legend" rule is about project colours); an opened thread card hosts the chat without the agents panel (`cc-open-card = chat`); quick filters with counts (`kn-filters = quick`) stand visible; What's new is a centred 680px dialog (`svc-whatsnew = dialog`); `settings-group`, Memory entries and Storage follow step 11.
+- **Rules that a decision contradicts are rewritten in the same pull request:** the Progress window becomes an inspector tab (`inspector = tabs`); the command center keeps its state legend (the "no legend" rule is about project colours); an opened thread card hosts the chat without the agents panel (`cc-open-card = chat`); quick filters with counts (`kn-filters = quick`) stand visible; What's new is a centred dialog (`svc-whatsnew = dialog`), 500px since the list at the top of this file; `settings-group`, Memory entries and Storage follow step 11.
 - **What's new kinds** are coloured (New sky, Improved green, Fixed violet) on the glyph and the dot, in the dialog and in Settings; the word stays ink. `set-changelog = plain` now means only "version sections without cards".
 - **Stats.** Tokens in and out are `chart-3` (sky) and `chart-2` (green); a single series is `chart-1`, its hovered bar `foreground`; thread outcomes are green, neutral and crimson. Colours only through `stats/charts/chart-theme.tsx`. The KPI tile with a sparkline is one shared component, moved out of `teams/kpi-tile.tsx`.
 - **Knowledge.** "Search only" is derived in one place for the row tag and the document's meta line. Preview renders on a press, never live (256 KB must not re-render per key).

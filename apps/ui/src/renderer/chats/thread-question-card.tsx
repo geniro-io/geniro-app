@@ -302,6 +302,13 @@ function DockStateGlyph({ state }: { state: MarkState }): React.JSX.Element {
   );
 }
 
+/** The step arrows leave a word or two beside them, so the name stands whole on the first line or takes the lines under it, across the card. */
+const NAME_UNDER_STEPS = {
+  head: "in-data-steps:flow-root in-data-steps:text-[13px] in-data-steps:leading-[24px] in-data-steps:before:float-right in-data-steps:before:h-[24px] in-data-steps:before:w-[calc(var(--dock-controls,12px)-12px)] in-data-steps:before:content-['']",
+  face: 'in-data-steps:float-left in-data-steps:mr-[8px]',
+  name: 'in-data-steps:inline-block in-data-steps:max-w-full in-data-steps:align-top in-data-steps:before:content-none!',
+} as const;
+
 /**
  * The docked header on a phone: the thread's whole name, folded beside and
  * under the dock's controls rather than cut, with its state and the way in at
@@ -319,6 +326,7 @@ function ThreadRequestPhoneHead({
   const nameClass = cn(
     'min-w-0 flex-1 text-left text-[13px] leading-[24px] font-semibold break-words text-foreground max-sm:before:h-[24px]',
     TITLE_BESIDE_CONTROLS_CLASS,
+    NAME_UNDER_STEPS.name,
   );
   const name = (
     <>
@@ -342,8 +350,15 @@ function ThreadRequestPhoneHead({
         'flex min-w-0 items-start gap-[8px] py-[6px] pl-[12px]',
         DOCKED_HEAD_CLASS,
         WRAPPED_HEAD_CLASS,
+        NAME_UNDER_STEPS.head,
       )}>
-      <ThreadFace look={identity.face} slot="thread-question-face" size="sm" />
+      <span className={cn('flex shrink-0', NAME_UNDER_STEPS.face)}>
+        <ThreadFace
+          look={identity.face}
+          slot="thread-question-face"
+          size="sm"
+        />
+      </span>
       {onOpen === null ? (
         <div data-slot="thread-question-title" className={nameClass}>
           {name}

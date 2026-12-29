@@ -25,6 +25,7 @@ import {
 } from './timeline-event-meta';
 import { liveSegment, segmentDetail, segmentFigures } from './timeline-figures';
 import type { ChatTimelineState } from './use-chat-timeline';
+import { useMinuteNow } from './use-minute-clock';
 
 type TimelineEntry =
   | { kind: 'message'; at: string; seq: number; marker: ChatTimelineMarker }
@@ -124,7 +125,7 @@ export function ThreadTimeline({
     TIMELINE_SHOWN,
     'timeline:all',
   );
-  const days = groupTimelineDays(shown, Date.now());
+  const days = groupTimelineDays(shown, useMinuteNow());
   const partial = [timeline.eventsPartialReason, timeline.partialReason].filter(
     (reason): reason is string => reason !== null,
   );

@@ -21,6 +21,7 @@ import {
   useSettledFold,
 } from './settled-fold';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
+import { useMinuteNow } from './use-minute-clock';
 import { useOneShotVerdict } from './use-one-shot-verdict';
 import { CardVerdict, VerdictFooter } from './verdict-footer';
 
@@ -326,7 +327,11 @@ export function goalChangeTitle(
     : `${who} asks to ${verb} a goal you requested`;
 }
 
-function whyLines(card: GoalChangeCardData, who: string): string[] {
+function whyLines(
+  card: GoalChangeCardData,
+  who: string,
+  now: number,
+): string[] {
   const lines: string[] = [];
   if (card.why === 'failed') {
     const exit =
@@ -334,7 +339,7 @@ function whyLines(card: GoalChangeCardData, who: string): string[] {
     lines.push(
       card.failedAt === null
         ? 'Its check failed once.'
-        : `It failed at ${formatDayAndClock(card.failedAt)}${exit}.`,
+        : `It failed at ${formatDayAndClock(card.failedAt, now)}${exit}.`,
     );
   } else if (card.why === 'typed') {
     lines.push('You wrote this goal.');
@@ -425,6 +430,7 @@ export function GoalChangeCard({
   chatFolder: string | null;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
+  const now = useMinuteNow();
   const { before, after, kind } = card;
   const gate = useHazardGate(
     scanText([
@@ -476,7 +482,7 @@ export function GoalChangeCard({
               )}
             </dd>
           </dl>
-          {whyLines(card, who).map((line) => (
+          {whyLines(card, who, now).map((line) => (
             <p
               key={line}
               className="m-0 text-[12px] break-words text-muted-foreground">

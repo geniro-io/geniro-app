@@ -364,7 +364,7 @@ export interface WhatsNewInput {
   onboardingComplete: boolean;
 }
 
-/** What "What's new" opens with: one thing that is new, its words and its picture. */
+/** One main thing of a release note: its words and its picture. */
 export interface ReleaseHighlight {
   title: string;
   /** Markdown, its picture taken out. */
@@ -372,36 +372,51 @@ export interface ReleaseHighlight {
   picture: { src: string; alt: string } | null;
 }
 
+/** The highlights of one release, in the order its note has them. */
+export interface ReleaseNews {
+  version: string | null;
+  date: string | null;
+  highlights: ReleaseHighlight[];
+}
+
 /** A markdown picture; an address with spaces or brackets stands in `<…>`. */
 const PICTURE = /!\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))\)/;
 
-/** The first highlight of the newest release with a note; without one, the newest release's first change. */
-export function releaseHighlight(
+/** Every `###` under the note's `## Highlights`. */
+function noteHighlights(notes: string | undefined): ReleaseHighlight[] {
+  const section = (notes ?? '')
+    .replace(/\r\n/g, '\n')
+    .split(/^## /m)
+    .find((part) => /^Highlights\s*\n/.test(part));
+  return (section ?? '')
+    .split(/^### /m)
+    .slice(1)
+    .map((block) => {
+      const [title = '', ...lines] = block.split('\n');
+      const body = lines.join('\n');
+      const picture = PICTURE.exec(body);
+      return {
+        title: title.trim(),
+        text: body.replace(new RegExp(PICTURE, 'g'), '').trim(),
+        picture:
+          picture === null
+            ? null
+            : { alt: picture[1]!, src: (picture[2] ?? picture[3])! },
+      };
+    });
+}
+
+/** The releases whose note has highlights, in the order given; a patch without any is left out. */
+export function releaseNews(
   releases: readonly ChangelogRelease[],
-): ReleaseHighlight | null {
-  for (const { notes } of releases) {
-    const lines = (notes ?? '').split(/\r?\n/);
-    const start = lines.findIndex((line) => line.startsWith('### '));
-    if (start === -1) {
-      continue;
-    }
-    const after = lines.slice(start + 1);
-    const end = after.findIndex((line) => /^#{2,3} /.test(line));
-    const body = (end === -1 ? after : after.slice(0, end)).join('\n');
-    const picture = PICTURE.exec(body);
-    return {
-      title: lines[start]!.slice(4).trim(),
-      text: body.replace(new RegExp(PICTURE, 'g'), '').trim(),
-      picture:
-        picture === null
-          ? null
-          : { alt: picture[1]!, src: (picture[2] ?? picture[3])! },
-    };
-  }
-  const first = releases[0]?.sections[0]?.entries[0];
-  return first === undefined
-    ? null
-    : { title: first.text, text: first.description ?? '', picture: null };
+): ReleaseNews[] {
+  return releases
+    .map(({ version, date, notes }) => ({
+      version,
+      date,
+      highlights: noteHighlights(notes),
+    }))
+    .filter(({ highlights }) => highlights.length > 0);
 }
 
 /** How many changes these releases carry, every kind counted. */
@@ -413,10 +428,28 @@ export function countChanges(releases: readonly ChangelogRelease[]): number {
   );
 }
 
+/**
+ * The dialog of 1.450.0 and 1.451.0 showed the first highlight alone, so a
+ * profile whose record is one of them is shown both once more.
+ */
+const ONE_HIGHLIGHT_DIALOG = {
+  since: '1.450.0',
+  until: '1.451.1',
+  before: '1.449.0',
+};
+
+/** The version whose successors are news to a profile that recorded `seen`. */
+function newsAfter(seen: string): string {
+  const { since, until, before } = ONE_HIGHLIGHT_DIALOG;
+  return compareVersions(seen, since) >= 0 && compareVersions(seen, until) < 0
+    ? before
+    : seen;
+}
+
 export interface WhatsNewPlan {
   /** The releases the dialog shows, newest first; empty when it stays shut. */
   show: ChangelogRelease[];
-  /** Every change since the last version seen, the internal ones included, as Settings lists them. */
+  /** Every change of the releases shown, the internal ones included, as Settings lists them. */
   changes: number;
   /** The version to record as seen — at once when `show` is empty, else on close. */
   record: string | null;
@@ -427,7 +460,8 @@ export interface WhatsNewPlan {
  * packaged stable build takes part — a beta opens nothing and records nothing,
  * so the next stable's dialog covers everything since the last stable seen — and a fresh install or a downgrade records the
  * running version without showing anything. A profile with no record yet that
- * has finished onboarding is shown the running version alone.
+ * has finished onboarding is shown the newest highlights and what came after
+ * them, or the running version alone when no release has any.
  */
 export function planWhatsNew(input: WhatsNewInput): WhatsNewPlan {
   const { current, lastSeen } = input;
@@ -454,17 +488,20 @@ export function planWhatsNew(input: WhatsNewInput): WhatsNewPlan {
   ) {
     return { ...nothing, record: current };
   }
-  const between = input.releases.filter(
+  const stables = sortReleases(input.releases).filter(
     (release) =>
       release.version !== null &&
       release.prerelease !== true &&
-      compareVersions(release.version, current) <= 0 &&
-      (seen === null
-        ? compareVersions(release.version, current) === 0
-        : compareVersions(release.version, seen) > 0),
+      compareVersions(release.version, current) <= 0,
+  );
+  const oldest = releaseNews(stables)[0]?.version ?? current;
+  const between = stables.filter(({ version }) =>
+    seen === null
+      ? compareVersions(version!, oldest) >= 0
+      : compareVersions(version!, newsAfter(seen)) > 0,
   );
   return {
-    show: sortReleases(userFacingReleases(between)),
+    show: userFacingReleases(between),
     changes: countChanges(between),
     record: current,
   };

@@ -36,7 +36,6 @@ import {
 import { DataState } from '../components/load-state';
 import { PageHeader } from '../components/page-header';
 import { SECTION_HEADER_COLUMN } from '../components/section-header';
-import { SectionLead } from '../components/side-column';
 import { Button } from '../components/ui/button';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { Spinner } from '../components/ui/spinner';
@@ -200,7 +199,6 @@ export function EpicPage({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <PageHeader
-        lead={<SectionLead view="initiatives" />}
         parents={[{ label: back.list, onPress: back.onPress }]}
         onBack={back.onPress}
         cameFrom={back.cameFrom}

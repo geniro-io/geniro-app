@@ -2821,7 +2821,8 @@ export class AcpTurnDriver {
    * conversation shows: `lost` goes out again, `held` is in what the agent
    * reads next. The rest cannot be told, so it is neither repeated nor called
    * read, and is reported undelivered when the turn ends. Beside a prompt that
-   * never confirmed it stopped, a message not saved yet may still be.
+   * never confirmed it stopped, no saved text proves anything: a message may
+   * not be saved yet, and a later one may quote it.
    */
   private sortUnread(resendBrief: boolean): {
     lost: SentFollowUp[];
@@ -2830,11 +2831,11 @@ export class AcpTurnDriver {
     const lost: SentFollowUp[] = [];
     const held: SentFollowUp[] = [];
     for (const sent of this.promptOutstanding ? [] : this.unreadFollowUps) {
-      const saved = (sent.inBrief && resendBrief) || this.followUpSaved(sent);
-      if (saved === true) {
-        held.push(sent);
-      } else if (saved === false && !this.promptsOverlap) {
-        lost.push(sent);
+      const saved =
+        (sent.inBrief && resendBrief) ||
+        (this.promptsOverlap ? null : this.followUpSaved(sent));
+      if (saved !== null) {
+        (saved ? held : lost).push(sent);
       }
     }
     return { lost, held };

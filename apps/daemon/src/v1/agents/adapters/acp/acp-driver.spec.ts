@@ -6630,6 +6630,38 @@ describe('AcpSession — a message delivered into the running turn', () => {
       expect(about(h.feed({ id: 5, error: FAILED }))).toEqual([dropped('b')]);
     });
 
+    it('are not read by the answer to a later message when the conversation holds only another that quotes them', () => {
+      const h = running({
+        agentFailure: {
+          read: () => null,
+          resume: {
+            isTransient: () => false,
+            prompt: () => 'continue',
+            delaysMs: [0],
+            maxPerTurn: 1,
+            readConversation: () => ({
+              messages: 0,
+              userTexts: ['why port 8080?'],
+            }),
+          },
+        },
+      });
+      interrupt(h, 'port 8080');
+      vi.advanceTimersByTime(INTERRUPT_ACK_DEADLINE_MS);
+      interrupt(h, 'why port 8080?');
+      h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+      interrupt(h, 'c');
+      h.feed({ id: 5, result: { stopReason: 'cancelled' } });
+
+      expect(prompts(h)[3]?.params).toEqual({
+        sessionId: 'sess-1',
+        prompt: [{ type: 'text', text: 'c' }],
+      });
+      expect(
+        about(h.feed({ id: 6, result: { stopReason: 'end_turn' } })),
+      ).toEqual([taken('c'), dropped('port 8080', 'why port 8080?')]);
+    });
+
     it('are never sent again, nor is the task, since that prompt may still run them', () => {
       const h = running({
         agentFailure: {

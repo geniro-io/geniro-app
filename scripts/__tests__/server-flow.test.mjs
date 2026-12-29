@@ -186,7 +186,14 @@ describe('Geniro without a window', () => {
     async () => {
       await start();
       owner = JSON.parse(
-        await geniro('pair', '--json', '--device', 'Mac', '--access', 'mac-1'),
+        await geniro(
+          'pair',
+          '--json',
+          '--device',
+          'Mac',
+          '--access',
+          randomUUID(),
+        ),
       ).sessionToken;
       const code = /(\d{6})/.exec(await geniro('pair'))[1];
       const paired = await ask('', REMOTE_ROUTE_PAIR, {

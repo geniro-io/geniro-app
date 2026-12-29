@@ -94,7 +94,9 @@ export function AccessKeys({
     <div data-setting-id={REMOTE_ACCESS_SETTINGS.accessKeys.id}>
       <SettingsGroup
         title={REMOTE_ACCESS_SETTINGS.accessKeys.label}
-        count={state === null ? null : state.keys.length}
+        count={
+          state === null || state.keys.length === 0 ? null : state.keys.length
+        }
         help={REMOTE_ACCESS_SETTINGS.accessKeys.hint}
         actions={state !== null && state.keys.length > 0 ? newKey : undefined}>
         <DataState
@@ -110,8 +112,7 @@ export function AccessKeys({
                   icon={<KeyRound className="size-[18px]" />}
                   heading="No access keys yet"
                   actions={newKey}>
-                  A key lets a program or script of yours read chats here, or
-                  run them.
+                  Your own programs and scripts use chats here with a key.
                 </EmptyState>
               </SettingsPanel>
             ) : (
@@ -181,7 +182,10 @@ function KeyRow({
           <KeyRound className="size-[14px]" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <RowText title={name} className="block text-[13px] font-medium">
+          <RowText
+            wrapOnPhone
+            title={name}
+            className="block text-[13px] font-medium">
             {name}
           </RowText>
           <RowText className="block text-[12px] text-muted-foreground">

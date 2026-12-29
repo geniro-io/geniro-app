@@ -29,6 +29,20 @@ const AgentQuerySchema = z.object({
 
 export class CliAuthQueryDto extends createZodDto(AgentQuerySchema) {}
 
+export class StartLoginQueryDto extends createZodDto(
+  AgentQuerySchema.extend({
+    browser: z
+      .enum(['here', 'elsewhere'])
+      .default('here')
+      .describe(
+        "Whose browser signs in: this computer's, or one on another computer, which then carries its answer back (`return`)",
+      ),
+  }),
+) {}
+export class LoginReturnBodyDto extends createZodDto(
+  z.object({ query: z.string().max(8_000) }),
+) {}
+
 /**
  * Which MCP server to sign in to, and where from.
  *

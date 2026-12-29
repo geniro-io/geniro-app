@@ -18,6 +18,7 @@ export * from './KnowledgeApi';
 export * from './LabelInstructionsApi';
 export * from './LessonsApi';
 export * from './LibraryExchangeApi';
+export * from './MachineSetupApi';
 export * from './MachinesApi';
 export * from './McpRegistryApi';
 export * from './MemoriesApi';

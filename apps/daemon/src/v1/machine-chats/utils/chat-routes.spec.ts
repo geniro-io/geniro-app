@@ -34,7 +34,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   SkillsController: 'modelPrice listSessions clearCaches',
   AppSettingsController: 'put changed',
   CliAuthController:
-    'readNeeded reportAccountReadings checkSavedLogin logout startLogin startMcpLogin getLogin submitCode cancel',
+    'readNeeded reportAccountReadings checkSavedLogin logout startLogin startMcpLogin getLogin submitCode returned cancel',
   AttentionItemsController: 'list remove',
   CommandCenterController:
     'read open setInstructions discard listNotices reportNoticeReadings dismissNotice listStarts readStart',
@@ -50,7 +50,9 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   LessonsConfigController: 'setConfig',
   LessonsController: 'history save reject updateRule moveUp undo edit approve',
   MachineExchangeController: 'facts',
+  MachineIntakeController: 'read giveClock give renew forget',
   MachineKeysController: 'create load remove',
+  MachineSetupController: 'read press takeBack',
   MachinesController: 'list set',
   McpOAuthCallbackController: 'callback',
   McpRegistryController:

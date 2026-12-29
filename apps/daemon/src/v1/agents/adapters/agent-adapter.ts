@@ -5,6 +5,11 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { registerSecret } from '../../diagnostics/utils/redact';
+import {
+  type LaunchExtras,
+  MachineLogin,
+  NO_EXTRAS,
+} from '../../machines/adapters/machine-login';
 import type { ChatApprovalMode } from '../chat.types';
 import type { AccountSignIns } from '../services/account-sign-ins.service';
 import type { AgentVersionService } from '../services/agent-version.service';
@@ -185,6 +190,25 @@ const UTILITY_COMMAND_MAX_BUFFER_CHARS = 1024 * 1024;
  * `DITTO`/`XATTR` constants.
  */
 const PTY_WRAPPER = '/usr/bin/script';
+
+/** The command in a terminal of a given size, still one process: the shell gives way to it. */
+function sizedCommand(
+  command: string,
+  args: readonly string[],
+  size: AgentCommandOptions['ptySize'],
+): [string, readonly string[]] {
+  return size === undefined
+    ? [command, args]
+    : [
+        '/bin/sh',
+        [
+          '-c',
+          `stty cols ${size.cols} rows ${size.rows}; exec "$0" "$@"`,
+          command,
+          ...args,
+        ],
+      ];
+}
 
 /**
  * util-linux's `script` takes the command as one shell line (`-c`) and the
@@ -987,17 +1011,24 @@ export abstract class AgentAdapter {
    */
   runLogin(options: {
     configDir?: string | null;
+    /** Whether a browser can come back to this computer; elsewhere the CLI signs in by a code. */
+    browserReturns: boolean;
+    env?: Record<string, string>;
     timeoutMs: number;
     onSpawn: (child: ChildProcess, spawnInfo: AgentSpawnInfo) => void;
   }): Promise<string | null> {
-    const { loginArgs } = this.getConfig().auth;
-    if (loginArgs === null) {
+    const { loginArgs, deviceLoginArgs } = this.getConfig().auth;
+    const args = options.browserReturns
+      ? loginArgs
+      : (deviceLoginArgs ?? loginArgs);
+    if (args === null) {
       return Promise.resolve(null);
     }
-    return this.runCommand([...loginArgs], {
+    return this.runCommand([...args], {
       processGroup: true,
+      ownSignIn: true,
       timeoutMs: options.timeoutMs,
-      env: this.configDirEnv(options.configDir),
+      env: { ...this.configDirEnv(options.configDir), ...options.env },
       onSpawn: options.onSpawn,
     });
   }
@@ -1064,6 +1095,7 @@ export abstract class AgentAdapter {
       return false;
     }
     const out = await this.runCommand([...logoutArgs], {
+      ownSignIn: true,
       ...(options.timeoutMs === undefined
         ? {}
         : { timeoutMs: options.timeoutMs }),
@@ -1125,6 +1157,29 @@ export abstract class AgentAdapter {
 
   /** Build the argv for one turn (model/resume flags, prompt when positional). */
   protected abstract buildArgs(input: AgentTurnInput): string[];
+
+  /**
+   * The sign-in one Mac hands to every machine of its user, or why this CLI has
+   * none, so that each machine is signed in to by itself.
+   */
+  abstract machineLogin():
+    MachineLogin<unknown> | { unavailableReason: string };
+
+  /** What this machine's sign-in adds to a process of the default account; a named profile has a login of its own. */
+  private signInExtras(configDir: string | null | undefined): LaunchExtras {
+    const login = this.machineLogin();
+    return login instanceof MachineLogin && !configDir?.trim()
+      ? login.launch()
+      : NO_EXTRAS;
+  }
+
+  /** The same for a utility command, whose profile is told by its env alone. */
+  private commandExtras({ env, ownSignIn }: AgentCommandOptions): LaunchExtras {
+    const { envVar } = this.getConfig().configDir;
+    return ownSignIn === true
+      ? NO_EXTRAS
+      : this.signInExtras(envVar === null ? null : env?.[envVar]);
+  }
 
   /**
    * The models this CLI will accept for `--model`, newest information first.
@@ -2128,6 +2183,7 @@ export abstract class AgentAdapter {
     options: AgentCommandOptions = {},
   ): Promise<string | null> {
     const reapable = this.reapable(args, options);
+    const extras = this.commandExtras(options);
     const conversational =
       reapable.stdinWrites !== undefined ||
       reapable.converse !== undefined ||
@@ -2142,8 +2198,8 @@ export abstract class AgentAdapter {
       conversational ||
       reapable.pty === true ||
       reapable.unreadable !== undefined
-      ? this.runAsProcessGroup(args, reapable)
-      : this.runViaExecFile(args, reapable);
+      ? this.runAsProcessGroup([...extras.args, ...args], reapable, extras.env)
+      : this.runViaExecFile([...extras.args, ...args], reapable, extras.env);
   }
 
   /**
@@ -2176,6 +2232,7 @@ export abstract class AgentAdapter {
   private runViaExecFile(
     args: string[],
     options: AgentCommandOptions,
+    signIn: LaunchExtras['env'],
   ): Promise<string | null> {
     return new Promise((resolve) => {
       const run = this.options.execFileFn ?? execFile;
@@ -2188,7 +2245,11 @@ export abstract class AgentAdapter {
             timeout: options.timeoutMs ?? UTILITY_COMMAND_TIMEOUT_MS,
             ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
             encoding: 'utf8',
-            env: buildChildEnv({ ...this.inheritedEnv(), ...options.env }),
+            env: buildChildEnv({
+              ...signIn,
+              ...this.inheritedEnv(),
+              ...options.env,
+            }),
           },
           (err, stdout, stderr) =>
             resolve(
@@ -2239,6 +2300,7 @@ export abstract class AgentAdapter {
   private runAsProcessGroup(
     args: string[],
     options: AgentCommandOptions,
+    signIn: LaunchExtras['env'],
   ): Promise<string | null> {
     return new Promise((resolve) => {
       const spawnFn = this.options.groupSpawnFn ?? spawn;
@@ -2325,7 +2387,10 @@ export abstract class AgentAdapter {
         options.pty === true
           ? {
               command: PTY_WRAPPER,
-              args: ptyWrapperArgs(this.command, args, platform),
+              args: ptyWrapperArgs(
+                ...sizedCommand(this.command, args, options.ptySize),
+                platform,
+              ),
             }
           : options.unreadable === undefined || platform !== 'darwin'
             ? { command: this.command, args }
@@ -2351,7 +2416,11 @@ export abstract class AgentAdapter {
           // as a command that ran and said nothing. Nothing is lost by it: the
           // CLI's stdin is the pty, and a pty command writes no frames.
           stdio: [options.pty === true ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-          env: buildChildEnv({ ...this.inheritedEnv(), ...options.env }),
+          env: buildChildEnv({
+            ...signIn,
+            ...this.inheritedEnv(),
+            ...options.env,
+          }),
         });
       } catch {
         // A missing binary throws synchronously on some platforms.
@@ -3433,7 +3502,8 @@ export abstract class AgentAdapter {
       const local = this.modelConfiguration(input.model);
       // The model's own args FIRST: an adapter's `buildArgs` may emit a flag
       // that supersedes one of them (claude's `--settings` does).
-      const args = [...local.args, ...this.buildArgs(input)];
+      const signIn = this.signInExtras(input.configDir);
+      const args = [...signIn.args, ...local.args, ...this.buildArgs(input)];
       driver = this.createTurnDriver(input);
       sessionContext = this.sessionContextDelivery(input);
       let recoverySessionId = input.resumeSessionId ?? null;
@@ -3496,6 +3566,7 @@ export abstract class AgentAdapter {
       // The run tag last: no adapter's `buildEnv` and no caller's `input.env`
       // may replace the id the run's teardown searches for.
       const env = {
+        ...signIn.env,
         ...this.buildEnv(input),
         ...local.env,
         ...opts.runTag,

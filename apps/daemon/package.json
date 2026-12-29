@@ -41,6 +41,7 @@
     "@packages/http-server": "workspace:*",
     "@packages/metrics": "workspace:*",
     "@packages/mikroorm": "workspace:*",
+    "@xterm/headless": "6.0.0",
     "diff": "^10.0.1",
     "dotenv": "^18.0.10",
     "es-module-lexer": "^3.0.6",

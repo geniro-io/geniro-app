@@ -7,9 +7,14 @@ import { join } from 'node:path';
  */
 export const SYSTEM_LOCALE_ENV = 'GENIRO_SYSTEM_LOCALE';
 
-export const FALLBACK_UTF8_LOCALE = 'en_US.UTF-8';
+const ON_MAC = process.platform === 'darwin';
 
-export const SYSTEM_LOCALE_DIR = '/usr/share/locale';
+/** One that is always there: a Linux server seldom has any but its own. */
+export const FALLBACK_UTF8_LOCALE = ON_MAC ? 'en_US.UTF-8' : 'C.UTF-8';
+
+export const SYSTEM_LOCALE_DIR = ON_MAC
+  ? '/usr/share/locale'
+  : '/usr/lib/locale';
 
 const LOCALE_ENV_KEYS = ['LC_ALL', 'LC_CTYPE', 'LANG'] as const;
 
@@ -31,9 +36,13 @@ export function utf8LocaleOf(
   localeDir: string,
 ): string {
   const name = utf8LocaleNameOf(systemLocale);
-  return name !== null && existsSync(join(localeDir, name, 'LC_CTYPE'))
-    ? name
-    : FALLBACK_UTF8_LOCALE;
+  // Linux names the folder `de_DE.utf8`.
+  const kept =
+    name !== null &&
+    [name, name.replace('.UTF-8', '.utf8')].some((folder) =>
+      existsSync(join(localeDir, folder, 'LC_CTYPE')),
+    );
+  return kept ? name : FALLBACK_UTF8_LOCALE;
 }
 
 function utf8LocaleNameOf(tag: string | undefined): string | null {

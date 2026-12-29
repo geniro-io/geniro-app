@@ -10529,6 +10529,19 @@ export type GeniroToolsMode = typeof GeniroToolsMode[keyof typeof GeniroToolsMod
 /**
  * 
  * @export
+ * @interface GivenLoginDto
+ */
+export interface GivenLoginDto {
+    /**
+     * 
+     * @type {any}
+     * @memberof GivenLoginDto
+     */
+    grant: any | null;
+}
+/**
+ * 
+ * @export
  * @interface GlobalChatSearchHit
  */
 export interface GlobalChatSearchHit {
@@ -14872,6 +14885,19 @@ export interface LoginCodeBodyDto {
 /**
  * 
  * @export
+ * @interface LoginReturnBodyDto
+ */
+export interface LoginReturnBodyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginReturnBodyDto
+     */
+    query: string;
+}
+/**
+ * 
+ * @export
  * @interface LoginSessionDto
  */
 export interface LoginSessionDto {
@@ -14906,6 +14932,12 @@ export interface LoginSessionDto {
      */
     message: string | null;
     /**
+     * 
+     * @type {LoginSessionDtoReturnsTo}
+     * @memberof LoginSessionDto
+     */
+    returnsTo?: LoginSessionDtoReturnsTo;
+    /**
      * What was learned of the account since an account sign-in ended, which its outcome no longer answers for: macOS withholds the saved login (the sign-in then reads failed, for that reason), or the account works again. Absent while the outcome stands
      * @type {string}
      * @memberof LoginSessionDto
@@ -14936,6 +14968,121 @@ export const LoginSessionDtoOvertakenByEnum = {
 } as const;
 export type LoginSessionDtoOvertakenByEnum = typeof LoginSessionDtoOvertakenByEnum[keyof typeof LoginSessionDtoOvertakenByEnum];
 
+/**
+ * Where the page sends the browser back to on the computer the CLI runs on, for a sign-in whose browser is on another one
+ * @export
+ * @interface LoginSessionDtoReturnsTo
+ */
+export interface LoginSessionDtoReturnsTo {
+    /**
+     * 
+     * @type {number}
+     * @memberof LoginSessionDtoReturnsTo
+     */
+    port: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginSessionDtoReturnsTo
+     */
+    path: string;
+}
+/**
+ * 
+ * @export
+ * @interface LoginsForgottenDto
+ */
+export interface LoginsForgottenDto {
+    /**
+     * Sign-ins erased there whose vendor did not confirm the end
+     * @type {Array<string>}
+     * @memberof LoginsForgottenDto
+     */
+    unconfirmed: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface LoginsThereDto
+ */
+export interface LoginsThereDto {
+    /**
+     * CLIs installed there
+     * @type {Array<AgentKind>}
+     * @memberof LoginsThereDto
+     */
+    agents: Array<AgentKind>;
+    /**
+     * 
+     * @type {Array<LoginsThereDtoLoginsInner>}
+     * @memberof LoginsThereDto
+     */
+    logins: Array<LoginsThereDtoLoginsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface LoginsThereDtoLoginsInner
+ */
+export interface LoginsThereDtoLoginsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    standing: LoginsThereDtoLoginsInnerStandingEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    mark: string | null;
+    /**
+     * 
+     * @type {LoginsThereDtoLoginsInnerBlocked}
+     * @memberof LoginsThereDtoLoginsInner
+     */
+    blocked: LoginsThereDtoLoginsInnerBlocked | null;
+}
+
+
+/**
+ * @export
+ */
+export const LoginsThereDtoLoginsInnerStandingEnum = {
+    Missing: 'missing',
+    Held: 'held',
+    Refused: 'refused',
+    Own: 'own',
+    Ended: 'ended'
+} as const;
+export type LoginsThereDtoLoginsInnerStandingEnum = typeof LoginsThereDtoLoginsInnerStandingEnum[keyof typeof LoginsThereDtoLoginsInnerStandingEnum];
+
+/**
+ * 
+ * @export
+ * @interface LoginsThereDtoLoginsInnerBlocked
+ */
+export interface LoginsThereDtoLoginsInnerBlocked {
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerBlocked
+     */
+    reason: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LoginsThereDtoLoginsInnerBlocked
+     */
+    fix: string | null;
+}
 /**
  * 
  * @export
@@ -15090,6 +15237,31 @@ export interface MachineLinksConfigDto {
      * @memberof MachineLinksConfigDto
      */
     machines: Array<MachineLinksConfigDtoMachinesInner>;
+    /**
+     * 
+     * @type {MachineLinksConfigDtoGitIdentity}
+     * @memberof MachineLinksConfigDto
+     */
+    gitIdentity?: MachineLinksConfigDtoGitIdentity | null;
+}
+/**
+ * 
+ * @export
+ * @interface MachineLinksConfigDtoGitIdentity
+ */
+export interface MachineLinksConfigDtoGitIdentity {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoGitIdentity
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoGitIdentity
+     */
+    email: string;
 }
 /**
  * 
@@ -15193,6 +15365,44 @@ export interface MachinePlacesDto {
      * @memberof MachinePlacesDto
      */
     machines: Array<MachinePlace>;
+}
+/**
+ * 
+ * @export
+ * @interface MachineSetupState
+ */
+export interface MachineSetupState {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineSetupState
+     */
+    machineId: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineSetupState
+     */
+    running: boolean;
+    /**
+     * 
+     * @type {Array<SetupRow>}
+     * @memberof MachineSetupState
+     */
+    rows: Array<SetupRow>;
+}
+/**
+ * 
+ * @export
+ * @interface MachineSetupsDto
+ */
+export interface MachineSetupsDto {
+    /**
+     * 
+     * @type {Array<MachineSetupState>}
+     * @memberof MachineSetupsDto
+     */
+    machines: Array<MachineSetupState>;
 }
 /**
  * 
@@ -20251,6 +20461,25 @@ export interface OwedMonitorStop {
      * @memberof OwedMonitorStop
      */
     telling: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface OwnerClockDto
+ */
+export interface OwnerClockDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof OwnerClockDto
+     */
+    timeZone: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof OwnerClockDto
+     */
+    locale: string | null;
 }
 /**
  * 
@@ -29470,6 +29699,135 @@ export interface SettingsNoticesDto {
      */
     doneDismissals: Array<ThreadDoneDismissal>;
 }
+/**
+ * 
+ * @export
+ * @interface SetupAction
+ */
+export interface SetupAction {
+    /**
+     * `grant`: sign in on this Mac, for every machine. `sign-in`: on this machine alone, through the browser of this Mac. `retry`: the step again. `cancel`: stop waiting for the browser
+     * @type {string}
+     * @memberof SetupAction
+     */
+    kind: SetupActionKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupAction
+     */
+    label: string;
+}
+
+
+/**
+ * @export
+ */
+export const SetupActionKindEnum = {
+    Grant: 'grant',
+    SignIn: 'sign-in',
+    Retry: 'retry',
+    Cancel: 'cancel'
+} as const;
+export type SetupActionKindEnum = typeof SetupActionKindEnum[keyof typeof SetupActionKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface SetupPressDto
+ */
+export interface SetupPressDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupPressDto
+     */
+    row: string;
+    /**
+     * `grant`: sign in on this Mac, for every machine. `sign-in`: on this machine alone, through the browser of this Mac. `retry`: the step again. `cancel`: stop waiting for the browser
+     * @type {string}
+     * @memberof SetupPressDto
+     */
+    kind: SetupPressDtoKindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const SetupPressDtoKindEnum = {
+    Grant: 'grant',
+    SignIn: 'sign-in',
+    Retry: 'retry',
+    Cancel: 'cancel'
+} as const;
+export type SetupPressDtoKindEnum = typeof SetupPressDtoKindEnum[keyof typeof SetupPressDtoKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface SetupRow
+ */
+export interface SetupRow {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    title: string;
+    /**
+     * 
+     * @type {SetupRowState}
+     * @memberof SetupRow
+     */
+    state: SetupRowState;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    note: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    fix: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupRow
+     */
+    page: string | null;
+    /**
+     * 
+     * @type {Array<SetupAction>}
+     * @memberof SetupRow
+     */
+    actions: Array<SetupAction>;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const SetupRowState = {
+    Waiting: 'waiting',
+    Working: 'working',
+    Done: 'done',
+    NeedsYou: 'needs-you',
+    Failed: 'failed'
+} as const;
+export type SetupRowState = typeof SetupRowState[keyof typeof SetupRowState];
+
 /**
  * 
  * @export

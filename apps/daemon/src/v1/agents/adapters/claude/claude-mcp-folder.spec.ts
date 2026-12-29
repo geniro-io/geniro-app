@@ -224,6 +224,9 @@ describe('AgentAdapter.readMcpFolderFacts default', () => {
     // switched is the CLI's own toggle's answer, not these facts' — codex
     // takes this default and still switches its servers.
     class Unverified extends AgentAdapter {
+      machineLogin(): { unavailableReason: string } {
+        return { unavailableReason: 'a double has no account' };
+      }
       getConfig(): never {
         throw new Error('not needed for this default');
       }

@@ -2435,6 +2435,13 @@ export class CursorAcpAdapter extends AgentAdapter {
     this.vocabularyStore = cursorOptions.vocabularyStore;
   }
 
+  override machineLogin(): { unavailableReason: string } {
+    return {
+      unavailableReason:
+        'Cursor has no sign-in that several machines can share, so each server is signed in to once.',
+    };
+  }
+
   /**
    * This adapter as the daemon builds it.
    *

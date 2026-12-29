@@ -11,6 +11,7 @@ import { createTeeingSpawn } from '../diagnostics/utils/teeing-spawn';
 import { EmbeddingsModule } from '../embeddings/embeddings.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { MachinesModule } from '../machines/machines.module';
+import { standOpenAi } from '../machines/utils/stand-vendors';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectDao } from '../projects/dao/project.dao';
 import { ProjectsModule } from '../projects/projects.module';
@@ -60,6 +61,7 @@ import { SessionContextReadingDao } from './dao/session-context-reading.dao';
 import { ThreadMessageDao } from './dao/thread-message.dao';
 import { UiSurfaceDao } from './dao/ui-surface.dao';
 import { WallTurnDao } from './dao/wall-turn.dao';
+import { AccountChanges } from './services/account-changes.service';
 import { AccountSignIns } from './services/account-sign-ins.service';
 import { ActionBroker } from './services/action.broker';
 import { ActionCommandRegistry } from './services/action-command.registry';
@@ -258,6 +260,7 @@ import { WallWorkService } from './services/wall-work.service';
 import { WriteFailureNotices } from './services/write-failure.notices';
 import { CHILD_JOURNAL_FILE_NAME } from './utils/child-journal';
 import { runManagedCommand } from './utils/managed-command';
+import { secretsPlaceOf } from './utils/secrets-place';
 import { defaultSpawn } from './utils/spawn-cli';
 
 /**
@@ -465,6 +468,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     PlanBroker,
     NotifyBroker,
     CacheResetService,
+    AccountChanges,
     AccountSignIns,
     SavedLoginService,
     {
@@ -833,6 +837,11 @@ import { defaultSpawn } from './utils/spawn-cli';
           prices,
           hostToolResults,
           signIns,
+          machineLogins: {
+            place: secretsPlaceOf(processes),
+            windowless: environment.windowless,
+            openAi: standOpenAi(),
+          },
         };
         return [
           ClaudeAdapter.forDaemon(deps),
@@ -1002,6 +1011,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // reset service rather than the store alone, because every in-memory mirror
     // of the store is consulted before it (`CacheResetService.forgetAgent`).
     CacheResetService,
+    AccountChanges,
     AccountSignIns,
     SavedLoginService,
     // Exported for the team executor's own run delete: one teardown serves

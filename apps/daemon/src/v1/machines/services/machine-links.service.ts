@@ -4,6 +4,7 @@ import { ConflictException } from '@packages/common';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import type { AgentKind } from '../../runs/runs.types';
 import type {
+  GitIdentity,
   MachineLink,
   MachineLinksConfig,
   MachinePlaces,
@@ -21,12 +22,14 @@ export type OpenLink = MachineLink & { port: number; session: string };
 export class MachineLinks {
   private links: readonly MachineLink[] = [];
   private told = false;
+  private git: GitIdentity | null = null;
   private readonly agents = new Map<string, readonly AgentKind[]>();
   /** Machines that answer, in a language about chats this daemon does not speak. */
   private readonly apart = new Set<string>();
   private readonly listeners = new Set<() => void>();
 
-  set({ machines }: MachineLinksConfig): void {
+  set({ machines, gitIdentity }: MachineLinksConfig): void {
+    this.git = gitIdentity ?? null;
     for (const { session } of machines) {
       if (session !== null) {
         registerSecret(session, 'machine session');
@@ -37,6 +40,10 @@ export class MachineLinks {
       this.links = machines;
       this.announce();
     }
+  }
+
+  gitIdentity(): GitIdentity | null {
+    return this.git;
   }
 
   onChanged(listener: () => void): () => void {

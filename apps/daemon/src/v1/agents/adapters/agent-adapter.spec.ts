@@ -665,7 +665,11 @@ describe('AgentAdapter — the sign-in and sign-out argv each CLI declares', () 
     }
     const onSpawn = vi.fn();
     await expect(
-      new NoAuthAdapter().runLogin({ timeoutMs: 1_000, onSpawn }),
+      new NoAuthAdapter().runLogin({
+        browserReturns: true,
+        timeoutMs: 1_000,
+        onSpawn,
+      }),
     ).resolves.toBeNull();
     expect(onSpawn).not.toHaveBeenCalled();
   });
@@ -953,6 +957,10 @@ class BareAdapter extends AgentAdapter {
     return 'no-such-binary';
   }
 
+  machineLogin(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
+  }
+
   getConfig(): AdapterConfig {
     const base = new CursorAcpAdapter({
       vocabularyStore: freshVocabularyStore(),
@@ -992,6 +1000,10 @@ class SessionWithoutModeChangeAdapter extends AgentAdapter {
 
   protected get command(): string {
     return 'sessionful-cli';
+  }
+
+  machineLogin(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
   }
 
   getConfig(): AdapterConfig {
@@ -2020,6 +2032,7 @@ describe('AgentAdapter.runCommand converse / maxOutputChars', () => {
     }) as unknown as typeof spawn;
 
     const login = new RawCommandAdapter({ groupSpawnFn }).runLogin({
+      browserReturns: true,
       timeoutMs: 2_000,
       onSpawn: (child) => {
         child.stdin?.emit('error', new Error('write EPIPE'));

@@ -13,8 +13,7 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
-import { resolveAgentBinary } from '../../agents/utils/agent-binary';
-import { isExecutableOnPath } from '../../agents/utils/executable-on-path';
+import { isInstalled } from '../../agents/utils/installed-agent';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
 import { MachineActs } from '../../machines/services/machine-acts.service';
 import type { AgentKind } from '../../runs/runs.types';
@@ -218,10 +217,6 @@ function assertFormat(format: number): void {
       'The two Geniros are of versions too far apart to share a chat',
     );
   }
-}
-
-function isInstalled(agent: AgentKind): boolean {
-  return isExecutableOnPath(resolveAgentBinary(agent));
 }
 
 /** As many rows as one answer carries; always at least one. */

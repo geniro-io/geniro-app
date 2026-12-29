@@ -1,0 +1,74 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ZodResponse } from 'nestjs-zod';
+
+import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import {
+  GivenLoginDto,
+  LoginsForgottenDto,
+  LoginsThereDto,
+  OwnerClockDto,
+} from '../dto/machine-setup.dto';
+import type { LoginsForgotten, LoginsThere } from '../machine-setup.types';
+import { MachineClock } from '../services/machine-clock.service';
+import { MachineLogins } from '../services/machine-logins.service';
+
+/** What the owner's Mac asks of this machine about sign-ins. A Mac refuses all of it, and no answer holds a token. */
+@Controller('v1/machine-intake')
+@UseGuards(DesktopOnlyGuard)
+@ApiTags('machineSetup')
+@ApiBearerAuth()
+export class MachineIntakeController {
+  constructor(
+    private readonly logins: MachineLogins,
+    private readonly clock: MachineClock,
+  ) {}
+
+  @Put('clock')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'giveMachineClock' })
+  giveClock(@Body() body: OwnerClockDto): Promise<void> {
+    return this.clock.take(body);
+  }
+
+  @Get()
+  @ApiOperation({ operationId: 'readMachineLogins' })
+  @ZodResponse({ status: 200, type: LoginsThereDto })
+  read(): Promise<LoginsThere> {
+    return this.logins.here();
+  }
+
+  @Put('logins/:id')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'giveMachineLogin' })
+  give(
+    @Param('id') id: string,
+    @Body() { grant }: GivenLoginDto,
+  ): Promise<void> {
+    return this.logins.accept(id, grant);
+  }
+
+  @Post('logins/:id/renew')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'renewMachineLogin' })
+  renew(@Param('id') id: string): Promise<void> {
+    return this.logins.renew(id);
+  }
+
+  @Delete('logins')
+  @ApiOperation({ operationId: 'forgetMachineLogins' })
+  @ZodResponse({ status: 200, type: LoginsForgottenDto })
+  forget(): Promise<LoginsForgotten> {
+    return this.logins.forgetAll();
+  }
+}

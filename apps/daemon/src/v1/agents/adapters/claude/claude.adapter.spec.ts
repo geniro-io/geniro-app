@@ -3132,6 +3132,7 @@ describe('ClaudeAdapter — handing the conversation to the user', () => {
     // handed to a terminal to inspect any more.
     const { adapter, spawned } = recordingClaude();
     await adapter.runLogin({
+      browserReturns: true,
       configDir: '/profiles/work',
       timeoutMs: 1_000,
       onSpawn: () => undefined,

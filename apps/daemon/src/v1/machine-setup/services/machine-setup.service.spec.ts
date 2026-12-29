@@ -1,0 +1,387 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+
+import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { isInstalled } from '../../agents/utils/installed-agent';
+import {
+  type LoginOffer,
+  type LoginStanding,
+  MachineLogin,
+  type MachineRef,
+  type SignInAsk,
+} from '../../machines/adapters/machine-login';
+import type { MachineClient } from '../../machines/services/machine-client.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { AgentKind } from '../../runs/runs.types';
+import type { SetupRow } from '../machine-setup.types';
+import type { KnownLogin, MachineLogins } from './machine-logins.service';
+import { MachineSetup } from './machine-setup.service';
+
+vi.mock('../../agents/utils/installed-agent', () => ({ isInstalled: vi.fn() }));
+
+/** A sign-in asked for once on the Mac, then given to every machine. */
+class SharedLogin extends MachineLogin<{ word: string }> {
+  readonly id = 'claude';
+  readonly title = 'Shared';
+  readonly lacks = 'something of its own';
+  protected readonly grantSchema = z.object({ word: z.string() });
+  word: string | null = null;
+  asked = 0;
+
+  constructor() {
+    super(
+      { place: { secretsFile: '/nowhere' }, windowless: false },
+      async () => null,
+    );
+  }
+
+  async offer(): Promise<LoginOffer> {
+    return this.word === null
+      ? { kind: 'ask', button: 'Continue', why: null }
+      : { kind: 'ready', mark: this.word, until: null };
+  }
+
+  async grant(_machine: MachineRef, ask: SignInAsk): Promise<{ word: string }> {
+    if (this.word === null) {
+      await ask.open('https://vendor.test/sign-in');
+      this.asked += 1;
+      this.word = `word-${this.asked}`;
+    }
+    return { word: this.word };
+  }
+
+  override async refused(mark: string | null): Promise<void> {
+    if (mark === this.word) {
+      this.word = null;
+    }
+  }
+
+  protected markOf({ word }: { word: string }): string {
+    return word;
+  }
+}
+
+/** What stands on one machine, answering as its Geniro does. */
+class Server {
+  installed: AgentKind[] = [];
+  readonly installs: AgentKind[] = [];
+  brokenInstaller = false;
+  git = false;
+  timeZone: string | null = null;
+  held: string | null = null;
+  standing: LoginStanding = 'missing';
+  given = 0;
+  silent = false;
+  readonly signIn = { status: 'waiting', returned: null as string | null };
+
+  call(channel: string, [arg]: readonly unknown[]): unknown {
+    this.requireAnswer();
+    switch (channel) {
+      case 'geniro:detectClis':
+        return Object.values(AgentKind).map((kind) => ({
+          kind,
+          path: this.installed.includes(kind) ? `/bin/${kind}` : null,
+        }));
+      case 'geniro:installCli':
+        this.installs.push(arg as AgentKind);
+        if (this.brokenInstaller) {
+          return { ok: false, reason: 'no room on the disk' };
+        }
+        this.installed.push(arg as AgentKind);
+        return { ok: true };
+      default:
+        this.git ||= arg !== null;
+        return this.git;
+    }
+  }
+
+  json({
+    method,
+    path,
+    body,
+  }: {
+    method: string;
+    path: string;
+    body?: unknown;
+  }): unknown {
+    this.requireAnswer();
+    if (path === '/v1/machine-intake') {
+      return {
+        agents: this.installed,
+        logins: [
+          {
+            id: 'claude',
+            standing: this.standing,
+            mark: this.held,
+            blocked: null,
+          },
+          {
+            id: AgentKind.Grok,
+            standing: 'missing',
+            mark: null,
+            blocked: null,
+          },
+        ],
+      };
+    }
+    if (path.endsWith('/clock')) {
+      this.timeZone = (body as { timeZone: string }).timeZone;
+      return null;
+    }
+    if (method === 'PUT') {
+      this.given += 1;
+      this.held = (body as { grant: { word: string } }).grant.word;
+      this.standing = 'held';
+      return null;
+    }
+    if (method === 'DELETE') {
+      this.held = null;
+      this.standing = 'missing';
+      return { unconfirmed: [] };
+    }
+    if (path.endsWith('/return')) {
+      this.signIn.returned = (body as { query: string }).query;
+      this.signIn.status = 'succeeded';
+      this.standing = 'own';
+      this.held = null;
+    }
+    return {
+      id: 's1',
+      agent: AgentKind.Claude,
+      status: this.signIn.status,
+      message: null,
+      url: 'https://vendor.test/own',
+      returnsTo: { port: 45_917, path: '/callback' },
+    };
+  }
+
+  private requireAnswer(): void {
+    if (this.silent) {
+      throw new Error('it is not answering');
+    }
+  }
+}
+
+describe('MachineSetup', () => {
+  let links: MachineLinks;
+  let servers: Map<string, Server>;
+  let login: SharedLogin;
+  let setup: MachineSetup;
+  let browser: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>;
+
+  const connect = (...ids: string[]): void =>
+    links.set({
+      machines: ids.map((id) => ({
+        id,
+        name: id,
+        geniroId: `geniro-${id}`,
+        state: servers.get(id)!.silent ? 'no-answer' : 'ready',
+        silentSince: null,
+        port: 1,
+        session: `session-of-${id}-0123456789`,
+      })),
+      gitIdentity: { name: 'Ann', email: 'ann@example.com' },
+    });
+  const rows = (id: string): Record<string, SetupRow> =>
+    Object.fromEntries(
+      setup
+        .read()
+        .machines.find(({ machineId }) => machineId === id)!
+        .rows.map((row) => [row.id, row]),
+    );
+  const settled = (id: string): Promise<void> =>
+    vi.waitFor(() => {
+      const state = setup
+        .read()
+        .machines.find(({ machineId }) => machineId === id)!;
+      expect(state.rows.length).toBeGreaterThan(0);
+      expect(state.running).toBe(false);
+    });
+
+  beforeEach(() => {
+    vi.mocked(isInstalled).mockImplementation((kind) =>
+      [AgentKind.Claude, AgentKind.Grok].some((known) => known === kind),
+    );
+    servers = new Map([
+      ['one', new Server()],
+      ['two', new Server()],
+    ]);
+    login = new SharedLogin();
+    links = new MachineLinks();
+    browser = vi.fn(async () => undefined);
+    const known: KnownLogin[] = [
+      { agent: AgentKind.Claude, login },
+      {
+        agent: AgentKind.Grok,
+        login: null,
+        title: 'Grok',
+        reason: 'No shared one.',
+      },
+    ];
+    setup = new MachineSetup(
+      links,
+      {
+        call: async (link: { id: string }, channel: string, args: unknown[]) =>
+          servers.get(link.id)!.call(channel, args),
+        json: async (link: { id: string }, asked: never) =>
+          servers.get(link.id)!.json(asked),
+      } as unknown as MachineClient,
+      { all: () => known } as MachineLogins,
+      {
+        all: () => new Map(known.map(({ agent }) => [agent, null])),
+        for: (kind: AgentKind) => ({
+          getConfig: () => ({ identity: { shortName: kind } }),
+        }),
+      } as unknown as AgentAdapterRegistry,
+      browser,
+    );
+    setup.onApplicationBootstrap();
+  });
+
+  afterEach(() => setup.onModuleDestroy());
+
+  it('gets a new server ready but for the sign-ins, and says what each waits for', async () => {
+    connect('one');
+    await settled('one');
+    const server = servers.get('one')!;
+    expect(server.installed).toEqual([AgentKind.Claude, AgentKind.Grok]);
+    expect(server.git).toBe(true);
+    expect(server.timeZone).toBe(
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+    );
+    expect(rows('one').agents!.state).toBe('done');
+    expect(rows('one').claude).toMatchObject({
+      state: 'needs-you',
+      actions: [{ kind: 'grant', label: 'Continue' }, { kind: 'sign-in' }],
+    });
+    expect(rows('one')[AgentKind.Grok]).toMatchObject({
+      state: 'needs-you',
+      note: 'No shared one.',
+      actions: [{ kind: 'sign-in' }],
+    });
+    expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('asks once: the servers waiting and the ones added later are signed in by it', async () => {
+    connect('one', 'two');
+    await Promise.all([settled('one'), settled('two')]);
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() => {
+      expect(rows('one').claude!.state).toBe('done');
+      expect(rows('two').claude!.state).toBe('done');
+    });
+    expect(login.asked).toBe(1);
+    expect(servers.get('two')!.held).toBe('word-1');
+  });
+
+  it('asks again when a server is refused, and gives the new one to all', async () => {
+    login.word = 'spent';
+    connect('one', 'two');
+    await Promise.all([settled('one'), settled('two')]);
+    servers.get('one')!.standing = 'refused';
+    setup.press('one', { row: 'agents', kind: 'retry' });
+    await vi.waitFor(() => expect(rows('one').claude!.state).toBe('needs-you'));
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() => {
+      expect(servers.get('one')!.held).toBe('word-1');
+      expect(servers.get('two')!.held).toBe('word-1');
+    });
+  });
+
+  it('gives nothing to a server its owner signed in to', async () => {
+    login.word = 'ready';
+    servers.get('one')!.standing = 'own';
+    connect('one');
+    await settled('one');
+    expect(servers.get('one')!.given).toBe(0);
+    expect(rows('one').claude!.state).toBe('done');
+  });
+
+  it('names what failed, goes on with the rest and tries again on a press', async () => {
+    const server = servers.get('one')!;
+    server.installed = [AgentKind.Claude];
+    server.brokenInstaller = true;
+    login.word = 'ready';
+    connect('one');
+    await settled('one');
+    expect(rows('one').agents).toMatchObject({
+      state: 'failed',
+      note: expect.stringContaining('no room on the disk') as string,
+      actions: [{ kind: 'retry' }],
+    });
+    expect(rows('one').claude!.state).toBe('done');
+    server.brokenInstaller = false;
+    setup.press('one', { row: 'agents', kind: 'retry' });
+    await vi.waitFor(() => expect(rows('one').agents!.state).toBe('done'));
+    expect(server.given).toBe(1);
+    expect(server.installs).toEqual([AgentKind.Grok, AgentKind.Grok]);
+  });
+
+  it('goes on where it was cut off, once the server answers again', async () => {
+    const server = servers.get('one')!;
+    login.word = 'ready';
+    connect('one');
+    server.silent = true;
+    await settled('one');
+    connect('one');
+    expect(rows('one').agents!.state).not.toBe('done');
+    server.silent = false;
+    connect('one');
+    await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
+    expect(server.given).toBe(1);
+  });
+
+  it('signs in on one server through the browser of this Mac', async () => {
+    connect('one');
+    await settled('one');
+    browser.mockImplementation(async () => {
+      await (
+        await fetch('http://127.0.0.1:45917/callback?code=c1&state=s1')
+      ).text();
+    });
+    setup.press('one', { row: 'claude', kind: 'sign-in' });
+    await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
+    expect(browser).toHaveBeenCalledWith('https://vendor.test/own');
+    expect(servers.get('one')!.signIn.returned).toBe('code=c1&state=s1');
+    expect(login.asked).toBe(0);
+  });
+
+  it('stops waiting for the browser when the user gives up', async () => {
+    connect('one');
+    await settled('one');
+    setup.press('one', { row: 'claude', kind: 'sign-in' });
+    await vi.waitFor(() => expect(rows('one').claude!.page).not.toBeNull());
+    setup.press('one', { row: 'claude', kind: 'cancel' });
+    await vi.waitFor(() =>
+      expect(rows('one').claude).toMatchObject({
+        state: 'needs-you',
+        page: null,
+      }),
+    );
+  });
+
+  it('takes back what it gave and gives nothing more while the machine leaves', async () => {
+    login.word = 'ready';
+    connect('one', 'two');
+    await Promise.all([settled('one'), settled('two')]);
+    await setup.takeBack('one');
+    connect('one', 'two');
+    setup.press('two', { row: 'agents', kind: 'retry' });
+    await settled('two');
+    expect(servers.get('one')!.held).toBeNull();
+  });
+
+  it('names no agent: a new one brings its sign-in in its own adapter', () => {
+    for (const file of [
+      'machine-setup.service.ts',
+      'machine-logins.service.ts',
+    ]) {
+      expect(readFileSync(join(__dirname, file), 'utf8')).not.toMatch(
+        /claude|codex|cursor|grok|AgentKind\.\w/i,
+      );
+    }
+  });
+});

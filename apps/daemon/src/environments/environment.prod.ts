@@ -87,6 +87,16 @@ export const environment = () => {
     // due, and monitors a previous daemon left are not restored.
     standMode: getEnv('GENIRO_STAND', false),
 
+    // NOT `getEnv`: a path. The folder a stand's fakes of `gh`, a browser and
+    // OpenAI are in; without one a stand reaches none of the three.
+    standVendors: process.env.GENIRO_STAND_VENDORS?.trim() || null,
+
+    // machines
+    //
+    // This daemon belongs to a Geniro without a window: it takes the sign-ins
+    // its owner's Mac gives, and a Mac never does (`v1/machine-setup`).
+    windowless: getEnv('GENIRO_WINDOWLESS', false),
+
     // api docs
     //
     // The OpenAPI document costs a boot seconds of CPU. Off only for specs that

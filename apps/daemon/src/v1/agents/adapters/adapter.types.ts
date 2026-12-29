@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 
 import type { z } from 'zod';
 
+import type { MachineLoginTools } from '../../machines/adapters/machine-login';
 import type { AgentKind } from '../../runs/runs.types';
 import type {
   AgentApprovalProbeSchema,
@@ -3614,6 +3615,10 @@ export interface AgentCommandOptions {
    * the CLI's own verdict must read it out of the output.
    */
   pty?: boolean;
+  /** The size of that terminal, for a CLI that folds what does not fit. */
+  ptySize?: { cols: number; rows: number };
+  /** The command signs this CLI in or out itself, so what a Mac gave a machine takes no part. */
+  ownSignIn?: boolean;
 }
 
 /**
@@ -5775,6 +5780,8 @@ export interface AdapterConfig {
      * last caller.
      */
     readonly loginArgs: readonly string[] | null;
+    /** The same where no browser can come back to this computer; absent when `loginArgs` serves there too. */
+    readonly deviceLoginArgs?: readonly string[];
     /** Why this CLI cannot be signed in to from here, or null when it can. */
     readonly loginUnavailableReason: string | null;
     /**
@@ -6339,7 +6346,15 @@ export interface AdapterDaemonDeps {
   /** What geniro's own MCP endpoint served, for a CLI that reports no MCP result. */
   readonly hostToolResults: HostToolResultLedger;
   /** The record of which accounts are signed out, told what each turn learns. */
-  readonly signIns: Pick<AccountSignIns, 'lapsedOn' | 'workedOn'>;
+  readonly signIns: Pick<
+    AccountSignIns,
+    'lapsedOn' | 'workedOn' | 'isSignedIn' | 'isSignedOut'
+  >;
+  /** What handing a sign-in to the user's machines takes. */
+  readonly machineLogins: MachineLoginTools & {
+    /** Where a stand plays OpenAI; absent for OpenAI itself. */
+    readonly openAi: { issuer: string; api: string } | null;
+  };
 }
 
 /** One rewrite from a CLI's spelling of a model id to its vendor's. */

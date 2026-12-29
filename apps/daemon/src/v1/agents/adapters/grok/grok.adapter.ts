@@ -136,6 +136,13 @@ export class GrokAdapter extends AgentAdapter {
     this.vocabularyStore = options.vocabularyStore;
   }
 
+  override machineLogin(): { unavailableReason: string } {
+    return {
+      unavailableReason:
+        'Grok has no sign-in that several machines can share, so each server is signed in to once.',
+    };
+  }
+
   static forDaemon(deps: AdapterDaemonDeps): GrokAdapter {
     return new GrokAdapter({
       versions: deps.versions,

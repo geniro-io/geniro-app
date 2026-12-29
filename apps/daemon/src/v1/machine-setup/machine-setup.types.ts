@@ -1,0 +1,100 @@
+import { z } from 'zod';
+
+import { AgentKindSchema } from '../runs/runs.types';
+
+export const SetupRowStateSchema = z
+  .enum(['waiting', 'working', 'done', 'needs-you', 'failed'])
+  .meta({ id: 'SetupRowState' });
+export type SetupRowState = z.infer<typeof SetupRowStateSchema>;
+
+export const SetupActionSchema = z
+  .object({
+    kind: z
+      .enum(['grant', 'sign-in', 'retry', 'cancel'])
+      .describe(
+        '`grant`: sign in on this Mac, for every machine. `sign-in`: on this machine alone, through the browser of this Mac. `retry`: the step again. `cancel`: stop waiting for the browser',
+      ),
+    label: z.string(),
+  })
+  .meta({ id: 'SetupAction' });
+export type SetupAction = z.infer<typeof SetupActionSchema>;
+
+/** One thing a machine needs before a chat there is like one here. */
+export const SetupRowSchema = z
+  .object({
+    id: z.string(),
+    title: z.string(),
+    state: SetupRowStateSchema,
+    note: z.string().nullable().describe('Why it stands so, in a sentence'),
+    fix: z.string().nullable().describe('A command for the user to run'),
+    page: z
+      .string()
+      .nullable()
+      .describe(
+        'The sign-in page, while the browser of this Mac is waited for',
+      ),
+    actions: z.array(SetupActionSchema),
+  })
+  .meta({ id: 'SetupRow' });
+export type SetupRow = z.infer<typeof SetupRowSchema>;
+
+export const MachineSetupStateSchema = z
+  .object({
+    machineId: z.string(),
+    running: z.boolean(),
+    rows: z.array(SetupRowSchema),
+  })
+  .meta({ id: 'MachineSetupState' });
+export type MachineSetupState = z.infer<typeof MachineSetupStateSchema>;
+
+export const MachineSetupsSchema = z.object({
+  machines: z.array(MachineSetupStateSchema),
+});
+export type MachineSetups = z.infer<typeof MachineSetupsSchema>;
+
+export const SetupPressSchema = z.object({
+  row: z.string().min(1).max(60),
+  kind: SetupActionSchema.shape.kind,
+});
+export type SetupPress = z.infer<typeof SetupPressSchema>;
+
+/** What a machine says of the sign-ins there. TWIN of itself: both ends run this code. */
+export const LoginsThereSchema = z.object({
+  agents: z.array(AgentKindSchema).describe('CLIs installed there'),
+  logins: z.array(
+    z.object({
+      id: z.string(),
+      standing: z.enum(['missing', 'held', 'refused', 'own', 'ended']),
+      mark: z.string().nullable(),
+      blocked: z
+        .object({ reason: z.string(), fix: z.string().nullable() })
+        .nullable(),
+    }),
+  ),
+});
+export type LoginsThere = z.infer<typeof LoginsThereSchema>;
+
+export const OwnerClockSchema = z.object({
+  timeZone: z
+    .string()
+    .max(100)
+    .refine((zone) => {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: zone });
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'not a time zone'),
+  locale: z.string().max(100).nullable(),
+});
+export type OwnerClock = z.infer<typeof OwnerClockSchema>;
+
+export const GivenLoginSchema = z.object({ grant: z.unknown() });
+
+export const LoginsForgottenSchema = z.object({
+  unconfirmed: z
+    .array(z.string())
+    .describe('Sign-ins erased there whose vendor did not confirm the end'),
+});
+export type LoginsForgotten = z.infer<typeof LoginsForgottenSchema>;

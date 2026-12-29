@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+import type { MachineLogin } from '../../../machines/adapters/machine-login';
 import { AgentKind } from '../../../runs/runs.types';
 import type { ChatApprovalMode } from '../../chat.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
@@ -66,6 +67,7 @@ import type {
 } from '../adapter.types';
 import { agentStepUnmeasured, PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
+import { accountWorks, MACHINE_LOGIN_OFF } from '../utils/machine-login.utils';
 import {
   MCP_CONFIG_MOVED_REASON,
   mcpServerExistsReason,
@@ -127,6 +129,7 @@ import {
 } from './codex.const';
 import { CODEX_MARK } from './codex.mark';
 import type { CodexThreadFacts } from './codex.types';
+import { CodexMachineLogin } from './codex-machine-login';
 import { CodexSession } from './codex-session';
 import type { CodexTurnOptions } from './codex-turn.driver';
 import {
@@ -199,6 +202,8 @@ import {
 export interface CodexAdapterOptions extends AgentAdapterOptions {
   /** The user's home, where codex's default `~/.codex` lives; a test seam. */
   homeDir?: string;
+  /** The sign-in a Mac hands to its machines; absent outside the daemon. */
+  login?: CodexMachineLogin;
   /** Where the daemon runs; a test seam. */
   platform?: NodeJS.Platform;
 }
@@ -388,12 +393,8 @@ export class CodexAdapter extends AgentAdapter {
         toolOutputLimitChars: null,
       },
       auth: {
-        // Without a browser beside it the callback of a plain `codex login`
-        // would land on the user's own computer, so a server signs in by code.
-        loginArgs:
-          (this.options.platform ?? process.platform) === 'linux'
-            ? ['login', '--device-auth']
-            : ['login'],
+        loginArgs: ['login'],
+        deviceLoginArgs: ['login', '--device-auth'],
         loginDeviceCodePattern: /^\s*([A-Z0-9]{4,6}-[A-Z0-9]{4,6})\s*$/m,
         loginUnavailableReason: null,
         logoutArgs: ['logout'],
@@ -539,7 +540,18 @@ export class CodexAdapter extends AgentAdapter {
       probeRootDir: join(deps.userDataDir, CODEX_PROBE_DIR_NAME),
       prices: deps.prices,
       signIns: deps.signIns,
+      login: new CodexMachineLogin(
+        deps.machineLogins,
+        accountWorks(deps.signIns, AgentKind.Codex),
+        () => deps.signIns.lapsedOn(AgentKind.Codex, null),
+        { userDataDir: deps.userDataDir, ...deps.machineLogins.openAi },
+      ),
     });
+  }
+
+  override machineLogin():
+    MachineLogin<unknown> | { unavailableReason: string } {
+    return this.codexOptions.login ?? { unavailableReason: MACHINE_LOGIN_OFF };
   }
 
   // ── The turn ──────────────────────────────────────────────────────────────

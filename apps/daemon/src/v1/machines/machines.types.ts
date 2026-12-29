@@ -78,10 +78,21 @@ export const MachineLinkSchema = z.object({
 });
 export type MachineLink = z.infer<typeof MachineLinkSchema>;
 
+export const GitIdentitySchema = z.object({
+  name: z.string().min(1).max(500),
+  email: z.string().min(1).max(500),
+});
+export type GitIdentity = z.infer<typeof GitIdentitySchema>;
+
 export const MachineLinksConfigSchema = z.object({
   machines: z.array(MachineLinkSchema).max(100),
+  gitIdentity: GitIdentitySchema.nullable()
+    .default(null)
+    .describe(
+      'What git signs commits with on this Mac, for a machine that has none',
+    ),
 });
-export type MachineLinksConfig = z.infer<typeof MachineLinksConfigSchema>;
+export type MachineLinksConfig = z.input<typeof MachineLinksConfigSchema>;
 
 export const MachinePlaceSchema = z
   .object({

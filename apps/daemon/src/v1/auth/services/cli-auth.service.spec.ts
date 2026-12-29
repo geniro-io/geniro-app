@@ -1,5 +1,8 @@
-import { EventEmitter } from 'node:events';
+import { execFileSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +12,7 @@ import type {
   AgentMcpServerStatus,
   AgentSpawnInfo,
 } from '../../agents/adapters/adapter.types';
+import { AccountChanges } from '../../agents/services/account-changes.service';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
@@ -80,6 +84,10 @@ function build(
     recheckStatuses?: readonly (AgentMcpServerStatus | 'throws')[];
     /** macOS refuses the account's saved login. */
     loginUnreadable?: boolean;
+    onRunLogin?: (options: {
+      browserReturns: boolean;
+      env?: Record<string, string>;
+    }) => void;
   } = {},
 ) {
   const fake = fakeChild();
@@ -138,8 +146,11 @@ function build(
     // so a clean exit is the whole verdict.
     mcpLoginFailed: () => false,
     runLogin: (options: {
+      browserReturns: boolean;
+      env?: Record<string, string>;
       onSpawn: (child: unknown, info: AgentSpawnInfo) => void;
     }) => {
+      overrides.onRunLogin?.(options);
       options.onSpawn(fake.child, GROUP);
       return new Promise<string | null>((resolve) => {
         settle = resolve;
@@ -220,8 +231,7 @@ function build(
   const service = new CliAuthService(
     registry,
     processes as never,
-    sessions,
-    caches,
+    new AccountChanges(caches, sessions),
     mcp as unknown as AgentMcpService,
     signIns,
     savedLogins as unknown as SavedLoginService,
@@ -1180,6 +1190,64 @@ describe('CliAuthService — bookkeeping', () => {
     fake.stdout.emit('data', 'Invalid code. Paste code here if prompted > ');
 
     expect(service.status(session.id).status).toBe('needs_code');
+    cleanup();
+  });
+});
+
+describe('CliAuthService — a browser on another computer', () => {
+  /** A CLI that opens its page and waits on this computer for the browser. */
+  const cliWaiting = async () => {
+    const asked: string[] = [];
+    const server = createServer((request, response) => {
+      asked.push(request.url ?? '');
+      response.writeHead(302, { location: 'https://vendor.test/done' }).end();
+    }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    const page = `https://vendor.test/authorize?state=s&redirect_uri=${encodeURIComponent(`http://localhost:${port}/callback`)}`;
+    return { asked, server, port, page };
+  };
+
+  it('gives the page the CLI opened and carries the answer back to it', async () => {
+    const { asked, server, port, page } = await cliWaiting();
+    let returns: boolean | null = null;
+    const { service, exit, cleanup } = build({
+      onRunLogin: ({ env, browserReturns }) => {
+        returns = browserReturns;
+        execFileSync(env!.BROWSER!, [page]);
+      },
+    });
+    const own = vi.fn(async () => undefined);
+    service.onOwnSignIn(own);
+    const session = await service.startLogin({
+      agent: AgentKind.Claude,
+      browser: 'elsewhere',
+    });
+    expect(returns).toBe(true);
+    expect(session).toMatchObject({
+      url: page,
+      returnsTo: { port, path: '/callback' },
+    });
+
+    await service.returned(session.id, 'code=c&state=s');
+    expect(asked).toEqual(['/callback?code=c&state=s']);
+    exit('');
+    await tick();
+    expect(service.status(session.id).status).toBe('succeeded');
+    expect(own).toHaveBeenCalledWith(AgentKind.Claude);
+    server.close();
+    cleanup();
+  });
+
+  it('takes no answer for a sign-in whose browser is here', async () => {
+    const { service, fake, cleanup } = build();
+    const started = service.startLogin({ agent: AgentKind.Claude });
+    fake.stdout.emit('data', 'visit https://x.test/a\n');
+    const { id, returnsTo } = await started;
+    expect(returnsTo).toBeUndefined();
+    await expect(service.returned(id, 'code=c')).rejects.toThrow(
+      'waits for no answer',
+    );
     cleanup();
   });
 });

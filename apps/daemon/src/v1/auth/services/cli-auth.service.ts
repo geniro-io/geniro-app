@@ -4,11 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 
+import { environment } from '../../../environments';
+import type { AgentSpawnInfo } from '../../agents/adapters/adapter.types';
+import { AccountChanges } from '../../agents/services/account-changes.service';
 import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentMcpService } from '../../agents/services/agent-mcp.service';
-import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
-import { CacheResetService } from '../../agents/services/cache-reset.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { SavedLoginService } from '../../agents/services/saved-login.service';
 import { childProcessHandle } from '../../agents/utils/child-handle';
@@ -21,9 +22,12 @@ import type { LoginSession, LoginStatus, LogoutResult } from '../auth.types';
 import {
   LOGIN_OUTPUT_TAIL_CHARS,
   LOGIN_TIMEOUT_MS,
+  PAGE_WAIT_MS,
+  RETURN_TIMEOUT_MS,
   SETTLED_LOGIN_RETENTION_MS,
   URL_WAIT_MS,
 } from '../auth.types';
+import { BrowserElsewhere, returnAddressOf } from '../utils/browser-elsewhere';
 import {
   firstUrlIn,
   lastProgressLine,
@@ -89,6 +93,8 @@ interface LoginRun {
   cwd: string | null;
   /** The profile the sign-in ran under — where a server's re-checks run too. */
   configDir: string | null;
+  /** The browser of this sign-in is on another computer. */
+  elsewhere: BrowserElsewhere | null;
 }
 
 /**
@@ -118,57 +124,21 @@ interface LoginRun {
 export class CliAuthService {
   private readonly logger = new Logger(CliAuthService.name);
   private readonly runs = new Map<string, LoginRun>();
+  private ownSignIn: (agent: AgentKind) => Promise<void> = async () =>
+    undefined;
 
   constructor(
     private readonly adapters: AgentAdapterRegistry,
     private readonly processes: ProcessRegistry,
-    private readonly sessions: AgentSessionRegistry,
-    private readonly caches: CacheResetService,
+    private readonly changes: AccountChanges,
     private readonly mcp: AgentMcpService,
     private readonly signIns: AccountSignIns,
     private readonly savedLogins: SavedLoginService,
   ) {}
 
-  /**
-   * Drop what this CLI told us about itself, because it is now a different
-   * account.
-   *
-   * The one account change geniro can OBSERVE — it ran the command — and so the
-   * one that needs no clock. A subscription decides which models exist and what
-   * each of them offers, and none of that moves the CLI's `--version`, which is
-   * the only other check a stored answer is held to. Without this, signing in
-   * would leave the composer offering the previous account's models until the
-   * refresh window lapsed.
-   *
-   * EVERY cache of that CLI's answers, not only the durable store: the
-   * in-memory mirrors are consulted first, and an ask already running when the
-   * account changed would otherwise file the previous account's answer after
-   * the forget. `CacheResetService.forgetAgent` is the one list of them, the
-   * per-agent twin of the menu bar's reset.
-   *
-   * The same change reaches the PROCESSES too: every session this CLI is
-   * holding was started under the credentials the user just replaced, so each
-   * is retired from its next turn on (`AgentSessionRegistry.markAgentStale`).
-   * Without it, the sign-in a failed turn offers for an expired token would
-   * leave that chat's very next message on the process that produced the 401.
-   *
-   * Called on the ACCOUNT flows only: an MCP server sign-in changes which tools
-   * a turn has, not which models the CLI sells, and that staleness is already
-   * answered next door by retiring the folder's sessions.
-   */
-  private accountChanged(agent: AgentKind, because: string): void {
-    const dropped = this.caches.forgetAgent(agent);
-    if (dropped > 0) {
-      this.logger.log(
-        `dropped ${dropped} cached ${agent} answer(s) — ${because}`,
-      );
-    }
-    const retired = this.sessions.markAgentStale(agent, because, 'account');
-    if (retired > 0) {
-      this.logger.log(
-        `${retired} ${agent} session(s) will restart on their next turn — ${because}`,
-      );
-    }
+  /** Called before a sign-in of the default account is told to have worked. */
+  onOwnSignIn(listener: (agent: AgentKind) => Promise<void>): void {
+    this.ownSignIn = listener;
   }
 
   /**
@@ -202,7 +172,7 @@ export class CliAuthService {
         ),
     });
     if (ok) {
-      this.accountChanged(input.agent, 'signed out');
+      this.changes.changed(input.agent, 'signed out');
     }
     return {
       agent: input.agent,
@@ -228,6 +198,7 @@ export class CliAuthService {
   async startLogin(input: {
     agent: AgentKind;
     configDir?: string;
+    browser?: 'here' | 'elsewhere';
   }): Promise<LoginSession> {
     const adapter = this.adapters.for(input.agent);
     const { loginArgs, loginUnavailableReason } = adapter.getConfig().auth;
@@ -239,7 +210,10 @@ export class CliAuthService {
     }
     const id = randomUUID();
     const configDir = this.resolveConfigDir(input.configDir);
+    const elsewhere =
+      input.browser === 'elsewhere' ? new BrowserElsewhere() : null;
     const run: LoginRun = {
+      elsewhere,
       session: {
         id,
         agent: input.agent,
@@ -276,24 +250,10 @@ export class CliAuthService {
     void adapter
       .runLogin({
         configDir,
+        browserReturns: elsewhere !== null || !environment.windowless,
+        ...(elsewhere === null ? {} : { env: elsewhere.env }),
         timeoutMs: LOGIN_TIMEOUT_MS,
-        onSpawn: (child, spawnInfo) => {
-          run.child = child;
-          this.processes.register(
-            `auth:login:${id}`,
-            childProcessHandle(child, spawnInfo),
-          );
-          // A SECOND listener on a stream the adapter is already reading. That is
-          // safe (node fans out 'data') and it is the point of taking the child
-          // here: the adapter owns the spawn, this service owns what the output
-          // MEANS, and neither has to learn the other's job.
-          child.stdout?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk), 'stdout'),
-          );
-          child.stderr?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk), 'stderr'),
-          );
-        },
+        onSpawn: this.watching(run),
       })
       .then((out) => this.settleAccount(run, out !== null))
       .catch(() => this.settleAccount(run, false));
@@ -344,6 +304,7 @@ export class CliAuthService {
     const configDir = this.resolveConfigDir(input.configDir);
     const id = randomUUID();
     const run: LoginRun = {
+      elsewhere: null,
       session: {
         id,
         agent: input.agent,
@@ -375,19 +336,7 @@ export class CliAuthService {
         cwd: projectDir,
         configDir,
         timeoutMs: LOGIN_TIMEOUT_MS,
-        onSpawn: (child, spawnInfo) => {
-          run.child = child;
-          this.processes.register(
-            `auth:login:${id}`,
-            childProcessHandle(child, spawnInfo),
-          );
-          child.stdout?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk), 'stdout'),
-          );
-          child.stderr?.on('data', (chunk: Buffer | string) =>
-            this.absorb(run, String(chunk), 'stderr'),
-          );
-        },
+        onSpawn: this.watching(run),
       })
       // `runMcpLogin` captures the output whatever the exit status, so a null
       // is the spawn itself having failed — the CLI never ran, which is not
@@ -397,6 +346,55 @@ export class CliAuthService {
 
     await this.waitForUrl(run);
     return run.session;
+  }
+
+  /**
+   * Registers the child and listens beside the adapter, which reads the same
+   * streams: it owns the spawn, this service what the output means.
+   */
+  private watching(
+    run: LoginRun,
+  ): (child: ChildProcess, spawnInfo: AgentSpawnInfo) => void {
+    return (child, spawnInfo) => {
+      run.child = child;
+      this.processes.register(
+        `auth:login:${run.session.id}`,
+        childProcessHandle(child, spawnInfo),
+      );
+      for (const stream of ['stdout', 'stderr'] as const) {
+        child[stream]?.on('data', (chunk: Buffer | string) =>
+          this.absorb(run, String(chunk), stream),
+        );
+      }
+    };
+  }
+
+  /** Hands the CLI what the browser on the other computer was sent back with. */
+  async returned(id: string, query: string): Promise<LoginSession> {
+    const run = this.mustFind(id);
+    const { returnsTo } = run.session;
+    if (returnsTo === undefined || isOver(run.session.status)) {
+      throw new BadRequestException(
+        'CLI_LOGIN_NOT_RETURNING',
+        'This sign-in waits for no answer of a browser.',
+      );
+    }
+    const address = new URL(`http://127.0.0.1:${returnsTo.port}`);
+    address.pathname = returnsTo.path;
+    address.search = query;
+    // The CLI answers with a page of its own or sends on to one; how it went is told by its exit.
+    const answer = await fetch(address, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(RETURN_TIMEOUT_MS),
+    }).catch(() => null);
+    await answer?.body?.cancel();
+    if (answer === null) {
+      throw new BadRequestException(
+        'CLI_LOGIN_RETURN_LOST',
+        'The sign-in there did not take the answer. Start it again.',
+      );
+    }
+    return this.told(run);
   }
 
   /** Where a sign-in has got to. */
@@ -586,6 +584,9 @@ export class CliAuthService {
     if (!ok && run.session.status !== 'cancelled') {
       await this.savedLogins.recheck(agent, run.configDir);
     }
+    if (ok && run.configDir === null) {
+      await this.ownSignIn(agent);
+    }
     this.settle(
       run,
       ok,
@@ -648,7 +649,7 @@ export class CliAuthService {
     };
     run.endedAt = Date.now();
     if (completed && run.server === null) {
-      this.accountChanged(run.session.agent, 'signed in to a new account');
+      this.changes.changed(run.session.agent, 'signed in to a new account');
       this.signIns.signedIn(run.session.agent, run.configDir);
     }
     if (!completed) {
@@ -742,7 +743,13 @@ export class CliAuthService {
   }
 
   private async waitForUrl(run: LoginRun): Promise<void> {
-    const deadline = Date.now() + URL_WAIT_MS;
+    const { elsewhere } = run;
+    const deadline =
+      Date.now() + (elsewhere === null ? URL_WAIT_MS : PAGE_WAIT_MS);
+    if (elsewhere !== null) {
+      await this.waitForPage(run, elsewhere, deadline);
+      return;
+    }
     while (
       run.session.url === null &&
       run.session.status === 'waiting' &&
@@ -752,6 +759,34 @@ export class CliAuthService {
         setTimeout(resolve, URL_POLL_MS);
       });
     }
+  }
+
+  /** The page a CLI opens leads back to it; the one it prints may ask for a code instead. */
+  private async waitForPage(
+    run: LoginRun,
+    elsewhere: BrowserElsewhere,
+    deadline: number,
+  ): Promise<void> {
+    let page = elsewhere.page();
+    while (
+      page === null &&
+      !isOver(run.session.status) &&
+      Date.now() < deadline &&
+      (run.session.url === null || returnAddressOf(run.session.url) === null)
+    ) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, URL_POLL_MS);
+      });
+      page = elsewhere.page();
+    }
+    elsewhere.dispose();
+    const url = page ?? run.session.url;
+    const returnsTo = url === null ? null : returnAddressOf(url);
+    run.session = {
+      ...run.session,
+      url,
+      ...(returnsTo === null ? {} : { returnsTo }),
+    };
   }
 
   private mustFind(id: string): LoginRun {

@@ -136,7 +136,10 @@ interface Address {
   fromHome: boolean;
 }
 
-function isOneRepositoryHost({ host, port }: Address): boolean {
+function isOneRepositoryHost({
+  host,
+  port,
+}: Pick<Address, 'host' | 'port'>): boolean {
   return port === '' && ONE_REPOSITORY_HOSTS.has(host);
 }
 
@@ -149,7 +152,7 @@ function addressOf(remote: string | null): Address | null {
   const port = byScheme?.[4] ?? '';
   const named = (byScheme?.[5] ?? scpLike?.[3])
     ?.replace(/[?#].*$/u, '')
-    .replace(/(?:\.git)?\/*$/u, '');
+    .replace(/\/+$/u, '');
   if (host === undefined || named === undefined) {
     return null;
   }
@@ -160,7 +163,7 @@ function addressOf(remote: string | null): Address | null {
   if (path === '') {
     return null;
   }
-  return {
+  const address = {
     scheme,
     login:
       scheme === 'ssh' && login !== undefined
@@ -171,4 +174,8 @@ function addressOf(remote: string | null): Address | null {
     path,
     fromHome,
   };
+  // Elsewhere `shelf` and `shelf.git` may be two folders beside each other.
+  return isOneRepositoryHost(address)
+    ? { ...address, path: path.replace(/\.git$/u, '') }
+    : address;
 }

@@ -124,6 +124,11 @@ it.each([
 
 it.each([
   [
+    'the folder beside it that ends in .git',
+    'git@git.example.test:projects/shelf',
+    'git@git.example.test:projects/shelf.git',
+  ],
+  [
     'another port of one host',
     'https://git.example.test:8443/acme/shelf.git',
     'https://git.example.test:9443/acme/shelf.git',
@@ -158,8 +163,8 @@ it.each([
   expect(addressesOf(one)).toEqual([one]);
 });
 
-it('knows an address of a host of the user’s own by its default port and its ending', () => {
-  expect(repositoryKeyOf('https://Git.example.test:443/acme/shelf/')).toBe(
+it('knows an address of a host of the user’s own by its default port', () => {
+  expect(repositoryKeyOf('https://Git.example.test:443/acme/shelf.git/')).toBe(
     repositoryKeyOf('https://git.example.test/acme/shelf.git'),
   );
 });
@@ -168,13 +173,13 @@ it.each([
   [
     'from the home folder',
     'git@git.example.test:projects/shelf.git',
-    'git@git.example.test:~/projects/shelf',
+    'git@git.example.test:~/projects/shelf.git',
     'ssh://git@git.example.test/~/projects/shelf.git',
   ],
   [
     'from the root',
     'git@git.example.test:/srv/shelf.git',
-    'ssh://git@git.example.test/srv/shelf',
+    'ssh://git@git.example.test/srv/shelf.git',
     'ssh://git@git.example.test:22//srv/shelf.git',
   ],
 ])('knows a path %s however SSH writes it', (_from, one, ...others) => {

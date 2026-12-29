@@ -80,7 +80,7 @@ export function useRunActions({
    * a notice says, and only a failure has anything more to say.
    */
   const notice = useNotice();
-  const exportingRunIds = useRef(new Set<string>());
+  const exportingRunIdsRef = useRef(new Set<string>());
   const handleExportRun = useLatestCallback(
     (runId: string): void => {
       const run = runRowOf(runId);
@@ -96,10 +96,10 @@ export function useRunActions({
         detail: label,
         durationMs: EXPORT_TIMEOUT_MS,
       });
-      if (exportingRunIds.current.has(runId)) {
+      if (exportingRunIdsRef.current.has(runId)) {
         return;
       }
-      exportingRunIds.current.add(runId);
+      exportingRunIdsRef.current.add(runId);
       setError(null);
       void (async () => {
         try {
@@ -132,7 +132,7 @@ export function useRunActions({
           setError(stripFailureOf(err, { action: `export “${label}”` }));
         } finally {
           notice.dismiss(noticeId);
-          exportingRunIds.current.delete(runId);
+          exportingRunIdsRef.current.delete(runId);
         }
       })();
     },

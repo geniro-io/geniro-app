@@ -53,7 +53,7 @@ export function useTeamBanner({
   opened: NonNullable<TeamPageStatePart['opened']>;
 }) {
   const { onOpenThread } = screen;
-  const { activeSlug, onDisk, metaBeforeRename } = teamFile;
+  const { activeSlug, onDiskRef, metaBeforeRenameRef } = teamFile;
   const {
     stagesAsked,
     deletedCopy,
@@ -62,7 +62,8 @@ export function useTeamBanner({
     builderChat,
     baseName,
   } = pageState;
-  const { openTeam, newTeamSave, openGeneration, error, notice } = loadingParts;
+  const { openTeam, newTeamSave, openGenerationRef, error, notice } =
+    loadingParts;
   const { stagesUnsaved, autosave, invalid, stagesHeld, flushTeam, members } =
     savingParts;
   const { readBack, unsavedBesideStages, saveAsNewTeam, settleStages } =
@@ -75,7 +76,7 @@ export function useTeamBanner({
     if (activeSlug === null) {
       return;
     }
-    const read = onDisk.current;
+    const read = onDiskRef.current;
     if (read === null || !stagesUnsaved()) {
       void openTeam(activeSlug);
       return;
@@ -84,10 +85,11 @@ export function useTeamBanner({
     void readBack(CHANGED_ELSEWHERE);
   };
   /** What Edit team compares its fields with: never the values its own refused Save left in the editor. */
-  const savedMeta = metaBeforeRename.current ?? team;
+  const savedMeta = metaBeforeRenameRef.current ?? team;
   const stagesConflict =
     stagesAsked === null || unsavedBesideStages() ? null : stagesAsked;
-  const savingNewTeam = deletedCopy && newTeamSave === openGeneration.current;
+  const savingNewTeam =
+    deletedCopy && newTeamSave === openGenerationRef.current;
   const teamSaveStateProps: React.ComponentProps<typeof TeamSaveState> = {
     status: autosave.status,
     held:

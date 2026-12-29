@@ -48,19 +48,19 @@ export function useTeamEdits({
   teamFacts: TeamFactsPart;
   savingParts: TeamSavingPart;
 }) {
-  const { openFile, teamStore, team } = teamFile;
+  const { openFileRef, teamStore, team } = teamFile;
   const { setSelection, selection, section } = pageState;
   const { basedTeams, setLeadAsked } = teamFacts;
   const { members } = savingParts;
 
   const editFile = useLatestCallback(
     (change: (current: OpenTeam) => OpenTeam): void => {
-      const current = openFile.current;
+      const current = openFileRef.current;
       if (current === null) {
         return;
       }
       const next = change(current);
-      openFile.current = next;
+      openFileRef.current = next;
       teamStore.set(next.team);
     },
     [],
@@ -73,7 +73,7 @@ export function useTeamEdits({
 
   const addAgent = useLatestCallback(
     (wire: Pick<SavedAgentWire, 'id' | 'agent'>): void => {
-      const current = openFile.current;
+      const current = openFileRef.current;
       if (current === null) {
         return;
       }
@@ -98,7 +98,7 @@ export function useTeamEdits({
 
   const removeMember = useLatestCallback(
     (memberId: string): void => {
-      const current = openFile.current;
+      const current = openFileRef.current;
       if (current === null || current.team.members.length <= 1) {
         return;
       }
@@ -168,7 +168,7 @@ export function useTeamEdits({
     [editStages],
   );
   const addStage = useLatestCallback((): void => {
-    const { stages, id } = withStageAdded(stagesOf(openFile.current));
+    const { stages, id } = withStageAdded(stagesOf(openFileRef.current));
     editStages(() => stages);
     setSelection({ kind: 'stage', id, fresh: true });
   }, [editStages]);

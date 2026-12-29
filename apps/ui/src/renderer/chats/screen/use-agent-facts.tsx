@@ -62,9 +62,9 @@ export function useAgentFacts({
   >([]);
   const [triggerId, setTriggerId] = useState('');
   const [teamTargetMembers, setTeamTargetMembers] = useState<TeamMember[]>([]);
-  const { unread: teamUnread, attempt: teamAttempt } = useUnread();
+  const { unread: teamUnreadRef, attempt: teamAttempt } = useUnread();
   useEffect(() => {
-    teamUnread.current = Boolean(teamSlug);
+    teamUnreadRef.current = Boolean(teamSlug);
     if (!teamSlug) {
       setTriggers([]);
       setTriggerId('');
@@ -78,7 +78,7 @@ export function useAgentFacts({
         if (stale) {
           return;
         }
-        teamUnread.current = false;
+        teamUnreadRef.current = false;
         const entries = runTriggersOf(team).map((entry) => ({
           ...entry,
           agentKinds: [entry.agent],
@@ -242,8 +242,8 @@ export function useAgentFacts({
     }
   }, [sessionPickerOpen, sessionQuery]);
 
-  const folderPicks = useRef({ started: 0, open: 0 });
-  const runConfigEdits = useRef({ started: 0, open: 0 });
+  const folderPicksRef = useRef({ started: 0, open: 0 });
+  const runConfigEditsRef = useRef({ started: 0, open: 0 });
 
   /** Take a folder picked elsewhere: a message refused in the old one stays with it. */
   const followFolder = useLatestCallback((picked: string | null): void => {
@@ -257,9 +257,9 @@ export function useAgentFacts({
   // in flight, would put the old folder back: it is dropped, and the read
   // after the write settles takes its place.
   const readFolderSettings = useLatestCallback((): void => {
-    const picks = folderPicks.current;
+    const picks = folderPicksRef.current;
     const startedAt = picks.started;
-    const edits = runConfigEdits.current;
+    const edits = runConfigEditsRef.current;
     const editedAt = edits.started;
     void window.geniro.getSettings().then(
       (s: Settings) => {
@@ -329,7 +329,7 @@ export function useAgentFacts({
   }, [active, startPicksRead]);
 
   return {
-    folderPicks,
+    folderPicksRef,
     readFolderSettings,
     composerApprovalCapability,
     composerConfigDirUnavailableReason,
@@ -339,7 +339,7 @@ export function useAgentFacts({
     triggers,
     triggerId,
     teamTargetMembers,
-    runConfigEdits,
+    runConfigEditsRef,
     configDirReasonFor,
     setTriggerId,
     terminalReasons,

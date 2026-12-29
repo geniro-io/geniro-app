@@ -82,7 +82,7 @@ export function useTeamSheet({
   team: NonNullable<OpenTeamFilePart['team']>;
 }) {
   const { active, onOpenAgent } = screen;
-  const { capabilities, teamStore, apis, openFile, capabilitiesLoading } =
+  const { capabilities, teamStore, apis, openFileRef, capabilitiesLoading } =
     teamFile;
   const { setSelection, selection, baseName } = pageState;
   const {
@@ -335,7 +335,7 @@ export function useTeamSheet({
               committed.role,
               selected.id === handlerKnown,
             );
-            const file = openFile.current ?? opened;
+            const file = openFileRef.current ?? opened;
             const ownLayer = layerOf(file).members?.[selected.id];
             const below = belowOf(file, selected.id);
             const canRemove = members.length > 1;

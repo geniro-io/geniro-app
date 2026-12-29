@@ -186,10 +186,10 @@ export function useInspectorPanel({
     [openInspector],
   );
   /** The thread the unsaved-notes notice names, until its text is stored or given up. */
-  const notesUnsavedRunId = useRef<string | null>(null);
+  const notesUnsavedRunIdRef = useRef<string | null>(null);
   const sayNotesUnsaved = useLatestCallback(
     (runId: string): void => {
-      const said = notesUnsavedRunId.current;
+      const said = notesUnsavedRunIdRef.current;
       // A save left behind failed late: the open thread's own notice stays.
       if (
         said !== null &&
@@ -199,7 +199,7 @@ export function useInspectorPanel({
       ) {
         return;
       }
-      notesUnsavedRunId.current = runId;
+      notesUnsavedRunIdRef.current = runId;
       notice.show({
         id: `notes-unsaved:${runId}`,
         icon: <NotebookPen />,
@@ -221,9 +221,9 @@ export function useInspectorPanel({
   useEffect(
     () =>
       subscribeHeldNotes(() => {
-        const runId = notesUnsavedRunId.current;
+        const runId = notesUnsavedRunIdRef.current;
         if (runId !== null && unsavedNotesOf(runId) === null) {
-          notesUnsavedRunId.current = null;
+          notesUnsavedRunIdRef.current = null;
           notice.dismiss(`notes-unsaved:${runId}`);
         }
       }),

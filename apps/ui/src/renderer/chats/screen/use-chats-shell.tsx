@@ -4,6 +4,7 @@ import { useSideColumnHidden } from '../../components/side-column';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { useMediaQuery } from '../../components/use-media-query';
 import { useNarrowViewport } from '../../components/use-narrow-viewport';
+import { useWrittenRef } from '../../components/use-written-ref';
 import { createDaemonApis } from '../../daemon-api';
 import {
   type ListedProjectRef,
@@ -77,7 +78,7 @@ export function useChatsShell({ screen }: { screen: ChatsScreen }) {
    * the same property.
    */
   const hostedRef = useRef(hosted);
-  hostedRef.current = hosted;
+  useWrittenRef(hostedRef, hosted);
   const isHosted = hosted !== null;
   const readsGroups = !isHosted || hosted.commandCenterManager === true;
   const compactComposer = hosted?.compact === true;
@@ -93,7 +94,7 @@ export function useChatsShell({ screen }: { screen: ChatsScreen }) {
     runId: string;
     seq: number;
   } | null>(null);
-  const renameSeq = useRef(0);
+  const renameSeqRef = useRef(0);
   const renameTaken = useLatestCallback((): void => setRenameTarget(null), []);
   const [composerSettingsRequest, setComposerSettingsRequest] = useState(0);
   const openComposerSettings = useLatestCallback(
@@ -130,7 +131,7 @@ export function useChatsShell({ screen }: { screen: ChatsScreen }) {
     renameTarget,
     renameTaken,
     setRenameTarget,
-    renameSeq,
+    renameSeqRef,
     openComposerSettings,
     drawShelf,
     composerSettingsRequest,

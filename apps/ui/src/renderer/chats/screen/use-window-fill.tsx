@@ -129,7 +129,7 @@ export function useWindowFill({
       })
       .finally(() => {
         fillNewerInFlightRef.current = false;
-        setFillNewerTick((tick) => tick + 1);
+        setFillNewerTick((tickRef) => tickRef + 1);
       });
   }, [
     transcriptEntries,

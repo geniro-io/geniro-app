@@ -92,7 +92,7 @@ export function ShellPages({
     setTaskWaits,
     boardProjectRequest,
     setBoardProjectRequest,
-    scheduledScroll,
+    scheduledScrollRef,
     scheduleRequest,
     setScheduleRequest,
     setShownScheduleId,
@@ -105,11 +105,11 @@ export function ShellPages({
     setKnowledgePlace,
     knowledgeRequest,
     setShownDocumentId,
-    knowledgeDraft,
-    knowledgeList,
+    knowledgeDraftRef,
+    knowledgeListRef,
     mcpPlace,
     setMcpPlace,
-    mcpList,
+    mcpListRef,
     settingsSection,
   } = appPages;
   const {
@@ -365,7 +365,7 @@ export function ShellPages({
                 apis={apis}
                 client={clientRef.current}
                 list={schedules}
-                listScroll={scheduledScroll}
+                listScroll={scheduledScrollRef}
                 request={scheduleRequest}
                 onRequestHandled={() => setScheduleRequest(null)}
                 onScheduleShown={setShownScheduleId}
@@ -449,8 +449,8 @@ export function ShellPages({
                 request={knowledgeRequest}
                 onRequestHandled={() => setKnowledgeRequest(null)}
                 onDocumentShown={setShownDocumentId}
-                draft={knowledgeDraft}
-                listPlace={knowledgeList}
+                draft={knowledgeDraftRef}
+                listPlace={knowledgeListRef}
                 homeSignal={homeSignals.knowledge ?? 0}
               />
             </SectionPage>
@@ -465,7 +465,7 @@ export function ShellPages({
                 store={mcpOverview}
                 place={mcpPlace}
                 onPlaceChange={setMcpPlace}
-                listPlace={mcpList}
+                listPlace={mcpListRef}
                 homeSignal={homeSignals.mcp ?? 0}
                 addRequest={mcpAddRequest}
                 onAddRequestDone={() => setMcpAddRequest(null)}

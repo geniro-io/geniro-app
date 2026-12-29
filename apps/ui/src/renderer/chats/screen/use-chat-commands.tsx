@@ -8,6 +8,7 @@ import { usePanelWidth } from '../../components/panel-resize';
 import { typingAt, useShortcuts } from '../../components/use-global-chord';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { usePhoneBackEntry } from '../../components/use-phone-back-entry';
+import { useWrittenRef } from '../../components/use-written-ref';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { inWindow } from '../activity-window';
 import { BROWSER_PANE_OPEN_KEY } from '../browser/browser-pane-store';
@@ -105,7 +106,7 @@ export function useChatCommands({
     phoneHomeSignal,
   } = screen;
   const {
-    renameSeq,
+    renameSeqRef,
     setRenameTarget,
     narrowViewport,
     isHosted,
@@ -140,7 +141,7 @@ export function useChatCommands({
     deactivateRun,
     refreshRuns,
   } = openRun;
-  const { defaultDue, applyProjectDefault } = recipient;
+  const { defaultDueRef, applyProjectDefault } = recipient;
   const { groups, handleToggleGroup, setExpandedSections } = runGroups;
   const { deleting, deleteBusy, setDeleting } = runActions;
   const { activeRun, backToTail, jumpToLatest } = threadSearch;
@@ -212,8 +213,8 @@ export function useChatCommands({
       handleToggleGroup(group.id, false);
     }
     setFilterFolded(NO_SECTIONS);
-    renameSeq.current += 1;
-    setRenameTarget({ runId: activeRun.id, seq: renameSeq.current });
+    renameSeqRef.current += 1;
+    setRenameTarget({ runId: activeRun.id, seq: renameSeqRef.current });
   };
 
   const continueSession = (): void => {
@@ -235,12 +236,16 @@ export function useChatCommands({
     },
     [listCollapsed, narrowViewport, showList, hideList, newChat],
   );
-  const commandSeen = useRef(command?.seq ?? 0);
+  const commandSeenRef = useRef(command?.seq ?? 0);
   useEffect(() => {
-    if (command === null || command.seq === commandSeen.current || isHosted) {
+    if (
+      command === null ||
+      command.seq === commandSeenRef.current ||
+      isHosted
+    ) {
       return;
     }
-    commandSeen.current = command.seq;
+    commandSeenRef.current = command.seq;
     runCommand(command.kind);
   }, [command, isHosted, runCommand]);
 
@@ -363,7 +368,7 @@ export function useChatCommands({
           source: 'manual',
         });
         const picked = projects.find((project) => project.id === projectId);
-        defaultDue.current = false;
+        defaultDueRef.current = false;
         applyProjectDefault(projectId, true);
         if (picked !== undefined && picked.folder !== folder) {
           chooseFolder(picked.folder);
@@ -459,7 +464,7 @@ export function useChatCommands({
       blocks.map(({ slug }) => pluginRunsOf.keyOf(slug)),
     ),
   };
-  inspectorItemsRef.current = inspectorItems;
+  useWrittenRef(inspectorItemsRef, inspectorItems);
   useWatchedThreadFlags(activeRunId, [
     ...inspectorItems.agents.map((id) => inspectorItemFlag('agents', id)),
     ...inspectorItems.plugins.map((key) => inspectorItemFlag('plugins', key)),
@@ -527,21 +532,21 @@ export function useChatCommands({
       inspectorBack();
     }
   };
-  const listRefreshSeen = useRef(listRefreshSignal);
+  const listRefreshSeenRef = useRef(listRefreshSignal);
   useEffect(() => {
-    if (listRefreshSignal === listRefreshSeen.current) {
+    if (listRefreshSignal === listRefreshSeenRef.current) {
       return;
     }
-    listRefreshSeen.current = listRefreshSignal;
+    listRefreshSeenRef.current = listRefreshSignal;
     refreshRuns();
   }, [listRefreshSignal, refreshRuns]);
 
-  const homeSignalSeen = useRef(phoneHomeSignal);
+  const homeSignalSeenRef = useRef(phoneHomeSignal);
   useEffect(() => {
-    if (phoneHomeSignal === homeSignalSeen.current) {
+    if (phoneHomeSignal === homeSignalSeenRef.current) {
       return;
     }
-    homeSignalSeen.current = phoneHomeSignal;
+    homeSignalSeenRef.current = phoneHomeSignal;
     if (phoneDetailPage) {
       phoneBack();
     }

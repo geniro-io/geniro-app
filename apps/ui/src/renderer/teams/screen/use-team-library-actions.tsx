@@ -57,16 +57,16 @@ export function useTeamLibraryActions({
   } = pageState;
   const {
     setError,
-    launchClaimed,
+    launchClaimedRef,
     setFirstTeam,
     setFirstTeamMade,
     firstTeam,
     firstTeamMade,
     refreshList,
     openTeam,
-    openClaimed,
-    returning,
-    openAfterLeave,
+    openClaimedRef,
+    returningRef,
+    openAfterLeaveRef,
     setLeavePrompt,
   } = loadingParts;
   const { flushTeam } = savingParts;
@@ -94,11 +94,11 @@ export function useTeamLibraryActions({
       !firstLaunch ||
       !active ||
       !api ||
-      launchClaimed.current === firstLaunch
+      launchClaimedRef.current === firstLaunch
     ) {
       return;
     }
-    launchClaimed.current = firstLaunch;
+    launchClaimedRef.current = firstLaunch;
     setFirstTeam(firstLaunch);
   }, [firstLaunch, active, api]);
 
@@ -174,21 +174,21 @@ export function useTeamLibraryActions({
 
   useEffect(() => {
     if (openRequest === null) {
-      openClaimed.current = null;
+      openClaimedRef.current = null;
       return;
     }
-    if (!active || !api || openClaimed.current === openRequest) {
+    if (!active || !api || openClaimedRef.current === openRequest) {
       return;
     }
-    openClaimed.current = openRequest;
+    openClaimedRef.current = openRequest;
     const slug = openRequest;
     void (async () => {
       try {
         // An open team is left the way Back leaves it; when that cannot write
         // it, the request waits on the leave dialog's answer.
-        returning.current = false;
+        returningRef.current = false;
         if (started && !(await leaveToLibrary())) {
-          openAfterLeave.current = slug;
+          openAfterLeaveRef.current = slug;
           return;
         }
         await openRequested(slug);
@@ -291,7 +291,7 @@ export function useTeamLibraryActions({
   const goToTeam = useLatestCallback(
     async (slug: string, at: TeamSection | null = null): Promise<void> => {
       if (!(await flushTeam())) {
-        openAfterLeave.current = slug;
+        openAfterLeaveRef.current = slug;
         setLeavePrompt(true);
         return;
       }
@@ -302,14 +302,14 @@ export function useTeamLibraryActions({
   );
 
   /** What was asked for on a based team's page and stands on its base's. */
-  const askedOfBase = useRef<{
+  const askedOfBaseRef = useRef<{
     slug: string;
     what: 'versions' | 'analyze';
   } | null>(null);
   const openOwnOrBase = useLatestCallback(
     (what: 'versions' | 'analyze'): void => {
       if (basedOn !== null) {
-        askedOfBase.current = { slug: basedOn, what };
+        askedOfBaseRef.current = { slug: basedOn, what };
         void goToTeam(basedOn);
       } else if (what === 'versions') {
         setVersionsOpen(true);
@@ -323,8 +323,8 @@ export function useTeamLibraryActions({
   useEffect(() => {
     setAnalyzeOpen(false);
     setAnalysisChoice(null);
-    const asked = askedOfBase.current;
-    askedOfBase.current = null;
+    const asked = askedOfBaseRef.current;
+    askedOfBaseRef.current = null;
     if (asked !== null && asked.slug === activeSlug) {
       openOwnOrBase(asked.what);
     }

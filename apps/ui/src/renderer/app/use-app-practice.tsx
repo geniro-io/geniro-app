@@ -120,10 +120,10 @@ export function useAppPractice({
 
   const [practiceQueued, setPracticeQueued] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
-  const offerChecked = useRef(false);
+  const offerCheckedRef = useRef(false);
   const [offerSettled, setOfferSettled] = useState(false);
   const [migrationOpen, setMigrationOpen] = useState(false);
-  const migrationChecked = useRef(false);
+  const migrationCheckedRef = useRef(false);
   const [migrationSettled, setMigrationSettled] = useState(false);
 
   useEffect(() => {
@@ -197,10 +197,10 @@ export function useAppPractice({
   return {
     clearAgentCaches,
     setPracticeQueued,
-    migrationChecked,
+    migrationCheckedRef,
     setMigrationOpen,
     setMigrationSettled,
-    offerChecked,
+    offerCheckedRef,
     migrationSettled,
     migrationOpen,
     setOfferOpen,

@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 
 import { createLiveValue } from '../../components/live-value';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { useWrittenRef } from '../../components/use-written-ref';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { lostPicturesNotice } from '../composer-draft-store';
 import { composerMemoryOf } from '../composer-memory';
@@ -123,7 +124,7 @@ export function useComposerDrafts({
     stagedImages,
   );
   const attachmentsRef = useRef<StagedAttachment[]>([]);
-  attachmentsRef.current = attachments.attachments;
+  useWrittenRef(attachmentsRef, attachments.attachments);
   /** The box on screen is stored as it is written, so a reload brings it back. */
   const storeDraft = useLatestCallback((): void => {
     const owner = composerOwnerRef.current;

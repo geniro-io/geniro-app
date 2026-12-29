@@ -260,12 +260,12 @@ export function useThreadSearch({
     return () => window.removeEventListener('keydown', onKey);
   }, [active, isHosted, activeRunId]);
 
-  const chatSearchSignalSeen = useRef(chatSearchSignal);
+  const chatSearchSignalSeenRef = useRef(chatSearchSignal);
   useEffect(() => {
-    if (chatSearchSignal === chatSearchSignalSeen.current || isHosted) {
+    if (chatSearchSignal === chatSearchSignalSeenRef.current || isHosted) {
       return;
     }
-    chatSearchSignalSeen.current = chatSearchSignal;
+    chatSearchSignalSeenRef.current = chatSearchSignal;
     setGlobalSearchOpen(true);
   }, [chatSearchSignal, isHosted]);
 

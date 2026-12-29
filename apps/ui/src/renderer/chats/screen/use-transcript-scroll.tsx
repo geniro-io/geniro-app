@@ -130,9 +130,9 @@ export function useTranscriptScroll({
     liveStore,
     loadNewerRef,
   } = openRun;
-  const { remembered, defaultDue, pickedHere } = recipient;
+  const { rememberedRef, defaultDueRef, pickedHereRef } = recipient;
   const { refreshGroups } = runGroups;
-  const { folderPicks } = agentFacts;
+  const { folderPicksRef } = agentFacts;
 
   /**
    * Delete the chats that have outstayed the archive retention the user set.
@@ -194,12 +194,12 @@ export function useTranscriptScroll({
 
   useEffect(() => {
     const takePicks = startPicksRead();
-    const folderPicksAtStart = folderPicks.current.started;
+    const folderPicksAtStart = folderPicksRef.current.started;
     const read = window.geniro.getSettings();
     const reveal = (): void => setSettingsRead(true);
     void read.then(reveal, reveal);
     void read.then((s) => {
-      if (folderPicks.current.started === folderPicksAtStart) {
+      if (folderPicksRef.current.started === folderPicksAtStart) {
         setFolder(s.projectFolder);
         const kept = composerMemory.project();
         if (kept !== null && kept.folder !== s.projectFolder) {
@@ -213,17 +213,17 @@ export function useTranscriptScroll({
       setRunConfigs(s.runConfigs ?? []);
       setRunConfigsLoaded(true);
       if (s.lastChatTarget) {
-        remembered.current = s.lastChatTarget;
+        rememberedRef.current = s.lastChatTarget;
       }
       // A draft that came back keeps who it was written for.
       const picked = composerMemory.drafts.has(NEW_CHAT_DRAFT)
         ? composerMemory.picked()
         : null;
       if (picked !== null) {
-        defaultDue.current = false;
+        defaultDueRef.current = false;
       }
       const start = picked ?? s.lastChatTarget;
-      if (start && !pickedHere.current.has('target')) {
+      if (start && !pickedHereRef.current.has('target')) {
         setTarget(start);
       }
       // settings.json is a file the user can edit, and the mode vocabulary
@@ -231,11 +231,11 @@ export function useTranscriptScroll({
       // generated enum rather than trusted into a run's approval setting.
       if (
         isChatApprovalMode(s.lastApprovalMode) &&
-        !pickedHere.current.has('approval')
+        !pickedHereRef.current.has('approval')
       ) {
         setApprovalMode(s.lastApprovalMode);
       }
-      if (!pickedHere.current.has('autoCompact')) {
+      if (!pickedHereRef.current.has('autoCompact')) {
         setAutoCompactPercent(s.lastAutoCompactPercent ?? null);
       }
     });
@@ -773,14 +773,14 @@ export function useTranscriptScroll({
    * on the DOM node rather than through state — the card is several memoized
    * shells deep and React leaves an attribute it does not manage alone.
    */
-  const revealMark = useRef<{
+  const revealMarkRef = useRef<{
     card: HTMLElement;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
   useEffect(
     () => () => {
-      if (revealMark.current !== null) {
-        clearTimeout(revealMark.current.timer);
+      if (revealMarkRef.current !== null) {
+        clearTimeout(revealMarkRef.current.timer);
       }
     },
     [],
@@ -791,16 +791,16 @@ export function useTranscriptScroll({
     if (!scroller || !card) {
       return;
     }
-    if (revealMark.current !== null) {
-      clearTimeout(revealMark.current.timer);
-      delete revealMark.current.card.dataset.revealed;
+    if (revealMarkRef.current !== null) {
+      clearTimeout(revealMarkRef.current.timer);
+      delete revealMarkRef.current.card.dataset.revealed;
     }
     card.dataset.revealed = 'true';
-    revealMark.current = {
+    revealMarkRef.current = {
       card,
       timer: setTimeout(() => {
         delete card.dataset.revealed;
-        revealMark.current = null;
+        revealMarkRef.current = null;
       }, JUMP_MARK_MS),
     };
     followingRef.current = false;

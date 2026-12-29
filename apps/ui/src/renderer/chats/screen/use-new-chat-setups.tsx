@@ -120,13 +120,13 @@ export function useNewChatSetups({
     partFromNewChat,
     moveDraft,
     setUnsentMessages,
-    refusedHere,
+    refusedHereRef,
   } = unsentParts;
   const { setError, error, listShowsItsFailure } = openRun;
   const {
     projectWorker,
-    listedNames,
-    defaultDue,
+    listedNamesRef,
+    defaultDueRef,
     changeTarget,
     changeApprovalMode,
     changeModel,
@@ -137,10 +137,10 @@ export function useNewChatSetups({
     targetAgentGone,
     brokenRecipient,
   } = recipient;
-  const { runConfigEdits } = agentFacts;
+  const { runConfigEditsRef } = agentFacts;
   const {
     projectFolder,
-    branchMove,
+    branchMoveRef,
     chooseConfigDir,
     chooseFolder,
     trackBranchMove,
@@ -199,17 +199,17 @@ export function useNewChatSetups({
   }, [offeredPrompt, composerMemory]);
 
   const goneProjectName = (id: string | null): string | null =>
-    id === null ? null : (listedNames.current.get(id) ?? null);
+    id === null ? null : (listedNamesRef.current.get(id) ?? null);
   const listedTeamName = (slug: string): string =>
-    listedNames.current.get(`team:${slug}`) ?? slug;
+    listedNamesRef.current.get(`team:${slug}`) ?? slug;
   const listedAgentName = (id: string): string =>
-    listedNames.current.get(`agent:${id}`) ?? id;
+    listedNamesRef.current.get(`agent:${id}`) ?? id;
   /** The new chat as its page stands. */
   const newChatPlace = useLatestCallback((): NewChatPlace => {
     const { projectId, source } = composerProject;
     const project = projects.find(({ id }) => id === projectId);
     const cwd = folder ?? projectFolder;
-    const move = branchMove.current;
+    const move = branchMoveRef.current;
     const setup = captureRunConfig({
       name: '',
       target,
@@ -265,7 +265,7 @@ export function useNewChatSetups({
   const editRunConfigs = useLatestCallback(
     (edit: (current: readonly RunConfig[]) => RunConfig[]): void => {
       const before = runConfigs;
-      const edits = runConfigEdits.current;
+      const edits = runConfigEditsRef.current;
       edits.started += 1;
       edits.open += 1;
       setRunConfigs(edit(before));
@@ -360,7 +360,7 @@ export function useNewChatSetups({
    */
   const seedComposerTarget = useLatestCallback(
     (seed: AppliedRunConfig): void => {
-      defaultDue.current = false;
+      defaultDueRef.current = false;
       if (seed.target === PROJECT_TARGET) {
         return;
       }
@@ -585,7 +585,7 @@ export function useNewChatSetups({
       sendAttempts.handOver(box, NEW_CHAT_DRAFT);
       setUnsentMessages((held) => held.filter((entry) => entry.box !== box));
       if (reason !== null) {
-        refusedHere.current = { place, reason, shown: null };
+        refusedHereRef.current = { place, reason, shown: null };
       }
       setComposerFocusRequests((n) => n + 1);
     },

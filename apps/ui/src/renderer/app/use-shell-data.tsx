@@ -39,7 +39,7 @@ export function useShellData({
   const whatsNew = useWhatsNew(CHANGELOG);
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideSettled, setGuideSettled] = useState(false);
-  const guideChecked = useRef(false);
+  const guideCheckedRef = useRef(false);
   const clientRef = useRef<DaemonClient | null>(null);
   // One set of clients per launch handle. Built here rather than inside the
   // panel so a toggle does not construct five API objects, and so the UI error
@@ -108,7 +108,7 @@ export function useShellData({
     clientRef,
     capabilities,
     setGuideOpen,
-    guideChecked,
+    guideCheckedRef,
     whatsNew,
     setGuideSettled,
     guideSettled,

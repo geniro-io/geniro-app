@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 
 import { LoadingState } from '../components/load-state';
-import { useWrittenRef } from '../components/use-latest-ref';
+import { useWrittenRef } from '../components/use-written-ref';
 import { OpenTeamPage } from './screen/open-team-page';
 import { TeamOpeningPage } from './screen/team-opening-page';
 import type { TeamsLater } from './screen/teams-later';

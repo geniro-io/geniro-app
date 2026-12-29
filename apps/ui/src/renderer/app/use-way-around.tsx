@@ -4,6 +4,7 @@ import { useWayBackOf } from '../components/came-from';
 import { type AppView, navItem } from '../components/nav-rail';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import { useWrittenRef } from '../components/use-written-ref';
 import type { ProjectPart } from '../projects/project-detail';
 import type { SettingsSection } from '../settings/Settings';
 import { SETTINGS_PAGE_BACK_OWNER } from '../settings/settings-sections';
@@ -67,17 +68,17 @@ export function useWayAround({
     },
     { stackedOwners: SETTINGS_BACK_OWNERS },
   );
-  const projectPart = useRef<ProjectPart | null>(null);
+  const projectPartRef = useRef<ProjectPart | null>(null);
   const noteProjectPart = useLatestCallback(
     (part: ProjectPart | null): void => {
-      projectPart.current = part;
+      projectPartRef.current = part;
     },
     [],
   );
   const [shownTeamSlug, setShownTeamSlug] = useState<string | null>(null);
-  const shownCard = useRef<ShownCard | null>(null);
+  const shownCardRef = useRef<ShownCard | null>(null);
   const noteShownCard = useLatestCallback((card: ShownCard | null): void => {
-    shownCard.current = card;
+    shownCardRef.current = card;
   }, []);
   /** Shows again the screen a link was pressed on; an item a page still shows is not opened a second time. */
   const showAgain = useLatestCallback(
@@ -90,7 +91,7 @@ export function useWayAround({
       if (at.view === 'projects') {
         setProjectRequest({ projectId: at.id, section: at.part });
       }
-      if (at.card !== null && at.card.taskId !== shownCard.current?.taskId) {
+      if (at.card !== null && at.card.taskId !== shownCardRef.current?.taskId) {
         const { projectId, taskId, within } = at.card;
         setBoardProjectRequest({ projectId, taskId, within });
       }
@@ -129,9 +130,9 @@ export function useWayAround({
       settings: settingsSectionOpen ? settingsSection : null,
     };
     const card =
-      view === 'tasks' || view === 'initiatives' ? shownCard.current : null;
+      view === 'tasks' || view === 'initiatives' ? shownCardRef.current : null;
     const id = card?.taskId ?? shown[view] ?? null;
-    const part = projectPart.current;
+    const part = projectPartRef.current;
     const page = navItem(view).label;
     return {
       view,
@@ -142,10 +143,13 @@ export function useWayAround({
       go: () => showAgain({ view, id, part, card }),
     };
   });
-  settingsWayBackRef.current = useWayBackOf(
-    cameFrom,
-    'settings',
-    view === 'settings' && settingsSectionOpen ? settingsSection : null,
+  useWrittenRef(
+    settingsWayBackRef,
+    useWayBackOf(
+      cameFrom,
+      'settings',
+      view === 'settings' && settingsSectionOpen ? settingsSection : null,
+    ),
   );
 
   return {

@@ -24,16 +24,16 @@ export function useRunSettings({
   const { chatApi } = shell;
   const { activeRunId, setError, activeRunIdRef, patchRuns, runRowOf } =
     openRun;
-  const { lateFailures, settleSettingsChange, rememberConfigDir } =
+  const { lateFailuresRef, settleSettingsChange, rememberConfigDir } =
     composerFolder;
 
   useEffect(() => {
     if (activeRunId === null) {
       return;
     }
-    const late = lateFailures.current.get(activeRunId);
+    const late = lateFailuresRef.current.get(activeRunId);
     if (late !== undefined) {
-      lateFailures.current.delete(activeRunId);
+      lateFailuresRef.current.delete(activeRunId);
       setError(late);
     }
   }, [activeRunId, setError]);

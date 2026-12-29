@@ -61,7 +61,7 @@ export function useMemberSettings({
     activeSlug,
   } = teamFile;
   const { setSelection, section, homeSlug } = pageState;
-  const { setError, openGeneration } = loadingParts;
+  const { setError, openGenerationRef } = loadingParts;
   const { members, teamHealth, setSignInRefresh } = savingParts;
   const { selected, patchMember } = editParts;
 
@@ -182,9 +182,9 @@ export function useMemberSettings({
       return;
     }
     const { agent, id } = selected;
-    const generation = openGeneration.current;
+    const generation = openGenerationRef.current;
     const chosen = await profileSources.browse(agent);
-    if (chosen === null || openGeneration.current !== generation) {
+    if (chosen === null || openGenerationRef.current !== generation) {
       return;
     }
     patchMember(id, { configDir: chosen });

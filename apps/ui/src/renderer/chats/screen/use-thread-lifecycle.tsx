@@ -9,6 +9,7 @@ import {
   useArchiveThread,
 } from '../../components/archive-thread-dialog';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { useWrittenRef } from '../../components/use-written-ref';
 import { daemonErrorCode, daemonErrorDetail } from '../../daemon-api';
 import { currentRunSettings } from '../../run-settings';
 import { clearFailureFrom, stripFailureOf } from '../../strip-failure';
@@ -122,7 +123,7 @@ export function useThreadLifecycle({
     setComposerProject,
     setAppliedConfig,
   } = choices;
-  const { leaveNewChat, newChatVisit, onRunMissedRef } = unsentParts;
+  const { leaveNewChat, newChatVisitRef, onRunMissedRef } = unsentParts;
   const {
     activeRunIdRef,
     phoneListPage,
@@ -145,7 +146,7 @@ export function useThreadLifecycle({
     dropRun,
     refileChangedRuns,
   } = openRun;
-  const { defaultDue, changeTarget, teamNames } = recipient;
+  const { defaultDueRef, changeTarget, teamNames } = recipient;
   const { identities, refreshGroups } = runGroups;
   const {
     deleting,
@@ -271,7 +272,7 @@ export function useThreadLifecycle({
   const shownPlace = useLatestCallback((): string => {
     const box = shownBox();
     return box === NEW_CHAT_DRAFT
-      ? `${NEW_CHAT_DRAFT}:${newChatVisit.current}`
+      ? `${NEW_CHAT_DRAFT}:${newChatVisitRef.current}`
       : (box ?? '');
   }, []);
 
@@ -436,7 +437,7 @@ export function useThreadLifecycle({
       return;
     }
     if (newChatUntouched() && composerMemory.picked() === null) {
-      defaultDue.current = true;
+      defaultDueRef.current = true;
       setDefaultAsk((count) => count + 1);
     }
     setComposerProject((current) => {
@@ -730,13 +731,13 @@ export function useThreadLifecycle({
     () => client.onRunDeleted(forgetDeletedRun),
     [client, forgetDeletedRun],
   );
-  onRunMissedRef.current = (runId, outcome): void => {
+  useWrittenRef(onRunMissedRef, (runId, outcome): void => {
     if (outcome === 'deleted') {
       forgetDeletedRun(runId);
     } else if (activeRunIdRef.current === runId) {
       closeOpenThread();
     }
-  };
+  });
   /** A thread deleted while this page was closed or cut off leaves its Reply here, with no announce to say so. */
   const forgetRepliesOfDeletedRuns = useLatestCallback(async () => {
     for (const runId of storedReplyRunIds()) {

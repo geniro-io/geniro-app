@@ -40,7 +40,7 @@ export function useTeamLoading({
     activeSlug,
     apis,
     api,
-    heldOrder,
+    heldOrderRef,
     started,
     teamStore,
     setActiveSlug,
@@ -50,10 +50,10 @@ export function useTeamLoading({
     opening,
     builderChat,
     deleting,
-    openAsk,
+    openAskRef,
     setOpening,
     loadedHashRef,
-    savedName,
+    savedNameRef,
     holdStale,
     setSelection,
     setCreateOpen,
@@ -65,25 +65,25 @@ export function useTeamLoading({
   } = pageState;
 
   const narrow = useNarrowViewport();
-  const launchClaimed = useRef<TeamLaunch | null>(null);
+  const launchClaimedRef = useRef<TeamLaunch | null>(null);
   const [firstTeam, setFirstTeam] = useState<TeamLaunch | null>(null);
   /** The first team, made, while its chat has not opened yet. */
   const [firstTeamMade, setFirstTeamMade] = useState<string | null>(null);
-  const openClaimed = useRef<string | null>(null);
+  const openClaimedRef = useRef<string | null>(null);
   /** A requested team waiting on the "Leave without saving?" answer. */
-  const openAfterLeave = useRef<string | null>(null);
+  const openAfterLeaveRef = useRef<string | null>(null);
   const [leavePrompt, setLeavePrompt] = useState(false);
   // Bumped every time the builder is pointed at a different team. A request
   // that resolves after it moved must not write its answer onto the team
   // open now.
-  const openGeneration = useRef(0);
+  const openGenerationRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
-  const refusedNewTeam = useRef<string | null>(null);
+  const refusedNewTeamRef = useRef<string | null>(null);
   /** The opened copy whose save as a new team is still unanswered. */
-  const savingAsNew = useRef<number | null>(null);
+  const savingAsNewRef = useRef<number | null>(null);
   const [newTeamSave, setNewTeamSave] = useState<number | null>(null);
   useEffect(() => {
-    setError((shown) => (shown === refusedNewTeam.current ? null : shown));
+    setError((shown) => (shown === refusedNewTeamRef.current ? null : shown));
   }, [team]);
   /** The team on its opening page whose file does not load. */
   const broken = useLiveValueFact(library, (entries) =>
@@ -113,18 +113,18 @@ export function useTeamLoading({
     onOpened: () => builderChat.refresh(),
   });
   /** The error a failed autosave showed, dropped once that write stops mattering. */
-  const saveError = useRef<string | null>(null);
+  const saveErrorRef = useRef<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   /** The library read's own failure, which its next successful read takes back. */
-  const listError = useRef<string | null>(null);
+  const listErrorRef = useRef<string | null>(null);
   const listFailed = useLatestCallback((err: unknown): void => {
-    listError.current = describeDaemonError(err);
-    setError(listError.current);
+    listErrorRef.current = describeDaemonError(err);
+    setError(listErrorRef.current);
   }, []);
   const listRead = useLatestCallback((): void => {
-    const failed = listError.current;
-    listError.current = null;
+    const failed = listErrorRef.current;
+    listErrorRef.current = null;
     setError((shown) => (shown === failed ? null : shown));
   }, []);
 
@@ -138,9 +138,9 @@ export function useTeamLoading({
     ]);
     const { entries, order } = inHeldOrder(
       [...listed, ...unread],
-      heldOrder.current,
+      heldOrderRef.current,
     );
-    heldOrder.current = order;
+    heldOrderRef.current = order;
     library.set((held) =>
       held === null ? entries : keepIfSame(held, entries),
     );
@@ -166,7 +166,7 @@ export function useTeamLoading({
     if (!active) {
       return;
     }
-    heldOrder.current = [];
+    heldOrderRef.current = [];
     void refreshList();
   }, [active, refreshList]);
 
@@ -190,12 +190,12 @@ export function useTeamLoading({
 
   /** Draws `slug`'s page unless a team is open; `current` turns false once another open or Back replaced this one. */
   const startOpening = useLatestCallback((slug: string): (() => boolean) => {
-    openAsk.current += 1;
-    const asked = openAsk.current;
+    openAskRef.current += 1;
+    const asked = openAskRef.current;
     if (teamStore.get() === null) {
       setOpening({ slug, error: null });
     }
-    return () => openAsk.current === asked;
+    return () => openAskRef.current === asked;
   }, []);
 
   const openTeam = useLatestCallback(
@@ -214,9 +214,9 @@ export function useTeamLoading({
         }
         setOpening(null);
         later.current.pendingTexts.commitAll();
-        openGeneration.current += 1;
+        openGenerationRef.current += 1;
         loadedHashRef.current = read.hash;
-        savedName.current = loaded.team.name;
+        savedNameRef.current = loaded.team.name;
         holdStale(false);
         setActiveSlug(slug);
         loadTeam(loaded);
@@ -243,11 +243,11 @@ export function useTeamLoading({
 
   const wayBack = useWayBack('teams', activeSlug ?? opening?.slug ?? null);
   /** The leave under way is Back's, so it ends where the team was opened from. */
-  const returning = useRef(false);
+  const returningRef = useRef(false);
   /** Clear the builder and return to the library. Callers flush first. */
   const backToLibrary = useLatestCallback((): void => {
-    openGeneration.current += 1;
-    openAsk.current += 1;
+    openGenerationRef.current += 1;
+    openAskRef.current += 1;
     setOpening(null);
     setActiveSlug(null);
     loadTeam(null);
@@ -262,39 +262,39 @@ export function useTeamLoading({
     setIndependentAsked(false);
     setExporting(false);
     setLeavePrompt(false);
-    heldOrder.current = [];
+    heldOrderRef.current = [];
     void refreshList();
-    if (returning.current) {
-      returning.current = false;
+    if (returningRef.current) {
+      returningRef.current = false;
       wayBack?.go();
     }
   }, [refreshList]);
 
   return {
-    openGeneration,
+    openGenerationRef,
     error,
     setError,
     refreshList,
-    saveError,
+    saveErrorRef,
     setNotice,
-    savingAsNew,
-    refusedNewTeam,
+    savingAsNewRef,
+    refusedNewTeamRef,
     setNewTeamSave,
     openTeam,
     backToLibrary,
     setLeavePrompt,
-    returning,
+    returningRef,
     startOpening,
     readLibrary,
     listFailed,
     broken,
-    launchClaimed,
+    launchClaimedRef,
     setFirstTeam,
     setFirstTeamMade,
     firstTeam,
     firstTeamMade,
-    openClaimed,
-    openAfterLeave,
+    openClaimedRef,
+    openAfterLeaveRef,
     narrow,
     leavePrompt,
     changeChat,

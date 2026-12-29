@@ -4,7 +4,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
-import { useWrittenRef } from '../components/use-latest-ref';
+import { useWrittenRef } from '../components/use-written-ref';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { stripMessageOf } from '../strip-failure';
 import { BrowserColumn } from './browser/browser-column';

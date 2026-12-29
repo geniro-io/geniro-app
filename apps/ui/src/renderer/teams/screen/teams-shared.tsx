@@ -35,7 +35,7 @@ export function stageErrorsOf(team: Team): StageIssue[] {
 /** Everything the daemon would refuse about a team as it stands. `count` leaves the stages out: a team is saved without the ones it cannot take. */
 export function problemsOf(
   team: Team,
-  blocksOnDisk: readonly InstructionBlock[],
+  blocksOnDiskRef: readonly InstructionBlock[],
 ) {
   const checked = validateTeam(team);
   const shape = {
@@ -45,7 +45,7 @@ export function problemsOf(
   const memberIssues = new Map(
     team.members.map((member) => [member.id, validateMember(member)]),
   );
-  const repeats = repeatedBlockIssues(team.instructionBlocks, blocksOnDisk);
+  const repeats = repeatedBlockIssues(team.instructionBlocks, blocksOnDiskRef);
   const blockIssues = new Map(
     team.instructionBlocks.map((block) => [
       block.id,

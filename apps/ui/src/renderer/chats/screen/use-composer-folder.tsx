@@ -73,14 +73,14 @@ export function useComposerFolder({
   const { unsentMessages, leaveSending } = unsentParts;
   const { setError, activeRunId, activeRunIdRef } = openRun;
   const {
-    pickedHere,
-    listedNames,
+    pickedHereRef,
+    listedNamesRef,
     targetGone,
-    defaultDue,
+    defaultDueRef,
     applyProjectDefault,
   } = recipient;
   const {
-    folderPicks,
+    folderPicksRef,
     readFolderSettings,
     composerApprovalCapability,
     composerConfigDirUnavailableReason,
@@ -97,7 +97,7 @@ export function useComposerFolder({
       );
       setRecentFolders(next);
       setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
-      const picks = folderPicks.current;
+      const picks = folderPicksRef.current;
       picks.started += 1;
       picks.open += 1;
       const written = (): void => {
@@ -160,7 +160,7 @@ export function useComposerFolder({
     [folder, chooseFolder, recentFolders, projectFolder],
   );
   /** The branch change still under way in a folder, and whether it went through. */
-  const branchMove = useRef<{
+  const branchMoveRef = useRef<{
     cwd: string;
     branch: string | null;
     done: Promise<boolean>;
@@ -168,10 +168,10 @@ export function useComposerFolder({
   const trackBranchMove = useLatestCallback(
     (cwd: string, branch: string | null, done: Promise<boolean>): void => {
       const move = { cwd, branch, done };
-      branchMove.current = move;
+      branchMoveRef.current = move;
       void done.finally(() => {
-        if (branchMove.current === move) {
-          branchMove.current = null;
+        if (branchMoveRef.current === move) {
+          branchMoveRef.current = null;
         }
       });
     },
@@ -184,7 +184,9 @@ export function useComposerFolder({
    */
   const branchSettled = useLatestCallback(
     async (cwd: string): Promise<boolean> =>
-      branchMove.current?.cwd === cwd ? await branchMove.current.done : true,
+      branchMoveRef.current?.cwd === cwd
+        ? await branchMoveRef.current.done
+        : true,
     [],
   );
   const hasStartFolder = Boolean(folder) || projectFolder !== '';
@@ -247,7 +249,7 @@ export function useComposerFolder({
    */
   const chooseConfigDir = useLatestCallback(
     (agent: CliKind, chosen: string | null): void => {
-      pickedHere.current.add('target');
+      pickedHereRef.current.add('target');
       editPicks('configDirs', (kept) => withEntry(kept, agent, chosen));
       if (chosen !== null) {
         rememberConfigDir(agent, chosen);
@@ -362,7 +364,7 @@ export function useComposerFolder({
     projectRefs !== null &&
     composerProject.projectId !== null &&
     (composerProject.source !== 'folder' ||
-      listedNames.current.has(composerProject.projectId)) &&
+      listedNamesRef.current.has(composerProject.projectId)) &&
     !projectRefs.some((project) => project.id === composerProject.projectId);
   /**
    * The new chat's team or project was deleted. An empty box falls back to the
@@ -397,7 +399,7 @@ export function useComposerFolder({
       (chosenProjectGone || composerProject.source === 'folder') &&
       composerMemory.picked() === null
     ) {
-      defaultDue.current = true;
+      defaultDueRef.current = true;
     }
     if (chosenProjectGone) {
       setComposerProject(FOLDER_PROJECT);
@@ -410,7 +412,7 @@ export function useComposerFolder({
 
   const folderProjectFor = composerProject.source === 'folder' ? folder : null;
   /** The folder last resolved to a project, so a default waits for this folder's. */
-  const resolvedFolder = useRef<{
+  const resolvedFolderRef = useRef<{
     folder: string;
     projectId: string | null;
   } | null>(null);
@@ -422,7 +424,7 @@ export function useComposerFolder({
     let live = true;
     const settle = (projectId: string | null): void => {
       if (live) {
-        resolvedFolder.current = { folder: folderProjectFor, projectId };
+        resolvedFolderRef.current = { folder: folderProjectFor, projectId };
         setComposerProject((current) =>
           current.source === 'folder'
             ? { projectId, source: 'folder' }
@@ -439,18 +441,18 @@ export function useComposerFolder({
     };
   }, [apis, folderProjectFor, projects]);
   useEffect(() => {
-    if (!defaultDue.current || projectRefs === null || !settingsRead) {
+    if (!defaultDueRef.current || projectRefs === null || !settingsRead) {
       return;
     }
     if (
       composerProject.source === 'folder' &&
       (folder === null ||
-        resolvedFolder.current?.folder !== folder ||
-        resolvedFolder.current.projectId !== composerProject.projectId)
+        resolvedFolderRef.current?.folder !== folder ||
+        resolvedFolderRef.current.projectId !== composerProject.projectId)
     ) {
       return;
     }
-    defaultDue.current = false;
+    defaultDueRef.current = false;
     applyProjectDefault(composerProject.projectId);
   }, [
     defaultAsk,
@@ -489,7 +491,7 @@ export function useComposerFolder({
   );
 
   /** What failed in a thread that was not open, a settings change or its first message, by run id: said once that thread opens. */
-  const lateFailures = useRef(new Map<string, StripFailure>());
+  const lateFailuresRef = useRef(new Map<string, StripFailure>());
   /** How a settings change of `runId` ended: the strip belongs to the open thread, so another thread's refusal waits for its own. */
   const settleSettingsChange = useLatestCallback(
     (runId: string, source: string, failure: StripFailure | null): void => {
@@ -497,7 +499,7 @@ export function useComposerFolder({
         setError(failure ?? clearFailureFrom(source));
         return;
       }
-      const late = lateFailures.current;
+      const late = lateFailuresRef.current;
       if (failure !== null) {
         late.set(runId, failure);
       } else if (late.get(runId)?.source === source) {
@@ -508,7 +510,7 @@ export function useComposerFolder({
   );
 
   return {
-    lateFailures,
+    lateFailuresRef,
     settleSettingsChange,
     rememberConfigDir,
     offeredEffort,
@@ -521,7 +523,7 @@ export function useComposerFolder({
     setDefaultAsk,
     recipientGone,
     projectFolder,
-    branchMove,
+    branchMoveRef,
     chooseConfigDir,
     chooseFolder,
     trackBranchMove,

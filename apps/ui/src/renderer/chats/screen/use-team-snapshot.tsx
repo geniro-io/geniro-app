@@ -89,14 +89,14 @@ export function useTeamSnapshot({
     setRunStageDefinitions(null);
     setError(clearFailureFrom(TEAM_SNAPSHOT_SOURCE));
   }, [activeRun?.id, activeRun?.teamId]);
-  const { unread: snapshotUnread, attempt: snapshotAttempt } = useUnread();
+  const { unread: snapshotUnreadRef, attempt: snapshotAttempt } = useUnread();
   const activeTeamHash = activeRun?.teamHash ?? null;
-  const runSnapshots = useRef(new Map<string, typeof wfNodes>());
+  const runSnapshotsRef = useRef(new Map<string, typeof wfNodes>());
   useEffect(() => {
     let cancelled = false;
     const teamId = activeRun?.teamId;
     const runId = activeRun?.id;
-    snapshotUnread.current = Boolean(teamId && runId);
+    snapshotUnreadRef.current = Boolean(teamId && runId);
     if (!teamId || !runId) {
       setWfNodes({
         agents: [],
@@ -107,7 +107,7 @@ export function useTeamSnapshot({
       });
       return;
     }
-    const seen = runSnapshots.current.get(runId);
+    const seen = runSnapshotsRef.current.get(runId);
     if (seen !== undefined) {
       setWfNodes(seen);
       setSnapshotRunId(runId);
@@ -130,17 +130,17 @@ export function useTeamSnapshot({
           profileNames,
           leadTakesApproval,
         };
-        runSnapshots.current.delete(runId);
-        runSnapshots.current.set(runId, read);
-        if (runSnapshots.current.size > RUN_SNAPSHOTS_KEPT) {
-          runSnapshots.current.delete(
-            runSnapshots.current.keys().next().value!,
+        runSnapshotsRef.current.delete(runId);
+        runSnapshotsRef.current.set(runId, read);
+        if (runSnapshotsRef.current.size > RUN_SNAPSHOTS_KEPT) {
+          runSnapshotsRef.current.delete(
+            runSnapshotsRef.current.keys().next().value!,
           );
         }
         setWfNodes(read);
         setSnapshotRunId(runId);
         setRunStageDefinitions(team.stages ?? null);
-        snapshotUnread.current = false;
+        snapshotUnreadRef.current = false;
         setError(clearFailureFrom(TEAM_SNAPSHOT_SOURCE));
       })
       .catch((err: unknown) => {
@@ -160,7 +160,7 @@ export function useTeamSnapshot({
         // let the banner offer the way out, instead of pasting a 404 body
         // under a caption about "terminal targets".
         if (daemonErrorStatus(err) === 404) {
-          snapshotUnread.current = false;
+          snapshotUnreadRef.current = false;
           setMissingTeam(teamId);
           const agentId = agentIdOfTeamId(teamId);
           const gone =

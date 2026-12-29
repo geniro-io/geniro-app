@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind } from '../../../shared/contracts';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { useWrittenRef } from '../../components/use-written-ref';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { stripFailureOf } from '../../strip-failure';
 import { useMemberRegistryServers } from '../../teams/use-node-mcp';
@@ -124,7 +125,7 @@ export function useThreadSignIns({
   // every render of the listing hook — the poll is keyed on identity, and a
   // fresh callback each tick is how one ends up never firing.
   const mcpRefreshRef = useRef<() => void>(() => undefined);
-  mcpRefreshRef.current = mcp.refresh;
+  useWrittenRef(mcpRefreshRef, mcp.refresh);
   // The NARROW re-read, for the sign-in flow alone. The daemon settles a
   // server sign-in only once its own health poll has seen the server
   // connected (`verifying` → `succeeded`), so this one read is the listing
@@ -159,7 +160,7 @@ export function useThreadSignIns({
   // under the requested one describes a different account's server. Its own
   // doc block records what that mismatch cost the last time (15 servers against
   // 50), and an answer landed under the wrong key would simply never be seen.
-  mcpRecheckRef.current = (server: string): void => {
+  useWrittenRef(mcpRecheckRef, (server: string): void => {
     // The SIGN-IN's own scope — the CLI and the profile the flow actually ran
     // under — never the run's. They are the same thing in a 1:1 chat and
     // different in every team run, whose agents carry profiles of their
@@ -177,7 +178,7 @@ export function useThreadSignIns({
       { agent: target.kind, configDir: target.configDir },
       server,
     );
-  };
+  });
 
   /**
    * Take the panel down once the LISTING says the server is authorized.
@@ -356,7 +357,7 @@ export function useThreadSignIns({
     [runAccounts, transcriptRows],
   );
   const runSignIns = useRunSignIns(apis.cliAuth, askedAccounts, client);
-  signInsRefreshRef.current = runSignIns.refresh;
+  useWrittenRef(signInsRefreshRef, runSignIns.refresh);
   const recheckSavedLogin = useLatestCallback(
     async ({
       agent,

@@ -44,14 +44,14 @@ const drawnFacts = new WeakMap<Team, string>();
  */
 function drawnFactsOf(
   team: Team | null,
-  blocksOnDisk: readonly InstructionBlock[],
+  blocksOnDiskRef: readonly InstructionBlock[],
 ): string {
   if (team === null) {
     return '';
   }
   let facts = drawnFacts.get(team);
   if (facts === undefined) {
-    const problems = problemsOf(team, blocksOnDisk);
+    const problems = problemsOf(team, blocksOnDiskRef);
     facts = JSON.stringify([
       {
         ...team,
@@ -100,7 +100,7 @@ export function useOpenTeamFile({ screen }: { screen: TeamsScreen }) {
    * The places the library's cards keep while it stays on view; emptied each
    * time it comes back into view, so the next read sorts it afresh.
    */
-  const heldOrder = useRef<readonly string[]>([]);
+  const heldOrderRef = useRef<readonly string[]>([]);
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   useEffect(() => {
     onTeamShown?.(activeSlug);
@@ -112,49 +112,50 @@ export function useOpenTeamFile({ screen }: { screen: TeamsScreen }) {
    */
   const teamStore = useOwnLiveValue<Team | null>(null);
   /** The same team as its file: `teamStore` holds what it runs. */
-  const openFile = useRef<OpenTeam | null>(null);
-  const blocksOnDisk = useRef<readonly InstructionBlock[]>([]);
+  const openFileRef = useRef<OpenTeam | null>(null);
+  const blocksOnDiskRef = useRef<readonly InstructionBlock[]>([]);
   /** The team as it was last read or written: what the team keeps running with. */
-  const onDisk = useRef<OpenTeam | null>(null);
+  const onDiskRef = useRef<OpenTeam | null>(null);
   useLiveValueFact(
     teamStore,
     (held) =>
-      drawnFactsOf(held, blocksOnDisk.current) + layerFactsOf(openFile.current),
+      drawnFactsOf(held, blocksOnDiskRef.current) +
+      layerFactsOf(openFileRef.current),
   );
   const [, setLoads] = useState(0);
   const team = teamStore.get();
   const started = team !== null;
   /** The meta a refused Save of Edit team replaced, put back when that dialog is dropped. */
-  const metaBeforeRename = useRef<TeamMeta | null>(null);
+  const metaBeforeRenameRef = useRef<TeamMeta | null>(null);
   const loadTeam = (
     next: OpenTeam | null,
     /** The file it was read from, when edits stand over it. */
     read: OpenTeam | null = next,
   ): void => {
-    metaBeforeRename.current = null;
-    blocksOnDisk.current = next?.team.instructionBlocks ?? [];
-    onDisk.current = read;
-    openFile.current = next;
+    metaBeforeRenameRef.current = null;
+    blocksOnDiskRef.current = next?.team.instructionBlocks ?? [];
+    onDiskRef.current = read;
+    openFileRef.current = next;
     teamStore.set(next?.team ?? null);
     setLoads((count) => count + 1);
   };
 
   return {
-    openFile,
+    openFileRef,
     activeSlug,
     apis,
     api,
     started,
     team,
     library,
-    heldOrder,
+    heldOrderRef,
     teamStore,
     setActiveSlug,
     loadTeam,
-    onDisk,
+    onDiskRef,
     capabilities,
-    blocksOnDisk,
-    metaBeforeRename,
+    blocksOnDiskRef,
+    metaBeforeRenameRef,
     capabilitiesLoading,
   };
 }

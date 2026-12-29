@@ -49,14 +49,14 @@ export function useTeamPageState({
   later: RefObject<TeamsLater>;
 }) {
   const { client, active } = screen;
-  const { openFile, activeSlug, apis, api } = teamFile;
+  const { openFileRef, activeSlug, apis, api } = teamFile;
 
   /** The team a press asked for, drawn as its page at once while the daemon reads it. */
   const [opening, setOpening] = useState<{
     slug: string;
     error: string | null;
   } | null>(null);
-  const openAsk = useRef(0);
+  const openAskRef = useRef(0);
   const [selection, setSelection] = useState<Selection>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -88,7 +88,7 @@ export function useTeamPageState({
       live = false;
     };
   }, [analyzeOpen, cliDetections]);
-  const opened = openFile.current;
+  const opened = openFileRef.current;
   const basedOn = opened?.basedOn ?? null;
   const baseName =
     opened === null || basedOn === null ? null : (opened.under.name ?? basedOn);
@@ -143,7 +143,7 @@ export function useTeamPageState({
    */
   const loadedHashRef = useRef<string | null>(null);
   /** The name the file holds, which a based team's save writes apart from its differences. */
-  const savedName = useRef<string | null>(null);
+  const savedNameRef = useRef<string | null>(null);
   /** The file changed under edits the editor still holds; autosave holds off until Reload. */
   const [staleCopy, setStaleCopy] = useState(false);
   const staleRef = useRef(false);
@@ -181,10 +181,10 @@ export function useTeamPageState({
     opening,
     builderChat,
     deleting,
-    openAsk,
+    openAskRef,
     setOpening,
     loadedHashRef,
-    savedName,
+    savedNameRef,
     holdStale,
     setSelection,
     setCreateOpen,

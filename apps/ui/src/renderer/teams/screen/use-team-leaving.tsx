@@ -26,7 +26,7 @@ export function useTeamLeaving({
   savingParts: TeamSavingPart;
   later: RefObject<TeamsLater>;
 }) {
-  const { api, library, teamStore, metaBeforeRename, activeSlug } = teamFile;
+  const { api, library, teamStore, metaBeforeRenameRef, activeSlug } = teamFile;
   const {
     setOpening,
     opening,
@@ -39,7 +39,7 @@ export function useTeamLeaving({
   const {
     backToLibrary,
     setLeavePrompt,
-    returning,
+    returningRef,
     startOpening,
     setError,
     readLibrary,
@@ -47,7 +47,7 @@ export function useTeamLeaving({
     listFailed,
     broken,
     refreshList,
-    openGeneration,
+    openGenerationRef,
   } = loadingParts;
   const { flushTeam, writeEdits } = savingParts;
 
@@ -64,11 +64,11 @@ export function useTeamLeaving({
     return false;
   }, [flushTeam, backToLibrary]);
   const goUp = (): void => {
-    returning.current = false;
+    returningRef.current = false;
     void leaveToLibrary();
   };
   const goBack = (): void => {
-    returning.current = true;
+    returningRef.current = true;
     void leaveToLibrary();
   };
 
@@ -102,10 +102,10 @@ export function useTeamLeaving({
   );
 
   // A team that would not open opens by itself once its file is repaired.
-  const wasBroken = useRef<string | null>(null);
+  const wasBrokenRef = useRef<string | null>(null);
   useEffect(() => {
-    const repaired = wasBroken.current;
-    wasBroken.current = broken?.slug ?? null;
+    const repaired = wasBrokenRef.current;
+    wasBrokenRef.current = broken?.slug ?? null;
     if (
       repaired !== null &&
       broken === undefined &&
@@ -130,7 +130,7 @@ export function useTeamLeaving({
       if (current === null) {
         return;
       }
-      metaBeforeRename.current ??= {
+      metaBeforeRenameRef.current ??= {
         name: current.name,
         description: current.description,
       };
@@ -138,7 +138,7 @@ export function useTeamLeaving({
       try {
         setMeta(meta);
         if (await writeEdits()) {
-          metaBeforeRename.current = null;
+          metaBeforeRenameRef.current = null;
           setRenameOpen(false);
         }
       } finally {
@@ -149,8 +149,8 @@ export function useTeamLeaving({
   );
 
   const closeRename = (): void => {
-    const before = metaBeforeRename.current;
-    metaBeforeRename.current = null;
+    const before = metaBeforeRenameRef.current;
+    metaBeforeRenameRef.current = null;
     if (before !== null) {
       setMeta(before);
     }
@@ -199,14 +199,14 @@ export function useTeamLeaving({
       return;
     }
     const onItsPage = (activeSlug ?? opening?.slug) === question.slug;
-    const generation = openGeneration.current;
+    const generation = openGenerationRef.current;
     setDeleting(true);
     try {
       if (!(await deleteTeam(question))) {
         return;
       }
       teamDelete.close();
-      if (onItsPage && openGeneration.current === generation) {
+      if (onItsPage && openGenerationRef.current === generation) {
         backToLibrary();
       }
     } finally {

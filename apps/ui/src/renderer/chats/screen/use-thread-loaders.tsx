@@ -91,13 +91,15 @@ export function useThreadLoaders({
    * the base. Returns a ready `data:` URL — the CSP is `img-src 'self' data:`,
    * which is the other half of why an `<img src="file://…">` never rendered.
    */
-  const knownImages = useRef(new Map<string, HeldImage>());
+  const knownImagesRef = useRef(new Map<string, HeldImage>());
   // One object per opening of a thread: a picture that landed in this one keeps its preview frame.
   const opening = useMemo(() => ({ runId: activeRunId }), [activeRunId]);
   const rememberImage = (key: string, image: HeldImage): void => {
-    knownImages.current.set(key, image);
-    if (knownImages.current.size > KNOWN_IMAGES_KEPT) {
-      knownImages.current.delete(knownImages.current.keys().next().value!);
+    knownImagesRef.current.set(key, image);
+    if (knownImagesRef.current.size > KNOWN_IMAGES_KEPT) {
+      knownImagesRef.current.delete(
+        knownImagesRef.current.keys().next().value!,
+      );
     }
   };
   const loadMarkdownImage = useLatestCallback(
@@ -107,7 +109,7 @@ export function useThreadLoaders({
         throw new Error('no run to resolve this image against');
       }
       const key = `${runId}\n${path}`;
-      const seen = knownImages.current.get(key);
+      const seen = knownImagesRef.current.get(key);
       if (seen !== undefined && seen.url !== null) {
         return seen.url;
       }
@@ -127,7 +129,7 @@ export function useThreadLoaders({
       } catch (err) {
         const code = daemonErrorCode(err);
         if (code === null || !code.startsWith('IMAGE_')) {
-          return () => void knownImages.current.delete(key);
+          return () => void knownImagesRef.current.delete(key);
         }
         const refusal =
           code === 'IMAGE_NOT_FOUND' ? 'file not found' : 'can’t be shown here';
@@ -151,14 +153,14 @@ export function useThreadLoaders({
     },
     [chatApi],
   );
-  const knownSurfaces = useRef(new Map<string, SurfaceDto>());
+  const knownSurfacesRef = useRef(new Map<string, SurfaceDto>());
   const readSurfaceAhead = useLatestCallback(
     async (runId: string, surfaceId: string): Promise<void> => {
       const surface = await chatApi.readSurface({ runId, surfaceId });
-      knownSurfaces.current.set(`${runId}\n${surfaceId}`, surface);
-      if (knownSurfaces.current.size > KNOWN_IMAGES_KEPT) {
-        knownSurfaces.current.delete(
-          knownSurfaces.current.keys().next().value!,
+      knownSurfacesRef.current.set(`${runId}\n${surfaceId}`, surface);
+      if (knownSurfacesRef.current.size > KNOWN_IMAGES_KEPT) {
+        knownSurfacesRef.current.delete(
+          knownSurfacesRef.current.keys().next().value!,
         );
       }
     },
@@ -166,12 +168,14 @@ export function useThreadLoaders({
   );
   const knownSurfaceOf = useLatestCallback(
     (surfaceId: string): SurfaceDto | null =>
-      knownSurfaces.current.get(`${activeRunIdRef.current}\n${surfaceId}`) ??
+      knownSurfacesRef.current.get(`${activeRunIdRef.current}\n${surfaceId}`) ??
       null,
     [],
   );
   const knownImageOf = useLatestCallback((path: string): KnownImage | null => {
-    const held = knownImages.current.get(`${activeRunIdRef.current}\n${path}`);
+    const held = knownImagesRef.current.get(
+      `${activeRunIdRef.current}\n${path}`,
+    );
     return held === undefined
       ? null
       : { ...held, framed: held.landedIn === opening };

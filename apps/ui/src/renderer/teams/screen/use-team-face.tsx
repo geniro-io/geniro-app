@@ -133,7 +133,7 @@ export function useTeamFace({
   opened: NonNullable<TeamPageStatePart['opened']>;
 }) {
   const { onOpenProject, client, onOpenKnowledge } = screen;
-  const { teamStore, capabilities, activeSlug, openFile, apis } = teamFile;
+  const { teamStore, capabilities, activeSlug, openFileRef, apis } = teamFile;
   const { basedOn, setSelection, baseName, homeSlug, selection } = pageState;
   const {
     teamFigures,
@@ -380,7 +380,7 @@ export function useTeamFace({
                         const label = labels.get(member.id) ?? member.id;
                         const lead = member.id === handlerKnown;
                         const person = personOf(label, member.role, lead);
-                        const file = openFile.current ?? opened;
+                        const file = openFileRef.current ?? opened;
                         const problem = cardProblemOf(member, label);
                         const marks = [
                           ...(added.has(member.id) ? ['Only here'] : []),
@@ -558,7 +558,7 @@ export function useTeamFace({
             <LiveTeamPart store={teamStore} read={memberNamesOf}>
               {(open) => (
                 <InstructionsCard
-                  rows={blockRowsOf(openFile.current ?? opened)}
+                  rows={blockRowsOf(openFileRef.current ?? opened)}
                   baseName={baseName}
                   members={open.members}
                   issues={problems.blocks}

@@ -167,18 +167,18 @@ export function useAppPages() {
     initialRoute?.view === 'mcp' ? initialRoute.projectId : null,
   );
   const [knowledgePlace, setKnowledgePlace] = useState<string | null>(null);
-  const knowledgeDraft = useRef<KnowledgeDraft | null>(null);
-  const knowledgeList = useRef<KnowledgeListPlace>({
+  const knowledgeDraftRef = useRef<KnowledgeDraft | null>(null);
+  const knowledgeListRef = useRef<KnowledgeListPlace>({
     status: 'active',
     search: '',
     top: 0,
   });
-  const mcpList = useRef<McpListPlace>({
+  const mcpListRef = useRef<McpListPlace>({
     place: null,
     search: '',
     scroll: { current: { of: '', top: 0 } },
   });
-  const scheduledScroll = useRef<KeptScroll>({ of: '', top: 0 });
+  const scheduledScrollRef = useRef<KeptScroll>({ of: '', top: 0 });
   /** Every thread's wait, ranked, as `Chats` reports it. */
   const [waiting, setWaiting] = useState<readonly WaitReading[]>([]);
   // Teams mounts lazily on first visit, then stays mounted (hidden) like
@@ -266,7 +266,7 @@ export function useAppPages() {
     chooseTaskProject,
     setTaskWaits,
     boardProjectRequest,
-    scheduledScroll,
+    scheduledScrollRef,
     scheduleRequest,
     setShownScheduleId,
     projectRequest,
@@ -277,9 +277,9 @@ export function useAppPages() {
     setKnowledgePlace,
     knowledgeRequest,
     setShownDocumentId,
-    knowledgeDraft,
-    knowledgeList,
-    mcpList,
+    knowledgeDraftRef,
+    knowledgeListRef,
+    mcpListRef,
     chatFoot,
     terminalFoot,
     onboardingRerun,

@@ -63,16 +63,16 @@ export function useComposerRecipient({
     savedAgent === null;
   const targetGone = targetTeamGone || targetAgentGone;
   /** The projects and teams listed since this screen opened, so one deleted under a message is still named. */
-  const listedNames = useRef(new Map<string, string>());
+  const listedNamesRef = useRef(new Map<string, string>());
   useLayoutEffect(() => {
     for (const { id, name } of projects) {
-      listedNames.current.set(id, name);
+      listedNamesRef.current.set(id, name);
     }
     for (const { slug, name } of teams) {
-      listedNames.current.set(`team:${slug}`, name);
+      listedNamesRef.current.set(`team:${slug}`, name);
     }
     for (const { id, agent } of savedAgents.agents) {
-      listedNames.current.set(`agent:${id}`, agent.name);
+      listedNamesRef.current.set(`agent:${id}`, agent.name);
     }
   }, [projects, teams, savedAgents.agents]);
   /** The new chat's team or agent whose file does not load: the pick is kept and Send waits on it. */
@@ -80,22 +80,25 @@ export function useComposerRecipient({
     brokenTeam !== undefined
       ? brokenTeam.name
       : brokenAgent !== undefined
-        ? (listedNames.current.get(`agent:${brokenAgent.id}`) ?? brokenAgent.id)
+        ? (listedNamesRef.current.get(`agent:${brokenAgent.id}`) ??
+          brokenAgent.id)
         : null;
 
-  const pickedHere = useRef(new Set<'target' | 'approval' | 'autoCompact'>());
+  const pickedHereRef = useRef(
+    new Set<'target' | 'approval' | 'autoCompact'>(),
+  );
 
   /** The target a chat outside every project starts from: the last one picked. */
-  const remembered = useRef<string | null>(null);
+  const rememberedRef = useRef<string | null>(null);
   /** Whether the new chat still takes its project's own worker once that is known. */
-  const defaultDue = useRef(true);
+  const defaultDueRef = useRef(true);
   /** Whether the target came from a project, so leaving it restores the last pick. */
-  const defaulted = useRef(false);
+  const defaultedRef = useRef(false);
   /** Composer target change — remembered as the default for next time. */
   const changeTarget = useLatestCallback(
     (value: string): void => {
-      pickedHere.current.add('target');
-      defaultDue.current = false;
+      pickedHereRef.current.add('target');
+      defaultDueRef.current = false;
       setTarget(value);
       composerMemory.keepPicked(value);
       const kept = rememberedTarget(value, {
@@ -103,7 +106,7 @@ export function useComposerRecipient({
         teams,
       });
       if (kept !== null) {
-        remembered.current = kept;
+        rememberedRef.current = kept;
         void window.geniro.updateSettings({ lastChatTarget: kept });
       }
     },
@@ -129,18 +132,20 @@ export function useComposerRecipient({
       const worker = projectWorker(projectId);
       const next =
         worker ??
-        (defaulted.current ? (remembered.current ?? CLI_KINDS[0]!) : null);
+        (defaultedRef.current
+          ? (rememberedRef.current ?? CLI_KINDS[0]!)
+          : null);
       if (next !== null) {
         setTarget(next);
         if (picked) {
-          pickedHere.current.add('target');
+          pickedHereRef.current.add('target');
           composerMemory.keepPicked(next);
         }
       }
       if (worker !== null) {
         setAgentPicks(null);
       }
-      defaulted.current = worker !== null;
+      defaultedRef.current = worker !== null;
     },
     [projects, savedAgents.agents, teams],
   );
@@ -154,7 +159,7 @@ export function useComposerRecipient({
    */
   const changeApprovalMode = useLatestCallback(
     (value: ChatApprovalMode): void => {
-      pickedHere.current.add('approval');
+      pickedHereRef.current.add('approval');
       setApprovalMode(value);
       void window.geniro.updateSettings({ lastApprovalMode: value });
     },
@@ -165,7 +170,7 @@ export function useComposerRecipient({
   const changeModel = useLatestCallback(
     (kind: CliKind, model: string | null): void => {
       // A setting picked for the agent on show is a pick of that agent too.
-      pickedHere.current.add('target');
+      pickedHereRef.current.add('target');
       // Absent, not empty: "no entry" IS the CLI default, and an empty string
       // would reach `--model` as a blank argument.
       editPicks('lastModels', (kept) => withEntry(kept, kind, model));
@@ -190,7 +195,7 @@ export function useComposerRecipient({
   /** New-run reasoning effort for one CLI — remembered per CLI, like the model. */
   const changeEffort = useLatestCallback(
     (kind: CliKind, effort: string | null): void => {
-      pickedHere.current.add('target');
+      pickedHereRef.current.add('target');
       editPicks('lastEfforts', (kept) => withEntry(kept, kind, effort));
     },
     [],
@@ -199,7 +204,7 @@ export function useComposerRecipient({
   /** New-run auto-compact threshold — one for every CLI, remembered. */
   const changeAutoCompact = useLatestCallback(
     (percent: number | null): void => {
-      pickedHere.current.add('autoCompact');
+      pickedHereRef.current.add('autoCompact');
       setAutoCompactPercent(percent);
       void window.geniro.updateSettings({ lastAutoCompactPercent: percent });
     },
@@ -216,7 +221,7 @@ export function useComposerRecipient({
    */
   const changeContextWindow = useLatestCallback(
     (kind: CliKind, contextWindow: string | null): void => {
-      pickedHere.current.add('target');
+      pickedHereRef.current.add('target');
       editPicks('lastContextWindows', (kept) =>
         withEntry(kept, kind, contextWindow),
       );
@@ -233,7 +238,7 @@ export function useComposerRecipient({
    */
   const changeModelParameter = useLatestCallback(
     (kind: CliKind, parameterId: string, value: string | null): void => {
-      pickedHere.current.add('target');
+      pickedHereRef.current.add('target');
       editPicks('lastModelParameters', (kept) => {
         const forKind = withEntry(kept[kind] ?? {}, parameterId, value);
         return withEntry(
@@ -254,10 +259,10 @@ export function useComposerRecipient({
 
   return {
     teamNames,
-    remembered,
-    defaultDue,
-    pickedHere,
-    listedNames,
+    rememberedRef,
+    defaultDueRef,
+    pickedHereRef,
+    listedNamesRef,
     targetGone,
     applyProjectDefault,
     changeTarget,

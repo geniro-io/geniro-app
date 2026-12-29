@@ -193,8 +193,8 @@ export function OpenTeamPage({
     error,
     changeChat,
     leavePrompt,
-    openAfterLeave,
-    returning,
+    openAfterLeaveRef,
+    returningRef,
     setLeavePrompt,
     backToLibrary,
   } = loadingParts;
@@ -516,14 +516,14 @@ export function OpenTeamPage({
           confirmLabel="Discard changes"
           busyLabel="Leaving…"
           onCancel={() => {
-            openAfterLeave.current = null;
-            returning.current = false;
+            openAfterLeaveRef.current = null;
+            returningRef.current = false;
             setLeavePrompt(false);
           }}
           onConfirm={() => {
             backToLibrary();
-            const slug = openAfterLeave.current;
-            openAfterLeave.current = null;
+            const slug = openAfterLeaveRef.current;
+            openAfterLeaveRef.current = null;
             if (slug !== null) {
               void openRequested(slug);
             }

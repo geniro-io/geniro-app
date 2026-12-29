@@ -101,8 +101,8 @@ export function useNewTurn({
     turnEndReportedRef,
     sentAfterRef,
     messageQueue,
-    newChatSend,
-    refusedHere,
+    newChatSendRef,
+    refusedHereRef,
     moveDraft,
     clearSent,
     newChatNotMade,
@@ -128,7 +128,7 @@ export function useNewTurn({
     answerLost,
   } = openRun;
   const { brokenRecipient } = recipient;
-  const { recipientGone, ensureFolder, branchSettled, lateFailures } =
+  const { recipientGone, ensureFolder, branchSettled, lateFailuresRef } =
     composerFolder;
   const { shownBox, ensureRun } = lifecycle;
 
@@ -406,14 +406,14 @@ export function useNewTurn({
       place: later.current.newChatPlace(),
       refusal: BRANCH_REFUSED,
     };
-    newChatSend.current = sent;
-    refusedHere.current = null;
+    newChatSendRef.current = sent;
+    refusedHereRef.current = null;
     let started = false;
     /** The chat is made: its message moves to its own box before it opens. */
     const made = (runId: string): void => {
       started = true;
-      if (newChatSend.current === sent) {
-        newChatSend.current = null;
+      if (newChatSendRef.current === sent) {
+        newChatSendRef.current = null;
       }
       moveDraft(sent.box, runId);
       pendingSends.handOver(sent.box, runId);
@@ -532,14 +532,14 @@ export function useNewTurn({
       if (shownBox() !== box) {
         // The user is reading another thread: its strip and its Stop are its
         // own, so this thread says it once it opens.
-        lateFailures.current.set(box, { ...refused, message });
+        lateFailuresRef.current.set(box, { ...refused, message });
         return;
       }
       setError(lost === null ? refused : message);
       setStreaming(false);
     } finally {
-      if (newChatSend.current === sent) {
-        newChatSend.current = null;
+      if (newChatSendRef.current === sent) {
+        newChatSendRef.current = null;
       }
       pendingSends.end(sent.box, pending);
       if (!started) {

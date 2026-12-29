@@ -46,7 +46,7 @@ export function useTeamChats({
     baseName,
     teamDelete,
   } = pageState;
-  const { openGeneration, setError } = loadingParts;
+  const { openGenerationRef, setError } = loadingParts;
 
   /** A new team's first builder chat, on the agent its setup picked and with its brief as the draft. */
   const startBuilderChat = useLatestCallback(
@@ -70,12 +70,12 @@ export function useTeamChats({
     if (!apis || activeSlug === null) {
       return;
     }
-    const generation = openGeneration.current;
+    const generation = openGenerationRef.current;
     try {
       const { analyses } = await apis.teams.listTeamAnalyses({
         slug: activeSlug,
       });
-      if (openGeneration.current !== generation) {
+      if (openGenerationRef.current !== generation) {
         return;
       }
       if (analyses.length === 0) {
@@ -84,7 +84,7 @@ export function useTeamChats({
       }
       setAnalysisChoice(analyses);
     } catch (err) {
-      if (openGeneration.current === generation) {
+      if (openGenerationRef.current === generation) {
         setError(describeDaemonError(err));
       }
     }
@@ -97,7 +97,7 @@ export function useTeamChats({
         return;
       }
       setAnalysisChoice(null);
-      const generation = openGeneration.current;
+      const generation = openGenerationRef.current;
       try {
         await openSystemChat(
           apis.chats,
@@ -106,7 +106,7 @@ export function useTeamChats({
         );
         teamAnalysis.refresh();
       } catch (err) {
-        if (openGeneration.current === generation) {
+        if (openGenerationRef.current === generation) {
           setError(describeDaemonError(err));
         }
       }

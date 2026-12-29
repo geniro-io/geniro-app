@@ -37,12 +37,12 @@ export function PaneRoom({
 }): React.JSX.Element {
   const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
   const browser = useDockedBrowserWidth();
-  const anchor = useRef<HTMLSpanElement>(null);
+  const anchorRef = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
-  const tick = useRef(0);
-  const stamp = useRef({ inspector: 0, browser: 0, list: 0 });
+  const tickRef = useRef(0);
+  const stampRef = useRef({ inspector: 0, browser: 0, list: 0 });
   useEffect(() => {
-    const grid = anchor.current?.parentElement;
+    const grid = anchorRef.current?.parentElement;
     if (
       grid === null ||
       grid === undefined ||
@@ -57,20 +57,20 @@ export function PaneRoom({
   }, []);
   useEffect(() => {
     if (inspectorOpen) {
-      tick.current += 1;
-      stamp.current.inspector = tick.current;
+      tickRef.current += 1;
+      stampRef.current.inspector = tickRef.current;
     }
   }, [inspectorOpen]);
   useEffect(() => {
     if (browserOpen) {
-      tick.current += 1;
-      stamp.current.browser = tick.current;
+      tickRef.current += 1;
+      stampRef.current.browser = tickRef.current;
     }
   }, [browserOpen]);
   useEffect(() => {
     if (listPinned) {
-      tick.current += 1;
-      stamp.current.list = tick.current;
+      tickRef.current += 1;
+      stampRef.current.list = tickRef.current;
     }
   }, [listPinned]);
   useEffect(() => {
@@ -90,7 +90,7 @@ export function PaneRoom({
       return;
     }
     if (width < needed && inspectorOpen && browserOpen) {
-      if (stamp.current.inspector < stamp.current.browser) {
+      if (stampRef.current.inspector < stampRef.current.browser) {
         onShutInspector();
       } else {
         writeThreadFlag(runId, BROWSER_PANE_OPEN_KEY, false);
@@ -98,7 +98,7 @@ export function PaneRoom({
       return;
     }
     if (width < needed && inspectorOpen && !listCollapsed) {
-      if (stamp.current.inspector < stamp.current.list) {
+      if (stampRef.current.inspector < stampRef.current.list) {
         onShutInspector();
       } else {
         onCollapseList();
@@ -119,5 +119,5 @@ export function PaneRoom({
     onShutInspector,
     browser,
   ]);
-  return <span ref={anchor} hidden />;
+  return <span ref={anchorRef} hidden />;
 }

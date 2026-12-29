@@ -361,9 +361,9 @@ export function useUnsentMessages({
    * that one, until the user leaves it, then one of the send's own, then the
    * thread it made. Never decided by comparing texts: two drafts may read alike.
    */
-  const newChatSend = useRef<NewChatSend | null>(null);
+  const newChatSendRef = useRef<NewChatSend | null>(null);
   /** The message in the new-chat box that was sent from it and not taken. */
-  const refusedHere = useRef<RefusedMessage | null>(null);
+  const refusedHereRef = useRef<RefusedMessage | null>(null);
   /**
    * The new chats that were not made and are no longer in the new-chat box.
    * Their text goes back there on a press only, together with the place it was
@@ -392,11 +392,11 @@ export function useUnsentMessages({
         .map((box) => Number(box.slice(NEW_CHAT_DRAFT.length + 1))),
     ),
   );
-  const newChatVisit = useRef(lastVisit);
+  const newChatVisitRef = useRef(lastVisit);
   /** Move the new-chat box's contents to a box of their own. */
   const partFromNewChat = useLatestCallback((): string => {
-    newChatVisit.current += 1;
-    const box = `${NEW_CHAT_DRAFT}:${newChatVisit.current}`;
+    newChatVisitRef.current += 1;
+    const box = `${NEW_CHAT_DRAFT}:${newChatVisitRef.current}`;
     moveDraft(NEW_CHAT_DRAFT, box);
     sendAttempts.handOver(NEW_CHAT_DRAFT, box);
     return box;
@@ -413,10 +413,10 @@ export function useUnsentMessages({
     [],
   );
   const leaveNewChat = useLatestCallback((): void => {
-    const send = newChatSend.current;
-    const refused = refusedHere.current;
+    const send = newChatSendRef.current;
+    const refused = refusedHereRef.current;
     if (send !== null) {
-      newChatSend.current = null;
+      newChatSendRef.current = null;
       send.place = later.current.newChatPlace();
       send.box = partFromNewChat();
       pendingSends.handOver(NEW_CHAT_DRAFT, send.box);
@@ -428,10 +428,10 @@ export function useUnsentMessages({
       return;
     }
     if (refused === null) {
-      newChatVisit.current += 1;
+      newChatVisitRef.current += 1;
       return;
     }
-    refusedHere.current = null;
+    refusedHereRef.current = null;
     setSendFailure(null);
     later.current.setError((shown) =>
       shown !== null && stripMessageOf(shown).message === refused.shown
@@ -453,17 +453,17 @@ export function useUnsentMessages({
   }, []);
   /** The new chat turned to another place under a message on its way: what is written next is another chat's. */
   const leaveSending = useLatestCallback((): void => {
-    if (newChatSend.current !== null) {
+    if (newChatSendRef.current !== null) {
       leaveNewChat();
     }
   }, []);
   /** The user picked the new chat's branch: a refused message is for that one now. */
   const pickBranch = useLatestCallback((): void => {
     leaveSending();
-    const refused = refusedHere.current;
+    const refused = refusedHereRef.current;
     if (refused !== null) {
       const { place } = refused;
-      refusedHere.current = {
+      refusedHereRef.current = {
         ...refused,
         place: { ...place, setup: { ...place.setup, branch: null } },
       };
@@ -471,7 +471,7 @@ export function useUnsentMessages({
   }, []);
   /** Another device changed the new chat's folder: a message not taken yet stays with the old one. */
   const leaveUnsent = useLatestCallback((): void => {
-    if (newChatSend.current !== null || refusedHere.current !== null) {
+    if (newChatSendRef.current !== null || refusedHereRef.current !== null) {
       leaveNewChat();
     }
   }, []);
@@ -500,7 +500,7 @@ export function useUnsentMessages({
         // With no folder yet it was written for no place: it goes wherever the
         // user picks next, as any draft does.
         if (place.setup.cwd !== '') {
-          refusedHere.current = {
+          refusedHereRef.current = {
             place,
             reason,
             shown: strip === null ? null : stripMessageOf(strip).message,
@@ -515,8 +515,8 @@ export function useUnsentMessages({
         return;
       }
       if (!whole) {
-        newChatVisit.current += 1;
-        send.box = `${NEW_CHAT_DRAFT}:${newChatVisit.current}`;
+        newChatVisitRef.current += 1;
+        send.box = `${NEW_CHAT_DRAFT}:${newChatVisitRef.current}`;
         draftsRef.current.set(send.box, { text: typed, images });
         sendAttempts.handOver(box, send.box);
         if (box !== NEW_CHAT_DRAFT && draftsRef.current.has(box)) {
@@ -595,10 +595,10 @@ export function useUnsentMessages({
     unsentMessages,
     leaveSending,
     leaveNewChat,
-    newChatVisit,
+    newChatVisitRef,
     messageQueue,
-    newChatSend,
-    refusedHere,
+    newChatSendRef,
+    refusedHereRef,
     moveDraft,
     newChatNotMade,
     giveBackRefused,

@@ -47,20 +47,20 @@ export function useTeamReadBack({
 }) {
   const { active } = screen;
   const {
-    openFile,
-    onDisk,
+    openFileRef,
+    onDiskRef,
     loadTeam,
     api,
-    blocksOnDisk,
+    blocksOnDiskRef,
     activeSlug,
-    metaBeforeRename,
+    metaBeforeRenameRef,
     setActiveSlug,
     started,
     apis,
   } = teamFile;
   const {
     loadedHashRef,
-    savedName,
+    savedNameRef,
     holdStale,
     setSelection,
     stagesAsked,
@@ -73,19 +73,19 @@ export function useTeamReadBack({
     versions,
   } = pageState;
   const {
-    openGeneration,
+    openGenerationRef,
     refreshList,
     setNotice,
     setError,
-    savingAsNew,
-    refusedNewTeam,
+    savingAsNewRef,
+    refusedNewTeamRef,
     setNewTeamSave,
     openTeam,
   } = loadingParts;
   const {
     autosave,
     markSaved,
-    lastSaved,
+    lastSavedRef,
     pendingTexts,
     currentSnapshot,
     unsaved,
@@ -103,12 +103,12 @@ export function useTeamReadBack({
     teams: TeamsApi,
     slug: string,
   ): Promise<TeamFileDto | null> => {
-    const generation = openGeneration.current;
+    const generation = openGenerationRef.current;
     for (;;) {
       const base = loadedHashRef.current;
       const read = await teams.getTeam({ slug });
       await autosave.settled();
-      if (openGeneration.current !== generation) {
+      if (openGenerationRef.current !== generation) {
         return null;
       }
       const known = loadedHashRef.current;
@@ -120,11 +120,11 @@ export function useTeamReadBack({
 
   /** Whether anything but the stages is edited here and not in the file. */
   const unsavedBesideStages = useLatestCallback((): boolean => {
-    const current = openFile.current;
+    const current = openFileRef.current;
     return (
       current !== null &&
-      onDisk.current !== null &&
-      snapshotOf(withStages(current, stagesOf(onDisk.current))) !==
+      onDiskRef.current !== null &&
+      snapshotOf(withStages(current, stagesOf(onDiskRef.current))) !==
         autosave.saved()
     );
   }, [autosave.saved]);
@@ -133,7 +133,7 @@ export function useTeamReadBack({
   const takeFile = useLatestCallback(
     (next: OpenTeam, read: OpenTeam, hash: string): void => {
       loadedHashRef.current = hash;
-      savedName.current = read.team.name;
+      savedNameRef.current = read.team.name;
       holdStale(false);
       loadTeam(next, read);
       setSelection((current) =>
@@ -145,7 +145,7 @@ export function useTeamReadBack({
           ? current
           : null,
       );
-      markSaved(lastSaved.current.slug, snapshotOf(read));
+      markSaved(lastSavedRef.current.slug, snapshotOf(read));
     },
     [],
   );
@@ -158,7 +158,7 @@ export function useTeamReadBack({
       }
       pendingTexts.commitAll();
       const { loaded, hash } = stagesAsked;
-      const mine = stagesOf(openFile.current);
+      const mine = stagesOf(openFileRef.current);
       takeFile(
         whose === 'mine' ? withStages(loaded, mine) : loaded,
         loaded,
@@ -182,11 +182,11 @@ export function useTeamReadBack({
    */
   const readBack = useLatestCallback(
     async (changed: string, ownTurn = false): Promise<void> => {
-      const { slug } = lastSaved.current;
+      const { slug } = lastSavedRef.current;
       if (!api || slug === null) {
         return;
       }
-      const generation = openGeneration.current;
+      const generation = openGenerationRef.current;
       try {
         const read = await readOpenTeam(api, slug);
         if (read === null) {
@@ -204,15 +204,15 @@ export function useTeamReadBack({
           readSnapshot === saved
         ) {
           loadedHashRef.current = hash;
-          savedName.current = loaded.team.name;
-          onDisk.current = loaded;
+          savedNameRef.current = loaded.team.name;
+          onDiskRef.current = loaded;
           holdStale(false);
-          const mine = openFile.current;
+          const mine = openFileRef.current;
           if (mine !== null && !sameBelow(mine, loaded)) {
             loadTeam(unsaved() ? rebased(loaded, mine) : loaded, loaded);
           }
           if (readSnapshot === live) {
-            blocksOnDisk.current = loaded.team.instructionBlocks;
+            blocksOnDiskRef.current = loaded.team.instructionBlocks;
             markSaved(slug, readSnapshot);
           }
           return;
@@ -220,10 +220,10 @@ export function useTeamReadBack({
         if (renameOpenRef.current && (!ownTurn || staleRef.current)) {
           return;
         }
-        const mine = stagesOf(openFile.current);
+        const mine = stagesOf(openFileRef.current);
         const stages =
           stagesUnsaved() && !unsavedBesideStages()
-            ? stagesOver(stagesOf(onDisk.current), mine, stagesOf(loaded))
+            ? stagesOver(stagesOf(onDiskRef.current), mine, stagesOf(loaded))
             : null;
         if (stages === 'ask') {
           holdStale(true, false, { loaded, hash });
@@ -241,7 +241,7 @@ export function useTeamReadBack({
         setNotice(changed);
         await refreshList();
       } catch (err) {
-        if (openGeneration.current !== generation) {
+        if (openGenerationRef.current !== generation) {
           return;
         }
         if (daemonErrorStatus(err) === 404 && unsaved()) {
@@ -255,50 +255,50 @@ export function useTeamReadBack({
   );
 
   const saveAsNewTeam = useLatestCallback(async (): Promise<void> => {
-    const generation = openGeneration.current;
-    if (!api || savingAsNew.current === generation) {
+    const generation = openGenerationRef.current;
+    if (!api || savingAsNewRef.current === generation) {
       return;
     }
     pendingTexts.commitAll();
-    const current = openFile.current;
+    const current = openFileRef.current;
     if (current === null) {
       return;
     }
     const problems = problemsOf(current.team, []);
     if (problems.count > 0 || problems.stages.length > 0) {
       const [issue] = [...problems.blocks.values()].flat();
-      refusedNewTeam.current =
+      refusedNewTeamRef.current =
         issue?.message ??
         'Fix the problems marked on this page, then save it as a new team.';
-      setError(refusedNewTeam.current);
+      setError(refusedNewTeamRef.current);
       return;
     }
-    savingAsNew.current = generation;
+    savingAsNewRef.current = generation;
     setNewTeamSave(generation);
     setError(null);
     try {
       const saved = await writeAsNewTeam(api, current);
-      if (openGeneration.current !== generation) {
+      if (openGenerationRef.current !== generation) {
         return;
       }
-      openGeneration.current += 1;
+      openGenerationRef.current += 1;
       setError(null);
-      metaBeforeRename.current = null;
+      metaBeforeRenameRef.current = null;
       const stored = openTeamOf(saved);
       loadedHashRef.current = saved.hash;
-      savedName.current = saved.team.name;
+      savedNameRef.current = saved.team.name;
       setActiveSlug(saved.slug);
       holdStale(false);
       loadTeam(stored);
       markSaved(saved.slug, snapshotOf(stored));
       await refreshList();
     } catch (err) {
-      if (openGeneration.current === generation) {
+      if (openGenerationRef.current === generation) {
         setError(describeDaemonError(err));
       }
     } finally {
-      if (savingAsNew.current === generation) {
-        savingAsNew.current = null;
+      if (savingAsNewRef.current === generation) {
+        savingAsNewRef.current = null;
         setNewTeamSave(null);
       }
     }
@@ -320,12 +320,12 @@ export function useTeamReadBack({
     }
     return teamLibraryWrites.subscribe(readChangedElsewhere);
   }, [active, started, readChangedElsewhere]);
-  const renameWasOpen = useRef(false);
+  const renameWasOpenRef = useRef(false);
   useEffect(() => {
-    if (renameWasOpen.current && !renameOpen) {
+    if (renameWasOpenRef.current && !renameOpen) {
       readChangedElsewhere();
     }
-    renameWasOpen.current = renameOpen;
+    renameWasOpenRef.current = renameOpen;
   }, [renameOpen, readChangedElsewhere]);
 
   /**
@@ -379,7 +379,7 @@ export function useTeamReadBack({
       if (!apis || activeSlug === null || row.version === null) {
         return;
       }
-      const generation = openGeneration.current;
+      const generation = openGenerationRef.current;
       if (!(await flushTeam())) {
         throw new Error(
           'The team’s edits could not be saved, so nothing was restored.',
@@ -403,7 +403,7 @@ export function useTeamReadBack({
         throw new Error(describeDaemonError(err), { cause: err });
       }
       void refreshList();
-      if (openGeneration.current !== generation) {
+      if (openGenerationRef.current !== generation) {
         return;
       }
       await openTeam(activeSlug);

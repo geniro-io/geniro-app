@@ -54,6 +54,6 @@ A message drives the model, one line a step:
 
 ## What it does not show
 
-- Codex's own sandbox does not start in a container without more rights, so Ask, Accept edits and Plan fail on its first command there.
+- Codex's own sandbox does not start in a container without more rights, so Ask, Accept edits and Plan are shown with a warning there and fail on the first command.
 - A real sign-in, a real limit and what the vendors do to a session on a rented address.
 - Losing power: `docker restart` stops the machine in order, `docker kill` cuts it off.

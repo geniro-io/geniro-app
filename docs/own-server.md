@@ -39,7 +39,7 @@ tar -xzf geniro-server-*-linux-x64.tar.gz
 ./geniro-server-*-linux-x64/install.sh
 ```
 
-It ends with `Geniro is running.` From then on Geniro starts with the machine, before anyone signs in. `geniro status` says how it is.
+It ends with `Geniro is running.`, once the new Geniro has answered. From then on Geniro starts with the machine, before anyone signs in. `geniro status` says how it is.
 
 ## 3. Install and sign in to your agents
 
@@ -49,7 +49,7 @@ It ends with `Geniro is running.` From then on Geniro starts with the machine, b
 curl -fsSL https://claude.ai/install.sh | bash
 ```
 
-On your Mac run `claude setup-token`. It opens your browser and prints a token. Make one for this server alone, so you can revoke it alone. On the server put it into `~/.config/geniro/server.env`, a file only your user may read:
+On your Mac run `claude setup-token`. It opens your browser and prints a token. Make one for this server alone, so you can revoke it alone. On the server put it into `~/.config/geniro/server.env`. Geniro does not start while anyone but your user may read that file (`chmod 600`), and never shows it in a chat's files or changes:
 
 ```bash
 CLAUDE_CODE_OAUTH_TOKEN=…
@@ -94,7 +94,7 @@ The server hands out its own page, but only on its own loopback address. Reach i
 GENIRO_SERVER_PROXY_HOSTS=server.tail1234.ts.net
 ```
 
-`geniro pair` prints a code for the phone. A phone gets the rights of a paired phone, not the owner's.
+The code for the phone stands in **Settings → Remote access** of the server's window, and `geniro pair` prints it too. A phone gets the rights of a paired phone, not the owner's: it sees no code, and it cannot disconnect the Mac that owns the server.
 
 ## Codex and its sandbox
 
@@ -106,11 +106,13 @@ sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d
 sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
 ```
 
-**Auto** uses no sandbox and needs none of this. Inside a container without extra rights the sandbox does not start at all.
+A new Codex chat says so above the message field while the sandbox does not start. **Auto** uses no sandbox and needs none of this. Inside a container without extra rights the sandbox does not start at all.
 
 ## Update
 
 Build the new archive and repeat step 2. The chats and settings stay. A turn that was running goes on by itself after the restart.
+
+The version before is kept until the new one has answered. If it does not answer within two minutes, the version before is started again. When the new one has already brought your data up to date, it is not: an older Geniro could damage newer data. The installer then says so and names the folder it is kept in.
 
 ## Remove
 
@@ -129,6 +131,7 @@ Your chats stay in `~/.local/share/geniro` and the token in `~/.config/geniro` u
 
 ## What does not work there
 
+- Starting a card or an epic from the board, and merging a pull request from a chat. Start a chat instead, and merge on your git host.
 - Schedules, autopilot, the manager's own starts and following pull requests: they are run by the app, not by the server yet.
 - The browser beside a chat, dictation, search by meaning, opening Finder and the terminal panel.
 - MCP servers you sign in to with a browser. Those with a key work.

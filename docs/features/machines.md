@@ -8,6 +8,7 @@ Put Geniro on a Linux server of yours and your agents keep working while the Mac
 - **The window has the same rights as the app.** You sign in to agents, add MCP servers and change settings there as you do on the Mac. The words in it name the server.
 - **Close it any time.** Agents go on without you, and a restart of the server continues the turn it cut off.
 - **Each server is checked every 15 seconds** while the switch is on. The list says when one does not answer, when its Geniro needs an update, and when the address suddenly leads to a different Geniro.
+- **A window stays with the server it was opened on.** When the connection drops it waits, and goes on only once the same Geniro has answered again.
 - **Remove** only forgets the server on this Mac.
 
 Installing it, signing in to Claude and Codex, a phone, updates and what does not work there yet: [Geniro on your own server](../own-server.md).

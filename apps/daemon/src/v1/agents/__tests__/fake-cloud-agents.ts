@@ -23,6 +23,8 @@ interface FakeRun {
 interface FakeAgent {
   id: string;
   runs: FakeRun[];
+  /** What each run was asked, in order. */
+  prompts: string[];
   steered: string[];
   queued: string[];
 }
@@ -147,7 +149,13 @@ export class FakeCloudAgents {
       if (working.length >= this.limit) {
         return refuse(400, 'too_many_agents', 'Too many agents are active');
       }
-      const agent: FakeAgent = { id, runs: [], steered: [], queued: [] };
+      const agent: FakeAgent = {
+        id,
+        runs: [],
+        prompts: [],
+        steered: [],
+        queued: [],
+      };
       this.agents.set(id, agent);
       const run = this.work(agent, body.prompt!.text);
       return reply(200, { agent: this.shown(agent), run: runOf(run) });
@@ -253,6 +261,7 @@ export class FakeCloudAgents {
   }
 
   private work(agent: FakeAgent, prompt: string): FakeRun {
+    agent.prompts.push(prompt);
     const run: FakeRun = {
       id: `run-${(this.made += 1)}`,
       status: 'RUNNING',

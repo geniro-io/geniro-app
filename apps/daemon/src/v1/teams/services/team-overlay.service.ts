@@ -696,6 +696,10 @@ export class TeamOverlayService
     }
     const entry = entries.find(({ id }) => id === found.id)!;
     return this.namingBroken(entry, () => {
+      this.store.refuseAgentsInCloud(
+        files,
+        Object.values(this.store.wireOf(files, found.id).uses),
+      );
       const wire =
         found.id === slug && entry.basedOn === null
           ? { team, projectId: entry.projectId }
@@ -732,7 +736,7 @@ export class TeamOverlayService
     agentId: string,
     projectId: string | null,
     settings?: TeamOverlayMemberSettings,
-  ): Promise<{ agentId: string; team: Team }> {
+  ): Promise<{ agentId: string; team: Team; location: string | null }> {
     const files = await this.store.files();
     const project =
       projectId === null
@@ -761,10 +765,14 @@ export class TeamOverlayService
         `${namesOf(found.entries)} all stand in for '${agentId}' in this project. Pick the one that works here by default.`,
       );
     }
-    const { agent } = this.store.agents.wireOf(files.agents, found.id);
+    const { agent, location } = this.store.agents.wireOf(
+      files.agents,
+      found.id,
+    );
     const member = { id: found.id, ...agent };
     return {
       agentId: found.id,
+      location,
       team: {
         name: agent.name,
         members: [

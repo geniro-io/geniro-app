@@ -24,6 +24,7 @@ import type {
   ThreadListPage,
 } from '../chat.types';
 import { agentFlagRunKindOf } from '../utils/agent-flags';
+import { CLOUD_LOCATION } from '../utils/cloud-state';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { proofCountOf } from '../utils/goal-check-rules';
 import { idBatches } from '../utils/id-batches';
@@ -2467,6 +2468,14 @@ export class RunDao extends BaseDao<Run> {
   async listRunningChats(txEm?: EntityManager): Promise<Run[]> {
     return this.getRepo(txEm).find(
       { teamId: null, status: 'running' },
+      { disableIdentityMap: true },
+    );
+  }
+
+  /** The runs whose turn a vendor's cloud still works on, as far as this Mac knows. */
+  async listRunningInCloud(txEm?: EntityManager): Promise<Run[]> {
+    return this.getRepo(txEm).find(
+      { location: CLOUD_LOCATION, status: 'running', archivedAt: null },
       { disableIdentityMap: true },
     );
   }

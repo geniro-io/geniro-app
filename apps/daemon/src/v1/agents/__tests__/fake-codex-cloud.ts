@@ -41,6 +41,10 @@ function fakeCodex(dir: string): void {
     process.stdout.write('codex-cli 0.177.4\n');
     return;
   }
+  if (args[0] === 'login' && args[1] === 'status') {
+    process.stdout.write('Logged in using ChatGPT\n');
+    return;
+  }
   if (args[0] !== 'exec') {
     process.exit(1);
   }

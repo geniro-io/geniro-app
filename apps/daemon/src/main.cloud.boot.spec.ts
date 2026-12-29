@@ -1,0 +1,328 @@
+import { randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { withHeartbeatLimit } from '../../../vitest.test-limit';
+import {
+  afterAllDaemon,
+  beforeAllDaemon,
+  BOOT_TIMEOUT_MS,
+  bootDaemon,
+  type BootedDaemon,
+  STOP_TIMEOUT_MS,
+  stopDaemon,
+} from './__tests__/boot-daemon';
+import { REMOTE_VIA_HEADER, REMOTE_VIA_VALUE } from './auth/remote-marker';
+import {
+  FAKE_CLOUD_KEY,
+  FakeCloudAgents,
+} from './v1/agents/__tests__/fake-cloud-agents';
+import { writeFakeCodex } from './v1/agents/__tests__/fake-codex-cloud';
+
+/** Chats in a vendor's cloud over the real daemon, the vendor played on this machine. */
+
+interface Reply {
+  status: number;
+  body: any;
+}
+
+let root: string;
+let shelf: string;
+let cloudUrl: string;
+let daemon: BootedDaemon;
+const cloud = new FakeCloudAgents();
+const REBOOT_LIMIT_MS = 2 * (BOOT_TIMEOUT_MS + STOP_TIMEOUT_MS);
+
+const SOURCE = {
+  repositoryUrl: 'https://github.com/acme/shelf',
+  ref: 'main',
+  pushed: true,
+};
+
+async function call(
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<Reply> {
+  const { info } = daemon;
+  const response = await fetch(`http://${info.host}:${info.port}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${info.token}`,
+      ...headers,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === '' ? null : JSON.parse(text),
+  };
+}
+
+const boot = async (): Promise<void> => {
+  daemon = await bootDaemon(join(root, 'profile'), {
+    GENIRO_CLOUD_API_URL: cloudUrl,
+    GENIRO_CLI_PATHS: JSON.stringify({
+      claude: '/usr/bin/false',
+      codex: join(root, 'bin', 'codex'),
+      'cursor-agent': '/usr/bin/false',
+      grok: '/usr/bin/false',
+    }),
+  });
+  await call('PUT', '/v1/clouds/config', { enabled: true });
+};
+
+const restart = async (): Promise<void> => {
+  await stopDaemon(daemon.child);
+  await boot();
+};
+
+const chat = async (over: object = {}): Promise<Reply> =>
+  call('POST', '/v1/chats', {
+    agentKind: 'cursor-agent',
+    cwd: shelf,
+    location: 'cloud',
+    cloudSource: SOURCE,
+    ...over,
+  });
+
+const say = (id: string, text: string): Promise<Reply> =>
+  call('POST', `/v1/chats/${id}/messages`, {
+    text,
+    clientMessageId: randomUUID(),
+  });
+
+const runOf = async (id: string): Promise<any> =>
+  (await call('GET', '/v1/chats')).body.find((run: any) => run.id === id);
+
+const settled = (id: string, status: string): Promise<any> =>
+  vi.waitFor(async () => {
+    const run = await runOf(id);
+    expect(run.status).toBe(status);
+    return run;
+  });
+
+const rowsOf = async (id: string): Promise<any[]> =>
+  (await call('GET', `/v1/chats/${id}/items?limit=200`)).body.items;
+
+const wordsOf = async (id: string): Promise<string[]> =>
+  (await rowsOf(id))
+    .filter((row) => row.kind === 'message')
+    .map((row) => `${row.role}: ${row.payload.text}`);
+
+const newestAgent = () => [...cloud.agents.values()].at(-1)!;
+
+beforeAllDaemon(async () => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-cloud-')));
+  shelf = join(root, 'shelf');
+  mkdirSync(shelf);
+  mkdirSync(join(root, 'profile', 'agents'), { recursive: true });
+  writeFileSync(
+    join(root, 'profile', 'agents', 'ada.agent.yaml'),
+    'name: Ada\nagent: cursor-agent\ninstructions: Keep the shelf sorted.\nlocation: cloud\n',
+  );
+  writeFakeCodex(join(root, 'bin'));
+  cloudUrl = await cloud.listen();
+  await boot();
+  await call('PUT', '/v1/clouds/key', { key: FAKE_CLOUD_KEY });
+});
+afterAllDaemon(async () => {
+  await stopDaemon(daemon.child);
+  await cloud.close();
+  rmSync(root, { recursive: true, force: true });
+});
+afterEach(() => cloud.release());
+
+it('refuses a chat before anything is kept: no key, no pushed branch, no repository, remote work off', async () => {
+  const before = (await call('GET', '/v1/chats')).body.length;
+  await call('DELETE', '/v1/clouds/key');
+  expect((await chat()).body.code).toBe('CLOUD_KEY_MISSING');
+  expect(
+    (await call('PUT', '/v1/clouds/key', { key: 'somebody-elses' })).body.code,
+  ).toBe('CLOUD_KEY_REFUSED');
+  expect((await chat()).body.code).toBe('CLOUD_KEY_MISSING');
+  await call('PUT', '/v1/clouds/key', { key: FAKE_CLOUD_KEY });
+
+  const refused = [
+    await chat({ cloudSource: { ...SOURCE, pushed: false } }),
+    await chat({ cloudSource: { ...SOURCE, repositoryUrl: null } }),
+    await chat({ location: 'the-moon' }),
+    await chat({ agentKind: 'claude' }),
+    await chat({
+      agentKind: 'codex',
+      cloudSource: { ...SOURCE, repositoryUrl: 'https://gitlab.com/a/b' },
+    }),
+  ];
+  expect(refused.map(({ status, body }) => [status, body.code])).toEqual([
+    [409, 'CLOUD_BRANCH_NOT_PUSHED'],
+    [409, 'CLOUD_NO_REPOSITORY'],
+    [400, 'LOCATION_UNKNOWN'],
+    [400, 'LOCATION_UNKNOWN'],
+    [409, 'CLOUD_NO_REPOSITORY'],
+  ]);
+
+  await call('PUT', '/v1/clouds/config', { enabled: false });
+  expect((await chat()).body.code).toBe('REMOTE_WORK_OFF');
+  await call('PUT', '/v1/clouds/config', { enabled: true });
+  expect((await call('GET', '/v1/chats')).body).toHaveLength(before);
+  expect(cloud.agents.size).toBe(0);
+});
+
+it('lets only this Mac give a key or switch remote work', async () => {
+  const phone = { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE };
+  const answers = [
+    await call('PUT', '/v1/clouds/key', { key: 'x' }, phone),
+    await call('DELETE', '/v1/clouds/key', undefined, phone),
+    await call('PUT', '/v1/clouds/config', { enabled: false }, phone),
+  ];
+  expect(answers.map(({ status }) => status)).toEqual([403, 403, 403]);
+  expect(
+    (await call('GET', '/v1/clouds', undefined, phone)).body,
+  ).toMatchObject({ enabled: true });
+});
+
+it('runs a chat in the cloud, sends the next message to the same agent and keeps the key out of the database', async () => {
+  const made = await chat();
+  expect(made.body).toMatchObject({
+    location: 'cloud',
+    cwd: null,
+    cloud: { label: 'Cursor cloud', branch: 'main' },
+    pullRequestFix: { on: false },
+  });
+  const { id } = made.body;
+  await say(id, '@@ say Sorted.\n@@ pr https://github.com/acme/shelf/pull/7');
+  const run = await settled(id, 'completed');
+  expect(run.pullRequests).toMatchObject([{ number: 7 }]);
+
+  await say(id, '@@ say Again.');
+  await vi.waitFor(async () =>
+    expect((await wordsOf(id)).at(-1)).toBe('assistant: Again.'),
+  );
+  await settled(id, 'completed');
+  expect(newestAgent().runs).toHaveLength(2);
+  expect(
+    readFileSync(join(root, 'profile', 'geniro.db'), 'latin1'),
+  ).not.toContain(FAKE_CLOUD_KEY);
+  expect(daemon.output()).not.toContain(FAKE_CLOUD_KEY);
+});
+
+it(
+  'leaves the agent at work when Geniro quits, and shows what it did meanwhile once',
+  withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+    const { id } = (await chat()).body;
+    await say(
+      id,
+      '@@ say One.\n@@ tool shell {"command":"ls"}\n@@ wait\n@@ say Two.',
+    );
+    await vi.waitFor(async () =>
+      expect(newestAgent().runs[0]!.events.length).toBeGreaterThan(1),
+    );
+    await stopDaemon(daemon.child);
+    expect(newestAgent().runs[0]!.status).toBe('RUNNING');
+    cloud.release();
+    await vi.waitFor(() =>
+      expect(newestAgent().runs[0]!.status).toBe('FINISHED'),
+    );
+    const asked = cloud.requests.filter((line) =>
+      line.startsWith('POST'),
+    ).length;
+    await boot();
+
+    await settled(id, 'completed');
+    expect((await wordsOf(id)).slice(1)).toEqual([
+      'assistant: One.',
+      'assistant: Two.',
+    ]);
+    expect(
+      (await rowsOf(id)).filter(({ kind }) => kind === 'tool_call'),
+    ).toHaveLength(1);
+    expect((await rowsOf(id)).filter(({ kind }) => kind === 'error')).toEqual(
+      [],
+    );
+    expect(
+      cloud.requests.filter((line) => line.startsWith('POST')),
+    ).toHaveLength(asked);
+  }),
+);
+
+it(
+  'stops the agent itself, also right after a restart',
+  withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+    const { id } = (await chat()).body;
+    await say(id, '@@ say One.\n@@ wait');
+    await vi.waitFor(() =>
+      expect(newestAgent().runs[0]!.events.length).toBeGreaterThan(1),
+    );
+    await restart();
+    await call('POST', `/v1/chats/${id}/cancel`);
+    await settled(id, 'cancelled');
+    expect(newestAgent().runs[0]!.status).toBe('CANCELLED');
+  }),
+);
+
+it('starts a saved agent where its file says, with its instructions, and nobody can join it', async () => {
+  const started = await call('POST', '/v1/agent-library/ada/runs', {
+    cwd: shelf,
+    prompt: '@@ say Sorted.',
+    cloudSource: SOURCE,
+  });
+  expect(started.body).toMatchObject({
+    location: 'cloud',
+    agentId: 'ada',
+    workerName: 'Ada',
+  });
+  await settled(started.body.id, 'completed');
+  expect((await wordsOf(started.body.id)).at(0)).toBe('user: @@ say Sorted.');
+  expect(newestAgent().prompts[0]).toContain('Keep the shelf sorted.');
+
+  const joined = await call(
+    'POST',
+    `/v1/teams/runs/${started.body.id}/agents`,
+    { agentId: 'ada' },
+  );
+  expect(joined.status).toBeGreaterThanOrEqual(400);
+
+  const refused = await call('POST', '/v1/agent-library/ada/runs', {
+    cwd: shelf,
+    prompt: 'Sort it.',
+    cloudSource: { ...SOURCE, pushed: false },
+  });
+  expect(refused.body.code).toBe('CLOUD_BRANCH_NOT_PUSHED');
+});
+
+it(
+  'says of a Codex turn cut by a restart that nobody knows its end, and never sends it again',
+  withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+    const made = await chat({ agentKind: 'codex' });
+    const { id } = made.body;
+    await say(id, '@@ say One.\n@@ wait');
+    const log = join(root, 'bin', 'log');
+    await vi.waitFor(async () => {
+      expect(existsSync(log)).toBe(true);
+      expect((await wordsOf(id)).at(-1)).toBe('assistant: One.');
+    });
+    await restart();
+    const run = await settled(id, 'cancelled');
+    expect(run.cloud).toMatchObject({
+      label: 'Codex cloud',
+      outcome: 'unknown',
+    });
+    const said = readFileSync(log, 'utf8');
+    expect(said).not.toContain('SIGINT');
+    expect(said.match(/"args"/g)).toHaveLength(1);
+  }),
+);

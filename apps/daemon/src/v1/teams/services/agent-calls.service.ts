@@ -29,6 +29,7 @@ import {
   readTeamDepartures,
   type RunJoinedAgent,
 } from '../../agents/utils/chat-team';
+import { isCloudRun } from '../../agents/utils/cloud-state';
 import { isChatRun, type TeamRun } from '../../agents/utils/run-kind';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
@@ -165,7 +166,9 @@ export class AgentCallsService {
             .join(' · '),
           lives: entry.projectId === null ? 'every project' : 'this project',
           can_call:
-            here.gone.has(entry.id) || run.approval === 'plan'
+            here.gone.has(entry.id) ||
+            run.approval === 'plan' ||
+            entry.location !== null
               ? false
               : callsAnyone || (isChatRun(run) && entry.callable),
           here: here.members.has(entry.id),
@@ -295,6 +298,12 @@ export class AgentCallsService {
   /** The user puts a saved agent into a running conversation. */
   async addByUser(runId: string, agentId: string): Promise<void> {
     const run = await this.runTaking(runId);
+    if (isCloudRun(run)) {
+      throw new ConflictException(
+        'AGENT_NOT_ADDED',
+        'This chat runs in a cloud, where no other agent can join it',
+      );
+    }
     const found = await this.resolve(run, agentId);
     if ('status' in found) {
       throw new BadRequestException('AGENT_NOT_HERE', reasonOf(found));
@@ -492,7 +501,13 @@ export class AgentCallsService {
       );
     }
     try {
-      return this.library.wireOf(files, id);
+      const found = this.library.wireOf(files, id);
+      return found.location === null
+        ? found
+        : refuse(
+            'AGENT_CANNOT_RUN',
+            `${found.agent.name} works in a cloud, where no other agent can reach it — the user can start a chat with it`,
+          );
     } catch (error) {
       return refuse('AGENT_CANNOT_RUN', `${messageOf(error)} — tell the user`);
     }

@@ -51,6 +51,7 @@ import {
   type TurnAutoCompact,
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
+import type { CloudSource } from '../chat.types';
 import {
   type AnalysedRun,
   type AnalysedTeam,
@@ -164,6 +165,7 @@ import {
   withCompactionTurnMark,
 } from '../utils/carried-compaction-rows';
 import { withCarriedContext } from '../utils/carried-context';
+import { type CloudState, isCloudRun } from '../utils/cloud-state';
 import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
 import { mapInSlices } from '../utils/event-loop-slices';
@@ -394,6 +396,7 @@ import {
 import { ChartBroker } from './chart.broker';
 import { ChatGrants } from './chat-grants';
 import { CliSessionsService } from './cli-sessions.service';
+import { CloudChatsService } from './cloud-chats.service';
 import {
   CodeModeBroker,
   type CodeModeCallerPolicy,
@@ -1250,6 +1253,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly goals?: GoalsService,
     /** News of the thread's pull requests, drained at a turn's start. Optional for the positional specs. */
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
+    // Absent in tests; without it no chat runs in a cloud.
+    @Optional() private readonly clouds?: CloudChatsService,
   ) {
     // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
     this.goalCards?.useHost('chat', this);
@@ -1302,8 +1307,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
       let reconciled = 0;
       for (const run of stale) {
-        if (this.registry.has(run.id)) {
-          continue; // an in-flight turn legitimately owns this run
+        if (this.registry.has(run.id) || (unattended && isCloudRun(run))) {
+          continue; // a turn in flight, here or in a cloud, still owns this run
         }
         const owed = readRestartContinuation(run.restartContinuation ?? null);
         // A standing question card waits for the user's answer, which is what
@@ -2536,6 +2541,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (run.archivedAt !== null || this.archiving.has(runId)) {
       causes.push('the chat is archived');
     }
+    if (isCloudRun(run)) {
+      causes.push(
+        'its agent works in a cloud, where no other agent can reach it',
+      );
+    }
     if (atPress && this.registry.has(runId)) {
       causes.push('a turn of this chat is still running');
     }
@@ -3126,6 +3136,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     autoCompactPercent?: number;
     modelParameters?: Record<string, string>;
     configDir?: string;
+    /** Where the agent runs; absent is this Mac. */
+    location?: string | null;
+    /** The repository of `cwd` as Electron main read it, for a chat in a cloud. */
+    cloudSource?: CloudSource | null;
     /**
      * The app's global custom instructions as they stand right now. Snapshotted
      * onto the row below, so a later edit reaches the next chat and not this
@@ -3229,14 +3243,17 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     analysisSystem?: { runs: AnalysedRun[]; digest: string };
   }): Promise<RunWire> {
     const cwd = resolveValidCwd(input.cwd);
-    this.assertApprovalSupported(input.agentKind, input.approval);
-    this.assertAllowListHeld(input.agentKind, input.agent?.copy ?? null);
-    this.assertEffortSupported(
-      input.agentKind,
-      input.effort ?? null,
-      input.model ?? null,
-      input.configDir ?? null,
-    );
+    const inCloud = isCloudRun(input);
+    if (!inCloud) {
+      this.assertApprovalSupported(input.agentKind, input.approval);
+      this.assertAllowListHeld(input.agentKind, input.agent?.copy ?? null);
+      this.assertEffortSupported(
+        input.agentKind,
+        input.effort ?? null,
+        input.model ?? null,
+        input.configDir ?? null,
+      );
+    }
     // Canonicalized HERE, at the one moment the value is chosen, so the row
     // holds the path that was actually checked — the same contract `cwd` above
     // has. Each turn re-resolves it anyway (a directory can be deleted between
@@ -3244,6 +3261,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // reaching the child, where claude would CREATE it and report a login
     // failure about a directory nobody meant to name.
     const configDir = this.resolveConfigDir(input.agentKind, input.configDir);
+    const place = await this.placeOf(input, cwd, configDir);
     const scopeFacts = {
       taskId: input.taskId ?? null,
       cwd,
@@ -3292,17 +3310,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         profileId: (await this.profiles?.ownId()) ?? null,
         status: 'pending',
         agentKind: input.agentKind,
-        cwd,
+        cwd: inCloud ? null : cwd,
+        ...place,
         // The client's reading of the folder, taken a moment ago. Stored as
         // given: the daemon runs no git, so there is nothing here it could
         // check the pair against, and re-reading it later would answer about a
         // different moment than the one the chat began at.
-        startSha: input.startSha ?? null,
-        startDirty: input.startDirty ?? null,
+        startSha: inCloud ? null : (input.startSha ?? null),
+        startDirty: inCloud ? null : (input.startDirty ?? null),
         model: input.model ?? null,
         effort: input.effort ?? null,
         contextWindow: input.contextWindow ?? null,
-        autoCompactPercent: input.autoCompactPercent ?? null,
+        autoCompactPercent: inCloud ? null : (input.autoCompactPercent ?? null),
         modelParameters: writeModelParameters(input.modelParameters),
         configDir,
         // Blank normalizes to null so "typed nothing" and "cleared the box"
@@ -3354,7 +3373,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         title: input.title ?? null,
         // New chats always carry an explicit mode; only pre-selector rows
         // stay null.
-        approval: this.initialApproval(input.agentKind, input.approval),
+        approval: inCloud
+          ? 'auto'
+          : this.initialApproval(input.agentKind, input.approval),
       },
       em,
     );
@@ -3379,6 +3400,93 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       run.status = 'completed';
     }
     return this.toRunWire(run, (await this.wireReads([run], em)).of(run.id));
+  }
+
+  /**
+   * The columns that say where a new chat runs. A pull request of a cloud chat
+   * is not followed until the user asks: each fix would be a paid run nobody
+   * started.
+   */
+  private async placeOf(
+    {
+      agentKind,
+      location,
+      cloudSource,
+      resumeSessionId,
+    }: {
+      agentKind: AgentKind;
+      location?: string | null;
+      cloudSource?: CloudSource | null;
+      resumeSessionId?: string;
+    },
+    folder: string,
+    configDir: string | null,
+  ): Promise<Partial<Run>> {
+    if (location === undefined || location === null) {
+      return {};
+    }
+    if (this.clouds === undefined || resumeSessionId !== undefined) {
+      throw new BadRequestException(
+        'LOCATION_UNKNOWN',
+        `this chat cannot run in “${location}”`,
+      );
+    }
+    return {
+      ...(await this.clouds.placeNew({
+        location,
+        agent: agentKind,
+        configDir,
+        folder,
+        source: cloudSource,
+      })),
+      pullRequestFix: 'off',
+      pullRequestFixAt: new Date().toISOString(),
+    };
+  }
+
+  /** Every turn a cloud went on with, watched again once this daemon answers. */
+  async watchClouds(): Promise<void> {
+    const listed = await this.runDao.listRunningInCloud(this.em.fork());
+    const own = this.profiles ? await this.profiles.ownedOf(listed) : listed;
+    for (const { id } of own) {
+      await this.watchCloud(id).catch((err: unknown) => {
+        this.logger.error(
+          `run ${id}: its cloud agent cannot be watched: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }
+  }
+
+  /**
+   * Watches the turn a cloud went on with while no daemon was here. Nothing is
+   * sent: the vendor's own record says what was missed and how it ended.
+   */
+  async watchCloud(runId: string): Promise<void> {
+    const em = this.em.fork();
+    const run = await this.runDao.getById(runId, em);
+    if (
+      run?.status !== 'running' ||
+      run.teamId !== null ||
+      !isCloudRun(run) ||
+      this.registry.has(runId)
+    ) {
+      return;
+    }
+    await this.sendMessageOnce(em, run, '', [], { attach: true });
+  }
+
+  private async newestRow(runId: string, em: EntityManager): Promise<ItemWire> {
+    const [row] = await this.itemDao.getByRun(runId, -1, em, {
+      limit: 1,
+      take: 'newest',
+    });
+    if (row === undefined) {
+      throw new ConflictException(
+        'RUN_NOT_STARTED',
+        'this chat has no turn to go on watching',
+      );
+    }
+    return itemToWire(row);
   }
 
   /**
@@ -3611,6 +3719,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   ): Promise<RunWire> {
     const em = this.em.fork();
     const run = assertChatRun(await this.runDao.getById(runId, em), runId);
+    if (
+      isCloudRun(run) &&
+      (patch.approval !== undefined || patch.configDir !== undefined)
+    ) {
+      throw new ConflictException(
+        'SET_BY_THE_CLOUD',
+        'This chat runs in a cloud: its account and its permissions stay as they started',
+      );
+    }
     if (patch.approval !== undefined) {
       this.assertApprovalSupported(run.agentKind, patch.approval);
     }
@@ -5263,6 +5380,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.commandEndWakes?.forgetRun(runId);
     this.notify(this.stopListeners, runId, 'stop');
     this.browser?.stopWaits(runId);
+    await this.watchCloud(runId);
     const cancelled = this.registry.cancel(runId);
     if (cancelled) {
       // Remembered for the turn's own terminal event, so this Stop still reads
@@ -7686,6 +7804,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     images: SendMessageImage[],
     options: {
       resumeOnly?: boolean;
+      /** Picks up a turn a cloud went on with: nothing is sent and no row opens it. */
+      attach?: boolean;
       apply?: RecommendationApply | SystemRecommendationApply;
       ownTurn?: boolean;
       backgroundWork?: FollowUpBackgroundWork;
@@ -7707,8 +7827,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     } & SendExtras,
   ): Promise<ItemWire> {
     const runId = run.id;
+    const inCloud = isCloudRun(run);
+    const sendsNothing = options.resumeOnly === true || options.attach === true;
     const signInHold =
       options.waitForAnswer === true &&
+      !inCloud &&
       run.agentKind !== null &&
       !this.registry.has(runId)
         ? await this.signIns?.holdOf(run.agentKind, run.configDir ?? null)
@@ -7733,16 +7856,22 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         this.adapterFor(run.agentKind).getConfig().identity.displayName,
       );
     }
-    if (!run.cwd || !run.agentKind) {
+    if ((!run.cwd && !inCloud) || !run.agentKind) {
       throw new BadRequestException(
         'RUN_NOT_CONFIGURED',
         'run is missing a working directory or agent',
       );
     }
+    if (inCloud && options.attach !== true) {
+      await this.watchCloud(runId);
+      await this.clouds?.assertUsable(run.agentKind, run.configDir ?? null);
+    }
     // Resolved BEFORE the claim, because the busy branch below needs it and
     // the claim must stay the first thing that can be raced. A pure lookup
     // against this CLI's own static list — no probe, no await.
-    const geniroCommand = this.adapterFor(run.agentKind).geniroCommandFor(text);
+    const geniroCommand = inCloud
+      ? null
+      : this.adapterFor(run.agentKind).geniroCommandFor(text);
     refuseWithheldCommand(text, [this.adapterFor(run.agentKind)]);
     // Nor is a message handed to — or started behind — a geniro compaction. On
     // a CLI whose compaction replaces the session, a follow-up interrupts the
@@ -7897,9 +8026,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.startStops.set(runId, startStop);
     try {
       const cwd =
-        this.turnFolders === undefined
-          ? resolveValidCwd(run.cwd)
-          : await this.turnFolders.folderFor(runId, run.cwd);
+        run.cwd === null
+          ? ''
+          : this.turnFolders === undefined
+            ? resolveValidCwd(run.cwd)
+            : await this.turnFolders.folderFor(runId, run.cwd);
       const agentKind = run.agentKind;
 
       // Before the settings re-read below, so the turn reads the brief it wrote.
@@ -8085,7 +8216,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         ? resolveValidConfigDir(settings.configDir)
         : undefined;
       const agentCopy = readRunAgentCopy(settings.agentCopy);
-      this.assertAllowListHeld(agentKind, agentCopy);
+      if (!inCloud) {
+        this.assertAllowListHeld(agentKind, agentCopy);
+      }
       // The threshold handed to the CLI itself, where it has a control for one
       // — see `turnAutoCompact`. Resolved per turn rather than once per chat,
       // because the window it is a share of is learned from the turn that just
@@ -8142,66 +8275,71 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const retryOf =
         options.retryOf === undefined ? {} : { retryOf: options.retryOf };
       const sentWire =
-        options.resumeOnly === true
-          ? // A retry writes a SYSTEM row where the message would go. It sends
-            // no prompt and the agent answers nothing, so this row is the only
-            // evidence the recovery happened — without it the press is
-            // indistinguishable from a dead button.
-            await this.persist(
-              em,
-              runId,
-              await this.seqs.reserve(runId),
-              'system',
-              null,
-              {
-                message:
-                  'Reopened this conversation. Your next message carries on ' +
-                  'from here — nothing was sent again.',
-                ...retryOf,
-              },
-            )
-          : options.hostRow !== undefined
-            ? await this.persist(
+        options.attach === true
+          ? await this.newestRow(runId, em)
+          : options.resumeOnly === true
+            ? // A retry writes a SYSTEM row where the message would go. It sends
+              // no prompt and the agent answers nothing, so this row is the only
+              // evidence the recovery happened — without it the press is
+              // indistinguishable from a dead button.
+              await this.persist(
                 em,
                 runId,
                 await this.seqs.reserve(runId),
                 'system',
                 null,
-                { ...options.hostRow, ...retryOf },
-              ).then((wire) => {
-                this.holdHostPrompt(runId, wire.seq, text);
-                options.onHostRowWritten?.();
-                return wire;
-              })
-            : await this.persist(
-                em,
-                runId,
-                await this.seqs.reserve(runId),
-                'message',
-                'user',
                 {
-                  text: options.storedText ?? text,
-                  ...literalMark({ text, storedText: options.storedText }),
-                  ...(attachments.length > 0 ? { images: attachments } : {}),
-                  ...(options.apply === undefined
-                    ? {}
-                    : { apply: options.apply }),
-                  ...(options.review === undefined
-                    ? {}
-                    : { review: options.review }),
-                  ...(options.answersCard === undefined
-                    ? {}
-                    : { answersCard: options.answersCard }),
-                  ...(options.cardIds === undefined
-                    ? {}
-                    : { cardIds: options.cardIds }),
-                  ...withheldMark(options.storedText ?? text, options.withheld),
+                  message:
+                    'Reopened this conversation. Your next message carries on ' +
+                    'from here — nothing was sent again.',
                   ...retryOf,
-                  ...(options.resends === undefined
-                    ? {}
-                    : { resends: options.resends }),
                 },
-              );
+              )
+            : options.hostRow !== undefined
+              ? await this.persist(
+                  em,
+                  runId,
+                  await this.seqs.reserve(runId),
+                  'system',
+                  null,
+                  { ...options.hostRow, ...retryOf },
+                ).then((wire) => {
+                  this.holdHostPrompt(runId, wire.seq, text);
+                  options.onHostRowWritten?.();
+                  return wire;
+                })
+              : await this.persist(
+                  em,
+                  runId,
+                  await this.seqs.reserve(runId),
+                  'message',
+                  'user',
+                  {
+                    text: options.storedText ?? text,
+                    ...literalMark({ text, storedText: options.storedText }),
+                    ...(attachments.length > 0 ? { images: attachments } : {}),
+                    ...(options.apply === undefined
+                      ? {}
+                      : { apply: options.apply }),
+                    ...(options.review === undefined
+                      ? {}
+                      : { review: options.review }),
+                    ...(options.answersCard === undefined
+                      ? {}
+                      : { answersCard: options.answersCard }),
+                    ...(options.cardIds === undefined
+                      ? {}
+                      : { cardIds: options.cardIds }),
+                    ...withheldMark(
+                      options.storedText ?? text,
+                      options.withheld,
+                    ),
+                    ...retryOf,
+                    ...(options.resends === undefined
+                      ? {}
+                      : { resends: options.resends }),
+                  },
+                );
 
       openingWire = sentWire;
       const turnMessageId =
@@ -8209,22 +8347,26 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         (sentWire.role === 'user' ? sentWire.id : undefined);
 
       const adapter: AgentAdapter = this.adapterFor(agentKind);
-      await adapter.validateModel(model);
+      if (!inCloud) {
+        await adapter.validateModel(model);
+      }
 
       // The mode this turn actually runs under is the ADAPTER's answer, and any
       // degrade is persisted so the user sees it — the same seam the team
       // executor uses for a member, so a fix here cannot miss that path. The
       // probe is awaited only for a mode whose support is empirical, so a turn
       // that never asks for one never pays for it.
-      const resolved = adapter.resolveApprovalMode(
-        approvalMode,
-        // The run's OWN adapter answers for its own binary — its probe is its
-        // own, and a probe that cannot run degrades to `unknown` rather than
-        // failing the send.
-        adapter.getConfig().approval.probedModes.includes(approvalMode)
-          ? await adapter.settledApprovalSupport()
-          : { supported: {} },
-      );
+      const resolved = inCloud
+        ? { mode: approvalMode, degradeReason: null }
+        : adapter.resolveApprovalMode(
+            approvalMode,
+            // The run's OWN adapter answers for its own binary — its probe is its
+            // own, and a probe that cannot run degrades to `unknown` rather than
+            // failing the send.
+            adapter.getConfig().approval.probedModes.includes(approvalMode)
+              ? await adapter.settledApprovalSupport()
+              : { supported: {} },
+          );
       if (resolved.degradeReason !== null) {
         await this.persist(
           em,
@@ -8238,15 +8380,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       approvalMode = resolved.mode;
 
       const threadMessages =
-        options.resumeOnly === true ||
-        geniroCommand !== null ||
-        isSlashCommand(text)
+        sendsNothing || geniroCommand !== null || isSlashCommand(text)
           ? []
           : ((await this.threadInbox?.takeForTurn(runId, em)) ?? []);
       const pullRequestNews =
-        options.resumeOnly === true ||
-        geniroCommand !== null ||
-        isSlashCommand(text)
+        sendsNothing || geniroCommand !== null || isSlashCommand(text)
           ? null
           : ((await this.pullRequestNews?.takeForTurn(runId)) ?? null);
       /**
@@ -8262,35 +8400,29 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * left waiting follows the text.
        */
       const commandCenterSuffix =
-        options.resumeOnly === true || !isCommandCenterChat(run)
+        sendsNothing || !isCommandCenterChat(run)
           ? null
           : await this.commandCenterSuffix(runId);
       const promptText =
         commandCenterSuffix === null
           ? text
           : `${text}\n\n${commandCenterSuffix}`;
-      const turnPrompt =
-        options.resumeOnly === true
-          ? // Nothing is composed for a turn that sends no prompt, so a carried
-            // summary stays owed to the next real message.
-            ''
-          : withCarriedContext(
-              (carriedContext = await this.runDao.readPendingContext(
-                runId,
-                em,
-              )),
-              geniroCommand
-                ? geniroCommand.prompt
-                : [
-                    promptText,
-                    ...(threadMessages.length === 0
-                      ? []
-                      : [threadMessagesPrompt(threadMessages)]),
-                    ...(pullRequestNews === null
-                      ? []
-                      : [pullRequestNews.prompt]),
-                  ].join('\n\n'),
-            );
+      const turnPrompt = sendsNothing
+        ? // Nothing is composed for a turn that sends no prompt, so a carried
+          // summary stays owed to the next real message.
+          ''
+        : withCarriedContext(
+            (carriedContext = await this.runDao.readPendingContext(runId, em)),
+            geniroCommand
+              ? geniroCommand.prompt
+              : [
+                  promptText,
+                  ...(threadMessages.length === 0
+                    ? []
+                    : [threadMessagesPrompt(threadMessages)]),
+                  ...(pullRequestNews === null ? [] : [pullRequestNews.prompt]),
+                ].join('\n\n'),
+          );
 
       const node = await this.nodeStateDao.getByRunNode(
         runId,
@@ -8299,7 +8431,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       );
       const storedSessionId = node?.agentSessionId ?? null;
       const resumeSessionId =
-        storedSessionId === null || this.sessions.peek(runId) !== null
+        storedSessionId === null ||
+        inCloud ||
+        this.sessions.peek(runId) !== null
           ? storedSessionId
           : await reopenableSession(
               { itemDao: this.itemDao, adapter },
@@ -9158,7 +9292,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // Only where there is a port to reach: a token nobody can present is a
       // credential registered as a redaction secret and held to run teardown
       // for nothing.
-      const port = this.runtime.port;
+      const port = inCloud ? null : this.runtime.port;
       const callToken =
         port === null ? null : this.callTokens.ensure(runId, SINGLE_AGENT_NODE);
       const mcpEndpoint =
@@ -9486,11 +9620,24 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (startStop.signal.aborted) {
         throw new WaitAbortedError(STOPPED_BEFORE_LAUNCH);
       }
+      const cloud = inCloud
+        ? await this.clouds?.turnOf(runId, { attach: options.attach === true })
+        : undefined;
+      if (startStop.signal.aborted) {
+        throw new WaitAbortedError(STOPPED_BEFORE_LAUNCH);
+      }
       const handle = this.sessions.startTurn(
         runId,
         adapter,
         {
           prompt: turnPrompt,
+          ...(cloud === undefined
+            ? {}
+            : {
+                cloud,
+                systemPrompt: agentCopy?.instructions,
+                characterPrompt: agentCopy?.character,
+              }),
           ...(turnMessageId === undefined ? {} : { messageId: turnMessageId }),
           cwd,
           model,
@@ -10221,7 +10368,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               if (
                 event.type === 'turn_cancelled' &&
                 this.shuttingDown &&
-                !stoppedByUser
+                !stoppedByUser &&
+                !inCloud
               ) {
                 // The DAEMON is going away, and that is what cancelled this
                 // turn — not a Stop (see {@link shuttingDown}). So neither the
@@ -10270,6 +10418,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     endsReasoningStretch(event),
                   ),
                 },
+                null,
+                undefined,
+                event.cloudState,
               );
             }
             // ONLY a message retires the tail: it is the durable copy of the
@@ -10662,11 +10813,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // written but that no durable item covers. Persist it once, flagged,
           // so an afterSeq replay shows the same transcript they saw. The only
           // item row the live plane is ever allowed to create.
-          await this.persistPartialTail(
-            em,
-            runId,
-            this.partials.takeTail(runId, SINGLE_AGENT_NODE, null),
-          );
+          const tail = this.partials.takeTail(runId, SINGLE_AGENT_NODE, null);
+          if (handle.detached !== true) {
+            await this.persistPartialTail(em, runId, tail);
+          }
           this.partials.clearRun(runId);
           // The turn is over, so nothing is being held for anything. Cleared
           // on EVERY settle path (the finalizer runs for a failure and a cancel
@@ -10722,6 +10872,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               );
             });
             this.restoreDeferredAwaiting(runId);
+            return;
+          }
+          if (handle.detached === true) {
+            this.logger.log(`run ${runId}: its agent works on in the cloud`);
             return;
           }
           if (!sawTerminal) {
@@ -10783,6 +10937,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // for its child's exit. Dropped on settle, and only if this exact turn is
       // still the tracked one — a fast follow-up turn must not have its
       // finalizer cleared by its predecessor's.
+      if (inCloud) {
+        this.clouds?.holdWhile(runId, finalized);
+      }
       this.finalizing.set(runId, finalized);
       void finalized.finally(() => {
         if (this.finalizing.get(runId) === finalized) {
@@ -10807,7 +10964,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // must be gone before `/compact` can take the run. A compaction turn
       // never re-arms it, or a conversation that stays over the threshold
       // would compact itself in a loop.
-      if (!geniroCommand && options.resumeOnly !== true) {
+      if (!geniroCommand && !sendsNothing) {
         void finalized.then(() => this.autoCompactIfDue(runId));
       }
       // Dropped on the same settle, so a PATCH arriving after the turn ends
@@ -11793,8 +11950,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
      */
     memberId: string | null = null,
     createdAt?: Date,
+    cloudState?: CloudState,
   ): Promise<ItemWire> {
-    return persistItemAndEmit(
+    const wire = await persistItemAndEmit(
       {
         itemDao: this.itemDao,
         bus: this.bus,
@@ -11812,8 +11970,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           ? withCompactionTurnMark(kind, role, payload)
           : this.approvals.verdictRow(runId, kind, payload),
         createdAt,
+        ...(cloudState === undefined
+          ? {}
+          : { remoteState: JSON.stringify(cloudState) }),
       },
     );
+    if (cloudState !== undefined) {
+      this.clouds?.announce(runId, cloudState);
+    }
+    return wire;
   }
 
   /**
@@ -11878,6 +12043,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.monitorStops?.count(run.id) ?? 0,
       this.scriptWaits?.toolsOf(run.id) ?? [],
       this.pullRequestNews?.chatFix(run),
+      this.clouds?.wireOf(run) ?? null,
     );
   }
 

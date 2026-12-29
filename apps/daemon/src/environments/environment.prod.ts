@@ -25,6 +25,8 @@ import {
  * in `utils/handshake.ts` beside the rest of the UI→daemon contract, so this
  * file holds environments and nothing else.
  */
+export const CLOUD_API_URL = 'https://api.cursor.com';
+
 export const environment = () => {
   // Read once: three fields below are derived from it.
   //
@@ -84,8 +86,7 @@ export const environment = () => {
     // The one host a chat in the Cursor cloud reaches. Another address is for a
     // stand or a spec only: it would be sent the user's API key, so a packaged
     // app never passes one on (`daemonBaseEnv`).
-    cloudApiUrl:
-      process.env.GENIRO_CLOUD_API_URL?.trim() || 'https://api.cursor.com',
+    cloudApiUrl: process.env.GENIRO_CLOUD_API_URL?.trim() || CLOUD_API_URL,
 
     // stands
     //

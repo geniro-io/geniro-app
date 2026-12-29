@@ -43,6 +43,11 @@ const CloudStateSchema = z.object({
 });
 export type CloudState = z.infer<typeof CloudStateSchema>;
 
+/** Whether the run works in a vendor's cloud, where nothing of this Mac reaches it. */
+export function isCloudRun(run: { location?: string | null }): boolean {
+  return run.location === CLOUD_LOCATION;
+}
+
 export function newCloudState(
   place: Pick<CloudState, 'agent' | 'folder' | 'repositoryUrl' | 'ref'>,
 ): CloudState {

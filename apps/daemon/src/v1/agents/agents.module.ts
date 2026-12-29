@@ -261,7 +261,7 @@ import { WallWorkService } from './services/wall-work.service';
 import { WriteFailureNotices } from './services/write-failure.notices';
 import { CHILD_JOURNAL_FILE_NAME } from './utils/child-journal';
 import { runManagedCommand } from './utils/managed-command';
-import { secretsPlaceOf } from './utils/secrets-place';
+import { cloudSecretsPlaceOf } from './utils/secrets-place';
 import { defaultSpawn } from './utils/spawn-cli';
 
 /**
@@ -799,7 +799,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     OneShotAskService,
     {
       provide: CLOUD_SECRETS_PLACE,
-      useFactory: secretsPlaceOf,
+      useFactory: cloudSecretsPlaceOf,
       inject: [ProcessRegistry],
     },
     CloudKeys,

@@ -43,6 +43,7 @@ import {
   type UntrustedFolder,
 } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
+import type { CloudSource } from '../../agents/chat.types';
 import {
   type AttachmentWire,
   type BrowserHostCardInput,
@@ -670,6 +671,16 @@ const NOBODY: Team = {
   members: [],
   triggers: [],
   instructionBlocks: [],
+};
+
+export type StartAgentRunInput = Omit<
+  StartTeamRunInput,
+  'slug' | 'team' | 'agent'
+> & {
+  settings?: TeamOverlayMemberSettings;
+  /** Where this chat runs; null is this Mac, absent the agent's own place. */
+  location?: string | null;
+  cloudSource?: CloudSource | null;
 };
 
 export interface StartTeamRunInput {
@@ -2912,13 +2923,20 @@ export class TeamExecutorService
   }
 
   /** A chat with a saved agent: a run of that one agent, which others may join. */
-  startAgentRun(
+  async startAgentRun(
     agentId: string,
-    input: Omit<StartTeamRunInput, 'slug' | 'team' | 'agent'> & {
-      settings?: TeamOverlayMemberSettings;
-    },
+    input: StartAgentRunInput,
   ): Promise<RunWire> {
-    const { settings, ...rest } = input;
+    const inCloud = await this.cloudStarts(agentId, input);
+    if (inCloud !== null) {
+      return inCloud;
+    }
+    const {
+      settings,
+      location: _location,
+      cloudSource: _cloudSource,
+      ...rest
+    } = input;
     return this.messageSends.startRun(
       input.runId,
       async (runId) => (await this.listRuns('all', { runId }))[0],
@@ -3517,6 +3535,16 @@ export class TeamExecutorService
   ): void {
     this.heldContinuation = continueHeld;
     this.heldDecline = declineHeld;
+  }
+
+  /** Who starts a chat with an agent that works in a cloud; null from it is an agent of this Mac. */
+  private cloudStarts: (
+    agentId: string,
+    input: StartAgentRunInput,
+  ) => Promise<RunWire | null> = () => Promise.resolve(null);
+
+  useCloudStarts(start: typeof this.cloudStarts): void {
+    this.cloudStarts = start;
   }
 
   /** Installed by the board — see {@link startedByCard}. */

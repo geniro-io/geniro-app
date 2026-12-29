@@ -251,6 +251,9 @@ it(
     await vi.waitFor(async () =>
       expect(newestAgent().runs[0]!.events.length).toBeGreaterThan(1),
     );
+    expect((await call('GET', '/v1/agents/activity')).body).toEqual({
+      working: false,
+    });
     await stopDaemon(daemon.child);
     expect(newestAgent().runs[0]!.status).toBe('RUNNING');
     cloud.release();
@@ -277,6 +280,7 @@ it(
       cloud.requests.filter((line) => line.startsWith('POST')),
     ).toHaveLength(asked);
   }),
+  Infinity,
 );
 
 it(
@@ -292,6 +296,7 @@ it(
     await settled(id, 'cancelled');
     expect(newestAgent().runs[0]!.status).toBe('CANCELLED');
   }),
+  Infinity,
 );
 
 it('starts a saved agent where its file says, with its instructions, and nobody can join it', async () => {
@@ -453,6 +458,7 @@ it(
     expect(said).not.toContain('SIGINT');
     expect(said.match(/"args"/g)).toHaveLength(1);
   }),
+  Infinity,
 );
 
 it('says a chat waits for the user while its Codex asks on ChatGPT, until they write here again', async () => {

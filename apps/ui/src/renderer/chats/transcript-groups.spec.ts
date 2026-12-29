@@ -4090,6 +4090,22 @@ describe('toolGroupSummary', () => {
       ).toBe('1 command not allowed');
     });
 
+    it('says so of a refused command whose own row disclosed less than its card did', () => {
+      expect(
+        summaryOf(
+          call('`printf QA`', 't1', null),
+          item('approval_request', {
+            id: 'q1',
+            toolName: 'Shell',
+            input: command,
+            toolCallId: 't1',
+          }),
+          answers('q1', false),
+          error('t1'),
+        ),
+      ).toBe('1 call not allowed');
+    });
+
     it('says an allowed command ran', () => {
       expect(
         summaryOf(

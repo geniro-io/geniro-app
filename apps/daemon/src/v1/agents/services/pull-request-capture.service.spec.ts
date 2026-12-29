@@ -1502,7 +1502,8 @@ describe('PullRequestCaptureService', () => {
       acceptance: 'not_yet' as const,
       questionsAsked: 0,
     };
-    let landWrite: () => void = () => undefined;
+    const noWrite = (): void => undefined;
+    let landWrite: () => void = noWrite;
     let stored: string | null = null;
     const dao = {
       runOutcomesOf: async () => null,
@@ -1530,9 +1531,7 @@ describe('PullRequestCaptureService', () => {
     );
 
     const pass = service.sync([chatRun()], em);
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
+    await vi.waitFor(() => expect(landWrite).not.toBe(noWrite));
     const announced = service.announceOutcome('run-1', 'acme/platform#87');
     await new Promise((resolve) => {
       setImmediate(resolve);
@@ -1587,15 +1586,9 @@ describe('PullRequestCaptureService', () => {
     await vi.waitFor(() => expect(landWrite).not.toBe(noWrite));
     // …an outcome queues its announce behind it…
     const announced = service.announceOutcome('run-1', 'acme/platform#87');
-    // …and a listing returns at once rather than waiting on both.
-    let listed = false;
-    void service.sync([chatRun()], em).then(() => {
-      listed = true;
-    });
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-    expect(listed).toBe(true);
+    // …and a listing returns while both still wait: one that waited on them
+    // would never settle, since the write lands only after it.
+    await service.sync([chatRun()], em);
 
     landWrite();
     await announced;
@@ -1690,7 +1683,8 @@ describe('PullRequestCaptureService', () => {
       call(1, 'toolu_1', 'gh pr create --fill'),
       result(2, 'toolu_1', CREATED),
     ]);
-    let landWrite: () => void = () => undefined;
+    const noWrite = (): void => undefined;
+    let landWrite: () => void = noWrite;
     const dao = {
       runOutcomesOf: async () => null,
       updateWithoutActivity: () =>
@@ -1709,16 +1703,13 @@ describe('PullRequestCaptureService', () => {
     service.onModuleInit();
 
     const pass = service.sync([chatRun()], em);
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
+    await vi.waitFor(() => expect(landWrite).not.toBe(noWrite));
     deps.deleted[0]?.('run-1');
     landWrite();
     await pass;
+    landWrite = noWrite;
     const later = service.sync([chatRun()], em);
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
+    await vi.waitFor(() => expect(landWrite).not.toBe(noWrite));
     landWrite();
     await later;
 
@@ -2025,7 +2016,8 @@ describe('PullRequestCaptureService', () => {
       call(1, 'toolu_1', 'gh pr create --fill'),
       result(2, 'toolu_1', CREATED),
     ]).itemDao;
-    let release: () => void = () => undefined;
+    const notReading = (): void => undefined;
+    let release: () => void = notReading;
     const slow = {
       ...base,
       pullRequestCandidates: (
@@ -2049,17 +2041,9 @@ describe('PullRequestCaptureService', () => {
     );
 
     const sweep = service.rescanOutdatedQuietly();
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-    const first = await Promise.race([
-      service.sync([chatRun()], em).then(() => 'listed'),
-      new Promise((resolve) => {
-        setImmediate(() => resolve('waited'));
-      }),
-    ]);
-
-    expect(first).toBe('listed');
+    await vi.waitFor(() => expect(release).not.toBe(notReading));
+    // The pass reads on only after the listing: one that waited on it would never settle.
+    await service.sync([chatRun()], em);
     release();
     await sweep;
   });

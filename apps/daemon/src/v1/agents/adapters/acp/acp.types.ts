@@ -317,6 +317,15 @@ export interface AcpToolCall {
   locations: AcpToolLocation[] | null;
 }
 
+/** What a permission request asks to run, read off its agent's own spelling of it. */
+export interface AcpPermissionDetails {
+  /** The tool's name for the card; absent: the name the request gave. */
+  name?: string;
+  input: unknown;
+  /** Why the card shows no arguments, in one sentence for the user. */
+  inputNote?: string;
+}
+
 /** The MCP server, tool and arguments one tool call names, read off its agent's own spelling of it. */
 export interface AcpMcpToolCall {
   server: string;

@@ -470,6 +470,16 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
           input: carriesBrowserCookies(event.toolName)
             ? maskBrowserCookies(event.input)
             : event.input,
+          // TWIN PARSER: the permission card reads `inputNote`
+          // (apps/ui/src/renderer/chats/approval-card.tsx).
+          ...(event.inputNote === undefined
+            ? {}
+            : { inputNote: event.inputNote }),
+          // TWIN PARSER: `heldBackCallsOf`
+          // (apps/ui/src/renderer/chats/transcript-groups.ts).
+          ...(event.toolCallId === undefined
+            ? {}
+            : { toolCallId: event.toolCallId }),
           // Persisted for transcript observability (correlates with the
           // daemon's flag-only drift warning); routing keys on the tool name,
           // never on this flag.

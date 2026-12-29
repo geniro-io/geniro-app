@@ -8,7 +8,6 @@ import {
   EVENT_ROW_PEEK_TRIGGER_CLASS,
   EventRow,
   eventRowPeekWordsClass,
-  type EventRowPhoneWrap,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
@@ -993,8 +992,6 @@ export function KnowledgeToolRow({
     () => onOpenChange(true),
   );
   const author = useContext(RowAuthorContext);
-  const wrapOnPhone: EventRowPhoneWrap =
-    status === 'error' || (author === null ? false : 'two-lines');
   const words = (
     <>
       <b className={cn(failed ? 'text-destructive' : undefined)}>
@@ -1015,7 +1012,7 @@ export function KnowledgeToolRow({
   const rowProps = {
     'data-role': 'knowledge-tool',
     'data-knowledge-tool': entry.tool,
-    wrapOnPhone,
+    wrapOnPhone: status === 'error',
     result:
       entry.tool === 'knowledge_save' &&
       !running &&
@@ -1042,7 +1039,9 @@ export function KnowledgeToolRow({
       <HoverPopover
         slot="knowledge-tool-peek"
         trigger={
-          <span className={eventRowPeekWordsClass(wrapOnPhone)}>{words}</span>
+          <span className={eventRowPeekWordsClass(status === 'error')}>
+            {words}
+          </span>
         }
         label={`${labelOf(entry, running)}${author === null ? '' : ` by ${author}`}${named}`}
         panelLabel={`Knowledge documents${named}`}

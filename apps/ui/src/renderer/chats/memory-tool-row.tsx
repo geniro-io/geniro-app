@@ -10,7 +10,6 @@ import {
   EVENT_ROW_PEEK_TRIGGER_CLASS,
   EventRow,
   eventRowPeekWordsClass,
-  type EventRowPhoneWrap,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
@@ -602,8 +601,6 @@ export function MemoryToolRow({
       entry.failure !== null
     );
   const author = useContext(RowAuthorContext);
-  const wrapOnPhone: EventRowPhoneWrap =
-    status === 'error' || (author === null ? false : 'two-lines');
   const loadMemory = useContext(MemoryLoaderContext);
   const handles = running ? [] : memoryHandlesOf(entry);
   const handleKey = handles.join(',');
@@ -670,7 +667,7 @@ export function MemoryToolRow({
   const rowProps = {
     'data-role': 'memory-tool',
     'data-memory-tool': entry.tool,
-    wrapOnPhone,
+    wrapOnPhone: status === 'error',
     result:
       entry.tool === 'memory_save' &&
       !running &&
@@ -694,7 +691,9 @@ export function MemoryToolRow({
       <HoverPopover
         slot="memory-tool-peek"
         trigger={
-          <span className={eventRowPeekWordsClass(wrapOnPhone)}>{words}</span>
+          <span className={eventRowPeekWordsClass(status === 'error')}>
+            {words}
+          </span>
         }
         label={`${labelOf(entry, running)}${author === null ? '' : ` by ${author}`}: ${handles.join(', ')}`}
         panelLabel={`Memory entries: ${handles.join(', ')}`}

@@ -72,6 +72,16 @@ import {
   subagentOutcome,
 } from './acp-subagents';
 
+/** ACP `ToolKind`s of a command or a file, an agent's own whatever it calls them. */
+const OWN_TOOL_KINDS: ReadonlySet<string> = new Set([
+  'delete',
+  'edit',
+  'execute',
+  'move',
+  'read',
+  'search',
+]);
+
 /** What we sent, so the reply can be routed without a callback map. */
 export type PendingKind =
   | 'initialize'
@@ -5011,9 +5021,19 @@ export class AcpTurnDriver {
         id: encodedId,
         toolName: toolCall.name,
         input: toolCall.rawInput,
+        ...(this.isOwnTool(toolCall) ? { ownTool: true } : {}),
         ...(remembering.length > 0 ? { options: remembering } : {}),
       },
     ];
+  }
+
+  /** `AgentEvent.ownTool`: by the kind the agent put on this very request, never an MCP call. */
+  private isOwnTool(toolCall: AcpToolCall): boolean {
+    return (
+      toolCall.kind !== null &&
+      OWN_TOOL_KINDS.has(toolCall.kind) &&
+      !this.session.mcpCalls.has(toolCall.toolCallId)
+    );
   }
 
   /**

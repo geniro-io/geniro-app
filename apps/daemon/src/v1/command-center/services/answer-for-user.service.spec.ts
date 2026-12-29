@@ -116,6 +116,7 @@ describe('AnswerForUserService', () => {
       toolName,
       input,
       question,
+      origin: 'geniro',
       respond: (_allow, answer) => {
         received.push({ requestId, answer });
         return Promise.resolve();

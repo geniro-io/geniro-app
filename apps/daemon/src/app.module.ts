@@ -17,6 +17,7 @@ import { BackgroundJobsModule } from './v1/background-jobs/background-jobs.modul
 import { CommandCenterModule } from './v1/command-center/command-center.module';
 import { DiagnosticsModule } from './v1/diagnostics/diagnostics.module';
 import { EmbeddingsModule } from './v1/embeddings/embeddings.module';
+import { ExternalApiModule } from './v1/external-api/external-api.module';
 import { HandoffModule } from './v1/handoff/handoff.module';
 import { KnowledgeModule } from './v1/knowledge/knowledge.module';
 import { LessonsModule } from './v1/lessons/lessons.module';
@@ -86,6 +87,7 @@ export class AppModule {
         MigrationsModule,
         SystemAnalysisModule,
         SuggestedRepliesModule,
+        ExternalApiModule,
       ],
       providers: [
         { provide: APP_GUARD, useClass: LoopbackTokenGuard },

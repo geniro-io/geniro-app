@@ -11874,6 +11874,12 @@ export const RunWireSchema = z.object({
     .describe(
       'The schedule that opened this run; null for a run no schedule started. The sidebar draws a clock on it',
     ),
+  startedWith: z
+    .string()
+    .optional()
+    .describe(
+      'The name of the access key this chat was started with; absent for a chat started in Geniro',
+    ),
   project: RunProjectRefSchema.nullable().describe(
     'The project this run was settled into when it was created, while that project exists; null for none, a deleted one, and a run from before projects were recorded on runs. Fixed for the run’s life',
   ),

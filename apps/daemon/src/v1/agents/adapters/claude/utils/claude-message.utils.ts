@@ -23,6 +23,7 @@ import {
   CLAUDE_CONTINUATION_ORIGIN_KIND,
   CLAUDE_CONTROL_CANCEL_REQUEST_TYPE,
   CLAUDE_NOTIFICATION_SUBTYPE,
+  CLAUDE_OWN_TOOL_NAMES,
   CLAUDE_PERMISSION_CHANNEL_FAILURE_MARKERS,
   CLAUDE_PERMISSION_CHANNEL_FAILURE_NOTICE,
   CLAUDE_QUESTION_TOOL_NAME,
@@ -1274,6 +1275,7 @@ function mapClaudeLine(
           requiresUserInteraction: asBoolean(request.requires_user_interaction)
             ? true
             : undefined,
+          ...(CLAUDE_OWN_TOOL_NAMES.has(toolName) ? { ownTool: true } : {}),
           ...(questions.length > 0 ? { questions } : {}),
           ...(options.length > 0 ? { options } : {}),
         },

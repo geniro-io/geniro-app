@@ -241,6 +241,7 @@ describe('PullRequestFollowService', () => {
       toolName: 'ask_user_question',
       input: {},
       question: true,
+      origin: 'geniro',
       standing: true,
       respond: () => true,
     });
@@ -304,6 +305,7 @@ describe('PullRequestFollowService', () => {
       toolName: 'Bash',
       input: {},
       question: false,
+      origin: 'geniro',
       respond: () => true,
     });
     approvals.resolve('chat', 'card', true);

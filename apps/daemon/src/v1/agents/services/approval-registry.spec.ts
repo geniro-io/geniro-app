@@ -12,6 +12,7 @@ function pending(over: Partial<PendingApproval> = {}): PendingApproval {
     toolName: 'Write',
     input: {},
     question: false,
+    origin: 'geniro',
     respond: vi.fn(() => true),
     ...over,
   };

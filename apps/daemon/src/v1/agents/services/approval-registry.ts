@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import type { ItemKind } from '../../runs/runs.types';
 import type { RunAwaiting, VerdictVia } from '../chat.types';
+import type { CardOrigin } from '../utils/card-origin';
 import { cardWaitsForMac } from '../utils/host-resource-card';
 import { asRecord } from '../utils/json-util';
 
@@ -26,6 +27,8 @@ export interface PendingApproval {
    * card the user is looking at.
    */
   question: boolean;
+  /** Named where the card is raised, since its tool name does not tell it; what an access key may answer. */
+  origin: CardOrigin;
   /**
    * Whether this card OUTLIVES the turn that raised it — a question, a plan or
    * a patch whose agent was told to stop and wait, because its CLI's MCP

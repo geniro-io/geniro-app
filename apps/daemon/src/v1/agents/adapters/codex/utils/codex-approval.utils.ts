@@ -36,6 +36,8 @@ export interface CodexApprovalCard {
   input: unknown;
   /** A question for the user rather than a permission to grant. */
   question: boolean;
+  /** `AgentEvent.ownTool`: a command or a file change, never one that also opens a network host. */
+  ownTool?: true;
   /** The question card, for a question; absent for a permission. */
   questions?: CardQuestion[];
   /** What codex would remember past this call, for a permission. */
@@ -138,6 +140,7 @@ export function codexApprovalCard(
             : {}),
         },
         question: false,
+        ...(writesStdin || host ? {} : { ownTool: true }),
         // Not for input to a running command: what "this command for the
         // session" means for a keystroke was never measured.
         ...(writesStdin ? {} : { options: sessionOption() }),
@@ -157,6 +160,7 @@ export function codexApprovalCard(
             : {}),
         },
         question: false,
+        ...(asString(record.grantRoot) ? {} : { ownTool: true }),
         options: sessionOption(),
       };
     }

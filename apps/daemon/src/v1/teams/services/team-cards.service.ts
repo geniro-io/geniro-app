@@ -45,6 +45,10 @@ import { QuestionAttachmentsService } from '../../agents/services/question-attac
 import { ResourceCardService } from '../../agents/services/resource-card.service';
 import { ASKED_AFTER_STOP } from '../../agents/services/user-question.broker';
 import {
+  type CardOrigin,
+  cardOriginField,
+} from '../../agents/utils/card-origin';
+import {
   hostPluginResultText,
   pluginCardInput,
   pluginCardKey,
@@ -253,6 +257,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     requestId: string,
     card: DeferredCard,
     respond: (allow: boolean, answer?: string) => void | Promise<void>,
+    origin: CardOrigin = 'geniro',
   ): void {
     this.approvals.track({
       runId,
@@ -261,6 +266,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       toolName: card.toolName,
       input: card.input,
       question: card.question ?? false,
+      origin,
       deferred: true,
       standing: true,
       respond: (allow, answer) => respond(allow, answer) ?? true,
@@ -764,6 +770,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
           input: hostQuestionCardInput(title, questions),
           questions: hostCardQuestions(questions),
           ...attached,
+          ...cardOriginField('question'),
           ...originFields(origin),
         });
         raised = true;
@@ -861,6 +868,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
             handedOver,
           ).finally(() => this.answering.delete(card.requestId));
         }),
+      'question',
     );
   }
 

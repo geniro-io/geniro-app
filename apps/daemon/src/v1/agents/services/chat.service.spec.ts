@@ -25215,6 +25215,7 @@ describe('ChatService — a chat on its way to becoming a team', () => {
       toolName: 'Bash',
       input: {},
       question: false,
+      origin: 'geniro',
       respond: () => true,
     });
 

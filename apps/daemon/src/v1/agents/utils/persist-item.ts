@@ -39,6 +39,7 @@ import { readRunResetWakes } from './run-reset-wakes';
 import { workplaceOf } from './run-workplace';
 import { searchIndexText } from './searchable-text';
 import { readRunStageProgress } from './stage-progress';
+import { startedWithField } from './started-by';
 import { systemChatKindOf } from './system-chat-kind';
 import { readRunTaskList } from './task-list-fold';
 import { readUserFlag } from './user-flag';
@@ -332,6 +333,7 @@ export function runToWire(
     taskIdentifier: run.taskIdentifier,
     workplace: workplaceOf(run),
     scheduleId: run.scheduleId,
+    ...startedWithField(run.startedBy),
     project: runProjectRefOf(run.projectId, projectName),
     analysisSourceRunId: run.analysisSourceRunId,
     analysisSourceSeq: run.analysisSourceSeq,

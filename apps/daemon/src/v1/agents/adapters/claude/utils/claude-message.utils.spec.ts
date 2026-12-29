@@ -1205,6 +1205,7 @@ describe('mapClaudeMessage — the control dialogue (ask mode)', () => {
     ).toEqual([
       {
         type: 'approval_request',
+        ownTool: true,
         id: 'req-1',
         toolName: 'Write',
         input: { file_path: 'a.txt' },

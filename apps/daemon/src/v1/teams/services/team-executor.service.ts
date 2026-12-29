@@ -221,6 +221,7 @@ import {
   readCallSeed,
 } from '../../agents/utils/call-seed';
 import { callStartedTitle } from '../../agents/utils/call-title';
+import { cardOriginField, cliCardOrigin } from '../../agents/utils/card-origin';
 import {
   adapterQuestionOf,
   asksForSecret,
@@ -392,6 +393,7 @@ import {
   StandingQuestions,
   TURN_ENDED_UNANSWERED,
 } from '../../agents/utils/standing-questions';
+import type { StartedBy } from '../../agents/utils/started-by';
 import {
   DATED_BY_STOP,
   lastSignOfWork,
@@ -659,6 +661,7 @@ export interface StartTeamRunInput {
   agent?: { id: string; settings?: TeamOverlayMemberSettings };
   /** The autopilot or a schedule opened it, not the user. See `Run.startedUnattended`. */
   startedUnattended?: boolean;
+  startedBy?: StartedBy;
   /** Shared working folder every member runs in. */
   cwd: string;
   /** The user's task — seeds every member's prompt. */
@@ -3067,6 +3070,10 @@ export class TeamExecutorService
           ? {}
           : { teamOrigin: AGENT_ORIGIN, agentId: alone.agentId }),
         startedUnattended: input.startedUnattended === true ? true : null,
+        startedBy:
+          input.startedBy === undefined
+            ? null
+            : JSON.stringify(input.startedBy),
         profileId: (await this.profiles?.ownId()) ?? null,
         // The team as it is NOW, kept with the run: a later edit of the
         // library team must not reach this run (`Run.teamSnapshot`).
@@ -5509,6 +5516,7 @@ export class TeamExecutorService
       toolName: HOST_BROWSER_HOST_CARD,
       input,
       question: false,
+      origin: 'geniro',
       deferred: true,
       standing: true,
       respond: (allow, _answer, optionId) => {
@@ -9203,6 +9211,15 @@ export class TeamExecutorService
         event: ApprovalRequestEvent,
         questions: unknown,
       ): Promise<Record<string, unknown>> => ({
+        ...cardOriginField(
+          cliCardOrigin(
+            event,
+            isUserQuestion(
+              adapter.getConfig().questionToolName,
+              event.toolName,
+            ),
+          ),
+        ),
         ...(await threadCardFields(
           this.runDao,
           this.em.fork(),
@@ -9261,6 +9278,7 @@ export class TeamExecutorService
           // Already decided from this member's adapter — the registry never
           // re-derives it (`PendingApproval.question`).
           question: isQuestion,
+          origin: cliCardOrigin(event, isQuestion),
           respond: (allow, answer, pickedOptionId) => {
             openCards.delete(cardId);
             // A gateway grant is Geniro's to keep, not the CLI's.
@@ -9519,6 +9537,7 @@ export class TeamExecutorService
                 input,
                 questions: hostCardQuestions(questions),
                 ...attached,
+                ...cardOriginField('question'),
                 nodeId: node.id,
                 ...originFields(origin),
               });
@@ -9547,6 +9566,7 @@ export class TeamExecutorService
               toolName: HOST_QUESTION_TOOL,
               input,
               question: true,
+              origin: 'question',
               respond: (allow, answer) => {
                 if (card.closed) {
                   return false;

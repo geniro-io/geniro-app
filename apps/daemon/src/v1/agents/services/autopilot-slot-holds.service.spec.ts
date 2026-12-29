@@ -32,6 +32,7 @@ describe('AutopilotSlotHolds', () => {
       toolName: 'ask_user_question',
       input: {},
       question: true,
+      origin: 'geniro',
       deferred: true,
       respond: () => true,
     });

@@ -663,6 +663,10 @@ export class Run extends TimestampsEntity {
   @Property({ type: 'boolean', nullable: true })
   startedUnattended: boolean | null = null;
 
+  /** The access key this chat was started with (`readStartedBy`), as JSON; null for a chat started in Geniro. */
+  @Property({ type: 'text', nullable: true })
+  startedBy: string | null = null;
+
   /**
    * Who had the last word here: true once the user wrote into a chat they did
    * not open, false once the autopilot wrote into one they did. Null follows

@@ -39,6 +39,7 @@ import {
   windowBounds,
 } from '../utils/run-activity';
 import { readRunGoals } from '../utils/run-goals';
+import { AGENT_ORIGIN, CHAT_TEAM_ORIGIN } from '../utils/run-kind';
 import { workplaceOf } from '../utils/run-workplace';
 import { readRunStageProgress, stageLineOf } from '../utils/stage-progress';
 import {
@@ -217,6 +218,37 @@ export class RunDao extends BaseDao<Run> {
         ],
       },
       page,
+      txEm,
+    );
+  }
+
+  /**
+   * A page of the user's conversations with one agent, a bare CLI's and a saved
+   * agent's alike (`isChatRun`), newest first. Never a saved team's run, a chat
+   * of Geniro's own or an archived one.
+   */
+  conversations(
+    { projectId, ...page }: RunListPage & { projectId?: string },
+    txEm?: EntityManager,
+  ): Promise<Run[]> {
+    return this.listPage(
+      {
+        $and: [
+          CONVERSATION,
+          { archivedAt: null },
+          projectId === undefined ? {} : { projectId },
+        ],
+      },
+      page,
+      txEm,
+    );
+  }
+
+  /** One of them by its id, an archived one included. */
+  conversation(runId: string, txEm?: EntityManager): Promise<Run | null> {
+    return this.getOne(
+      { $and: [CONVERSATION, { id: runId }] },
+      undefined,
       txEm,
     );
   }
@@ -2720,6 +2752,24 @@ export const NOT_LESSONS_REFLECTION = {
     { analysisPurpose: { $nin: [...LESSONS_PURPOSES] } },
   ],
 } satisfies FilterQuery<Run>;
+
+/** A chat of the user's with one agent, alone or with agents it called. */
+const CONVERSATION: FilterQuery<Run> = {
+  $and: [
+    {
+      $or: [
+        { teamId: null },
+        { teamOrigin: { $in: [AGENT_ORIGIN, CHAT_TEAM_ORIGIN] } },
+      ],
+    },
+    { analysisPurpose: null },
+  ],
+  commandCenter: null,
+  editsTeamSlug: null,
+  editsProjectId: null,
+  analysisSourceRunId: null,
+  analysisTeamSlug: null,
+};
 
 /** An analysis that is the user's own review, not a lessons reflection. */
 const REVIEW_PURPOSE: FilterQuery<Run> = {

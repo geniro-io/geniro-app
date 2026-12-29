@@ -2099,6 +2099,12 @@ type AgentEventBody =
        */
       requiresUserInteraction?: boolean;
       /**
+       * The CLI asks about a command or a file change of its own, the one kind
+       * of permission an access key may answer (`cliCardOrigin`). Set only for
+       * a tool the adapter knows; absent, the card waits for Geniro's screens.
+       */
+      ownTool?: true;
+      /**
        * The request as the user's question CARD, set by the adapter when the
        * request is its own CLI's question tool — so nothing downstream reads a
        * CLI's question payload. Absent for a permission request, and for a

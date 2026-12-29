@@ -5639,6 +5639,12 @@ export interface CommandCenterCardRun {
      */
     scheduleId: string | null;
     /**
+     * The name of the access key this chat was started with; absent for a chat started in Geniro
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    startedWith?: string;
+    /**
      * 
      * @type {RunProjectRef}
      * @memberof CommandCenterCardRun
@@ -24032,6 +24038,12 @@ export interface RunDto {
      */
     scheduleId: string | null;
     /**
+     * The name of the access key this chat was started with; absent for a chat started in Geniro
+     * @type {string}
+     * @memberof RunDto
+     */
+    startedWith?: string;
+    /**
      * 
      * @type {RunProjectRef}
      * @memberof RunDto
@@ -34310,6 +34322,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     scheduleId: string | null;
+    /**
+     * The name of the access key this chat was started with; absent for a chat started in Geniro
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    startedWith?: string;
     /**
      * 
      * @type {RunProjectRef}

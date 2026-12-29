@@ -261,6 +261,7 @@ describe('CommandCenterNotifyService', () => {
       toolName: 'AskUserQuestion',
       input: ASK_INPUT,
       question: true,
+      origin: 'geniro',
       respond,
     });
   }
@@ -1556,6 +1557,7 @@ describe('CommandCenterNotifyService', () => {
       toolName: 'Bash',
       input,
       question: false,
+      origin: 'geniro',
       respond: vi.fn<Responder>(() => true),
     });
 

@@ -157,6 +157,7 @@ import {
   callConversation,
   readCallSeed,
 } from '../utils/call-seed';
+import { cardOriginField, cliCardOrigin } from '../utils/card-origin';
 import {
   abandonedCompactionNotice,
   CarriedCompactionRows,
@@ -333,6 +334,7 @@ import {
   StandingQuestions,
   TURN_ENDED_UNANSWERED,
 } from '../utils/standing-questions';
+import type { StartedBy } from '../utils/started-by';
 import { DATED_BY_STOP, lastSignOfWork } from '../utils/stop-dated-row';
 import { withoutBreakdown } from '../utils/stored-reading';
 import { memberQuestionIds } from '../utils/team-member-questions';
@@ -1659,6 +1661,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       toolName: deferredCardTool(snapshot),
       input: deferredCardInput(snapshot),
       question,
+      origin: question ? 'question' : 'geniro',
       deferred: true,
       // Accepted at once: the verdict channel is a synchronous WS ack, while
       // delivering this answer is a database write and a new turn. What the ack
@@ -2102,6 +2105,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       toolName: card.toolName,
       input: card.input,
       question: card.question ?? false,
+      origin: 'geniro',
       deferred: true,
       standing: true,
       respond: (allow, answer, optionId) => {
@@ -2972,6 +2976,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         input: deferredCardInput(snapshot),
         questions: cardQuestions,
         ...attached,
+        ...cardOriginField('question'),
         ...originFields(origin),
       },
       'the question card could not be written',
@@ -3164,6 +3169,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     workplace?: TaskRunPlace;
     /** The autopilot or a schedule opens this chat, not the user. See `Run.startedUnattended`. */
     startedUnattended?: boolean;
+    startedBy?: StartedBy;
     /**
      * Which group to file this chat under, when the caller knows better than
      * the folder rule below.
@@ -3306,6 +3312,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         taskIdentifier: input.taskIdentifier ?? null,
         workplace: input.workplace ?? null,
         startedUnattended: input.startedUnattended === true ? true : null,
+        startedBy:
+          input.startedBy === undefined
+            ? null
+            : JSON.stringify(input.startedBy),
         analysisSourceRunId: input.analysisSource?.runId ?? null,
         analysisSourceSeq: input.analysisSource?.seq ?? null,
         analysisSourceWorking: input.analysisSource?.working ?? null,
@@ -5567,6 +5577,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       adapter.getConfig().questionToolName,
       event.toolName,
     );
+    const cardOrigin = cliCardOrigin(event, isQuestion);
     if (!stillKept()) {
       respond(false);
       return true;
@@ -5586,6 +5597,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           {
             ...mapped.payload,
             id: cardId,
+            ...cardOriginField(cardOrigin),
             ...(await threadCardFields(
               this.runDao,
               em,
@@ -5627,6 +5639,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         toolName: event.toolName,
         input: event.input,
         question: isQuestion,
+        origin: cardOrigin,
         respond: (allow, answer, optionId) => {
           const { delivered, record } = deliverApprovalAnswer(
             adapter,
@@ -8641,6 +8654,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   input,
                   questions: hostCardQuestions(questions),
                   ...attached,
+                  ...cardOriginField('question'),
                   ...originFields(origin),
                 },
               );
@@ -8678,6 +8692,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // asking the user something, not a tool held at a permission
               // gate.
               question: true,
+              origin: 'question',
               respond: (allow, answer) => {
                 if (record.closed) {
                   return false;
@@ -8803,6 +8818,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             toolName: card.toolName,
             input: card.input,
             question: false,
+            origin: 'geniro',
             respond: (allow, answer) => {
               // Liveness is answered SYNCHRONOUSLY, because that is what the
               // registry's contract returns — while the write itself is async,
@@ -9009,6 +9025,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             toolName: HOST_PLAN_TOOL,
             input,
             question: false,
+            origin: 'geniro',
             respond: (allow, answer) => {
               const note =
                 answer !== undefined && answer.trim().length > 0
@@ -9947,6 +9964,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // transcript, so a repeat drew the new card already answered or
               // already expired (`ApprovalRegistry.mintCardId`).
               const cardId = this.approvals.mintCardId(event.id);
+              const cardOrigin = cliCardOrigin(event, isQuestion);
               this.rememberCardId(runId, event.id, cardId);
               try {
                 await this.persist(
@@ -9958,6 +9976,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   {
                     ...mapped.payload,
                     id: cardId,
+                    ...cardOriginField(cardOrigin),
                     ...(await threadCardFields(
                       this.runDao,
                       em,
@@ -9990,6 +10009,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 toolName: event.toolName,
                 input: event.input,
                 question: isQuestion,
+                origin: cardOrigin,
                 respond: (allow, answer, pickedOptionId) => {
                   // A gateway grant is Geniro's to keep, not the CLI's: the
                   // CLI is answered with a one-time allow.

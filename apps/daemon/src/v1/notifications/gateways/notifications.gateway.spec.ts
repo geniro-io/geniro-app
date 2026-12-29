@@ -146,6 +146,7 @@ function trackedCard(approvals: ApprovalRegistry, requestId: string): void {
     toolName: 'save_settings',
     input: {},
     question: false,
+    origin: 'geniro',
     respond: vi.fn(() => true),
   });
 }
@@ -1288,6 +1289,7 @@ describe('verdict round-trip', () => {
       toolName: HOST_SAVE_MCP_SERVER_TOOL,
       input: { resource: 'mcp_server', macOnly: true },
       question: false,
+      origin: 'geniro',
       respond,
     });
     const gw = gatewayFor(approvals, new CardReportsService());
@@ -1328,6 +1330,7 @@ describe('verdict round-trip', () => {
       toolName: HOST_SAVE_MCP_SERVER_TOOL,
       input: { resource: 'mcp_server', macOnly: true },
       question: false,
+      origin: 'geniro',
       respond,
     });
     const gw = gatewayFor(approvals, new CardReportsService());
@@ -1355,6 +1358,7 @@ describe('verdict round-trip', () => {
       toolName: HOST_SAVE_MCP_SERVER_TOOL,
       input: { resource: 'mcp_server', macOnly: true },
       question: false,
+      origin: 'geniro',
       respond,
     });
     const gw = gatewayFor(approvals, new CardReportsService());
@@ -1386,6 +1390,7 @@ describe('verdict round-trip', () => {
       toolName: 'Write',
       input: {},
       question: false,
+      origin: 'geniro',
       respond,
     });
     const gw = new NotificationsGateway(
@@ -1425,6 +1430,7 @@ describe('verdict round-trip', () => {
         toolName: 'Bash',
         input: {},
         question: false,
+        origin: 'geniro',
         respond,
       });
     const gw = new NotificationsGateway(
@@ -1508,6 +1514,7 @@ describe('verdict round-trip', () => {
         toolName: 'AskUserQuestion',
         input: {},
         question: true,
+        origin: 'geniro',
         respond,
       });
     const gw = new NotificationsGateway(

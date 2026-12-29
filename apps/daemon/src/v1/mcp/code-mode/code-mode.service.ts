@@ -1619,6 +1619,7 @@ export class CodeModeService {
             toolName,
             input: args,
             question: false,
+            origin: 'geniro',
             deferred: true,
             get standing(): boolean {
               return script.handedBack;

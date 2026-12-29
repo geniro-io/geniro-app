@@ -2912,6 +2912,7 @@ describe('TeamExecutorService', () => {
         toolName: 'AskUserQuestion',
         input: null,
         question: true,
+        origin: 'geniro',
         respond: () => true,
       });
 
@@ -2941,12 +2942,14 @@ describe('TeamExecutorService', () => {
         memberId: 'helper',
         requestId: 'q-1',
         question: true,
+        origin: 'geniro',
       });
       approvals.track({
         ...card,
         memberId: 'a',
         requestId: 'p-1',
         question: false,
+        origin: 'geniro',
       });
 
       await expect(service.joinThreadMessage(run.id, join())).resolves.toBe(
@@ -5736,6 +5739,7 @@ describe('TeamExecutorService', () => {
       toolName: 'save_project_instructions',
       input: {},
       question: false,
+      origin: 'geniro',
       deferred: true,
       respond: () => true,
     });
@@ -32115,6 +32119,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
             toolName: HOST_QUESTION_TOOL,
             input: {},
             question: true,
+            origin: 'geniro',
             deferred: true,
             standing: true,
             respond: () => true,
@@ -34370,6 +34375,7 @@ describe('TeamExecutorService — chat teams', () => {
       toolName: 'AskUserQuestion',
       input: {},
       question: true,
+      origin: 'geniro',
       respond: () => true,
     });
 
@@ -35130,6 +35136,7 @@ describe('TeamExecutorService — chat teams', () => {
       toolName: 'run_team',
       input: {},
       question: false,
+      origin: 'geniro',
       deferred: true,
       standing: true,
       respond: () => {

@@ -528,6 +528,7 @@ describe('CommandCenterService.board', () => {
         toolName,
         input: null,
         question: true,
+        origin: 'geniro',
         respond: () => true,
       });
 

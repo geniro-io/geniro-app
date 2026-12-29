@@ -2312,6 +2312,7 @@ describe('CursorAcpAdapter permission round-trip', () => {
     expect(events).toContainEqual({
       type: 'approval_request',
       id: 'n:7',
+      ownTool: true,
       toolName: 'write_file',
       input: { path: 'a.ts' },
     });

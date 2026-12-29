@@ -307,12 +307,12 @@ describe('registerIpc daemon configuration refresh', () => {
         });
       }
     });
-    registerIpc(
+    registerIpc({
       supervisor,
       updates,
-      searchModel as unknown as SearchModelService,
-      noTerminals,
-    );
+      searchModel: searchModel as unknown as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('asks every window to post its line measurements before it restarts the daemon', async () => {
@@ -565,14 +565,13 @@ describe('registerIpc daemon configuration refresh', () => {
     // them must hear about this restart too.
     const afterRestart = vi.fn();
     mocks.handlers.clear();
-    registerIpc(
+    registerIpc({
       supervisor,
       updates,
-      {} as SearchModelService,
-      noTerminals,
-      undefined,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
       afterRestart,
-    );
+    });
 
     await handler(IPC.updateSettings)(event, {
       cliPaths: { claude: '/bin/sh' },
@@ -902,12 +901,12 @@ describe('registerIpc terminal channels', () => {
     vi.clearAllMocks();
     listeners.clear();
     mocks.handlers.clear();
-    registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
+    registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
       terminals,
-    );
+    });
   });
 
   it('starts a shell for the SENDER, validated, and watches that window once', async () => {
@@ -998,12 +997,12 @@ describe('registerIpc terminal channels', () => {
 describe('registerIpc line-measurement flush', () => {
   beforeEach(() => {
     mocks.handlers.clear();
-    registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-    );
+    registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('takes the answer of the window that was asked, and no other answer for that request', async () => {
@@ -1113,13 +1112,13 @@ describe('registerIpc remote-access channels', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registry = registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-      () => remoteAccess as unknown as RemoteAccess,
-    );
+    registry = registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+      remoteAccess: () => remoteAccess as unknown as RemoteAccess,
+    });
   });
 
   it('turns remote access off at once for the Mac, and only after the answer for a paired device', async () => {
@@ -1440,12 +1439,12 @@ describe('registerIpc getChangesSince', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-    );
+    registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('hands the read only the pull requests git may be told about', async () => {
@@ -1486,20 +1485,13 @@ describe('registerIpc mergePullRequest', () => {
     vi.clearAllMocks();
     mocks.handlers.clear();
     const merge = vi.fn();
-    const registry = registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      () => ({ merge }) as unknown as PullRequestMerger,
-    );
+    const registry = registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+      merger: () => ({ merge }) as unknown as PullRequestMerger,
+    });
 
     void handler(IPC.mergePullRequest)({}, request);
     expect(merge).toHaveBeenCalledExactlyOnceWith(request);
@@ -1521,12 +1513,12 @@ describe('registerIpc listWorktrees', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registerIpc(
-      {} as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-    );
+    registerIpc({
+      supervisor: {} as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('narrows the listing to worktrees made since the thread started, never geniro’s task worktrees', async () => {
@@ -1585,16 +1577,13 @@ describe('registerIpc startTaskRun', () => {
   const register = (handle: typeof daemonHandle | null): void => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registerIpc(
-      { getHandle: () => handle } as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-      undefined,
-      undefined,
-      undefined,
+    registerIpc({
+      supervisor: { getHandle: () => handle } as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
       cardRuns,
-    );
+    });
   };
 
   it('starts the card main reads, never a folder the press names', async () => {
@@ -1658,12 +1647,12 @@ describe('registerIpc practice folder', () => {
       mkdtempSync(join(tmpdir(), 'geniro-ipc-practice-')),
     );
     mocks.getPath.mockReturnValue(userData);
-    registerIpc(
-      { getHandle: () => handle } as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-    );
+    registerIpc({
+      supervisor: { getHandle: () => handle } as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   };
 
   const practiceNaming = (folder: string): Settings['practice'] => ({
@@ -1785,15 +1774,13 @@ describe('registerIpc browser channels', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registerIpc(
-      {} as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-      undefined,
-      undefined,
-      () => browser as never,
-    );
+    registerIpc({
+      supervisor: {} as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+      browser: () => browser as never,
+    });
   });
 
   it('refuses bounds that are negative or not finite before the service hears of them', () => {
@@ -1911,18 +1898,17 @@ describe('registerIpc daemon start and the autopilot', () => {
   ): ReturnType<typeof registerIpc> => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    return registerIpc(
-      { start, getHandle: () => null } as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
+    return registerIpc({
+      supervisor: {
+        start,
+        getHandle: () => null,
+      } as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
       remoteAccess,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
       nudgeAutopilot,
-    );
+    });
   };
 
   const startPhases = (): unknown[] =>

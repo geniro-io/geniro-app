@@ -1065,42 +1065,42 @@ function main(): void {
     // builds (so the gateway proxies to the SAME handlers this app's own
     // window uses), and that registry does not exist until `registerIpc`
     // returns, so passing the instance directly would be circular.
-    const ipcRegistry = registerIpc(
+    const ipcRegistry = registerIpc({
       supervisor,
       updates,
       searchModel,
       terminals,
-      () => {
+      remoteAccess: () => {
         if (remoteAccess === null) {
           throw new Error('remote access is not set up yet');
         }
         return remoteAccess;
       },
-      (handle) => {
+      afterRestart: (handle) => {
         if (handle !== null) {
           pushDaemonConfig(handle);
         }
       },
-      () => {
+      browser: () => {
         if (browser === null) {
           throw new Error('the browser is not available');
         }
         return browser;
       },
-      background.runStart,
-      () => background.nudgeSchedules(),
-      () => background.nudgeAutopilot(),
-      {
+      cardRuns: background.runStart,
+      nudgeSchedules: () => background.nudgeSchedules(),
+      nudgeAutopilot: () => background.nudgeAutopilot(),
+      voiceInput: {
         model: speechModel,
         askMicrophoneAccess: () =>
           askMicrophoneAccess(systemPreferences, fakeMicrophone),
         openMicrophoneSettings: () =>
           shell.openExternal(MICROPHONE_SETTINGS_URL),
       },
-      () => background.merger,
-      () => machines,
-      () => accessKeys,
-    );
+      merger: () => background.merger,
+      machines: () => machines,
+      accessKeys: () => accessKeys,
+    });
     const access = new RemoteAccess({
       ipcRegistry,
       daemonHandle: () => supervisor.getHandle(),

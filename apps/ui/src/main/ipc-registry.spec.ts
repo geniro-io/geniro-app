@@ -334,12 +334,12 @@ describe('the registry registerIpc builds', () => {
       install: vi.fn(),
       relaunch: vi.fn(),
     } as unknown as UpdateService;
-    registry = registerIpc(
+    registry = registerIpc({
       supervisor,
       updates,
-      {} as SearchModelService,
-      noTerminals,
-    );
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('registers every invoke channel from IPC exactly once', () => {
@@ -422,12 +422,12 @@ describe('ensureDaemon — the connection banner’s Retry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registry = registerIpc(
-      { start } as unknown as DaemonSupervisor,
-      {} as UpdateService,
-      {} as SearchModelService,
-      noTerminals,
-    );
+    registry = registerIpc({
+      supervisor: { start } as unknown as DaemonSupervisor,
+      updates: {} as UpdateService,
+      searchModel: {} as SearchModelService,
+      terminals: noTerminals,
+    });
   });
 
   it('STARTS the daemon rather than only reading its handle', async () => {

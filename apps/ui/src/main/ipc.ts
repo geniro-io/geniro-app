@@ -336,33 +336,51 @@ export interface VoiceInputDeps {
   openMicrophoneSettings: () => Promise<void>;
 }
 
-export function registerIpc(
-  supervisor: DaemonSupervisor,
+/** What the channels act through. What a Geniro without a window has none of is left out. */
+export interface IpcDeps {
+  supervisor: DaemonSupervisor;
   updates: Pick<
     UpdateService,
     'start' | 'channelChanged' | 'getState' | 'check' | 'install' | 'relaunch'
-  >,
-  searchModel: SearchModelService,
+  >;
+  searchModel: SearchModelService;
   terminals: Pick<
     TerminalSessions,
     'create' | 'write' | 'resize' | 'ack' | 'kill' | 'disposeOwner'
-  >,
-  remoteAccess?: () => RemoteAccess,
+  >;
+  remoteAccess?: () => RemoteAccess;
   /** Told after a restart from Settings, which the supervisor's `onStarted` does not cover. */
-  afterRestart?: (handle: DaemonHandle | null) => void,
+  afterRestart?: (handle: DaemonHandle | null) => void;
   /** The in-app browser; a getter because it exists only once the egress proxy is up. */
-  browser?: () => BrowserService,
+  browser?: () => BrowserService;
   /** What a board card's Run press starts with — the deps autopilot's starts use. */
-  cardRuns?: RunStartDeps,
+  cardRuns?: RunStartDeps;
   /** Looks for due scheduled fires now; the schedules page asks after a save or a run-now. */
-  nudgeSchedules?: () => void,
+  nudgeSchedules?: () => void;
   /** Sweeps the armed projects now; the window asks on every project change it hears. */
-  nudgeAutopilot?: () => void,
-  voiceInput?: VoiceInputDeps,
-  merger?: () => PullRequestMerger,
-  machines?: () => MachinesService,
-  accessKeys?: () => AccessKeysService,
-): IpcRegistry {
+  nudgeAutopilot?: () => void;
+  voiceInput?: VoiceInputDeps;
+  merger?: () => PullRequestMerger;
+  machines?: () => MachinesService;
+  accessKeys?: () => AccessKeysService;
+}
+
+export function registerIpc({
+  supervisor,
+  updates,
+  searchModel,
+  terminals,
+  remoteAccess,
+  afterRestart,
+  browser,
+  cardRuns,
+  nudgeSchedules,
+  nudgeAutopilot,
+  voiceInput,
+  merger,
+  machines,
+  accessKeys,
+}: IpcDeps): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
   // always the file's current state, never a value captured at registration.

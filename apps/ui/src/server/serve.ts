@@ -149,10 +149,10 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
   const apiKeys = new AccessKeys(join(dataDir, 'access-keys.json'));
   const apiGate = apiGateOf(apiKeys, supervisor, readSettings);
   let access: RemoteAccess | null = null;
-  const registry = registerIpc(
+  const registry = registerIpc({
     supervisor,
-    noUpdates,
-    new SearchModelService({
+    updates: noUpdates,
+    searchModel: new SearchModelService({
       manifest: searchModelManifest,
       modelsDir: () => join(dataDir, 'models'),
       systemVersion: '0',
@@ -164,27 +164,24 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       broadcast: () => undefined,
       log: (level, message) => report(level, message, 'search-model'),
     }),
-    noTerminals,
-    () => {
+    terminals: noTerminals,
+    remoteAccess: () => {
       if (access === null) {
         throw new Error('the gateway is not set up yet');
       }
       return access;
     },
-    (handle) => {
+    afterRestart: (handle) => {
       if (handle !== null) {
         daemonCameUp(handle);
       }
     },
-    undefined,
-    background.runStart,
-    () => background.nudgeSchedules(),
-    () => background.nudgeAutopilot(),
-    undefined,
-    () => background.merger,
-    undefined,
-    () => accessKeys,
-  );
+    cardRuns: background.runStart,
+    nudgeSchedules: () => background.nudgeSchedules(),
+    nudgeAutopilot: () => background.nudgeAutopilot(),
+    merger: () => background.merger,
+    accessKeys: () => accessKeys,
+  });
   registerServerChannels(registry, updateState);
 
   const accessKeys = new AccessKeysService(apiKeys, apiGate, {

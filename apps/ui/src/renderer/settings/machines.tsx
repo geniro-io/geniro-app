@@ -13,6 +13,7 @@ import { formatDayAndClock } from '../chats/relative-time';
 import { useNotice } from '../components/action-notice';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyCommand } from '../components/copy-command';
+import { dialogFootClass } from '../components/dialog-foot';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { DataState } from '../components/load-state';
@@ -24,7 +25,9 @@ import { StatusDot, type StatusTone } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Row, RowText } from '../components/ui/row';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { describeDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
@@ -395,6 +398,7 @@ function RemoveMachine({
   onClose: () => void;
 }): React.JSX.Element {
   const notice = useNotice();
+  const sheet = useNarrowViewport();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState<LeftBehind | null>(null);
@@ -414,8 +418,13 @@ function RemoveMachine({
               {command === null ? null : <CopyCommand command={command} />}
             </div>
           ))}
-          <div className="flex justify-end border-t border-border pt-3">
-            <Button type="button" variant="outline" onClick={onClose}>
+          <div className={cn(dialogFootClass({ pinned: true, sheet }), 'mt-0')}>
+            <Button
+              type="button"
+              variant={sheet ? 'secondary' : 'outline'}
+              size={sheet ? 'touch' : undefined}
+              className={sheet ? 'flex-1' : undefined}
+              onClick={onClose}>
               Close
             </Button>
           </div>

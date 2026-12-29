@@ -148,6 +148,11 @@ it.each([
     'ann@git.example.test:shelf.git',
     'bob@git.example.test:shelf.git',
   ],
+  [
+    'a path from the home folder and one from the root',
+    'git@git.example.test:projects/shelf.git',
+    'ssh://git@git.example.test/projects/shelf.git',
+  ],
 ])('never takes %s for the same repository', (_what, one, other) => {
   expect(repositoryKeyOf(one)).not.toBe(repositoryKeyOf(other));
   expect(addressesOf(one)).toEqual([one]);
@@ -157,6 +162,25 @@ it('knows an address of a host of the user’s own by its default port and its e
   expect(repositoryKeyOf('https://Git.example.test:443/acme/shelf/')).toBe(
     repositoryKeyOf('https://git.example.test/acme/shelf.git'),
   );
+});
+
+it.each([
+  [
+    'from the home folder',
+    'git@git.example.test:projects/shelf.git',
+    'git@git.example.test:~/projects/shelf',
+    'ssh://git@git.example.test/~/projects/shelf.git',
+  ],
+  [
+    'from the root',
+    'git@git.example.test:/srv/shelf.git',
+    'ssh://git@git.example.test/srv/shelf',
+    'ssh://git@git.example.test:22//srv/shelf.git',
+  ],
+])('knows a path %s however SSH writes it', (_from, one, ...others) => {
+  for (const other of others) {
+    expect(repositoryKeyOf(other)).toBe(repositoryKeyOf(one));
+  }
 });
 
 it('knows one repository by any of its addresses', () => {

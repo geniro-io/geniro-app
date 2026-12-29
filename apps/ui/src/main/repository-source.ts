@@ -102,10 +102,10 @@ export function repositoryKeyOf(remote: string | null): string | null {
   if (address === null) {
     return null;
   }
-  const { scheme, login, host, port, path } = address;
+  const { scheme, login, host, port, path, fromHome } = address;
   return isOneRepositoryHost(address)
-    ? `${host}/${path.replace(/^\/+/u, '')}`.toLowerCase()
-    : `${scheme}://${login}${host}${port}/${path}`;
+    ? `${host}/${path}`.toLowerCase()
+    : `${scheme}://${login}${host}${port}/${fromHome ? '~/' : ''}${path}`;
 }
 
 /** The addresses the same repository answers at: a machine may be let in by one and not by the other. */
@@ -114,12 +114,11 @@ export function addressesOf(remote: string): string[] {
   if (address === null || !isOneRepositoryHost(address)) {
     return [remote];
   }
-  const path = address.path.replace(/^\/+/u, '');
   return [
     ...new Set([
       remote,
-      `https://${address.host}/${path}.git`,
-      `git@${address.host}:${path}.git`,
+      `https://${address.host}/${address.path}.git`,
+      `git@${address.host}:${address.path}.git`,
     ]),
   ];
 }
@@ -131,7 +130,10 @@ interface Address {
   host: string;
   /** With its colon; empty for the scheme's own. */
   port: string;
+  /** With no leading `/` or `~/`. */
   path: string;
+  /** `host:x` counts from the login's home and `ssh://host/x` from the root; `~` says home in either. */
+  fromHome: boolean;
 }
 
 function isOneRepositoryHost({ host, port }: Address): boolean {
@@ -148,7 +150,14 @@ function addressOf(remote: string | null): Address | null {
   const named = (byScheme?.[5] ?? scpLike?.[3])
     ?.replace(/[?#].*$/u, '')
     .replace(/(?:\.git)?\/*$/u, '');
-  if (host === undefined || named === undefined || named === '') {
+  if (host === undefined || named === undefined) {
+    return null;
+  }
+  const fromHome =
+    scheme === 'ssh' &&
+    (byScheme === null ? !named.startsWith('/') : named.startsWith('~'));
+  const path = named.replace(fromHome ? /^~\//u : /^\/+/u, '');
+  if (path === '') {
     return null;
   }
   return {
@@ -159,6 +168,7 @@ function addressOf(remote: string | null): Address | null {
         : '',
     host,
     port: port === DEFAULT_PORTS[scheme] ? '' : port,
-    path: named,
+    path,
+    fromHome,
   };
 }

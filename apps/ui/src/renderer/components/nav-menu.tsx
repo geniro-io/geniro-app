@@ -125,6 +125,7 @@ export function NavMenu({
   counts = {},
   details = {},
   foot,
+  label = 'Main',
 }: {
   view: AppView;
   onNavigate: (view: AppView) => void;
@@ -133,6 +134,7 @@ export function NavMenu({
   details?: NavDetails;
   /** Under Settings: the menu's own button where no title bar holds it. */
   foot?: React.ReactNode;
+  label?: string;
 }): React.JSX.Element {
   const section = (item: NavItem): React.JSX.Element =>
     sectionPages(item.view).length > 1 ? (
@@ -157,7 +159,7 @@ export function NavMenu({
     );
   return (
     <nav
-      aria-label="Main"
+      aria-label={label}
       data-slot="nav-menu"
       className="flex shrink-0 flex-col overflow-y-auto bg-window px-[8px] pt-[8px] pb-[10px] [scrollbar-width:none]"
       style={{ width: MENU_WIDTH }}>
@@ -172,20 +174,23 @@ export function NavMenu({
   );
 }
 
-/** Folds the menu to the rail and brings it back: beside the window's buttons, or at the menu's foot where no title bar is drawn. */
+/** Folds the menu to the rail, or keeps it open beside the page: beside the window's buttons, or at the menu's foot where no title bar is drawn. */
 export function MenuToggle({
   wide,
   onToggle,
   place,
+  named = false,
   shortcut = false,
 }: {
   wide: boolean;
   onToggle: () => void;
   place: 'title-bar' | 'foot';
+  /** At the foot of the whole menu it stands as a row with its name. */
+  named?: boolean;
   /** ⌘B does the same on the page on show. */
   shortcut?: boolean;
 }): React.JSX.Element {
-  const label = wide ? 'Collapse menu' : 'Expand menu';
+  const label = wide ? 'Collapse menu' : 'Keep menu open';
   const Icon = wide ? ChevronsLeft : ChevronsRight;
   return (
     <button
@@ -202,13 +207,13 @@ export function MenuToggle({
           ? cn(TITLE_BAR_CONTROL, 'size-[28px] justify-center')
           : cn(
               'rounded-control text-[13px] text-muted-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-foreground/5',
-              wide
+              named
                 ? 'h-[30px] w-full gap-[9px] px-[8px]'
                 : 'h-[36px] w-[56px] justify-center',
             ),
       )}>
       <Icon aria-hidden="true" className="size-[16px] shrink-0" />
-      {place === 'foot' && wide ? <span>{label}</span> : null}
+      {named ? <span>{label}</span> : null}
     </button>
   );
 }

@@ -59,7 +59,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## Pages and the terminal on the Mac (user decision, 2026-12-27)
 
-- Changes, a linked file and an artifact are pages over the app's content (`Dialog` with `page` and `fullScreen`), with Back at the left; the title bar and the rail stay in reach. A press there leaves the page through `use-leave-windows.tsx`, which asks first over typed text.
+- Changes, a linked file and an artifact are pages over the app's content (`Dialog` with `page` and `fullScreen`), with Back at the left; the title bar and the main menu stay in reach. A press there leaves the page through `use-leave-windows.tsx`, which asks first over typed text.
 - The terminal stands at the foot of the open chat's own column, so Details keeps its height, and at the foot of the window on any other page. It is moved whole (`terminal-dock.tsx`): a remount would end every shell.
 
 ## Browser pane (`chats/browser/`)

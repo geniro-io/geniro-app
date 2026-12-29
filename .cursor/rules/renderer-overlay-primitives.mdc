@@ -13,7 +13,6 @@ alwaysApply: false
 - A floating panel is placed in two commits and the first is unplaced: a new correction in the placement effect must skip it, or it freezes a measurement of a panel that was never there.
 - A submenu shifts up before it shrinks, and never covers the panel that holds its row. Where neither side fits (a phone) it is laid over that panel with a back row and opens on a press or Enter only, never on hover.
 - On a phone-width window a `viewport` popover spans the window; a caller never adds its own phone width.
-- `side="right"` of `popover` stands beside its trigger, level with it, and is raised only as far as the window's bottom asks. A phone, which has no room there, opens it below.
 - A clipping scroller provides `MenuAnchorContext` as `viewport`, so menus inside go `fixed`.
 - Inside a CSS `zoom` a `fixed` panel undoes it (`counterZoomStyle`).
 

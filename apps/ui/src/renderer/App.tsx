@@ -67,16 +67,16 @@ import {
   type WayBack,
 } from './components/came-from';
 import { watchHardwareKeyboard } from './components/hardware-keyboard';
+import { MainMenu } from './components/main-menu';
 import {
   countServersToMove,
   McpMigrationDialog,
 } from './components/mcp-migration-dialog';
-import { MenuToggle, NavMenu } from './components/nav-menu';
+import { MenuToggle } from './components/nav-menu';
 import {
   type AppView,
   type NavDetails,
   navItem,
-  NavRail,
   sectionOf,
   sectionPages,
 } from './components/nav-rail';
@@ -1998,7 +1998,6 @@ export function App(): React.JSX.Element {
     return onboarding;
   }
 
-  const MainMenu = menu.wide ? NavMenu : NavRail;
   const screens = (
     <CapabilitiesContext.Provider value={capabilities}>
       <PracticeSampleContext.Provider value={practice.sampleItems}>
@@ -2156,21 +2155,15 @@ export function App(): React.JSX.Element {
             its own and stretches only as a flex row's child. */}
                       <div data-slot="main-menu" className="flex max-sm:hidden">
                         <MainMenu
+                          wide={menu.wide}
                           view={view}
                           onNavigate={(next) =>
                             leaveFor(() => openFromMenu(next))
                           }
                           counts={navCounts}
                           details={navDetails}
-                          foot={
-                            remote && !narrowViewport ? (
-                              <MenuToggle
-                                wide={menu.wide}
-                                onToggle={menu.toggle}
-                                place="foot"
-                              />
-                            ) : undefined
-                          }
+                          onToggle={menu.toggle}
+                          footToggle={remote}
                         />
                       </div>
                       {/* min-w-0 + overflow-hidden: a flex child's min-width defaults to its

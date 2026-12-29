@@ -1,0 +1,338 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+import { useReportOverlayOpen } from './browser-occlusion';
+import { MenuToggle, NavMenu } from './nav-menu';
+import {
+  type AppView,
+  type NavCounts,
+  type NavDetails,
+  NavRail,
+  sectionOf,
+} from './nav-rail';
+import { pushEscapeLayer } from './ui/escape-layers';
+import { closeOnFrameFocus } from './ui/frame-focus';
+import { showInTopLayer, TOP_LAYER_PANEL } from './ui/top-layer';
+import { cn } from './ui/utils';
+import { useLatestCallback } from './use-latest-callback';
+import { type Point, POINTER_GRACE_MS, pointOf } from './use-pointer-grace';
+
+/** How long the mouse lies still on the rail before the menu opens. */
+export const OPEN_REST_MS = 400;
+/** A hand holding the mouse still moves it by less than this. */
+const STILL_PX = 4;
+/** A press this soon after the menu came up was aimed at the tile it covered. */
+export const TILE_PRESS_MS = 300;
+
+interface Opened {
+  by: 'mouse' | 'touch' | 'key';
+  /** The section whose tile opened it. */
+  tile: AppView | null;
+  at: number;
+  /** The rail's own place in the window, which the menu covers. */
+  box: { left: number; top: number; height: number };
+}
+
+const movedFrom = (a: Point, b: Point): number =>
+  Math.hypot(a.x - b.x, a.y - b.y);
+
+function tileAt(target: EventTarget): AppView | null {
+  const name =
+    target instanceof Element
+      ? target.closest<HTMLElement>('[data-nav]')?.dataset.nav
+      : undefined;
+  return name === undefined || name === 'toggle' ? null : (name as AppView);
+}
+
+export interface MainMenuProps {
+  view: AppView;
+  onNavigate: (view: AppView) => void;
+  /** What waits on the user, by page. */
+  counts?: NavCounts;
+  details?: NavDetails;
+  /** Keeps the menu open beside the page, or folds it to the rail. */
+  onToggle: () => void;
+  /** No title bar holds the menu's button, so it stands at the menu's foot. */
+  footToggle?: boolean;
+}
+
+/**
+ * The rail, and the whole menu over the page while it is wanted: once the mouse
+ * lies still on the rail, on a tap, or on →. A mouse that passes or presses a
+ * tile opens nothing.
+ */
+function RailMenu({
+  view,
+  onNavigate,
+  counts,
+  details,
+  onToggle,
+  footToggle = false,
+}: MainMenuProps): React.JSX.Element {
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const rail = useRef<HTMLDivElement | null>(null);
+  const menu = useRef<HTMLDivElement | null>(null);
+  const rest = useRef<{
+    at: Point;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mouse = useRef<Point | null>(null);
+  /** Set where the mouse pressed a tile or closed the menu: it opens none until it leaves the rail. */
+  const quietAt = useRef<Point | null>(null);
+  const touched = useRef(false);
+
+  const stopRest = useLatestCallback((): void => {
+    clearTimeout(rest.current?.timer);
+    rest.current = null;
+  }, []);
+  const stay = useLatestCallback((): void => {
+    if (leaving.current !== null) {
+      clearTimeout(leaving.current);
+      leaving.current = null;
+    }
+  }, []);
+
+  const open = useLatestCallback(
+    (by: Opened['by'], tile: AppView | null): void => {
+      stopRest();
+      const box = rail.current?.getBoundingClientRect();
+      if (box !== undefined) {
+        const { left, top, height } = box;
+        setOpened({ by, tile, at: Date.now(), box: { left, top, height } });
+      }
+    },
+    [stopRest],
+  );
+
+  const close = useLatestCallback((): void => {
+    stay();
+    const held = document.activeElement?.closest<HTMLElement>(
+      '[data-nav], [data-nav-fold]',
+    );
+    const name = held?.dataset.nav ?? held?.dataset.navFold;
+    if (name !== undefined && menu.current?.contains(held ?? null)) {
+      const tile = name === 'toggle' ? name : sectionOf(name as AppView);
+      rail.current
+        ?.querySelector<HTMLElement>(`[data-nav="${tile}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    const box = rail.current?.getBoundingClientRect();
+    const at = mouse.current;
+    quietAt.current =
+      box !== undefined && at !== null && at.x < box.right ? at : null;
+    setOpened(null);
+  }, [stay]);
+
+  const isOpen = opened !== null;
+  const openedBy = opened?.by;
+  const openedTile = opened?.tile ?? null;
+  useReportOverlayOpen(isOpen, openedBy === 'mouse' ? 'tip' : 'overlay');
+  useLayoutEffect(() => {
+    if (!isOpen || menu.current === null) {
+      return;
+    }
+    showInTopLayer(menu.current);
+    if (openedBy === 'key') {
+      menu.current
+        .querySelector<HTMLElement>(`[data-nav="${openedTile}"]`)
+        ?.focus({ preventScroll: true });
+    }
+  }, [isOpen, openedBy, openedTile]);
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!menu.current?.contains(event.target as Node)) {
+        close();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('resize', close);
+    const dropLayer = pushEscapeLayer({ close, surface: () => menu.current });
+    const dropFrameFocus = closeOnFrameFocus(menu, close);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('resize', close);
+      dropLayer();
+      dropFrameFocus();
+    };
+  }, [isOpen, close]);
+  useEffect(
+    () => () => {
+      stopRest();
+      stay();
+    },
+    [stopRest, stay],
+  );
+
+  const go = (next: AppView): void => {
+    close();
+    onNavigate(next);
+  };
+  const toggle = (inMenu: boolean): React.JSX.Element | undefined =>
+    footToggle ? (
+      <MenuToggle
+        wide={false}
+        named={inMenu}
+        onToggle={onToggle}
+        place="foot"
+      />
+    ) : undefined;
+
+  return (
+    <>
+      <div
+        ref={rail}
+        className="flex"
+        onPointerEnter={(event) => {
+          const from = quietAt.current;
+          if (from !== null && movedFrom(from, pointOf(event)) >= STILL_PX) {
+            quietAt.current = null;
+          }
+        }}
+        onPointerMove={(event) => {
+          if (event.pointerType !== 'mouse') {
+            return;
+          }
+          const at = pointOf(event);
+          mouse.current = at;
+          if (event.buttons !== 0 || quietAt.current !== null || isOpen) {
+            stopRest();
+            return;
+          }
+          if (
+            rest.current !== null &&
+            movedFrom(rest.current.at, at) < STILL_PX
+          ) {
+            return;
+          }
+          stopRest();
+          const tile = tileAt(event.target);
+          rest.current = {
+            at,
+            timer: setTimeout(() => open('mouse', tile), OPEN_REST_MS),
+          };
+        }}
+        onPointerLeave={() => {
+          stopRest();
+          if (!isOpen) {
+            quietAt.current = null;
+          }
+        }}
+        onPointerDownCapture={(event) => {
+          stopRest();
+          touched.current = event.pointerType !== 'mouse';
+          if (!touched.current) {
+            quietAt.current = pointOf(event);
+          }
+        }}
+        onClickCapture={(event) => {
+          const tile = tileAt(event.target);
+          if (touched.current && tile !== null) {
+            event.preventDefault();
+            event.stopPropagation();
+            open('touch', tile);
+          }
+          touched.current = false;
+        }}
+        onKeyDown={(event) => {
+          const tile = tileAt(event.target);
+          if (
+            event.key === 'ArrowRight' &&
+            tile !== null &&
+            !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+          ) {
+            event.preventDefault();
+            open('key', tile);
+          }
+        }}>
+        <NavRail
+          view={view}
+          onNavigate={onNavigate}
+          counts={counts}
+          details={details}
+          foot={toggle(false)}
+        />
+      </div>
+      {opened === null ? null : (
+        <div
+          ref={menu}
+          popover="manual"
+          data-slot="menu-over"
+          data-covers-browser=""
+          style={opened.box}
+          className={cn(
+            TOP_LAYER_PANEL,
+            'fixed z-50 flex animate-fade-in overflow-visible border-0 bg-window shadow-panel-lg',
+          )}
+          onPointerEnter={stay}
+          onPointerMove={(event) => {
+            if (event.pointerType === 'mouse') {
+              mouse.current = pointOf(event);
+            }
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === 'mouse' && opened.by === 'mouse') {
+              mouse.current = null;
+              stay();
+              leaving.current = setTimeout(close, POINTER_GRACE_MS);
+            }
+          }}
+          onClickCapture={(event) => {
+            if (
+              event.detail !== 0 &&
+              opened.by !== 'key' &&
+              Date.now() - opened.at < TILE_PRESS_MS
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (opened.tile !== null) {
+                go(opened.tile);
+              }
+            }
+          }}
+          onBlur={(event) => {
+            if (
+              event.relatedTarget !== null &&
+              !event.currentTarget.contains(event.relatedTarget)
+            ) {
+              close();
+            }
+          }}>
+          <NavMenu
+            label="Main menu"
+            view={view}
+            onNavigate={go}
+            counts={counts}
+            details={details}
+            foot={toggle(true)}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The app's main menu: kept open beside the page, or the rail that opens it over the page. */
+export function MainMenu({
+  wide,
+  ...props
+}: MainMenuProps & { wide: boolean }): React.JSX.Element {
+  const { view, onNavigate, counts, details, onToggle, footToggle } = props;
+  return wide ? (
+    <NavMenu
+      view={view}
+      onNavigate={onNavigate}
+      counts={counts}
+      details={details}
+      foot={
+        footToggle === true ? (
+          <MenuToggle wide named onToggle={onToggle} place="foot" />
+        ) : undefined
+      }
+    />
+  ) : (
+    <RailMenu {...props} />
+  );
+}

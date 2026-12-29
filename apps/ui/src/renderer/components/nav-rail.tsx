@@ -11,14 +11,11 @@ import {
   UserRound,
   UsersRound as TeamIcon,
 } from 'lucide-react';
-import { useEffect, useRef } from 'react';
 
 import { RAIL_WIDTH } from '../../shared/contracts';
 import { CountBadge } from './count-badge';
-import { HoverPopover } from './hover-popover';
 import { navAnnouncement, NavCount } from './nav-count';
 import { cn } from './ui/utils';
-import { useTouchDevice } from './use-touch-device';
 
 /** Every page with an address of its own. A section of the navigation holds one or several. */
 export type AppView =
@@ -171,11 +168,10 @@ export type NavDetails = Partial<Record<AppView, string>>;
  */
 export function NavRow({
   item,
-  icon: Icon = item.icon,
+  icon = item.icon,
   current = false,
   leads = false,
   nested = false,
-  inPanel = false,
   count = 0,
   detail,
   onSelect,
@@ -189,13 +185,12 @@ export function NavRow({
   leads?: boolean;
   /** A page under its section. */
   nested?: boolean;
-  /** In a panel beside the rail, where no row folds. */
-  inPanel?: boolean;
   count?: number;
   detail?: string;
   onSelect: (view: AppView) => void;
   fold?: React.ReactNode;
 }): React.JSX.Element {
+  const Icon = icon;
   return (
     <div
       className={cn(
@@ -213,7 +208,7 @@ export function NavRow({
         className={cn(
           'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-control text-left text-[13px] focus-outline-inset',
           nested ? 'pl-[20px]' : 'pl-[8px]',
-          inPanel ? 'pr-[8px]' : fold === undefined ? 'pr-[28px]' : 'pr-[2px]',
+          fold === undefined ? 'pr-[28px]' : 'pr-[2px]',
           current || leads
             ? 'font-medium text-foreground'
             : 'text-muted-foreground',
@@ -241,26 +236,37 @@ export function NavRow({
   );
 }
 
-const TILE_CLASS =
-  'relative flex h-[50px] w-[56px] shrink-0 cursor-pointer flex-col items-center justify-center gap-[3px] rounded-lg text-[11px] leading-[14px] font-medium transition-colors duration-fast ease-standard focus-outline';
-
-const tileTone = (active: boolean): string =>
-  active
-    ? 'bg-secondary text-foreground'
-    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground';
-
-function TileFace({
+function NavButton({
   item,
   active,
   count,
+  detail,
+  onSelect,
 }: {
   item: NavItem;
   active: boolean;
   count: number;
+  detail: string | undefined;
+  onSelect: (view: AppView) => void;
 }): React.JSX.Element {
   const Icon = item.icon;
   return (
-    <>
+    <button
+      type="button"
+      data-slot="nav-item"
+      data-nav={item.view}
+      data-tour={item.tour}
+      aria-current={active ? 'page' : undefined}
+      aria-label={navAnnouncement(item.label, count, detail)}
+      aria-keyshortcuts="ArrowRight"
+      title={navAnnouncement(item.label, 0, detail)}
+      onClick={() => onSelect(item.view)}
+      className={cn(
+        'relative flex h-[50px] w-[56px] shrink-0 flex-col items-center justify-center gap-[3px] rounded-lg text-[11px] leading-[14px] font-medium transition-colors duration-fast ease-standard focus-outline',
+        active
+          ? 'bg-secondary text-foreground'
+          : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+      )}>
       <Icon
         aria-hidden="true"
         className={cn('size-[20px] shrink-0', active && 'text-primary')}
@@ -279,130 +285,13 @@ function TileFace({
           }
         />
       ) : null}
-    </>
-  );
-}
-
-/** The pages of a section in the panel beside its tile. */
-function TilePages({
-  view,
-  section,
-  counts,
-  details,
-  list,
-  takeFocus,
-  onSelect,
-}: {
-  view: AppView;
-  section: AppView;
-  counts: NavCounts;
-  details: NavDetails;
-  list: React.RefObject<HTMLUListElement | null>;
-  /** Set by the arrow key that opened the panel: the first page takes the keyboard. */
-  takeFocus: React.RefObject<boolean>;
-  onSelect: (view: AppView) => void;
-}): React.JSX.Element {
-  useEffect(() => {
-    if (takeFocus.current) {
-      takeFocus.current = false;
-      list.current?.querySelector('button')?.focus();
-    }
-  }, [takeFocus, list]);
-  return (
-    <ul ref={list} className="flex flex-col gap-[2px]">
-      {sectionPages(section).map((page) => (
-        <li key={page.view}>
-          <NavRow
-            item={page}
-            icon={page.pageIcon}
-            current={page.view === view}
-            inPanel
-            count={counts[page.view]}
-            detail={details[page.view]}
-            onSelect={onSelect}
-          />
-        </li>
-      ))}
-    </ul>
+    </button>
   );
 }
 
 /**
- * The tile of a section of several pages. Resting on it, reaching it by Tab or
- * pressing → opens its pages beside it, and a press opens the section. A touch
- * screen has no hover, so there the press opens the pages.
- */
-function SectionTile({
-  item,
-  view,
-  counts,
-  details,
-  onSelect,
-}: {
-  item: NavItem;
-  view: AppView;
-  counts: NavCounts;
-  details: NavDetails;
-  onSelect: (view: AppView) => void;
-}): React.JSX.Element {
-  const touch = useTouchDevice();
-  const list = useRef<HTMLUListElement | null>(null);
-  const takeFocus = useRef(false);
-  const active = sectionOf(view) === item.view;
-  const { count, detail } = sectionWaits(item.view, counts, details);
-  return (
-    <HoverPopover
-      label={navAnnouncement(item.label, count, detail)}
-      panelLabel={`${item.label} pages`}
-      side="right"
-      align="start"
-      openOn={touch ? 'click' : 'hover'}
-      onPress={touch ? undefined : () => onSelect(item.view)}
-      openKey="ArrowRight"
-      onOpenKey={() => {
-        if (list.current === null) {
-          takeFocus.current = true;
-        } else {
-          list.current.querySelector('button')?.focus();
-        }
-      }}
-      triggerProps={{
-        'data-slot': 'nav-item',
-        'data-nav': item.view,
-        'aria-current': active ? 'page' : undefined,
-      }}
-      triggerClassName={cn(TILE_CLASS, tileTone(active))}
-      panelClassName="w-[196px] p-[5px]"
-      trigger={<TileFace item={item} active={active} count={count} />}>
-      {(close) => (
-        <div
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowLeft') {
-              event.preventDefault();
-              close();
-            }
-          }}>
-          <TilePages
-            view={view}
-            section={item.view}
-            counts={counts}
-            details={details}
-            list={list}
-            takeFocus={takeFocus}
-            onSelect={(next) => {
-              close();
-              onSelect(next);
-            }}
-          />
-        </div>
-      )}
-    </HoverPopover>
-  );
-}
-
-/**
- * The app's navigation folded to 64px: each section an icon over its name, the
- * pages of a section in a panel beside its tile, Settings at the bottom.
+ * The app's navigation folded to 64px: each section an icon over its name,
+ * Settings at the bottom. What opens the whole menu from it: `main-menu`.
  */
 export function NavRail({
   view,
@@ -420,43 +309,24 @@ export function NavRail({
   /** Under Settings: the menu's own button where no title bar holds it. */
   foot?: React.ReactNode;
 }): React.JSX.Element {
-  const tile = (item: NavItem): React.JSX.Element => {
-    const count = counts[item.view] ?? 0;
-    const active = view === item.view;
-    return sectionPages(item.view).length > 1 ? (
-      <SectionTile
-        key={item.view}
-        item={item}
-        view={view}
-        counts={counts}
-        details={details}
-        onSelect={onNavigate}
-      />
-    ) : (
-      <button
-        key={item.view}
-        type="button"
-        data-slot="nav-item"
-        data-nav={item.view}
-        data-tour={item.tour}
-        aria-current={active ? 'page' : undefined}
-        aria-label={navAnnouncement(item.label, count, details[item.view])}
-        title={navAnnouncement(item.label, 0, details[item.view])}
-        onClick={() => onNavigate(item.view)}
-        className={cn(TILE_CLASS, tileTone(active))}>
-        <TileFace item={item} active={active} count={count} />
-      </button>
-    );
-  };
+  const button = (item: NavItem): React.JSX.Element => (
+    <NavButton
+      key={item.view}
+      item={item}
+      active={sectionOf(view) === item.view}
+      {...sectionWaits(item.view, counts, details)}
+      onSelect={onNavigate}
+    />
+  );
   return (
     <nav
       aria-label="Main"
       data-slot="nav-rail"
       className="flex shrink-0 flex-col items-center gap-[4px] bg-window pt-[2px] pb-[10px]"
       style={{ width: RAIL_WIDTH }}>
-      {NAV_TOP.map(tile)}
+      {NAV_TOP.map(button)}
       <div className="mt-auto flex flex-col items-center gap-[4px]">
-        {NAV_BOTTOM.map(tile)}
+        {NAV_BOTTOM.map(button)}
         {foot}
       </div>
     </nav>

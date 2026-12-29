@@ -30,6 +30,9 @@ esac`,
   usermod: ':',
   getent: 'echo "$2:x:1001:1001::$MACHINE/home-of-$2:/bin/bash"',
   runuser: 'echo "$2" >> "$MACHINE/ran-as"; shift 3; exec "$@"',
+  'apt-get': ':',
+  apparmor_parser: `[ ! -e "$MACHINE/kernel-refuses" ] || { echo "not loaded: no AppArmor" >&2; exit 1; }
+echo "$2" >> "$MACHINE/loaded"`,
   chown: ':',
   sleep: ':',
   sudo: 'echo "$1" >> "$MACHINE/sudo"; exec "$@"',
@@ -124,6 +127,23 @@ function machine() {
         : null,
     read: (file) => readFileSync(join(dir, file), 'utf8'),
     refuseKeys: () => writeFileSync(join(dir, 'no-way-in'), ''),
+    /** An Ubuntu that stops the sandbox until a profile for it is loaded. */
+    restrictSandbox: () => {
+      const at = (path) => join(dir, 'root', path);
+      for (const folder of ['proc/sys/kernel', 'etc/apparmor.d', 'usr/share/apparmor/extra-profiles']) {
+        mkdirSync(at(folder), { recursive: true });
+      }
+      writeFileSync(at('proc/sys/kernel/apparmor_restrict_unprivileged_userns'), '1\n');
+      writeFileSync(at('usr/share/apparmor/extra-profiles/bwrap-userns-restrict'), 'profile bwrap {}\n');
+    },
+    refuseLoading: (refuses) =>
+      refuses
+        ? writeFileSync(join(dir, 'kernel-refuses'), '')
+        : rmSync(join(dir, 'kernel-refuses'), { force: true }),
+    loaded: () =>
+      existsSync(join(dir, 'loaded'))
+        ? readFileSync(join(dir, 'loaded'), 'utf8').trim().split('\n')
+        : [],
     starts: () => readFileSync(join(dir, 'starts'), 'utf8').trim().split('\n'),
   };
 }
@@ -206,6 +226,23 @@ describe('installing Geniro on a server', () => {
     assert.equal(status, 0, said);
     assert.match(box.unit(), /^User=ann$/m);
     assert.equal(box.read('users'), 'ann\n');
+  });
+
+  it('loads the profile of the sandbox when it is run again after the kernel refused it', () => {
+    const box = machine();
+    box.restrictSandbox();
+    box.refuseLoading(true);
+    const first = box.install('1.0.0', 'healthy');
+    assert.equal(first.status, 0, first.said);
+    assert.match(first.said, /sandbox of Codex could not be allowed/);
+    assert.deepEqual(box.loaded(), []);
+
+    box.refuseLoading(false);
+    const again = box.install('1.0.0', 'healthy');
+
+    assert.equal(again.status, 0, again.said);
+    assert.doesNotMatch(again.said, /could not be allowed/);
+    assert.match(box.loaded().join(), /etc\/apparmor\.d\/bwrap-userns-restrict$/);
   });
 
   it('does not call a first install done when nothing answers', () => {

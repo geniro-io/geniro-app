@@ -144,7 +144,7 @@ The connection lasts as long as the command. The rest is in [Chats from a progra
 
 ## Codex and its sandbox
 
-In **Ask**, **Accept edits** and **Plan** Codex runs commands inside a sandbox of its own. Ubuntu 24.04 stops it from starting until an AppArmor profile is loaded, and every command then fails. The installer loads that profile, and says so when it could not. By hand:
+In **Ask**, **Accept edits** and **Plan** Codex runs commands inside a sandbox of its own. Ubuntu 24.04 stops it from starting until an AppArmor profile is loaded, and every command then fails. The installer loads that profile, and says so when it could not; running it again tries once more. By hand:
 
 ```bash
 sudo apt install -y bubblewrap apparmor-profiles

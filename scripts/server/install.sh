@@ -76,11 +76,13 @@ fi
 let_codex_sandbox() {
   [ "$(cat "$root/proc/sys/kernel/apparmor_restrict_unprivileged_userns" 2>/dev/null)" = 1 ] || return 0
   profile="$root/etc/apparmor.d/bwrap-userns-restrict"
-  [ ! -e "$profile" ] || return 0
-  echo "Allowing the sandbox of Codex"
-  apt_install bubblewrap apparmor-profiles &&
-    as_root cp "$root/usr/share/apparmor/extra-profiles/bwrap-userns-restrict" "$profile" &&
-    as_root apparmor_parser -r "$profile" 2>/dev/null
+  if [ ! -e "$profile" ]; then
+    echo "Allowing the sandbox of Codex"
+    apt_install bubblewrap apparmor-profiles &&
+      as_root cp "$root/usr/share/apparmor/extra-profiles/bwrap-userns-restrict" "$profile" || return 1
+  fi
+  # A file on disk says nothing of the kernel; loading a loaded profile replaces it.
+  why=$(as_root apparmor_parser -r "$profile" 2>&1) || { echo "$why" >&2; return 1; }
 }
 if ! let_codex_sandbox; then
   echo "The sandbox of Codex could not be allowed. Codex works here in Auto only." >&2

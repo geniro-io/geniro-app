@@ -11,7 +11,7 @@ import { settingRow } from './settings-catalog';
 
 /**
  * The remote work switch. Turned off while agents work in a cloud it first
- * offers to stop them: nothing here would follow them any more.
+ * offers to stop them, so none is left working out of sight.
  */
 export function RemoteWorkRow({
   checked,
@@ -85,9 +85,8 @@ export function RemoteWorkRow({
         busyLabel="Stopping…"
         onCancel={() => setAsking(false)}
         onConfirm={() => void stopAll()}>
-        {working.length === 1 ? 'It works' : 'They work'} now, and with remote
-        work off Geniro cannot follow or stop{' '}
-        {working.length === 1 ? 'it' : 'them'}.
+        {working.length === 1 ? 'It works' : 'They work'} now. With remote work
+        off no chat can go on in a cloud; what is there can still be read.
       </ConfirmDialog>
     </>
   );

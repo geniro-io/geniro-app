@@ -127,7 +127,9 @@ export class ExternalEventsService {
       this.bus.allDeleted().pipe(map((deleted) => ({ runId: deleted }))),
     )
       .pipe(
-        filter((event) => ('runId' in event ? event.runId : event.id) === runId),
+        filter(
+          (event) => ('runId' in event ? event.runId : event.id) === runId,
+        ),
       )
       .subscribe(() => changes.note());
     const abort = (): void => changes.note();

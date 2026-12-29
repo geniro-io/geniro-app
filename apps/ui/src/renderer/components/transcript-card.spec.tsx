@@ -81,7 +81,7 @@ describe('TranscriptCardHeader', () => {
           <TranscriptCardHeader
             title="Claude asks Geniro to check 2 goals with commands"
             meta={meta}
-            wrapTitleOnPhone
+            wraps
           />
         </CardLayoutProvider>,
       );

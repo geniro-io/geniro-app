@@ -1636,28 +1636,35 @@ function visibleFieldsOf(input: unknown) {
     : allFields.filter(({ label }) => command === null || label !== 'command');
 }
 
+function RawInput({ text }: { text: string }): React.JSX.Element {
+  return (
+    <pre className="m-0 max-h-48 overflow-auto rounded-lg bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap select-text">
+      {text}
+    </pre>
+  );
+}
+
 function ToolInput({
   input,
   raw,
+  showsRaw,
   folder,
 }: {
   input: unknown;
   raw: string;
+  /** The arguments as they were sent, in place of their rows. */
+  showsRaw: boolean;
   /** The folder the command runs in, drawn under its code block. */
   folder: string | null;
 }): React.JSX.Element {
   const command = commandOf(input);
   const fields = visibleFieldsOf(input);
-  if (command === null && fields === null) {
-    return (
-      <pre className="m-0 max-h-48 overflow-auto rounded-lg bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap">
-        {raw}
-      </pre>
-    );
-  }
+  const rawOnly = showsRaw || (command === null && fields === null);
   return (
     <div className="flex flex-col gap-[8px]">
-      {command === null ? null : (
+      {rawOnly ? (
+        <RawInput text={raw} />
+      ) : command === null ? null : (
         <pre className="m-0 max-h-48 overflow-auto rounded-lg bg-window px-[12px] py-[9px] font-mono text-[12px]/[18px] whitespace-pre-wrap text-foreground">
           {command}
         </pre>
@@ -1671,7 +1678,7 @@ function ToolInput({
           <RowText>{folder}</RowText>
         </Row>
       )}
-      {fields === null || fields.length === 0 ? null : (
+      {rawOnly || fields === null || fields.length === 0 ? null : (
         <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-[3px_14px] text-[12.5px]">
           {fields.map(({ label, value }) => (
             <Fragment key={label}>
@@ -1800,6 +1807,7 @@ function PermissionCard({
   const waitsForMac = resourceWaitsForMac(resource);
   const showsDetails =
     (showsInput || inputNote !== null) && resource === null && verdict === null;
+  const detailsOpen = showDetails && showsDetails;
   let inputPreview: string;
   try {
     inputPreview = JSON.stringify(input, null, 2);
@@ -1924,9 +1932,9 @@ function PermissionCard({
     resourceHeader?.meta ??
     (headerTitle === `${requester ?? 'Agent'} wants to run a tool` ? (
       <Tag
-        className="min-w-0 max-w-full shrink max-sm:h-auto max-sm:min-h-[18px] max-sm:py-[2px] max-sm:leading-[14px]"
+        className="h-auto min-h-[18px] min-w-0 max-w-full shrink py-[2px] leading-[14px]"
         title={toolName}>
-        <span className="truncate max-sm:wrap-anywhere max-sm:whitespace-normal">
+        <span className="min-w-0 wrap-anywhere whitespace-normal">
           {toolName}
         </span>
       </Tag>
@@ -1961,7 +1969,7 @@ function PermissionCard({
       title={headerTitle}
       meta={headerMeta}
       aside={headerAside}
-      wrapTitleOnPhone
+      wraps
     />
   );
   const card = (
@@ -2010,16 +2018,25 @@ function PermissionCard({
                   Carries out {projectCard.ids.join(', ')}
                 </div>
               ) : null}
-              <div className="max-h-48 overflow-auto rounded-lg bg-window">
-                {projectCard === null ? (
-                  <DiffView oldText={diff.oldText} newText={diff.newText} />
-                ) : (
-                  <UnifiedDiff diff={projectCard.diff} wordLevel />
-                )}
-              </div>
+              {detailsOpen ? (
+                <RawInput text={inputPreview} />
+              ) : (
+                <div className="max-h-48 overflow-auto rounded-lg bg-window">
+                  {projectCard === null ? (
+                    <DiffView oldText={diff.oldText} newText={diff.newText} />
+                  ) : (
+                    <UnifiedDiff diff={projectCard.diff} wordLevel />
+                  )}
+                </div>
+              )}
             </div>
           ) : showsInput ? (
-            <ToolInput input={input} raw={inputPreview} folder={folder} />
+            <ToolInput
+              input={input}
+              raw={inputPreview}
+              showsRaw={detailsOpen}
+              folder={folder}
+            />
           ) : inputNote !== null ? (
             <p
               data-slot="input-note"
@@ -2027,19 +2044,12 @@ function PermissionCard({
               {inputNote}
             </p>
           ) : null}
-          {showDetails && showsDetails ? (
-            <div
+          {detailsOpen ? (
+            <p
               data-slot="permission-details"
-              className="flex min-w-0 flex-col gap-[6px]">
-              <p className="m-0 text-[12px] break-words text-muted-foreground">
-                Asked by {requester ?? 'the agent'} · {toolName}
-              </p>
-              {showsInput ? (
-                <pre className="m-0 max-h-48 overflow-auto rounded-lg bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap select-text">
-                  {inputPreview}
-                </pre>
-              ) : null}
-            </div>
+              className="m-0 text-[12px] break-words text-muted-foreground">
+              Asked by {requester ?? 'the agent'} · {toolName}
+            </p>
           ) : null}
         </TranscriptCardBody>
       )}
@@ -2205,7 +2215,7 @@ function ThreadMessageApproval({
         outcome={verdict === true}
         summary={settledSummary(verb, oneLine(text))}
         icon={<ShieldQuestion aria-hidden="true" />}
-        wrapTitleOnPhone
+        wraps
         title={`${requester ?? 'Agent'} wants to send a message to ${title}`}
       />
       {settledFold.collapsed ? null : (

@@ -222,7 +222,7 @@ export function GoalCheckCard({
         summary={settledSummary(verb, summary)}
         time={verdictTime}
         icon={<ShieldAlert aria-hidden="true" />}
-        wrapTitleOnPhone
+        wraps
         title={`${who} asks Geniro to check ${what}`}
       />
       {settledFold.collapsed ? null : (
@@ -460,7 +460,7 @@ export function GoalChangeCard({
         summary={settledSummary(verb, before.text)}
         time={verdictTime}
         icon={<Lock aria-hidden="true" />}
-        wrapTitleOnPhone
+        wraps
         title={goalChangeTitle(who, card)}
       />
       {settledFold.collapsed ? null : (

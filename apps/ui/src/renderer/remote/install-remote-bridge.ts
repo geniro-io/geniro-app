@@ -770,6 +770,10 @@ export function installRemoteBridge(): void {
     onMachinesChanged: heardAs(REMOTE_EVENT_MACHINES),
     addMachine: (input) =>
       invoke(IPC.addMachine, [input]) as ReturnType<GeniroApi['addMachine']>,
+    renameMachine: (id, name) =>
+      invoke(IPC.renameMachine, [id, name]) as ReturnType<
+        GeniroApi['renameMachine']
+      >,
     removeMachine: (id) =>
       invoke(IPC.removeMachine, [id]) as ReturnType<GeniroApi['removeMachine']>,
     openMachine: (id) =>

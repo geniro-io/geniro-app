@@ -25,6 +25,7 @@ export interface AddDeviceInput {
   token: string;
   label: string;
   owner?: true;
+  accessId?: string;
 }
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -47,7 +48,8 @@ function parseDevice(candidate: unknown): RemoteDevice | null {
     return null;
   }
   const record = candidate as Record<string, unknown>;
-  const { id, tokenHash, label, pairedAt, lastSeenAt, owner } = record;
+  const { id, tokenHash, label, pairedAt, lastSeenAt, owner, accessId } =
+    record;
   if (!isNonEmptyString(id)) {
     return null;
   }
@@ -67,6 +69,7 @@ function parseDevice(candidate: unknown): RemoteDevice | null {
     pairedAt,
     lastSeenAt,
     ...(owner === true ? { owner } : {}),
+    ...(isNonEmptyString(accessId) ? { accessId } : {}),
   };
 }
 
@@ -138,6 +141,7 @@ export class DeviceRegistry {
       pairedAt: timestamp,
       lastSeenAt: timestamp,
       ...(input.owner === true ? { owner: true } : {}),
+      ...(input.accessId === undefined ? {} : { accessId: input.accessId }),
     };
     devices.unshift(device);
     writeDevicesFile(this.filePath, devices);

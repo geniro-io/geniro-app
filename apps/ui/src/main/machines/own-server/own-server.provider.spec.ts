@@ -1,0 +1,240 @@
+import { describe, expect, it } from 'vitest';
+
+import { MACHINE_PROTOCOL } from '../../../shared/machines';
+import { MachineError, NoAnswerError } from '../machine-way';
+import { writeJoinLine } from './join-line';
+import { type OwnServerDeps, OwnServerProvider } from './own-server.provider';
+import { KeyRefusedError, OtherHostError, type SshDoor } from './ssh-way';
+
+const NOW = Date.parse('2026-12-29T10:00:00Z');
+const HOST_KEY = 'H'.repeat(43);
+const lineTo = (host: string, port = 22) =>
+  writeJoinLine({
+    user: 'geniro',
+    host,
+    port,
+    hostKey: HOST_KEY,
+    secret: 'S'.repeat(43),
+    expiresAt: new Date(NOW + 60_000),
+  });
+
+/** A server that answers at `at`, with a line of its own still open, and this Mac's Keychain. */
+function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
+  const state = {
+    open: true,
+    /** Keys in the Keychain, and those the server lets in. */
+    kept: new Set<string>(),
+    letIn: new Set<string>(),
+    otherHosts: new Set<string>(),
+    asked: [] as { address: string; by: string; command: string }[],
+    /** A word of the command that fails. */
+    fails: null as string | null,
+    status: {} as Record<string, unknown>,
+    known: [] as { host: string; port: number }[],
+    now: NOW,
+    made: 0,
+  };
+  const run = (door: SshDoor, command: string, input: string): string => {
+    const { address, access } = door;
+    state.asked.push({ address, by: access.by, command });
+    if (state.otherHosts.has(address)) {
+      throw new OtherHostError('another key');
+    }
+    if (address !== at) {
+      throw new NoAnswerError(`Nothing answers at ${address}.`);
+    }
+    if (
+      (access.by === 'line' && !state.open) ||
+      (access.by === 'geniro-key' && !state.letIn.has(access.keyId))
+    ) {
+      throw new KeyRefusedError('Permission denied');
+    }
+    if (state.fails !== null && command.includes(state.fails)) {
+      throw new MachineError(`${state.fails} failed`);
+    }
+    if (command === 'geniro accept') {
+      const { publicKey } = JSON.parse(input) as { publicKey: string };
+      state.open = false;
+      state.letIn.add(publicKey.split(' ')[1]!);
+      return '{"accepted":true}';
+    }
+    if (command.startsWith('geniro devices remove ')) {
+      state.letIn.delete(command.split(' ').at(-1)!);
+      return '';
+    }
+    return JSON.stringify({
+      identity: {
+        geniroId: 'geniro-box',
+        protocol: MACHINE_PROTOCOL,
+        version: '1.0.0',
+      },
+      port: 47_617,
+      hostName: 'dev-server.local',
+      proxyHosts: [],
+      problem: null,
+      ...state.status,
+    });
+  };
+  const deps: OwnServerDeps = {
+    way: (door) => ({
+      accessId: null,
+      asks: (problem, command) => new MachineError(problem, command),
+      run: async (command, { signal, input = '' }) => {
+        signal.throwIfAborted();
+        return run(door, command, input);
+      },
+      tunnel: () => Promise.reject(new Error('no tunnel here')),
+    }),
+    keyring: {
+      create: async () => {
+        state.made += 1;
+        const id = String(state.made).padStart(16, '0');
+        state.kept.add(id);
+        return { id, publicKey: `ssh-ed25519 ${id}` };
+      },
+      load: async () => undefined,
+      delete: async (id) => {
+        state.kept.delete(id);
+      },
+    },
+    knownAddresses: async () => state.known,
+    resolvedAddress: async (address) => ({
+      host: address.split('@').at(-1)!,
+      port: 22,
+    }),
+    deviceLabel: 'Geniro on Ann',
+    now: () => state.now,
+  };
+  const provider = new OwnServerProvider(deps);
+  const work = { signal: new AbortController().signal };
+  return {
+    state,
+    provider,
+    work,
+    add: (line: string, address: string | null = null) =>
+      provider.add({ line, address }, work),
+  };
+}
+
+describe('OwnServerProvider', () => {
+  it('hands in a key of its own by the line, and finds the server by its own name', async () => {
+    const { state, add } = world();
+    await expect(add(lineTo('203.0.113.7'))).resolves.toEqual({
+      kind: 'own-server',
+      name: 'dev-server',
+      address: 'geniro@203.0.113.7',
+      access: {
+        by: 'geniro-key',
+        keyId: '0000000000000001',
+        hostKey: HOST_KEY,
+      },
+      geniroId: 'geniro-box',
+    });
+    expect(state.asked.map(({ by, command }) => [by, command])).toEqual([
+      ['line', 'geniro accept'],
+      ['geniro-key', 'geniro status --json'],
+    ]);
+    expect([...state.kept]).toEqual([...state.letIn]);
+  });
+
+  it('refuses a used line, an expired one and another server each in its own words, and keeps no key', async () => {
+    const { state, add } = world();
+    state.open = false;
+    await expect(add(lineTo('203.0.113.7'))).rejects.toMatchObject({
+      message: expect.stringContaining('used already'),
+      fix: 'geniro connect',
+    });
+    state.now = NOW + 16 * 60_000;
+    await expect(add(lineTo('203.0.113.7'))).rejects.toMatchObject({
+      message: expect.stringContaining('expired'),
+      fix: 'geniro connect',
+    });
+    state.otherHosts.add('geniro@203.0.113.7');
+    await expect(add(lineTo('203.0.113.7'))).rejects.toThrow(
+      'Another computer answers at 203.0.113.7, so nothing was sent.',
+    );
+    expect(state.kept.size).toBe(0);
+    expect(state.letIn.size).toBe(0);
+  });
+
+  it('goes by the address this Mac met the server at, and asks for one when none leads there', async () => {
+    const { state, add } = world({ at: 'geniro@box.example.net:2222' });
+    await expect(add(lineTo('10.0.0.4'))).rejects.toThrow('How do you reach');
+    expect(state.kept.size).toBe(0);
+
+    state.known = [{ host: 'box.example.net', port: 2222 }];
+    await expect(add(lineTo('10.0.0.4'))).resolves.toMatchObject({
+      address: 'geniro@box.example.net:2222',
+    });
+  });
+
+  it('takes the same line by the address the user names', async () => {
+    const { add } = world({ at: 'geniro@box.example.net' });
+    await expect(add(lineTo('10.0.0.4'))).rejects.toThrow('10.0.0.4');
+    await expect(
+      add(lineTo('10.0.0.4'), 'ann@box.example.net'),
+    ).resolves.toMatchObject({ address: 'geniro@box.example.net' });
+  });
+
+  it.each(['accept', 'status'])(
+    'leaves nothing on either side when %s fails, and takes the next line',
+    async (step) => {
+      const { state, add } = world();
+      state.fails = step;
+      await expect(add(lineTo('203.0.113.7'))).rejects.toThrow('failed');
+      expect(state.kept.size).toBe(0);
+      expect(state.letIn.size).toBe(0);
+
+      state.fails = null;
+      state.open = true;
+      await expect(add(lineTo('203.0.113.7'))).resolves.toBeTruthy();
+    },
+  );
+
+  it.each([
+    ['no protocol', { identity: { geniroId: 'geniro-box', version: '1' } }],
+    ['a port that is not one', { port: '22 -o ProxyCommand=x' }],
+  ])('refuses an answer with %s, in words', async (_what, status) => {
+    const { state, add } = world({ at: 'you@box' });
+    state.status = status;
+    await expect(add('you@box')).rejects.toThrow('does not understand');
+  });
+
+  it('takes an SSH address by the user’s own keys, and makes none', async () => {
+    const { state, add } = world({ at: 'you@box' });
+    await expect(add(' you@box ')).resolves.toMatchObject({
+      address: 'you@box',
+      access: { by: 'user-ssh' },
+    });
+    expect(state.made).toBe(0);
+    await expect(add('-oProxyCommand=x')).rejects.toThrow('neither a line');
+    await expect(add(lineTo('203.0.113.7').slice(0, 60))).rejects.toThrow(
+      'A part of the line is missing',
+    );
+  });
+
+  it('takes its key back on both sides, twice as well as once, and on this Mac alone from a silent server', async () => {
+    const { state, provider, work, add } = world();
+    const machine = await add(lineTo('203.0.113.7'));
+    await provider.remove(machine, work);
+    await provider.remove(machine, work);
+    expect(state.kept.size).toBe(0);
+    expect(state.letIn.size).toBe(0);
+
+    state.open = true;
+    const again = await add(lineTo('203.0.113.7'));
+    state.fails = 'devices';
+    await provider.remove(again, work);
+    expect(state.kept.size).toBe(0);
+  });
+
+  it('gives a name one clean line, whatever the server calls itself', async () => {
+    const { state, add } = world({ at: 'you@box' });
+    state.status = { hostName: '\u202Eevil\n<b>name</b>' };
+    await expect(add('you@box')).resolves.toMatchObject({
+      name: 'evilbnameb',
+    });
+    state.status = { hostName: '\n' };
+    await expect(add('you@box')).resolves.toMatchObject({ name: 'box' });
+  });
+});

@@ -61,9 +61,15 @@ import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
 import { flushWindowsThen } from './line-measurement-flush';
 import { MachineLinksPush } from './machine-links-push';
+import { machineProviders } from './machines/machine-providers';
 import { machineIdentity, openRelay } from './machines/machine-relay';
 import { MachineWindows } from './machines/machine-windows';
 import { MachinesService } from './machines/machines.service';
+import { daemonKeyring } from './machines/own-server/keyring';
+import {
+  knownAddresses,
+  resolvedAddress,
+} from './machines/own-server/known-addresses';
 import { SshWay } from './machines/own-server/ssh-way';
 import { isMachineContents, ownWindows } from './machines/own-windows';
 import {
@@ -270,17 +276,26 @@ const machineLinksPush = new MachineLinksPush((message) => {
     source: 'machines',
   });
 });
+/** How this Mac is named in a machine's list of those it lets in. */
+const DEVICE_LABEL = `Geniro on ${hostname().replace(/\.local$/, '')}`;
+const machineKeyring = daemonKeyring(() => supervisor.getHandle());
 const machines = new MachinesService({
   machines: () => readSettings().machines,
   save: (list) => {
     updateSettings({ machines: list });
   },
-  way: (address) => new SshWay(address),
+  providers: machineProviders({
+    way: (door) => new SshWay(door, machineKeyring),
+    keyring: machineKeyring,
+    knownAddresses,
+    resolvedAddress,
+    deviceLabel: DEVICE_LABEL,
+  }),
   relay: openRelay,
   identity: machineIdentity,
   session: machineWindows,
   windows: machineWindows,
-  deviceLabel: `Geniro on ${hostname().replace(/\.local$/, '')}`,
+  deviceLabel: DEVICE_LABEL,
   appVersion: app.getVersion(),
   changed: () => {
     for (const win of ownWindows()) {

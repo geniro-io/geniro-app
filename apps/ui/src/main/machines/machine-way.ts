@@ -13,6 +13,9 @@ export class MachineError extends Error {
 /** Silence, which the machine's state already says in full. */
 export class NoAnswerError extends MachineError {}
 
+/** The machine is known, and not where it is reached from here: only the user can say. */
+export class AddressNeededError extends MachineError {}
+
 export interface Tunnel {
   /** Whether requests may still go through it. */
   isOpen: () => boolean;
@@ -23,6 +26,10 @@ export interface Tunnel {
 
 /** How this app talks to one machine, whoever made it. */
 export interface MachineWay {
+  /** Names this Mac's access there, so its sessions go with it; null when the machine keeps no such list. */
+  readonly accessId: string | null;
+  /** A failure that ends once `command` was run on the machine, with the command as this user can type it. */
+  asks: (problem: string, command: string) => MachineError;
   /** `input` goes to the command's stdin, never onto a command line. */
   run: (
     command: string,

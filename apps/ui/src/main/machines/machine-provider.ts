@@ -1,0 +1,33 @@
+import type { Machine, MachineKind } from '../../shared/machines';
+import type { MachineWay } from './machine-way';
+
+export type NewMachine = Omit<Machine, 'id'>;
+
+export interface MachineWork {
+  /** Ends it when the app closes. */
+  signal: AbortSignal;
+}
+
+/**
+ * One way a machine comes to this app: how it is added, reached and let go of.
+ * All that is known of it stands in a folder of its own beside this file; the
+ * list and the connections know a machine by these three alone.
+ */
+export abstract class MachineProvider<Request> {
+  abstract readonly kind: MachineKind;
+
+  /** Ends with a machine whose Geniro answered. A failure leaves nothing behind. */
+  abstract add(request: Request, work: MachineWork): Promise<NewMachine>;
+
+  abstract wayTo(machine: Pick<Machine, 'address' | 'access'>): MachineWay;
+
+  /**
+   * Takes back what `add` left, there and here. Done twice, it is done once,
+   * and a machine that does not answer never fails it. `through` is a later
+   * access to the same machine, when this one may not work any more.
+   */
+  abstract remove(
+    machine: Pick<Machine, 'address' | 'access'>,
+    work: MachineWork & { through?: MachineWay },
+  ): Promise<void>;
+}

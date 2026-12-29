@@ -722,7 +722,12 @@ export function createPreloadStub(
         ok: false as const,
         problem: 'Nothing answers at this address.',
         fix: null,
+        needsAddress: false,
       });
+    },
+    renameMachine: () => {
+      note('renameMachine');
+      return Promise.reject(new Error('This machine is not in the list.'));
     },
     removeMachine: () => {
       note('removeMachine');

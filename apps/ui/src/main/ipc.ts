@@ -115,6 +115,7 @@ import {
   pullRequestMergeRequestSchema,
   pullRequestRefSchema,
   pullRequestRefsSchema,
+  renameMachineSchema,
   retractNotificationSchema,
   revealPathSchema,
   searchByMeaningSchema,
@@ -1517,7 +1518,7 @@ export function registerIpc({
   handle(
     IPC.addMachine,
     denyRemotely(
-      'reaches another machine with the SSH keys of the computer running geniro',
+      'lets the computer running geniro into another machine and keeps its key there',
     ),
     (_event, input: unknown) =>
       getMachines().add(addMachineSchema.parse(input)),
@@ -1526,6 +1527,12 @@ export function registerIpc({
     IPC.removeMachine,
     denyRemotely('forgets a machine on the computer running geniro'),
     (_event, id: unknown) => getMachines().remove(machineIdSchema.parse(id)),
+  );
+  handle(
+    IPC.renameMachine,
+    denyRemotely('renames a machine on the computer running geniro'),
+    (_event, ...asked: unknown[]) =>
+      getMachines().rename(...renameMachineSchema.parse(asked)),
   );
   handle(
     IPC.openMachine,

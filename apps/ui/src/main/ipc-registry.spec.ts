@@ -292,6 +292,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'stopRemoteTunnel',
   'addMachine',
   'removeMachine',
+  'renameMachine',
   'openMachine',
 ];
 

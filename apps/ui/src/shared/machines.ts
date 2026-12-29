@@ -22,13 +22,29 @@ export const MACHINE_DEFAULT_PORT = 47617;
 export const MAX_MACHINES = 20;
 export const MACHINE_NAME_MAX = 60;
 export const MACHINE_ADDRESS_MAX = 255;
+/** Room for a line broken up by a terminal or a chat. */
+export const MACHINE_LINE_MAX = 1_000;
+
+/** Who made a machine, one word for each folder of `main/machines/`. */
+export type MachineKind = 'own-server';
+
+/**
+ * How this Mac is let in: by the user's own `ssh`, keys and configuration, or
+ * by a key Geniro made for this machine alone. The key itself is in the
+ * Keychain; here stands its name, and the server's own key, by which it is
+ * recognised before anything is sent.
+ */
+export type MachineAccess =
+  { by: 'user-ssh' } | { by: 'geniro-key'; keyId: string; hostKey: string };
 
 /** A machine the user added, as settings.json keeps it. Never a key or a password. */
 export interface Machine {
   id: string;
+  kind: MachineKind;
   name: string;
-  /** What the user's own `ssh` is given: `user@host`, `ssh://user@host:port` or a Host of their ssh config. */
+  /** `user@host`, `user@host:port`, or for the user's own `ssh` whatever they write after it. */
   address: string;
+  access: MachineAccess;
   /** The permanent id of the Geniro found there when it was added. */
   geniroId: string;
 }
@@ -58,16 +74,12 @@ export interface MachineServiceStatus {
   identity: MachineIdentity | null;
   /** Its gateway's port, on its own loopback address. */
   port: number;
-  /** Which archive updates it, one of {@link MACHINE_ARCHIVES}. */
-  arch: string;
+  /** What it calls itself, for the list of machines. */
+  hostName: string;
   proxyHosts: readonly string[];
   /** Why the service cannot work yet, or null. */
   problem: string | null;
 }
-
-/** The Linux archives a release carries; the name of one is never taken from what a machine says. */
-export const MACHINE_ARCHIVES = ['arm64', 'x64'] as const;
-export type MachineArchive = (typeof MACHINE_ARCHIVES)[number];
 
 export type MachineStatus =
   | 'unchecked'
@@ -141,16 +153,46 @@ export type FolderMethod = (typeof FOLDER_METHODS)[number];
 export const MACHINE_START_TIMEOUT_MS = 17 * 60_000;
 
 export interface AddMachineInput {
-  name: string;
-  address: string;
+  /** The line `geniro connect` printed, or what the user writes after `ssh`. */
+  line: string;
+  /** What the user writes after `ssh`, asked for when the address in the line leads nowhere from here. */
+  address: string | null;
 }
 
 export type AddMachineResult =
   | { ok: true; machine: MachineView }
-  | { ok: false; problem: string; fix: string | null };
+  | {
+      ok: false;
+      problem: string;
+      fix: string | null;
+      /** The line is good and this Mac cannot find the way: only the address is missing. */
+      needsAddress: boolean;
+    };
+
+/** The version of a build nobody released; there is nothing to download for it. */
+const UNRELEASED = '0.1.0';
+const INSTALLER =
+  'https://raw.githubusercontent.com/geniro-io/geniro-app/BRANCH/scripts/install.sh';
+
+/** What puts Geniro, of the kind this app is, on a Linux machine: typed there, or null when there is nothing published. */
+export function serverInstallCommand(appVersion: string): string | null {
+  if (appVersion === UNRELEASED) {
+    return null;
+  }
+  const branch = appVersion.includes('-') ? 'develop' : 'main';
+  return `curl -fsSL ${INSTALLER.replace('BRANCH', branch)} | bash`;
+}
+
+/** The same from a checkout of the source, typed on this Mac. */
+export function serverInstallFromSource(address: string): string {
+  return `node scripts/server-install.mjs ${address}`;
+}
 
 const PORT = /^\d{1,5}$/;
 const HOST = /^[A-Za-z0-9_](?:[A-Za-z0-9._-]*[A-Za-z0-9_])?$/;
+const IPV6 = /^[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*$/;
+/** `[fe80::1]:22`, or `host:22`; the port may be missing. */
+const HOST_AND_PORT = /^(?:\[([^\]]+)\]|([^:]*))(?::(.*))?$/;
 const USER = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
 export interface SshTarget {
@@ -172,8 +214,9 @@ export function parseSshAddress(address: string): SshTarget | null {
   ) {
     return null;
   }
-  const [host = '', port, ...extra] = rest.split(':');
-  if (!HOST.test(host) || extra.length > 0) {
+  const [, bracketed, plain = '', port] = HOST_AND_PORT.exec(rest) ?? [];
+  const host = bracketed ?? plain;
+  if (!(bracketed === undefined ? HOST : IPV6).test(host)) {
     return null;
   }
   if (
@@ -186,4 +229,10 @@ export function parseSshAddress(address: string): SshTarget | null {
     destination: user === null ? host : `${user}@${host}`,
     port: port === undefined ? null : Number(port),
   };
+}
+
+/** `host:port` as an address writes it: brackets around IPv6, no port that goes without saying. */
+export function hostAndPort(host: string, port: number): string {
+  const named = host.includes(':') ? `[${host}]` : host;
+  return port === 22 ? named : `${named}:${port}`;
 }

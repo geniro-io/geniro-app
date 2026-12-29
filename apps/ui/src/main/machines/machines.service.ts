@@ -9,27 +9,27 @@ import {
   type MachineLink,
   type MachineView,
   MAX_MACHINES,
-  parseSshAddress,
 } from '../../shared/machines';
-import type { MachineStatusAnswer } from './machine-answers';
 import { callBridge } from './machine-bridge';
 import {
-  askStatus,
   type ConnectionHost,
   failureOf,
   MachineConnection,
 } from './machine-connection';
-import type { MachineWay } from './machine-way';
+import type { NewMachine } from './machine-provider';
+import type { MachineProviders } from './machine-providers';
+import { AddressNeededError, type MachineWay } from './machine-way';
 
 const TICK_MS = 5_000;
 
 const CLOSING = 'Geniro is closing.';
 const REMOVED = 'This machine is not in the list any more.';
+const RENEWED = 'This machine is reached in a new way.';
 
 export interface MachinesDeps extends ConnectionHost {
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
-  way: (address: string) => MachineWay;
+  providers: MachineProviders;
   windows: {
     open: (
       machine: Machine,
@@ -111,59 +111,100 @@ export class MachinesService {
     );
   }
 
+  /**
+   * Adds the machine, or, for one that is in the list, takes the new access in
+   * place of the old: its name, its chats and its window stay.
+   */
   async add(input: AddMachineInput): Promise<AddMachineResult> {
     const { signal } = this.closing;
-    const refuse = (problem: string, fix: string | null = null) =>
-      ({ ok: false, problem, fix }) as const;
-    if (parseSshAddress(input.address) === null) {
-      return refuse(
-        'This is not an SSH address. Write it as you would after ssh, such as you@server.',
-      );
-    }
-    if (this.deps.machines().length >= MAX_MACHINES) {
-      return refuse(`The list holds ${MAX_MACHINES} machines at most.`);
-    }
-    let service: MachineStatusAnswer;
+    const refuse = (error: unknown) => {
+      const { message, fix } = failureOf(error);
+      const needsAddress = error instanceof AddressNeededError;
+      return { ok: false, problem: message, fix, needsAddress } as const;
+    };
+    const provider = this.deps.providers['own-server'];
+    let found: NewMachine;
     try {
-      service = await askStatus(this.deps.way(input.address), signal);
+      found = await provider.add(input, { signal });
     } catch (error) {
       signal.throwIfAborted();
-      const { message, fix } = failureOf(error);
-      return refuse(message, fix);
+      return refuse(error);
     }
-    signal.throwIfAborted();
-    if (service.identity === null) {
+    const machines = this.deps.machines();
+    const same = machines.find(({ geniroId }) => geniroId === found.geniroId);
+    if (same !== undefined) {
+      if (found.access.by === 'user-ssh') {
+        return refuse(
+          new Error(`This machine is already in the list as ${same.name}.`),
+        );
+      }
+      return { ok: true, machine: await this.renew(same, found) };
+    }
+    if (machines.length >= MAX_MACHINES) {
+      await provider.remove(found, { signal });
       return refuse(
-        service.problem ?? 'Geniro is starting there. Try again in a moment.',
+        new Error(`The list holds ${MAX_MACHINES} machines at most.`),
       );
     }
-    const { geniroId } = service.identity;
-    const same = this.deps
-      .machines()
-      .find((machine) => machine.geniroId === geniroId);
-    if (same !== undefined) {
-      return refuse(`This machine is already in the list as ${same.name}.`);
-    }
-    const machine: Machine = {
-      id: randomUUID(),
-      name: input.name,
-      address: input.address,
-      geniroId,
-    };
-    this.deps.save([...this.deps.machines(), machine]);
+    const machine: Machine = { id: randomUUID(), ...found };
+    this.deps.save([...machines, machine]);
     this.deps.linked();
     this.connectionTo(machine).start();
     return { ok: true, machine: this.view(machine) };
   }
 
+  private async renew(
+    before: Machine,
+    { address, access }: NewMachine,
+  ): Promise<MachineView> {
+    const machine: Machine = { ...before, address, access };
+    this.deps.save(
+      this.deps
+        .machines()
+        .map((known) => (known.id === machine.id ? machine : known)),
+    );
+    await this.drop(machine.id, RENEWED);
+    this.connectionTo(machine).start();
+    this.letGo(before, this.deps.providers[machine.kind].wayTo(machine));
+    return this.view(machine);
+  }
+
+  /** Behind the user's back: a machine that is off would keep them waiting for an answer nobody needs. */
+  private letGo(machine: Machine, through?: MachineWay): void {
+    void this.deps.providers[machine.kind]
+      .remove(machine, { signal: this.closing.signal, through })
+      .catch((error: unknown) =>
+        this.deps.log(`machine ${machine.id}: ${failureOf(error).message}`),
+      );
+  }
+
+  rename(id: string, name: string): MachineView {
+    const machines = this.deps.machines();
+    const machine = machines.find((known) => known.id === id);
+    if (machine === undefined) {
+      throw new Error(REMOVED);
+    }
+    const renamed = { ...machine, name };
+    this.deps.save(
+      machines.map((known) => (known.id === id ? renamed : known)),
+    );
+    this.deps.linked();
+    this.deps.changed();
+    return this.view(renamed);
+  }
+
   async remove(id: string): Promise<void> {
+    const machine = this.deps.machines().find((known) => known.id === id);
     const ended = this.drop(id, REMOVED);
-    this.deps.save(this.deps.machines().filter((machine) => machine.id !== id));
+    this.deps.save(this.deps.machines().filter((known) => known.id !== id));
     this.deps.linked();
     // A session it was about to store must be forgotten too.
     await ended;
     await this.deps.session.forget(id);
     this.deps.changed();
+    if (machine !== undefined) {
+      this.letGo(machine);
+    }
   }
 
   /** Opens the machine's window, or throws the sentence that says why it cannot. */
@@ -197,7 +238,7 @@ export class MachinesService {
     }
     const connection = new MachineConnection(machine, {
       ...this.deps,
-      way: this.deps.way(machine.address),
+      way: this.deps.providers[machine.kind].wayTo(machine),
       refused: () => this.deps.windows.close(machine.id),
     });
     this.connections.set(machine.id, connection);

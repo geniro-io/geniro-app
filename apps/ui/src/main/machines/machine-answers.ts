@@ -1,10 +1,6 @@
 import { z } from 'zod';
 
-import {
-  MACHINE_ARCHIVES,
-  type MachineIdentity,
-  type MachinePairing,
-} from '../../shared/machines';
+import type { MachineIdentity, MachinePairing } from '../../shared/machines';
 
 /** Everything another machine says is checked here: its text never becomes a command, a file name or a header. */
 const identitySchema = z.object({
@@ -19,8 +15,7 @@ const portSchema = z.number().int().min(1).max(65_535);
 const statusSchema = z.object({
   identity: identitySchema.nullable(),
   port: portSchema,
-  /** Null for a machine no archive is made for, so no command is offered. */
-  arch: z.enum(MACHINE_ARCHIVES).nullable().catch(null),
+  hostName: z.string().max(300),
   problem: z.string().max(1_000).nullable(),
 });
 export type MachineStatusAnswer = z.infer<typeof statusSchema>;
@@ -29,6 +24,8 @@ const pairingSchema = identitySchema.extend({
   port: portSchema,
   sessionToken: z.string().regex(/^[A-Za-z0-9_-]{20,200}$/),
 }) satisfies z.ZodType<MachinePairing>;
+
+const acceptedSchema = z.object({ accepted: z.literal(true) });
 
 const sessionSchema = z.object({ paired: z.boolean() });
 
@@ -52,4 +49,5 @@ function reading<T>(schema: z.ZodType<T>): (text: string) => T {
 export const readIdentity = reading(identitySchema);
 export const readStatus = reading(statusSchema);
 export const readPairing = reading(pairingSchema);
+export const readAccepted = reading(acceptedSchema);
 export const readSession = reading(sessionSchema);

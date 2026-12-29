@@ -5,7 +5,7 @@ const TIMEOUT_MS = 30_000;
 /** The daemon's JSON answer; throws its own words when it refused. */
 export async function askDaemon(
   handle: DaemonHandle,
-  method: 'GET' | 'POST' | 'PUT',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
 ): Promise<unknown> {

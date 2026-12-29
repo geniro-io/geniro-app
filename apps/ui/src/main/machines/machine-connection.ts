@@ -1,12 +1,12 @@
-import { parseSshAddress } from '../../shared/machines';
 import {
   type Machine,
   MACHINE_PROTOCOL,
-  type MachineArchive,
   type MachineIdentity,
   type MachineLink,
   type MachineStatus,
   type MachineView,
+  serverInstallCommand,
+  serverInstallFromSource,
 } from '../../shared/machines';
 import {
   type MachineStatusAnswer,
@@ -20,7 +20,6 @@ import {
   NoAnswerError,
   type Tunnel,
 } from './machine-way';
-import { sshWords } from './own-server/ssh-way';
 
 /** How often a connected machine is asked whether it still answers. */
 export const CHECK_EVERY_MS = 15_000;
@@ -33,6 +32,7 @@ const SIGNED_OUT =
   'This Mac was signed out there. Open this machine to sign in again.';
 const NO_GIT_IDENTITY =
   'Set your git name and email on this machine. Until then Geniro cannot commit unfinished work there, and keeps the copy that holds it.';
+const TOO_OLD = 'Geniro there is too old for this app. Your chats stay there.';
 /** Asks for both, so the command is pasted as it stands. */
 const SET_GIT_IDENTITY =
   'printf "Name: "; read -r name; printf "Email: "; read -r email; git config --global user.name "$name" && git config --global user.email "$email"';
@@ -80,7 +80,6 @@ interface Live {
   problem: string | null;
   fix: string | null;
   silentSince: string | null;
-  arch: MachineArchive | null;
   tunnel: Tunnel | null;
   relay: MachineRelay | null;
   /** The session the machine takes, once it was asked. */
@@ -114,7 +113,6 @@ export class MachineConnection {
     problem: null,
     fix: null,
     silentSince: null,
-    arch: null,
     tunnel: null,
     relay: null,
     session: null,
@@ -248,9 +246,10 @@ export class MachineConnection {
       this.setSession(null, true);
       return;
     }
+    const { accessId } = this.deps.way;
     const pairing = readPairing(
       await this.deps.way.run(
-        `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}`,
+        `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}${accessId === null ? '' : ` --access ${accessId}`}`,
         { signal },
       ),
     );
@@ -340,7 +339,6 @@ export class MachineConnection {
     try {
       const service = await askStatus(this.deps.way, signal);
       signal.throwIfAborted();
-      this.live.arch = service.arch;
       if (service.identity === null) {
         throw new MachineError(service.problem ?? 'Geniro is starting there.');
       }
@@ -412,18 +410,14 @@ export class MachineConnection {
     if (answered) {
       this.live.lastAnswerAt = this.now();
       const unsigned =
-        !this.live.signedOut && identity.needsGitIdentity === true;
+        !this.live.signedOut && identity.needsGitIdentity === true
+          ? this.deps.way.asks(NO_GIT_IDENTITY, SET_GIT_IDENTITY)
+          : null;
       this.set({
         status: 'ready',
         version: identity.version,
-        problem: this.live.signedOut
-          ? SIGNED_OUT
-          : unsigned
-            ? NO_GIT_IDENTITY
-            : null,
-        fix: unsigned
-          ? `ssh -t ${sshWords(this.machine.address)} '${SET_GIT_IDENTITY}'`
-          : null,
+        problem: this.live.signedOut ? SIGNED_OUT : (unsigned?.message ?? null),
+        fix: unsigned?.fix ?? null,
         silentSince: null,
       });
     }
@@ -445,8 +439,7 @@ export class MachineConnection {
     if (protocol < MACHINE_PROTOCOL) {
       return {
         status: 'needs-update',
-        problem: 'Geniro there is too old for this app. Your chats stay there.',
-        fix: this.updateCommand(this.live.arch),
+        ...this.update(),
       };
     }
     if (protocol > MACHINE_PROTOCOL) {
@@ -460,14 +453,16 @@ export class MachineConnection {
     return null;
   }
 
-  private updateCommand(arch: MachineArchive | null): string | null {
-    const target = parseSshAddress(this.machine.address);
-    if (arch === null || target === null) {
-      return null;
+  private update(): Pick<Live, 'problem' | 'fix'> {
+    const install = serverInstallCommand(this.deps.appVersion);
+    if (install === null) {
+      return {
+        problem: TOO_OLD,
+        fix: serverInstallFromSource(this.machine.address),
+      };
     }
-    const archive = `geniro-server-${this.deps.appVersion}-linux-${arch}`;
-    const port = target.port === null ? '' : `-P ${target.port} `;
-    return `scp ${port}${archive}.tar.gz ${target.destination}: && ssh -t ${sshWords(this.machine.address)} 'tar -xzf ${archive}.tar.gz && ./${archive}/install.sh'`;
+    const { message, fix } = this.deps.way.asks(TOO_OLD, install);
+    return { problem: message, fix };
   }
 
   private silent(failure: MachineError): void {

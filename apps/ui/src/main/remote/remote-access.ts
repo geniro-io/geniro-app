@@ -244,10 +244,29 @@ export class RemoteAccess {
   }
 
   /** Pair the app that asked over SSH: a session of its own, no code, the owner's rights. */
-  pairOverSsh(label: string): string {
+  pairOverSsh(label: string, accessId?: string): string {
     const token = this.pairing.mintSessionToken();
-    this.deviceRegistry.add({ token, label, owner: true });
+    this.deviceRegistry.add({ token, label, owner: true, accessId });
     return token;
+  }
+
+  /** Signs out whoever came in by this SSH key. */
+  revokeAccess(accessId: string): void {
+    for (const device of this.deviceRegistry.list()) {
+      if (device.accessId === accessId) {
+        this.revokeDevice(device.id);
+      }
+    }
+  }
+
+  /** When a holder of this SSH key was last seen, or null for one who never signed in. */
+  accessLastSeen(accessId: string): string | null {
+    const seen = this.deviceRegistry
+      .list()
+      .filter((device) => device.accessId === accessId)
+      .map(({ lastSeenAt }) => lastSeenAt)
+      .toSorted();
+    return seen.at(-1) ?? null;
   }
 
   /** Whether this device was let in over SSH rather than with a code. */

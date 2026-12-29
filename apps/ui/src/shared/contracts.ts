@@ -3349,10 +3349,11 @@ export interface GeniroApi {
   /** The user's own machines and whether each answers. */
   listMachines(): Promise<MachineView[]>;
   onMachinesChanged(listener: () => void): () => void;
-  /** Ask the address over SSH which Geniro is there, and keep it. */
+  /** Take the line a server printed, or an SSH address, and keep the Geniro found there. */
   addMachine(input: AddMachineInput): Promise<AddMachineResult>;
   /** Take it off the list; the machine and its chats stay as they are. */
   removeMachine(id: string): Promise<void>;
+  renameMachine(id: string, name: string): Promise<MachineView>;
   /** Open its window; rejects with the sentence that says why it cannot. */
   openMachine(id: string): Promise<void>;
   /** One of {@link FOLDER_METHODS}, asked of the machine that holds the folder; rejects with its words, or because it does not answer. */
@@ -3670,6 +3671,7 @@ export const IPC = {
   onMachinesChanged: 'geniro:onMachinesChanged',
   addMachine: 'geniro:addMachine',
   removeMachine: 'geniro:removeMachine',
+  renameMachine: 'geniro:renameMachine',
   openMachine: 'geniro:openMachine',
   callMachine: 'geniro:callMachine',
   getRepositorySource: 'geniro:getRepositorySource',

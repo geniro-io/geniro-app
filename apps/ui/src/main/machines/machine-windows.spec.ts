@@ -70,6 +70,8 @@ const BOX: Machine = {
   id: 'box',
   name: 'Box',
   address: 'me@box',
+  kind: 'own-server',
+  access: { by: 'user-ssh' },
   geniroId: 'geniro-box',
 };
 

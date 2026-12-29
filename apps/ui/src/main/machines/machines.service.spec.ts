@@ -1,13 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  type AddMachineInput,
   type Machine,
   MACHINE_PROTOCOL,
   type MachineIdentity,
 } from '../../shared/machines';
 import { CHECK_EVERY_MS, SILENCE_MS } from './machine-connection';
+import type { MachineProvider, NewMachine } from './machine-provider';
 import type { MachineRelayDeps } from './machine-relay';
-import { NoAnswerError, type Tunnel } from './machine-way';
+import {
+  AddressNeededError,
+  MachineError,
+  type MachineWay,
+  NoAnswerError,
+  type Tunnel,
+} from './machine-way';
 import { type MachinesDeps, MachinesService } from './machines.service';
 
 /** What a machine's opening waits for, in order. */
@@ -25,6 +33,8 @@ type Step = (typeof STEPS)[number];
 
 const BOX: Machine = {
   id: '11111111-1111-4111-8111-111111111111',
+  kind: 'own-server',
+  access: { by: 'user-ssh' },
   name: 'Box',
   address: 'me@box',
   geniroId: 'geniro-box',
@@ -56,6 +66,12 @@ function world(machines: Machine[] = [BOX]) {
     relay: null as MachineRelayDeps | null,
     /** Fields a machine may answer `geniro status --json` with instead. */
     status: {} as Record<string, unknown>,
+    /** What the provider finds behind the next line it is given, or throws. */
+    found: (): NewMachine => {
+      throw new Error('nothing was given');
+    },
+    /** Accesses taken back, and through which other one. */
+    takenBack: [] as { access: Machine['access']; through: string | null }[],
     /** The step held until `release`. */
     held: null as Step | null,
     reached: () => undefined as void,
@@ -73,56 +89,67 @@ function world(machines: Machine[] = [BOX]) {
     }
     return state.there;
   };
+  const wayTo = (access: Machine['access']): MachineWay => ({
+    accessId: access.by === 'geniro-key' ? access.keyId : null,
+    asks: (problem, command) => new MachineError(problem, `there: ${command}`),
+    run: async (command) => {
+      state.commands.push(command);
+      await at(command.startsWith('geniro pair') ? 'pair' : 'status');
+      const identity = answer();
+      return JSON.stringify(
+        command.startsWith('geniro pair')
+          ? {
+              ...identity,
+              port: 47617,
+              sessionToken: 'a-session-token-of-its-own',
+            }
+          : {
+              identity,
+              port: 47617,
+              hostName: 'box',
+              proxyHosts: [],
+              problem: null,
+              ...state.status,
+            },
+      );
+    },
+    tunnel: async (_remote, onClosed) => {
+      answer();
+      await at('tunnel');
+      state.tunnels += 1;
+      state.openTunnels += 1;
+      let open = true;
+      const end = (): void => {
+        state.openTunnels -= open ? 1 : 0;
+        open = false;
+      };
+      state.dropTunnel = () => {
+        end();
+        onClosed();
+      };
+      return {
+        isOpen: () => open,
+        connect: () => {
+          throw new Error('nothing connects here');
+        },
+        close: end,
+      };
+    },
+  });
+  const provider = (): MachineProvider<AddMachineInput> => ({
+    kind: 'own-server',
+    add: async () => state.found(),
+    wayTo: ({ access }) => wayTo(access),
+    remove: async ({ access }, { through }) => {
+      state.takenBack.push({ access, through: through?.accessId ?? null });
+    },
+  });
   const deps: MachinesDeps = {
     machines: () => state.machines,
     save: (list) => {
       state.machines = list;
     },
-    way: () => ({
-      run: async (command) => {
-        state.commands.push(command);
-        await at(command.startsWith('geniro pair') ? 'pair' : 'status');
-        const identity = answer();
-        return JSON.stringify(
-          command.startsWith('geniro pair')
-            ? {
-                ...identity,
-                port: 47617,
-                sessionToken: 'a-session-token-of-its-own',
-              }
-            : {
-                identity,
-                port: 47617,
-                arch: 'arm64',
-                proxyHosts: [],
-                problem: null,
-                ...state.status,
-              },
-        );
-      },
-      tunnel: async (_remote, onClosed) => {
-        answer();
-        await at('tunnel');
-        state.tunnels += 1;
-        state.openTunnels += 1;
-        let open = true;
-        const end = (): void => {
-          state.openTunnels -= open ? 1 : 0;
-          open = false;
-        };
-        state.dropTunnel = () => {
-          end();
-          onClosed();
-        };
-        return {
-          isOpen: () => open,
-          connect: () => {
-            throw new Error('nothing connects here');
-          },
-          close: end,
-        };
-      },
-    }),
+    providers: { 'own-server': provider() },
     relay: async (_id, relayDeps) => {
       await at('relay');
       state.relay = relayDeps;
@@ -308,7 +335,7 @@ describe('MachinesService', () => {
     expect(service.list()[0]).toMatchObject({
       status: 'ready',
       problem: expect.stringContaining('Set your git name and email'),
-      fix: expect.stringContaining('git config --global user.email'),
+      fix: expect.stringMatching(/^there: .*git config --global user.email/),
     });
 
     state.there = { ...box, needsGitIdentity: false };
@@ -352,7 +379,7 @@ describe('MachinesService', () => {
     expect(service.list()[0]).toMatchObject({
       status: 'needs-update',
       version: '0.9.0',
-      fix: expect.stringContaining('geniro-server-2.0.0-linux-arm64.tar.gz'),
+      fix: 'there: curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/main/scripts/install.sh | bash',
     });
   });
 
@@ -399,34 +426,91 @@ describe('MachinesService', () => {
     service.stop();
   });
 
-  it('adds what answers over SSH, and refuses a second row for one machine', async () => {
+  const LINE: AddMachineInput = { line: 'geniro://…', address: null };
+  const KEYED: NewMachine = {
+    kind: 'own-server',
+    name: 'box',
+    address: 'geniro@203.0.113.7',
+    access: {
+      by: 'geniro-key',
+      keyId: 'b'.repeat(16),
+      hostKey: 'H'.repeat(43),
+    },
+    geniroId: 'geniro-box',
+  };
+
+  it('adds what was found, and refuses a second row for one machine', async () => {
     const { state, service } = world([]);
+    state.found = () => ({ ...KEYED, access: { by: 'user-ssh' } });
 
-    await expect(
-      service.add({ name: 'Box', address: 'me@box' }),
-    ).resolves.toMatchObject({ ok: true });
+    await expect(service.add(LINE)).resolves.toMatchObject({ ok: true });
     expect(state.machines).toMatchObject([
-      { name: 'Box', address: 'me@box', geniroId: 'geniro-box' },
+      { name: 'box', address: 'geniro@203.0.113.7', geniroId: 'geniro-box' },
     ]);
-
-    await expect(
-      service.add({ name: 'Again', address: 'other-name' }),
-    ).resolves.toMatchObject({ ok: false });
-    await expect(
-      service.add({ name: 'Bad', address: '-oProxyCommand=x' }),
-    ).resolves.toMatchObject({ ok: false });
-    state.there = null;
-    await expect(
-      service.add({ name: 'Gone', address: 'gone' }),
-    ).resolves.toEqual({
+    await expect(service.add(LINE)).resolves.toMatchObject({
       ok: false,
-      problem: 'Nothing answers at me@box.',
-      fix: null,
+      problem: 'This machine is already in the list as box.',
     });
     expect(state.machines).toHaveLength(1);
   });
 
-  it('removes a machine from this Mac alone: nothing is asked of the machine', async () => {
+  it('says why nothing was added, and when only the address is missing', async () => {
+    const { state, service } = world([]);
+    state.found = () => {
+      throw new MachineError('It was used already.', 'geniro connect');
+    };
+    await expect(service.add(LINE)).resolves.toEqual({
+      ok: false,
+      problem: 'It was used already.',
+      fix: 'geniro connect',
+      needsAddress: false,
+    });
+    state.found = () => {
+      throw new AddressNeededError('How do you reach it?');
+    };
+    await expect(service.add(LINE)).resolves.toMatchObject({
+      ok: false,
+      needsAddress: true,
+    });
+    expect(state.machines).toEqual([]);
+  });
+
+  it('takes a new line of a machine in the list for its new way in: the row, its name and its chats stay', async () => {
+    const old = { ...KEYED.access, keyId: 'a'.repeat(16) } as Machine['access'];
+    const { state, service } = world([
+      { ...BOX, name: 'My own name', access: old },
+    ]);
+    state.found = () => KEYED;
+
+    await expect(service.add(LINE)).resolves.toMatchObject({
+      ok: true,
+      machine: { id: BOX.id, name: 'My own name' },
+    });
+    expect(state.machines).toEqual([
+      {
+        ...BOX,
+        name: 'My own name',
+        address: KEYED.address,
+        access: KEYED.access,
+      },
+    ]);
+    expect(state.takenBack).toEqual([{ access: old, through: 'b'.repeat(16) }]);
+    await service.open(BOX.id);
+    expect(state.commands.at(-1)).toContain(`--access ${'b'.repeat(16)}`);
+  });
+
+  it('renames a machine for the list and for the chats that run there', async () => {
+    const { state, service } = world();
+    const told = state.linked;
+    expect(service.rename(BOX.id, 'Workshop')).toMatchObject({
+      name: 'Workshop',
+    });
+    expect(state.machines).toEqual([{ ...BOX, name: 'Workshop' }]);
+    expect(service.links()).toMatchObject([{ name: 'Workshop' }]);
+    expect(state.linked).toBeGreaterThan(told);
+  });
+
+  it('removes a machine with its session, and takes back its way in', async () => {
     const { state, service } = world();
     await service.open(BOX.id);
     const said = state.commands.length;
@@ -437,6 +521,7 @@ describe('MachinesService', () => {
     expect(state.paired.size).toBe(0);
     expect(state.closed).toContain(BOX.id);
     expect(state.commands).toHaveLength(said);
+    expect(state.takenBack).toEqual([{ access: BOX.access, through: null }]);
   });
 
   it.each(STEPS)(
@@ -478,44 +563,4 @@ describe('MachinesService', () => {
     expect(state.closed).toContain(BOX.id);
     service.stop();
   });
-
-  it('offers no command built of what a machine says', async () => {
-    const { state, service } = world();
-    state.there = {
-      geniroId: 'geniro-box',
-      protocol: MACHINE_PROTOCOL - 1,
-      version: '0.9.0',
-    };
-    state.status = { arch: "x64.tar.gz x; touch /tmp/owned; '" };
-
-    await expect(service.open(BOX.id)).rejects.toThrow('too old');
-    expect(service.list()[0]).toMatchObject({
-      status: 'needs-update',
-      fix: null,
-    });
-  });
-
-  it.each([
-    ['no protocol', { identity: { geniroId: 'geniro-box', version: '1' } }],
-    [
-      'a protocol in words',
-      { identity: { geniroId: 'geniro-box', protocol: '1', version: '1' } },
-    ],
-    ['a port that is not one', { port: '22 -o ProxyCommand=x' }],
-  ])(
-    'refuses an answer with %s, in words and with no command',
-    async (_what, status) => {
-      const { state, service } = world([]);
-      state.status = status;
-
-      await expect(
-        service.add({ name: 'Box', address: 'me@box' }),
-      ).resolves.toEqual({
-        ok: false,
-        problem: expect.stringContaining('does not understand'),
-        fix: null,
-      });
-      expect(state.machines).toEqual([]);
-    },
-  );
 });

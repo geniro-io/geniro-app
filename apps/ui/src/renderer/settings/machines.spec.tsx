@@ -8,6 +8,8 @@ import { Machines } from './machines';
 
 const BOX: MachineView = {
   id: 'm-1',
+  kind: 'own-server',
+  access: { by: 'user-ssh' },
   name: 'Home server',
   address: 'me@box',
   geniroId: 'g-1',
@@ -24,6 +26,7 @@ let list: MachineView[];
 const removeMachine = vi.fn(async () => undefined);
 const openMachine = vi.fn(async () => undefined);
 const addMachine = vi.fn();
+const renameMachine = vi.fn(async () => undefined);
 
 beforeEach(() => {
   list = [BOX];
@@ -33,6 +36,8 @@ beforeEach(() => {
       listMachines: async () => list,
       onMachinesChanged: () => () => undefined,
       addMachine,
+      renameMachine,
+      getStatus: async () => ({ appVersion: '1.4.0' }),
       removeMachine,
       openMachine,
     },
@@ -54,12 +59,34 @@ const button = (name: string) =>
     (candidate) => candidate.textContent?.trim() === name,
   );
 const press = (name: string) => act(async () => button(name)?.click());
+const choose = async (label: string) => {
+  await act(async () =>
+    document
+      .querySelector<HTMLElement>('[aria-label="Actions for Home server"]')
+      ?.click(),
+  );
+  const item = [
+    ...document.querySelectorAll<HTMLElement>(
+      '[role^="menuitem"], [role="option"]',
+    ),
+  ].find((candidate) => candidate.textContent?.includes(label));
+  await act(async () => item?.click());
+};
+const type = (id: string, text: string) =>
+  act(async () => {
+    const field = document.getElementById(id) as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set?.call(field, text);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 
 describe('Settings → Machines', () => {
   it('opens a machine, and says why one could not be opened', async () => {
     await show();
     openMachine.mockRejectedValueOnce(new Error('Nothing answers at me@box.'));
-    await press('Open');
+    await choose('Open window');
 
     expect(openMachine).toHaveBeenCalledWith('m-1');
     expect(host.textContent).toContain('Nothing answers at me@box.');
@@ -81,17 +108,7 @@ describe('Settings → Machines', () => {
 
   it('asks before it removes one, saying the machine and its chats stay', async () => {
     await show();
-    await act(async () =>
-      document
-        .querySelector<HTMLElement>('[aria-label="Actions for Home server"]')
-        ?.click(),
-    );
-    const remove = [
-      ...document.querySelectorAll<HTMLElement>(
-        '[role^="menuitem"], [role="option"]',
-      ),
-    ].find((item) => item.textContent?.includes('Remove'));
-    await act(async () => remove?.click());
+    await choose('Remove');
 
     expect(removeMachine).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(
@@ -101,7 +118,7 @@ describe('Settings → Machines', () => {
     expect(removeMachine).toHaveBeenCalledWith('m-1');
   });
 
-  it('offers to try again a machine that does not answer, and says since when', async () => {
+  it('says since when a machine has not answered, and still tries to open it', async () => {
     list = [
       {
         ...BOX,
@@ -112,16 +129,50 @@ describe('Settings → Machines', () => {
     await show();
     expect(host.textContent).toContain('No answer');
     expect(host.textContent).toContain('since Jan 2, 2020, 14:02');
-    expect(button('Open')).toBeUndefined();
-
-    await press('Try again');
+    await choose('Open window');
     expect(openMachine).toHaveBeenCalledWith('m-1');
+  });
+
+  it('adds the server whose line was pasted', async () => {
+    addMachine.mockResolvedValueOnce({ ok: true, machine: BOX });
+    await show();
+    await press('Add machine');
+    expect(document.body.textContent).toContain('install.sh');
+    await type('machine-line', ' geniro://me@box:22/abc ');
+    await press('Add');
+    expect(addMachine).toHaveBeenCalledWith({
+      line: 'geniro://me@box:22/abc',
+      address: null,
+    });
+    expect(document.getElementById('machine-line')).toBeNull();
+  });
+
+  it('asks how this Mac reaches a server whose own address leads nowhere, and keeps the line', async () => {
+    addMachine
+      .mockResolvedValueOnce({
+        ok: false,
+        problem: 'Nothing answers at 10.0.0.4.',
+        fix: null,
+        needsAddress: true,
+      })
+      .mockResolvedValueOnce({ ok: true, machine: BOX });
+    await show();
+    await press('Add machine');
+    await type('machine-line', 'geniro://me@10.0.0.4:22/abc');
+    await press('Add');
+    expect(document.body.textContent).toContain('Nothing answers at 10.0.0.4.');
+    await type('machine-address', 'me@box');
+    await press('Add');
+    expect(addMachine).toHaveBeenLastCalledWith({
+      line: 'geniro://me@10.0.0.4:22/abc',
+      address: 'me@box',
+    });
   });
 
   it('is read-only on a paired phone', async () => {
     await show(true);
     expect(host.textContent).toContain('Home server');
-    expect(button('Open')).toBeUndefined();
+    expect(button('Add machine')).toBeUndefined();
     expect(
       document.querySelector('[aria-label="Actions for Home server"]'),
     ).toBeNull();

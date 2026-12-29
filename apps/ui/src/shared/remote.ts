@@ -64,6 +64,8 @@ export interface RemoteDevice {
    * anything as this machine's user: it is not held to a paired phone's limits.
    */
   owner?: true;
+  /** The key its holder came in by over SSH: removed together. */
+  accessId?: string;
 }
 
 /**

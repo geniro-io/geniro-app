@@ -2,7 +2,6 @@ import { Plus, Server } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
-  MACHINE_ADDRESS_MAX,
   MACHINE_NAME_MAX,
   type MachineStatus,
   type MachineView,
@@ -13,21 +12,18 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyCommand } from '../components/copy-command';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
-import { FormErrorSlot } from '../components/form-error-slot';
-import { LiveInput } from '../components/live-text-fields';
-import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { DataState } from '../components/load-state';
+import { RenameDialog } from '../components/rename-dialog';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { StatusDot, type StatusTone } from '../components/status-dot';
 import { Button } from '../components/ui/button';
-import { Dialog } from '../components/ui/dialog';
-import { Label } from '../components/ui/label';
 import { Row, RowText } from '../components/ui/row';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { AddMachineDialog } from './add-machine-dialog';
 import { MACHINES_HELP, MACHINES_SETTINGS } from './catalog/machines';
 import { PageBanner } from './page-banner';
 
@@ -56,6 +52,7 @@ export function Machines({
   const [adding, setAdding] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [removing, setRemoving] = useState<MachineView | null>(null);
+  const [renaming, setRenaming] = useState<MachineView | null>(null);
 
   const read = useLatestCallback((): void => {
     window.geniro.listMachines().then(
@@ -142,6 +139,7 @@ export function Machines({
                   remote={remote}
                   opening={opening === machine.id}
                   onOpen={() => void open(machine)}
+                  onRename={() => setRenaming(machine)}
                   onRemove={() => setRemoving(machine)}
                 />
               ))}
@@ -168,6 +166,19 @@ export function Machines({
           read();
         }}
       />
+      <RenameDialog
+        title="Rename machine"
+        fieldLabel="Machine name"
+        subject={
+          renaming === null ? null : { id: renaming.id, label: renaming.name }
+        }
+        maxLength={MACHINE_NAME_MAX}
+        onRename={async (id, name) => {
+          await window.geniro.renameMachine(id, name);
+          read();
+        }}
+        onClose={() => setRenaming(null)}
+      />
       {removing === null ? null : (
         <RemoveMachine
           machine={removing}
@@ -186,16 +197,17 @@ function MachineRow({
   remote,
   opening,
   onOpen,
+  onRename,
   onRemove,
 }: {
   machine: MachineView;
   remote: boolean;
   opening: boolean;
   onOpen: () => void;
+  onRename: () => void;
   onRemove: () => void;
 }): React.JSX.Element {
   const { tone, word } = STATUS[opening ? 'connecting' : machine.status];
-  const silent = machine.status === 'no-answer';
   const [, user = '', host, port = ''] =
     /^(.*@)?(.*?)(:\d+)?$/.exec(machine.address) ?? [];
   return (
@@ -236,34 +248,28 @@ function MachineRow({
           </span>
         </span>
         {remote ? null : (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-w-[80px] shrink-0 max-sm:h-touch"
-              busy={opening}
-              title={
-                silent
-                  ? `Reach ${machine.name} again and open it`
-                  : `Open ${machine.name} in its own window`
+          <RowActionsMenu
+            label={`Actions for ${machine.name}`}
+            items={[
+              { value: 'open', label: 'Open window' },
+              { value: 'rename', label: 'Rename…' },
+              { value: 'remove', label: 'Remove…', tone: 'destructive' },
+            ]}
+            note={
+              machine.version === null
+                ? 'Version not known yet'
+                : `Geniro ${machine.version}`
+            }
+            onSelect={(value) => {
+              if (value === 'open') {
+                onOpen();
+              } else if (value === 'rename') {
+                onRename();
+              } else {
+                onRemove();
               }
-              onClick={onOpen}>
-              {silent ? 'Try again' : 'Open'}
-            </Button>
-            <RowActionsMenu
-              label={`Actions for ${machine.name}`}
-              items={[
-                { value: 'remove', label: 'Remove…', tone: 'destructive' },
-              ]}
-              note={
-                machine.version === null
-                  ? 'Version not known yet'
-                  : `Geniro ${machine.version}`
-              }
-              onSelect={onRemove}
-            />
-          </>
+            }}
+          />
         )}
       </Row>
     </li>
@@ -289,123 +295,6 @@ function Problem({
       </p>
       {fix === null ? null : <CopyCommand command={fix} />}
     </div>
-  );
-}
-
-function AddMachineDialog({
-  open,
-  onClose,
-  onAdded,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onAdded: () => void;
-}): React.JSX.Element {
-  const name = useOwnLiveValue('');
-  const address = useOwnLiveValue('');
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{
-    problem: string;
-    fix: string | null;
-  } | null>(null);
-  const filled = (text: string): boolean => text.trim() !== '';
-  const nameFilled = useLiveValueFact(name, filled);
-  const addressFilled = useLiveValueFact(address, filled);
-  const ready = nameFilled && addressFilled;
-
-  const reset = (): void => {
-    name.set('');
-    address.set('');
-    setFailure(null);
-  };
-  const close = (): void => {
-    reset();
-    onClose();
-  };
-  const add = async (): Promise<void> => {
-    setBusy(true);
-    setFailure(null);
-    try {
-      const added = await window.geniro.addMachine({
-        name: name.get().trim(),
-        address: address.get().trim(),
-      });
-      if (added.ok) {
-        reset();
-        onAdded();
-      } else {
-        setFailure({ problem: added.problem, fix: added.fix });
-      }
-    } catch (error) {
-      setFailure({ problem: describeDaemonError(error), fix: null });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog
-      open={open}
-      onClose={close}
-      closeHeld={busy}
-      title="Add machine"
-      className="max-w-[400px]">
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (ready && !busy) {
-            void add();
-          }
-        }}>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="machine-name">Name</Label>
-          <LiveInput
-            id="machine-name"
-            text={name}
-            maxLength={MACHINE_NAME_MAX}
-            placeholder="Home server"
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="machine-address">SSH address</Label>
-          <LiveInput
-            id="machine-address"
-            text={address}
-            maxLength={MACHINE_ADDRESS_MAX}
-            placeholder="you@server"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-describedby="machine-address-note"
-          />
-          <p
-            id="machine-address-note"
-            className="text-[12px] leading-[17px] text-muted-foreground">
-            What you type after ssh. Geniro uses your own keys and keeps none.
-          </p>
-        </div>
-        <FormErrorSlot>{failure?.problem ?? null}</FormErrorSlot>
-        {failure === null || failure.fix === null ? null : (
-          <CopyCommand command={failure.fix} />
-        )}
-        <div
-          data-keyboard-actions=""
-          className="flex justify-end gap-2 border-t border-border pt-3">
-          <Button type="button" variant="ghost" onClick={close} disabled={busy}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            className="min-w-[124px]"
-            disabled={!ready}
-            busy={busy}
-            busyLabel="Connecting…">
-            Add machine
-          </Button>
-        </div>
-      </form>
-    </Dialog>
   );
 }
 
@@ -438,6 +327,9 @@ function RemoveMachine({
       }}>
       It leaves this list and its window closes. The machine, its chats and the
       agents working there stay as they are.
+      {machine.access.by === 'geniro-key' && machine.status === 'no-answer'
+        ? ' It does not answer now, so it goes on letting this Mac in until you run geniro devices there.'
+        : null}
     </ConfirmDialog>
   );
 }

@@ -7,6 +7,8 @@ import { Machines } from './machines';
 const MACHINES: MachineView[] = [
   {
     id: 'm-1',
+    kind: 'own-server',
+    access: { by: 'geniro-key', keyId: 'k-1', hostKey: 'h-1' },
     name: 'Home server',
     address: 'me@home-server',
     geniroId: 'g-1',
@@ -18,6 +20,8 @@ const MACHINES: MachineView[] = [
   },
   {
     id: 'm-2',
+    kind: 'own-server',
+    access: { by: 'user-ssh' },
     name: 'A machine with a name long enough to be cut on a phone',
     address: 'ssh://deploy@build-machine-with-a-long-name.example.net:2222',
     geniroId: 'g-2',

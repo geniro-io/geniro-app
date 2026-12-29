@@ -544,6 +544,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.removeMachine, id) as ReturnType<
       GeniroApi['removeMachine']
     >,
+  renameMachine: (id, name) =>
+    ipcRenderer.invoke(IPC.renameMachine, id, name) as ReturnType<
+      GeniroApi['renameMachine']
+    >,
   openMachine: (id) =>
     ipcRenderer.invoke(IPC.openMachine, id) as ReturnType<
       GeniroApi['openMachine']

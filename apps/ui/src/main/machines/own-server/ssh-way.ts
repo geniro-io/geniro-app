@@ -13,6 +13,8 @@ import {
   NoAnswerError,
   type Tunnel,
 } from '../machine-way';
+import type { Keyring } from './keyring';
+import { enterWith, type SshAccess, type SshEntry } from './ssh-entry';
 
 /** Long enough for a slow handshake, short enough that a dead address is told soon. */
 const RUN_TIMEOUT_MS = 20_000;
@@ -20,16 +22,51 @@ const CONNECT_TIMEOUT_S = 10;
 const TUNNEL_READY = 'geniro-tunnel-ready';
 const MAX_OUTPUT_CHARS = 64_000;
 
-/** The user's own `ssh` program and configuration, never a key of ours. */
-export class SshWay implements MachineWay {
-  constructor(private readonly address: string) {}
+/** What makes a new line on a server. */
+export const CONNECT_COMMAND = 'geniro connect';
 
-  run(
+/** Where a machine is and what lets this Mac in. */
+export interface SshDoor {
+  address: string;
+  access: SshAccess;
+}
+
+/** The user's own `ssh` program, with their configuration or with a key of ours, never both. */
+export class SshWay implements MachineWay {
+  readonly accessId: string | null;
+
+  constructor(
+    private readonly door: SshDoor,
+    private readonly keyring: Keyring,
+  ) {
+    this.accessId = door.access.by === 'geniro-key' ? door.access.keyId : null;
+  }
+
+  asks(problem: string, command: string): MachineError {
+    return asks(this.door, problem, command);
+  }
+
+  async run(
     command: string,
     { signal, input = '' }: { signal: AbortSignal; input?: string },
   ): Promise<string> {
+    const entry = await enterWith(this.door.access, this.keyring, signal);
+    try {
+      return await this.runIn(entry, command, input, signal);
+    } finally {
+      entry.leave();
+    }
+  }
+
+  private runIn(
+    entry: SshEntry,
+    command: string,
+    input: string,
+    signal: AbortSignal,
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
       const { child, said } = this.spawn(
+        entry,
         ['ControlMaster=no', 'ControlPath=none'],
         command,
         signal,
@@ -55,8 +92,8 @@ export class SshWay implements MachineWay {
         } else {
           reject(
             timedOut
-              ? new NoAnswerError(`Nothing answers at ${this.address}.`)
-              : sshFailure(this.address, code, said()),
+              ? new NoAnswerError(`Nothing answers at ${this.door.address}.`)
+              : sshFailure(this.door, code, said()),
           );
         }
       });
@@ -76,13 +113,14 @@ export class SshWay implements MachineWay {
     onClosed: () => void,
     signal: AbortSignal,
   ): Promise<Tunnel> {
+    const entry = await enterWith(this.door.access, this.keyring, signal);
     const folder = mkdtempSync(join(tmpdir(), 'geniro-'));
     const control = join(folder, 'c');
     const socket = join(folder, 's');
     const cleared = (): void =>
       rmSync(folder, { recursive: true, force: true });
     try {
-      const { child, ended } = await this.connect(control, signal);
+      const { child, ended } = await this.connect(entry, control, signal);
       try {
         await forward(control, `${socket}:127.0.0.1:${remotePort}`, signal);
       } catch (error) {
@@ -106,15 +144,19 @@ export class SshWay implements MachineWay {
     } catch (error) {
       cleared();
       throw error;
+    } finally {
+      // The key let us in; the connection goes on without it.
+      entry.leave();
     }
   }
 
-  private connect(control: string, signal: AbortSignal) {
+  private connect(entry: SshEntry, control: string, signal: AbortSignal) {
     return new Promise<{
       child: ReturnType<SshWay['spawn']>['child'];
       ended: Promise<void>;
     }>((resolve, reject) => {
       const { child, said } = this.spawn(
+        entry,
         [
           'ControlMaster=yes',
           `ControlPath=${control}`,
@@ -131,7 +173,7 @@ export class SshWay implements MachineWay {
         child.on('close', (code) => {
           clearTimeout(timer);
           settle();
-          reject(sshFailure(this.address, code, said()));
+          reject(sshFailure(this.door, code, said()));
         });
       });
       child.on('error', (error) => {
@@ -153,17 +195,20 @@ export class SshWay implements MachineWay {
   }
 
   private spawn(
+    entry: SshEntry,
     options: readonly string[],
     command: string,
     signal: AbortSignal,
   ) {
-    const { destination, port } = targetOf(this.address);
+    const { destination, port } = targetOf(this.door.address);
     const child = spawn(
       sshBinary(),
       [
+        ...entry.config,
         '-T',
         ...[
           ...SSH_LIMITS,
+          ...entry.options,
           `ConnectTimeout=${CONNECT_TIMEOUT_S}`,
           ...options,
         ].flatMap((option) => ['-o', option]),
@@ -261,9 +306,15 @@ function forward(
   });
 }
 
+/** The machine is there, and does not let this key in. */
+export class KeyRefusedError extends MachineError {}
+
+/** What answers holds another key than the machine that is meant, so nothing was sent to it. */
+export class OtherHostError extends MachineError {}
+
 /** `ssh` ends with 255 for a failure of its own, and with the remote command's code otherwise. */
 export function sshFailure(
-  address: string,
+  { address, access }: SshDoor,
   code: number | null,
   stderr: string,
 ): MachineError {
@@ -275,15 +326,22 @@ export function sshFailure(
   }
   if (code !== 255 && code !== null) {
     return last.startsWith('Geniro is not running here')
-      ? new MachineError(
+      ? asks(
+          { address, access },
           'Geniro is not running on this machine.',
-          `ssh -t ${sshWords(address)} sudo systemctl start geniro`,
+          'sudo systemctl start geniro',
         )
       : new MachineError(last || `The machine answered with code ${code}.`);
   }
+  const usersOwn = access.by === 'user-ssh';
   if (/host key verification failed/i.test(stderr)) {
+    if (!usersOwn) {
+      return new OtherHostError(
+        `Another computer answers at ${address}, not the one you added. Nothing was sent to it.`,
+      );
+    }
     return /identification has changed/i.test(stderr)
-      ? new MachineError(
+      ? new OtherHostError(
           'This address answers with another key than before. Check that it is still your machine.',
         )
       : new MachineError(
@@ -292,10 +350,34 @@ export function sshFailure(
         );
   }
   if (/permission denied/i.test(stderr)) {
-    return new MachineError(
-      'The machine did not accept your SSH key. A connection that asks for a password does not work here.',
-      `ssh-copy-id ${sshWords(address)}`,
-    );
+    return usersOwn
+      ? new KeyRefusedError(
+          'The machine did not accept your SSH key. A connection that asks for a password does not work here.',
+          `ssh-copy-id ${sshWords(address)}`,
+        )
+      : new KeyRefusedError(
+          'This machine does not let this Mac in any more. Make a new line there and paste it in Add machine: its chats stay.',
+          CONNECT_COMMAND,
+        );
   }
   return new NoAnswerError(`Nothing answers at ${address}.`);
+}
+
+/** The command as the user can type it: from this Mac through their own ssh, or on the machine itself. */
+function asks(
+  { address, access }: SshDoor,
+  problem: string,
+  command: string,
+): MachineError {
+  return access.by === 'user-ssh'
+    ? new MachineError(
+        problem,
+        `ssh -t ${sshWords(address)} ${shellWord(command)}`,
+      )
+    : new MachineError(`${problem} Run this there:`, command);
+}
+
+/** One argument for a shell. */
+export function shellWord(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
 }

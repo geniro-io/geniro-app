@@ -58,6 +58,7 @@ import {
 import {
   FOLDER_METHODS,
   MACHINE_ADDRESS_MAX,
+  MACHINE_LINE_MAX,
   MACHINE_NAME_MAX,
   MAX_MACHINES,
   parseSshAddress,
@@ -257,13 +258,31 @@ const configProfileSchema = z.strictObject({
   color: z.enum(PROFILE_COLORS),
 });
 
+const machineNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MACHINE_NAME_MAX)
+  .refine((name) => !/\p{Cc}/u.test(name), 'must be one line');
+
 const machineSchema = z.strictObject({
   id: z.uuid(),
-  name: z.string().min(1).max(MACHINE_NAME_MAX),
+  kind: z.literal('own-server').default('own-server'),
+  name: machineNameSchema,
   address: z
     .string()
     .max(MACHINE_ADDRESS_MAX)
     .refine((address) => parseSshAddress(address) !== null),
+  access: z
+    .discriminatedUnion('by', [
+      z.strictObject({ by: z.literal('user-ssh') }),
+      z.strictObject({
+        by: z.literal('geniro-key'),
+        keyId: z.string().regex(/^[0-9a-f]{16}$/),
+        hostKey: z.string().regex(/^[\w-]{43}$/),
+      }),
+    ])
+    .default({ by: 'user-ssh' }),
   geniroId: z.string().min(1).max(64),
 });
 
@@ -285,9 +304,14 @@ export const folderMethodSchema = z.enum(FOLDER_METHODS);
 export const folderArgsSchema = z.array(z.unknown()).max(6);
 
 export const addMachineSchema = z.strictObject({
-  name: z.string().trim().min(1).max(MACHINE_NAME_MAX),
-  address: z.string().trim().min(1).max(MACHINE_ADDRESS_MAX),
+  line: z.string().trim().min(1).max(MACHINE_LINE_MAX),
+  address: z.string().trim().min(1).max(MACHINE_ADDRESS_MAX).nullable(),
 });
+
+export const renameMachineSchema = z.tuple([
+  machineSchema.shape.id,
+  machineNameSchema,
+]);
 
 const shareArgvSchema = z
   .array(z.string().min(1).max(SHARE_COMMAND_LINE_MAX))

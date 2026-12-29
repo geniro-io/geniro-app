@@ -78,12 +78,17 @@ function world(machines: Machine[] = [BOX]) {
     eraseSignIns: async (): Promise<string[]> => [],
     /** Whether the machine was reachable while it was asked to. */
     askedToErase: [] as { openTunnels: number }[],
+    /** The step that fails. */
+    fails: null as Step | null,
     /** The step held until `release`. */
     held: null as Step | null,
     reached: () => undefined as void,
     released: Promise.resolve(),
   };
   const at = async (step: Step): Promise<void> => {
+    if (state.fails === step) {
+      throw new MachineError(`${step} failed`);
+    }
     if (state.held === step) {
       state.reached();
       await state.released;
@@ -513,6 +518,38 @@ describe('MachinesService', () => {
     expect(state.machines).toHaveLength(1);
   });
 
+  it.each(['tunnel', 'identity', 'pair'] as const)(
+    'adds nothing, and gives its access back, when the way fails at %s',
+    async (step) => {
+      const { state, service } = world([]);
+      state.found = () => KEYED;
+      state.fails = step;
+      await expect(service.add(LINE)).resolves.toMatchObject({
+        ok: false,
+        problem: `${step} failed`,
+      });
+      expect(state.machines).toEqual([]);
+      expect(state.takenBack).toEqual([
+        { access: KEYED.access, through: null },
+      ]);
+      expect(state.openTunnels).toBe(0);
+    },
+  );
+
+  it('keeps the old way in, its window and its session when a new line of the machine leads nowhere', async () => {
+    const old = { ...KEYED.access, keyId: 'a'.repeat(16) } as Machine['access'];
+    const { state, service } = world([{ ...BOX, access: old }]);
+    await service.open(BOX.id);
+    state.found = () => KEYED;
+    state.fails = 'tunnel';
+
+    await expect(service.add(LINE)).resolves.toMatchObject({ ok: false });
+    expect(state.machines).toEqual([{ ...BOX, access: old }]);
+    expect(state.takenBack).toEqual([{ access: KEYED.access, through: null }]);
+    expect(service.links()).toMatchObject([{ state: 'ready' }]);
+    expect(state.closed).toEqual([]);
+  });
+
   it('says why nothing was added, and when only the address is missing', async () => {
     const { state, service } = world([]);
     state.found = () => {
@@ -562,7 +599,12 @@ describe('MachinesService', () => {
         { state: 'ready', session: expect.any(String) },
       ]),
     );
-    expect(state.commands.at(-1)).toContain(`--access ${'b'.repeat(16)}`);
+    expect(
+      state.commands.filter((said) => said.startsWith('geniro pair')),
+    ).toEqual([
+      expect.stringContaining(`--access ${'a'.repeat(16)}`),
+      expect.stringContaining(`--access ${'b'.repeat(16)}`),
+    ]);
   });
 
   it('renames a machine for the list and for the chats that run there', async () => {

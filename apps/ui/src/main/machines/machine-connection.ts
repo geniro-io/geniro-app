@@ -3,6 +3,7 @@ import {
   MACHINE_PROTOCOL,
   type MachineIdentity,
   type MachineLink,
+  type MachinePairing,
   type MachineStatus,
   type MachineView,
   serverInstallCommand,
@@ -114,6 +115,7 @@ export async function askStatus(
 /** The life of the connection to one machine: its tunnel, its session and what it last said. */
 export class MachineConnection {
   private readonly now: () => number;
+  private given: string | null = null;
   private readonly live: Live = {
     status: 'unchecked',
     version: null,
@@ -221,8 +223,42 @@ export class MachineConnection {
     }
   }
 
-  /** One attempt whose failure the machine's state tells. */
-  start(): void {
+  /**
+   * The whole way in, taken once and left again: the tunnel, who answers behind
+   * it and the sign-in. Answers the session it was given, for {@link start}.
+   */
+  async prove(): Promise<string> {
+    const { signal } = this.live.work;
+    const service = await askStatus(this.deps.way, signal);
+    if (service.identity === null) {
+      throw new MachineError(
+        service.problem ?? 'Geniro is starting there. Try again in a moment.',
+      );
+    }
+    this.requireOurs(service.identity);
+    const tunnel = await this.deps.way.tunnel(
+      service.port,
+      () => undefined,
+      signal,
+    );
+    try {
+      this.requireOurs(await this.deps.identity(tunnel));
+    } finally {
+      tunnel.close();
+    }
+    return (await this.pair()).sessionToken;
+  }
+
+  private requireOurs(identity: MachineIdentity): void {
+    const refusal = this.refusalOf(identity);
+    if (refusal !== null) {
+      throw new MachineError(refusal.problem ?? '', refusal.fix);
+    }
+  }
+
+  /** One attempt whose failure the machine's state tells; `session` is one the machine gave already. */
+  start(session: string | null = null): void {
+    this.given = session;
     void this.connect().catch(() => undefined);
   }
 
@@ -248,9 +284,14 @@ export class MachineConnection {
   }
 
   private async enterOnce(pressed: boolean): Promise<void> {
-    const { signal } = this.live.work;
     const relay = await this.relayOf();
     this.requireReady();
+    const { given } = this;
+    if (given !== null) {
+      this.given = null;
+      await this.keep(given, relay.port);
+      return;
+    }
     const held = await this.deps.session.held(this.machine.id, relay.port);
     this.requireReady();
     if (held?.accepted === true) {
@@ -261,22 +302,26 @@ export class MachineConnection {
       this.setSession(null, true);
       return;
     }
-    const { accessId } = this.deps.way;
-    const pairing = readPairing(
-      await this.deps.way.run(
-        `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}${accessId === null ? '' : ` --access ${accessId}`}`,
-        { signal },
-      ),
-    );
+    const pairing = await this.pair();
     this.accept(pairing);
     this.requireReady();
-    await this.deps.session.keep(
-      this.machine.id,
-      relay.port,
-      pairing.sessionToken,
+    await this.keep(pairing.sessionToken, relay.port);
+  }
+
+  private async pair(): Promise<MachinePairing> {
+    const { accessId } = this.deps.way;
+    return readPairing(
+      await this.deps.way.run(
+        `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}${accessId === null ? '' : ` --access ${accessId}`}`,
+        { signal: this.live.work.signal },
+      ),
     );
+  }
+
+  private async keep(token: string, port: number): Promise<void> {
+    await this.deps.session.keep(this.machine.id, port, token);
     this.requireReady();
-    this.setSession(pairing.sessionToken, false);
+    this.setSession(token, false);
   }
 
   private setSession(session: string | null, signedOut: boolean): void {

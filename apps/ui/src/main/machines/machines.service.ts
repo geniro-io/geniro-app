@@ -123,6 +123,8 @@ export class MachinesService {
   }
 
   /**
+   * Ends with a machine that was reached the whole way, sign-in included; one
+   * that was not leaves nothing in the list and no access behind.
    * Adds the machine, or, for one that is in the list, takes the new access in
    * place of the old: its name, its chats and its window stay.
    */
@@ -143,30 +145,53 @@ export class MachinesService {
     }
     const machines = this.deps.machines();
     const same = machines.find(({ geniroId }) => geniroId === found.geniroId);
-    if (same !== undefined) {
-      if (found.access.by === 'user-ssh') {
-        return refuse(
-          new Error(`This machine is already in the list as ${same.name}.`),
-        );
-      }
-      return { ok: true, machine: await this.renew(same, found) };
-    }
-    if (machines.length >= MAX_MACHINES) {
-      await provider.remove(found, { signal });
+    if (same !== undefined && found.access.by === 'user-ssh') {
       return refuse(
-        new Error(`The list holds ${MAX_MACHINES} machines at most.`),
+        new Error(`This machine is already in the list as ${same.name}.`),
       );
     }
-    const machine: Machine = { id: randomUUID(), ...found };
-    this.deps.save([...machines, machine]);
+    const machine: Machine = { id: same?.id ?? randomUUID(), ...found };
+    let session: string;
+    try {
+      if (same === undefined && machines.length >= MAX_MACHINES) {
+        throw new Error(`The list holds ${MAX_MACHINES} machines at most.`);
+      }
+      session = await this.prove(machine);
+    } catch (error) {
+      await provider
+        .remove(found, { signal })
+        .catch((failure: unknown) => this.logOf(machine, failure));
+      signal.throwIfAborted();
+      return refuse(error);
+    }
+    // Read anew: it may have been renamed or removed while the way was proved.
+    const standing = this.deps.machines();
+    const before = standing.find(({ geniroId }) => geniroId === found.geniroId);
+    if (before !== undefined) {
+      return { ok: true, machine: await this.renew(before, found, session) };
+    }
+    this.deps.save([...standing, machine]);
     this.deps.linked();
-    this.connectionTo(machine).start();
+    this.connectionTo(machine).start(session);
     return { ok: true, machine: this.view(machine) };
+  }
+
+  /** Goes the whole way to the machine beside whatever stands now, before anything is saved or given up for it. */
+  private async prove(machine: Machine): Promise<string> {
+    const trial = this.connectionOf(machine);
+    const end = (): void => void trial.end(CLOSING);
+    this.closing.signal.addEventListener('abort', end, { once: true });
+    try {
+      return await trial.prove();
+    } finally {
+      this.closing.signal.removeEventListener('abort', end);
+    }
   }
 
   private async renew(
     before: Machine,
     { address, access }: NewMachine,
+    session: string,
   ): Promise<MachineView> {
     const machine: Machine = { ...before, address, access };
     this.deps.save(
@@ -177,7 +202,7 @@ export class MachinesService {
     await this.drop(machine.id, RENEWED);
     // The machine ends the session together with the way in it was given over.
     await this.deps.session.signOut(machine.id);
-    this.connectionTo(machine).start();
+    this.connectionTo(machine).start(session);
     this.letGo(before, this.deps.providers[machine.kind].wayTo(machine));
     return this.view(machine);
   }
@@ -186,9 +211,7 @@ export class MachinesService {
   private letGo(machine: Machine, through?: MachineWay): void {
     void this.deps.providers[machine.kind]
       .remove(machine, { signal: this.closing.signal, through })
-      .catch((error: unknown) =>
-        this.deps.log(`machine ${machine.id}: ${failureOf(error).message}`),
-      );
+      .catch((error: unknown) => this.logOf(machine, error));
   }
 
   rename(id: string, name: string): MachineView {
@@ -242,7 +265,7 @@ export class MachinesService {
     });
     return Promise.race([this.deps.takeBack(machine.id), late])
       .catch((error: unknown) => {
-        this.deps.log(`machine ${machine.id}: ${failureOf(error).message}`);
+        this.logOf(machine, error);
         return null;
       })
       .finally(() => clearTimeout(timer));
@@ -302,13 +325,21 @@ export class MachinesService {
     if (known !== undefined) {
       return known;
     }
-    const connection = new MachineConnection(machine, {
+    const connection = this.connectionOf(machine);
+    this.connections.set(machine.id, connection);
+    return connection;
+  }
+
+  private connectionOf(machine: Machine): MachineConnection {
+    return new MachineConnection(machine, {
       ...this.deps,
       way: this.deps.providers[machine.kind].wayTo(machine),
       refused: () => this.deps.windows.close(machine.id),
     });
-    this.connections.set(machine.id, connection);
-    return connection;
+  }
+
+  private logOf(machine: Machine, error: unknown): void {
+    this.deps.log(`machine ${machine.id}: ${failureOf(error).message}`);
   }
 
   private view(machine: Machine): MachineView {

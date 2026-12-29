@@ -2178,7 +2178,7 @@ export function Settings({
                         capabilitiesLoading={capabilitiesLoading}
                         cliDetections={clis}
                         login={login}
-                        remote={remote}
+                        remote={guest}
                       />
                       <SettingsGroup title="Updates">
                         <SettingsPanel>

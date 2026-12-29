@@ -317,6 +317,8 @@ describe('RemoteAccess', () => {
 
     expect(container.textContent).toContain('482 917');
     expect(container.textContent).not.toContain('Run geniro pair');
+    // A server listens on its loopback alone, so these would open nothing.
+    expect(container.textContent).not.toContain('192.168.1.42');
   });
 
   it('gives a paired phone no press that would end the owner’s session', async () => {

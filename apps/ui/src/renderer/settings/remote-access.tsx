@@ -275,8 +275,12 @@ function PairElsewhere({
           New number
         </Button>
       </SettingsPanelRow>
-      {url === null ? null : <RemoteLinkRow label="Its address" url={url} />}
-      {state.hostUrl !== null && state.addressUrl !== null ? (
+      {server !== null || url === null ? null : (
+        <RemoteLinkRow label="Its address" url={url} />
+      )}
+      {server === null &&
+      state.hostUrl !== null &&
+      state.addressUrl !== null ? (
         <RemoteLinkRow label="If that does not open" url={state.addressUrl} />
       ) : null}
     </SettingsPanel>

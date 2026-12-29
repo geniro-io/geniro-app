@@ -19,7 +19,7 @@ import {
   IGNORE_SUBMODULE_WORKTREES,
   readSafeConfig,
 } from './git-safe-config';
-import { isServerEnvFile } from './server-env-file';
+import { isGeniroKeyFile } from './server-env-file';
 import { readWorktreeEntries } from './worktree-list';
 
 const execFileAsync = promisify(execFile);
@@ -926,7 +926,7 @@ async function readChanges(
   for (const change of changes) {
     if (
       [change.path, change.oldPath].some(
-        (path) => path !== null && isServerEnvFile(join(root, path)),
+        (path) => path !== null && isGeniroKeyFile(join(root, path)),
       )
     ) {
       change.diff = null;

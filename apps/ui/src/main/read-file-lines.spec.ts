@@ -87,6 +87,19 @@ describe('readFileLines', () => {
       expectRefused(await readFileLines(request()));
     });
 
+    it('refuses the login of the geniro command, wherever the shell keeps it, now and in an earlier commit', async () => {
+      initGitRepo(dir);
+      const path = '.config-of-mine/geniro/credentials.json';
+      mkdirSync(join(dir, '.config-of-mine/geniro'), { recursive: true });
+      commitFileIn(dir, path, '{"key":"synthetic-key-marker"}\n', 'home');
+      const at = runGit(dir, ['rev-parse', 'HEAD']);
+      symlinkSync(join(dir, path), join(dir, 'notes.txt'));
+
+      expectRefused(await readFileLines(request({ path })));
+      expectRefused(await readFileLines(request()));
+      expectRefused(await readFileLines(request({ path, at: { sha: at } })));
+    });
+
     it('answers the lines asked for, with the line count of the whole file', async () => {
       initGitRepo(dir);
       writeFileSync(join(dir, 'notes.txt'), numbered(10));

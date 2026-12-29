@@ -1,4 +1,5 @@
 import { realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { TASK_ATTACHMENTS_DIR_NAME } from '../../tasks/utils/task-attachments';
@@ -70,11 +71,31 @@ export function isGeniroCredentialFile(
   files: readonly string[],
 ): boolean {
   const target = spellingsOf(path);
+  if (target.some(isCliLogin)) {
+    return true;
+  }
   const place = placeOf(path);
-  return files.some(
+  return [...files, ...cliLogins()].some(
     (file) =>
       spellingsOf(file).some((spelling) => target.includes(spelling)) ||
       (place !== null && place === placeOf(file)),
+  );
+}
+
+/**
+ * What `geniro login` keeps an access key in on Linux, under the user's own
+ * `XDG_CONFIG_HOME` when their shell sets one, which this process may not see.
+ * TWIN: `loginFile` in `packages/client/src/cli/login-store.ts` writes it.
+ */
+const CLI_LOGIN = join('geniro', 'credentials.json');
+
+function isCliLogin(path: string): boolean {
+  return path.endsWith(`/${CLI_LOGIN}`);
+}
+
+function cliLogins(): string[] {
+  return [process.env.XDG_CONFIG_HOME, join(homedir(), '.config')].flatMap(
+    (folder) => (folder ? [join(folder, CLI_LOGIN)] : []),
   );
 }
 

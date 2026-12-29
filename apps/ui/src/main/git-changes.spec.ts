@@ -107,6 +107,22 @@ describe('readChangesSince — a server’s token file', () => {
     },
   );
 
+  it('lists the login of the geniro command without a word of its text', async () => {
+    mkdirSync(join(dir, '.config/geniro'), { recursive: true });
+    const sha = initRepo();
+    writeFileSync(
+      join(dir, '.config/geniro/credentials.json'),
+      '{"key":"synthetic-key-marker"}\n',
+    );
+
+    const answer = await readChangesSince(dir, sha);
+
+    expect(answer.changes).toMatchObject([
+      { path: '.config/geniro/credentials.json', diff: null },
+    ]);
+    expect(JSON.stringify(answer)).not.toContain('synthetic-key-marker');
+  });
+
   it('shows no word of what it held once it is renamed', async () => {
     const file = join(dir, 'server.env');
     vi.stubEnv('GENIRO_SERVER_ENV_FILE', file);

@@ -93,6 +93,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   rmSync(inside, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });
   rmSync(dataFolder, { recursive: true, force: true });
@@ -102,41 +103,44 @@ afterEach(() => {
 describe('LocalFileService.read — a server’s own credentials', () => {
   const TOKEN = 'synthetic-token-marker';
 
-  it.each([
-    ['its own path', (file: string) => file],
-    [
-      'a link',
-      (file: string) => {
-        symlinkSync(file, join(inside, 'notes.md'));
-        return join(inside, 'notes.md');
-      },
-    ],
-    [
-      'a hard link',
-      (file: string) => {
-        linkSync(file, join(inside, 'copy.md'));
-        return join(inside, 'copy.md');
-      },
-    ],
-  ])(
-    'never answers the token file of a server through %s, with the home folder open and after a confirm',
-    (_how, asPath) => {
-      const folder = join(home, 'config', 'geniro');
-      mkdirSync(folder, { recursive: true });
-      const file = join(folder, 'server.env');
-      writeFileSync(file, `CLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\n`);
-      const path = asPath(file);
+  describe.each(['server.env', 'credentials.json'])('%s', (name) => {
+    it.each([
+      ['its own path', (file: string) => file],
+      [
+        'a link',
+        (file: string) => {
+          symlinkSync(file, join(inside, 'notes.md'));
+          return join(inside, 'notes.md');
+        },
+      ],
+      [
+        'a hard link',
+        (file: string) => {
+          linkSync(file, join(inside, 'copy.md'));
+          return join(inside, 'copy.md');
+        },
+      ],
+    ])(
+      'never answers a file with keys of Geniro through %s, with the home folder open and after a confirm',
+      (_how, asPath) => {
+        const folder = join(home, 'config', 'geniro');
+        mkdirSync(folder, { recursive: true });
+        vi.stubEnv('XDG_CONFIG_HOME', join(home, 'config'));
+        const file = join(folder, name);
+        writeFileSync(file, `key=${TOKEN}\n`);
+        const path = asPath(file);
 
-      expect(() =>
-        service().read('run:a', path, [home, inside], { confirm: 'any' }),
-      ).toThrow(
-        expect.objectContaining({
-          errorCode: 'FILE_GENIRO_OWN_DATA',
-          message: expect.not.stringContaining(TOKEN),
-        }),
-      );
-    },
-  );
+        expect(() =>
+          service().read('run:a', path, [home, inside], { confirm: 'any' }),
+        ).toThrow(
+          expect.objectContaining({
+            errorCode: 'FILE_GENIRO_OWN_DATA',
+            message: expect.not.stringContaining(TOKEN),
+          }),
+        );
+      },
+    );
+  });
 
   it('asks before it shows any other file of environment values', () => {
     const file = join(inside, 'prod.env');

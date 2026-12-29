@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 
@@ -167,9 +167,6 @@ async function findProject(
     }
   }
   const folder = await folderFor(project, key);
-  if (!existsSync(folder)) {
-    await makeProject(project, folder);
-  }
   return knownProjectSchema.parse(
     await askDaemon(handle, 'POST', '/v1/projects', {
       name: project.name,
@@ -191,25 +188,65 @@ async function isCopyOf(folder: string, key: string): Promise<boolean> {
   return repositoryKeyOf(withoutLogin(origin)) === key || madeFrom === key;
 }
 
-/** The folder that holds this project already, or the first free name: what stands there is never mixed with it. */
-async function folderFor({ name }: CodeProject, key: string): Promise<string> {
-  for (let at = 1; at <= NAMES; at += 1) {
-    const folder = join(homedir(), 'Geniro', at === 1 ? name : `${name}-${at}`);
-    if (!existsSync(folder) || (await isCopyOf(folder, key))) {
-      return folder;
+/**
+ * The folder that holds this project already, or a new one under the first
+ * free name. It is made aside and put there whole, so neither another start
+ * nor the owner of the machine ever finds it half made, or loses theirs.
+ */
+async function folderFor(project: CodeProject, key: string): Promise<string> {
+  const { name } = project;
+  const projects = join(homedir(), 'Geniro');
+  let made: string | null = null;
+  try {
+    for (let at = 1; at <= NAMES; at += 1) {
+      const folder = join(projects, at === 1 ? name : `${name}-${at}`);
+      if (existsSync(folder)) {
+        if (await isCopyOf(folder, key)) {
+          return folder;
+        }
+        continue;
+      }
+      made ??= await makeProject(project, projects);
+      if (await putAt(made, folder)) {
+        return folder;
+      }
+    }
+  } finally {
+    if (made !== null) {
+      await rm(dirname(made), { recursive: true, force: true });
     }
   }
   throw new Error(
-    `${join(homedir(), 'Geniro')} there has too many folders named ${name}. Remove some, then start again`,
+    `${projects} there has too many folders named ${name}. Remove some, then start again`,
   );
 }
 
-/** Cloned with whatever access this machine has; without any, an empty one for what the Mac sends. */
+/** Moves it under a name nobody has; false when somebody took that one first. */
+async function putAt(made: string, folder: string): Promise<boolean> {
+  // An empty folder of our own holds the name: a rename goes over nothing else.
+  const isOurs = await mkdir(folder).then(
+    () => true,
+    () => false,
+  );
+  if (!isOurs) {
+    return false;
+  }
+  return rename(made, folder).then(
+    () => true,
+    async () => {
+      await rmdir(folder).catch(() => undefined);
+      return false;
+    },
+  );
+}
+
+/** Cloned with whatever access this machine has; without any, an empty one for what the Mac sends. In a folder of its own beside the others. */
 async function makeProject(
   { url, id }: CodeProject,
-  folder: string,
-): Promise<void> {
-  await mkdir(dirname(folder), { recursive: true });
+  projects: string,
+): Promise<string> {
+  await mkdir(projects, { recursive: true });
+  const folder = join(await mkdtemp(join(projects, '.making-')), 'project');
   for (const address of url === null ? [] : addressesOf(url)) {
     const cloned = await runGit(['clone', '-q', '--', address, folder], {
       cwd: dirname(folder),
@@ -220,7 +257,7 @@ async function makeProject(
       () => false,
     );
     if (cloned) {
-      return;
+      return folder;
     }
     await rm(folder, { recursive: true, force: true });
   }
@@ -229,4 +266,5 @@ async function makeProject(
   if (url !== null) {
     await runGit(['remote', 'add', 'origin', url], { cwd: folder });
   }
+  return folder;
 }

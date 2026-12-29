@@ -55,6 +55,8 @@ export class MacAndServer {
   checkout: string | null = null;
   mayTake = false;
   isShut = false;
+  /** Called as the server asks for the repository. */
+  whenAsked: () => void = () => undefined;
   shelfUrl = '';
   private handle!: DaemonHandle;
   private readonly servers: Server[] = [];
@@ -67,11 +69,12 @@ export class MacAndServer {
       join(this.home, '.gitconfig'),
       '[user]\n  name = Spec\n  email = spec@example.invalid\n[init]\n  defaultBranch = main\n',
     );
-    const shelf = await this.serve((path) =>
-      !this.isShut && existsSync(join(this.root, path))
+    const shelf = await this.serve((path) => {
+      this.whenAsked();
+      return !this.isShut && existsSync(join(this.root, path))
         ? readFileSync(join(this.root, path))
-        : null,
-    );
+        : null;
+    });
     this.shelfUrl = `http://127.0.0.1:${shelf}/shelf.git`;
     const port = await this.serve((path, body) => {
       if (path === '/v1/machine-exchange/chats/finished') {

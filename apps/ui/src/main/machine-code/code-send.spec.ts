@@ -1,13 +1,14 @@
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   statSync,
   truncateSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -177,6 +178,23 @@ describe(
       expect(two.projects[0]?.folder).toBe(`${theirs}-2`);
       expect(read(theirs, 'theirs.txt')).toBe('theirs');
       expect(existsSync(join(theirs, '.git'))).toBe(false);
+    });
+
+    it('takes nothing away that came to stand under its name while it was cloned', async () => {
+      two.clone();
+      two.isShut = true;
+      const theirs = join(two.home, 'Geniro', 'shelf');
+      two.whenAsked = () => two.write('theirs.txt', 'theirs', theirs);
+
+      const { cwd } = await two.send();
+
+      expect(read(theirs, 'theirs.txt')).toBe('theirs');
+      expect(two.projects[0]?.folder).toBe(`${theirs}-2`);
+      expect(read(cwd, 'gone.txt')).toBe('gone');
+      expect(readdirSync(dirname(theirs)).toSorted()).toEqual([
+        'shelf',
+        'shelf-2',
+      ]);
     });
 
     it('needs no repository either', async () => {

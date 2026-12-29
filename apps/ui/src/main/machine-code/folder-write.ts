@@ -180,8 +180,8 @@ async function putNew(file: string, place: string): Promise<void> {
     await symlink(await readlink(file), place);
     return;
   }
-  await link(file, place).catch(async (error: NodeJS.ErrnoException) => {
-    if (error.code === 'EEXIST') {
+  await link(file, place).catch(async (error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
       throw error;
     }
     // A volume without hard links.

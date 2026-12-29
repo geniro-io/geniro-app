@@ -1170,6 +1170,7 @@ export function Tasks({
           projectTaskKey={taskKeyOf(openTaskRow)}
           projectFolder={openProject?.folder ?? null}
           projectCreatesWorktree={openProject?.createWorktree ?? true}
+          keptCopy={board.keptCopies[openTaskRow.id] ?? null}
           startDetails={startDetailsOf(openTaskRow.id)}
           projectTarget={projectTargetOf(openTaskRow.projectId)}
           epic={epicById.get(openTaskRow.parent?.id ?? '') ?? null}

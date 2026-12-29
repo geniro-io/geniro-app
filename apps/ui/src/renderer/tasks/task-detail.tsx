@@ -212,6 +212,7 @@ export function TaskDetail({
   projectTaskKey = null,
   projectFolder = null,
   projectCreatesWorktree = true,
+  keptCopy = null,
   startDetails = null,
   projectTarget = null,
   epic = null,
@@ -285,6 +286,8 @@ export function TaskDetail({
   projectFolder?: string | null;
   /** Whether the project's cards get a worktree each — what this card does while it says nothing. */
   projectCreatesWorktree?: boolean;
+  /** Why the card's separate copy is still there though its work is finished. */
+  keptCopy?: string | null;
   /** The daemon's own text about a start it refused, behind Details. */
   startDetails?: string | null;
   /** The project's own agent-or-team, what this card runs as while it names none. */
@@ -1142,6 +1145,16 @@ export function TaskDetail({
               {task.branch}
             </span>
           </span>
+        )}
+        {keptCopy === null || !isClosed(task.status) ? null : (
+          <p
+            data-slot="task-kept-copy"
+            className={cn(
+              SIDE_INSET_CLASS,
+              'pt-[2px] text-[12.5px]/[18px] text-muted-foreground max-sm:text-[14px]/[20px]',
+            )}>
+            Separate copy kept: {keptCopy}.
+          </p>
         )}
       </SideSection>
       <SideSection name="Files">

@@ -86,6 +86,9 @@ const PICTURES_LEFT_OUT =
   'its description was edited first, so that text was kept without the pictures — paste them again';
 const NO_TASKS: TaskDto[] = [];
 
+/** Why the separate copies of finished cards are still there, by card id. */
+type KeptCopies = Readonly<Record<string, string>>;
+
 /**
  * The board's columns, left to right.
  *
@@ -371,6 +374,7 @@ export interface BoardApi {
   ) => Promise<boolean>;
   /** The cards whose runs are being started right now. */
   startingTaskIds: ReadonlySet<string>;
+  keptCopies: KeptCopies;
   dismissError: () => void;
   /** Re-read the project list — the board calls this when it becomes visible. */
   refreshProjects: () => void;
@@ -456,6 +460,7 @@ export function useBoard(
   );
   const [projectsNonce, setProjectsNonce] = useState(0);
   const [connection, setConnection] = useState(0);
+  const [keptCopies, setKeptCopies] = useState<KeptCopies>({});
   /**
    * Card edits the daemon has not answered, per card, oldest first — laid back
    * over every row the board receives until each one lands (`withEditsInFlight`).
@@ -617,12 +622,34 @@ export function useBoard(
       .filter((runId): runId is string => runId !== null),
   );
 
+  // The copy may have been kept with no window open to be told why.
+  useEffect(() => {
+    if (!apis) {
+      return;
+    }
+    let current = true;
+    window.geniro.readKeptWorktrees().then(
+      (kept) => {
+        if (current) {
+          setKeptCopies(kept);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [apis, connection]);
+
   const notice = useNotice();
   const settleWorktree = async (taskId: string): Promise<void> => {
     const kept = await window.geniro
       .settleTaskWorktree(taskId)
       .then((settled) => settled.kept)
       .catch(() => null);
+    setKeptCopies(({ [taskId]: _, ...others }) =>
+      kept === null ? others : { ...others, [taskId]: kept },
+    );
     if (kept === null) {
       return;
     }
@@ -1310,6 +1337,7 @@ export function useBoard(
     deleteTask,
     runTask,
     startingTaskIds,
+    keptCopies,
     dismissError,
     refreshProjects,
     refreshTasks: reload,

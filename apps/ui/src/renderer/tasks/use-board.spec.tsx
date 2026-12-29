@@ -39,6 +39,9 @@ let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
+beforeEach(() => {
+  window.geniro = createPreloadStub();
+});
 afterEach(() => {
   localStorage.clear();
 });

@@ -686,6 +686,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.pruneTaskWorktree, [taskId]) as ReturnType<
         GeniroApi['pruneTaskWorktree']
       >,
+    readKeptWorktrees: () =>
+      invoke(IPC.readKeptWorktrees) as ReturnType<
+        GeniroApi['readKeptWorktrees']
+      >,
     settleTaskWorktree: (taskId) =>
       invoke(IPC.settleTaskWorktree, [taskId]) as ReturnType<
         GeniroApi['settleTaskWorktree']

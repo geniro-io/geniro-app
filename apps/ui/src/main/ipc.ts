@@ -201,6 +201,7 @@ import type { UpdateService } from './update-service';
 import { reportMainLog } from './window-diagnostics';
 import {
   pruneDeletedCardWorktree,
+  readKeptReasons,
   removeWorktreeOnRequest,
   settleFinishedWorktree,
   worktreesRoot,
@@ -1261,6 +1262,7 @@ export function registerIpc(
   handle(IPC.settleTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
     settleFinishedWorktree(taskIdSchema.parse(taskId), finishedCards),
   );
+  handle(IPC.readKeptWorktrees, ALLOW_REMOTELY, () => readKeptReasons());
 
   // All three mutate the USER's own checkout — not an app-owned worktree — with
   // no one at the Mac to notice files changing under an editor that has that

@@ -611,6 +611,17 @@ describe('TaskDetail — what the page asks the user to do', () => {
     return container;
   }
 
+  it('says on a finished card why its separate copy is still there, and on no other', () => {
+    const keptCopy = 'its unsaved changes could not be committed to its branch';
+
+    expect(show({ status: 'done' }, { keptCopy }).textContent).toContain(
+      keptCopy,
+    );
+    expect(
+      show({ status: 'in_progress' }, { keptCopy }).textContent,
+    ).not.toContain(keptCopy);
+  });
+
   it('marks a card waiting for review as done', () => {
     const onMove = vi.fn();
     const el = show({ status: 'in_review' }, { onMove });

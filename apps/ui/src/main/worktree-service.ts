@@ -53,6 +53,8 @@ export interface TaskWorktreeRecord {
   /** The repository the worktree was cut from — what `git worktree` is run in. */
   folder: string;
   createdAt: string;
+  /** Why it outlived its finished card, as the last attempt to collect it found. */
+  kept?: string;
 }
 
 /** The worktree of one scheduled fire, keyed by the fire rather than a task. */
@@ -1116,7 +1118,26 @@ async function settleTaskRecord(
   taskId: string,
 ): Promise<TaskWorktreeSettleResult> {
   const record = readRegistry().find((row) => row.taskId === taskId);
-  return record === undefined ? NOTHING_SETTLED : settleRecord(record);
+  if (record === undefined) {
+    return NOTHING_SETTLED;
+  }
+  const outcome = await settleRecord(record);
+  if (outcome.kept !== null && outcome.kept !== record.kept) {
+    remember({ ...record, kept: outcome.kept });
+  }
+  return outcome;
+}
+
+/**
+ * Why the copies of finished cards are still here, by card. Kept beside the
+ * copy, since the attempt that found it may have run with no window open.
+ */
+export function readKeptReasons(): Record<string, string> {
+  return Object.fromEntries(
+    readRegistry().flatMap(({ taskId, kept }) =>
+      typeof kept === 'string' ? [[taskId, kept]] : [],
+    ),
+  );
 }
 
 /**

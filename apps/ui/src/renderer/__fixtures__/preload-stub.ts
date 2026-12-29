@@ -492,6 +492,10 @@ export function createPreloadStub(
       note('settleTaskWorktree');
       return Promise.resolve({ removed: true, committed: true, kept: null });
     },
+    readKeptWorktrees: (): Promise<Record<string, string>> => {
+      note('readKeptWorktrees');
+      return Promise.resolve({});
+    },
     nudgeSchedules: (): Promise<void> => {
       note('nudgeSchedules');
       return Promise.resolve();

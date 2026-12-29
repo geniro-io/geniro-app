@@ -55,7 +55,13 @@ describe('throughHostText', () => {
     ) as { children: unknown[] };
     expect(
       page.children.map((child) => (typeof child === 'object' ? '<b>' : child)),
-    ).toEqual(['Change it ', '<b>', ' on box, then come & see Geniro’s ', 1, ' here']);
+    ).toEqual([
+      'Change it ',
+      '<b>',
+      ' on box, then come & see Geniro’s ',
+      1,
+      ' here',
+    ]);
   });
 
   it('says on which machine an access key runs commands, a Mac or a server', () => {

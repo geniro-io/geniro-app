@@ -20,6 +20,7 @@ import {
 } from '@packages/common';
 
 import { environment } from '../../../environments';
+import { DAEMON_PIDFILE_NAME } from '../../../utils/handshake';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import {
   FILE_VIEW_HEAD_BYTES,
@@ -35,6 +36,7 @@ import {
 } from '../utils/geniro-own-data';
 import { localMediaRoots } from '../utils/local-media-roots';
 import { scriptReadRoots } from '../utils/read-roots';
+import { SECRETS_FILE_NAME } from '../utils/secret-file-store';
 import { isSensitivePath } from '../utils/sensitive-path';
 import { RunNamedPathsService } from './run-named-paths.service';
 
@@ -95,8 +97,11 @@ export class LocalFileService {
   protected readonly dataFolder: string = environment.userDataDir;
 
   /** Geniro's own files with a credential in them that live elsewhere: never shown, in a work folder or not. */
-  protected readonly credentialFiles: readonly string[] =
-    environment.serverEnvFile === null ? [] : [environment.serverEnvFile];
+  protected readonly credentialFiles: readonly string[] = [
+    ...(environment.serverEnvFile === null ? [] : [environment.serverEnvFile]),
+    join(this.dataFolder, SECRETS_FILE_NAME),
+    join(this.dataFolder, DAEMON_PIDFILE_NAME),
+  ];
 
   constructor(
     private readonly em: EntityManager,
@@ -141,7 +146,7 @@ export class LocalFileService {
     if (isGeniroCredentialFile(real, this.credentialFiles)) {
       throw new ForbiddenException(
         'FILE_GENIRO_OWN_DATA',
-        `${asked} holds the keys of Geniro on this machine and is never shown`,
+        `${asked} holds keys of this machine and is never shown`,
       );
     }
     if (

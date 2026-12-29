@@ -9,6 +9,7 @@ import {
 import { installFetchDispatcher } from '../main/fetch-dispatcher';
 import { pushFirstAccountReading } from '../main/first-account-reading';
 import { registerIpc } from '../main/ipc';
+import { hideDataFolder } from '../main/key-files';
 import { askDaemon } from '../main/machine-chats/daemon-json';
 import { readForgotten } from '../main/machines/machine-answers';
 import { daemonKeyring } from '../main/machines/own-server/keyring';
@@ -66,6 +67,7 @@ export interface RunningServer {
 export async function serve(config: ServerConfig): Promise<RunningServer> {
   const dataDir = serverDataDir();
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  hideDataFolder(dataDir);
   // Before a byte in it is read or written: one Geniro to a folder.
   const letGoOfData = holdDataDir(dataDir);
   adoptUserShell();

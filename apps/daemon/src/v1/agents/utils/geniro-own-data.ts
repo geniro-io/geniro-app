@@ -63,19 +63,20 @@ export function isGeniroOwnData(
 }
 
 /**
- * Whether a path opens a file Geniro keeps a credential in outside its data
- * folder, under whatever name: a link to it, a hard link, its real path.
+ * Whether a path opens a file with keys of this machine that Geniro made or
+ * wrote, under whatever name: a link to it, a hard link, its real path.
+ * TWIN: `keyFilesOf` in `apps/ui/src/main/key-files.ts`.
  */
 export function isGeniroCredentialFile(
   path: string,
   files: readonly string[],
 ): boolean {
   const target = spellingsOf(path);
-  if (target.some(isCliLogin)) {
+  if (target.some(isKeptInConfig)) {
     return true;
   }
   const place = placeOf(path);
-  return [...files, ...cliLogins()].some(
+  return [...files, ...keptInConfig()].some(
     (file) =>
       spellingsOf(file).some((spelling) => target.includes(spelling)) ||
       (place !== null && place === placeOf(file)),
@@ -83,20 +84,28 @@ export function isGeniroCredentialFile(
 }
 
 /**
- * What `geniro login` keeps an access key in on Linux, under the user's own
- * `XDG_CONFIG_HOME` when their shell sets one, which this process may not see.
- * TWIN: `loginFile` in `packages/client/src/cli/login-store.ts` writes it.
+ * What `geniro login` keeps an access key in on Linux, and `gh` its sign-ins,
+ * under the user's own `XDG_CONFIG_HOME` when their shell sets one, which this
+ * process may not see.
+ * TWIN: `loginFile` in `packages/client/src/cli/login-store.ts` writes the first.
  */
-const CLI_LOGIN = join('geniro', 'credentials.json');
+const KEPT_IN_CONFIG = [
+  join('geniro', 'credentials.json'),
+  join('gh', 'hosts.yml'),
+];
 
-function isCliLogin(path: string): boolean {
-  return path.endsWith(`/${CLI_LOGIN}`);
+function isKeptInConfig(path: string): boolean {
+  return KEPT_IN_CONFIG.some((name) => path.endsWith(`/${name}`));
 }
 
-function cliLogins(): string[] {
-  return [process.env.XDG_CONFIG_HOME, join(homedir(), '.config')].flatMap(
-    (folder) => (folder ? [join(folder, CLI_LOGIN)] : []),
-  );
+function keptInConfig(): string[] {
+  const { XDG_CONFIG_HOME, GH_CONFIG_DIR } = process.env;
+  return [
+    ...[XDG_CONFIG_HOME, join(homedir(), '.config')].flatMap((folder) =>
+      folder ? KEPT_IN_CONFIG.map((name) => join(folder, name)) : [],
+    ),
+    ...(GH_CONFIG_DIR ? [join(GH_CONFIG_DIR, 'hosts.yml')] : []),
+  ];
 }
 
 function within(path: string, folders: readonly string[]): boolean {

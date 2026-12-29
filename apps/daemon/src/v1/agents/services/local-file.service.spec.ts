@@ -52,6 +52,7 @@ class LocalFileServiceIn extends LocalFileService {
   protected override readonly dataFolder: string;
   protected override readonly credentialFiles = [
     join(home, 'config', 'geniro', 'server.env'),
+    join(home, 'config', 'data', 'secrets.json'),
   ];
 
   constructor(
@@ -103,7 +104,13 @@ afterEach(() => {
 describe('LocalFileService.read — a server’s own credentials', () => {
   const TOKEN = 'synthetic-token-marker';
 
-  describe.each(['server.env', 'credentials.json'])('%s', (name) => {
+  describe.each([
+    'geniro/server.env',
+    'geniro/credentials.json',
+    'gh/hosts.yml',
+    'gh-elsewhere/hosts.yml',
+    'data/secrets.json',
+  ])('%s', (name) => {
     it.each([
       ['its own path', (file: string) => file],
       [
@@ -123,10 +130,10 @@ describe('LocalFileService.read — a server’s own credentials', () => {
     ])(
       'never answers a file with keys of Geniro through %s, with the home folder open and after a confirm',
       (_how, asPath) => {
-        const folder = join(home, 'config', 'geniro');
-        mkdirSync(folder, { recursive: true });
         vi.stubEnv('XDG_CONFIG_HOME', join(home, 'config'));
-        const file = join(folder, name);
+        vi.stubEnv('GH_CONFIG_DIR', join(home, 'config', 'gh-elsewhere'));
+        const file = join(home, 'config', name);
+        mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, `key=${TOKEN}\n`);
         const path = asPath(file);
 

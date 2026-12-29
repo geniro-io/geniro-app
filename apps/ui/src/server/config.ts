@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 
-import { SERVER_ENV_FILE_ENV } from '../main/server-env-file';
+import { SERVER_ENV_FILE_ENV } from '../main/key-files';
 import { MACHINE_DEFAULT_PORT } from '../shared/machines';
 
 export interface ServerConfig {

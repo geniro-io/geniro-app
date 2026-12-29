@@ -9,7 +9,7 @@ import {
   type ReadFileLinesRequest,
 } from '../shared/contracts';
 import { git, openRepository } from './git-changes';
-import { isGeniroKeyFile } from './server-env-file';
+import { keyFilesOf } from './key-files';
 
 const BINARY_PROBE_BYTES = 8_000;
 
@@ -31,7 +31,7 @@ function isRepositoryPath(path: string): boolean {
 }
 
 const TOKEN_FILE: Content = {
-  refusal: 'This file holds the keys of Geniro here and is never shown.',
+  refusal: 'This file holds keys of this machine and is never shown.',
 };
 
 async function readWorktreeFile(root: string, path: string): Promise<Content> {
@@ -51,7 +51,7 @@ async function readWorktreeFile(root: string, path: string): Promise<Content> {
   ) {
     return { refusal: 'That path is outside the repository’s files.' };
   }
-  if (isGeniroKeyFile(file)) {
+  if (keyFilesOf(realRoot)(file)) {
     return TOKEN_FILE;
   }
   let handle;
@@ -85,7 +85,7 @@ async function readCommitFile(
   sha: string,
   path: string,
 ): Promise<Content> {
-  if (isGeniroKeyFile(join(root, path))) {
+  if (keyFilesOf(root)(join(root, path))) {
     return TOKEN_FILE;
   }
   const text = await git(root, ['cat-file', 'blob', `${sha}:${path}`], config);

@@ -73,6 +73,7 @@ import { MachineWindows } from './machines/machine-windows';
 import { MachinesService } from './machines/machines.service';
 import { OwnGitIdentity } from './machines/own-git-identity';
 import { daemonKeyring } from './machines/own-server/keyring';
+import { hideDataFolder } from './key-files';
 import {
   knownAddresses,
   resolvedAddress,
@@ -1012,6 +1013,7 @@ function ensureDaemon(): void {
 }
 
 function migrateSettingsOnLaunch(): void {
+  hideDataFolder(app.getPath('userData'));
   try {
     const result = migrateSettingsFile(app.getPath('userData'));
     if (result !== null) {

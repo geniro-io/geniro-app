@@ -1,4 +1,5 @@
 import {
+  linkSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -30,6 +31,7 @@ import {
   removeRepoDir,
   runGit,
 } from './__tests__/git-changes-repo';
+import { hideDataFolder } from './key-files';
 import { readFileLines } from './read-file-lines';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -98,6 +100,25 @@ describe('readFileLines', () => {
       expectRefused(await readFileLines(request({ path })));
       expectRefused(await readFileLines(request()));
       expectRefused(await readFileLines(request({ path, at: { sha: at } })));
+    });
+
+    it('refuses the sign-ins a server was given, by any name, now and in an earlier commit', async () => {
+      initGitRepo(dir);
+      hideDataFolder(join(dir, 'data'));
+      onTestFinished(() => hideDataFolder(join(dir, 'nowhere')));
+      mkdirSync(join(dir, 'data'));
+      mkdirSync(join(dir, 'gh'));
+      for (const path of ['data/secrets.json', 'gh/hosts.yml']) {
+        commitFileIn(dir, path, 'synthetic-key-marker\n', 'home');
+        const sha = runGit(dir, ['rev-parse', 'HEAD']);
+        linkSync(join(dir, path), join(dir, 'copy.txt'));
+        expectRefused(await readFileLines(request({ path })));
+        expectRefused(await readFileLines(request({ path, at: { sha } })));
+        if (path.startsWith('data')) {
+          expectRefused(await readFileLines(request({ path: 'copy.txt' })));
+        }
+        rmSync(join(dir, 'copy.txt'));
+      }
     });
 
     it('answers the lines asked for, with the line count of the whole file', async () => {

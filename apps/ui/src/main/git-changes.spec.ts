@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -39,6 +40,7 @@ import {
   readLinkedWorktrees,
   worktreeMadeAt,
 } from './git-changes';
+import { hideDataFolder } from './key-files';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -107,20 +109,73 @@ describe('readChangesSince — a server’s token file', () => {
     },
   );
 
-  it('lists the login of the geniro command without a word of its text', async () => {
-    mkdirSync(join(dir, '.config/geniro'), { recursive: true });
+  it.each(['untracked', 'tracked', 'deleted'])(
+    'lists the logins and the data of Geniro without a word of their text, beside the user’s own files (%s)',
+    async (kind) => {
+      vi.stubEnv('GH_CONFIG_DIR', join(dir, 'gh-elsewhere'));
+      hideDataFolder(join(dir, '.local/share/geniro'));
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+        hideDataFolder(join(dir, 'nowhere'));
+      });
+      const hidden = [
+        '.config/geniro/credentials.json',
+        '.config/gh/hosts.yml',
+        '.local/share/geniro/daemon.json',
+        '.local/share/geniro/secrets.json',
+        '.local/share/geniro/secrets.json.3f0f6c1e.tmp',
+        'gh-elsewhere/hosts.yml',
+      ];
+      const all = [...hidden, 'inventory/hosts.yml'];
+      const put = (): void => {
+        for (const path of all) {
+          mkdirSync(join(dir, path, '..'), { recursive: true });
+          writeFileSync(join(dir, path), 'synthetic-key-marker\n');
+        }
+      };
+      if (kind === 'deleted') {
+        put();
+      }
+      const sha = initRepo();
+      if (kind === 'deleted') {
+        rmSync(join(dir, '.config'), { recursive: true });
+        rmSync(join(dir, '.local'), { recursive: true });
+        all.forEach((path) => rmSync(join(dir, path), { force: true }));
+      } else {
+        put();
+      }
+      if (kind === 'tracked') {
+        run(['add', '-A']);
+      }
+      if (kind === 'untracked') {
+        linkSync(
+          join(dir, '.local/share/geniro/secrets.json'),
+          join(dir, 'notes.txt'),
+        );
+        hidden.push('notes.txt');
+      }
+
+      const { changes } = await readChangesSince(dir, sha);
+
+      const told = changes
+        .filter(({ diff }) => diff?.includes('synthetic-key-marker'))
+        .map(({ path }) => path);
+      expect(told).toEqual(['inventory/hosts.yml']);
+      expect(changes.map(({ path }) => path).toSorted()).toEqual(
+        [...hidden, 'inventory/hosts.yml'].toSorted(),
+      );
+    },
+  );
+
+  it('shows the changes of a repository that lies in the data of Geniro', async () => {
+    hideDataFolder(join(dir, '..'));
+    onTestFinished(() => hideDataFolder(join(dir, 'nowhere')));
     const sha = initRepo();
-    writeFileSync(
-      join(dir, '.config/geniro/credentials.json'),
-      '{"key":"synthetic-key-marker"}\n',
-    );
+    writeFileSync(join(dir, 'notes.md'), 'of a chat\n');
 
-    const answer = await readChangesSince(dir, sha);
+    const { changes } = await readChangesSince(dir, sha);
 
-    expect(answer.changes).toMatchObject([
-      { path: '.config/geniro/credentials.json', diff: null },
-    ]);
-    expect(JSON.stringify(answer)).not.toContain('synthetic-key-marker');
+    expect(changes[0]?.diff).toContain('of a chat');
   });
 
   it('shows no word of what it held once it is renamed', async () => {

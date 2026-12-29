@@ -22,6 +22,7 @@ const SENSITIVE_FOLDER_FILES = [
   ['.docker', 'config.json'],
   ['.kube', 'config'],
   ['.aws', 'credentials'],
+  ['.codex', 'auth.json'],
 ];
 
 /**

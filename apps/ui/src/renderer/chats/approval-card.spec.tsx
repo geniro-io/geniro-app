@@ -145,6 +145,24 @@ describe('ApprovalCard', () => {
     ).toBeUndefined();
   });
 
+  it('wraps the tool’s name and the title at any width, where one line would cut them', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="linear-create_issue: create_issue_with_a_long_name"
+        input={null}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const header = el.querySelector('[data-slot="transcript-card-header"]')!;
+    const title = header.querySelector('[data-slot="row-text"]')!;
+    expect(title.classList).toContain('whitespace-normal');
+    expect(title.parentElement!.classList).toContain('flex-wrap');
+    expect(
+      header.querySelector('[data-slot="tag"] > span')!.classList,
+    ).toContain('whitespace-normal');
+  });
+
   it('the freeze re-arms after the retry window when no verdict ever arrives', () => {
     // The verdict item can fail to persist (or the ack can be 'invalid');
     // the daemon settles a request exactly once, so re-offering the buttons
@@ -264,6 +282,11 @@ describe('ApprovalCard', () => {
     expect(diff?.textContent).toContain('SEALED');
     expect(el.textContent).toContain('/proj/stamp.txt');
     // The raw JSON body is replaced by the diff for edits under review.
+    expect(
+      el.querySelector<HTMLElement>(
+        '[data-slot="edit-file"] [data-slot="path-text"]',
+      )?.dataset.full,
+    ).toBe('/proj/stamp.txt');
     expect(el.textContent).not.toContain('"old_string"');
   });
 
@@ -286,11 +309,42 @@ describe('ApprovalCard', () => {
 
     click(buttonNamed(el, 'Show details'));
     expect(details()?.textContent).toContain('Asked by the agent · Edit');
-    expect(details()?.textContent).toContain('"old_string": "const a = 1;"');
+    expect(el.textContent).toContain('"old_string": "const a = 1;"');
+    expect(el.querySelector('[data-slot="diff"]')).toBeNull();
 
     click(buttonNamed(el, 'Hide details'));
     expect(details()).toBeNull();
+    expect(el.querySelector('[data-slot="diff"]')).not.toBeNull();
   });
+
+  it.each([
+    { title: 'rows', input: { team: 'MARK' } },
+    { title: 'raw', input: { team: { name: 'MARK' } } },
+    { title: 'a command', input: { command: 'echo MARK' } },
+  ])(
+    'shows the arguments once with the details open: drawn as $title',
+    ({ input }) => {
+      const el = render(
+        <ApprovalCard
+          toolName="linear-create_issue: create_issue"
+          input={input}
+          verdict={null}
+          onRespond={vi.fn()}
+        />,
+      );
+      const shown = (): number => el.textContent.split('MARK').length - 1;
+      expect(shown()).toBe(1);
+
+      click(buttonNamed(el, 'Show details'));
+      expect(shown()).toBe(1);
+      expect(el.querySelector('pre')?.textContent).toBe(
+        JSON.stringify(input, null, 2),
+      );
+
+      click(buttonNamed(el, 'Hide details'));
+      expect(shown()).toBe(1);
+    },
+  );
 
   it('shows no argument block for a call whose arguments were never disclosed', () => {
     // An ACP agent can name a call and disclose nothing about it — cursor's
@@ -310,6 +364,26 @@ describe('ApprovalCard', () => {
     );
     expect(el.textContent).toContain('Read File');
     expect(el.querySelector('pre')?.textContent ?? null).not.toBe('null');
+  });
+
+  it('says why a call shows no arguments, and names the whole call behind Show details', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="linear-create_issue: create_issue"
+        input={null}
+        inputNote="Geniro could not read the arguments Cursor sent."
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.querySelector('[data-slot="input-note"]')?.textContent).toBe(
+      'Geniro could not read the arguments Cursor sent.',
+    );
+
+    click(buttonNamed(el, 'Show details'));
+    const details = el.querySelector('[data-slot="permission-details"]');
+    expect(details?.textContent).toContain('linear-create_issue: create_issue');
+    expect(details?.querySelector('pre')).toBeNull();
   });
 
   it('renders the settled state with no buttons once a verdict exists', () => {

@@ -3418,7 +3418,9 @@ function inputTextOf(row: ChatItem): string {
 /**
  * The calls a permission request kept from running: refused by the user, or
  * still without an answer and a result. Matched on the arguments too, since an
- * agent may ask about several calls of one tool at once.
+ * agent may ask about several calls of one tool at once, unless the request
+ * names its call (`toolCallId`). TWIN PARSER: `event-to-item.ts` in
+ * apps/daemon/src/v1/agents/utils writes that key.
  */
 function heldBackCallsOf(
   items: readonly ChatItem[],
@@ -3440,10 +3442,15 @@ function heldBackCallsOf(
       }
     } else if (item.kind === 'approval_request') {
       const toolName = payloadString(item.payload, 'toolName');
+      const named = payloadString(item.payload, 'toolCallId');
       const call =
-        toolName === null
-          ? null
-          : callAskedAbout(unanswered, item, toolName, inputTextOf(item));
+        named !== null
+          ? unanswered.has(named)
+            ? named
+            : null
+          : toolName === null
+            ? null
+            : callAskedAbout(unanswered, item, toolName, inputTextOf(item));
       if (call !== null) {
         unanswered.delete(call);
         askedAbout.set(id, call);

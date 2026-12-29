@@ -117,7 +117,7 @@ export function AgentCallCard({
           time={verdictTime}
           icon={<Face view={view} size={20} />}
           title={title}
-          wrapTitleOnPhone
+          wraps
         />
       ) : (
         <CallHeading view={view} title={title} facts={facts} />

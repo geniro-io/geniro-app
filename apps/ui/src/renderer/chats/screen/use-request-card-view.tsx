@@ -96,6 +96,7 @@ export function useRequestCardView({
           <ApprovalCard
             toolName={payloadString(item.payload, 'toolName') ?? 'tool'}
             input={(item.payload as { input?: unknown } | null)?.input ?? null}
+            inputNote={payloadString(item.payload, 'inputNote')}
             questions={
               (item.payload as { questions?: unknown } | null)?.questions
             }

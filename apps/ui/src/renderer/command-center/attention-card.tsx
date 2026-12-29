@@ -56,7 +56,12 @@ function RequestBody({
           />
         )
       }>
-      <RequestCard request={request} onAnswer={onAnswer} headline={headline} />
+      <RequestCard
+        request={request}
+        onAnswer={onAnswer}
+        headline={headline}
+        requester={identity.agentLabel}
+      />
     </AttentionFrame>
   );
 }

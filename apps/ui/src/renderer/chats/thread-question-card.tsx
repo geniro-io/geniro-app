@@ -57,6 +57,7 @@ export interface ThreadQuestionRelay {
   threadTitle: string;
   toolName: string;
   input: unknown;
+  inputNote?: string;
   questions?: unknown;
   options?: unknown;
   attached?: QuestionAttachmentSet;
@@ -94,6 +95,7 @@ export function readThreadQuestionRelay(
   }
   const threadRequestId = readString(record.threadRequestId);
   const attached = readQuestionAttachmentSet(record);
+  const inputNote = readString(record.inputNote);
   return {
     threadRunId,
     ...(threadRequestId === null ? {} : { threadRequestId }),
@@ -101,6 +103,7 @@ export function readThreadQuestionRelay(
     threadTitle,
     toolName,
     input: record.input,
+    ...(inputNote === null ? {} : { inputNote }),
     ...(record.questions === undefined ? {} : { questions: record.questions }),
     ...(record.options === undefined ? {} : { options: record.options }),
     ...(attached === null ? {} : { attached }),
@@ -443,7 +446,7 @@ function ThreadRequestDockHead({
   );
 }
 
-/** Set around a docked relayed request's card: the thread line is drawn above it, so a question or a permission draws no header row of its own. */
+/** Set around a docked relayed request's card: the thread line is drawn above it, so a question draws no header row of its own. */
 export const DockedRelayContext = createContext(false);
 
 /** The messages a waiting request was asked after, with the pages it attached. */

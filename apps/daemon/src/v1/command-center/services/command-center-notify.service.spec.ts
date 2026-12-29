@@ -1594,6 +1594,7 @@ describe('CommandCenterNotifyService', () => {
       id: REQUEST,
       toolName: 'Bash',
       input,
+      inputNote: 'Why',
     });
     approvals.track({
       runId: THREAD,
@@ -1616,6 +1617,7 @@ describe('CommandCenterNotifyService', () => {
         threadRequestId: REQUEST,
         toolName: 'Bash',
         input,
+        inputNote: 'Why',
       }),
       question: false,
     });

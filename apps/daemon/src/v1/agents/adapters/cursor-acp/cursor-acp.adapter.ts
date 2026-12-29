@@ -218,6 +218,7 @@ import {
   cursorEffortOption,
   cursorModelSelection,
 } from './utils/cursor-model.utils';
+import { readCursorPermission } from './utils/cursor-permission.utils';
 import { readCursorScriptPermissionRules } from './utils/cursor-permission-rules.utils';
 import { readCursorPlanLimits } from './utils/cursor-plan-limits.utils';
 import {
@@ -3686,6 +3687,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         alwaysAnswerScope: CURSOR_ALWAYS_ANSWER_SCOPE,
         mcpToolCall: readCursorMcpToolCall,
         unnamedToolCall: isUnnamedCursorMcpCall,
+        permissionDetails: readCursorPermission,
         // Read even when cursor reported an outcome of its own, so the result
         // this call was served is never handed to a later identical call.
         mcpToolResult: (call, reported) => {

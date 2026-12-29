@@ -7449,6 +7449,89 @@ describe('CursorAcpAdapter — MCP tool calls', () => {
     );
   });
 
+  describe('a permission request whose arguments are in its text, as cursor sends them', () => {
+    const TITLE = 'linear-create_issue: create_issue';
+    const args = { title: 'Caption timing', team: 'Design' };
+    const announced = (rawInput: unknown): string =>
+      sessionUpdate({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'one',
+        title: 'MCP: tool',
+        kind: 'other',
+        status: 'pending',
+        rawInput,
+      });
+    const asked = (words: string): string =>
+      stdoutLine({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 's',
+          toolCall: {
+            toolCallId: 'one',
+            title: TITLE,
+            kind: 'other',
+            status: 'pending',
+            content: [
+              { type: 'content', content: { type: 'text', text: words } },
+            ],
+          },
+          options: ONCE_OPTIONS,
+        },
+      });
+    const fenced = (value: unknown): string =>
+      `\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
+    const card = (events: AgentEvent[]) =>
+      events.find((event) => event.type === 'approval_request');
+
+    it('shows those arguments on the card, and still writes the call as cursor names it later', () => {
+      const { child, events } = driveTurn({ approvalMode: 'ask' });
+      child.stdout.emitData(announced({}));
+      child.stdout.emitData(asked(fenced(args)));
+      expect(card(events)).toEqual({
+        type: 'approval_request',
+        id: 'n:0',
+        toolName: TITLE,
+        input: args,
+        toolCallId: 'one',
+      });
+
+      child.stdout.emitData(wrapped('one', 'create_issue', args));
+      child.stdout.emitData(
+        sessionUpdate({
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'one',
+          status: 'in_progress',
+        }),
+      );
+      expect(events.filter((event) => event.type === 'tool_call')).toEqual([
+        {
+          type: 'tool_call',
+          id: 'one',
+          name: 'mcp__geniro-83139c58__create_issue',
+          input: args,
+          kind: 'other',
+        },
+      ]);
+    });
+
+    it('never shows arguments announced earlier, still being written, in place of what it asks about', () => {
+      const { child, events } = driveTurn({ approvalMode: 'ask' });
+      child.stdout.emitData(announced({ title: 'Cap' }));
+      child.stdout.emitData(asked(fenced(args)));
+      expect(card(events)).toMatchObject({ input: args });
+
+      const unread = driveTurn({ approvalMode: 'ask' });
+      unread.child.stdout.emitData(announced({ title: 'Cap' }));
+      unread.child.stdout.emitData(asked('something else'));
+      expect(card(unread.events)).toMatchObject({
+        input: null,
+        inputNote: expect.any(String),
+      });
+    });
+  });
+
   it('asks about one of geniro’s own tools under a name its host-tool checks recognise', () => {
     const { child, events } = driveTurn({ approvalMode: 'ask' });
     child.stdout.emitData(

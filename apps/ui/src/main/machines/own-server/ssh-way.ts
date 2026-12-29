@@ -42,8 +42,12 @@ export class SshWay implements MachineWay {
     this.accessId = door.access.by === 'geniro-key' ? door.access.keyId : null;
   }
 
-  asks(problem: string, command: string): MachineError {
-    return asks(this.door, problem, command);
+  asks(
+    problem: string,
+    command: string,
+    options?: { ownUser: boolean },
+  ): MachineError {
+    return asks(this.door, problem, command, options);
   }
 
   async run(
@@ -368,13 +372,20 @@ function asks(
   { address, access }: SshDoor,
   problem: string,
   command: string,
+  { ownUser } = { ownUser: false },
 ): MachineError {
-  return access.by === 'user-ssh'
-    ? new MachineError(
-        problem,
-        `ssh -t ${sshWords(address)} ${shellWord(command)}`,
-      )
-    : new MachineError(`${problem} Run this there:`, command);
+  if (access.by === 'user-ssh') {
+    return new MachineError(
+      problem,
+      `ssh -t ${sshWords(address)} ${shellWord(command)}`,
+    );
+  }
+  // Whoever installed Geniro there may have been root, and its agents never are.
+  const [user] = targetOf(address).destination.split('@');
+  return new MachineError(
+    `${problem} Run this there:`,
+    ownUser ? `sudo -Hu ${user} bash -c ${shellWord(command)}` : command,
+  );
 }
 
 /** One argument for a shell. */

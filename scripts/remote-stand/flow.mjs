@@ -105,6 +105,7 @@ function launch() {
         kept.pairings += 1;
         kept.sessions.set(id, token);
       },
+      signOut: async () => undefined,
       forget: async () => undefined,
     },
     windows: {

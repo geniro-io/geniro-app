@@ -177,6 +177,11 @@ async function scenario([server]) {
   await until('the key before to go', async () => !(await keys()).includes(access.keyId));
   await until('it to leave the Keychain', () => !mac.holds(access.keyId));
 
+  await until(
+    'the Mac to be signed in by the new key',
+    () => !/signed out/.test(mac.list()[0].problem ?? 'signed out'),
+  );
+
   step('where sshd lets no key in, no line is made and the reason is told');
   await there("echo 'AllowUsers root' > /etc/ssh/sshd_config.d/only-root.conf; systemctl reload ssh");
   const refused = await there('geniro connect 2>&1 || true');

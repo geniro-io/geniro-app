@@ -178,6 +178,9 @@ function world(machines: Machine[] = [BOX]) {
         state.signedOut = false;
         state.paired.set(id, token);
       },
+      signOut: async (id) => {
+        state.paired.delete(id);
+      },
       forget: async (id) => {
         state.paired.delete(id);
       },
@@ -480,7 +483,10 @@ describe('MachinesService', () => {
     const { state, service } = world([
       { ...BOX, name: 'My own name', access: old },
     ]);
+    await service.open(BOX.id);
     state.found = () => KEYED;
+    // What the machine does with the session of a key it was told to forget.
+    state.signedOut = true;
 
     await expect(service.add(LINE)).resolves.toMatchObject({
       ok: true,
@@ -495,7 +501,11 @@ describe('MachinesService', () => {
       },
     ]);
     expect(state.takenBack).toEqual([{ access: old, through: 'b'.repeat(16) }]);
-    await service.open(BOX.id);
+    await vi.waitFor(() =>
+      expect(service.links()).toMatchObject([
+        { state: 'ready', session: expect.any(String) },
+      ]),
+    );
     expect(state.commands.at(-1)).toContain(`--access ${'b'.repeat(16)}`);
   });
 

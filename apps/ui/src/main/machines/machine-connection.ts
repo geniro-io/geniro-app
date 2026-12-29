@@ -56,6 +56,8 @@ export interface ConnectionHost {
       localPort: number,
       token: string,
     ) => Promise<void>;
+    /** The session goes and everything else the machine's page keeps stays. */
+    signOut: (machineId: string) => Promise<void>;
     forget: (machineId: string) => Promise<void>;
   };
   /** How this Mac is named in the machine's list of devices. */
@@ -411,7 +413,9 @@ export class MachineConnection {
       this.live.lastAnswerAt = this.now();
       const unsigned =
         !this.live.signedOut && identity.needsGitIdentity === true
-          ? this.deps.way.asks(NO_GIT_IDENTITY, SET_GIT_IDENTITY)
+          ? this.deps.way.asks(NO_GIT_IDENTITY, SET_GIT_IDENTITY, {
+              ownUser: true,
+            })
           : null;
       this.set({
         status: 'ready',

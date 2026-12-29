@@ -202,8 +202,8 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     const now = (this.deps.now ?? Date.now)();
     return new MachineError(
       now >= expiresAt.getTime()
-        ? 'This line has expired: it works for 15 minutes. Make a new one on the server:'
-        : 'This line was used already. If that was not you, geniro devices there says who came in. A new line:',
+        ? 'This line has expired: it works for 15 minutes. Make a new one.'
+        : 'This line was used already. Make a new one. Not you? geniro devices there shows who came in.',
       CONNECT_COMMAND,
     );
   }

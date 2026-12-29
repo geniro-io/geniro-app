@@ -164,6 +164,8 @@ export class MachinesService {
         .map((known) => (known.id === machine.id ? machine : known)),
     );
     await this.drop(machine.id, RENEWED);
+    // The machine ends the session together with the way in it was given over.
+    await this.deps.session.signOut(machine.id);
     this.connectionTo(machine).start();
     this.letGo(before, this.deps.providers[machine.kind].wayTo(machine));
     return this.view(machine);

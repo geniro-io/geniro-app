@@ -24,9 +24,9 @@ interface Failure {
 const filled = (text: string): boolean => text.trim() !== '';
 
 /**
- * One command for the server and one field for the line it prints. Where the
- * line's own address leads nowhere from this Mac, the command, which has done
- * its part by then, gives its place to the address: nothing else moves.
+ * One command for the server and one field for the line it prints. The command
+ * has done its part once there is a line, so what a refusal asks for takes its
+ * place, the command that helps or the server's address, and nothing moves.
  */
 export function AddMachineDialog({
   open,
@@ -94,6 +94,16 @@ export function AddMachineDialog({
   };
 
   const install = appVersion === null ? null : serverInstallCommand(appVersion);
+  const fix = failure?.fix ?? null;
+  const [toDo, command] =
+    fix !== null
+      ? ['Run this, then add it again', fix]
+      : install === null
+        ? [
+            'Run this in Geniro’s source on this Mac',
+            serverInstallFromSource('you@server'),
+          ]
+        : ['Run this on the server', install];
   return (
     <Dialog
       open={open}
@@ -114,6 +124,7 @@ export function AddMachineDialog({
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="machine-address">How you reach this server</Label>
             <LiveInput
+              className="h-[36px] max-sm:h-[36px]"
               ref={addressRef}
               id="machine-address"
               text={address}
@@ -127,14 +138,8 @@ export function AddMachineDialog({
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm leading-none font-medium">
-              {install === null
-                ? 'Run this in Geniro’s source on this Mac'
-                : 'Run this on the server'}
-            </span>
-            <CopyCommand
-              command={install ?? serverInstallFromSource('you@server')}
-            />
+            <span className="text-sm leading-none font-medium">{toDo}</span>
+            <CopyCommand command={command} />
           </div>
         )}
         <div className="flex flex-col gap-1.5">
@@ -158,12 +163,7 @@ export function AddMachineDialog({
             Geniro is there already? you@server works too.
           </p>
         </div>
-        <div className="flex flex-col gap-[6px]">
-          <FormErrorSlot>{failure?.problem ?? null}</FormErrorSlot>
-          {failure === null || failure.fix === null ? null : (
-            <CopyCommand command={failure.fix} />
-          )}
-        </div>
+        <FormErrorSlot>{failure?.problem ?? null}</FormErrorSlot>
         <div
           data-keyboard-actions=""
           className="flex justify-end gap-2 border-t border-border pt-3">

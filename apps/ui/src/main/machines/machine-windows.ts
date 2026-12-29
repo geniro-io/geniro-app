@@ -175,6 +175,11 @@ export class MachineWindows {
     });
   }
 
+  /** The page's own data stays: only what signs it in goes. */
+  async signOut(machineId: string): Promise<void> {
+    await sessionOf(machineId).clearStorageData({ storages: ['cookies'] });
+  }
+
   async forget(machineId: string): Promise<void> {
     await sessionOf(machineId).clearStorageData();
   }

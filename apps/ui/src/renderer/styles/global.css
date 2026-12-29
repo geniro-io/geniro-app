@@ -486,13 +486,17 @@
     both;
 }
 
-/* The main menu grows out of the rail it covers; the inset past its edge leaves its shadow in sight. */
+/*
+ * The main menu grows out of the rail it covers. By a mask, since a clip would
+ * let a press on the part not drawn yet through to the page under it.
+ */
 @keyframes menu-over-in {
   from {
-    clip-path: inset(0 calc(100% - 64px) 0 0);
+    mask: linear-gradient(black, black) 0 0 / 64px 100% repeat-y no-clip;
   }
   to {
-    clip-path: inset(0 -64px 0 0);
+    mask: linear-gradient(black, black) 0 0 / calc(100% + 64px) 100% repeat-y
+      no-clip;
   }
 }
 

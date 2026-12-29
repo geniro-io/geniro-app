@@ -117,6 +117,7 @@ export const ChatListItem = memo(function ChatListItem({
   waitsFor = null,
   unit = null,
   scripts = null,
+  silentSince = null,
   systemKind = null,
   scheduleId = null,
   startedWith = null,
@@ -345,6 +346,7 @@ export const ChatListItem = memo(function ChatListItem({
           waitsFor,
           unit,
           scripts,
+          silentSince,
         });
   const said =
     need !== null && need.word !== null

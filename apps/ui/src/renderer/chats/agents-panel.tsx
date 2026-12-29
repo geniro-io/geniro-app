@@ -72,6 +72,7 @@ import { cn } from '../components/ui/utils';
 import { usePointerGrace } from '../components/use-pointer-grace';
 import { useSecondNow } from '../components/use-second-tick';
 import { describeDaemonError } from '../daemon-api';
+import { useFoldersOnMachine } from '../folder-host';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { AddAgentButton } from './add-agent-button';
 import {
@@ -832,8 +833,10 @@ function ThreadRow({
   // That is `terminal.reason`, and it makes the control INERT rather than
   // absent — the row still carries the explanation, where before it carried
   // nothing.
+  const onMachine = useFoldersOnMachine();
   const canOpen =
     !hideTerminal &&
+    !onMachine &&
     terminal !== null &&
     thread.kind !== 'subagent' &&
     (thread.kind === 'main' || thread.sessionId !== null);
@@ -2596,6 +2599,7 @@ export function AgentCard({
   );
   const departed = departedMembers.includes(agent.id);
   const remote = isRemoteRuntime();
+  const onMachine = useFoldersOnMachine();
   return (
     <div
       data-slot="agent-card"
@@ -2733,7 +2737,7 @@ export function AgentCard({
             onPress={() => setConnectionsOpen(true)}
           />
         ) : null}
-        {remote ? (
+        {onMachine ? null : remote ? (
           <DetailsRow
             slot="agent-terminal"
             icon={<TerminalIcon aria-hidden="true" />}

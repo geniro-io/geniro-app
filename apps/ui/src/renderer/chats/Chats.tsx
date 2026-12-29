@@ -154,6 +154,7 @@ import type { DaemonClient } from '../daemon-client';
 import { reportRendererIssue } from '../debug/report-ui-errors';
 import type { NamesAround } from '../dictation/names-around';
 import { dictation } from '../dictation/window-dictation';
+import { folderHostOf } from '../folder-host';
 import { openResolvedTarget as openResolvedHandoff } from '../handoff-open';
 import { HeldRunIdsContext } from '../held-runs/held-runs-context';
 import {
@@ -232,6 +233,7 @@ import {
   ownStanding,
 } from './agent-standing';
 import { agentIdOfTeamId } from './agent-team-id';
+import { agentsApiAt } from './agents-api-at';
 import {
   type AgentsPanelPopup,
   type AgentTerminalTarget,
@@ -419,6 +421,14 @@ import {
   readLocalImageDataUrl,
   refusalFor,
 } from './local-image-loader';
+import { MachineLine } from './machine-line';
+import {
+  machineIdOf,
+  machineLineOf,
+  onlyCopyWords,
+  silentSinceOf,
+  useMachinePlaces,
+} from './machine-places';
 import { localPathOf, namesPicture } from './markdown-paths';
 import { mcpConfigActions } from './mcp-config-actions';
 import { readMemoryByHandle } from './memory-tool-row';
@@ -651,6 +661,7 @@ import {
 import { systemChatActions } from './system-chat-actions';
 import { chatAgentOf } from './target-list';
 import {
+  agentAppsOf,
   rememberedTarget,
   savedAgentName,
   targetInProject,
@@ -813,6 +824,7 @@ import {
 } from './use-message-queue';
 import { useMinuteClock } from './use-minute-clock';
 import { useMissedTurnEnd } from './use-missed-turn-end';
+import { useNewChatPlacing } from './use-new-chat-place';
 import {
   type LandingHold,
   NEW_MESSAGES_MARGIN_PX,
@@ -1887,8 +1899,12 @@ export function Chats({
       ).path,
     [],
   );
+  /** The visible composer's folder is on another machine, where a path of this one names nothing. */
+  const foldersAway = useRef(false);
   const fileAttach = useFileAttach({
-    remote: isRemoteRuntime(),
+    get remote() {
+      return isRemoteRuntime() || foldersAway.current;
+    },
     stageImages: attachments.addFiles,
     resolvePath: (file) => window.geniro.filePath(file),
     upload: uploadFile,
@@ -2001,6 +2017,12 @@ export function Chats({
     savedAgents.agents.find((entry) => entry.id === savedAgentId) ?? null;
   const agentKind =
     savedAgent === null ? targetAgentKind(target) : savedAgent.agent.agent;
+  const places = useMachinePlaces();
+  const placing = useNewChatPlacing({
+    target,
+    savedAgent,
+    agents: agentAppsOf(target, { agents: savedAgents.agents, teams }),
+  });
   /** Model and approvals picked for one new chat with a saved agent; the agent keeps its own. */
   const [agentPicks, setAgentPicks] = useState<{
     id: string;
@@ -5560,6 +5582,13 @@ export function Chats({
     loadThrough: () => Promise.resolve(false),
   });
   const activeRun = findRunRow(runs, offScopeRuns, activeRunId) ?? null;
+  const machine = activeRun?.machine ?? null;
+  const folderHost = folderHostOf(machine);
+  const chatLocation =
+    activeRunId === null ? placing.location : (activeRun?.location ?? null);
+  foldersAway.current = chatLocation !== null;
+  /** The agents client of the machine the visible composer's chat works on. */
+  const placedAgentsApi = agentsApiAt(agentsApi, chatLocation);
   /**
    * A TEAM run's window is its own flow alone, and a hit inside a call is
    * a row of that call's card: the jump finds the call, opens the card, reads
@@ -6200,24 +6229,28 @@ export function Chats({
       firstMessage: string,
       runId: string,
     ) =>
-      chatApi.createChat({
-        createChatDto: {
-          runId,
-          ...composer,
-          cwd,
-          ...(firstMessage.trim()
-            ? { firstMessage: firstMessage.slice(0, 4000) }
-            : {}),
-          // Read at the MOMENT of creation rather than from mount-time state:
-          // the value is snapshotted onto the run, and the user may have
-          // edited it in Settings since this screen mounted. Caching it would
-          // start the chat on instructions the settings screen no longer
-          // shows. Omitted when empty so the daemon stores null.
-          ...(await currentRunSettings()),
-          ...(await chatGitStamp(cwd)),
+      chatApi.createChat(
+        {
+          createChatDto: {
+            runId,
+            ...composer,
+            cwd,
+            ...(firstMessage.trim()
+              ? { firstMessage: firstMessage.slice(0, 4000) }
+              : {}),
+            // Read at the MOMENT of creation rather than from mount-time state:
+            // the value is snapshotted onto the run, and the user may have
+            // edited it in Settings since this screen mounted. Caching it would
+            // start the chat on instructions the settings screen no longer
+            // shows. Omitted when empty so the daemon stores null.
+            ...(await currentRunSettings()),
+            ...(await chatGitStamp(cwd)),
+            ...(await placing.fields(cwd)),
+          },
         },
-      }),
-    [chatApi],
+        ...placing.init(),
+      ),
+    [chatApi, placing],
   );
 
   /** What failed in a thread that was not open, a settings change or its first message, by run id: said once that thread opens. */
@@ -6753,10 +6786,11 @@ export function Chats({
       const run = await startChatFrom(
         sendAttempts,
         sent,
-        ['chat', cwd, composer],
+        ['chat', cwd, composer, placing.location],
         (runId) => createChatRun(cwd, composer, firstMessage, runId),
       );
       addRun(run);
+      placing.reset();
       const stayed = sent.box === shownBox();
       onCreated(run);
       if (stayed) {
@@ -6986,6 +7020,8 @@ export function Chats({
     [showActivityWindow],
   );
 
+  /** Why only this Mac's copy of the chat can go; null deletes the chat itself. */
+  const deletingCopyWords = onlyCopyWords(places, deleting);
   const confirmDelete = useLatestCallback(async (): Promise<void> => {
     if (!deleting) {
       return;
@@ -6998,9 +7034,13 @@ export function Chats({
       // the chat path knows nothing about), so routing every row through it
       // left the team rows permanently undeletable.
       try {
+        const asked = {
+          runId: deleting.id,
+          ...(deletingCopyWords === null ? {} : { copy: 'only' as const }),
+        };
         await (deleting.teamId
-          ? teamApi.deleteTeamRun({ runId: deleting.id })
-          : chatApi.deleteChat({ runId: deleting.id }));
+          ? teamApi.deleteTeamRun(asked)
+          : chatApi.deleteChat(asked));
       } catch (err) {
         // The run is ALREADY gone, which is what was asked for — so this falls
         // through to the success path rather than being reported. It is the
@@ -7459,8 +7499,15 @@ export function Chats({
             sent.box,
             draft,
             teamSlug
-              ? ['team', teamSlug, cwd, project]
-              : ['agent', savedAgentId, cwd, project, settings],
+              ? ['team', teamSlug, cwd, project, placing.location]
+              : [
+                  'agent',
+                  savedAgentId,
+                  cwd,
+                  project,
+                  settings,
+                  placing.location,
+                ],
           ).id,
           cwd,
           prompt: text,
@@ -7472,18 +7519,26 @@ export function Chats({
           // line totals are measured against.
           ...(await chatGitStamp(cwd)),
           ...project,
+          ...(await placing.fields(cwd)),
         };
         const run = teamSlug
-          ? await teamApi.startTeamRun({ slug: teamSlug, runTeamDto: body })
-          : await apis.agentLibrary.startSavedAgentRun({
-              id: savedAgentId!,
-              startSavedAgentRunDto: {
-                ...body,
-                ...(Object.keys(settings).length > 0 ? { settings } : {}),
+          ? await teamApi.startTeamRun(
+              { slug: teamSlug, runTeamDto: body },
+              ...placing.init(),
+            )
+          : await apis.agentLibrary.startSavedAgentRun(
+              {
+                id: savedAgentId!,
+                startSavedAgentRunDto: {
+                  ...body,
+                  ...(Object.keys(settings).length > 0 ? { settings } : {}),
+                },
               },
-            });
+              ...placing.init(),
+            );
         sendAttempts.settle(sent.box);
         setAgentPicks(null);
+        placing.reset();
         const stayed = sent.box === shownBox();
         made(run.id);
         addRun(run);
@@ -8655,7 +8710,9 @@ export function Chats({
   // The repository a TASK run's worktree was cut from, for the header chip —
   // asked only for a task's run, whose folder geniro named by the task's id.
   const taskWorktreeOf = useWorktreeOrigin(
-    activeRun?.taskId !== null && activeRun?.taskId !== undefined
+    machine === null &&
+      activeRun?.taskId !== null &&
+      activeRun?.taskId !== undefined
       ? activeRun.cwd
       : null,
   );
@@ -9273,12 +9330,14 @@ export function Chats({
     activeRun?.cwd ?? null,
     activeRun?.createdAt ?? null,
     streaming,
+    folderHost,
   );
   const chatChanges = useChatChanges(
     activeRun?.cwd ?? null,
     activeRun?.startSha ?? null,
     workFolders.folders,
     changesPullRequestsOf(openedByActiveThread),
+    folderHost,
   );
   const refreshChatChanges = chatChanges.refresh;
   const changesPlan = useMemo(
@@ -9518,7 +9577,7 @@ export function Chats({
   const skillCwd = activeRunId !== null ? (activeRun?.cwd ?? null) : folder;
   const skillQuery = useComposerTextFact(composerText, slashQuery);
   const skills = useAgentSkills(
-    agentsApi,
+    placedAgentsApi,
     skillTargets,
     skillCwd,
     // Refreshed as the `/` popup opens, so it never shows a stale first read.
@@ -9613,7 +9672,7 @@ export function Chats({
   // After `effortModel`, so the model list is asked in the same request as the
   // three listings below (`requestAgentVocabulary`).
   const { models: agentModels, loading: agentModelsLoading } = useAgentModels(
-    agentsApi,
+    placedAgentsApi,
     modelKind,
     vocabularyConfigDir,
     effortModel,
@@ -9622,7 +9681,7 @@ export function Chats({
   // about, or none at all for a team target — narrowed to that composer's
   // own model, which is what makes the chip offer only what will apply.
   const agentEfforts = useAgentEfforts(
-    agentsApi,
+    placedAgentsApi,
     modelKind,
     effortModel,
     vocabularyConfigDir,
@@ -9632,7 +9691,7 @@ export function Chats({
   // of a cursor account's models carry the axis at all and their vocabularies
   // differ, so a listing asked without the model has nothing to answer with.
   const agentContextWindows = useAgentContextWindows(
-    agentsApi,
+    placedAgentsApi,
     modelKind,
     effortModel,
     vocabularyConfigDir,
@@ -9640,7 +9699,7 @@ export function Chats({
   // And everything those two do not cover, scoped identically — the set of
   // chips itself is the model's answer here, not just their contents.
   const agentModelParameters = useAgentModelParameters(
-    agentsApi,
+    placedAgentsApi,
     modelKind,
     effortModel,
     vocabularyConfigDir,
@@ -9758,6 +9817,7 @@ export function Chats({
       modelParameters,
       approval: approvalMode,
       agentPicks: ownPicks,
+      location: placing.picked,
       projectId,
     });
     return {
@@ -9858,9 +9918,11 @@ export function Chats({
             modelParameters,
             approval: approvalMode,
             agentPicks: ownPicks,
+            location: placing.picked,
             projectId: composerProject.projectId,
           }),
     [
+      placing,
       composerProject,
       folder,
       target,
@@ -9899,6 +9961,7 @@ export function Chats({
         return;
       }
       changeTarget(seed.target);
+      placing.pick(seed.target, seed.location);
       const agentId = savedAgentIdOf(seed.target);
       if (agentId !== null) {
         setAgentPicks({
@@ -9924,6 +9987,7 @@ export function Chats({
       rememberModelParameters(seed.agentKind, seed.modelParameters);
     },
     [
+      placing,
       changeTarget,
       chooseConfigDir,
       changeApprovalMode,
@@ -10577,7 +10641,7 @@ export function Chats({
               error.source === memberSettingsSource(activeRun.id, memberId)
                 ? error.message
                 : null,
-            agentsApi: apis.agents,
+            agentsApi: placedAgentsApi,
             cliDetections,
             configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
             ...(wfNodes.leadTakesApproval === true
@@ -12404,7 +12468,7 @@ export function Chats({
           standing: {
             status: activeRunStatus,
             words: threadStatusPhrase({
-              ...threadWaitsOf(activeRun),
+              ...threadWaitsOf(activeRun, silentSinceOf(places, activeRun)),
               status: activeRunStatus,
               awaiting: activeRun.awaiting,
               activity: activeActivity,
@@ -13762,16 +13826,17 @@ export function Chats({
     },
     [onOpenAgentTerminal],
   );
+  /** The open chat's folder on this computer. */
+  const folderHere = machine === null ? (activeRun?.cwd ?? null) : null;
   const toggleFolderTerminal = useLatestCallback(() => {
-    const cwd = activeRun?.cwd ?? null;
-    if (cwd !== null) {
-      onToggleTerminal?.(cwd);
+    if (folderHere !== null) {
+      onToggleTerminal?.(folderHere);
     }
-  }, [activeRun?.cwd, onToggleTerminal]);
+  }, [folderHere, onToggleTerminal]);
 
   useEffect(() => {
-    onFolderChange?.(activeRun?.cwd ?? null);
-  }, [activeRun?.cwd, onFolderChange]);
+    onFolderChange?.(folderHere);
+  }, [folderHere, onFolderChange]);
 
   /** The pages this thread has published to claude.ai, newest first. */
   const artifacts = useMemo(
@@ -13909,7 +13974,7 @@ export function Chats({
   const [mcpOpenRunId, setMcpOpenRunId] = useState<string | null>(null);
   const mcpOpen = mcpOpenRunId !== null && mcpOpenRunId === activeRun?.id;
   const mcp = useAgentMcp(
-    agentsApi,
+    placedAgentsApi,
     mcpScopes,
     activeRun?.cwd ?? null,
     mcpOpen,
@@ -14153,15 +14218,18 @@ export function Chats({
 
   const runAccounts = useMemo(
     () =>
-      runAccountsOf(
-        {
-          teamId: activeRun?.teamId,
-          agentKind: activeRun?.agentKind,
-          configDir: activeRun?.configDir,
-        },
-        wfNodes.agents,
-      ),
+      machine !== null
+        ? []
+        : runAccountsOf(
+            {
+              teamId: activeRun?.teamId,
+              agentKind: activeRun?.agentKind,
+              configDir: activeRun?.configDir,
+            },
+            wfNodes.agents,
+          ),
     [
+      machine,
       activeRun?.teamId,
       activeRun?.agentKind,
       activeRun?.configDir,
@@ -15102,7 +15170,7 @@ export function Chats({
       }
       awaiting={run.awaiting ?? (heldRunIds.has(run.id) ? 'continue' : null)}
       awaitingReply={awaitingReplyRunIds.has(run.id)}
-      {...threadWaitsOf(run)}
+      {...threadWaitsOf(run, silentSinceOf(places, run))}
       systemKind={systemKindLabelOf(run)}
       scheduleId={run.scheduleId}
       startedWith={run.startedWith ?? null}
@@ -15761,11 +15829,15 @@ export function Chats({
       />
     );
   const waitingWakes = resetWakes ?? [];
+  const machineLine =
+    activeRun === null ? null : machineLineOf(places, activeRun);
   const composerLine =
+    machineLine === null &&
     chatActions.actions.length === 0 &&
     waitingWakes.length === 0 &&
     queueRows.length === 0 ? null : (
       <ComposerLine>
+        {machineLine === null ? null : <MachineLine>{machineLine}</MachineLine>}
         <ResetWakeChip
           wakes={waitingWakes}
           cancelling={cancellingResetWakes}
@@ -15812,9 +15884,7 @@ export function Chats({
       ),
     };
     const git =
-      cwd === null
-        ? null
-        : await window.geniro.getGitInfo(cwd).catch(() => null);
+      cwd === null ? null : await folderHost.getGitInfo(cwd).catch(() => null);
     return { ...around, branch: git?.branch };
   }, []);
   const sendPending = pendingSends.boxes.has(composerBox);
@@ -16106,6 +16176,7 @@ export function Chats({
       projectId={composerProject.projectId}
       projectDefault={composerDefault}
       agentsApi={agentsApi}
+      runsOn={placing.runsOn}
       cliDetections={cliDetections}
       onTargetChange={(value) => {
         leaveSending();
@@ -16158,6 +16229,7 @@ export function Chats({
                 parameters: [],
                 parameterValues: NO_PARAMETER_VALUES,
                 onParameterChange: () => undefined,
+                runsOn: placing.runsOn,
               }
             : {
                 agentKind,
@@ -16196,6 +16268,7 @@ export function Chats({
                 onConfigDirChange: (chosen) =>
                   chooseConfigDir(agentKind, chosen),
                 onBrowseConfigDir: () => void pickConfigDir(),
+                runsOn: placing.runsOn,
               }
       }
     />
@@ -16277,7 +16350,7 @@ export function Chats({
       place: isHosted || !narrowViewport ? null : placeOf(run),
       terminalOpen,
       onToggleTerminal:
-        onToggleTerminal === undefined
+        onToggleTerminal === undefined || run.machine
           ? undefined
           : inChat(toggleFolderTerminal),
     };
@@ -16289,10 +16362,11 @@ export function Chats({
         value={isHosted ? null : openReviewComment}>
         <ChatProviders
           namesAround={namesAround}
+          folderMachineId={machineIdOf(chatLocation)}
           runCommitMembers={runCommitMembers}
           jumpMark={mark}
           queuedMessages={openQueued}
-          signIn={resolveSignIn}
+          signIn={machine === null ? resolveSignIn : null}
           retry={retryOffer}
           folderTrust={activeRun?.archivedAt ? null : folderTrust}
           memberSettings={memberSettingsOffer}
@@ -16322,7 +16396,7 @@ export function Chats({
           loadKnowledge={loadKnowledge}
           lessonsApi={apis.lessons}
           lessonsKnowledgeApi={apis.knowledge}
-          agentsApi={agentsApi}
+          agentsApi={placedAgentsApi}
           transcriptJump={jumpToSeq}
           taskReader={taskReader}
           threadStartReader={threadStartReader}
@@ -17244,7 +17318,10 @@ export function Chats({
                                   ? openInspector('list')
                                   : toggleInspector(!inspectorOpen)
                               }
-                              waits={threadWaitsOf(activeRun)}
+                              waits={threadWaitsOf(
+                                activeRun,
+                                silentSinceOf(places, activeRun),
+                              )}
                               activity={activeActivity}
                               deciding={decidingRuns.has(activeRun.id)}
                               awaitingReply={awaitingReplyRunIds.has(
@@ -18033,8 +18110,12 @@ export function Chats({
                                                 configDirReasonFor(
                                                   activeRun.agentKind,
                                                 ),
-                                              onConfigDirChange:
-                                                changeRunConfigDir,
+                                              ...(machine === null
+                                                ? {
+                                                    onConfigDirChange:
+                                                      changeRunConfigDir,
+                                                  }
+                                                : {}),
                                               onBrowseConfigDir: () =>
                                                 void pickRunConfigDir(),
                                             }}
@@ -18237,6 +18318,7 @@ export function Chats({
                                   }
                                 : null,
                               workplace: activeRun.workplace ?? null,
+                              machine,
                             },
                             card:
                               activeRun.taskId && activeRun.project
@@ -18279,23 +18361,30 @@ export function Chats({
                             metricsRunId: activeRun.id,
                             metricsByNode: Boolean(activeRun.teamId),
                             mcpByScope: mcp.byScope,
-                            mcpRegistryFor: (scope) =>
-                              memberRegistryOf({
-                                agent: scope.agent,
-                                signIn: apis.mcpRegistry,
-                                state: mcpRegistryServers,
-                                disabled: undefined,
-                                profile: scope.configDir,
-                              }),
+                            ...(machine === null
+                              ? {
+                                  mcpRegistryFor: (scope: AgentMcpScope) =>
+                                    memberRegistryOf({
+                                      agent: scope.agent,
+                                      signIn: apis.mcpRegistry,
+                                      state: mcpRegistryServers,
+                                      disabled: undefined,
+                                      profile: scope.configDir,
+                                    }),
+                                  onSetMcpEnabled: mcp.setEnabled,
+                                  onAddMcpPluginServer: mcp.addPluginServer,
+                                  mcpConfigActionsFor: (scope: AgentMcpScope) =>
+                                    mcpConfigActions(agentsApi, scope),
+                                  onSignInMcp: (
+                                    scope: AgentMcpScope,
+                                    server: string,
+                                  ) => {
+                                    void signInToMcpServer(scope, server);
+                                  },
+                                }
+                              : {}),
                             mcpLoading: mcp.loading,
                             onRefreshMcp: mcp.refresh,
-                            onSetMcpEnabled: mcp.setEnabled,
-                            onAddMcpPluginServer: mcp.addPluginServer,
-                            mcpConfigActionsFor: (scope) =>
-                              mcpConfigActions(agentsApi, scope),
-                            onSignInMcp: (scope, server) => {
-                              void signInToMcpServer(scope, server);
-                            },
                             mcpSigningIn:
                               login.starting?.server ??
                               login.login?.server ??
@@ -18558,30 +18647,45 @@ export function Chats({
                         busy={deleteBusy}
                         error={deleteError}
                         title={
-                          deleting && isTeamThread(deleting)
-                            ? 'Delete run'
-                            : 'Delete chat'
+                          deletingCopyWords !== null
+                            ? 'Remove from this Mac only'
+                            : deleting && isTeamThread(deleting)
+                              ? 'Delete run'
+                              : 'Delete chat'
                         }
-                        confirmLabel="Delete"
-                        busyLabel="Deleting…"
+                        confirmLabel={
+                          deletingCopyWords === null ? 'Delete' : 'Remove'
+                        }
+                        busyLabel={
+                          deletingCopyWords === null ? 'Deleting…' : 'Removing…'
+                        }
                         onCancel={() => setDeleting(null)}
                         onConfirm={() => void confirmDelete()}>
                         <>
-                          Delete{' '}
+                          {deletingCopyWords === null ? 'Delete' : 'Remove'}{' '}
                           <strong>
                             {deleting
                               ? runLabel(deleting, teamNames, identities)
                               : ''}
                           </strong>
-                          ? Its transcript, attachments and any live terminal go
-                          with it, and so does the agent’s own saved copy of the
-                          conversation — except one you imported from your
-                          terminal, which stays there. This cannot be undone —
-                          unlike archiving, nothing is kept. Its token and cost
-                          totals stay on the Usage page.
-                          {deleting && deleting.teamId && !deleting.teamOrigin
-                            ? ' The team itself stays in your library.'
-                            : ''}
+                          {deletingCopyWords === null ? (
+                            <>
+                              ? Its transcript, attachments and any live
+                              terminal go with it, and so does the agent’s own
+                              saved copy of the conversation — except one you
+                              imported from your terminal, which stays there.
+                              This cannot be undone — unlike archiving, nothing
+                              is kept. Its token and cost totals stay on the
+                              Usage page.
+                              {deleting &&
+                              deleting.teamId &&
+                              !deleting.teamOrigin
+                                ? ' The team itself stays in your library.'
+                                : ''}
+                            </>
+                          ) : (
+                            ` from this Mac? ${deletingCopyWords}`
+                          )}
                         </>
                       </ConfirmDialog>
 
@@ -18748,8 +18852,7 @@ export function Chats({
                           readFileLines={
                             isRemoteRuntime()
                               ? undefined
-                              : (request) =>
-                                  window.geniro.readFileLines(request)
+                              : (request) => folderHost.readFileLines(request)
                           }
                           focusComment={reviewFocus}
                           archived={

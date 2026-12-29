@@ -40,6 +40,7 @@ vi.mock('../debug/report-ui-errors', () => ({
 
 type Thread = Pick<
   RunDto,
+  | 'machine'
   | 'id'
   | 'cwd'
   | 'startSha'
@@ -73,6 +74,7 @@ const MEMBERS = commitMembersOf(TEAM, 'dev-team');
 const THREAD: Thread = {
   id: 'run-a',
   cwd: '/work/shop',
+  machine: null,
   startSha: START,
   teamId: 'dev-team',
   teamOrigin: null,

@@ -37,11 +37,11 @@ vi.mock('../debug/report-ui-errors', () => ({
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Thread = Pick<RunDto, 'id' | 'cwd'>;
+type Thread = Pick<RunDto, 'id' | 'cwd' | 'machine'>;
 
 /** The folder's baseline, which every thread in it is measured against. */
 const SHA = 'a'.repeat(40);
-const THREAD: Thread = { id: 'run-a', cwd: '/work/app' };
+const THREAD: Thread = { id: 'run-a', cwd: '/work/app', machine: null };
 
 const getChangesTotals =
   vi.fn<
@@ -425,7 +425,7 @@ describe('useLineSnapshots', () => {
       linesRemoved: 1,
       partial: false,
     });
-    await mount([THREAD, { id: 'run-b', cwd: '/work/lib' }]);
+    await mount([THREAD, { id: 'run-b', cwd: '/work/lib', machine: null }]);
 
     await turnEnds('run-a');
     await elapse(MEASURE_DEBOUNCE_MS);
@@ -449,7 +449,7 @@ describe('useLineSnapshots', () => {
       linesRemoved: 0,
       partial: false,
     });
-    await mount([THREAD, { id: 'run-b', cwd: '/work/app' }]);
+    await mount([THREAD, { id: 'run-b', cwd: '/work/app', machine: null }]);
 
     await turnEnds('run-a');
     await turnEnds('run-b');

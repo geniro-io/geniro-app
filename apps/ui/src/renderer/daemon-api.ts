@@ -20,6 +20,7 @@ import {
   LabelInstructionsApi,
   LessonsApi,
   LibraryExchangeApi,
+  MachinesApi,
   McpRegistryApi,
   MemoriesApi,
   type Middleware,
@@ -411,6 +412,8 @@ export interface DaemonApis {
   agentLibrary: AgentLibraryApi;
   /** Agents and teams as files; the Mac's own window only. */
   libraryExchange: LibraryExchangeApi;
+  /** The user's other machines chats can run on (`/v1/machines`). */
+  machines: MachinesApi;
   /** The sidebar's groups (`/v1/groups`) — filing ONE run lives on `chats`. */
   groups: GroupsApi;
   capabilities: CapabilitiesApi;
@@ -623,6 +626,7 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     teams: handTeamReadsAhead(new TeamsApi(config)),
     agentLibrary: new AgentLibraryApi(config),
     libraryExchange: new LibraryExchangeApi(config),
+    machines: new MachinesApi(config),
     groups: new GroupsApi(config),
     capabilities: new CapabilitiesApi(config),
     handoff: new HandoffApi(config),

@@ -1030,11 +1030,11 @@ export function registerIpc(
         tasksRoot: await realpath(worktreesRoot()).catch(() => worktreesRoot()),
       }),
   );
-  // The line measurement's two reads are the desktop window's alone: the hook that makes them
-  // is silent on a remote device, and a total reads every untracked file in the tree, which a
-  // paired device has no reason to make the Mac do.
-  const lineMeasurementDeny = denyRemotely(
-    'measures a folder for the desktop window’s line totals — a remote device does not measure',
+  // The line measurement's two reads are a desktop window's alone, this Mac's or another's that
+  // shows a chat of this machine: a total reads every untracked file in the tree, which a paired
+  // device has no reason to ask for.
+  const lineMeasurementDeny = denyGuests(
+    'measures a folder for the desktop window’s line totals — a paired device does not measure',
   );
   handle(IPC.getGitHead, lineMeasurementDeny, (_event, dir: unknown) =>
     readGitHead(gitDirSchema.parse(dir)),

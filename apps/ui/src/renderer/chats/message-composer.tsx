@@ -24,6 +24,7 @@ import {
   DictationInsertButton,
   DictationRow,
 } from '../dictation/dictation-controls';
+import { useFoldersOnMachine } from '../folder-host';
 import { AttachFilesButton } from './attach-files-button';
 import { AttachmentStrip } from './attachment-strip';
 import { COMPOSER_TEXTAREA_GROWTH } from './composer-card';
@@ -32,7 +33,7 @@ import {
   createComposerText,
   useComposerTextFact,
 } from './composer-text';
-import { insertPastedFilePaths } from './paste-file-paths';
+import { insertPastedFilePaths, pastedFilesOf } from './paste-file-paths';
 import { SendHeldContext } from './send-button';
 import {
   type SuggestedReply,
@@ -186,9 +187,17 @@ export function MessageComposer({
       textareaProps.className,
     ),
   };
+  const onMachine = useFoldersOnMachine();
   const onPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
     const staged = onPasteImages(event.clipboardData);
-    const pathed = insertPastedFilePaths(event.clipboardData);
+    // A path of this computer names nothing there, so the files go along.
+    const carried = onMachine ? pastedFilesOf(event.clipboardData) : [];
+    if (carried.length > 0) {
+      onAttachFiles(carried);
+    }
+    const pathed = onMachine
+      ? carried.length > 0
+      : insertPastedFilePaths(event.clipboardData);
     if (staged || pathed) {
       event.preventDefault();
     }

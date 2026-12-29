@@ -81,6 +81,7 @@ import {
   ChatTotalsDto,
   ChatUploadDto,
   CreateChatDto,
+  DeleteRunQueryDto,
   HistoryQueryDto,
   ItemDto,
   KeepRecommendationsDto,
@@ -1000,7 +1001,10 @@ export class ChatController {
   @Delete(':runId')
   @ApiOperation({ operationId: 'deleteChat' })
   @ZodResponse({ status: 200, type: ChatDeletedDto })
-  delete(@Param('runId') runId: string): Promise<{ deleted: boolean }> {
+  delete(
+    @Param('runId') runId: string,
+    @Query() _query: DeleteRunQueryDto,
+  ): Promise<{ deleted: boolean }> {
     return this.chatService.delete(runId);
   }
 }

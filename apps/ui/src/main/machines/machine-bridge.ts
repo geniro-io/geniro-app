@@ -7,8 +7,8 @@ import {
 } from '../../shared/remote';
 import { asksForGuest } from '../remote/daemon-proxy';
 
-/** As long as a pull may take there. */
-const TIMEOUT_MS = 5 * 60_000;
+/** As long as one read of a large repository may take. */
+const TIMEOUT_MS = 60_000;
 
 const answerSchema = z.object({
   value: z.unknown().optional(),

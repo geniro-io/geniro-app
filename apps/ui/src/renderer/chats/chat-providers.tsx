@@ -5,6 +5,7 @@ import {
   NamesAroundContext,
   type ReadNamesAround,
 } from '../dictation/names-around';
+import { FolderHostContext, folderHostOf } from '../folder-host';
 import { CallStandingsContext } from './agent-event-card';
 import type { AgentStanding } from './agent-standing';
 import { AgentsApiContext } from './agents-api-context';
@@ -247,6 +248,7 @@ export function ChatProviders({
   signIn,
   retry,
   folderTrust = null,
+  folderMachineId = null,
   memberSettings = null,
   callContext,
   approvalRequestBody = null,
@@ -306,6 +308,8 @@ export function ChatProviders({
   retry: RetryOffer | null;
   /** The refusals a press on Trust this folder answers — see `FolderTrust`. */
   folderTrust?: FolderTrust | null;
+  /** The machine of the user's that holds the open chat's folder; null for this computer — see `FolderHostContext`. */
+  folderMachineId?: string | null;
   /** Opens the change of a team member's CLI settings; null outside a live team run. */
   memberSettings?: MemberSettingsOffer | null;
   /**
@@ -424,6 +428,9 @@ export function ChatProviders({
 }): React.JSX.Element {
   const liveDelegates = useLiveDelegates(liveText);
   const steadyCallContext = useSteadyResolver(callContext);
+  const folderHost = folderHostOf(
+    folderMachineId === null ? null : { id: folderMachineId },
+  );
   return (
     <CliLoginContext.Provider value={signIn}>
       <RetryContext.Provider value={retry}>
@@ -520,9 +527,14 @@ export function ChatProviders({
                                                                                     value={
                                                                                       runAgents
                                                                                     }>
-                                                                                    {
-                                                                                      children
-                                                                                    }
+                                                                                    <FolderHostContext.Provider
+                                                                                      value={
+                                                                                        folderHost
+                                                                                      }>
+                                                                                      {
+                                                                                        children
+                                                                                      }
+                                                                                    </FolderHostContext.Provider>
                                                                                   </RunAgentsContext.Provider>
                                                                                 </NamesAroundContext>
                                                                               </RunCommitMembersContext.Provider>

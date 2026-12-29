@@ -129,11 +129,13 @@ export const FOLDER_METHODS = [
   'getChangesSince',
   'getChangesTotals',
   'listCommits',
+  'listWorktrees',
   'readFileLines',
-  'switchBranch',
-  'pullBranch',
 ] as const;
 export type FolderMethod = (typeof FOLDER_METHODS)[number];
+
+/** A start on a machine may have a whole repository to clone. Past the daemon's own `PLACE_TIMEOUT_MS`. */
+export const MACHINE_START_TIMEOUT_MS = 17 * 60_000;
 
 export interface AddMachineInput {
   name: string;

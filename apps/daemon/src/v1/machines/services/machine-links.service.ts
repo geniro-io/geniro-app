@@ -20,6 +20,7 @@ export type OpenLink = MachineLink & { port: number; session: string };
 @Injectable()
 export class MachineLinks {
   private links: readonly MachineLink[] = [];
+  private told = false;
   private readonly agents = new Map<string, readonly AgentKind[]>();
   private readonly listeners = new Set<() => void>();
 
@@ -29,6 +30,7 @@ export class MachineLinks {
         registerSecret(session, 'machine session');
       }
     }
+    this.told = true;
     if (JSON.stringify(this.links) !== JSON.stringify(machines)) {
       this.links = machines;
       this.announce();
@@ -46,6 +48,11 @@ export class MachineLinks {
 
   nameOf(machineId: string): string | null {
     return this.links.find(({ id }) => id === machineId)?.name ?? null;
+  }
+
+  /** The user took the machine out of Geniro; unknown until main said which there are. */
+  isRemoved(machineId: string): boolean {
+    return this.told && !this.links.some(({ id }) => id === machineId);
   }
 
   /** The machine when it answers now, else null. */
@@ -66,10 +73,12 @@ export class MachineLinks {
     }
     const link = this.links.find(({ id }) => id === machineId);
     if (link === undefined) {
-      throw new ConflictException(
-        'MACHINE_REMOVED',
-        `${knownAs ?? 'The machine this runs on'} is not in Settings → Machines any more`,
-      );
+      throw this.told
+        ? new ConflictException(
+            'MACHINE_REMOVED',
+            `${knownAs ?? 'The machine this runs on'} is not in Settings → Machines any more`,
+          )
+        : unreachable(knownAs ?? 'The machine this runs on');
     }
     throw link.state === 'needs-update'
       ? new ConflictException(

@@ -15,18 +15,25 @@ const preloadResolver: FilePathResolver = (file) =>
   window.geniro.filePath(file);
 
 /**
- * The absolute paths of the files a paste carried, in clipboard order.
- *
- * Images are left out: those are staged as attachments and travel as bytes, so
- * a path would name a file the agent has no reason to open. A file with no
- * path on disk is left out too — `GeniroApi.filePath` answers those with null.
+ * The files a paste carried, in clipboard order. Images are left out: those are
+ * staged as attachments and travel as bytes, so a path would name a file the
+ * agent has no reason to open.
+ */
+export function pastedFilesOf(data: DataTransfer | null): File[] {
+  return [...(data?.files ?? [])].filter(
+    (file) => !file.type.startsWith('image/'),
+  );
+}
+
+/**
+ * The absolute paths of {@link pastedFilesOf}. A file with no path on disk is
+ * left out — `GeniroApi.filePath` answers those with null.
  */
 export function filePathsFromClipboard(
   data: DataTransfer | null,
   resolve: FilePathResolver,
 ): string[] {
-  return [...(data?.files ?? [])]
-    .filter((file) => !file.type.startsWith('image/'))
+  return pastedFilesOf(data)
     .map(resolve)
     .filter((path): path is string => path !== null && path.length > 0);
 }

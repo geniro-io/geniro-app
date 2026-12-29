@@ -146,6 +146,7 @@ export interface ChatsApiCreateChatRequest {
 
 export interface ChatsApiDeleteChatRequest {
     runId: string;
+    copy?: DeleteChatCopyEnum;
 }
 
 export interface ChatsApiDeleteReviewCommentRequest {
@@ -1002,6 +1003,10 @@ export class ChatsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['copy'] != null) {
+            queryParameters['copy'] = requestParameters['copy'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 
@@ -4691,6 +4696,13 @@ export const ArchiveChatLessonsEnum = {
     Skip: 'skip'
 } as const;
 export type ArchiveChatLessonsEnum = typeof ArchiveChatLessonsEnum[keyof typeof ArchiveChatLessonsEnum];
+/**
+ * @export
+ */
+export const DeleteChatCopyEnum = {
+    Only: 'only'
+} as const;
+export type DeleteChatCopyEnum = typeof DeleteChatCopyEnum[keyof typeof DeleteChatCopyEnum];
 /**
  * @export
  */

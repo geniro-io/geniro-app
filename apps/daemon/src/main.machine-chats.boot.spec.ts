@@ -377,9 +377,13 @@ describe('a chat of this Mac on the user’s server', () => {
     gateway.mend();
     let draw = 7;
     let grown = 0;
-    for (let attempt = 0; attempt < 12; attempt += 1) {
+    for (
+      let attempt = 0;
+      attempt < 12 && grown < rows.length + 2_500;
+      attempt += 1
+    ) {
       draw = (draw * 16_807) % 2_147_483_647;
-      gateway.cutAfter = draw % 400_000;
+      gateway.cutAfter(draw % 400_000);
       const asked = gateway.seen.length;
       await push();
       await vi.waitFor(() =>
@@ -390,7 +394,7 @@ describe('a chat of this Mac on the user’s server', () => {
     }
     expect(grown).toBeGreaterThan(rows.length);
     expect(grown).toBeLessThan(rows.length + 5_000);
-    gateway.cutAfter = null;
+    gateway.cutAfter(null);
     await push();
     await vi.waitFor(() =>
       expect(itemsOf('mac', runId)).toEqual(itemsOf('server', runId)),
@@ -486,6 +490,11 @@ describe('a chat of this Mac on the user’s server', () => {
     await push('no-answer');
     const refused = await ask(mac, 'DELETE', `/v1/chats/${runId}`);
     expect(refused.body.code).toBe('MACHINE_UNREACHABLE');
+    const shelve = () => ask(mac, 'POST', `/v1/chats/${runId}/archive`);
+    expect((await shelve()).body.code).toBe('MACHINE_UNREACHABLE');
+    await ask(mac, 'PUT', '/v1/machines/links', { machines: [] });
+    expect((await shelve()).body.archivedAt).not.toBeNull();
+    await push('no-answer');
     const here = await ask(mac, 'DELETE', `/v1/chats/${runId}?copy=only`);
     expect(here.body).toEqual({ deleted: true });
     expect(rowsOf('mac', 'runs', runId)).toEqual([]);

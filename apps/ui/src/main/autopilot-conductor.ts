@@ -343,8 +343,8 @@ export class AutopilotConductor {
 
   /**
    * An attached card continues its thread in that thread's own folder, a card
-   * with no worktree works in its folder's checkout, and one of an agent in a
-   * cloud there: none names a branch, so a refusal has nothing to give back. One over uncommitted changes
+   * with no worktree works in its folder's checkout, and one of an agent of
+   * another machine there: none names a branch, so a refusal has nothing to give back. One over uncommitted changes
    * is reported, since only git can tell the board about them.
    */
   private async startInFolder(

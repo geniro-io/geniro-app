@@ -19,13 +19,14 @@ export const SOURCE = {
  * The way from this Mac to a server's daemon as the tunnel and the gateway are:
  * the owner's session lets a request in, the launch token goes on beyond it,
  * and the bridge puts a chat in `cwd`. `cut` ends every connection and takes no
- * new one; `cutAfter` ends one that has carried that many bytes back.
+ * new one; `cutAfter` ends every one once they have carried that many bytes
+ * back between them.
  */
 export class Gateway {
   readonly session = randomUUID();
   readonly seen: { method: string; path: string; via: unknown }[] = [];
   readonly calls: { channel: string; args: unknown[] }[] = [];
-  cutAfter: number | null = null;
+  private left: number | null = null;
   private readonly sockets = new Set<Socket>();
   private port = 0;
   private open = true;
@@ -74,10 +75,11 @@ export class Gateway {
           },
           (answer) => {
             outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
-            let sent = 0;
             answer.on('data', (chunk: Buffer) => {
-              sent += chunk.length;
-              if (this.cutAfter !== null && sent > this.cutAfter) {
+              if (this.left !== null) {
+                this.left -= chunk.length;
+              }
+              if (this.left !== null && this.left < 0) {
                 outgoing.destroy();
                 answer.destroy();
                 return;
@@ -129,6 +131,10 @@ export class Gateway {
     for (const socket of this.sockets) {
       socket.destroy();
     }
+  }
+
+  cutAfter(bytes: number | null): void {
+    this.left = bytes;
   }
 
   mend(): void {

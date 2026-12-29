@@ -55,6 +55,7 @@ import type {
   CommandCenterCard,
   ItemDto as ChatItem,
   ItemKind,
+  MachinePlace,
   NeededSignInsDto,
   NodeStateDto,
   OpenMonitor,
@@ -111,6 +112,7 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import { TIGHT_MODEL_CLASS } from './composer-model-slot';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
+import { MachinePlacesContext } from './machine-places';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
   revealInspectorView,
@@ -1872,6 +1874,15 @@ afterEach(async () => {
  * leaves React's value tracker believing nothing changed, so the synthetic
  * `onChange` never fires — the native setter is what a real keystroke uses.
  */
+function typeIntoComposer(container: HTMLElement, value: string): void {
+  const textarea = container.querySelector('textarea')!;
+  Object.getOwnPropertyDescriptor(
+    window.HTMLTextAreaElement.prototype,
+    'value',
+  )!.set!.call(textarea, value);
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function typeInto(input: HTMLInputElement, value: string): void {
   Object.getOwnPropertyDescriptor(
     window.HTMLInputElement.prototype,
@@ -38371,5 +38382,140 @@ describe('Chats — the plugins above the composer', () => {
     expect(pluginsApi.listPluginBlocksForRun).toHaveBeenCalled();
     expect(segment(container)).toBeNull();
     expect(pluginsApi.runPlugin).not.toHaveBeenCalled();
+  });
+});
+
+describe('Chats — a chat on a server of the user’s own', () => {
+  const dev: MachinePlace = {
+    location: 'machine:dev',
+    name: 'Dev server',
+    state: 'ready',
+    silentSince: null,
+    agents: ['claude'],
+  };
+  const there: ChatRun = {
+    ...run1,
+    status: 'completed',
+    startSha: 'a'.repeat(40),
+    location: dev.location,
+    cwd: '/home/me/Geniro/shelf',
+    machine: {
+      id: 'dev',
+      name: 'Dev server',
+      heardAt: '2026-12-29T10:02:00.000Z',
+      gone: false,
+    },
+  };
+  const amid = (place: MachinePlace) =>
+    function Places({ children }: { children: React.ReactNode }) {
+      return (
+        <MachinePlacesContext.Provider value={[place]}>
+          {children}
+        </MachinePlacesContext.Provider>
+      );
+    };
+  const mountAmid = (place: MachinePlace): Promise<HTMLElement> =>
+    mount(makeClient().client, undefined, {}, amid(place));
+
+  it('starts the chat there with where its code comes from, and the next one on this Mac', async () => {
+    const source = {
+      repositoryUrl: 'https://example.test/acme/shelf.git',
+      ref: 'main',
+      pushed: true,
+      folder: '',
+    };
+    window.geniro.getRepositorySource = vi.fn().mockResolvedValue(source);
+    api.createChat.mockResolvedValue({ ...there, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    const container = await mountAmid(dev);
+
+    await pickSetting(container, 'Runs on', 'Dev server');
+    expect(modelTrigger(container).textContent).toContain('Dev server');
+    expect(await hasProfileRow(container)).toBe(false);
+    await act(async () => {
+      typeIntoComposer(container, 'hello');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+
+    expect(window.geniro.getRepositorySource).toHaveBeenCalledWith('/proj');
+    expect(api.createChat.mock.calls[0]![0]).toEqual({
+      createChatDto: expect.objectContaining({
+        location: dev.location,
+        repositorySource: source,
+      }),
+    });
+    await clickEl(container.querySelector('button[aria-label="New chat"]')!);
+    expect(modelTrigger(container).textContent).not.toContain('Dev server');
+  });
+
+  it('asks the server about the chat’s folder, and offers no terminal of this Mac', async () => {
+    api.listChats.mockResolvedValue([there]);
+    const callMachine = vi.fn(() => new Promise<never>(() => {}));
+    window.geniro.callMachine =
+      callMachine as unknown as typeof window.geniro.callMachine;
+    const getChangesSince = vi.fn(() => new Promise<never>(() => {}));
+    window.geniro.getChangesSince = getChangesSince;
+    const onFolderChange = vi.fn();
+    const container = await mount(
+      makeClient().client,
+      undefined,
+      { onFolderChange, onToggleTerminal: vi.fn() },
+      amid(dev),
+    );
+    await clickRun(container, 'My chat');
+
+    expect(callMachine).toHaveBeenCalledWith('dev', 'getChangesSince', [
+      there.cwd,
+      there.startSha,
+      false,
+      [],
+    ]);
+    expect(getChangesSince).not.toHaveBeenCalled();
+    expect(onFolderChange).not.toHaveBeenCalledWith(there.cwd);
+    expect(container.querySelector('[data-slot="machine-line"]')).toBeNull();
+  });
+
+  it('says why a silent server’s chat can only be read, and deletes no more than this Mac’s copy', async () => {
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(
+          params?.scope === 'archived'
+            ? [{ ...there, archivedAt: 'then' }]
+            : [there],
+        ),
+    );
+    api.deleteChat.mockResolvedValue({ deleted: true });
+    const container = await mountAmid({
+      ...dev,
+      state: 'no-answer',
+      silentSince: there.machine!.heardAt,
+    });
+    await clickRun(container, 'My chat');
+    expect(
+      container.querySelector('[data-slot="machine-line"]')?.textContent,
+    ).toContain('Dev server does not answer');
+
+    await pickScope(container, 'Archive');
+    const row = container
+      .querySelector('button[aria-label="Unarchive My chat"]')!
+      .closest('li')!;
+    await act(async () => {
+      row.dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      );
+    });
+    await clickEl(
+      [...document.querySelectorAll('[role="option"]')].find(
+        (option) => option.textContent?.trim() === 'Delete permanently',
+      )!,
+    );
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Remove from this Mac only');
+    await clickEl(
+      [...dialog.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Remove',
+      )!,
+    );
+    expect(api.deleteChat).toHaveBeenCalledWith({ runId: 'r1', copy: 'only' });
   });
 });

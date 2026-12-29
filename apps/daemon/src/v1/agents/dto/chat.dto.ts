@@ -732,6 +732,16 @@ export class UnarchiveRunQueryDto extends createZodDto(
   unarchiveRunQuerySchema,
 ) {}
 
+export const deleteRunQuerySchema = z.object({
+  copy: z
+    .literal('only')
+    .optional()
+    .describe(
+      'Of a chat that runs on another machine: only what this Geniro keeps of it goes, and the machine is not asked',
+    ),
+});
+export class DeleteRunQueryDto extends createZodDto(deleteRunQuerySchema) {}
+
 export const searchChatQuerySchema = z.object({
   /**
    * What to look for. Split into terms by `searchTerms`, ALL of which a row

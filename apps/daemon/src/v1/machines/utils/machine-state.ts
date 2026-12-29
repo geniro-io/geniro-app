@@ -48,7 +48,7 @@ export function machineOf(state: MachineState): RunMachine {
   };
 }
 
-/** What a chat's row says of this Mac alone, whatever machine it runs on. */
+/** What a chat's row says of this Mac alone, whatever machine it runs on. The archive is on both, and here also without its machine once that was removed. */
 export const MAC_FIELDS = [
   'location',
   'project',
@@ -62,6 +62,7 @@ export const MAC_FIELDS = [
   'notes',
   'seenAt',
   'lastReadRootSeq',
+  'archivedAt',
 ] as const;
 
 /** What a machine said of a chat, under what this Mac keeps of it. */

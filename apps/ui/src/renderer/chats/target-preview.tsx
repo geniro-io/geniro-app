@@ -8,6 +8,7 @@ import { cn } from '../components/ui/utils';
 import { ValueRowFact, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
 import { approvalWords, connectionsWords } from '../teams/member-words';
+import { placeNameAt, useMachinePlaces } from './machine-places';
 import { configDirName } from './settings-attention';
 import { savedAgentFace } from './target-list';
 import {
@@ -179,6 +180,7 @@ export function AgentPreviewFacts({
   configProfiles?: readonly ConfigProfile[];
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
+  const place = placeNameAt(useMachinePlaces(), agent.location);
   const { configDir } = agent.agent;
   const model = useModelDisplayName(
     agentsApi,
@@ -194,11 +196,12 @@ export function AgentPreviewFacts({
           value={agentShortName(identities, agent.agent.agent)}
         />
         <ValueRowFact label="Model" value={model ?? 'Default model'} />
+        {place === null ? null : <ValueRowFact label="Runs on" value={place} />}
         <ValueRowFact
           label="Permissions"
           value={approvalWords(agent.agent.approval)}
         />
-        {configDir === undefined ? null : (
+        {configDir === undefined || place !== null ? null : (
           <ValueRowFact
             label="Account"
             value={configDirName(configDir, configProfiles)}

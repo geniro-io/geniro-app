@@ -126,6 +126,8 @@ export function captureRunConfig(input: {
   approval: string | null;
   /** The model and approvals picked for one chat with a saved agent. */
   agentPicks?: { model: string | null; approval: string | null } | null;
+  /** The place picked for the chat (`RunDto.location`); undefined leaves an agent its own. */
+  location?: string | null;
   /** The project the composer's run would be bound to by choice, or null. */
   projectId: string | null;
 }): RunConfigDraft {
@@ -153,6 +155,9 @@ export function captureRunConfig(input: {
         : null,
     // Every target binds a project as a chat does: it reaches every member.
     projectId: input.projectId,
+    ...(input.location === undefined || input.target === PROJECT_TARGET
+      ? {}
+      : { location: input.location }),
   };
 }
 
@@ -191,6 +196,8 @@ export interface AppliedRunConfig {
    * value the daemon would reject.
    */
   approval: ChatApprovalMode | null;
+  /** Where its chat runs (`RunDto.location`); undefined leaves a saved agent its own place. */
+  location: string | null | undefined;
   /** The branch to switch the folder to, or null to take what is checked out. */
   branch: string | null;
   /**
@@ -246,6 +253,7 @@ export function applyRunConfig(
       (cli || agent) && own && isChatApprovalMode(config.approval)
         ? config.approval
         : null,
+    location: own ? config.location : undefined,
     branch: config.branch,
     projectId: config.projectId ?? null,
     prompt: config.prompt?.trim() ? config.prompt : null,

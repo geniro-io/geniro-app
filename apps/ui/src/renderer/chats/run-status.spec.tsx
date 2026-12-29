@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import { formatDayAndClock } from './relative-time';
 import {
   activityAfterAnnounce,
   displayRunStatus,
   heldAfterAnnounce,
   isSettledRunStatus,
+  rowStateOf,
   RUN_STATUS_META,
   runRowStatus,
   type RunStatusKind,
@@ -13,6 +15,23 @@ import {
   threadStatusPhrase,
   threadWaitsOf,
 } from './run-status';
+
+describe('a thread whose machine does not answer', () => {
+  const silentSince = '2026-12-29T10:02:00.000Z';
+
+  it('says so with the last state it heard, never that the agent works now', () => {
+    const reading = { status: 'running', silentSince } as const;
+    const said = `Working as of ${formatDayAndClock(silentSince)}`;
+    expect(threadStatusPhrase(reading)).toBe(`No answer. ${said}`);
+    expect(rowStateOf(reading)).toEqual({ word: 'No answer', text: said });
+  });
+
+  it('leaves a thread that had ended as it ended', () => {
+    expect(threadStatusPhrase({ status: 'completed', silentSince })).toBe(
+      threadStatusPhrase({ status: 'completed' }),
+    );
+  });
+});
 
 describe('displayRunStatus', () => {
   it('reports a live turn as running even when the row still says completed', () => {

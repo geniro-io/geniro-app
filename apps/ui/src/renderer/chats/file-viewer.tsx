@@ -34,8 +34,8 @@ import {
   describeDaemonError,
   readableDaemonError,
 } from '../daemon-api';
+import { useFoldersElsewhere, useFoldersOnMachine } from '../folder-host';
 import { formatBytes } from '../format-bytes';
-import { isRemoteRuntime } from '../remote/remote-session';
 import { fileKindOf } from './file-link';
 import { markHiddenChars } from './hidden-char-marks';
 import { LocalFileReaderContext } from './local-file-reader';
@@ -219,7 +219,9 @@ export function FileViewerDialog({
       className={narrow ? 'w-fit' : undefined}
     />
   ) : null;
-  const onMac: Partial<MenuItem> = isRemoteRuntime()
+  const elsewhere = useFoldersElsewhere();
+  const onMachine = useFoldersOnMachine();
+  const onMac: Partial<MenuItem> = elsewhere
     ? { disabled: true, hint: 'On your Mac' }
     : {};
   const menu: MenuItem[] =
@@ -227,8 +229,10 @@ export function FileViewerDialog({
       ? []
       : [
           { value: 'path', label: 'Copy path' },
-          { value: 'finder', label: 'Show in Finder', ...onMac },
-          ...(text === null
+          ...(onMachine
+            ? []
+            : [{ value: 'finder', label: 'Show in Finder', ...onMac }]),
+          ...(text === null || onMachine
             ? []
             : [{ value: 'editor', label: 'Open in editor', ...onMac }]),
         ];
@@ -244,7 +248,7 @@ export function FileViewerDialog({
         actions.openInEditor();
     }
   };
-  const finderAction = isRemoteRuntime() ? undefined : (
+  const finderAction = elsewhere ? undefined : (
     <Button type="button" variant="secondary" onClick={actions.showInFinder}>
       <FolderOpen aria-hidden />
       Show in Finder
@@ -328,8 +332,8 @@ export function FileViewerDialog({
               icon={<FileImage className="size-[20px] text-hint" />}
               heading="This picture can’t be shown here"
               sentence={
-                isRemoteRuntime()
-                  ? 'Geniro could not open it as a picture. Copy its path to find it on your Mac.'
+                elsewhere
+                  ? `Geniro could not open it as a picture. Copy its path to find it ${onMachine ? 'on its machine' : 'on your Mac'}.`
                   : 'Geniro could not open it as a picture. Show it in Finder to look at it.'
               }
               reason={reading.reason}
@@ -599,7 +603,7 @@ export function FileActions({
   editable: boolean;
 }): React.JSX.Element {
   const { showInFinder, openInEditor, failure } = useFileActions(path);
-  if (isRemoteRuntime()) {
+  if (useFoldersElsewhere()) {
     return (
       <CopyButton
         text={path}

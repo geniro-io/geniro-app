@@ -157,6 +157,8 @@ export interface RunConfig {
    * null leaves it to the folder; an id naming a deleted project reads as null.
    */
   projectId?: string | null;
+  /** The daemon's `location`: a machine of {@link Settings.machines}, or null for this Mac. Absent leaves a saved agent its own place. */
+  location?: string | null;
   /** Put into an empty message box when the configuration is picked; never sent by itself. */
   prompt?: string;
 }

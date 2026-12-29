@@ -299,6 +299,8 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
 const OWNER_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'createAccessKey',
   'createConfigProfileDir',
+  'getGitHead',
+  'getChangesTotals',
   'readFileLines',
   'switchBranch',
   'pullBranch',

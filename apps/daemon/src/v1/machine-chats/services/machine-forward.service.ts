@@ -136,7 +136,8 @@ export class MachineForwardService {
 
   /**
    * An archive, its undoing or a delete, done there with the chat's folder. A
-   * chat gone there already leaves nothing to do but with the copy.
+   * chat gone there already, or of a machine the user removed, leaves nothing
+   * to do but with the copy.
    */
   async file(request: ChatRequest): Promise<void> {
     const { runId } = request;
@@ -205,6 +206,9 @@ export class MachineForwardService {
     const open = this.links.open(machineId);
     if (open !== null) {
       return open;
+    }
+    if (orGone && this.links.isRemoved(machineId)) {
+      return null;
     }
     const [wire] = await this.chats.runWiresOf([runId]);
     if (wire?.machine?.gone === true) {

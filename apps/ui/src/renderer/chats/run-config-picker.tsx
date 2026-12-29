@@ -52,6 +52,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import type { ProjectTargetRef } from '../projects/use-projects';
 import { targetLabel, targetOf } from '../tasks/task-target';
+import { agentsApiAt } from './agents-api-at';
 import { AgentsApiContext } from './agents-api-context';
 import { ApprovalModeSelect, PLAN_WITHHELD } from './approval-mode-select';
 import { APPROVAL_PHRASE } from './approval-phrase';
@@ -66,6 +67,7 @@ import {
 } from './composer-values';
 import { folderName, shortenPath } from './directory-select';
 import { FolderSelect } from './folder-select';
+import { PlaceSelect } from './place-select';
 import { ProjectSelect } from './project-select';
 import type { RunConfigDraft } from './run-config';
 import {
@@ -74,12 +76,14 @@ import {
   moveRunConfig,
   runConfigRefusal,
 } from './run-config';
-import { outOfPlaceIn, targetInProject } from './target-options';
+import { offersPlace } from './runs-on-row';
+import { agentAppsOf, outOfPlaceIn, targetInProject } from './target-options';
 import type { TargetTeam } from './target-select';
 import { TargetSelect } from './target-select';
 import { useAgentModels } from './use-agent-models';
 import { useGitInfo } from './use-git-info';
 import { useModelDisplayName } from './use-model-display-name';
+import { usePlacing } from './use-new-chat-place';
 
 /** A draft for a composer with no folder yet — the folder chip asks for one. */
 const EMPTY_DRAFT: RunConfigDraft = blankRunConfigDraft();
@@ -94,6 +98,7 @@ const WORKERS_OWN_SETTINGS = {
   modelParameters: {},
   approval: null,
   configDir: null,
+  location: undefined,
 } satisfies Partial<RunConfigDraft>;
 
 /** Whom a configuration can start, to name them. */
@@ -813,6 +818,26 @@ export function RunConfigEditor({
   const agent =
     agents.find((entry) => entry.id === savedAgentIdOf(draft.target)) ?? null;
   const kind = targetAgentKind(draft.target);
+  const { location, runsOn } = usePlacing({
+    savedAgent: agent,
+    agents: agentAppsOf(draft.target, { agents, teams }),
+    picked: draft.location,
+    onPick: (next) => set({ location: next }),
+  });
+  const placeRow = offersPlace(runsOn) ? (
+    <SettingsPanelRow label="Runs on">
+      <PlaceSelect
+        runsOn={runsOn}
+        {...(agent === null
+          ? {}
+          : {
+              inherited: 'Same as agent',
+              picked: draft.location !== undefined,
+              onReset: () => set({ location: undefined }),
+            })}
+      />
+    </SettingsPanelRow>
+  ) : null;
   const choice = {
     agent: kind,
     model: draft.model,
@@ -880,7 +905,7 @@ export function RunConfigEditor({
               // invisibly: their rows disappear, and a value the user can
               // neither see nor edit would still be saved.
               isCliTarget(target) && cli
-                ? set({ target })
+                ? set({ target, location: undefined })
                 : set({ target, ...WORKERS_OWN_SETTINGS })
             }
           />
@@ -929,11 +954,12 @@ export function RunConfigEditor({
             }}
           />
         </SettingsPanelRow>
+        {placeRow}
         {agent === null ? null : (
           <>
             <SettingsPanelRow label="Model">
               <AgentModelSelect
-                agentsApi={agentsApi}
+                agentsApi={agentsApiAt(agentsApi, location)}
                 agent={agent}
                 value={draft.model}
                 onChange={(model) => set({ model })}
@@ -987,6 +1013,7 @@ export function RunConfigEditor({
                 capabilitiesLoading={capabilitiesLoading}
                 recentConfigDirs={recentConfigDirs}
                 configProfiles={configProfiles}
+                location={location}
               />
             </SettingsPanelRow>
           </>

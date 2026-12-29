@@ -7,6 +7,7 @@ import type {
 } from '../../shared/contracts';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useWhenBack } from '../components/use-retried-read';
+import { type FolderHost, THIS_COMPUTER } from '../folder-host';
 import { type ChangesSummary, summarizeAcrossFolders } from './changes-tree';
 import type { FolderReading } from './use-changes-source';
 
@@ -107,6 +108,7 @@ export function useChatChanges(
   startSha: string | null,
   workFolders: readonly string[] = [],
   pullRequests: readonly ChangesPullRequest[] = [],
+  host: FolderHost = THIS_COMPUTER,
 ): ChatChanges {
   // Callers rebuild the array every render; the key is what stays stable.
   const foldersKey = workFolders.join('\0');
@@ -172,34 +174,32 @@ export function useChatChanges(
       setError(null);
       const folders = foldersKey === '' ? [] : foldersKey.split('\0');
       void Promise.all([
-        window.geniro.getChangesSince(cwd, startSha, false, pullRequests),
+        host.getChangesSince(cwd, startSha, false, pullRequests),
         Promise.all(
           folders.map((folder) =>
-            window.geniro
-              .getChangesSince(folder, startSha, true, pullRequests)
-              .then(
-                (result) =>
-                  // A worktree removed since it was listed, or one git cannot
-                  // read (an empty list with a reason), simply has nothing to
-                  // add — the run folder's own reading is the one whose failure
-                  // the dialog explains.
-                  result.changes.length > 0
-                    ? {
-                        entry: {
-                          folder,
-                          changes: result.changes,
-                          upstreamBase: result.upstreamBase,
-                          baseSha: result.baseSha,
-                          pullRequest: result.pullRequest,
-                        },
-                        truncated: result.truncated,
-                      }
-                    : null,
-                () => {
-                  folderLost = true;
-                  return null;
-                },
-              ),
+            host.getChangesSince(folder, startSha, true, pullRequests).then(
+              (result) =>
+                // A worktree removed since it was listed, or one git cannot
+                // read (an empty list with a reason), simply has nothing to
+                // add — the run folder's own reading is the one whose failure
+                // the dialog explains.
+                result.changes.length > 0
+                  ? {
+                      entry: {
+                        folder,
+                        changes: result.changes,
+                        upstreamBase: result.upstreamBase,
+                        baseSha: result.baseSha,
+                        pullRequest: result.pullRequest,
+                      },
+                      truncated: result.truncated,
+                    }
+                  : null,
+              () => {
+                folderLost = true;
+                return null;
+              },
+            ),
           ),
         ),
       ])

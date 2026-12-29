@@ -70,6 +70,12 @@ import {
   withSelectedModel,
 } from './model-options';
 import { parameterLockReason } from './model-parameters';
+import {
+  LOCATION_ROW,
+  pickedPlace,
+  type RunsOn,
+  runsOnRow,
+} from './runs-on-row';
 import { configDirName } from './settings-attention';
 
 /**
@@ -241,6 +247,8 @@ export interface ModelSettingsSelectProps {
   configDirUnavailableReason?: string | null;
   /** A pick, or null from the "Default profile" row. Absent hides the axis. */
   onConfigDirChange?: (configDir: string | null) => void;
+  /** Where the agent works; with only this Mac to offer it draws no row. An account of this Mac is not offered elsewhere. */
+  runsOn?: RunsOn;
   /** Open the native directory dialog. Absent hides the axis. */
   onBrowseConfigDir?: () => void;
   /** Name a non-default profile on the chip itself, not only in its menu. */
@@ -713,7 +721,8 @@ export function modelSettingsRows(
     ),
     settingsLoading ? PENDING_AXES : null,
     approvalRow,
-    profileRow,
+    (p.runsOn?.location ?? null) === null ? profileRow : null,
+    runsOnRow(p.runsOn),
     axis(
       <Maximize2 />,
       'Context window',
@@ -783,6 +792,7 @@ const PRIMARY_SETTINGS = [
   PENDING_AXES.value,
   'axis:approval:',
   'axis:profile:',
+  LOCATION_ROW,
 ];
 
 /**
@@ -836,6 +846,9 @@ export function modelSettingsPick(
     onConfigDirChange,
     onBrowseConfigDir,
   } = p;
+  if (pickedPlace(p.runsOn, next)) {
+    return;
+  }
   const [kind, ...rest] = next.split(':');
   const tail = rest.join(':');
   if (kind === MODEL) {
@@ -978,6 +991,7 @@ export function ModelSettingsSelect(
     namedModelOnly = false,
     modelName = null,
     inherited,
+    runsOn,
   } = props;
   /**
    * The named profiles by VALUE — what a row reads off each one — so the memo
@@ -1029,6 +1043,7 @@ export function ModelSettingsSelect(
       // panels pass a fresh arrow on every render.
       onConfigDirChange !== undefined,
       onBrowseConfigDir !== undefined,
+      runsOn,
       models,
       model,
       efforts,

@@ -15,6 +15,8 @@ import {
   changedChoice,
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
+import { PlaceSelect } from '../chats/place-select';
+import { offersPlace, type RunsOn } from '../chats/runs-on-row';
 import type { PendingTexts } from '../components/committed-text';
 import { OwnValue, ValueRow, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
@@ -28,6 +30,12 @@ import { UnofferedApprovalNote } from './unoffered-approval-note';
 import type { MemberProfileSources } from './use-member-profile-sources';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
+
+/** Where a saved agent works. A team's member has none: a team works in one place. */
+export interface MemberPlace extends RunsOn {
+  /** It differs from the agent this one is based on. */
+  own: boolean;
+}
 
 /** Another CLI for the member: its model, profile and server switches belong to the one it leaves. */
 export function agentSwitchPatch(agent: AgentKind): MemberPatch {
@@ -61,6 +69,7 @@ export function MemberRunsOn({
   onPatch,
   onOpen,
   pendingTexts = null,
+  place = null,
 }: {
   agentsApi: DaemonApis['agents'] | null;
   capabilities: CapabilitiesDto | null;
@@ -75,6 +84,7 @@ export function MemberRunsOn({
   /** Opens a row's own page inside the panel. */
   onOpen: (view: MemberView) => void;
   pendingTexts?: PendingTexts | null;
+  place?: MemberPlace | null;
 }): React.JSX.Element {
   const approvalCapability = useMemo(
     () => capabilities?.approvals.find((entry) => entry.agent === member.agent),
@@ -121,8 +131,14 @@ export function MemberRunsOn({
           onBrowseConfigDir={onBrowseConfigDir}
           allowCustom
           pending={pendingTexts}
+          location={place?.location ?? null}
         />
       </div>
+      {place === null || !offersPlace(place) ? null : (
+        <div data-slot="member-place">
+          <PlaceSelect runsOn={place} rowLabel="Where" own={place.own} />
+        </div>
+      )}
       <ValueRow
         label="Backups"
         data-view="backups"

@@ -10,7 +10,10 @@ import {
   type TaskStartPlace,
 } from '../shared/contracts';
 import { detailOfFields } from '../shared/error-detail';
-import type { RepositorySource } from '../shared/machines';
+import {
+  MACHINE_START_TIMEOUT_MS,
+  type RepositorySource,
+} from '../shared/machines';
 import {
   SERVICE_SLOW,
   SERVICE_SLOW_AFTER_WRITE,
@@ -266,7 +269,7 @@ export function changedFilesLine(count: number | null): string {
 export async function startRunIn(
   deps: RunStartDeps,
   handle: DaemonHandle,
-  task: Pick<RunTask, 'taskId' | 'status'>,
+  task: Pick<RunTask, 'taskId' | 'status' | 'elsewhere'>,
   place: RunPlace,
   starter: RunStarter,
   prompt = '',
@@ -293,7 +296,10 @@ export async function startRunIn(
       ...(prompt.trim() === '' ? {} : { prompt: prompt.trim() }),
       ...snapshot,
     },
-    deps.fetchTimeoutMs,
+    // Only a person waits for the clone: a tick would hold every other start.
+    task.elsewhere === true && starter.startedBy === 'user'
+      ? MACHINE_START_TIMEOUT_MS
+      : deps.fetchTimeoutMs,
   );
 }
 

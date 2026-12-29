@@ -1928,6 +1928,7 @@ export class DaemonClient {
   private readonly runsChangedListeners = new Set<(runs: RunDto[]) => void>();
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
+  private readonly machinesChangedListeners = new Set<() => void>();
   private readonly appSettingsChangedListeners = new Set<() => void>();
   private readonly suggestedRepliesChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
@@ -2182,6 +2183,13 @@ export class DaemonClient {
         // TWIN PARSER of `notifications.gateway.ts`'s `sign_ins_changed`
         // emit: no payload — the listener re-reads the sign-ins it needs.
         for (const listener of this.signInsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'machines_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `machines_changed`
+        // emit: no payload — the listener re-reads the machines.
+        for (const listener of this.machinesChangedListeners) {
           listener();
         }
       }
@@ -2497,6 +2505,14 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every change of the user's machines and whether each answers, read over HTTP. */
+  onMachinesChanged(listener: () => void): () => void {
+    this.machinesChangedListeners.add(listener);
+    return () => {
+      this.machinesChangedListeners.delete(listener);
     };
   }
 

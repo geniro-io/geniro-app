@@ -412,10 +412,23 @@ describe('responseTimeoutFor', () => {
       ['GET', '/v1/plugins/deploys/run'],
       ['POST', '/v1/plugins/deploys/approve'],
       ['POST', '/v1/plugins/deploys/buttons/press'],
-      ['POST', '/v1/chats'],
+      ['GET', '/v1/chats'],
+      ['POST', '/v1/chats/r1/messages'],
     ] as const) {
       expect(responseTimeoutFor(method, path), `${method} ${path}`).toBe(
         DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
+      );
+    }
+  });
+
+  it('waits for a clone where a phone starts a chat', () => {
+    for (const path of [
+      '/v1/chats',
+      '/v1/teams/review-team/runs',
+      '/v1/agent-library/ada/runs',
+    ]) {
+      expect(responseTimeoutFor('POST', path), path).toBe(
+        DAEMON_RESPONSE_TIMEOUTS.chatStartMs,
       );
     }
   });

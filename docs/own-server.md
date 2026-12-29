@@ -2,44 +2,50 @@
 
 > Experimental.
 
-Geniro can live on a Linux machine of yours, without a window, and keep your agents working while the Mac is shut. You open it from **Settings → Machines** over your own SSH. There is no Geniro account and no server of ours in between.
+Geniro can live on a Linux machine of yours, without a window, and keep your agents working while the Mac is shut. You run one command there and paste the line it prints into **Settings → Machines** on the Mac. The way in is the server's own SSH: there is no Geniro account and no server of ours in between.
 
 What is on the server stays there: its chats, projects, agents and settings are its own, apart from your Mac's. A chat you start there from the Mac is in both lists.
 
 ## What you need
 
-- A machine with Ubuntu 24.04, 4 GB of memory and 10 GB of free disk, that you reach with `ssh` by a key, without typing a password.
-- A user on it for your agents, able to use `sudo` during the installation. Not `root`: Claude refuses to work without questions as root.
+- A machine with Ubuntu 24.04, 4 GB of memory and 10 GB of free disk, that you can sign in to over SSH in any way you like, by a password too.
+- A user on it who may use `sudo` during the installation, or `root`. As your own user, your agents work as you. As `root`, the installer makes a user `geniro` for them, without `sudo`, because Claude refuses to work without questions as root.
 
 The machine needs no open port but SSH. Geniro listens on its own loopback address only.
 
-## 1. Build the archive
+## 1. Run one command on the server
 
-There is no Linux download yet. Build it from this repository on your Mac:
+```bash
+curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/main/scripts/install.sh | bash
+```
+
+It takes the release for the server's processor, checks it against the published checksum, installs what is missing (`git`, `procps`, `openssh-client`), lets Codex start its sandbox, and puts Geniro under systemd, so it starts with the machine before anyone signs in.
+
+**Until a release with Linux archives is out** run this on your Mac instead, in a checkout of this repository. It builds the archive and installs it over your own `ssh`:
 
 ```bash
 pnpm install
-node scripts/build-server.mjs --arch x64       # or arm64, for an ARM server
+node scripts/server-install.mjs you@server
 ```
 
-It writes `release/server/geniro-server-<version>-linux-<arch>.tar.gz`, with its own Node inside.
+Both end with a line:
 
-## 2. Install it
-
-```bash
-scp release/server/geniro-server-*-linux-x64.tar.gz you@server:
-ssh you@server
+```text
+  geniro://geniro@203.0.113.7/tqtexl.JuPtEwzJ…Iv63U.9f3Kq1…Zt0
 ```
 
-On the server:
+## 2. Paste the line on your Mac
 
-```bash
-sudo apt install -y git procps
-tar -xzf geniro-server-*-linux-x64.tar.gz
-./geniro-server-*-linux-x64/install.sh
-```
+**Settings → Machines → Add machine**, paste, **Add**. The server is in the list under its own name; **⋯ → Rename…** changes it.
 
-It ends with `Geniro is running.`, once the new Geniro has answered. From then on Geniro starts with the machine, before anyone signs in. `geniro status` says how it is.
+- The line works once, for 15 minutes. Whoever pastes it first gets this server, so keep it to yourself. When it was used by somebody else, yours is refused and `geniro devices` on the server shows who came in.
+- A new line: `geniro connect` on the server. The one before stops working.
+- When the Mac cannot reach the server by the address in the line, the window asks how you reach it. Write what you type after `ssh`. A server the Mac has met before is found by itself. You can also name the address on the server: `geniro connect --address host:port`.
+- The server tries the whole way in before it prints the line. Where its SSH settings do not let a key or a tunnel through, it says which setting and prints none.
+
+**What the Mac may do with it.** It makes a key for this server alone, kept in its Keychain, and signs in as the same user your agents work as. The key opens no port but Geniro's. `geniro devices` lists the Macs let in, and `geniro devices remove <name>` shuts one out.
+
+**By your own SSH instead.** The same field takes an address you already reach by a key: `you@server`, or a `Host` from your `~/.ssh/config`. Use it for a jump host or Tailscale SSH. Geniro then uses your `ssh`, its keys and its settings, and keeps none of them.
 
 ## 3. Install and sign in to your agents
 
@@ -83,7 +89,7 @@ To show, follow and merge pull requests the server needs `gh`, signed in with `g
 
 ## 4. Open it from your Mac
 
-**Settings → Machines → Add machine**: a name, and the address as you type it after `ssh`, for example `you@server` or a `Host` from your `~/.ssh/config`. **Open** shows that Geniro in a window of its own. No code is asked for: your SSH key vouches for you, and this window has the same rights as the app on a Mac.
+**⋯ → Open window** shows that Geniro in a window of its own. No code is asked for: the way in vouches for you, and this window has the same rights as the app on a Mac.
 
 In a new chat choose **Folder → Choose folder…** and type the path on the server, for example `~/work/shelf`.
 
@@ -103,7 +109,7 @@ So does the board of the server: autopilot takes its next card, schedules run in
 | Update this app | The app on this Mac is too old for that Geniro. |
 | Another Geniro | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
 
-**Remove** forgets the machine on this Mac. The machine, its agents and its chats stay as they are. Chats you started there from the Mac stay in your list to read.
+**⋯ → Remove…** forgets the machine on this Mac and takes its key back from the server. When the server does not answer at that moment, shut the Mac out there with `geniro devices remove`. The machine, its agents and its chats stay as they are. Chats you started there from the Mac stay in your list to read.
 
 ## A phone
 
@@ -136,7 +142,7 @@ The connection lasts as long as the command. The rest is in [Chats from a progra
 
 ## Codex and its sandbox
 
-In **Ask**, **Accept edits** and **Plan** Codex runs commands inside a sandbox of its own. Ubuntu 24.04 stops it from starting until its AppArmor profile is loaded, and every command then fails:
+In **Ask**, **Accept edits** and **Plan** Codex runs commands inside a sandbox of its own. Ubuntu 24.04 stops it from starting until an AppArmor profile is loaded, and every command then fails. The installer loads that profile, and says so when it could not. By hand:
 
 ```bash
 sudo apt install -y bubblewrap apparmor-profiles
@@ -148,7 +154,7 @@ A new Codex chat says so above the message field while the sandbox does not star
 
 ## Update
 
-Build the new archive and repeat step 2. The chats and settings stay. A turn that was running goes on by itself after the restart.
+Run the command of step 1 again. The chats, the settings and the Macs let in stay. A turn that was running goes on by itself after the restart.
 
 The version before is kept until the new one has answered. If it does not answer within two minutes, the version before is started again. When the new one has already brought your data up to date, it is not: an older Geniro could damage newer data. The installer then says so and names the folder it is kept in.
 
@@ -159,10 +165,11 @@ sudo systemctl disable --now geniro
 sudo rm -rf /opt/geniro /usr/local/bin/geniro /etc/systemd/system/geniro.service
 ```
 
-Your chats stay in `~/.local/share/geniro` and the token in `~/.config/geniro` until you delete them. Revoke Claude's token in your Claude account and sign Codex out with `codex logout`.
+Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` too: they are the Macs let in. Your chats stay in `~/.local/share/geniro` and the token in `~/.config/geniro` until you delete them. Revoke Claude's token in your Claude account and sign Codex out with `codex logout`.
 
 ## Who can reach what
 
+- A Mac that was let in holds a key of its own for this server. It signs in as your user, without a terminal, and opens no port but Geniro's. Only its public half is on the server, in `~/.ssh/authorized_keys`; the other lines of that file are left as they are.
 - Whoever can sign in to the server as your user, or as root, can read its chats and use its agent logins and its git access.
 - Keys and tokens of MCP servers are kept in `~/.local/share/geniro/secrets.json`, a file only your user may read. A Linux server has no Keychain.
 - A program with a **Run chats** key can do on the server whatever its agents can. Only the fingerprint of a key is kept, in `~/.local/share/geniro/access-keys.json`.

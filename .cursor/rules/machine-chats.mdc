@@ -21,7 +21,7 @@ A chat with `Run.location = 'machine:<id>'` runs on that machine. This Mac keeps
 - A page is drawn from the copy. Its audio and video play from the copy too, or from the machine, a range at a time, while the copy lacks them (over 50 MB in all).
 - A picture, page or file that only a silent machine holds stands as **Stored on <its name>** (`components/stored-on.ts`), and is read again once the machine answers.
 - `act` is done there or refused with nothing written here. `read` falls back to the copy while the machine is silent. `both` is an archive, its undoing or a delete. The chat of a machine that was removed, or that deleted the chat, is put away here alone.
-- What this Mac does with a chat by itself, with no request to pass on (a card run again, stopped with its card, an old chat of a schedule or one the manager puts away), goes through `MachineActs.done` first. Calling `ChatService` or the executor on a copy writes nowhere or only here.
+- What this Mac does with a chat by itself, with no request to pass on (a card run again, stopped with its card, an old chat of a schedule or one the manager puts away), goes through `MachineActs.done` first, or `MachineActs.ask` where the machine's answer is needed. Calling `ChatService` or the executor on a copy writes nowhere or only here.
 - A paired phone's request goes on as a phone's: the machine judges it by the same rights (`x-geniro-via`). Never send one as the owner's.
 - What travels: the message with its files, the saved agent or team as this Mac resolved it, the project's instructions, the settings of the start. Never an account folder, a key, an MCP server or its switch, memory or knowledge.
 
@@ -34,5 +34,5 @@ A chat with `Run.location = 'machine:<id>'` runs on that machine. This Mac keeps
 ## The connection
 
 - Main holds the tunnels and the sessions and tells the daemon which machines there are and how each stands (`PUT /v1/machines/links`, in memory). The daemon keeps no address and stores no session.
-- One boundary on each side: `MachineClient` and `MachineLinks` in the daemon, `MachinesService` in main. Code beyond them knows a machine by its id, name and state, never that it is SSH.
+- One boundary on each side: `MachineClient` and `MachineLinks` in the daemon, `MachinesService` in main. Code beyond them knows a machine by its id, name and state, never that it is SSH (`MachineProvider`).
 - The formats of both sides are twins with a number (`MACHINE_EXCHANGE_FORMAT`). A change an older machine would misread raises it, and the machine reads **Needs update**.

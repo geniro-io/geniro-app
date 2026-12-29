@@ -10,7 +10,7 @@ node scripts/remote-stand/remote-stand.mjs list
 node scripts/remote-stand/remote-stand.mjs down one
 ```
 
-`up` prints one JSON line: the container, its address for **Add machine** and the folder of the `ssh` that reaches it. Start the Mac stand with that folder first on `PATH`:
+`up` prints one JSON line: the container, its SSH address, the folder of the `ssh` that reaches it and, with an archive, the line to paste into **Add machine** (it works for 15 minutes; `geniro connect --json --address 127.0.0.1:<port>` there makes another). `--bare` is a machine as it is rented out: `root` alone, without git, agents or a model. Start the Mac stand with that folder first on `PATH`:
 
 ```bash
 PATH="$HOME/.geniro-stands/remote/bin:$PATH" node scripts/stand/boot.mjs <worktree> --built
@@ -19,6 +19,12 @@ PATH="$HOME/.geniro-stands/remote/bin:$PATH" node scripts/stand/boot.mjs <worktr
 The key pair, the known hosts and that `ssh` live in `~/.geniro-stands/remote/`. Your own `~/.ssh` is never read.
 
 ## The whole way in one run
+
+```bash
+node scripts/remote-stand/line-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
+```
+
+One command on a bare machine, one line on the Mac: `scripts/install.sh` through a pipe (only the download is played), the line pasted into the real app on a stand, a line used twice, one past its time, one with another host key, a new line for the same server, an sshd that lets no key in, and Remove. Run it after a change to `main/machines/own-server/`, `src/server/connect/`, the daemon's `machine-keys/`, `scripts/install.sh` or `scripts/server/`.
 
 ```bash
 node scripts/remote-stand/flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz

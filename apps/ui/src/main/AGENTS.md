@@ -112,11 +112,14 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 ## Machines
 
-`main/machines/`: other Geniros of the user's, each opened over their own `ssh` (`network-constraints.md`, item 12). Chats of this Mac that run there: `machine-chats.md`.
+`main/machines/`: other Geniros of the user's, each reached over SSH (`network-constraints.md`, item 12). Chats of this Mac that run there: `machine-chats.md`.
+- A kind of machine is one `MachineProvider` (add, wayTo, remove) in a folder of its own and one line of `machine-providers.ts`. Nothing outside that folder knows how the machine is reached (`machine-boundaries.spec.ts`): the life of a connection (`MachineConnection`) sees a `MachineWay` alone.
+- `own-server/` has two ways in: a line of `geniro connect` and an address of the user's. A key of ours never enters main: the daemon puts it into an `ssh-agent` that lives for the start of one connection (`ssh-entry.ts`) and ends with the app however that ends. A key made for an add that then failed is deleted.
+- Adding the server that is in the list already changes how it is entered and keeps its name and chats; the key before is taken back there and here.
 - A machine is known by the `geniroId` it answered with when it was added, never by its address: SSH vouches for the machine, not for the Geniro behind the port. It is compared before a session is asked for and on every check.
 - One tunnel per machine, a child of this app whose far side reads our stdin, so it ends with the app however that ends. `ssh` opens no port of this Mac: it listens on a socket in a 0700 folder.
 - The window's port is the app's own (`machine-relay.ts`), the same every time, because the page's stored data belongs to an origin. Every connection asks who is at the other end before a byte of the window's goes there, and without a tunnel a page gets a waiting note and anything else is cut. So a session never reaches whatever took a port over. The other gateway holds its end: a connection it told of one launch of the daemon is cut, not carried on, once another runs (`toldOf` in `remote/gateway.ts`).
-- `SSH_LIMITS` turns off what the user's ssh config shares by itself: agent, screen, ticket, forwarded ports. Address, key and route stay theirs.
+- `SSH_LIMITS` turns off what the user's ssh config shares by itself: agent, screen, ticket, forwarded ports. For an address of theirs the key and the route stay theirs too; with a key of ours their config is not read at all.
 - Removing a machine aborts what is still under way (`Live.work`): every step checks the signal after its wait, before it saves, stores or opens anything, and a session it was about to store is forgotten with the machine.
 - What a machine answers goes through `machine-answers.ts`; no word of it becomes part of a command.
 - Main tells and asks its own windows alone, through `ownWindows()` (`own-windows.ts`), never `BrowserWindow.getAllWindows()`.
@@ -131,6 +134,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 - `server/electron.ts` stands in for `electron`: only what the shared code reads. A main-process module the server reaches must not need more of Electron than it has; what needs a screen answers a refusal that says so.
 - What the daemon is told of the settings comes from one module for both (`settings-pushes.ts`), and the work with no window open from another (_Background loops_).
 - No board may ever be open on a server, so there `BackgroundWork` also collects the worktree of a card just finished, and all of them by the hour. On a Mac the open board and a launch do.
+- `connect/`: `geniro connect`, `accept` and `devices`. The service alone writes `authorized_keys`, through `control.ts`. One line at a time, kept in memory: a restart closes it. The service signs a removed Mac out as well as taking its key.
 - `data-lock.ts` holds `<data>/server.lock` for the life of the process, taken before anything there is read or written: a second Geniro names the folder and leaves. The lock is SQLite's, so a killed process leaves none behind.
 - `server/imports.spec.ts` walks what the server imports and fails on a name `server/electron.ts` lacks.
 - Every channel keeps its `RemotePolicy`. `denyGuests` marks one refused to a paired device and answered to the owner of a server; `denyRemotely` stays refused to both. An owner never makes a request valid that its schema refuses.

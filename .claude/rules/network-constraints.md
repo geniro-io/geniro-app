@@ -58,6 +58,7 @@ No geniro backend, telemetry, account or sync. geniro never holds a credential o
 ## 2. geniro's own public release metadata and artifacts
 
 - Anonymous, from the project's own GitHub releases (`api.github.com`, `github.com`): `main/updater.ts`, `main/update-installer.ts`.
+- `scripts/install.sh`, run by the user: the Mac app, or on their Linux server its archive, refused when it differs from `SHA256SUMS.txt`.
 - The search model (`main/search-model/`): only the files the pinned manifest names, from its own pre-release tag of the same repository, only when the user turns search by meaning on or presses Update model, each checked against `SHA256SUMS.txt` and the manifest's sha256 before use.
 - The speech model (`main/speech-model/`): the same, from its own manifest and tag, only when the user presses Download, or Update when a newer Geniro pins another model. A download the app was quit under goes on at the next launch.
 - Hugging Face is reached only by the `model-assets` workflow (which never replaces a published file) and the dev-only `scripts/fetch-search-model.mjs`, never by the app.
@@ -141,9 +142,14 @@ User decision 2026-12-26. Mechanics: `plugins.md`.
 
 ## 12. The user's own machine, over the user's own SSH
 
-User decision 2026-12-28. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_, `machine-chats.md`.
+User decisions 2026-12-28 and 2026-12-29. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_, `machine-chats.md`.
 
-- Only machines the user added in Settings → Machines, at the address they typed, through their own `ssh` command, keys and configuration. Geniro reads, writes and keeps none of them, and never answers a question `ssh` asks (`BatchMode`). Such a connection forwards no agent, screen, ticket or port, whatever that configuration says.
+- Only machines the user added in Settings → Machines, through the `ssh` command, which never asks a question (`BatchMode`). A connection forwards no agent, screen, ticket or port of its own accord. No port but the server's sshd is ever opened for it.
+- Two ways in, never mixed:
+  - **A line of `geniro connect`.** It holds the server's address, its host key and a key that works once, for 15 minutes, and only for `geniro accept`. The host key is checked before anything is sent. The Mac hands in a key of Geniro's own, one per server, and goes in by it from then on: `-F /dev/null`, only that key, only that host key. The server holds it to Geniro's port (`restrict,port-forwarding,permitopen`).
+  - **An address the user typed.** Their own `ssh`, keys and configuration, of which Geniro reads, writes and keeps nothing.
+- For a line alone Geniro reads two things of the user's ssh: `ssh -G` and the lists of known hosts it names, to find under which address the Mac has met that host key. Nothing is written there.
+- `geniro connect` tries the whole way in on the server itself first, and prints no line where sshd refuses. Of `authorized_keys` it writes its own lines alone.
 - With no machine added nothing is run or checked.
 - The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
 - Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.

@@ -403,10 +403,16 @@ function placeSourceOf(
   source: RepositorySource | null | undefined,
   machine: string,
 ): PlaceSource {
-  if (!source?.repositoryUrl || source.ref === null) {
+  if (!source?.repositoryUrl) {
     throw new BadRequestException(
       'MACHINE_NO_REPOSITORY',
       `${machine} takes the code from the repository this folder calls origin, and there is none`,
+    );
+  }
+  if (source.ref === null) {
+    throw new BadRequestException(
+      'MACHINE_NO_BRANCH',
+      `${machine} starts from a branch at origin, and this folder names none. Check a branch out, then start again`,
     );
   }
   if (!source.pushed) {

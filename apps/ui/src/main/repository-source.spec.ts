@@ -82,8 +82,17 @@ it('starts a card from the default branch at origin, whatever is checked out her
     ref: 'main',
     pushed: true,
   });
+});
 
+it('starts a card from main at origin in a repository made here, which names no default branch', async () => {
   git(work, 'remote', 'set-head', 'origin', '--delete');
+
+  expect(await readRepositoryBase(work)).toMatchObject({
+    ref: 'main',
+    pushed: true,
+  });
+
+  git(work, 'update-ref', '-d', 'refs/remotes/origin/main');
   expect(await readRepositoryBase(work)).toMatchObject({
     ref: null,
     pushed: false,

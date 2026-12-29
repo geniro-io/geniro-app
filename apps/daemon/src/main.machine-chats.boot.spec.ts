@@ -519,6 +519,7 @@ describe('a chat of this Mac on the user’s server', () => {
     for (const [source, code] of [
       [{ ...SOURCE, pushed: false }, 'MACHINE_BRANCH_NOT_PUSHED'],
       [{ ...SOURCE, repositoryUrl: null }, 'MACHINE_NO_REPOSITORY'],
+      [{ ...SOURCE, ref: null }, 'MACHINE_NO_BRANCH'],
     ] as const) {
       const refused = await ask(mac, 'POST', '/v1/chats', {
         ...asked,

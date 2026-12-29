@@ -1,5 +1,5 @@
 import type { RepositorySource } from '../shared/machines';
-import { git } from './git-changes';
+import { defaultRemoteBranch, git } from './git-changes';
 import { READ_CONFIG } from './git-safe-config';
 
 /**
@@ -23,14 +23,13 @@ export async function readRepositorySource(
 export async function readRepositoryBase(
   dir: string,
 ): Promise<RepositorySource> {
-  const head = await read(dir, [
-    'symbolic-ref',
-    '-q',
-    '--short',
-    atOrigin('HEAD'),
-  ]);
-  const branch = head?.slice('origin/'.length) ?? null;
-  return sourceAt(dir, branch, branch === null ? null : atOrigin(branch));
+  const found = await defaultRemoteBranch(dir, READ_CONFIG);
+  const named =
+    found === atOrigin('HEAD')
+      ? await read(dir, ['symbolic-ref', '-q', found])
+      : found;
+  const branch = named?.slice(atOrigin('').length) ?? null;
+  return sourceAt(dir, branch, named);
 }
 
 async function sourceAt(

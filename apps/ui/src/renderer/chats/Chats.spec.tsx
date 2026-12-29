@@ -19802,7 +19802,7 @@ describe('Chats queued messages', () => {
       api.listChats.mockResolvedValue([
         { ...run1, status: 'completed', awaiting: 'question' },
       ]);
-      api.readRunState.mockReturnValue(new Promise(() => undefined));
+      api.readRunState.mockReturnValue(Promise.withResolvers<never>().promise);
       const { client } = makeClient();
       const container = await mount(client);
       await clickRun(container, 'My chat');

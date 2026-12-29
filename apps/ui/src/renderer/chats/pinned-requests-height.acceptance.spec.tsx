@@ -183,6 +183,52 @@ describe('a long draft under a pinned card', () => {
     expect(draftRoom()).toBe('43px');
   });
 
+  /** The draft's box: as tall as its text until the card leaves it less room. */
+  function measureDraft(text: number, tallest: number): HTMLTextAreaElement {
+    const draft = container.querySelector('textarea')!;
+    Object.defineProperties(draft, {
+      scrollHeight: { configurable: true, get: () => text },
+      clientHeight: {
+        configurable: true,
+        get: () =>
+          Math.min(text, tallest, Number.parseFloat(draftRoom()) || Infinity),
+      },
+    });
+    return draft;
+  }
+
+  it.each([
+    ['taller than its box', 294, 168, 126],
+    ['shown whole', 147, 168, 0],
+  ])(
+    'keeps the line being typed in view when a card takes the room of a draft %s',
+    (_, text, tallest, scrolled) => {
+      layOut(cramped());
+      show([]);
+      const draft = measureDraft(text, tallest);
+      draft.value = 'a long draft';
+      draft.focus();
+      draft.scrollTop = scrolled;
+
+      show([question]);
+
+      expect(draftRoom()).toBe('43px');
+      expect(draft.scrollTop).toBe(text);
+    },
+  );
+
+  it('leaves a draft being read from its start where it is', () => {
+    layOut(cramped());
+    show([]);
+    const draft = measureDraft(294, 168);
+    draft.focus();
+    draft.scrollTop = 20;
+
+    show([question]);
+
+    expect(draft.scrollTop).toBe(20);
+  });
+
   /** A question standing `questionTop` down the cards, under a block of `region` px. */
   function layOutAsked({
     measures,

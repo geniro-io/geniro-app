@@ -5843,6 +5843,12 @@ export interface AdapterConfig {
      */
     readonly loginUrlPattern: RegExp | null;
     /**
+     * Where the page of the ACCOUNT's sign-in stands, read out of the binary. A
+     * sign-in run on a server has its page opened on the user's Mac, and there
+     * no address but these is opened.
+     */
+    readonly loginHosts: readonly string[];
+    /**
      * The one-time code the user types on the sign-in page, for a CLI that
      * prints one (codex `login --device-auth`): its first group is the code.
      */

@@ -16,6 +16,7 @@ function step(
     note: null,
     fix: null,
     page: null,
+    asksCode: false,
     actions: [],
     ...rest,
   };
@@ -74,7 +75,8 @@ const BROWSER = setup([
   OWNER,
   step('codex', 'Codex', 'working', {
     note: 'Waiting for your browser',
-    page: 'https://auth.openai.com/',
+    page: 'http://127.0.0.1:1455/start/0',
+    asksCode: true,
     actions: [{ kind: 'cancel', label: 'Cancel' }],
   }),
 ]);
@@ -85,7 +87,10 @@ const meta = {
   args: {
     machine: { name: 'Home server', status: 'ready', problem: null },
     remote: false,
-    onPress: async () => undefined,
+    controls: {
+      press: async () => undefined,
+      giveCode: async () => undefined,
+    },
     onClose: () => undefined,
   },
   render: (args) => (

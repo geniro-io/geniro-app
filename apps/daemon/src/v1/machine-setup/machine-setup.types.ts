@@ -32,8 +32,11 @@ export const SetupRowSchema = z
       .string()
       .nullable()
       .describe(
-        'The sign-in page, while the browser of this Mac is waited for',
+        'Leads to the sign-in page, while the browser of this Mac is waited for',
       ),
+    asksCode: z
+      .boolean()
+      .describe('A code the sign-in page may show is taken now'),
     actions: z.array(SetupActionSchema),
   })
   .meta({ id: 'SetupRow' });
@@ -57,6 +60,12 @@ export const SetupPressSchema = z.object({
   row: z.string().min(1).max(60),
   kind: SetupActionSchema.shape.kind,
 });
+/** The code the sign-in page showed. */
+export const SetupCodeSchema = z.object({
+  row: SetupPressSchema.shape.row,
+  code: z.string().trim().min(1).max(4_000),
+});
+export type SetupCode = z.infer<typeof SetupCodeSchema>;
 export type SetupPress = z.infer<typeof SetupPressSchema>;
 
 /** What a machine says of the sign-ins there. TWIN of itself: both ends run this code. */

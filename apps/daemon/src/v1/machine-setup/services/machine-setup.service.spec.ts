@@ -100,7 +100,12 @@ class Server {
     status: 'waiting',
     returned: null as string | null,
     deaf: false,
+    url: 'https://vendor.test/own',
+    code: null as string | null,
+    /** What the CLI makes of the browser's answer. */
+    ends: 'succeeded',
   };
+  cancelled = false;
 
   call(channel: string, [arg]: readonly unknown[]): unknown {
     this.requireAnswer();
@@ -185,18 +190,31 @@ class Server {
         throw new Error('The sign-in there did not take the answer.');
       }
       this.signIn.returned = (body as { query: string }).query;
-      this.signIn.status = 'succeeded';
-      this.standing = 'own';
-      this.held = null;
+      this.end(this.signIn.ends);
+    }
+    if (path.endsWith('/code')) {
+      this.signIn.code = (body as { code: string }).code;
+      this.end('succeeded');
+    }
+    if (path.endsWith('/cancel')) {
+      this.cancelled = true;
     }
     return {
       id: 's1',
       agent: AgentKind.Claude,
       status: this.signIn.status,
-      message: null,
-      url: 'https://vendor.test/own',
-      returnsTo: { port: 45_917, path: '/callback' },
+      message: this.signIn.status === 'failed' ? 'The code was refused.' : null,
+      url: this.signIn.url,
+      returnsTo: { host: 'localhost', port: 45_917, path: '/callback' },
     };
+  }
+
+  private end(status: string): void {
+    this.signIn.status = status;
+    if (status === 'succeeded') {
+      this.standing = 'own';
+      this.held = null;
+    }
   }
 
   private requireAnswer(): void {
@@ -279,7 +297,10 @@ describe('MachineSetup', () => {
       {
         all: () => new Map(known.map(({ agent }) => [agent, null])),
         for: (kind: AgentKind) => ({
-          getConfig: () => ({ identity: { shortName: kind } }),
+          getConfig: () => ({
+            identity: { shortName: kind },
+            auth: { loginHosts: ['vendor.test'] },
+          }),
         }),
       } as unknown as AgentAdapterRegistry,
       browser,
@@ -451,13 +472,13 @@ describe('MachineSetup', () => {
     connect('one');
     await settled('one');
     browser.mockImplementation(async () => {
-      await (
-        await fetch('http://127.0.0.1:45917/callback?code=c1&state=s1')
-      ).text();
+      void fetch('http://127.0.0.1:45917/callback?code=c1&state=s1');
     });
     setup.press('one', { row: 'claude', kind: 'sign-in' });
     await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
-    expect(browser).toHaveBeenCalledWith('https://vendor.test/own');
+    expect(browser).toHaveBeenCalledWith(
+      expect.stringMatching(/^http:\/\/127\.0\.0\.1:45917\/start\/\w+$/),
+    );
     expect(servers.get('one')!.signIn.returned).toBe('code=c1&state=s1');
     expect(login.asked).toBe(0);
   });
@@ -470,7 +491,7 @@ describe('MachineSetup', () => {
     await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
     await settled('one');
     browser.mockImplementation(async () => {
-      await (await fetch('http://127.0.0.1:45917/callback?code=c1')).text();
+      void fetch('http://127.0.0.1:45917/callback?code=c1');
     });
     setup.press('one', { row: 'claude', kind: 'sign-in' });
     await vi.waitFor(() =>
@@ -480,6 +501,78 @@ describe('MachineSetup', () => {
         actions: [{ kind: 'sign-in' }],
       }),
     );
+  });
+
+  it('opens nothing a server names but a page of that vendor', async () => {
+    const server = servers.get('one')!;
+    connect('one');
+    await settled('one');
+    for (const url of ['https://other.test/own', 'file:///Applications']) {
+      server.signIn.url = url;
+      server.cancelled = false;
+      setup.press('one', { row: 'claude', kind: 'sign-in' });
+      await vi.waitFor(() => expect(server.cancelled).toBe(true));
+      await vi.waitFor(() =>
+        expect(rows('one').claude).toMatchObject({
+          state: 'needs-you',
+          note: expect.stringContaining('nothing was opened') as string,
+          page: null,
+        }),
+      );
+      await settled('one');
+    }
+    expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('opens the page a CLI comes up with later too, and waits for the browser there', async () => {
+    const server = servers.get('one')!;
+    connect('one');
+    await settled('one');
+    setup.press('one', { row: 'claude', kind: 'sign-in' });
+    await vi.waitFor(() => expect(browser).toHaveBeenCalledTimes(1));
+    browser.mockImplementation(async (own) => {
+      const { headers } = await fetch(own, { redirect: 'manual' });
+      expect(headers.get('location')).toBe('https://vendor.test/late');
+      void fetch('http://[::1]:45917/callback?code=late');
+    });
+    server.signIn.url = 'https://vendor.test/late';
+    await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
+    expect(server.signIn.returned).toBe('code=late');
+  });
+
+  it('takes the code a page shows to the CLI that asks for one', async () => {
+    const server = servers.get('one')!;
+    server.signIn.status = 'needs_code';
+    connect('one');
+    await settled('one');
+    const code = { row: 'claude', code: 'c0de' };
+    await expect(setup.giveCode('one', code)).rejects.toThrow('no code now');
+    setup.press('one', { row: 'claude', kind: 'sign-in' });
+    await vi.waitFor(() => expect(rows('one').claude!.asksCode).toBe(true));
+    await setup.giveCode('one', code);
+    await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
+    expect(server.signIn.code).toBe('c0de');
+    expect(rows('one').claude!.asksCode).toBe(false);
+  });
+
+  it('believes the CLI, not the browser that came back: neither says it worked when it did not', async () => {
+    const server = servers.get('one')!;
+    server.signIn.ends = 'failed';
+    connect('one');
+    await settled('one');
+    let said = '';
+    browser.mockImplementation(async () => {
+      void fetch('http://127.0.0.1:45917/callback?code=bad')
+        .then((page) => page.text())
+        .then((text) => {
+          said = text;
+        });
+    });
+    setup.press('one', { row: 'claude', kind: 'sign-in' });
+    await vi.waitFor(() =>
+      expect(rows('one').claude!.note).toBe('The code was refused.'),
+    );
+    await vi.waitFor(() => expect(said).toContain('Not signed in'));
   });
 
   it('stops waiting for the browser when the user gives up', async () => {

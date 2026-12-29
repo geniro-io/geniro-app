@@ -887,6 +887,12 @@ export class ClaudeAdapter extends AgentAdapter {
         loginCodePromptMarkers: CLAUDE_LOGIN_CODE_PROMPT_MARKERS,
         // Its authorization URL is the first link it prints.
         loginUrlPattern: null,
+        loginHosts: [
+          'claude.com',
+          'claude.ai',
+          'platform.claude.com',
+          'console.anthropic.com',
+        ],
         expiredMarkers: CLAUDE_AUTH_EXPIRED_MARKERS,
         /**
          * MEASURED twice, and the two readings are why this is a pattern rather

@@ -16,6 +16,14 @@ export function standOpenAi(): { issuer: string; api: string } | null {
   return { issuer: origin, api: `${origin}/v1` };
 }
 
+/** No name on the internet can be this one (RFC 6761). */
+const STAND_SIGN_IN_HOST = 'sign-in.example.test';
+
+/** Where the sign-in pages of a CLI stand; a stand plays them all at one more. */
+export function signInHosts(vendor: readonly string[]): readonly string[] {
+  return environment.standMode ? [...vendor, STAND_SIGN_IN_HOST] : vendor;
+}
+
 /** Whether the installers of agent apps may be fetched: a stand with no fakes has a machine fetch none. */
 export function mayInstallAgents(): boolean {
   return !environment.standMode || environment.standVendors !== null;

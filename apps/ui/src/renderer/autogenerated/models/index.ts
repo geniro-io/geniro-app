@@ -10534,6 +10534,12 @@ export type GeniroToolsMode = typeof GeniroToolsMode[keyof typeof GeniroToolsMod
 export interface GivenLoginDto {
     /**
      * 
+     * @type {string}
+     * @memberof GivenLoginDto
+     */
+    term: string;
+    /**
+     * 
      * @type {any}
      * @memberof GivenLoginDto
      */
@@ -14976,6 +14982,12 @@ export type LoginSessionDtoOvertakenByEnum = typeof LoginSessionDtoOvertakenByEn
 export interface LoginSessionDtoReturnsTo {
     /**
      * 
+     * @type {string}
+     * @memberof LoginSessionDtoReturnsTo
+     */
+    host: LoginSessionDtoReturnsToHostEnum;
+    /**
+     * 
      * @type {number}
      * @memberof LoginSessionDtoReturnsTo
      */
@@ -14987,6 +14999,18 @@ export interface LoginSessionDtoReturnsTo {
      */
     path: string;
 }
+
+
+/**
+ * @export
+ */
+export const LoginSessionDtoReturnsToHostEnum = {
+    Localhost: 'localhost',
+    _127001: '127.0.0.1',
+    _1: '[::1]'
+} as const;
+export type LoginSessionDtoReturnsToHostEnum = typeof LoginSessionDtoReturnsToHostEnum[keyof typeof LoginSessionDtoReturnsToHostEnum];
+
 /**
  * 
  * @export
@@ -14999,6 +15023,12 @@ export interface LoginsForgottenDto {
      * @memberof LoginsForgottenDto
      */
     unconfirmed: Array<string>;
+    /**
+     * Sign-ins that could not be erased there; asking again tries again
+     * @type {Array<string>}
+     * @memberof LoginsForgottenDto
+     */
+    left: Array<string>;
 }
 /**
  * 
@@ -15006,6 +15036,12 @@ export interface LoginsForgottenDto {
  * @interface LoginsThereDto
  */
 export interface LoginsThereDto {
+    /**
+     * Said back with a sign-in: one given in an earlier term is late
+     * @type {string}
+     * @memberof LoginsThereDto
+     */
+    term: string;
     /**
      * CLIs installed there
      * @type {Array<AgentKind>}
@@ -29748,6 +29784,25 @@ export type SetupActionKindEnum = typeof SetupActionKindEnum[keyof typeof SetupA
 /**
  * 
  * @export
+ * @interface SetupCodeDto
+ */
+export interface SetupCodeDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupCodeDto
+     */
+    row: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetupCodeDto
+     */
+    code: string;
+}
+/**
+ * 
+ * @export
  * @interface SetupPressDto
  */
 export interface SetupPressDto {
@@ -29819,6 +29874,12 @@ export interface SetupRow {
      * @memberof SetupRow
      */
     page: string | null;
+    /**
+     * A code the sign-in page may show is taken now
+     * @type {boolean}
+     * @memberof SetupRow
+     */
+    asksCode: boolean;
     /**
      * 
      * @type {Array<SetupAction>}

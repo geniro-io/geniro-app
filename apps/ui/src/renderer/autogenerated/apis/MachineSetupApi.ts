@@ -20,6 +20,7 @@ import type {
   LoginsThereDto,
   MachineSetupsDto,
   OwnerClockDto,
+  SetupCodeDto,
   SetupPressDto,
 } from '../models/index';
 
@@ -30,6 +31,11 @@ export interface MachineSetupApiGiveMachineClockRequest {
 export interface MachineSetupApiGiveMachineLoginRequest {
     id: string;
     givenLoginDto: GivenLoginDto;
+}
+
+export interface MachineSetupApiGiveMachineSetupCodeRequest {
+    machineId: string;
+    setupCodeDto: SetupCodeDto;
 }
 
 export interface MachineSetupApiPressMachineSetupRequest {
@@ -185,6 +191,60 @@ export class MachineSetupApi extends runtime.BaseAPI {
      */
     async giveMachineLogin(requestParameters: MachineSetupApiGiveMachineLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.giveMachineLoginRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * 
+     */
+    async giveMachineSetupCodeRaw(requestParameters: MachineSetupApiGiveMachineSetupCodeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['machineId'] == null) {
+            throw new runtime.RequiredError(
+                'machineId',
+                'Required parameter "machineId" was null or undefined when calling giveMachineSetupCode().'
+            );
+        }
+
+        if (requestParameters['setupCodeDto'] == null) {
+            throw new runtime.RequiredError(
+                'setupCodeDto',
+                'Required parameter "setupCodeDto" was null or undefined when calling giveMachineSetupCode().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-setup/{machineId}/code`;
+        urlPath = urlPath.replace(`{${"machineId"}}`, encodeURIComponent(String(requestParameters['machineId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['setupCodeDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async giveMachineSetupCode(requestParameters: MachineSetupApiGiveMachineSetupCodeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.giveMachineSetupCodeRaw(requestParameters, initOverrides);
     }
 
     /**

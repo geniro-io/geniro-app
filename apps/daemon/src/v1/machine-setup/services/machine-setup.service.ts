@@ -5,12 +5,12 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
-import { NotFoundException } from '@packages/common';
+import { ConflictException, NotFoundException } from '@packages/common';
 
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { SYSTEM_LOCALE_ENV } from '../../agents/utils/child-locale';
 import { isInstalled } from '../../agents/utils/installed-agent';
-import { LoginSessionSchema } from '../../auth/auth.types';
+import { type LoginSession, LoginSessionSchema } from '../../auth/auth.types';
 import {
   LoginNotAllowedError,
   type LoginOffer,
@@ -26,8 +26,15 @@ import {
   MachineLinks,
   type OpenLink,
 } from '../../machines/services/machine-links.service';
-import { awaitBrowserReturn } from '../../machines/utils/browser-return';
-import { mayInstallAgents } from '../../machines/utils/stand-vendors';
+import {
+  awaitBrowserReturn,
+  type BrowserReturn,
+} from '../../machines/utils/browser-return';
+import { vendorPage } from '../../machines/utils/sign-in-page';
+import {
+  mayInstallAgents,
+  signInHosts,
+} from '../../machines/utils/stand-vendors';
 import type { AgentKind } from '../../runs/runs.types';
 import {
   type LoginsForgotten,
@@ -36,6 +43,7 @@ import {
   LoginsThereSchema,
   type MachineSetups,
   type SetupAction,
+  type SetupCode,
   type SetupPress,
   type SetupRow,
 } from '../machine-setup.types';
@@ -87,6 +95,8 @@ interface Setup {
   again: 'all' | 'logins' | null;
   /** The browser waits under way, by row. */
   waits: Map<string, AbortController>;
+  /** What takes the code of the page to the CLI there, by row, while it is asked for. */
+  codes: Map<string, (code: string) => Promise<void>>;
   /** Why a sign-in the user pressed did not come about, by row, until the next press. */
   problems: Map<string, string>;
   /** The connection its steps were last taken over. */
@@ -183,6 +193,17 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
+  async giveCode(machineId: string, { row, code }: SetupCode): Promise<void> {
+    const take = this.setups.get(machineId)?.codes.get(row);
+    if (take === undefined) {
+      throw new ConflictException(
+        'SETUP_CODE_NOT_ASKED',
+        'This sign-in asks for no code now.',
+      );
+    }
+    await take(code);
+  }
+
   /** The user takes the machine out of Geniro: what this Mac gave it is erased there. */
   async takeBack(machineId: string): Promise<LoginsForgotten> {
     const link = this.links.require(machineId);
@@ -240,6 +261,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       running: null,
       again: null,
       waits: new Map(),
+      codes: new Map(),
       problems: new Map(),
       session: null,
     };
@@ -684,15 +706,17 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     });
     try {
       await this.waiting(setup, row, (ask) =>
-        this.throughBrowser(link, agent, ask, (note) =>
-          this.show(setup, {
-            id: row,
-            title,
-            state: 'working',
-            note,
-            actions: [CANCEL],
-          }),
-        ),
+        this.throughBrowser(link, agent, ask, (giveCode) => {
+          const shown = setup.rows.get(row);
+          if (giveCode === null) {
+            setup.codes.delete(row);
+          } else {
+            setup.codes.set(row, giveCode);
+          }
+          if (shown !== undefined) {
+            this.show(setup, { ...shown, asksCode: giveCode !== null });
+          }
+        }),
       );
     } catch (error) {
       setup.problems.set(row, wordsOf(error));
@@ -711,8 +735,11 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     link: OpenLink,
     agent: AgentKind,
     ask: SignInAsk,
-    say: (note: string) => void,
+    askCode: (give: ((code: string) => Promise<void>) | null) => void,
   ): Promise<void> {
+    const hosts = signInHosts(
+      this.adapters.for(agent).getConfig().auth.loginHosts,
+    );
     const speak = async (method: string, path: string, body?: unknown) =>
       LoginSessionSchema.parse(
         await this.client.json(link, {
@@ -727,45 +754,63 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       'POST',
       `login?${new URLSearchParams({ agent, browser: 'elsewhere' })}`,
     );
-    const { id, returnsTo } = session;
-    const back =
-      returnsTo === undefined
-        ? null
-        : await awaitBrowserReturn({
-            ...returnsTo,
-            signal: ask.signal,
-            take: async (query) => {
-              await speak('POST', `login/${id}/return`, {
-                query: query.toString(),
-              });
-            },
+    const { id } = session;
+    /** How the CLI itself says it went: only then is the browser told. */
+    const verdict = Promise.withResolvers<void>();
+    verdict.promise.catch(() => undefined);
+    let back: BrowserReturn | null = null;
+    let lost: Error | null = null;
+    const leadTo = async ({ url, returnsTo }: LoginSession): Promise<void> => {
+      const page = vendorPage(url ?? '', hosts);
+      back?.close();
+      const mine = await awaitBrowserReturn({
+        to: returnsTo ?? null,
+        signal: ask.signal,
+        take: async (query) => {
+          await speak('POST', `login/${id}/return`, {
+            query: query.toString(),
           });
-    const lost: Error[] = [];
-    back?.returned.catch((why: unknown) => lost.push(new Error(wordsOf(why))));
+          await verdict.promise;
+        },
+      });
+      back = mine;
+      mine.returned.catch((why: unknown) => {
+        lost = back === mine ? new Error(wordsOf(why)) : lost;
+      });
+      await ask.open(mine.startAt(page));
+    };
+    const giveCode = async (code: string): Promise<void> => {
+      askCode(null);
+      await speak('POST', `login/${id}/code`, { code });
+    };
     try {
       let shown: string | null = null;
       while (session.status === 'waiting' || session.status === 'needs_code') {
         ask.signal.throwIfAborted();
         if (session.url !== null && session.url !== shown) {
           shown = session.url;
-          ask.show(shown);
-          say('Waiting for your browser');
-          await ask.open(shown);
+          await leadTo(session);
         }
+        askCode(session.status === 'needs_code' ? giveCode : null);
         await pause(SIGN_IN_POLL_MS, ask.signal);
-        if (lost[0] !== undefined) {
-          throw lost[0];
+        if (lost !== null) {
+          throw lost;
         }
         session = await speak('GET', `login/${id}`);
       }
       if (session.status !== 'succeeded') {
         throw new Error(session.message ?? 'The sign-in was not finished.');
       }
+      verdict.resolve();
     } catch (error) {
+      verdict.reject(error);
       await speak('POST', `login/${id}/cancel`).catch(() => undefined);
       throw error;
     } finally {
-      back?.close();
+      const last = back as BrowserReturn | null;
+      back = null;
+      last?.close();
+      askCode(null);
     }
   }
 
@@ -853,6 +898,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       note: null,
       fix: null,
       page: null,
+      asksCode: false,
       actions: [],
       ...row,
     };
@@ -915,6 +961,7 @@ function ownRow(id: string, title: string): SetupRow {
     note: 'Signed in on this server.',
     fix: null,
     page: null,
+    asksCode: false,
     actions: [],
   };
 }

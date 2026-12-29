@@ -403,6 +403,7 @@ export class CodexAdapter extends AgentAdapter {
         // `codex login` prints `Starting local login server on
         // http://localhost:<port>` before the authorization URL (0.157.1).
         loginUrlPattern: /^https:\/\/auth\.openai\.com\//,
+        loginHosts: ['auth.openai.com'],
         // Read out of the 0.157.1 binary's own messages for a lapsed or missing
         // login; each names signing in again as the cure.
         expiredMarkers: [

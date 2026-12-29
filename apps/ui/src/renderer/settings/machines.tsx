@@ -74,7 +74,10 @@ export function Machines({
   client = null,
 }: {
   remote?: boolean;
-  api?: Pick<MachineSetupApi, 'readMachineSetups' | 'pressMachineSetup'> | null;
+  api?: Pick<
+    MachineSetupApi,
+    'readMachineSetups' | 'pressMachineSetup' | 'giveMachineSetupCode'
+  > | null;
   client?: MachineSetupEvents | null;
 }): React.JSX.Element {
   const setups = useMachineSetups(api, client);
@@ -208,11 +211,19 @@ export function Machines({
           machine={inSetup}
           setup={setups?.get(inSetup.id)}
           remote={remote}
-          onPress={async (row, kind) => {
-            await api?.pressMachineSetup({
-              machineId: inSetup.id,
-              setupPressDto: { row, kind },
-            });
+          controls={{
+            press: async (row, kind) => {
+              await api?.pressMachineSetup({
+                machineId: inSetup.id,
+                setupPressDto: { row, kind },
+              });
+            },
+            giveCode: async (row, code) => {
+              await api?.giveMachineSetupCode({
+                machineId: inSetup.id,
+                setupCodeDto: { row, code },
+              });
+            },
           }}
           onClose={() => setSettingUp(null)}
         />

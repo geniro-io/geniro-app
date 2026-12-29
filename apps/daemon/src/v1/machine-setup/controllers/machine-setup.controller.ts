@@ -15,6 +15,7 @@ import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
   LoginsForgottenDto,
   MachineSetupsDto,
+  SetupCodeDto,
   SetupPressDto,
 } from '../dto/machine-setup.dto';
 import type { LoginsForgotten, MachineSetups } from '../machine-setup.types';
@@ -43,6 +44,17 @@ export class MachineSetupController {
     @Body() body: SetupPressDto,
   ): void {
     this.setup.press(machineId, body);
+  }
+
+  @Post(':machineId/code')
+  @UseGuards(DesktopOnlyGuard)
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'giveMachineSetupCode' })
+  giveCode(
+    @Param('machineId') machineId: string,
+    @Body() body: SetupCodeDto,
+  ): Promise<void> {
+    return this.setup.giveCode(machineId, body);
   }
 
   /** Before the machine leaves the list: what this Mac gave it is erased there. */

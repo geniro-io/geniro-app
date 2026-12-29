@@ -6,11 +6,13 @@ import {
   LoginsThereSchema,
   MachineSetupsSchema,
   OwnerClockSchema,
+  SetupCodeSchema,
   SetupPressSchema,
 } from '../machine-setup.types';
 
 export class MachineSetupsDto extends createZodDto(MachineSetupsSchema) {}
 export class SetupPressDto extends createZodDto(SetupPressSchema) {}
+export class SetupCodeDto extends createZodDto(SetupCodeSchema) {}
 export class LoginsThereDto extends createZodDto(LoginsThereSchema) {}
 export class GivenLoginDto extends createZodDto(GivenLoginSchema) {}
 export class OwnerClockDto extends createZodDto(OwnerClockSchema) {}

@@ -234,9 +234,7 @@
     "identity": {
       "name": "Peter Parker · claude",
       "address": "middle.dev-team@example.org",
-      "trailers": [
-        "Geniro-Agent: claude · Sonnet 5.5"
-      ],
+      "trailers": ["Geniro-Agent: claude · Sonnet 5.5"],
       "authorName": "Peter Parker · claude"
     },
     "env": {

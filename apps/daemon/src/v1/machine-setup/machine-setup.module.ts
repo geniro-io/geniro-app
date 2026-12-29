@@ -21,6 +21,8 @@ import {
 } from './services/machine-setup.service';
 
 const OPEN_TIMEOUT_MS = 15_000;
+/** Sends the browser on to the sign-in page, whose address belongs on no command line (`browser-return.ts`). */
+const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
 
 /** Gets a machine of the user's ready for their chats, and the side of that machine which takes the sign-ins. */
 @Module({
@@ -51,6 +53,9 @@ const OPEN_TIMEOUT_MS = 15_000;
       useFactory:
         (processes: ProcessRegistry): PageOpener =>
         async (url) => {
+          if (!OWN_PAGE.test(url)) {
+            throw new Error('Only a page of Geniro itself is opened for this.');
+          }
           const open = vendorProgram('open', '/usr/bin/open');
           const { code } =
             open === null

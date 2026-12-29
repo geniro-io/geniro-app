@@ -984,6 +984,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         loginCodePromptMarkers: [],
         // Its authorization URL is the first link it prints.
         loginUrlPattern: null,
+        loginHosts: ['cursor.com', 'www.cursor.com'],
         /*
          * There is an ELECTRON-SIDE twin of these facts: this CLI's
          * `loginProbe` in `apps/ui/src/main/agents/cursor-agent.ts`, which asks

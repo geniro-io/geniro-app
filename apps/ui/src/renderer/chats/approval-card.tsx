@@ -1800,7 +1800,8 @@ function PermissionCard({
   const [showDetails, setShowDetails] = useState(false);
   const [optionTicked, setOptionTicked] = useState(false);
   const waitsForMac = resourceWaitsForMac(resource);
-  const showsDetails = showsInput && resource === null && verdict === null;
+  const showsDetails =
+    (showsInput || inputNote !== null) && resource === null && verdict === null;
   let inputPreview: string;
   try {
     inputPreview = JSON.stringify(input, null, 2);
@@ -2028,9 +2029,11 @@ function PermissionCard({
               <p className="m-0 text-[12px] break-words text-muted-foreground">
                 Asked by {requester ?? 'the agent'} · {toolName}
               </p>
-              <pre className="m-0 max-h-48 overflow-auto rounded-lg bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap select-text">
-                {inputPreview}
-              </pre>
+              {showsInput ? (
+                <pre className="m-0 max-h-48 overflow-auto rounded-lg bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap select-text">
+                  {inputPreview}
+                </pre>
+              ) : null}
             </div>
           ) : null}
         </TranscriptCardBody>

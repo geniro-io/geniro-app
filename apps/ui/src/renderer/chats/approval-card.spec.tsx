@@ -311,7 +311,7 @@ describe('ApprovalCard', () => {
     expect(el.querySelector('pre')?.textContent ?? null).not.toBe('null');
   });
 
-  it('says why a call shows no arguments when its agent’s request explains it', () => {
+  it('says why a call shows no arguments, and names the whole call behind Show details', () => {
     const el = render(
       <ApprovalCard
         toolName="linear-create_issue: create_issue"
@@ -324,6 +324,11 @@ describe('ApprovalCard', () => {
     expect(el.querySelector('[data-slot="input-note"]')?.textContent).toBe(
       'Geniro could not read the arguments Cursor sent.',
     );
+
+    click(buttonNamed(el, 'Show details'));
+    const details = el.querySelector('[data-slot="permission-details"]');
+    expect(details?.textContent).toContain('linear-create_issue: create_issue');
+    expect(details?.querySelector('pre')).toBeNull();
   });
 
   it('renders the settled state with no buttons once a verdict exists', () => {

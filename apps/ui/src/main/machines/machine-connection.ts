@@ -32,14 +32,9 @@ const MAX_RETRY_MS = 60_000;
 
 const SIGNED_OUT =
   'This Mac was signed out there. Open this machine to sign in again.';
-const NO_GIT_IDENTITY =
-  'Set your git name and email on this machine. Until then Geniro cannot commit unfinished work there, and keeps the copy that holds it.';
 const TOO_OLD = 'Geniro there is too old for this app. Your chats stay there.';
 const APP_TOO_OLD =
   'Geniro there is newer than this app. Update Geniro on this Mac.';
-/** Asks for both, so the command is pasted as it stands. */
-const SET_GIT_IDENTITY =
-  'printf "Name: "; read -r name; printf "Email: "; read -r email; git config --global user.name "$name" && git config --global user.email "$email"';
 
 export interface HeldSession {
   token: string;
@@ -469,17 +464,11 @@ export class MachineConnection {
     }
     if (answered) {
       this.live.lastAnswerAt = this.now();
-      const unsigned =
-        !this.live.signedOut && identity.needsGitIdentity === true
-          ? this.deps.way.asks(NO_GIT_IDENTITY, SET_GIT_IDENTITY, {
-              ownUser: true,
-            })
-          : null;
       this.set({
         status: 'ready',
         version: identity.version,
-        problem: this.live.signedOut ? SIGNED_OUT : (unsigned?.message ?? null),
-        fix: unsigned?.fix ?? null,
+        problem: this.live.signedOut ? SIGNED_OUT : null,
+        fix: null,
         silentSince: null,
       });
     }

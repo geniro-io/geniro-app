@@ -66,7 +66,7 @@ Once the server is in the list, your Mac gets it ready. The window **Set up <nam
 
 A second server asks for no sign-in to Claude, Codex or GitHub. A step that failed says why and has **Try again**, and the others go on without it. An agent you are not signed in to on the Mac either is offered and not asked for.
 
-**A sign-in of its own.** What the Mac gives does not cover everything: Claude works there without the connectors of claude.ai, Codex without the connectors of ChatGPT and without making pictures. Press **Sign in** beside the agent to sign in on that server itself. From then on it uses that sign-in and not the one from the Mac.
+**A sign-in of its own.** What the Mac gives does not cover everything: Claude works there without the connectors of claude.ai, Codex without the connectors of ChatGPT and without making pictures. Press **Sign in** beside the agent, or **This server only** before anything is given, to sign in on that server itself. From then on it uses that sign-in and not the one from the Mac.
 
 **When OpenAI refuses.** Some ChatGPT accounts, those of a workspace for example, may not be used this way. Geniro says so and offers the ordinary **Sign in** on each server. A Codex chat begun with one way of signing in cannot go on with the other: start a new one.
 

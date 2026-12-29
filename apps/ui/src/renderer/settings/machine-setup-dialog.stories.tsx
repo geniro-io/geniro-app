@@ -52,7 +52,10 @@ const WAITS = setup([
   }),
   step('codex', 'Codex', 'needs-you', {
     note: 'One sign-in here serves every server.',
-    actions: [{ kind: 'grant', label: 'Continue with ChatGPT' }, SIGN_IN],
+    actions: [
+      { kind: 'grant', label: 'Continue with ChatGPT' },
+      { kind: 'sign-in', label: 'This server only' },
+    ],
   }),
   step('cursor-agent', 'Cursor', 'needs-you', {
     note: 'Cursor has no sign-in made to be shared, so each server has its own.',

@@ -340,34 +340,6 @@ describe('MachinesService', () => {
     },
   );
 
-  it('asks for a git name and email while the machine has none, opens it all the same, and stops once it has them', async () => {
-    const { state, service } = world();
-    const box = {
-      geniroId: 'geniro-box',
-      protocol: MACHINE_PROTOCOL,
-      version: '1.0.0',
-    };
-    service.start();
-    state.there = { ...box, needsGitIdentity: true };
-    state.behindTunnel = state.there;
-
-    await service.open(BOX.id);
-
-    expect(state.opened).toEqual([BOX.id]);
-    expect(service.list()[0]).toMatchObject({
-      status: 'ready',
-      problem: expect.stringContaining('Set your git name and email'),
-      fix: expect.stringMatching(/^there: .*git config --global user.email/),
-    });
-
-    state.there = { ...box, needsGitIdentity: false };
-    state.behindTunnel = state.there;
-    await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS + 5_000);
-
-    expect(service.list()[0]).toMatchObject({ problem: null, fix: null });
-    service.stop();
-  });
-
   it('closes the window once another Geniro answers behind it', async () => {
     const { state, service } = world();
     service.start();

@@ -31,15 +31,8 @@ export interface Tunnel {
 export interface MachineWay {
   /** Names this Mac's access there, so its sessions go with it; null when the machine keeps no such list. */
   readonly accessId: string | null;
-  /**
-   * A failure that ends once `command` was run on the machine, with the command as this user can type it.
-   * `ownUser` for one that must run as the user Geniro works as there, whoever types it.
-   */
-  asks: (
-    problem: string,
-    command: string,
-    options?: { ownUser: boolean },
-  ) => MachineError;
+  /** A failure that ends once `command` was run on the machine, with the command as this user can type it. */
+  asks: (problem: string, command: string) => MachineError;
   /** `input` goes to the command's stdin, never onto a command line. */
   run: (
     command: string,

@@ -273,7 +273,10 @@ describe('MachineSetup', () => {
     expect(rows('one').agents!.state).toBe('done');
     expect(rows('one').claude).toMatchObject({
       state: 'needs-you',
-      actions: [{ kind: 'grant', label: 'Continue' }, { kind: 'sign-in' }],
+      actions: [
+        { kind: 'grant', label: 'Continue' },
+        { kind: 'sign-in', label: 'This server only' },
+      ],
     });
     expect(rows('one')[AgentKind.Grok]).toMatchObject({
       state: 'needs-you',

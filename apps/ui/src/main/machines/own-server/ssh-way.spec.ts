@@ -177,20 +177,16 @@ describe('a connection of Geniro’s own', () => {
 });
 
 describe('a command the user is asked to run', () => {
-  it('sets the name for commits for the user the agents work as, whoever installed Geniro there', () => {
+  it('is typed on the machine, or from this Mac through their own ssh', () => {
     const access = {
       by: 'geniro-key',
       keyId: 'a'.repeat(16),
       hostKey: 'H'.repeat(43),
     } as const;
     const keyed = new SshWay({ address: 'geniro@box:2222', access }, noKeys);
-    const set = 'git config --global user.name "Ann"';
-    expect(keyed.asks('No name.', set, { ownUser: true }).fix).toBe(
-      `sudo -Hu geniro bash -c '${set}'`,
-    );
     expect(keyed.asks('Too old.', 'install').fix).toBe('install');
-    expect(usersOwn('ann@box').asks('No name.', set).fix).toBe(
-      `ssh -t ann@box '${set}'`,
+    expect(usersOwn('ann@box').asks('Too old.', 'install').fix).toBe(
+      "ssh -t ann@box 'install'",
     );
   });
 });

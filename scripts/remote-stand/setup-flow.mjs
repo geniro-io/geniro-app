@@ -197,8 +197,8 @@ async function scenario(servers) {
   step('the first server: two sign-ins in the browser, asked for by name');
   const one = await app.add(first);
   const asked = await app.stands(one, { agents: 'done', github: 'done', claude: 'needs-you', codex: 'needs-you' });
-  assert.deepEqual(asked.claude.actions.map(({ label }) => label), ['Sign in to Claude', 'Sign in']);
-  assert.deepEqual(asked.codex.actions.map(({ label }) => label), ['Continue with ChatGPT', 'Sign in']);
+  assert.deepEqual(asked.claude.actions.map(({ label }) => label), ['Sign in to Claude', 'This server only']);
+  assert.deepEqual(asked.codex.actions.map(({ label }) => label), ['Continue with ChatGPT', 'This server only']);
   assert.match(await first.there('cat ~/installs'), /cursor-agent/);
   assert.match(await first.there('cat ~/installs'), /grok/);
   assert.equal(asked['cursor-agent'].state, 'needs-you');
@@ -321,7 +321,7 @@ true`,
   step('Remove takes back what was given, and the ChatGPT session with it');
   console.log(`    ${JSON.stringify(app.remove(one))}`);
   assert.equal(await first.there('cat ~/.config/gh/hosts.yml 2>/dev/null || echo gone'), 'gone');
-  assert.equal(await first.there('grep -c held-login ~/.local/share/geniro/secrets.json || true'), '0');
+  assert.deepEqual(JSON.parse(await first.there('cat ~/.local/share/geniro/secrets.json'))['geniro.held-login'], {});
   assert.equal((await vendor.played()).revoked, 1);
   await app.stands(two, { claude: 'done', codex: 'done' });
 }

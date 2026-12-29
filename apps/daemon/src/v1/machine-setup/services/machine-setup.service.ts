@@ -60,9 +60,17 @@ const AGENTS_ROW = 'agents';
 const AGENTS_TITLE = 'Agent apps';
 const OWNER_ROW = 'owner';
 const OWNER_TITLE = 'Git name, time zone and language';
+/** Asks for both, so the command is pasted as it stands. */
+const SET_GIT_IDENTITY =
+  'printf "Name: "; read -r name; printf "Email: "; read -r email; git config --global user.name "$name" && git config --global user.email "$email"';
 const RETRY: SetupAction = { kind: 'retry', label: 'Try again' };
 const CANCEL: SetupAction = { kind: 'cancel', label: 'Cancel' };
 const SIGN_IN: SetupAction = { kind: 'sign-in', label: 'Sign in' };
+/** The same beside the sign-in that serves every machine, told apart from it. */
+const SIGN_IN_THERE: SetupAction = {
+  kind: 'sign-in',
+  label: 'This server only',
+};
 
 interface Setup {
   rows: Map<string, SetupRow>;
@@ -417,7 +425,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
               title,
               state: 'needs-you',
               note: 'Git has no name and email here or there, so agents cannot commit. Set them on this Mac, then try again.',
-              fix: 'git config --global user.name "Your Name" && git config --global user.email you@example.com',
+              fix: SET_GIT_IDENTITY,
               actions: [RETRY],
             }
           : { id: OWNER_ROW, title, state: 'done' },
@@ -845,7 +853,10 @@ function waitsFor(
       return {
         state: 'needs-you',
         note: offer.why ?? 'One sign-in here serves every server.',
-        actions: [{ kind: 'grant', label: offer.button }, ...own],
+        actions: [
+          { kind: 'grant', label: offer.button },
+          ...own.map(() => SIGN_IN_THERE),
+        ],
       };
     case 'unavailable':
       return {

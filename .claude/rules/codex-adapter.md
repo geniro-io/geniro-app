@@ -5,7 +5,7 @@ paths:
 ---
 # The codex adapter
 
-`codex app-server`, one process per conversation. Sentences below that say "never" were measured on codex-cli 0.162–0.177; re-measure before relaxing one.
+`codex app-server`, one process per conversation; a chat in the Codex cloud is `codex exec --cloud` instead (`daemon-cloud-chats.md`). Sentences below that say "never" were measured on codex-cli 0.162–0.177; re-measure before relaxing one.
 
 ## Turn and thread config
 

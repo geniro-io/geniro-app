@@ -222,7 +222,7 @@ export class CloudChatsService {
     if (cloud.kind === 'agents-api' && (await this.keys.read()) === null) {
       throw new ConflictException(
         'CLOUD_KEY_MISSING',
-        `${cloud.label} needs an API key. Add it in Settings → Agents`,
+        `${cloud.label} needs an API key. Add it in Settings → Agent apps`,
       );
     }
     const reason = await adapter.cloudUnavailableReason(configDir);

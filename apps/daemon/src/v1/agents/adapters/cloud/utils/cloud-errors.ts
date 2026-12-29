@@ -25,10 +25,10 @@ function sentenceOf(
   vendor: string,
 ): string {
   if (code === 'no_key') {
-    return `${vendor}’s cloud needs an API key. Add it in Settings → Agents.`;
+    return `${vendor}’s cloud needs an API key. Add it in Settings → Agent apps.`;
   }
   if (status === 401) {
-    return `${vendor} did not accept the API key. Change it in Settings → Agents.`;
+    return `${vendor} did not accept the API key. Change it in Settings → Agent apps.`;
   }
   if (status === 429) {
     return `${vendor} takes no more requests for now. Try again in a minute.`;

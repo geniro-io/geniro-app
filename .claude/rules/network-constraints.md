@@ -1,5 +1,5 @@
 ---
-description: Local-first network constraints — the twelve kinds of outbound call geniro allows, the LAN gateway and the public tunnel, each with its limits
+description: Local-first network constraints — the thirteen kinds of outbound call geniro allows, the LAN gateway and the public tunnel, each with its limits
 paths:
   - "apps/ui/src/main/**"
   - "apps/ui/src/renderer/index.html"
@@ -13,6 +13,7 @@ paths:
   - "apps/daemon/src/v1/plugins/**"
   - "apps/daemon/src/v1/browser/**"
   - "apps/daemon/src/v1/agents/adapters/cursor-acp/**"
+  - "apps/daemon/src/v1/agents/adapters/cloud/**"
   - "apps/daemon/src/v1/agents/services/polled-spend*"
   - "apps/daemon/src/v1/agents/utils/polled-spend*"
   - "apps/daemon/src/v1/agents/services/pull-request-lifecycle*"
@@ -37,7 +38,7 @@ paths:
 ---
 # Network constraints (local-first & security)
 
-No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly twelve kinds of outbound call are allowed; a thirteenth is a user decision. Other rules cite these numbers.
+No geniro backend, telemetry, account or sync. geniro never holds a credential of its own, never syncs user data anywhere, and never talks to a machine on someone else's say-so. Exactly thirteen kinds of outbound call are allowed; a fourteenth is a user decision. Other rules cite these numbers.
 
 ## 1. The user's own login, the user's own data
 
@@ -144,6 +145,16 @@ User decision 2026-12-28. Mechanics: `apps/ui/src/main/AGENTS.md` → _Machines_
 - The Geniro at the other end is asked who it is before anything else. When it is not the one the user added, no session is asked for, no window opens and an open one closes.
 - Every connection of its window is recognised the same way before a byte goes there, and none is made while the tunnel is down.
 - Nothing of this Mac's is sent there: no chat, setting, key or token.
+
+## 13. The cloud of a CLI's vendor, for a chat the user put there
+
+User decision 2026-12-28. Mechanics: `daemon-cloud-chats.md`.
+
+- Two ways. The Cloud Agents API at one constant address (`CLOUD_API_URL`), with the API key the user gave for it; and the user's own `codex exec --cloud`, under its own ChatGPT login.
+- Only while `Settings.remoteWorkEnabled` is on (off by default), and only for a chat, a saved agent, a card or a schedule whose place is that cloud. One exception: a turn already working there is watched and can be stopped with the switch off.
+- The key goes only to that address, never across a redirect, into a log, argv or a child's env. It is asked for on the Mac alone (`DesktopOnlyGuard`) and checked once before it is kept.
+- What leaves: the message with its pictures, the saved agent's instructions, the repository's address and the branch's name. Never a file of the folder, a memory, a knowledge document, another chat or a token of this Mac's.
+- Geniro pushes nothing there for the user. **Push branch** opens the command in Terminal on the user's press.
 
 ## LAN gateway
 

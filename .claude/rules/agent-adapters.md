@@ -22,7 +22,7 @@ Every fact about a specific CLI lives in its `adapters/<name>/` directory, as a 
 - `prepareTurn` returns a disposer the base runs exactly once on any settle path. claude's per-turn `--mcp-config` file (0600) lives and dies there, so the call token never rides argv.
 - `createTurnDriver`: protocol state lives on the per-turn driver, never on the adapter; one adapter instance serves concurrent turns.
 - `buildFollowUpPayload` must be honest: true for a write that never reached the agent drops the user's message. An override also sets `keepStdinOpen`.
-- `start()` is the only spawn path for a turn and `runCommand()` for everything else; never call `spawn` / `execFile` directly.
+- `start()` is the only spawn path for a turn and `runCommand()` for everything else; never call `spawn` / `execFile` directly. A turn given `cloud` runs in the vendor's cloud, with no process of ours for the API (`daemon-cloud-chats.md`); whether a CLI has one is its `AdapterConfig.cloud`.
 - Adapters never throw HTTP exceptions; return a discriminated result for the owning module to map.
 - An adapter that probes its approval modes overrides `currentApprovalSupport` / `settledApprovalSupport` / `approvalProbe` together.
 

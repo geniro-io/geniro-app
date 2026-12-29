@@ -12,6 +12,7 @@ import {
   MAX_MACHINES,
   type RemovedMachine,
 } from '../../shared/machines';
+import type { SignInsForgotten } from './machine-answers';
 import { callBridge } from './machine-bridge';
 import {
   type ConnectionHost,
@@ -33,7 +34,7 @@ const TAKE_BACK_MS = 20_000;
 
 export interface MachinesDeps extends ConnectionHost {
   /** Has a machine that answers erase the sign-ins this Mac gave it; answers those whose vendor did not confirm. */
-  takeBack: (machineId: string) => Promise<string[]>;
+  takeBack: (machineId: string) => Promise<SignInsForgotten>;
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
   providers: MachineProviders;
@@ -240,8 +241,10 @@ export class MachinesService {
     const leaving = this.leavingOf(id);
     leaving.abort(new Error(REMOVED));
     this.deps.windows.close(id);
-    const unconfirmed =
-      machine === undefined ? [] : await this.takeBack(machine);
+    const forgotten =
+      machine === undefined
+        ? { unconfirmed: [], left: [] }
+        : await this.takeBack(machine);
     const ended = this.drop(id, REMOVED);
     this.deps.save(this.deps.machines().filter((known) => known.id !== id));
     this.deps.linked();
@@ -262,13 +265,14 @@ export class MachinesService {
         left?.keyKept === true && machine?.access.by === 'geniro-key'
           ? machine.access.keyId
           : null,
-      signInsLeft: unconfirmed === null,
-      unconfirmed: unconfirmed ?? [],
+      signInsLeft: forgotten === null,
+      notErased: forgotten?.left ?? [],
+      unconfirmed: forgotten?.unconfirmed ?? [],
     };
   }
 
   /** Null when the machine may hold them still. */
-  private async takeBack(machine: Machine): Promise<string[] | null> {
+  private async takeBack(machine: Machine): Promise<SignInsForgotten | null> {
     if (this.connectionTo(machine).link().state !== 'ready') {
       return null;
     }

@@ -61,6 +61,9 @@ export type SetupPress = z.infer<typeof SetupPressSchema>;
 
 /** What a machine says of the sign-ins there. TWIN of itself: both ends run this code. */
 export const LoginsThereSchema = z.object({
+  term: z
+    .string()
+    .describe('Said back with a sign-in: one given in an earlier term is late'),
   agents: z.array(AgentKindSchema).describe('CLIs installed there'),
   logins: z.array(
     z.object({
@@ -91,11 +94,19 @@ export const OwnerClockSchema = z.object({
 });
 export type OwnerClock = z.infer<typeof OwnerClockSchema>;
 
-export const GivenLoginSchema = z.object({ grant: z.unknown() });
+export const GivenLoginSchema = z.object({
+  term: z.string().max(100),
+  grant: z.unknown(),
+});
 
 export const LoginsForgottenSchema = z.object({
   unconfirmed: z
     .array(z.string())
     .describe('Sign-ins erased there whose vendor did not confirm the end'),
+  left: z
+    .array(z.string())
+    .describe(
+      'Sign-ins that could not be erased there; asking again tries again',
+    ),
 });
 export type LoginsForgotten = z.infer<typeof LoginsForgottenSchema>;

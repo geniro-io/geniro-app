@@ -155,7 +155,7 @@ describe('CodexMachineLogin', () => {
     });
 
     it('has the session ended by OpenAI when it is forgotten', async () => {
-      expect(await server.forget()).toBe(true);
+      expect(await server.forget()).toBe('ended');
       const { to, form } = openAi.posted.at(-1)!;
       expect(to).toBe('revoke');
       expect(form.get('token')).toBe(grant.refreshToken);

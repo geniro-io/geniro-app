@@ -17,7 +17,11 @@ import {
   type MachineLogin,
   type SignInAsk,
 } from '../../machines/adapters/machine-login';
-import { MachineClient } from '../../machines/services/machine-client.service';
+import {
+  MachineAnswerLost,
+  MachineClient,
+  MachineRefusal,
+} from '../../machines/services/machine-client.service';
 import {
   MachineLinks,
   type OpenLink,
@@ -35,7 +39,11 @@ import {
   type SetupPress,
   type SetupRow,
 } from '../machine-setup.types';
-import { type KnownLogin, MachineLogins } from './machine-logins.service';
+import {
+  type KnownLogin,
+  MachineLogins,
+  OWN_SIGN_IN_CODE,
+} from './machine-logins.service';
 
 export const PAGE_OPENER = Symbol('PAGE_OPENER');
 /** Opens a page in the browser of this Mac. */
@@ -446,7 +454,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     link: OpenLink,
     setup: Setup,
     known: KnownLogin,
-    { logins }: LoginsThere,
+    { term, logins }: LoginsThere,
     what: 'all' | 'logins',
   ): Promise<void> {
     const id = idOf(known);
@@ -477,12 +485,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     if (standing === 'own') {
-      this.show(setup, {
-        id,
-        title,
-        state: 'done',
-        note: 'Signed in on this server.',
-      });
+      this.show(setup, ownRow(id, title));
       return;
     }
     if (known.login === null || standing === 'ended') {
@@ -532,7 +535,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     }
     const asksBrowser = offer.kind === 'ready' && offer.mark === null;
     if (offer.kind === 'ready' && !(asksBrowser && this.unfinished.has(id))) {
-      await this.give(link, setup, known, false);
+      await this.give(link, setup, known, { term, renew: false });
       return;
     }
     show(waitsFor(offer, own));
@@ -580,7 +583,11 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       ?.actions.some(
         ({ kind, label }) => kind === 'grant' && label === 'Renew',
       );
-    await this.give(link, setup, known, renew === true).catch(() => undefined);
+    await this.ask(link)
+      .then(({ term }) =>
+        this.give(link, setup, known, { term, renew: renew === true }),
+      )
+      .catch(() => undefined);
     this.lookAgain();
   }
 
@@ -588,7 +595,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     link: OpenLink,
     setup: Setup,
     known: KnownLogin & { login: MachineLogin<unknown> },
-    renew: boolean,
+    { term, renew }: { term: string; renew: boolean },
   ): Promise<void> {
     const { login, agent } = known;
     const row = { id: login.id, title: login.title };
@@ -599,18 +606,29 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     this.show(setup, { ...row, state: 'working', note: 'Signing in' });
     try {
       await this.waiting(setup, login.id, async (ask) => {
-        const grant = await this.inTurn(login.id, () =>
-          login.grant(
+        const grant = await this.inTurn(login.id, () => {
+          ask.signal.throwIfAborted();
+          return login.grant(
             { id: link.id, geniroId: link.geniroId },
             { ...ask, renew },
-          ),
-        );
-        await this.client.json(this.sameMachine(link), {
-          method: 'PUT',
-          path: `/v1/machine-intake/logins/${login.id}`,
-          body: { grant },
-          guest: false,
+          );
         });
+        try {
+          ask.signal.throwIfAborted();
+          await this.client.json(this.sameMachine(link), {
+            method: 'PUT',
+            path: `/v1/machine-intake/logins/${login.id}`,
+            body: { term, grant },
+            guest: false,
+          });
+        } catch (error) {
+          const mayHoldIt =
+            error instanceof MachineAnswerLost && !ask.signal.aborted;
+          if (!mayHoldIt) {
+            await login.discard(grant).catch(() => undefined);
+          }
+          throw error;
+        }
       });
       this.show(setup, {
         ...row,
@@ -622,6 +640,10 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         actions: login.lacks === null ? [] : own,
       });
     } catch (error) {
+      if (error instanceof MachineRefusal && error.code === OWN_SIGN_IN_CODE) {
+        this.show(setup, ownRow(login.id, login.title));
+        return;
+      }
       this.unfinished.add(login.id);
       setup.problems.set(login.id, wordsOf(error));
       const offer = await login.offer();
@@ -883,6 +905,18 @@ function waitsFor(
         actions: [RETRY, ...own],
       };
   }
+}
+
+function ownRow(id: string, title: string): SetupRow {
+  return {
+    id,
+    title,
+    state: 'done',
+    note: 'Signed in on this server.',
+    fix: null,
+    page: null,
+    actions: [],
+  };
 }
 
 function endWaits({ waits }: Setup): void {

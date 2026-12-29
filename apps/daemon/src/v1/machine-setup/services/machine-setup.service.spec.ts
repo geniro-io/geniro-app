@@ -13,11 +13,19 @@ import {
   type MachineRef,
   type SignInAsk,
 } from '../../machines/adapters/machine-login';
-import type { MachineClient } from '../../machines/services/machine-client.service';
+import {
+  MachineAnswerLost,
+  type MachineClient,
+  MachineRefusal,
+} from '../../machines/services/machine-client.service';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import { AgentKind } from '../../runs/runs.types';
 import type { SetupRow } from '../machine-setup.types';
-import type { KnownLogin, MachineLogins } from './machine-logins.service';
+import {
+  type KnownLogin,
+  type MachineLogins,
+  OWN_SIGN_IN_CODE,
+} from './machine-logins.service';
 import { MachineSetup } from './machine-setup.service';
 
 vi.mock('../../agents/utils/installed-agent', () => ({ isInstalled: vi.fn() }));
@@ -31,6 +39,7 @@ class SharedLogin extends MachineLogin<{ word: string }> {
   word: string | null = null;
   asked = 0;
   fails: string | null = null;
+  readonly discarded: string[] = [];
 
   constructor() {
     super(
@@ -57,6 +66,10 @@ class SharedLogin extends MachineLogin<{ word: string }> {
     return { word: this.word };
   }
 
+  override async discard({ word }: { word: string }): Promise<void> {
+    this.discarded.push(word);
+  }
+
   override async refused(mark: string | null): Promise<void> {
     if (mark === this.word) {
       this.word = null;
@@ -78,6 +91,9 @@ class Server {
   held: string | null = null;
   standing: LoginStanding = 'missing';
   given = 0;
+  term = 1;
+  /** Takes what it is given and is silent about it. */
+  losesAnswers = false;
   looks = 0;
   silent = false;
   readonly signIn = {
@@ -120,6 +136,7 @@ class Server {
     if (path === '/v1/machine-intake') {
       this.looks += 1;
       return {
+        term: String(this.term),
         agents: this.installed,
         logins: [
           {
@@ -142,15 +159,26 @@ class Server {
       return null;
     }
     if (method === 'PUT') {
+      const { term, grant } = body as { term: string; grant: { word: string } };
+      if (term !== String(this.term)) {
+        throw new MachineRefusal(409, 'LOGIN_NOT_ASKED_FOR', 'taken out');
+      }
+      if (this.standing === 'own') {
+        throw new MachineRefusal(409, OWN_SIGN_IN_CODE, 'signed in by itself');
+      }
       this.given += 1;
-      this.held = (body as { grant: { word: string } }).grant.word;
+      this.held = grant.word;
       this.standing = 'held';
+      if (this.losesAnswers) {
+        throw new MachineAnswerLost('it');
+      }
       return null;
     }
     if (method === 'DELETE') {
+      this.term += 1;
       this.held = null;
       this.standing = 'missing';
-      return { unconfirmed: [] };
+      return { unconfirmed: [], left: [] };
     }
     if (path.endsWith('/return')) {
       if (this.signIn.deaf) {
@@ -498,6 +526,47 @@ describe('MachineSetup', () => {
     setup.press('two', { row: 'agents', kind: 'retry' });
     await settled('two');
     expect(servers.get('one')!.held).toBeNull();
+  });
+
+  it('gives nothing to a machine taken out while the user was in the browser, and ends what was made for it', async () => {
+    connect('one');
+    await settled('one');
+    browser.mockImplementation(async () => {
+      await setup.takeBack('one');
+    });
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() => expect(login.discarded).toEqual(['word-1']));
+    expect(servers.get('one')).toMatchObject({ given: 0, held: null });
+  });
+
+  it('leaves a server alone that its owner signed in to while the user was in the browser', async () => {
+    connect('one');
+    await settled('one');
+    browser.mockImplementation(async () => {
+      servers.get('one')!.standing = 'own';
+    });
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() =>
+      expect(rows('one').claude).toMatchObject({
+        state: 'done',
+        note: 'Signed in on this server.',
+      }),
+    );
+    expect(servers.get('one')!.held).toBeNull();
+    expect(login.discarded).toEqual(['word-1']);
+  });
+
+  it('ends nothing a server may hold though its answer was lost', async () => {
+    connect('one');
+    await settled('one');
+    const server = servers.get('one')!;
+    server.losesAnswers = true;
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() => expect(server.held).toBe('word-1'));
+    await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
+    expect(login.discarded).toEqual([]);
+    await setup.takeBack('one');
+    expect(server.held).toBeNull();
   });
 
   it('names no agent: a new one brings its sign-in in its own adapter', () => {

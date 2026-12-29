@@ -94,7 +94,6 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
   private readonly fetch: typeof fetch;
   private readonly now: () => number;
   private notAllowed = false;
-  private renewing: Promise<void> | null = null;
 
   constructor(
     tools: MachineLoginTools,
@@ -188,12 +187,9 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
     }
   }
 
-  /** Has the token this machine holds last for a while yet. One renewal at a time: each spends the one before. */
-  override renew(): Promise<void> {
-    this.renewing ??= this.renewOnce().finally(() => {
-      this.renewing = null;
-    });
-    return this.renewing;
+  /** Each machine has a session of its own, so one that reached none is nobody's. */
+  override discard(grant: CodexGrant): Promise<void> {
+    return this.revoke(grant);
   }
 
   protected markOf(): null {
@@ -260,7 +256,8 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
     };
   }
 
-  private async renewOnce(): Promise<void> {
+  /** Has the token this machine holds last for a while yet. */
+  protected override async lastOn(): Promise<void> {
     const grant = this.grantHeld();
     const left = Date.parse(grant?.expiresAt ?? '') - this.now();
     if (grant === null || left > RENEW_AHEAD_MS) {
@@ -291,10 +288,7 @@ export class CodexMachineLogin extends MachineLogin<CodexGrant> {
       }
       throw new Error(`OpenAI answered ${answer.status} to the renewal`);
     }
-    // Forgotten meanwhile: a session nobody holds is not kept again.
-    if (this.grantHeld() === grant) {
-      await this.keep(this.grantOf(tokensSchema.parse(said), grant));
-    }
+    await this.keep(this.grantOf(tokensSchema.parse(said), grant));
   }
 
   private grantOf(

@@ -462,8 +462,14 @@ interface LeftBehind {
 
 /** What the user has to do or know after a removal that did not reach everything, or null. */
 function leftBehind(
-  { name }: MachineView,
-  { accessCommand, keyKept, signInsLeft, unconfirmed }: RemovedMachine,
+  { name, access }: MachineView,
+  {
+    accessCommand,
+    keyKept,
+    signInsLeft,
+    notErased,
+    unconfirmed,
+  }: RemovedMachine,
 ): LeftBehind | null {
   const parts: LeftBehind['parts'] = [];
   if (accessCommand !== null) {
@@ -475,6 +481,13 @@ function leftBehind(
     parts.push({
       text: `${name} did not answer, so the sign-ins this Mac gave it may still be there. To erase them, add it again and remove it while it answers.`,
       command: null,
+    });
+  }
+  if (notErased.length > 0) {
+    const again = access.by === 'geniro-key';
+    parts.push({
+      text: `${name} could not erase a sign-in this Mac gave it, so agents there still work by it: ${notErased.join(', ')}. ${again ? 'Run this there to try again:' : 'To try again, add it and remove it once more.'}`,
+      command: again ? `geniro devices remove ${access.keyId}` : null,
     });
   }
   if (unconfirmed.length > 0) {

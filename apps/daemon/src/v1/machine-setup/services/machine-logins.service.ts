@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   Inject,
   Injectable,
@@ -12,11 +14,17 @@ import { AccountSignIns } from '../../agents/services/account-sign-ins.service';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { isInstalled } from '../../agents/utils/installed-agent';
 import { CliAuthService } from '../../auth/services/cli-auth.service';
-import { MachineLogin } from '../../machines/adapters/machine-login';
+import {
+  MachineLogin,
+  NotAskedForError,
+  OwnSignInError,
+} from '../../machines/adapters/machine-login';
 import type { AgentKind } from '../../runs/runs.types';
 import type { LoginsForgotten, LoginsThere } from '../machine-setup.types';
 
 export const GITHUB_LOGIN = Symbol('GITHUB_LOGIN');
+/** Refused: the machine is signed in by itself. */
+export const OWN_SIGN_IN_CODE = 'LOGIN_OWN';
 
 /** A sign-in machines share, or an agent that has none and why. */
 export type KnownLogin =
@@ -30,6 +38,8 @@ export type KnownLogin =
 @Injectable()
 export class MachineLogins implements OnApplicationBootstrap {
   private readonly logger = new Logger(MachineLogins.name);
+  /** Named by whoever gives a sign-in, and new each time all are taken back: what was on its way then comes too late. */
+  private term = randomUUID();
 
   constructor(
     private readonly adapters: AgentAdapterRegistry,
@@ -88,6 +98,7 @@ export class MachineLogins implements OnApplicationBootstrap {
     this.requireMachine();
     const agents = [...this.adapters.all().keys()].filter(isInstalled);
     return {
+      term: this.term,
       agents,
       logins: await Promise.all(
         this.all().map(async (known) => {
@@ -107,16 +118,24 @@ export class MachineLogins implements OnApplicationBootstrap {
     };
   }
 
-  async accept(id: string, grant: unknown): Promise<void> {
+  async accept(
+    id: string,
+    { term, grant }: { term: string; grant?: unknown },
+  ): Promise<void> {
     this.requireMachine();
     const { agent, login } = this.find(id);
-    await login.accept(grant).catch((error: unknown) => {
+    const wanted = (): boolean => term === this.term;
+    await login.accept(grant, wanted).catch((error: unknown) => {
       throw new ConflictException(
-        'LOGIN_NOT_TAKEN',
+        error instanceof OwnSignInError
+          ? OWN_SIGN_IN_CODE
+          : error instanceof NotAskedForError
+            ? 'LOGIN_NOT_ASKED_FOR'
+            : 'LOGIN_NOT_TAKEN',
         error instanceof Error ? error.message : String(error),
       );
     });
-    if (agent !== null) {
+    if (agent !== null && wanted()) {
       this.changes.changed(agent, 'its owner signed it in from their Mac');
       this.signIns.signedIn(agent, null);
     }
@@ -130,18 +149,19 @@ export class MachineLogins implements OnApplicationBootstrap {
 
   async forgetAll(): Promise<LoginsForgotten> {
     this.requireMachine();
-    const unconfirmed: string[] = [];
+    this.term = randomUUID();
+    const forgotten: LoginsForgotten = { unconfirmed: [], left: [] };
     for (const { agent, login } of this.shared()) {
-      const held = login.grantHeld() !== null;
-      if (!(await login.forget())) {
-        unconfirmed.push(login.title);
+      const end = await login.forget();
+      if (end === 'unconfirmed' || end === 'left') {
+        forgotten[end].push(login.title);
       }
-      if (held && agent !== null) {
+      if (end !== 'nothing' && agent !== null) {
         this.changes.changed(agent, 'the Mac that signed it in was removed');
         this.signIns.lapsedOn(agent, null);
       }
     }
-    return { unconfirmed };
+    return forgotten;
   }
 
   private shared(): {

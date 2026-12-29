@@ -75,7 +75,10 @@ function world(machines: Machine[] = [BOX]) {
     /** Accesses taken back, and through which other one. */
     takenBack: [] as { access: Machine['access']; through: string | null }[],
     /** Has the machine erase its sign-ins. */
-    eraseSignIns: async (): Promise<string[]> => [],
+    eraseSignIns: async () => ({
+      unconfirmed: [] as string[],
+      left: [] as string[],
+    }),
     /** Whether the machine was reachable while it was asked to. */
     askedToErase: [] as { openTunnels: number }[],
     /** What taking an access back leaves behind. */
@@ -620,10 +623,14 @@ describe('MachinesService', () => {
   it('has the sign-ins erased while the machine is still reached, and says when they may stand there', async () => {
     const { state, service } = world();
     await service.open(BOX.id);
-    state.eraseSignIns = async () => ['Codex'];
+    state.eraseSignIns = async () => ({
+      unconfirmed: ['Codex'],
+      left: ['GitHub'],
+    });
     await expect(service.remove(BOX.id)).resolves.toMatchObject({
       signInsLeft: false,
       unconfirmed: ['Codex'],
+      notErased: ['GitHub'],
     });
     expect(state.askedToErase).toEqual([{ openTunnels: 1 }]);
 

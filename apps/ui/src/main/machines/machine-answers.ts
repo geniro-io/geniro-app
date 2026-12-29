@@ -32,7 +32,9 @@ const sessionSchema = z.object({ paired: z.boolean() });
 /** TWIN: `LoginsForgottenSchema` in `apps/daemon/src/v1/machine-setup/machine-setup.types.ts`. */
 const forgottenSchema = z.object({
   unconfirmed: z.array(z.string().max(100)).max(50),
+  left: z.array(z.string().max(100)).max(50),
 });
+export type SignInsForgotten = z.infer<typeof forgottenSchema>;
 
 /** The machine answered, and not in the words this app reads. */
 export class UnreadableAnswerError extends Error {
@@ -58,5 +60,5 @@ export const readAccepted = reading(acceptedSchema);
 export const readSession = reading(sessionSchema);
 
 /** Of the daemon here, which asked the machine to erase the sign-ins it was given. */
-export const readForgotten = (answer: unknown): string[] =>
-  forgottenSchema.parse(answer).unconfirmed;
+export const readForgotten = (answer: unknown): SignInsForgotten =>
+  forgottenSchema.parse(answer);

@@ -51,11 +51,8 @@ export class MachineIntakeController {
   @Put('logins/:id')
   @HttpCode(204)
   @ApiOperation({ operationId: 'giveMachineLogin' })
-  give(
-    @Param('id') id: string,
-    @Body() { grant }: GivenLoginDto,
-  ): Promise<void> {
-    return this.logins.accept(id, grant);
+  give(@Param('id') id: string, @Body() body: GivenLoginDto): Promise<void> {
+    return this.logins.accept(id, body);
   }
 
   @Post('logins/:id/renew')

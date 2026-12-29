@@ -74,7 +74,25 @@ export interface MachineLoginTools {
   readonly windowless: boolean;
 }
 
-type Kept<Grant> = { by: 'mac'; grant: Grant } | { by: 'owner' };
+/** `leaving`: taken back, and not wholly erased yet; nothing works by it any more. */
+type Kept<Grant> = { by: 'mac' | 'leaving'; grant: Grant } | { by: 'owner' };
+
+/** How taking back what a Mac gave ended: `left` is still on this machine and is tried again by the next ask. */
+export type LoginEnd = 'nothing' | 'ended' | 'unconfirmed' | 'left';
+
+/** This machine was signed in on by its owner, and nothing given takes the place of that. */
+export class OwnSignInError extends Error {
+  constructor() {
+    super('This server is signed in by itself.');
+  }
+}
+
+/** The one who gives was let go since they last looked. */
+export class NotAskedForError extends Error {
+  constructor() {
+    super('This server was taken out of Geniro meanwhile.');
+  }
+}
 
 /** Where a machine keeps what it was given, and a Mac what it gives: two services, so neither is taken for the other. */
 export const HELD_LOGIN_SERVICE = 'geniro.held-login';
@@ -92,8 +110,12 @@ export abstract class MachineLogin<Grant> {
   /** What a machine cannot do with it that a sign-in of its own can, or null. */
   abstract readonly lacks: string | null;
   protected abstract readonly grantSchema: z.ZodType<Grant>;
+  /** What the CLI would go by before a sign-in on this machine, when the environment of the service still names it. */
+  protected readonly outranking: readonly string[] = [];
 
   private kept: Kept<Grant> | null = null;
+  /** Whatever changes what is kept, one after another. */
+  private changes: Promise<unknown> = Promise.resolve();
   private readonly held: SecretStore;
   protected readonly given: SecretStore;
 
@@ -115,6 +137,9 @@ export abstract class MachineLogin<Grant> {
   /** A machine says that what `mark` names does not work any more. */
   async refused(_mark: string | null): Promise<void> {}
 
+  /** What `grant` made reached no machine: ends it when it was for that one alone. */
+  async discard(_grant: Grant): Promise<void> {}
+
   protected abstract markOf(grant: Grant): string | null;
 
   /** Takes it into use on this machine, before it is kept. */
@@ -122,11 +147,23 @@ export abstract class MachineLogin<Grant> {
     return grant;
   }
 
-  /** Has a session that ends by itself last on; most last as they are. */
-  async renew(): Promise<void> {}
+  /** Has a session that ends by itself last on. Never while it is taken back or replaced. */
+  renew(): Promise<void> {
+    return this.inOrder(() => this.lastOn());
+  }
+
+  protected async lastOn(): Promise<void> {}
 
   /** Tells the vendor to end it, where the vendor listens. */
   protected async revoke(_grant: Grant): Promise<void> {}
+
+  /** Takes it out of whatever `settle` put it into on this machine. */
+  protected async erase(_grant: Grant): Promise<void> {}
+
+  /** Whether somebody signed in on this machine without Geniro. */
+  protected async ownSignIn(): Promise<boolean> {
+    return this.kept === null && (await this.works()) === true;
+  }
 
   /** What a process of the default account starts with. */
   protected launchWith(_grant: Grant | null): LaunchExtras {
@@ -146,16 +183,36 @@ export abstract class MachineLogin<Grant> {
       return;
     }
     const grant = this.grantSchema.safeParse(stored?.grant);
-    this.kept = grant.success ? { by: 'mac', grant: grant.data } : null;
+    this.kept = grant.success
+      ? {
+          by: stored?.by === 'leaving' ? 'leaving' : 'mac',
+          grant: grant.data,
+        }
+      : null;
   }
 
-  async accept(given: unknown): Promise<void> {
-    await this.keep(await this.settle(this.grantSchema.parse(given)));
+  /** Takes what a Mac gives, if it is still wanted when its turn comes. */
+  accept(given: unknown, wanted: () => boolean = () => true): Promise<void> {
+    const grant = this.grantSchema.parse(given);
+    return this.inOrder(async () => {
+      if (!wanted()) {
+        throw new NotAskedForError();
+      }
+      if (this.kept?.by === 'owner' || (await this.ownSignIn())) {
+        throw new OwnSignInError();
+      }
+      await this.keep(await this.settle(grant));
+    });
   }
 
   async read(): Promise<LoginReading> {
     const blocked = await this.blockedBy();
     const works = await this.works();
+    const own =
+      this.kept?.by !== 'owner' && (await this.ownSignIn().catch(() => false));
+    if (own) {
+      return { standing: 'own', mark: null, blocked };
+    }
     if (this.kept?.by === 'mac') {
       return {
         standing: works === false ? 'refused' : 'held',
@@ -164,13 +221,7 @@ export abstract class MachineLogin<Grant> {
       };
     }
     const standing =
-      this.kept?.by === 'owner'
-        ? works === false
-          ? 'ended'
-          : 'own'
-        : works === true
-          ? 'own'
-          : 'missing';
+      this.kept?.by !== 'owner' ? 'missing' : works === false ? 'ended' : 'own';
     return { standing, mark: null, blocked };
   }
 
@@ -183,23 +234,49 @@ export abstract class MachineLogin<Grant> {
     if (!this.tools.windowless) {
       return;
     }
-    await this.forget();
-    this.kept = { by: 'owner' };
-    await this.held.write(this.id, encoded(this.kept));
+    await this.inOrder(async () => {
+      await this.takeAway();
+      this.kept = { by: 'owner' };
+      await this.held.write(this.id, encoded(this.kept));
+    });
   }
 
-  /** Revokes and erases it. False when the vendor did not confirm: it is erased here all the same. */
-  async forget(): Promise<boolean> {
-    const { kept } = this;
+  /** Revokes and erases what a Mac gave; a sign-in of the owner's stays. */
+  forget(): Promise<LoginEnd> {
+    return this.inOrder(() => this.takeAway());
+  }
+
+  private async takeAway(): Promise<LoginEnd> {
+    try {
+      // What could not be read at the start is there all the same.
+      await (this.kept === null ? this.load() : undefined);
+    } catch {
+      return 'left';
+    }
+    if (this.kept === null || this.kept.by === 'owner') {
+      return 'nothing';
+    }
+    const { grant } = this.kept;
+    const leaving: Kept<Grant> = { by: 'leaving', grant };
+    this.kept = leaving;
+    const revoked = await this.revoke(grant).then(
+      () => true,
+      () => false,
+    );
+    try {
+      await this.erase(grant);
+      await this.held.delete(this.id);
+    } catch {
+      await this.held.write(this.id, encoded(leaving)).catch(() => undefined);
+      return 'left';
+    }
     this.kept = null;
-    const revoked =
-      kept?.by !== 'mac' ||
-      (await this.revoke(kept.grant).then(
-        () => true,
-        () => false,
-      ));
-    await this.held.delete(this.id);
-    return revoked;
+    return revoked ? 'ended' : 'unconfirmed';
+  }
+
+  /** Variables no process of the CLI may take from the service here: how it is signed in is known better. */
+  outranked(): readonly string[] {
+    return this.kept === null ? [] : this.outranking;
   }
 
   launch(): LaunchExtras {
@@ -213,10 +290,23 @@ export abstract class MachineLogin<Grant> {
     return this.kept?.by === 'mac' ? this.kept.grant : null;
   }
 
+  /** The same, and what was taken back and is not wholly erased. */
+  protected trace(): Grant | null {
+    return this.kept === null || this.kept.by === 'owner'
+      ? null
+      : this.kept.grant;
+  }
+
   protected async keep(grant: Grant): Promise<void> {
     const kept: Kept<Grant> = { by: 'mac', grant };
     await this.held.write(this.id, encoded(kept));
     this.kept = kept;
+  }
+
+  protected inOrder<T>(change: () => Promise<T>): Promise<T> {
+    const mine = this.changes.then(change);
+    this.changes = mine.catch(() => undefined);
+    return mine;
   }
 }
 

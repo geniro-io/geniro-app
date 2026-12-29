@@ -32,6 +32,7 @@ const GONE: RemovedMachine = {
   accessCommand: null,
   keyKept: null,
   signInsLeft: false,
+  notErased: [],
   unconfirmed: [],
 };
 const removeMachine = vi.fn(async () => GONE);
@@ -168,6 +169,20 @@ describe('Settings → Machines', () => {
     expect(said).toContain('Removed from this Mac only');
     expect(said).toContain('still trusts the key of this Mac');
     expect(said).toContain('geniro devices remove 0123456789abcdef');
+  });
+
+  it('names a sign-in the server could not erase, and what tries it again', async () => {
+    const keyId = '0123456789abcdef';
+    list = [
+      { ...BOX, access: { by: 'geniro-key', keyId, hostKey: 'ssh-ed25519 A' } },
+    ];
+    removeMachine.mockResolvedValueOnce({ ...GONE, notErased: ['GitHub'] });
+    await show();
+    await choose('Remove');
+    await press('Remove');
+    const said = document.body.textContent;
+    expect(said).toContain('still work by it: GitHub');
+    expect(said).toContain(`geniro devices remove ${keyId}`);
   });
 
   it('says since when a machine has not answered, and still tries to open it', async () => {

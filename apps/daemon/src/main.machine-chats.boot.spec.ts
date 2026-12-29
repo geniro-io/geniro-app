@@ -37,6 +37,8 @@ import {
 const REBOOT_LIMIT_MS = BOOT_TIMEOUT_MS + 2 * STOP_TIMEOUT_MS;
 /** A copy that was lost is asked for again after 2 s and then after 4 s. */
 const RETRIES_LIMIT_MS = 20_000;
+/** Five thousand rows, page by page, over and over cut. */
+const THOUSANDS_LIMIT_MS = 30_000;
 
 let root: string;
 let mac: BootedDaemon;
@@ -170,9 +172,38 @@ const say = (runId: string, text: string, headers = {}) =>
     headers,
   );
 
+async function projectAt(folder: string, texts = {}): Promise<string> {
+  const { status, body } = await ask(mac, 'POST', '/v1/projects', {
+    name: folder,
+    folder: join(root, folder),
+    ...texts,
+  });
+  expect(status, JSON.stringify(body)).toBe(201);
+  return body.id;
+}
+
+async function agentNamed(name: string, place = {}): Promise<string> {
+  const { status, body } = await ask(mac, 'POST', '/v1/agent-library', {
+    agent: { name, agent: 'claude', approval: 'auto' },
+    projectId: null,
+    ...place,
+  });
+  expect(status, JSON.stringify(body)).toBe(201);
+  return body.id;
+}
+
 beforeAllDaemon(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-machine-')));
-  for (const folder of ['mac', 'server', 'shelf', 'works', 'there']) {
+  for (const folder of [
+    'mac',
+    'server',
+    'shelf',
+    'there',
+    'agents',
+    'teams',
+    'nightly',
+    'board',
+  ]) {
     mkdirSync(join(root, folder));
   }
   writeFileSync(join(root, 'prompts.log'), '');
@@ -393,142 +424,134 @@ describe('a chat of this Mac on the user’s server', () => {
     await counted(runId, 2);
   });
 
-  it('copies thousands of missed rows whole through a connection that keeps breaking', async () => {
-    const runId = await start('Talk a lot');
-    await settled(runId);
-    await same(runId);
-    gateway.cut();
-    await push('no-answer');
-    const before = await row(mac, runId);
-
-    const database = new DatabaseSync(join(root, 'server', 'geniro.db'));
-    const rows = database
-      .prepare('select * from items where run_id = ? order by seq')
-      .all(runId);
-    const last = rows.at(-1)!;
-    const columns = Object.keys(last);
-    const add = database.prepare(
-      `insert into items (${columns.join(', ')}) values (${columns.map(() => '?').join(', ')})`,
-    );
-    database.exec('begin');
-    for (let extra = 1; extra <= 2_000; extra += 1) {
-      const copy = {
-        ...last,
-        id: randomUUID(),
-        seq: Number(last.seq) + extra,
-        payload: JSON.stringify({
-          text: `${extra} ${'word '.repeat(extra % 90)}`,
-        }),
-      };
-      add.run(...columns.map((column) => copy[column as keyof typeof copy]));
-    }
-    // The CLI's own number of a message is written into it later, and moves no date.
-    const said = rows.find(({ role }) => role === 'user')!;
-    database
-      .prepare('update items set payload = ? where id = ?')
-      .run(
-        JSON.stringify({ ...JSON.parse(String(said.payload)), late: 'mark' }),
-        said.id!,
-      );
-    database.exec('commit');
-    database.close();
-
-    gateway.mend();
-    let draw = 7;
-    let grown = 0;
-    while (grown < rows.length + 400) {
-      draw = (draw * 16_807) % 2_147_483_647;
-      gateway.cutAfter(draw % 400_000);
-      await push();
-      await vi.waitFor(() => expect(gateway.spent).toBe(true));
+  it(
+    'copies thousands of missed rows whole through a connection that keeps breaking',
+    withHeartbeatLimit(THOUSANDS_LIMIT_MS, async () => {
+      const runId = await start('Talk a lot');
+      await settled(runId);
+      await same(runId);
+      gateway.cut();
       await push('no-answer');
-      grown = itemsOf('mac', runId).length;
-    }
-    expect(grown).toBeLessThan(rows.length + 2_000);
-    gateway.cutAfter(null);
-    await push();
-    await vi.waitFor(() =>
-      expect(itemsOf('mac', runId)).toEqual(itemsOf('server', runId)),
+      const before = await row(mac, runId);
+
+      const database = new DatabaseSync(join(root, 'server', 'geniro.db'));
+      const rows = database
+        .prepare('select * from items where run_id = ? order by seq')
+        .all(runId);
+      const last = rows.at(-1)!;
+      const columns = Object.keys(last);
+      const add = database.prepare(
+        `insert into items (${columns.join(', ')}) values (${columns.map(() => '?').join(', ')})`,
+      );
+      database.exec('begin');
+      for (let extra = 1; extra <= 5_000; extra += 1) {
+        const copy = {
+          ...last,
+          id: randomUUID(),
+          seq: Number(last.seq) + extra,
+          payload: JSON.stringify({
+            text: `${extra} ${'word '.repeat(extra % 90)}`,
+          }),
+        };
+        add.run(...columns.map((column) => copy[column as keyof typeof copy]));
+      }
+      // The CLI's own number of a message is written into it later, and moves no date.
+      const said = rows.find(({ role }) => role === 'user')!;
+      database
+        .prepare('update items set payload = ? where id = ?')
+        .run(
+          JSON.stringify({ ...JSON.parse(String(said.payload)), late: 'mark' }),
+          said.id!,
+        );
+      database.exec('commit');
+      database.close();
+
+      gateway.mend();
+      let draw = 7;
+      let grown = 0;
+      while (grown < rows.length + 400) {
+        draw = (draw * 16_807) % 2_147_483_647;
+        gateway.cutAfter(draw % 400_000);
+        await push();
+        await vi.waitFor(() => expect(gateway.spent).toBe(true));
+        await push('no-answer');
+        grown = itemsOf('mac', runId).length;
+      }
+      expect(grown).toBeLessThan(rows.length + 5_000);
+      gateway.cutAfter(null);
+      await push();
+      await vi.waitFor(() =>
+        expect(itemsOf('mac', runId)).toEqual(itemsOf('server', runId)),
+      );
+      expect(itemsOf('mac', runId)).toHaveLength(rows.length + 5_000);
+      const after = await row(mac, runId);
+      for (const field of ['project', 'taskId', 'groupId', 'color', 'notes']) {
+        expect(after[field]).toEqual(before[field]);
+      }
+    }),
+    Infinity,
+  );
+
+  const asTheyStand = async (
+    path: string,
+    projectId: string,
+  ): Promise<void> => {
+    const runId = randomUUID();
+    const started = await ask(mac, 'POST', path, {
+      runId,
+      projectId,
+      cwd: join(root, 'shelf'),
+      prompt: 'Hello both',
+      location: LOCATION,
+      repositorySource: SOURCE,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    expect(started.body).toMatchObject({
+      id: runId,
+      location: LOCATION,
+      project: { id: projectId },
+    });
+    expect((await settled(runId)).status).toBe('completed');
+    await same(runId);
+    const [there] = rowsOf<any>('server', 'runs', runId);
+    expect(there.project_instructions).toContain('Say please');
+    expect((await ask(server, 'GET', '/v1/teams')).body).toEqual([]);
+  };
+  const house = {
+    instructionBlocks: [{ id: 'house', title: 'House', text: 'Say please' }],
+  };
+
+  it('sends a saved agent as it stands, with the instructions of this Mac’s project', async () => {
+    const projectId = await projectAt('agents', house);
+    await asTheyStand(
+      `/v1/agent-library/${await agentNamed('Linus')}/runs`,
+      projectId,
     );
-    expect(itemsOf('mac', runId)).toHaveLength(rows.length + 2_000);
-    const after = await row(mac, runId);
-    for (const field of ['project', 'taskId', 'groupId', 'color', 'notes']) {
-      expect(after[field]).toEqual(before[field]);
-    }
   });
 
-  it('sends a saved agent and a team as they stand, with the instructions of this Mac’s project', async () => {
-    const project = await ask(mac, 'POST', '/v1/projects', {
-      name: 'Shelf',
-      folder: join(root, 'shelf'),
-      instructionBlocks: [{ id: 'house', title: 'House', text: 'Say please' }],
-    });
-    expect(project.status, JSON.stringify(project.body)).toBe(201);
-    const save = async (name: string): Promise<string> => {
-      const agent = await ask(mac, 'POST', '/v1/agent-library', {
-        agent: { name, agent: 'claude', approval: 'auto' },
-        projectId: null,
-      });
-      expect(agent.status, JSON.stringify(agent.body)).toBe(201);
-      return agent.body.id as string;
-    };
-    const linus = await save('Linus');
+  it('sends a team as it stands, with the instructions of this Mac’s project', async () => {
+    const projectId = await projectAt('teams', house);
     const team = await ask(mac, 'POST', '/v1/teams/of-agents', {
       definition: {
         name: 'Pair',
         members: [
-          { id: 'lead', uses: linus },
-          { id: 'second', uses: await save('Grace') },
+          { id: 'lead', uses: await agentNamed('Alan') },
+          { id: 'second', uses: await agentNamed('Grace') },
         ],
         lead: 'lead',
         instructionBlocks: [],
       },
     });
     expect(team.status, JSON.stringify(team.body)).toBe(201);
-    const input = {
-      cwd: join(root, 'shelf'),
-      prompt: 'Hello both',
-      location: LOCATION,
-      repositorySource: SOURCE,
-    };
-    for (const path of [
-      `/v1/agent-library/${linus}/runs`,
-      `/v1/teams/${team.body.slug}/runs`,
-    ]) {
-      const runId = randomUUID();
-      const started = await ask(mac, 'POST', path, { ...input, runId });
-      expect(started.status, JSON.stringify(started.body)).toBe(201);
-      expect(started.body).toMatchObject({
-        id: runId,
-        location: LOCATION,
-        project: { id: project.body.id },
-      });
-      expect((await settled(runId)).status).toBe('completed');
-      await same(runId);
-      const [there] = rowsOf<any>('server', 'runs', runId);
-      expect(there.project_instructions).toContain('Say please');
-    }
-    expect((await ask(server, 'GET', '/v1/teams')).body).toEqual([]);
+    await asTheyStand(`/v1/teams/${team.body.slug}/runs`, projectId);
   });
 
-  it('does there what this Mac does with a chat by itself: a schedule’s run, a card run again, stopped and deleted', async () => {
-    const works = join(root, 'works');
-    const project = await ask(mac, 'POST', '/v1/projects', {
-      name: 'Works',
-      folder: works,
-    });
-    expect(project.status, JSON.stringify(project.body)).toBe(201);
-    const agent = await ask(mac, 'POST', '/v1/agent-library', {
-      location: LOCATION,
-      agent: { name: 'Ada', agent: 'claude', approval: 'auto' },
-    });
-    expect(agent.status, JSON.stringify(agent.body)).toBe(201);
-
+  it('runs a schedule there, and hears of its end', async () => {
     const schedule = await ask(mac, 'POST', '/v1/schedules', {
-      projectId: project.body.id,
+      projectId: await projectAt('nightly'),
       name: 'Nightly',
       prompt: 'Look around',
-      target: { agentId: agent.body.id },
+      target: { agentId: await agentNamed('Ada', { location: LOCATION }) },
       repeat: {
         kind: 'manual',
         time: null,
@@ -559,12 +582,14 @@ describe('a chat of this Mac on the user’s server', () => {
         [{ state: 'done' }],
       ),
     );
+  });
 
+  it('runs a card again in the thread it has there, and stops that with the card', async () => {
     const card = await ask(mac, 'POST', '/v1/tasks', {
-      projectId: project.body.id,
+      projectId: await projectAt('board'),
       title: 'Tidy up',
       description: 'Sweep the floor',
-      agentId: agent.body.id,
+      agentId: await agentNamed('Joan', { location: LOCATION }),
       status: 'todo',
     });
     const run = async (from: string, prompt?: string): Promise<string> => {
@@ -593,7 +618,7 @@ describe('a chat of this Mac on the user’s server', () => {
     );
   });
 
-  it('keeps what this Mac says of the chat, and shelves and deletes it on both', async () => {
+  it('keeps what this Mac says of the chat, and shelves it on both', async () => {
     const runId = await start('Shelve me');
     await settled(runId);
     await ask(mac, 'PUT', `/v1/chats/${runId}/color`, { color: 'red' });
@@ -618,7 +643,10 @@ describe('a chat of this Mac on the user’s server', () => {
     await ask(mac, 'POST', `/v1/chats/${runId}/unarchive`);
     expect(rowsOf<any>('server', 'runs', runId)[0].archived_at).toBeNull();
     expect((await row(mac, runId)).archivedAt).toBeNull();
+  });
 
+  it('refuses to shelve or delete while the server is silent, but for the copy alone', async () => {
+    const runId = await start();
     gateway.cut();
     await push('no-answer');
     const refused = await ask(mac, 'DELETE', `/v1/chats/${runId}`);
@@ -634,12 +662,14 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
     gateway.mend();
     await push();
+  });
 
-    const other = await start('Delete me');
-    await settled(other);
-    expect((await ask(mac, 'DELETE', `/v1/chats/${other}`)).status).toBe(200);
-    expect(rowsOf('server', 'runs', other)).toEqual([]);
-    expect(rowsOf('mac', 'items', other)).toEqual([]);
+  it('deletes a chat on both', async () => {
+    const runId = await start('Delete me');
+    await settled(runId);
+    expect((await ask(mac, 'DELETE', `/v1/chats/${runId}`)).status).toBe(200);
+    expect(rowsOf('server', 'runs', runId)).toEqual([]);
+    expect(rowsOf('mac', 'items', runId)).toEqual([]);
   });
 
   it('refuses before anything is made when the code cannot get there', async () => {

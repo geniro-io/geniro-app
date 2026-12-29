@@ -771,6 +771,77 @@ describe("a member's lone plain note", () => {
   });
 });
 
+describe("a member's memory row with nothing of its turn around it", () => {
+  const saved = (memberId: string): ChatItem[] => {
+    const id = `save-${memberId}`;
+    const name = 'mcp__geniro__memory_save';
+    return [
+      item(
+        'tool_call',
+        { id, name, input: { title: 'Check links' } },
+        memberId,
+      ),
+      item(
+        'tool_result',
+        {
+          id,
+          name,
+          result: 'Saved m12 (rev 1, this project, project).',
+          isError: false,
+        },
+        memberId,
+      ),
+    ];
+  };
+  const render = (rows: ChatItem[]): void => {
+    const entries = buildTurnBlocks(groupTranscript(rows));
+    act(() => {
+      root.render(
+        <>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              soloNodeId="writer"
+            />
+          ))}
+        </>,
+      );
+    });
+  };
+  const rowText = (): string | undefined =>
+    container.querySelector('[data-role="memory-tool"]')?.textContent;
+
+  it('is one line that names the member, with no avatar or card around it', () => {
+    render(saved('fox'));
+
+    expect(rowText()).toContain('Saved to memory · Fox — m12 · Check links');
+    expect(container.querySelector('[data-slot="avatar"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="turn-block-header"]'),
+    ).toBeNull();
+  });
+
+  it("keeps the frame, and no second name, beside the member's own words", () => {
+    render([
+      item('message', { text: 'Fixed two links.' }, 'fox', 'assistant'),
+      ...saved('fox'),
+    ]);
+
+    expect(
+      container.querySelector('[data-slot="turn-block-header"]')?.textContent,
+    ).toContain('Fox');
+    expect(rowText()).toContain('Saved to memory — m12');
+  });
+
+  it("names nobody on the lead's own row", () => {
+    render(saved('writer'));
+
+    expect(rowText()).toContain('Saved to memory — m12');
+  });
+});
+
 describe('a turn block draws no figures line, and a turn cut in two', () => {
   function renderRows(rows: ChatItem[], soloAgent = false): void {
     const entries = buildTurnBlocks(groupTranscript(rows));

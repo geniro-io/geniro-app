@@ -39,8 +39,11 @@ import { HostToolResultLedger } from '../../services/host-tool-result.ledger';
 import { geniroUiPreamble } from '../../utils/agent-instructions';
 import { HOST_CONTEXT_NOTE, HOST_CONTEXT_TAG } from '../../utils/host-context';
 import { hostEndpointPath } from '../../utils/host-endpoint';
+import { isHostExecuteCall } from '../../utils/host-execute';
+import { HOST_MCP_SERVER_NAME } from '../../utils/host-question';
 import { isHostToolCall } from '../../utils/host-tool';
 import { gatewayEndpointPath } from '../../utils/mcp-gateway';
+import { OpenExecuteCalls } from '../../utils/open-execute-calls';
 import type { SpawnedProcess, SpawnFn } from '../../utils/spawn-cli';
 import { fakeGroupChild } from '../__tests__/fake-group-child';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
@@ -7200,6 +7203,180 @@ describe('CursorAcpAdapter — MCP tool calls', () => {
         name: 'mcp__geniro-83139c58__memory_search',
       }),
     ]);
+  });
+
+  describe('a geniro script, announced before cursor names it', () => {
+    const SERVER = HOST_MCP_SERVER_NAME;
+    const frame = (id: string, fields: Record<string, unknown>): string =>
+      sessionUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: id,
+        ...fields,
+      });
+    const announced = (id: string): string =>
+      sessionUpdate({
+        sessionUpdate: 'tool_call',
+        toolCallId: id,
+        title: 'MCP: tool',
+        kind: 'other',
+        status: 'pending',
+        rawInput: {},
+      });
+    const named = (
+      id: string,
+      server: string,
+      tool: string,
+      args: Record<string, unknown>,
+    ): string =>
+      frame(id, {
+        title: `${server}: ${tool}`,
+        rawInput: { providerIdentifier: server, toolName: tool, args },
+      });
+    /** As a raw frame capture of 2026.12.23-045d656 has it. */
+    const askedAbout = (id: string): string =>
+      stdoutLine({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 's',
+          toolCall: {
+            toolCallId: id,
+            title: `${SERVER}-execute: execute`,
+            kind: 'other',
+            status: 'pending',
+          },
+          options: ONCE_OPTIONS,
+        },
+      });
+    const started = (id: string): string =>
+      frame(id, { status: 'in_progress' });
+    const settled = (id: string): string =>
+      frame(id, { status: 'completed', rawOutput: { success: true } });
+    const calls = (events: AgentEvent[]): unknown[] =>
+      events.flatMap((event) =>
+        event.type === 'tool_call' ? [[event.id, event.name]] : [],
+      );
+    /** The call each script is filed under, as the chat and the team track it. */
+    const openScripts = (events: AgentEvent[]): OpenExecuteCalls => {
+      const open = new OpenExecuteCalls();
+      for (const event of events) {
+        if (
+          event.type === 'tool_call' &&
+          isHostExecuteCall(SERVER, event.name)
+        ) {
+          open.open('run', event.id, event.input);
+        } else if (event.type === 'tool_result') {
+          open.close('run', event.id);
+        }
+      }
+      return open;
+    };
+
+    it('files each script of a parallel batch under its own call, whichever call starts first', () => {
+      const { child, events } = driveTurn();
+      for (const id of ['first', 'foreign', 'second']) {
+        child.stdout.emitData(announced(id));
+      }
+      child.stdout.emitData(named('second', SERVER, 'execute', { code: 'b' }));
+      child.stdout.emitData(started('second'));
+      child.stdout.emitData(
+        named('foreign', 'linear', 'execute', { code: 'c' }),
+      );
+      child.stdout.emitData(started('foreign'));
+      child.stdout.emitData(named('first', SERVER, 'execute', { code: 'a' }));
+      child.stdout.emitData(started('first'));
+
+      expect(calls(events)).toEqual([
+        ['second', `mcp__${SERVER}__execute`],
+        ['foreign', 'mcp__linear__execute'],
+        ['first', `mcp__${SERVER}__execute`],
+      ]);
+      const open = openScripts(events);
+      expect(open.claim('run', 'a')).toBe('first');
+      expect(open.claim('run', 'b')).toBe('second');
+      expect(open.claim('run', 'c')).toBeNull();
+    });
+
+    it.each(['auto', 'ask'] as const)(
+      'files a script under its call when cursor asks permission before naming it, in %s mode',
+      (approvalMode) => {
+        const { child, events } = driveTurn({ approvalMode });
+        child.stdout.emitData(announced('one'));
+        child.stdout.emitData(askedAbout('one'));
+        child.stdout.emitData(named('one', SERVER, 'execute', { code: 'a' }));
+        child.stdout.emitData(started('one'));
+
+        expect(calls(events)).toEqual([['one', `mcp__${SERVER}__execute`]]);
+        expect(openScripts(events).claim('run', 'a')).toBe('one');
+      },
+    );
+
+    it.each([
+      ['a Stop cursor confirms', 'turn_cancelled'],
+      ['a Stop that has to end the process', 'turn_cancelled'],
+      ['the end of the turn', 'turn_complete'],
+      ['the process ending on its own', 'error'],
+      ['the request failing', 'error'],
+    ])(
+      'keeps a call cursor had not named yet, with one result, after %s',
+      (ending, terminal) => {
+        vi.useFakeTimers();
+        try {
+          const { spawn, child } = fakeSpawn();
+          const events: AgentEvent[] = [];
+          const input = { ...BASE, approvalMode: 'ask' as const };
+          const handle = new CursorAcpAdapter({
+            vocabularyStore: freshVocabularyStore(),
+            spawn,
+          })
+            .startSession(input, { runScoped: true })
+            .startTurn(input, (event) => events.push(event));
+          handshake(child);
+          child.stdout.emitData(announced('settled'));
+          child.stdout.emitData(settled('settled'));
+          child.stdout.emitData(announced('cut'));
+          child.stdout.emitData(askedAbout('cut'));
+          const answer = (reply: Record<string, unknown>): void =>
+            child.stdout.emitData(
+              stdoutLine({ jsonrpc: '2.0', id: 3, ...reply }),
+            );
+          if (terminal === 'turn_cancelled') {
+            handle?.cancel();
+          }
+          if (ending === 'a Stop cursor confirms') {
+            answer({ result: { stopReason: 'cancelled' } });
+          } else if (ending === 'a Stop that has to end the process') {
+            vi.advanceTimersByTime(5_000);
+            child.emit('close', null, 'SIGTERM');
+          } else if (ending === 'the end of the turn') {
+            answer({ result: { stopReason: 'end_turn' } });
+          } else if (ending === 'the process ending on its own') {
+            child.emit('close', 1, null);
+          } else {
+            answer({ error: { code: -32603, message: 'stream closed' } });
+          }
+
+          expect(
+            events.flatMap((event) =>
+              event.type === 'tool_call' || event.type === 'tool_result'
+                ? [[event.type, event.id, event.name]]
+                : event.type === terminal
+                  ? [[event.type]]
+                  : [],
+            ),
+          ).toEqual([
+            ['tool_call', 'settled', 'MCP: tool'],
+            ['tool_result', 'settled', 'MCP: tool'],
+            ['tool_call', 'cut', 'MCP: tool'],
+            ['tool_result', 'cut', 'MCP: tool'],
+            [terminal],
+          ]);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
   });
 
   it('writes an MCP call made with no arguments with no input', () => {

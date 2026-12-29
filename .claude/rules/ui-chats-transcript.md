@@ -52,7 +52,7 @@ paths:
 
 - Every page read passes `conversation=root`. A row whose `inCall` is a call id never joins `items`: `append` splits it into `callRows`. An opened call reads its own conversation (`CallConversationPager`).
 - A reader about a call's turns, cards, shells or pages reads `transcriptRows`, never `items` alone.
-- A member's block holds its own turn end, milestones and cards: one frame, one avatar, one set of figures per turn (user decision). A call stays a card of its own.
+- A member's block holds its own turn end, milestones and cards: one frame, one avatar, one set of figures per turn (user decision). A call stays a card of its own. A block that would hold only one-line events (memory, knowledge, a flag) has no frame: each line names the member (`RowAuthorContext`).
 
 ## Anchors and run state
 

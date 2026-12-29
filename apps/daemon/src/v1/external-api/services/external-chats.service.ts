@@ -12,14 +12,13 @@ import type { ItemWire, RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
-import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import {
+  ApprovalRegistry,
+  type PendingApproval,
+} from '../../agents/services/approval-registry';
 import { ChatService } from '../../agents/services/chat.service';
 import { readCardOrigin } from '../../agents/utils/card-origin';
-import {
-  asRecord,
-  asString,
-  parseJsonColumn,
-} from '../../agents/utils/json-util';
+import { asRecord, parseJsonColumn } from '../../agents/utils/json-util';
 import { isChatRun } from '../../agents/utils/run-kind';
 import { readStartedBy } from '../../agents/utils/started-by';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -144,9 +143,9 @@ export class ExternalChatsService {
     chatId: string,
     { after, limit }: ReadExternalChatQuery,
   ): Promise<ExternalChatReading> {
+    await this.require(chatId);
     // Before the rows: a turn it says is over has all of them below.
     const chat = await this.wireOf(chatId);
-    await this.require(chatId);
     const page = await this.events.page(chatId, after, limit);
     return { chat, waiting: this.events.waiting(chatId), ...page };
   }
@@ -190,7 +189,14 @@ export class ExternalChatsService {
       .listByRun(chatId)
       .find(({ requestId }) => requestId === cardId);
     if (open === undefined) {
-      await this.assertAnsweredSo(chatId, request);
+      const accepted = this.approvals.acceptedOf(chatId, cardId);
+      if (accepted === null) {
+        await this.assertAnsweredSo(chatId, request);
+      } else {
+        assertFits(accepted.origin, request);
+        assertSameAnswer(accepted.given ?? null, request);
+        await handedOver(accepted);
+      }
       return { status: await this.statusOf(chatId) };
     }
     assertFits(open.origin, request);
@@ -209,12 +215,7 @@ export class ExternalChatsService {
         'remote',
       );
     }
-    await Promise.race([
-      open.handedOver,
-      new Promise((resolve) => {
-        setTimeout(resolve, HAND_OVER_WAIT_MS).unref();
-      }),
-    ]);
+    await handedOver(open);
     return { status: await this.statusOf(chatId) };
   }
 
@@ -376,19 +377,13 @@ export class ExternalChatsService {
     }
     assertFits(readCardOrigin(asked.cardOrigin), request);
     const verdict = payloadOf('approval_verdict');
-    const same =
-      verdict !== null &&
-      (request.answer !== undefined
-        ? verdict.allow === true && asString(verdict.answer) === request.answer
-        : verdict.allow === request.allow);
-    if (!same) {
+    if (verdict === null) {
       throw new ConflictException(
-        verdict === null ? 'QUESTION_CLOSED' : 'ALREADY_ANSWERED',
-        verdict === null
-          ? 'The agent no longer waits for this answer'
-          : 'This was already answered, with another answer',
+        'QUESTION_CLOSED',
+        'The agent no longer waits for this answer',
       );
     }
+    assertSameAnswer(verdict, request);
   }
 
   private async placeOf(
@@ -512,6 +507,33 @@ function keyReused(): ConflictException {
     'IDEMPOTENCY_KEY_REUSED',
     'This Idempotency-Key was already used for another request',
   );
+}
+
+/** Waits for an answer to reach the agent, though not for as long as a running turn may hold it back. */
+async function handedOver(card: PendingApproval): Promise<void> {
+  await Promise.race([
+    card.handedOver,
+    new Promise((resolve) => {
+      setTimeout(resolve, HAND_OVER_WAIT_MS).unref();
+    }),
+  ]);
+}
+
+/** The answer a card took: the same one again is taken as the same, any other is refused. */
+function assertSameAnswer(
+  given: { allow?: unknown; answer?: unknown } | null,
+  request: AnswerExternal,
+): void {
+  const same =
+    request.answer !== undefined
+      ? given?.allow === true && given.answer === request.answer
+      : given?.allow === request.allow;
+  if (!same) {
+    throw new ConflictException(
+      'ALREADY_ANSWERED',
+      'This was already answered, with another answer',
+    );
+  }
 }
 
 function assertFits(

@@ -97,10 +97,15 @@ export interface PendingApproval {
  * pending approval must not leak it — resolve() on a swept entry is a no-op,
  * reported back to the gateway as `false`).
  */
+/** Far more than can still wait for their row; what is older is read from it. */
+const ACCEPTED_KEPT = 200;
+
 @Injectable()
 export class ApprovalRegistry {
   private readonly logger = new Logger(ApprovalRegistry.name);
   private readonly pending = new Map<string, PendingApproval>();
+  /** The answers a card took and handed on, whose row may not be down yet. */
+  private readonly accepted = new Map<string, PendingApproval>();
   private readonly answered = new Set<(runId: string) => void>();
   /** The user's words behind each verdict a manager passed on, until its row is written. */
   private readonly passedOn = new Map<string, string>();
@@ -206,6 +211,7 @@ export class ApprovalRegistry {
       ...(answer === undefined ? {} : { answer }),
       ...(userWords === undefined ? {} : { userWords }),
     };
+    this.rememberAccepted(key, entry);
     for (const listener of this.answered) {
       listener(runId);
     }
@@ -233,6 +239,20 @@ export class ApprovalRegistry {
   /** Hear every card a person answered. */
   onAnswered(listener: (runId: string) => void): void {
     this.answered.add(listener);
+  }
+
+  /** The card an answer was already taken for, in this daemon's life; null once it is long ago. */
+  acceptedOf(runId: string, requestId: string): PendingApproval | null {
+    return this.accepted.get(this.key(runId, requestId)) ?? null;
+  }
+
+  private rememberAccepted(key: string, entry: PendingApproval): void {
+    this.accepted.set(key, entry);
+    const [oldest] = this.accepted.keys();
+    if (this.accepted.size > ACCEPTED_KEPT && oldest !== undefined) {
+      this.accepted.delete(oldest);
+    }
+    entry.handedOver?.catch(() => this.accepted.delete(key));
   }
 
   private respondTo(

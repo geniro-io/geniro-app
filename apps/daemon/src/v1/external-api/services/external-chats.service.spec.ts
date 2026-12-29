@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { CardOrigin } from '../../agents/utils/card-origin';
@@ -10,7 +10,10 @@ let approvals: ApprovalRegistry;
 let stored: { kind: string; payload: string }[];
 let service: ExternalChatsService;
 
-function raise(origin: CardOrigin): void {
+function raise(
+  origin: CardOrigin,
+  respond: () => boolean | Promise<void> = () => true,
+): void {
   approvals.track({
     runId: RUN,
     memberId: 'agent',
@@ -19,7 +22,7 @@ function raise(origin: CardOrigin): void {
     input: {},
     question: origin === 'question',
     origin,
-    respond: () => true,
+    respond,
   });
 }
 
@@ -42,6 +45,10 @@ beforeEach(() => {
       state: () => Promise.resolve({ status: 'running', waiting: [] }),
     } as never,
   );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('answering a card with an access key', () => {
@@ -67,6 +74,26 @@ describe('answering a card with an access key', () => {
       expect(answers.verdict).not.toHaveBeenCalled();
     },
   );
+
+  it('takes the same answer again before its row is written, and refuses another', async () => {
+    raise('question', () => Promise.withResolvers<void>().promise);
+    answers.answer.mockImplementationOnce((run, card, { text }) =>
+      approvals.resolve(run, card, true, text),
+    );
+    vi.useFakeTimers();
+    const first = service.answer(RUN, { question: 'card', answer: 'UTC' });
+    await vi.advanceTimersByTimeAsync(0);
+    const again = service.answer(RUN, { question: 'card', answer: 'UTC' });
+    const other = service.answer(RUN, { question: 'card', answer: 'CET' });
+
+    await expect(other).rejects.toMatchObject({
+      errorCode: 'ALREADY_ANSWERED',
+      statusCode: 409,
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await again).toEqual(await first);
+    expect(answers.answer).toHaveBeenCalledOnce();
+  });
 
   it('answers a question in words and a permission once, never for the session', async () => {
     raise('question');

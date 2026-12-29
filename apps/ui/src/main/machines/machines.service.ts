@@ -49,6 +49,8 @@ export interface MachinesDeps {
       localPort: number,
       token: string,
     ) => Promise<void>;
+    /** Removes the session of this token, and no other that took its place. */
+    takeBack: (machineId: string, token: string) => Promise<void>;
     forget: (machineId: string) => Promise<void>;
   };
   windows: {
@@ -221,24 +223,30 @@ export class MachinesService {
     this.requireReady(live);
     const paired = await this.deps.session.holds(machine.id, relay.port);
     this.requireReady(live);
-    if (!paired) {
-      const pairing = readPairing(
-        await this.deps.ssh.run(
-          machine.address,
-          `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}`,
-          signal,
-        ),
-      );
-      this.accept(machine, live, pairing);
-      this.requireReady(live);
-      await this.deps.session.keep(
-        machine.id,
-        relay.port,
-        pairing.sessionToken,
-      );
-      this.requireReady(live);
+    if (paired) {
+      await this.deps.windows.open(machine, relay.port, signal);
+      return;
     }
-    await this.deps.windows.open(machine, relay.port, signal);
+    const pairing = readPairing(
+      await this.deps.ssh.run(
+        machine.address,
+        `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}`,
+        signal,
+      ),
+    );
+    this.accept(machine, live, pairing);
+    this.requireReady(live);
+    const { sessionToken } = pairing;
+    try {
+      await this.deps.session.keep(machine.id, relay.port, sessionToken);
+      this.requireReady(live);
+      await this.deps.windows.open(machine, relay.port, signal);
+    } catch (error) {
+      if (signal.aborted) {
+        await this.deps.session.takeBack(machine.id, sessionToken);
+      }
+      throw error;
+    }
   }
 
   private async relayOf(machine: Machine, live: Live): Promise<MachineRelay> {

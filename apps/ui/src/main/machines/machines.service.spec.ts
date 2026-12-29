@@ -23,6 +23,7 @@ const STEPS = [
   'holds',
   'pair',
   'keep',
+  'window',
 ] as const;
 type Step = (typeof STEPS)[number];
 
@@ -45,7 +46,8 @@ function world(machines: Machine[] = [BOX]) {
     } as MachineIdentity | null,
     /** What the tunnel's end says, when it is not what the SSH command said. */
     behindTunnel: null as MachineIdentity | null,
-    paired: new Set<string>(),
+    /** The session kept for each machine. */
+    paired: new Map<string, string>(),
     opened: [] as string[],
     closed: [] as string[],
     commands: [] as string[],
@@ -144,16 +146,23 @@ function world(machines: Machine[] = [BOX]) {
         await at('holds');
         return state.paired.has(id);
       },
-      keep: async (id) => {
+      keep: async (id, _port, token) => {
         await at('keep');
-        state.paired.add(id);
+        state.paired.set(id, token);
+      },
+      takeBack: async (id, token) => {
+        if (state.paired.get(id) === token) {
+          state.paired.delete(id);
+        }
       },
       forget: async (id) => {
         state.paired.delete(id);
       },
     },
     windows: {
-      open: async ({ id }) => {
+      open: async ({ id }, _port, signal) => {
+        await at('window');
+        signal.throwIfAborted();
         state.opened.push(id);
       },
       close: (id) => {
@@ -356,7 +365,7 @@ describe('MachinesService', () => {
   });
 
   it.each(STEPS)(
-    'opens nothing once remote work is turned off while it waits for %s',
+    'opens nothing and keeps no new session once remote work is turned off while it waits for %s',
     async (step) => {
       const { state, service, opening, release } = await openedUpTo(step);
 
@@ -368,6 +377,7 @@ describe('MachinesService', () => {
 
       await expect(opening).rejects.toThrow('Remote work is off');
       expect(state.opened).toEqual([]);
+      expect(state.paired.size).toBe(0);
       expect(state).toMatchObject({ openTunnels: 0, openRelays: 0 });
       service.sync();
       await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS);

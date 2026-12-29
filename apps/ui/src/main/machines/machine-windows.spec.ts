@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   windows: [] as FakeWindow[],
   proxiesOpen: 0,
   proxyReady: Promise.resolve(),
+  cookies: [] as { name: string; value: string }[],
 }));
 
 interface FakeWindow {
@@ -30,7 +31,15 @@ vi.mock('electron', () => {
     };
   }
   const own = {
-    cookies: { get: async () => [] },
+    cookies: {
+      get: async () => h.cookies,
+      set: async ({ name, value }: { name: string; value: string }) => {
+        h.cookies = [{ name, value }];
+      },
+      remove: async () => {
+        h.cookies = [];
+      },
+    },
     setPermissionRequestHandler: () => undefined,
     setPermissionCheckHandler: () => undefined,
     setDevicePermissionHandler: () => undefined,
@@ -76,6 +85,7 @@ beforeEach(() => {
   h.windows.length = 0;
   h.proxiesOpen = 0;
   h.proxyReady = Promise.resolve();
+  h.cookies = [];
 });
 
 describe('MachineWindows', () => {
@@ -87,6 +97,17 @@ describe('MachineWindows', () => {
 
     expect(h.windows).toHaveLength(2);
     expect(ownWindows()).toEqual([local]);
+  });
+
+  it('takes back the session of an opening given up, never the one kept since', async () => {
+    const machines = windows();
+    await machines.keep(BOX.id, 48_300, 'given-up');
+    await machines.takeBack(BOX.id, 'given-up');
+    expect(h.cookies).toEqual([]);
+
+    await machines.keep(BOX.id, 48_300, 'kept-since');
+    await machines.takeBack(BOX.id, 'given-up');
+    expect(h.cookies).toMatchObject([{ value: 'kept-since' }]);
   });
 
   it('leaves no listener of a closed window behind', async () => {

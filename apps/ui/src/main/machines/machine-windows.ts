@@ -168,6 +168,14 @@ export class MachineWindows {
     });
   }
 
+  async takeBack(machineId: string, token: string): Promise<void> {
+    const { cookies } = sessionOf(machineId);
+    const kept = await cookies.get({ name: REMOTE_SESSION_COOKIE });
+    if (kept.some(({ value }) => value === token)) {
+      await cookies.remove(COOKIE_URL, REMOTE_SESSION_COOKIE);
+    }
+  }
+
   async forget(machineId: string): Promise<void> {
     await sessionOf(machineId).clearStorageData();
   }
@@ -206,6 +214,9 @@ export class MachineWindows {
 }
 
 const ERR_ABORTED = -3;
+
+/** Cookies ignore the port, so this names the session whatever port its window asks. */
+const COOKIE_URL = 'http://127.0.0.1';
 
 const originOf = (port: number): string => `http://127.0.0.1:${port}`;
 

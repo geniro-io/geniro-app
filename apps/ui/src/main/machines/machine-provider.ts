@@ -27,6 +27,12 @@ export abstract class MachineProvider<Request> {
   /** Ends with a machine whose Geniro answered. A failure leaves nothing behind. */
   abstract add(request: Request, work: MachineWork): Promise<NewMachine>;
 
+  /** The machine `add` found stands in the list now. */
+  kept(_machine: Pick<Machine, 'access'>): void {}
+
+  /** The app started: what an earlier run began and never finished is finished or taken back. */
+  resume(_machines: readonly Machine[]): void {}
+
   abstract wayTo(machine: Pick<Machine, 'address' | 'access'>): MachineWay;
 
   /**

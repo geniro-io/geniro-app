@@ -78,6 +78,7 @@ import {
   resolvedAddress,
 } from './machines/own-server/known-addresses';
 import { SshWay } from './machines/own-server/ssh-way';
+import { UnfinishedJoins } from './machines/own-server/unfinished-joins';
 import { isMachineContents, ownWindows } from './machines/own-windows';
 import {
   applyFakeMicrophone,
@@ -300,6 +301,9 @@ const machines = new MachinesService({
     knownAddresses,
     resolvedAddress,
     deviceLabel: DEVICE_LABEL,
+    unfinished: new UnfinishedJoins(
+      join(app.getPath('userData'), 'unfinished-machines.json'),
+    ),
   }),
   relay: openRelay,
   identity: machineIdentity,

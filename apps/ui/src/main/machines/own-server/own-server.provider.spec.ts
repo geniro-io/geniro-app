@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MACHINE_PROTOCOL } from '../../../shared/machines';
 import { AnswerLostError, MachineError, NoAnswerError } from '../machine-way';
 import { writeJoinLine } from './join-line';
 import { type OwnServerDeps, OwnServerProvider } from './own-server.provider';
 import { KeyRefusedError, OtherHostError, type SshDoor } from './ssh-way';
+import { UnfinishedJoins } from './unfinished-joins';
 
 const NOW = Date.parse('2026-12-29T10:00:00Z');
 const HOST_KEY = 'H'.repeat(43);
@@ -122,6 +127,9 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
       port: 22,
     }),
     deviceLabel: 'Geniro on Ann',
+    unfinished: new UnfinishedJoins(
+      join(mkdtempSync(join(tmpdir(), 'geniro-joins-')), 'joins.json'),
+    ),
     now: () => state.now,
     pause: async () => undefined,
   };
@@ -130,6 +138,9 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
   return {
     state,
     provider,
+    unfinished: deps.unfinished,
+    /** The app was closed and started. */
+    restarted: () => new OwnServerProvider(deps),
     work,
     add: (line: string, address: string | null = null) =>
       provider.add({ line, address }, work),
@@ -139,6 +150,9 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
 type State = ReturnType<typeof world>['state'];
 
 describe('OwnServerProvider', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
   it('hands in a key of its own by the line, and finds the server by its own name', async () => {
     const { state, add } = world();
     await expect(add(lineTo('203.0.113.7'))).resolves.toEqual({
@@ -233,6 +247,45 @@ describe('OwnServerProvider', () => {
     expect(later.state.made).toBe(1);
   });
 
+  it('goes on with the same key after a restart, by the same line', async () => {
+    const { state, add, restarted, work } = world();
+    state.loses = 'answer';
+    state.silentFor = 3;
+    const line = lineTo('203.0.113.7');
+    await expect(add(line)).rejects.toThrow('Paste the same line again');
+
+    const provider = restarted();
+    provider.resume([]);
+    const found = await provider.add({ line, address: null }, work);
+    expect([...state.kept]).toEqual([...state.letIn]);
+    expect(state.made).toBe(1);
+
+    provider.kept(found);
+    state.now += 60 * 60_000;
+    restarted().resume([{ id: 'm-1', ...found }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.letIn.size).toBe(1);
+  });
+
+  it('takes a key back on both sides that no machine came of, once the server answers', async () => {
+    const { state, add, restarted, unfinished } = world();
+    state.loses = 'answer';
+    state.silentFor = 3;
+    await expect(add(lineTo('203.0.113.7'))).rejects.toThrow();
+    state.now += 60 * 60_000;
+
+    state.silentFor = 1;
+    restarted().resume([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.kept.size).toBe(1);
+
+    restarted().resume([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.kept.size).toBe(0);
+    expect(state.letIn.size).toBe(0);
+    expect(unfinished.all()).toEqual([]);
+  });
+
   it('keeps no key where the connection broke before the server took it, and the line still works', async () => {
     const { state, add } = world();
     state.loses = 'key';
@@ -267,6 +320,7 @@ describe('OwnServerProvider', () => {
   it('takes its key back on both sides, twice as well as once', async () => {
     const { state, provider, work, add } = world();
     const machine = { id: 'm-1', ...(await add(lineTo('203.0.113.7'))) };
+    provider.kept(machine);
     const nothing = { command: null, keyKept: false };
     await expect(provider.remove(machine, work)).resolves.toEqual(nothing);
     await expect(provider.remove(machine, work)).resolves.toEqual(nothing);
@@ -282,6 +336,7 @@ describe('OwnServerProvider', () => {
     async (_what, breaks) => {
       const { state, provider, work, add } = world();
       const machine = { id: 'm-1', ...(await add(lineTo('203.0.113.7'))) };
+      provider.kept(machine);
       breaks(state);
       await expect(provider.remove(machine, work)).resolves.toEqual({
         command: 'geniro devices remove 0000000000000001',
@@ -310,6 +365,7 @@ describe('OwnServerProvider', () => {
   it('says when the Keychain keeps the key', async () => {
     const { state, provider, work, add } = world();
     const machine = { id: 'm-1', ...(await add(lineTo('203.0.113.7'))) };
+    provider.kept(machine);
     state.keychainRefuses = true;
     await expect(provider.remove(machine, work)).resolves.toEqual({
       command: null,

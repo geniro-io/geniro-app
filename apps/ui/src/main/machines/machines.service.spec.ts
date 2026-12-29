@@ -74,6 +74,8 @@ function world(machines: Machine[] = [BOX]) {
     },
     /** Accesses taken back, and through which other one. */
     takenBack: [] as { access: Machine['access']; through: string | null }[],
+    /** Accesses that stand in the list now, as the provider was told. */
+    kept: [] as Machine['access'][],
     /** Has the machine erase its sign-ins. */
     eraseSignIns: async () => ({
       unconfirmed: [] as string[],
@@ -160,6 +162,8 @@ function world(machines: Machine[] = [BOX]) {
       state.takenBack.push({ access, through: through?.accessId ?? null });
       return state.leaves;
     },
+    kept: ({ access }) => void state.kept.push(access),
+    resume: () => undefined,
   });
   const deps: MachinesDeps = {
     takeBack: () => {
@@ -486,6 +490,7 @@ describe('MachinesService', () => {
     state.found = () => ({ ...KEYED, access: { by: 'user-ssh' } });
 
     await expect(service.add(LINE)).resolves.toMatchObject({ ok: true });
+    expect(state.kept).toEqual([state.machines.at(-1)!.access]);
     expect(state.machines).toMatchObject([
       { name: 'box', address: 'geniro@203.0.113.7', geniroId: 'geniro-box' },
     ]);

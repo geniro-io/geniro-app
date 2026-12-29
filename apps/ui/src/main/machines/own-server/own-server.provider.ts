@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
@@ -31,6 +32,7 @@ import {
   OtherHostError,
   type SshDoor,
 } from './ssh-way';
+import type { UnfinishedJoin, UnfinishedJoins } from './unfinished-joins';
 
 interface Address {
   host: string;
@@ -46,6 +48,7 @@ export interface OwnServerDeps {
   resolvedAddress: (address: string) => Promise<Address | null>;
   /** How this Mac is named in the server's list. */
   deviceLabel: string;
+  unfinished: UnfinishedJoins;
   now?: () => number;
   pause?: (ms: number) => Promise<void>;
 }
@@ -66,7 +69,9 @@ class UnheardError extends Error {
 const ASKS_AFTER_LOSS = 3;
 const ASK_AGAIN_MS = 3_000;
 /** As long as a line can be pasted again. */
-const UNHEARD_KEPT_MS = 15 * 60_000;
+const UNFINISHED_KEPT_MS = 15 * 60_000;
+/** A server that answers no more by then holds a key nobody has: this Mac erases its own. */
+const GIVEN_UP_AFTER_MS = 30 * 24 * 60 * 60_000;
 
 /** Long enough for a server, short enough that the user is not kept waiting for one that went away. */
 const REMOVE_TIMEOUT_MS = 15_000;
@@ -79,8 +84,6 @@ const REMOVE_TIMEOUT_MS = 15_000;
  */
 export class OwnServerProvider extends MachineProvider<AddMachineInput> {
   readonly kind = 'own-server';
-  /** Keys handed in by a line whose answer never came, by the line's secret. In memory only. */
-  private readonly unheard = new Map<string, KeyedDoor>();
 
   constructor(private readonly deps: OwnServerDeps) {
     super();
@@ -109,6 +112,17 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     return this.deps.way({ address, access });
   }
 
+  override kept({ access }: Pick<Machine, 'access'>): void {
+    if (access.by === 'geniro-key') {
+      this.deps.unfinished.drop(access.keyId);
+    }
+  }
+
+  override resume(machines: readonly Machine[]): void {
+    machines.forEach((machine) => this.kept(machine));
+    this.deps.unfinished.all().forEach((join) => this.letGoLater(join));
+  }
+
   async remove(
     { id, ...door }: Pick<Machine, 'id' | 'address' | 'access'>,
     work: MachineWork & { through?: MachineWay },
@@ -117,7 +131,10 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     if (access.by !== 'geniro-key') {
       return { command: await this.shutOut(id, door, work), keyKept: false };
     }
-    return this.giveUp({ address: door.address, access }, work);
+    const mine = { address: door.address, access };
+    return this.isUnfinished(access.keyId)
+      ? { command: await this.letGo(mine, work), keyKept: false }
+      : this.giveUp(mine, work);
   }
 
   /** Both ends of a key of Geniro's. */
@@ -164,9 +181,11 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     asked: string | null,
     work: MachineWork,
   ): Promise<NewMachine> {
-    const attempt = this.unheard.get(line.secret);
+    const attempt = this.deps.unfinished
+      .all()
+      .find((join) => join.line === nameOfLine(line));
     if (attempt !== undefined) {
-      const entered = await this.enteredBy(line, attempt, work);
+      const entered = await this.enteredBy(doorOf(attempt), work);
       if (entered !== null) {
         return entered;
       }
@@ -177,14 +196,31 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
       keyId: key.id,
       hostKey: line.hostKey,
     } as const;
+    /** Written down before the server can have it, so that no end of this app loses track of the key. */
+    const goingTo = (address: string): void => {
+      const join = {
+        line: nameOfLine(line),
+        address,
+        keyId: key.id,
+        hostKey: line.hostKey,
+        since: this.now(),
+      };
+      if (!this.isUnfinished(key.id)) {
+        this.letGoLater(join);
+      }
+      this.deps.unfinished.put(join);
+    };
     let address: string;
     try {
-      address = await this.handIn(key.publicKey, line, asked, work);
+      address = await this.handIn(key.publicKey, line, asked, goingTo, work);
     } catch (error) {
+      // Cut off by the end of the app, it is looked at when the app is back.
+      work.signal.throwIfAborted();
       if (error instanceof UnheardError) {
-        const lost = { address: error.address, access };
-        this.keepUnheard(line, lost);
-        const entered = await this.enteredBy(line, lost, work);
+        const entered = await this.enteredBy(
+          { address: error.address, access },
+          work,
+        );
         if (entered !== null) {
           return entered;
         }
@@ -192,13 +228,14 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
           'The connection to the server broke before it let this Mac in. Try again.',
         );
       }
-      await this.deps.keyring.delete(key.id).catch(() => undefined);
+      await this.forgetKey(key.id);
       throw error;
     }
     try {
       return await this.meet({ address, access }, work);
     } catch (error) {
-      await this.giveUp({ address, access }, work).catch(() => undefined);
+      work.signal.throwIfAborted();
+      await this.letGo({ address, access }, work);
       throw error;
     }
   }
@@ -210,27 +247,20 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
    * pasted again.
    */
   private async enteredBy(
-    line: JoinLine,
     door: KeyedDoor,
     work: MachineWork,
   ): Promise<NewMachine | null> {
     for (let asked = 1; ; asked += 1) {
       try {
-        const met = await this.meet(door, work);
-        this.unheard.delete(line.secret);
-        return met;
+        return await this.meet(door, work);
       } catch (error) {
         work.signal.throwIfAborted();
         if (error instanceof KeyRefusedError) {
-          this.unheard.delete(line.secret);
-          await this.deps.keyring
-            .delete(door.access.keyId)
-            .catch(() => undefined);
+          await this.forgetKey(door.access.keyId);
           return null;
         }
         if (!(error instanceof NoAnswerError)) {
-          this.unheard.delete(line.secret);
-          await this.giveUp(door, work).catch(() => undefined);
+          await this.letGo(door, work);
           throw error;
         }
         if (asked === ASKS_AFTER_LOSS) {
@@ -243,15 +273,54 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     }
   }
 
-  private keepUnheard(line: JoinLine, door: KeyedDoor): void {
-    this.unheard.set(line.secret, door);
-    setTimeout(() => {
-      if (this.unheard.delete(line.secret)) {
-        void this.giveUp(door, { signal: AbortSignal.timeout(60_000) }).catch(
-          () => undefined,
-        );
-      }
-    }, UNHEARD_KEPT_MS).unref();
+  private isUnfinished(keyId: string): boolean {
+    return this.deps.unfinished.all().some((join) => join.keyId === keyId);
+  }
+
+  /** Once its line can bring it in no more, a key that got no machine into the list goes. */
+  private letGoLater({ keyId, since }: UnfinishedJoin): void {
+    setTimeout(
+      () => void this.letGoUnfinished(keyId),
+      Math.max(0, since + UNFINISHED_KEPT_MS - this.now()),
+    ).unref();
+  }
+
+  private async letGoUnfinished(keyId: string): Promise<void> {
+    const join = this.deps.unfinished
+      .all()
+      .find((known) => known.keyId === keyId);
+    if (join === undefined) {
+      return;
+    }
+    const command = await this.letGo(doorOf(join), {
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (command !== null && this.now() - join.since > GIVEN_UP_AFTER_MS) {
+      await this.forgetKey(keyId);
+    }
+  }
+
+  /** The key stays while the server is silent: nothing else can shut itself out there. The next start tries again. */
+  private async letGo(
+    door: KeyedDoor,
+    work: MachineWork,
+  ): Promise<string | null> {
+    const command = await this.shutOut(door.access.keyId, door, work);
+    if (command === null) {
+      await this.forgetKey(door.access.keyId);
+    }
+    return command;
+  }
+
+  private async forgetKey(keyId: string): Promise<void> {
+    await this.deps.keyring.delete(keyId).then(
+      () => this.deps.unfinished.drop(keyId),
+      () => undefined,
+    );
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
   }
 
   /** Brings this Mac's key to the server of the line, wherever it is found. Answers the address that led there. */
@@ -259,6 +328,7 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     publicKey: string,
     line: JoinLine,
     asked: string | null,
+    goingTo: (address: string) => void,
     { signal }: MachineWork,
   ): Promise<string> {
     const access: SshAccess = {
@@ -269,6 +339,7 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     let elsewhere: MachineError | null = null;
     for (const { host, port } of await this.addressesOf(line, asked)) {
       const address = `${line.user}@${hostAndPort(host, port)}`;
+      goingTo(address);
       try {
         readAccepted(
           await this.deps.way({ address, access }).run('geniro accept', {
@@ -330,9 +401,8 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
   }
 
   private spent({ expiresAt }: JoinLine): MachineError {
-    const now = (this.deps.now ?? Date.now)();
     return new MachineError(
-      now >= expiresAt.getTime()
+      this.now() >= expiresAt.getTime()
         ? 'This line has expired: it works for 15 minutes. Make a new one.'
         : 'This line is not valid any more. Make a new one.',
       CONNECT_COMMAND,
@@ -360,6 +430,14 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
       geniroId: identity.geniroId,
     };
   }
+}
+
+function nameOfLine({ secret }: JoinLine): string {
+  return createHash('sha256').update(secret).digest('hex');
+}
+
+function doorOf({ address, keyId, hostKey }: UnfinishedJoin): KeyedDoor {
+  return { address, access: { by: 'geniro-key', keyId, hostKey } };
 }
 
 /** The server's own word for itself, as one short line; its address when it has none. */

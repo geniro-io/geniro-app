@@ -63,6 +63,7 @@ export class MachinesService {
   start(): void {
     this.timer = setInterval(() => this.tick(), TICK_MS);
     this.timer.unref();
+    this.deps.providers['own-server'].resume(this.deps.machines());
     this.tick();
   }
 
@@ -172,6 +173,7 @@ export class MachinesService {
       return { ok: true, machine: await this.renew(before, found, session) };
     }
     this.deps.save([...standing, machine]);
+    provider.kept(machine);
     this.deps.linked();
     this.connectionTo(machine).start(session);
     return { ok: true, machine: this.view(machine) };
@@ -200,6 +202,7 @@ export class MachinesService {
         .machines()
         .map((known) => (known.id === machine.id ? machine : known)),
     );
+    this.deps.providers[machine.kind].kept(machine);
     await this.drop(machine.id, RENEWED);
     // The machine ends the session together with the way in it was given over.
     await this.deps.session.signOut(machine.id);

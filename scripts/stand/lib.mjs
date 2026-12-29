@@ -452,6 +452,10 @@ export function prepareStandKeychain(profile, realAgents) {
     }
     return;
   }
+  // The boot's own tests run on Linux too, where there is no Keychain.
+  if (process.platform !== 'darwin') {
+    return;
+  }
   const security = (...args) =>
     execFileSync('/usr/bin/security', [...args, keychain], {
       env: { ...process.env, HOME: home },

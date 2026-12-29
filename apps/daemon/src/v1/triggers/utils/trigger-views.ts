@@ -47,6 +47,36 @@ export function requestView(
     : answerInGeniro(false);
 }
 
+/** The text in parts that each fit, cut where a line ends if one does. */
+export function partsOf(
+  text: string,
+  fits: (part: string) => boolean,
+): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (!fits(rest)) {
+    let most = 1;
+    for (let over = rest.length; over - most > 1;) {
+      const middle = Math.floor((most + over) / 2);
+      if (fits(rest.slice(0, middle))) {
+        most = middle;
+      } else {
+        over = middle;
+      }
+    }
+    const lineEnd = rest.lastIndexOf('\n', most);
+    const cut =
+      lineEnd > 0
+        ? lineEnd
+        : most > 1 && /[\uD800-\uDBFF]/.test(rest[most - 1]!)
+          ? most - 1
+          : most;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(lineEnd > 0 ? cut + 1 : cut);
+  }
+  return [...parts, rest];
+}
+
 /** The view with every registered secret in it masked. */
 export function maskedView(view: TriggerView): TriggerView {
   switch (view.kind) {

@@ -5,7 +5,7 @@ import { ConflictException } from '@packages/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LibraryPlacesService } from '../../agent-library/services/library-places.service';
-import { redactSecrets } from '../../diagnostics/utils/redact';
+import { redactSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -910,6 +910,7 @@ describe('what is told in Slack', () => {
   it('goes on where it was when Slack asks to wait between two messages of one telling', async () => {
     const built = await ready();
     const chat = await chatFromSlack(built);
+    // Two lines of one text, cut where the line ends.
     const [first, second] = ['a'.repeat(8_000), 'b'.repeat(8_000)] as const;
     const port = built.ports.of('slack')!;
     const post = port.post.bind(port);
@@ -921,35 +922,66 @@ describe('what is told in Slack', () => {
       }
       return post(thread, view);
     });
-    await works(built, chat, ['write', first, second, 'end']);
+    await works(built, chat, ['write', `${first}\n${second}`, 'end']);
     await said(second);
     announce(built, chat.runId);
     await quiet();
     expect(toldIn(chat.ts)).toEqual([first, second]);
   });
 
-  it('writes on in another message what one has no room for, and says so of an answer too long for any', async () => {
+  it('writes on in another message what one has no room for, a single text included', async () => {
     const built = await ready();
     const chat = await chatFromSlack(built);
-    const [first, second, endless] = ['a', 'b', 'c'].map((letter, index) =>
-      letter.repeat(index === 2 ? 12_000 : 8_000),
-    ) as [string, string, string];
+    const lines = Array.from(
+      { length: 700 },
+      (_, at) => `line ${at} ${'c'.repeat(40)}`,
+    );
+    const [first, second] = ['a'.repeat(8_000), 'b'.repeat(8_000)] as const;
+    const endless = `${'d'.repeat(11_500)}\n\n\n${'e'.repeat(12_000)} the very end`;
     await works(built, chat, [
       'write',
       first,
       'tool',
       second,
+      lines.join('\n'),
       endless,
       'All done',
       'end',
     ]);
     await said('All done');
-    expect(toldIn(chat.ts)).toEqual([
-      first,
-      second,
-      expect.stringContaining('The rest of the answer is in Geniro') as string,
+    const told = toldIn(chat.ts);
+    expect(told.slice(0, 2)).toEqual([first, second]);
+    expect(told.join('\n')).toContain(lines.join('\n'));
+    expect(told.join('').replaceAll('\n', '')).toContain(
+      endless.replaceAll('\n', ''),
+    );
+    expect(told.every((each) => each.trim() !== '')).toBe(true);
+    expect(told.join()).not.toContain('The rest of the answer is in Geniro');
+  });
+
+  it('says so when the one answer of a team is too long for a message', async () => {
+    const built = await ready();
+    const chat = await chatFromSlack(built);
+    await works(built, chat, ['d'.repeat(12_000), 'end']);
+    await said('The rest of the answer is in Geniro');
+  });
+
+  it('shows no part of a secret that stands where a text is cut', async () => {
+    const built = await ready();
+    const chat = await chatFromSlack(built);
+    const secret = 'Zq7Wm2Kx9Rt4Vb6Np8Lc';
+    registerSecret(secret, 'deploy key');
+    await works(built, chat, [
+      'write',
+      `${'d'.repeat(11_490)}${secret}${'e'.repeat(2_000)}`,
       'All done',
+      'end',
     ]);
+    await said('All done');
+    const told = toldIn(chat.ts).join('');
+    expect(told).toContain('deploy key redacted');
+    expect(told).not.toContain(secret.slice(0, 5));
+    expect(told).not.toContain(secret.slice(-5));
   });
 
   it('tells every turn that ended while Slack was out of reach, in order', async () => {

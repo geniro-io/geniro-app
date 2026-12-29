@@ -34,7 +34,12 @@ import {
   type TriggerView,
   type WrittenMessage,
 } from '../triggers.types';
-import { aboutView, answerInGeniro, requestView } from '../utils/trigger-views';
+import {
+  aboutView,
+  answerInGeniro,
+  partsOf,
+  requestView,
+} from '../utils/trigger-views';
 import { TriggerGate } from './trigger-gate';
 import { TriggerPorts } from './trigger-ports.registry';
 import { TriggersService } from './triggers.service';
@@ -486,10 +491,10 @@ export class TriggerRepliesService {
   }
 
   /**
-   * Everything the agent said between two rows, in order, in as few messages as
-   * hold it. A team closes its pass once, however many messages it took
-   * meanwhile, and nothing in the rows says which words answer which, so none
-   * is left out.
+   * Everything the agent said between two rows, in order, in as many messages
+   * as it needs, masked before it is cut into them. A team closes its pass
+   * once, however many messages it took meanwhile, and nothing in the rows says
+   * which words answer which, so none is left out.
    */
   private async allSaid(
     { source }: TriggerThread,
@@ -497,26 +502,28 @@ export class TriggerRepliesService {
     after: number,
     before: number,
   ): Promise<TriggerView[]> {
-    const views: TriggerView[] = [];
+    const port = this.ports.of(source);
+    const fits = (part: string): boolean =>
+      port === null || port.fits({ kind: 'answer', text: part });
+    const messages: string[] = [];
     let text = '';
     for (const row of await this.everyRow(
       [{ runId, kind: 'message', role: 'assistant', before }],
       after,
     )) {
-      const words = wordsIn(row);
+      const words = redactSecrets(wordsIn(row));
       const longer = [text, words].filter((each) => each !== '').join('\n\n');
-      if (
-        text === '' ||
-        words === '' ||
-        this.ports.of(source)?.fits({ kind: 'answer', text: longer }) === true
-      ) {
+      if (words === '' || fits(longer)) {
         text = longer;
-      } else {
-        views.push({ kind: 'answer', text });
-        text = words;
+        continue;
       }
+      const parts = partsOf(words, fits);
+      messages.push(text, ...parts.slice(0, -1));
+      text = parts.at(-1)!;
     }
-    return text === '' ? views : [...views, { kind: 'answer', text }];
+    return [...messages, text]
+      .filter((each) => each.trim() !== '')
+      .map((each) => ({ kind: 'answer', text: each }));
   }
 
   /** The last thing the agent said between two rows. */

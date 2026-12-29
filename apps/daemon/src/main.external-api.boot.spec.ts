@@ -12,11 +12,14 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { withHeartbeatLimit } from '../../../vitest.test-limit';
 import {
   afterAllDaemon,
   beforeAllDaemon,
+  BOOT_TIMEOUT_MS,
   bootDaemon,
   type BootedDaemon,
+  STOP_TIMEOUT_MS,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import { writeScriptedClaude } from './v1/external-api/__tests__/scripted-claude';
@@ -145,6 +148,7 @@ const boot = async (): Promise<void> => {
     }),
   });
 };
+const REBOOT_LIMIT_MS = BOOT_TIMEOUT_MS + 2 * STOP_TIMEOUT_MS;
 const reboot = async (): Promise<void> => {
   await stopDaemon(daemon.child);
   await boot();
@@ -245,31 +249,42 @@ describe('chats for programs', () => {
     },
   );
 
-  it('gives the same chat and one first message to a request repeated, a restart between', async () => {
-    const number = randomUUID();
-    const body = { agent: 'claude', project: shelf, message: `Once ${number}` };
-    const [first, together] = await Promise.all([
-      start(body, number),
-      start(body, number),
-    ]);
-    expect([first.status, together.status].sort()).toEqual([200, 201]);
-    await follow(first.body.id, ended);
+  it(
+    'gives the same chat and one first message to a request repeated, a restart between',
+    withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+      const number = randomUUID();
+      const body = {
+        agent: 'claude',
+        project: shelf,
+        message: `Once ${number}`,
+      };
+      const [first, together] = await Promise.all([
+        start(body, number),
+        start(body, number),
+      ]);
+      expect([first.status, together.status].sort()).toEqual([200, 201]);
+      await follow(first.body.id, ended);
 
-    await reboot();
-    const again = await start(body, number);
+      await reboot();
+      const again = await start(body, number);
 
-    expect(again.status).toBe(200);
-    expect(again.body.id).toBe(first.body.id);
-    expect(prompts().filter((prompt) => prompt.includes(number))).toHaveLength(
-      1,
-    );
-    expect(await start({ ...body, message: 'Other' }, number)).toEqual({
-      status: 409,
-      body: {
-        error: { code: 'IDEMPOTENCY_KEY_REUSED', message: expect.any(String) },
-      },
-    });
-  });
+      expect(again.status).toBe(200);
+      expect(again.body.id).toBe(first.body.id);
+      expect(
+        prompts().filter((prompt) => prompt.includes(number)),
+      ).toHaveLength(1);
+      expect(await start({ ...body, message: 'Other' }, number)).toEqual({
+        status: 409,
+        body: {
+          error: {
+            code: 'IDEMPOTENCY_KEY_REUSED',
+            message: expect.any(String),
+          },
+        },
+      });
+    }),
+    Infinity,
+  );
 
   it('gives every event once to a reader cut off after each of them', async () => {
     const { body } = await start({ agent: 'linus', message: 'RUN npm test' });
@@ -302,56 +317,60 @@ describe('chats for programs', () => {
     ]);
   });
 
-  it('answers a question, takes the same answer again after a restart and refuses another', async () => {
-    const { body } = await start({ agent: 'linus', message: 'ASK' });
-    const asked = await follow(body.id, waits);
-    const [question] = asked.at(-1)!.data.waiting;
-    expect(question).toEqual({
-      event: 'question',
-      data: {
-        id: expect.any(String),
-        text: 'Keep local time or switch to UTC?',
-        options: ['Keep local time', 'Switch to UTC'],
-      },
-    });
-    const path = `/api/v1/chats/${body.id}/answers`;
-    const answer = { question: question.data.id, answer: 'Switch to UTC' };
-    expect(
-      (
+  it(
+    'answers a question, takes the same answer again after a restart and refuses another',
+    withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+      const { body } = await start({ agent: 'linus', message: 'ASK' });
+      const asked = await follow(body.id, waits);
+      const [question] = asked.at(-1)!.data.waiting;
+      expect(question).toEqual({
+        event: 'question',
+        data: {
+          id: expect.any(String),
+          text: 'Keep local time or switch to UTC?',
+          options: ['Keep local time', 'Switch to UTC'],
+        },
+      });
+      const path = `/api/v1/chats/${body.id}/answers`;
+      const answer = { question: question.data.id, answer: 'Switch to UTC' };
+      expect(
+        (
+          await call('POST', path, {
+            body: { question: question.data.id, allow: true },
+          })
+        ).body.error.code,
+      ).toBe('WRONG_ANSWER_KIND');
+
+      expect((await call('POST', path, { body: answer })).status).toBe(202);
+      expect((await call('POST', path, { body: answer })).status).toBe(202);
+      const heard = await follow(body.id, ended);
+      expect(heard.map(({ event }) => event)).toContain('answered');
+      expect(
+        heard.filter(({ event }) => event === 'message').at(-1)!.data.text,
+      ).toContain('Switch to UTC');
+
+      await reboot();
+      expect(await call('POST', path, { body: answer })).toEqual({
+        status: 202,
+        body: { status: 'completed' },
+      });
+      expect(
         await call('POST', path, {
-          body: { question: question.data.id, allow: true },
-        })
-      ).body.error.code,
-    ).toBe('WRONG_ANSWER_KIND');
-
-    expect((await call('POST', path, { body: answer })).status).toBe(202);
-    expect((await call('POST', path, { body: answer })).status).toBe(202);
-    const heard = await follow(body.id, ended);
-    expect(heard.map(({ event }) => event)).toContain('answered');
-    expect(
-      heard.filter(({ event }) => event === 'message').at(-1)!.data.text,
-    ).toContain('Switch to UTC');
-
-    await reboot();
-    expect(await call('POST', path, { body: answer })).toEqual({
-      status: 202,
-      body: { status: 'completed' },
-    });
-    expect(
-      await call('POST', path, {
-        body: { ...answer, answer: 'Keep local time' },
-      }),
-    ).toEqual({
-      status: 409,
-      body: {
-        error: { code: 'ALREADY_ANSWERED', message: expect.any(String) },
-      },
-    });
-    expect(
-      (await call('POST', path, { body: { ...answer, question: 'other' } }))
-        .status,
-    ).toBe(404);
-  });
+          body: { ...answer, answer: 'Keep local time' },
+        }),
+      ).toEqual({
+        status: 409,
+        body: {
+          error: { code: 'ALREADY_ANSWERED', message: expect.any(String) },
+        },
+      });
+      expect(
+        (await call('POST', path, { body: { ...answer, question: 'other' } }))
+          .status,
+      ).toBe(404);
+    }),
+    Infinity,
+  );
 
   it('allows a command of the CLI once, after showing what it is', async () => {
     const { body } = await start({ agent: 'linus', message: 'RUN npm test' });

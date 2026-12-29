@@ -406,7 +406,7 @@ export function useRequestCards({
     [requestRows, requestWaitsInDock],
   );
   /** The open requests a message handed over now would close or jump: a card that stands across turns is none. */
-  const holdingCardIds = useMemo(
+  const holdingCards = useMemo(
     () =>
       requestRows.flatMap((item) => {
         const id = openRequestId(item);
@@ -414,13 +414,13 @@ export function useRequestCards({
           standsAcrossTurns(payloadString(item.payload, 'toolName')) ||
           standsAfterHandBack(item, items)
           ? []
-          : [id];
+          : [{ id, memberId: item.memberId }];
       }),
     [requestRows, openRequestId, items],
   );
   // Until this opening's state read lands, the chat's row says whether one waits.
   const cardWaits = runStateFresh
-    ? holdingCardIds.length > 0
+    ? holdingCards.length > 0
     : !managerChat && (activeRun?.awaiting ?? null) !== null;
   const chatAgentName =
     activeRun?.agentKind === null || activeRun === null
@@ -434,7 +434,7 @@ export function useRequestCards({
     awaitingAnswer,
     runStateFresh,
     openRequests,
-    holdingCardIds,
+    holdingCards,
     cardWaits,
     refusedAsClosed,
     managerChat,

@@ -134,6 +134,30 @@ export function followUpDelivery(facts: FollowUpFacts): FollowUpDecision {
 }
 
 /**
+ * What lets a queue out once the last card that held it back is gone.
+ * `drain`: the agent only waits, on work or on others, so no end of its turn is
+ * near. `ask-daemon`: the card closed with no answer, so no turn of one is
+ * coming. `wait`: the turn the answer starts or goes on with sends the queue at
+ * its end, and a message sent before that would overtake the answer.
+ */
+export function queueAfterCard({
+  answered,
+  parked,
+  leadAnswered,
+}: {
+  answered: boolean;
+  /** The turn in flight is parked ({@link parkedReason}); false with none running. */
+  parked: boolean;
+  /** In a team: the answer goes to the lead, whom the queued message goes to as well. */
+  leadAnswered: boolean;
+}): 'drain' | 'ask-daemon' | 'wait' {
+  if (!answered) {
+    return 'ask-daemon';
+  }
+  return parked && !leadAnswered ? 'drain' : 'wait';
+}
+
+/**
  * Whether a turn that SETTLED as `status` lets the queue's next message out on
  * its own. Every ending does but a Stop: Stop is the user asking the thread to
  * stop, and a drain on it starts a fresh turn in answer. The message stays at

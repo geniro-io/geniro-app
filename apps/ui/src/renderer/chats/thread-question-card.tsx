@@ -595,7 +595,8 @@ export function ThreadQuestionCard({
       data-run={relay.threadRunId}
       needsYou={state === 'waiting'}
       className={cn(
-        'flex w-full min-w-0 flex-col gap-[10px] pb-[12px]',
+        'flex w-full min-w-0 flex-col gap-[10px]',
+        (!dockedOpen || noteLine !== null) && 'pb-[12px]',
         !dockedOpen && 'px-[12px] pt-[10px]',
         // The docked footer brings its own padding, as wide as the card.
         docked &&

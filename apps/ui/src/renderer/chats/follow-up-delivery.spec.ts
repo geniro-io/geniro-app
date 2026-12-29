@@ -6,6 +6,7 @@ import {
   type FollowUpFacts,
   PARKED_SEND_TITLE,
   parkedReason,
+  queueAfterCard,
   settleReleasesQueue,
   steerReadiness,
 } from './follow-up-delivery';
@@ -132,6 +133,33 @@ describe('followUpDelivery', () => {
       kickDrain: false,
     });
   });
+});
+
+describe('queueAfterCard — what lets the queue out once no card holds it', () => {
+  const ANSWERED = { answered: true, parked: false, leadAnswered: false };
+
+  it('leaves it to the end of the turn the answer goes to', () => {
+    expect(queueAfterCard(ANSWERED)).toBe('wait');
+  });
+
+  it('lets it out at once where the agent is only waiting', () => {
+    expect(queueAfterCard({ ...ANSWERED, parked: true })).toBe('drain');
+  });
+
+  it('never overtakes an answer on its way to a team’s idle lead', () => {
+    expect(
+      queueAfterCard({ ...ANSWERED, parked: true, leadAnswered: true }),
+    ).toBe('wait');
+  });
+
+  it.each([true, false])(
+    'asks the daemon after a card closed unanswered, a turn parked: %s',
+    (parked) => {
+      expect(queueAfterCard({ ...ANSWERED, answered: false, parked })).toBe(
+        'ask-daemon',
+      );
+    },
+  );
 });
 
 describe('settleReleasesQueue — which endings let the queue out', () => {

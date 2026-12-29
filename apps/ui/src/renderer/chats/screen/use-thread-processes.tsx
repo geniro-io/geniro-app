@@ -16,6 +16,7 @@ import {
   followUpDelivery,
   type ParkedFacts,
   parkedReason,
+  queueAfterCard,
 } from '../follow-up-delivery';
 import { stopMonitor } from '../monitor-stop';
 import { goesByItself } from '../queued-message-store';
@@ -91,10 +92,10 @@ export function useThreadProcesses({
     shellsOut,
   } = openRun;
   const { activeTeamId, activeRun } = threadSearch;
-  const { refreshRunState, runState, cardWaits, holdingCardIds, verdicts } =
+  const { refreshRunState, runState, cardWaits, holdingCards, verdicts } =
     requestCards;
   const { nodeReadings, durableEntries } = threadOpen;
-  const { queued } = vocabulary;
+  const { queued, runLead } = vocabulary;
   const { windowActivity, activeRunStatus } = threadActivity;
   const { threadTotals, threadWorked, turnScan } = callReveal;
 
@@ -273,29 +274,38 @@ export function useThreadProcesses({
     activeFacts === null ? null : parkedReason(activeFacts);
   const activeRunHeld = activeParkedReason !== null;
   /** The cards that held this chat's messages back, as last drawn. */
-  const heldByRef = useRef<{ runId: string; ids: readonly string[] } | null>(
-    null,
-  );
+  const heldByRef = useRef<{
+    runId: string;
+    cards: typeof holdingCards;
+  } | null>(null);
   useEffect(() => {
     const before = heldByRef.current;
     heldByRef.current =
       cardWaits && activeRunId !== null
-        ? { runId: activeRunId, ids: holdingCardIds }
+        ? { runId: activeRunId, cards: holdingCards }
         : null;
     if (before === null || cardWaits || before.runId !== activeRunId) {
       return;
     }
-    // The turn an answer starts, or goes on with, sends the queue at its end; a
-    // parked agent has no such end coming.
-    if (!before.ids.some((id) => verdicts.has(id))) {
-      cardClosed(activeRunId);
-    } else if (streaming && activeRunHeld) {
+    const answered = before.cards.filter(({ id }) => verdicts.has(id));
+    const next = queueAfterCard({
+      answered: answered.length > 0,
+      parked: streaming && activeRunHeld,
+      leadAnswered:
+        activeTeamId !== null &&
+        answered.some(({ memberId }) => (memberId ?? runLead) === runLead),
+    });
+    if (next === 'drain') {
       void drain(activeRunId);
+    } else if (next === 'ask-daemon') {
+      cardClosed(activeRunId);
     }
   }, [
     cardWaits,
     activeRunId,
-    holdingCardIds,
+    activeTeamId,
+    holdingCards,
+    runLead,
     verdicts,
     streaming,
     activeRunHeld,

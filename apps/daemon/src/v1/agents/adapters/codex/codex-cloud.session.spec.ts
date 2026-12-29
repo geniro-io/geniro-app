@@ -1,13 +1,20 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentKind } from '../../../runs/runs.types';
 import { writeFakeCodex } from '../../__tests__/fake-codex-cloud';
 import { type CloudState, newCloudState } from '../../utils/cloud-state';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
+import { CodexAdapter } from './codex.adapter';
 import { codexCloudSession } from './codex-cloud.session';
 
 const THREAD = '019c0000-0000-7000-8000-000000000001';
@@ -199,4 +206,31 @@ describe('a turn of codex in its cloud', () => {
     });
     expect(state.outcome).toBeNull();
   });
+});
+
+describe('what keeps a chat out of the Codex cloud', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['0.174.9', 'ChatGPT', 'Update Codex to 0.175.0 or later'],
+    ['0.177.4', 'an API key', 'Sign in with ChatGPT'],
+    ['0.177.4', 'ChatGPT', null],
+  ])(
+    'is told of codex %s signed in with %s',
+    async (version, login, reason) => {
+      const path = join(dir, 'other-codex');
+      writeFileSync(
+        path,
+        `#!/bin/sh\ncase "$*" in\n  *--version*) echo 'codex-cli ${version}' ;;\n  *) echo 'Logged in using ${login}' ;;\nesac\n`,
+      );
+      chmodSync(path, 0o755);
+      vi.stubEnv('GENIRO_CLI_PATHS', JSON.stringify({ codex: path }));
+
+      expect(await new CodexAdapter().cloudUnavailableReason(null)).toBe(
+        reason,
+      );
+    },
+  );
 });

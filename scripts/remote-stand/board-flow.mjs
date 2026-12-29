@@ -185,6 +185,22 @@ async function scenario([{ there }]) {
     async () => !(await exists(first.worktreePath)),
   );
 
+  step('a failed check goes back to the agent that opened the pull request');
+  await there(`echo FAILURE > ~/github/checks/geniro-task-${second.id}`);
+  await until('the agent to be told and to answer', async () => {
+    const { items } = await daemon(
+      'GET',
+      `/v1/chats/${second.runId}/items?limit=200`,
+    );
+    const told = items.findIndex(
+      ({ payload }) => payload.pullRequestChecks !== undefined,
+    );
+    return (
+      told !== -1 &&
+      items.slice(told).some(({ kind }) => kind === 'turn_complete')
+    );
+  });
+
   step('a deleted card takes its copy with it');
   await daemon('DELETE', `/v1/tasks/${second.id}`);
   await until(

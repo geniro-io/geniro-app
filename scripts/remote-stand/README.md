@@ -36,7 +36,7 @@ The same for a program: two stands of its own, a server and a machine without Ge
 node scripts/remote-stand/board-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
 ```
 
-The same for a server nobody has a window open to: the autopilot takes cards within its limit to a pull request, a press merges one, finished copies go, unsaved work stays, a second Geniro is refused the folder, a restart, a kill and a dead daemon are survived, and schedules run or are missed. GitHub is `fake-gh.mjs`: its repositories and pull requests are the folder `~/github` there. Run it after a change to `main/background-work.ts`, `main/worktree-service.ts` or `src/server/`.
+The same for a server nobody has a window open to: the autopilot takes cards within its limit to a pull request, a press merges one, a failed check goes back to its agent, finished copies go, unsaved work stays, a second Geniro is refused the folder, a restart, a kill and a dead daemon are survived, and schedules run or are missed. GitHub is `fake-gh.mjs`: its repositories and pull requests are the folder `~/github` there. Run it after a change to `main/background-work.ts`, `main/worktree-service.ts` or `src/server/`.
 
 ## The Docker machine is shared
 

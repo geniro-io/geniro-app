@@ -63,7 +63,18 @@ export async function withStands(wanted, keep, use) {
       });
     }
     process.env.PATH = `${machines[0].path}${delimiter}${process.env.PATH}`;
-    await use(machines);
+    try {
+      await use(machines);
+    } catch (error) {
+      for (const { there } of machines) {
+        console.log(
+          await there('sudo journalctl -u geniro -n 60 --no-pager 2>&1').catch(
+            String,
+          ),
+        );
+      }
+      throw error;
+    }
     console.log('ok');
   } finally {
     for (const { name, port } of ours) {

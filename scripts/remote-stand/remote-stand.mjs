@@ -3,7 +3,7 @@
  * Plays a machine of your own in a container of this Mac's shared Docker.
  * README.md beside this file says how to use it and what it may never touch.
  *
- *   node scripts/remote-stand/remote-stand.mjs up <name> [--archive <tar.gz>] [--memory 4g] [--port 2222]
+ *   node scripts/remote-stand/remote-stand.mjs up <name> [--archive <tar.gz>] [--bare] [--memory 4g] [--port 2222]
  *   node scripts/remote-stand/remote-stand.mjs down <name>
  *   node scripts/remote-stand/remote-stand.mjs list
  */
@@ -11,14 +11,14 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const LABEL = 'geniro.remote-stand';
 /** Tells what this very `up` made from a stand of the same name that someone else keeps. */
 const MADE_BY = `${LABEL}.made-by=${randomUUID()}`;
-const IMAGE = 'geniro-remote-stand:1';
+const IMAGE = 'geniro-remote-stand:2';
 /** What the Dockerfile starts from, so asking it about the machine costs nothing the build would not. */
 const BASE_IMAGE = 'ubuntu:24.04';
 /** Left free for every other project on the shared Docker machine. */
@@ -30,6 +30,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     archive: { type: 'string' },
+    bare: { type: 'boolean', default: false },
     memory: { type: 'string', default: '4g' },
     port: { type: 'string', default: '2222' },
   },
@@ -38,6 +39,8 @@ const [command, name] = positionals;
 
 const docker = (args, options = {}) => (execFileSync('docker', args, { encoding: 'utf8', ...options }) ?? '').trim();
 const containerOf = (stand) => `geniro-stand-${stand}`;
+const kind = () => (values.bare ? 'bare' : 'full');
+const image = () => `${IMAGE}-${kind()}`;
 /** One throwaway key and one `ssh` for every stand, so an app started with BIN first on PATH reaches them all. */
 const STATE = join(homedir(), '.geniro-stands', 'remote');
 const BIN = join(STATE, 'bin');
@@ -74,7 +77,7 @@ function up(stand) {
     throw new Error(`no archive at ${values.archive}`);
   }
   requireRoom(values.memory);
-  docker(['build', '-q', '--label', `${LABEL}=image`, '-t', IMAGE, here], { stdio: ['ignore', 'ignore', 'inherit'] });
+  docker(['build', '-q', '--label', `${LABEL}=image`, '--target', kind(), '-t', image(), here], { stdio: ['ignore', 'ignore', 'inherit'] });
   try {
     prepare(stand);
   } catch (error) {
@@ -91,24 +94,28 @@ function prepare(stand) {
     '--memory', values.memory, '--cpus', '2', '--pids-limit', '2000',
     '--cgroupns', 'private', '--security-opt', 'writable-cgroups=true',
     '--tmpfs', '/run', '--tmpfs', '/run/lock',
-    '-p', `127.0.0.1:${values.port}:22`, IMAGE]);
+    '-p', `127.0.0.1:${values.port}:22`, image()]);
 
   prepareSsh();
-  docker(['exec', '-i', '-u', 'geniro', container, 'sh', '-c',
+  const user = values.bare ? 'root' : 'geniro';
+  docker(['exec', '-i', '-u', user, container, 'sh', '-c',
     'umask 077; mkdir -p ~/.ssh; cat > ~/.ssh/authorized_keys'], { input: readFileSync(`${KEY}.pub`) });
   if (existsSync(KNOWN_HOSTS)) {
     execFileSync('ssh-keygen', ['-q', '-R', `[127.0.0.1]:${values.port}`, '-f', KNOWN_HOSTS], { stdio: 'ignore' });
   }
-  const address = `ssh://geniro@127.0.0.1:${values.port}`;
+  const address = `ssh://${user}@127.0.0.1:${values.port}`;
   const ssh = (script) => execFileSync(join(BIN, 'ssh'), ['-o', 'ConnectTimeout=5', address, script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  let line = null;
   waitFor(() => ssh('true'), 'sshd');
 
   if (values.archive !== undefined) {
-    const file = basename(values.archive);
-    execFileSync('scp', ['-F', CONFIG, '-P', values.port, values.archive, `geniro@127.0.0.1:${file}`]);
-    process.stderr.write(ssh(`tar -xzf ${file} && ./${file.replace(/\.tar\.gz$/, '')}/install.sh`));
+    execFileSync(process.execPath, [join(here, '..', 'server-install.mjs'), address, '--archive', resolve(values.archive)], {
+      env: { ...process.env, PATH: `${BIN}${delimiter}${process.env.PATH}` },
+      stdio: ['ignore', process.stderr, 'inherit'],
+    });
+    ({ line } = JSON.parse(ssh(`geniro connect --json --address 127.0.0.1:${values.port}`)));
   }
-  process.stdout.write(`${JSON.stringify({ container, address, path: BIN })}\n`);
+  process.stdout.write(`${JSON.stringify({ container, address, path: BIN, line })}\n`);
 }
 
 /** The user's own ~/.ssh is never read or written: this `ssh` first on PATH brings the stands' own. */
@@ -153,5 +160,5 @@ switch (command) {
     process.stdout.write(`${docker(['ps', '-a', '--filter', `label=${LABEL}`, '--format', '{{.Names}}\t{{.Status}}\t{{.Ports}}'])}\n`);
     break;
   default:
-    throw new Error('use: up <name> [--archive <tar.gz>] | down <name> | list');
+    throw new Error('use: up <name> [--archive <tar.gz>] [--bare] | down <name> | list');
 }

@@ -98,7 +98,7 @@ function macApp() {
 
 let launchId = null;
 
-async function scenario([{ address, there }]) {
+async function scenario([{ line, there }]) {
   await playModel(there);
   const { folder, git } = await repository(there);
   /** A chat's rows as the server's own database holds them. */
@@ -118,7 +118,7 @@ async function scenario([{ address, there }]) {
     console.log(`the Mac stand: ${launchId}, its folder: ${folder}`);
   }
   const added = mac.page(
-    `window.geniro.addMachine(${JSON.stringify({ name: 'Dev server', address })})`,
+    `window.geniro.addMachine(${JSON.stringify({ line: await line(), address: null })})`,
   );
   assert.ok(added.ok, added.problem);
   const placeIn = (state) =>

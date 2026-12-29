@@ -80,7 +80,7 @@ let_codex_sandbox() {
   echo "Allowing the sandbox of Codex"
   apt_install bubblewrap apparmor-profiles &&
     as_root cp "$root/usr/share/apparmor/extra-profiles/bwrap-userns-restrict" "$profile" &&
-    as_root apparmor_parser -r "$profile"
+    as_root apparmor_parser -r "$profile" 2>/dev/null
 }
 if ! let_codex_sandbox; then
   echo "The sandbox of Codex could not be allowed. Codex works here in Auto only." >&2
@@ -173,7 +173,7 @@ as_root mkdir -p "$root/usr/local/bin" "$(dirname "$unit")"
 as_root ln -sfn "$target/current/bin/geniro" "$root/usr/local/bin/geniro"
 sed -e "s|@USER@|$user|g" "$here/geniro.service" | as_root tee "$unit" >/dev/null
 as_root systemctl daemon-reload
-as_root systemctl enable geniro
+as_root systemctl enable --quiet geniro
 as_root systemctl restart geniro
 
 new_id=$(wait_for "$version")

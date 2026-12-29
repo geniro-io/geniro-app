@@ -72,6 +72,7 @@ import {
   pickSlot,
   linkStandLogins,
   prepareStandHome,
+  prepareStandKeychain,
   readAllStandStates,
   readProfileSettings,
   readProcessTable,
@@ -222,6 +223,7 @@ export function prepareProfile(worktree, slot, values) {
     values['remote-access'],
   );
   prepareStandHome(profile);
+  prepareStandKeychain(profile, values['real-agents']);
   rmSync(join(profile, 'daemon.json'), { force: true });
   return profile;
 }

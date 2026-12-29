@@ -40,26 +40,37 @@ export async function withStands(wanted, keep, use) {
   const ours = [];
   try {
     const machines = [];
-    for (const { memory, archive } of wanted) {
+    for (const { memory, archive, bare = false } of wanted) {
       const name = `flow-${randomBytes(6).toString('hex')}`;
       const port = await freePort();
       const { address, path } = JSON.parse(
         execFileSync(
           process.execPath,
           [STAND, 'up', name, '--port', String(port), '--memory', memory]
-            .concat(archive === undefined ? [] : ['--archive', resolve(archive)]),
+            .concat(
+              archive === undefined ? [] : ['--archive', resolve(archive)],
+              bare ? ['--bare'] : [],
+            ),
           { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
         ),
       );
       ours.push({ name, port });
+      const there = async (script, input = '') => {
+        const said = run(join(path, 'ssh'), [address, script], {
+          maxBuffer: 16 * 1024 * 1024,
+        });
+        said.child.stdin.end(input);
+        return (await said).stdout.trim();
+      };
       machines.push({
         address,
         path,
-        there: async (script, input = '') => {
-          const said = run(join(path, 'ssh'), [address, script]);
-          said.child.stdin.end(input);
-          return (await said).stdout.trim();
-        },
+        there,
+        /** A new line of this server: a restart of its Geniro closes the one before. */
+        line: async () =>
+          JSON.parse(
+            await there(`geniro connect --json --address 127.0.0.1:${port}`),
+          ).line,
       });
     }
     process.env.PATH = `${machines[0].path}${delimiter}${process.env.PATH}`;

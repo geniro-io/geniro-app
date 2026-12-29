@@ -47,9 +47,14 @@ const { MachinesService } = await app('main/machines/machines.service.ts');
 const { machineIdentity, openRelay } = await app(
   'main/machines/machine-relay.ts',
 );
+const { machineProviders } = await app('main/machines/machine-providers.ts');
 const { SshWay } = await app('main/machines/own-server/ssh-way.ts');
 const { REMOTE_ROUTE_SESSION, REMOTE_SESSION_COOKIE } =
   await app('shared/remote.ts');
+
+/** This way in is the user's own ssh; the one by a line of the server is `line-flow.mjs`. */
+const noKey = () => assert.fail('a key of Geniro was asked for');
+const keyring = { create: noKey, load: noKey, delete: noKey };
 
 /** What the app keeps between two launches. */
 const kept = { machines: [], sessions: new Map(), pairings: 0 };
@@ -74,7 +79,13 @@ function launch() {
     save: (machines) => {
       kept.machines = machines;
     },
-    way: (address) => new SshWay(address),
+    providers: machineProviders({
+      way: (door) => new SshWay(door, keyring),
+      keyring,
+      knownAddresses: async () => [],
+      resolvedAddress: async () => null,
+      deviceLabel: 'Geniro on a test Mac',
+    }),
     relay: openRelay,
     identity: machineIdentity,
     session: {
@@ -138,7 +149,7 @@ async function scenario([{ address, there }]) {
   step('the app adds it by its SSH address, and opens it without a code');
   mac = launch();
   await until('the machine to be added', async () => {
-    const added = await mac.service.add({ name: 'Flow', address });
+    const added = await mac.service.add({ line: address, address: null });
     return added.ok || console.log(`  ${added.problem}`);
   });
   const { id, geniroId } = kept.machines[0];

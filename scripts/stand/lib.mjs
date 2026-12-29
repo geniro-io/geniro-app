@@ -434,6 +434,37 @@ export function removeStandLogins(profile) {
   }
 }
 
+/**
+ * A keychain of the stand's own, so what its Geniro keeps there (a machine's
+ * key, an MCP server's) works, and macOS never puts "A keychain cannot be found"
+ * on the screen. With the Mac's real one about to be linked it goes instead.
+ */
+export function prepareStandKeychain(profile, realAgents) {
+  const home = standHomeDir(profile);
+  const folder = join(home, 'Library', 'Keychains');
+  const mark = join(folder, '.geniro-stand');
+  if (realAgents) {
+    if (existsSync(mark)) {
+      rmSync(folder, { recursive: true, force: true });
+    }
+    return;
+  }
+  const keychain = join(folder, 'login.keychain-db');
+  const security = (...args) =>
+    execFileSync('/usr/bin/security', [...args, keychain], {
+      env: { ...process.env, HOME: home },
+      stdio: 'ignore',
+      timeout: 10_000,
+    });
+  if (!existsSync(mark)) {
+    mkdirSync(folder, { recursive: true });
+    security('create-keychain', '-p', '');
+    writeFileSync(mark, '');
+  }
+  security('unlock-keychain', '-p', '');
+  security('set-keychain-settings');
+}
+
 const loginProfilesPath = (worktree) =>
   join(STANDS_ROOT, `${worktreeKey(worktree)}.logins`);
 

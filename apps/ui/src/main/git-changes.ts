@@ -542,7 +542,7 @@ async function refExists(
  * and then given a remote never has it, so the two usual names are tried
  * behind it rather than treating its absence as "no upstream".
  */
-async function defaultRemoteBranch(
+export async function defaultRemoteBranch(
   dir: string,
   config: readonly string[],
 ): Promise<string | null> {

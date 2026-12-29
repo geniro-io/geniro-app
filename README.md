@@ -117,7 +117,7 @@ Geniro has **no cloud backend, no account and no telemetry**. Chats, teams and t
 - The daemon listens on loopback only, with a fresh credential every launch.
 - Secrets live in the macOS Keychain, never in a database or a file.
 - Agent-built pages run in a sandbox.
-- Geniro's own network calls are few: app updates and the public model price list.
+- Geniro's own network calls are few: app updates, the public model price list, and your own git asking your server for the code a new task copy starts from.
 
 The full list: [Local-first, for real](docs/features/local-first.md).
 

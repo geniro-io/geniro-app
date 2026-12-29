@@ -52,7 +52,7 @@ export function ThreadFindBar({
 }: {
   search: ChatSearchState;
   onClose: () => void;
-  /** Take the reader to this row — see `Chats.tsx`'s `jumpToSeq`. */
+  /** Take the reader to this row — see `jumpToSeq` in `screen/use-thread-search.tsx`. */
   onJump: (seq: number) => void;
 }): React.JSX.Element {
   const { query, setQuery, hits, partialReason, loading, error, tooShort } =

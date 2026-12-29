@@ -37,7 +37,7 @@ function readFlag(storageKey: string, fallback: boolean): boolean {
  *
  * Component state alone cannot hold these: the builder unmounts on every nav
  * change, and the agents panel is remounted per run on purpose (see its `key`
- * in `Chats.tsx`), so a fold would come undone on the next chat the user opened.
+ * in `chats/screen/thread-inspector-pane.tsx`), so a fold would come undone on the next chat the user opened.
  *
  * It reads like `useState`, updater form included, because that is what the
  * call sites were already written against. localStorage rather than

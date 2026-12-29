@@ -20,6 +20,7 @@ import { Kbd } from '../components/ui/kbd';
 import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { formatRelativeTime } from './relative-time';
+import { useMinuteNow } from './use-minute-clock';
 
 /** The chord the status line names; `useNextWaitingShortcut` is its listener. */
 export const NEXT_WAITING_KEYS = primaryKeys('next-waiting');
@@ -42,7 +43,8 @@ function WaitRow({
   onPress: () => void;
 }): React.JSX.Element {
   const { icon: Icon } = ATTENTION_GROUP_LOOK[ATTENTION_GROUP_OF[wait.kind]];
-  const age = wait.at === null ? null : formatRelativeTime(wait.at);
+  const now = useMinuteNow();
+  const age = wait.at === null ? null : formatRelativeTime(wait.at, now);
   return (
     <li>
       <button

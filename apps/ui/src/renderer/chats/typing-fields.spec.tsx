@@ -105,7 +105,6 @@ function rowProps(
     status: 'pending',
     lastMessage: null,
     lastActivityAt: '2026-12-01T00:00:00.000Z',
-    age: '5m',
     createdAt: '2026-12-01T00:00:00.000Z',
     active: false,
     onActivate: vi.fn(),

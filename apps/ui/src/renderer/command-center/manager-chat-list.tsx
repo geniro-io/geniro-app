@@ -7,6 +7,7 @@ import {
   type ThreadBoard,
   ThreadReportsContext,
 } from '../chats/thread-done-context';
+import { useMinuteNow } from '../chats/use-minute-clock';
 import { ThreadCardMoreMenu } from '../components/thread-card-actions';
 import { TranscriptCard } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
@@ -58,6 +59,7 @@ function ManagerChatRow({
 }): React.JSX.Element {
   const { kind, card } = chat;
   const runId = card.run.id;
+  const now = useMinuteNow();
   const phone = useNarrowViewport();
   const report = useContext(ThreadReportsContext)?.get(runId);
   const { identity, goTo, actions, replyParts, pressOf } = useChatCardActions({
@@ -76,7 +78,7 @@ function ManagerChatRow({
       <time
         dateTime={at}
         className="shrink-0 text-[12px] text-muted-foreground tabular-nums max-sm:text-[13px]">
-        {formatRelativeTime(at)}
+        {formatRelativeTime(at, now)}
       </time>
     );
   // A chat that only finished has nothing to settle, so its card is not what opens.

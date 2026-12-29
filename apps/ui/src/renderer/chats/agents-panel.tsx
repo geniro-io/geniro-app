@@ -1136,7 +1136,7 @@ function ConversationSections({
         </ConversationSection>
       ) : null}
       {shells.length > 0 ? (
-        /* Only RUNNING commands ever reach here (`Chats.tsx`'s gate), so the
+        /* Only RUNNING commands ever reach here (`shellsByAgent`'s gate), so the
            block is open by default and its count is a running count. */
         <ConversationSection
           slot="agent-shell-section"

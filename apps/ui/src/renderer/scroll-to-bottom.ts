@@ -93,3 +93,8 @@ export function revealWithinBox(
   // first case's answer.
   return overshoot > box.scrollTop ? Math.min(overshoot, row.offsetTop) : null;
 }
+
+/** For a component that found `scroller` through a ref: the React Compiler skips one that writes to it itself. */
+export function setScrollTop(scroller: HTMLElement, top: number): void {
+  scroller.scrollTop = top;
+}

@@ -98,8 +98,11 @@ export function nextFreeTime(times: readonly string[]): string | null {
 }
 
 /** How a plugin's newest check went, in one line. */
-export function lastRunWords(run: PluginLastRun): string {
-  const at = formatDayAndClock(run.finishedAt ?? run.startedAt);
+export function lastRunWords(
+  run: PluginLastRun,
+  now: number = Date.now(),
+): string {
+  const at = formatDayAndClock(run.finishedAt ?? run.startedAt, now);
   const because = run.reason === null ? '' : ` · ${run.reason}`;
   switch (run.state) {
     case PluginLastRunStateEnum.Running:

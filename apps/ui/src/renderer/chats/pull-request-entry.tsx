@@ -33,6 +33,7 @@ import {
 } from './pull-request-line';
 import { PullRequestListRow } from './pull-request-row';
 import { hostNameOf } from './use-changes-source';
+import { useMinuteNow } from './use-minute-clock';
 import type { PullRequestFollows } from './use-pull-request-follows';
 import type { PullRequestMerging } from './use-pull-request-merge';
 
@@ -242,12 +243,13 @@ export function PullRequestListFixHeader({
 export function lineOfResult(
   { ref, pullRequest, unread }: PullRequestRefResult,
   { follows, merging }: PullRequestFixing,
+  now: number,
 ): PullRequestLineView | null {
   return pullRequestLineOf(pullRequest, follows.byUrl.get(ref.url) ?? null, {
     ref,
     unread,
     merge: merging.byUrl.get(ref.url),
-    now: Date.now(),
+    now,
   });
 }
 
@@ -272,7 +274,7 @@ export function PullRequestEntry({
   const { ref, pullRequest } = result;
   const { follows, merging, archived } = fixing;
   const follow = follows.byUrl.get(ref.url) ?? null;
-  const line = lineOfResult(result, fixing);
+  const line = lineOfResult(result, fixing, useMinuteNow());
   const url = pullRequest?.url ?? ref.url;
   const comments =
     pullRequest?.state === 'open' ? (pullRequest.landing?.openThreads ?? 0) : 0;

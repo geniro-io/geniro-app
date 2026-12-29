@@ -8,7 +8,7 @@ import { cn } from '../components/ui/utils';
  * The `/` autocomplete popup — the target agent's available skills / slash
  * commands, floated above the composer card (rendered inside a `relative`
  * wrapper around it). Pure presentation: filtering, highlight movement, and
- * the keyboard protocol live with the composer state in Chats.tsx.
+ * the keyboard protocol live with `screen/use-skill-menu.tsx`.
  */
 export function SkillMenu({
   skills,

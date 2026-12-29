@@ -28,6 +28,8 @@ paths:
   - "apps/ui/src/renderer/chats/hosted-chat-dock*"
   - "apps/ui/src/renderer/chats/run-waterfall*"
   - "apps/ui/src/renderer/chats/use-run-waterfall*"
+  - "apps/ui/src/renderer/chats/screen/use-agent-roster*"
+  - "apps/ui/src/renderer/chats/screen/use-call-reveal*"
 ---
 # Chats — calls, system chats and the run waterfall
 

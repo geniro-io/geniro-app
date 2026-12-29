@@ -23,6 +23,9 @@ import { askWordsOf } from './use-open-requests';
 export interface ThreadNeed {
   /** How many cards of the thread wait. */
   count: number;
+  /** What the card its word comes from is, and what that asks of the user. */
+  kind: AttentionKind;
+  action: AskAction | null;
   /** What to do, in one word; null for a thread that only finished. */
   word: string | null;
   text: string | null;
@@ -36,7 +39,7 @@ const NEED_WORD: Partial<Record<AttentionKind, string>> = {
   'unsent-reply': 'Send again',
 };
 
-const ACTION_WORD: Record<AskAction, string> = {
+export const ACTION_WORD: Record<AskAction, string> = {
   [AskAction.Check]: 'Check',
   [AskAction.Merge]: 'Merge',
   [AskAction.Approve]: 'Approve',
@@ -55,11 +58,17 @@ export function itemAuthorOf({
     : 'Added by you';
 }
 
+function decisionActionOf(
+  card: Pick<CommandCenterCard, 'run' | 'reply' | 'outcomeOutdated'>,
+): AskAction | null {
+  return decisionOf(card.run, outcomeOutdatedOf(card))?.action ?? null;
+}
+
 /** What a chat that needs a decision asks for: "Merge", "Check", or just "Decide". */
 export function decisionWordOf(
   card: Pick<CommandCenterCard, 'run' | 'reply' | 'outcomeOutdated'>,
 ): string {
-  const action = decisionOf(card.run, outcomeOutdatedOf(card))?.action ?? null;
+  const action = decisionActionOf(card);
   return action === null ? 'Decide' : ACTION_WORD[action];
 }
 
@@ -135,6 +144,8 @@ export function threadNeedsOf(
     const word = needWordOf(card);
     needs.set(runId, {
       count: 1,
+      kind: card.kind,
+      action: card.kind === 'decision' ? decisionActionOf(card.card) : null,
       word,
       text: word === null ? null : plainPreview(cardLineOf(card)),
     });

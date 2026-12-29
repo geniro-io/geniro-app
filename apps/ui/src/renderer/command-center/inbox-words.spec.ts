@@ -68,6 +68,8 @@ describe('threadNeedsOf', () => {
 
     expect(needs.get('t1')).toEqual({
       count: 3,
+      kind: 'question',
+      action: null,
       word: 'Answer',
       text: 'Which colour do you want?',
     });
@@ -77,9 +79,30 @@ describe('threadNeedsOf', () => {
     const needs = threadNeedsOf([approval('a'), decision('d'), failed('f')]);
 
     expect([...needs]).toEqual([
-      ['a', { count: 1, word: 'Allow', text: 'ls' }],
-      ['d', { count: 1, word: 'Decide', text: 'Add the ship label.' }],
-      ['f', { count: 1, word: 'Try again', text: 'Timed out' }],
+      [
+        'a',
+        { count: 1, kind: 'approval', action: null, word: 'Allow', text: 'ls' },
+      ],
+      [
+        'd',
+        {
+          count: 1,
+          kind: 'decision',
+          action: null,
+          word: 'Decide',
+          text: 'Add the ship label.',
+        },
+      ],
+      [
+        'f',
+        {
+          count: 1,
+          kind: 'failed',
+          action: null,
+          word: 'Try again',
+          text: 'Timed out',
+        },
+      ],
     ]);
   });
 

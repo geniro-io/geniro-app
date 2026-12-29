@@ -686,7 +686,11 @@ describe('ChatListItem', () => {
   it('says a word for what it needs once, though its sentence opens with it', async () => {
     const sub = async (word: string, text: string): Promise<string | null> => {
       const container = await mount(
-        <ChatListItem {...props({ need: { count: 1, word, text } })} />,
+        <ChatListItem
+          {...props({
+            need: { count: 1, kind: 'question', action: null, word, text },
+          })}
+        />,
       );
       return container.querySelector('[data-slot="chat-row-sub"]')!.textContent;
     };

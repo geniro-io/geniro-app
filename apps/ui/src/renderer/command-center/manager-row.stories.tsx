@@ -43,6 +43,8 @@ const ROWS: readonly (ManagerRowView | null)[] = [
     agentLabel: 'Claude',
     need: {
       count: 1,
+      kind: 'question',
+      action: null,
       word: 'Answer',
       text: 'Which release should go out first, the desktop or the phone one?',
     },

@@ -18,6 +18,7 @@ import { foldToggleOf, pressFold, settledLineOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
+import { PinnedRequests } from './pinned-requests';
 import {
   readThreadQuestionRelay,
   threadQuestionRelayOfRow,
@@ -402,6 +403,40 @@ describe('a thread question relayed into the manager chat', () => {
     ).not.toBeNull();
     act(() => name.click());
     expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
+  });
+
+  it('beside the dock’s step arrows on a phone, the name keeps off the first line rather than leave one word on it', () => {
+    stubPhoneViewport();
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const draw = (ids: string[]): HTMLElement => {
+      act(() =>
+        root.render(
+          <PinnedRequests
+            requests={ids.map((id) => ({ id, kind: 'request' as const }))}
+            renderCard={({ id }) => (
+              <ApprovalCard
+                toolName={THREAD_QUESTION_CARD}
+                input={RELAYED_PERMISSION}
+                requestId={id}
+                verdict={null}
+                onRespond={vi.fn()}
+              />
+            )}
+            askerOf={() => null}
+          />,
+        ),
+      );
+      return container.querySelector<HTMLElement>(
+        '[data-slot="thread-question-title"]',
+      )!;
+    };
+
+    const name = draw(['relay-1', 'relay-2']);
+    expect(name.className).toContain('in-data-steps:inline-block');
+    expect(name.closest('[data-steps]')).not.toBeNull();
+    expect(draw(['relay-1']).closest('[data-steps]')).toBeNull();
   });
 
   it('docked, a relayed plan stands once, under the thread line and above the messages and the question', async () => {

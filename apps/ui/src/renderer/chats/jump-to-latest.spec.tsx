@@ -41,6 +41,8 @@ const behind = (phase: TailCatchUp['phase']): TailCatchUp => ({
 });
 const pill = (el: HTMLElement): HTMLElement =>
   el.querySelector<HTMLElement>('[data-slot="tail-pill"]')!;
+const band = (el: HTMLElement): HTMLElement =>
+  el.querySelector<HTMLElement>('[data-slot="tail-band"]')!;
 const status = (el: HTMLElement): HTMLElement =>
   el.querySelector<HTMLElement>('[role="status"]')!;
 const classes = (el: Element): string[] => el.className.split(/\s+/);
@@ -87,7 +89,7 @@ describe('JumpToLatest', () => {
       vi.unstubAllGlobals();
     });
 
-    function renderOver(catchUp: TailCatchUp | null) {
+    function renderOver(catchUp: TailCatchUp | null, bandHeight = 0) {
       let resized: () => void = () => undefined;
       vi.stubGlobal(
         'ResizeObserver',
@@ -120,6 +122,7 @@ describe('JumpToLatest', () => {
       act(() => root!.render(<Transcript />));
       const el = container;
       Object.defineProperty(pill(el), 'offsetHeight', { value: 40 });
+      Object.defineProperty(band(el), 'offsetHeight', { value: bandHeight });
       const setRoom = (clientHeight: number): void => {
         Object.defineProperty(
           el.querySelector('[data-testid="scroller"]')!,
@@ -144,6 +147,18 @@ describe('JumpToLatest', () => {
 
       setRoom(64);
       expect(offered(el)).toBe(true);
+    });
+
+    it('takes Latest away on a phone where its band would hide the larger half of the strip', () => {
+      const { el, setRoom } = renderOver(null, 50);
+
+      setRoom(99);
+      expect(offered(el)).toBe(false);
+      expect(band(el).dataset.shown).toBeUndefined();
+
+      setRoom(100);
+      expect(offered(el)).toBe(true);
+      expect(band(el).dataset.shown).toBe('');
     });
 
     it('keeps a failed read and its Retry, on the edge of the strip', () => {

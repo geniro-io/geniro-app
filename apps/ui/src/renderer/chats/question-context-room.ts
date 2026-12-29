@@ -158,7 +158,9 @@ export function capRegion(region: HTMLElement): void {
   }
   const messages = region.querySelector<HTMLElement>(MESSAGES);
   const read = [region.scrollTop, messages?.scrollTop ?? 0] as const;
-  const scrolled = scroller.scrollTop;
+  const boxes = [scroller, transcriptOver(scroller)].flatMap((box) =>
+    box === null ? [] : [{ box, scrolled: box.scrollTop }],
+  );
   reset(region);
   const asked =
     shownIn(scroller, QUESTION, (element) => follows(region, element)) ??
@@ -179,10 +181,23 @@ export function capRegion(region: HTMLElement): void {
   if (messages) {
     messages.scrollTop = read[1];
   }
-  // Measured at its smallest the block leaves the box less to scroll, and the browser holds it there.
-  if (scroller.scrollTop < scrolled) {
-    scroller.scrollTop = scrolled;
+  // Measured at its smallest the block leaves the card, and the taller transcript over the dock, less to scroll, and the browser holds them there.
+  for (const { box, scrolled } of boxes) {
+    if (box.scrollTop < scrolled) {
+      box.scrollTop = scrolled;
+    }
   }
+}
+
+/** The transcript that takes the height a docked card gives up. */
+function transcriptOver(scroller: HTMLElement): HTMLElement | null {
+  return (
+    scroller
+      .closest('[data-slot="pinned-request"]')
+      ?.parentElement?.querySelector<HTMLElement>(
+        ':scope > [data-slot="transcript"]',
+      ) ?? null
+  );
 }
 
 /**

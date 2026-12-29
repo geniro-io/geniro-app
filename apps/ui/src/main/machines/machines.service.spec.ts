@@ -6,13 +6,13 @@ import {
   type MachineIdentity,
 } from '../../shared/machines';
 import type { MachineRelayDeps } from './machine-relay';
+import { NoAnswerError, type Tunnel } from './machine-way';
 import {
   CHECK_EVERY_MS,
   type MachinesDeps,
   MachinesService,
   SILENCE_MS,
 } from './machines.service';
-import { NoAnswerError, type Tunnel } from './ssh';
 
 /** What a machine's opening waits for, in order. */
 const STEPS = [
@@ -82,8 +82,8 @@ function world(machines: Machine[] = [BOX]) {
     save: (list) => {
       state.machines = list;
     },
-    ssh: {
-      run: async (_address, command) => {
+    way: () => ({
+      run: async (command) => {
         state.commands.push(command);
         await at(command.startsWith('geniro pair') ? 'pair' : 'status');
         const identity = answer();
@@ -104,7 +104,7 @@ function world(machines: Machine[] = [BOX]) {
               },
         );
       },
-      tunnel: async (_address, _remote, onClosed) => {
+      tunnel: async (_remote, onClosed) => {
         answer();
         await at('tunnel');
         state.tunnels += 1;
@@ -126,7 +126,7 @@ function world(machines: Machine[] = [BOX]) {
           close: end,
         };
       },
-    },
+    }),
     relay: async (_id, relayDeps) => {
       await at('relay');
       state.relay = relayDeps;

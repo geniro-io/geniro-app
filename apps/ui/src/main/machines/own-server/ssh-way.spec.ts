@@ -4,9 +4,9 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { parseSshAddress } from '../../shared/machines';
-import { resolveBinary } from '../resolve-binary';
-import { sshFailure, userSsh } from './ssh';
+import { parseSshAddress } from '../../../shared/machines';
+import { resolveBinary } from '../../resolve-binary';
+import { sshFailure, SshWay } from './ssh-way';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -52,7 +52,7 @@ describe('a connection of Geniro’s own', () => {
     sharingProfile();
     const { signal } = new AbortController();
 
-    const used = (await userSsh.run('box:2222', 'geniro status', signal))
+    const used = (await new SshWay('box:2222').run('geniro status', { signal }))
       .trim()
       .split('\n');
 
@@ -87,7 +87,9 @@ describe('a connection of Geniro’s own', () => {
     vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
     const work = new AbortController();
 
-    const asked = userSsh.run('box', 'geniro status', work.signal);
+    const asked = new SshWay('box').run('geniro status', {
+      signal: work.signal,
+    });
     work.abort();
 
     await expect(asked).rejects.toThrow('aborted');

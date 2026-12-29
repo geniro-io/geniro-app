@@ -5,7 +5,7 @@ import {
   type MachineIdentity,
 } from '../../shared/machines';
 import { readIdentity } from './machine-answers';
-import { NoAnswerError, type Tunnel } from './ssh';
+import { NoAnswerError, type Tunnel } from './machine-way';
 
 const ANSWER_TIMEOUT_MS = 10_000;
 const MAX_ANSWER_BYTES = 8_192;

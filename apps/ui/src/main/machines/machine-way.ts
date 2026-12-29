@@ -1,0 +1,36 @@
+import type { Socket } from 'node:net';
+
+/** Why a machine could not be reached: a sentence, and the command that fixes it when one does. */
+export class MachineError extends Error {
+  constructor(
+    message: string,
+    readonly fix: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+/** Silence, which the machine's state already says in full. */
+export class NoAnswerError extends MachineError {}
+
+export interface Tunnel {
+  /** Whether requests may still go through it. */
+  isOpen: () => boolean;
+  /** A new connection to the port the tunnel was opened to. */
+  connect: () => Socket;
+  close: () => void;
+}
+
+/** How this app talks to one machine, whoever made it. */
+export interface MachineWay {
+  /** `input` goes to the command's stdin, never onto a command line. */
+  run: (
+    command: string,
+    options: { signal: AbortSignal; input?: string },
+  ) => Promise<string>;
+  tunnel: (
+    remotePort: number,
+    onClosed: () => void,
+    signal: AbortSignal,
+  ) => Promise<Tunnel>;
+}

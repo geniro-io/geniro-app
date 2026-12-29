@@ -24,7 +24,7 @@ import {
   IpcRegistry,
 } from '../ipc-registry';
 import { openRelay } from '../machines/machine-relay';
-import type { Tunnel } from '../machines/ssh';
+import type { Tunnel } from '../machines/machine-way';
 import { DeviceRegistry } from './device-registry';
 import { RemoteGateway, type ServerGateway } from './gateway';
 import { Pairing } from './pairing';

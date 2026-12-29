@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { MACHINE_ROUTE_IDENTITY } from '../../shared/machines';
 import { type MachineRelay, openRelay, RELAY_HEADER } from './machine-relay';
-import type { Tunnel } from './ssh';
+import type { Tunnel } from './machine-way';
 
 const stops: (() => void)[] = [];
 afterEach(() => {

@@ -23,12 +23,12 @@ import {
 import { callBridge } from './machine-bridge';
 import type { MachineRelay, MachineRelayDeps } from './machine-relay';
 import {
-  type MachineSsh,
+  MachineError,
+  type MachineWay,
   NoAnswerError,
-  SshError,
-  sshWords,
   type Tunnel,
-} from './ssh';
+} from './machine-way';
+import { sshWords } from './own-server/ssh-way';
 
 /** How often a connected machine is asked whether it still answers. */
 export const CHECK_EVERY_MS = 15_000;
@@ -51,7 +51,7 @@ const SET_GIT_IDENTITY =
 export interface MachinesDeps {
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
-  ssh: MachineSsh;
+  way: (address: string) => MachineWay;
   /** The port of this Mac the machine's window asks. */
   relay: (machineId: string, deps: MachineRelayDeps) => Promise<MachineRelay>;
   /** Which Geniro answers behind the tunnel; sends nothing of the user's. */
@@ -317,11 +317,12 @@ export class MachinesService {
       return;
     }
     const pairing = readPairing(
-      await this.deps.ssh.run(
-        machine.address,
-        `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}`,
-        signal,
-      ),
+      await this.deps
+        .way(machine.address)
+        .run(
+          `geniro pair --json --device ${remoteQuote(this.deps.deviceLabel)}`,
+          { signal },
+        ),
     );
     this.accept(machine, live, pairing);
     this.requireReady(live);
@@ -451,14 +452,13 @@ export class MachinesService {
       signal.throwIfAborted();
       live.arch = service.arch;
       if (service.identity === null) {
-        throw new SshError(service.problem ?? 'Geniro is starting there.');
+        throw new MachineError(service.problem ?? 'Geniro is starting there.');
       }
       if (!this.accept(machine, live, service.identity, false)) {
         this.retryLater(live);
         return;
       }
-      const tunnel = await this.deps.ssh.tunnel(
-        machine.address,
+      const tunnel = await this.deps.way(machine.address).tunnel(
         service.port,
         () => {
           if (live.tunnel === tunnel) {
@@ -504,7 +504,7 @@ export class MachinesService {
     signal: AbortSignal,
   ): Promise<MachineStatusAnswer> {
     return readStatus(
-      await this.deps.ssh.run(address, 'geniro status --json', signal),
+      await this.deps.way(address).run('geniro status --json', { signal }),
     );
   }
 
@@ -597,7 +597,7 @@ export class MachinesService {
     return `scp ${port}${archive}.tar.gz ${target.destination}: && ssh -t ${sshWords(machine.address)} 'tar -xzf ${archive}.tar.gz && ./${archive}/install.sh'`;
   }
 
-  private silent(live: Live, failure: SshError): void {
+  private silent(live: Live, failure: MachineError): void {
     live.tunnel?.close();
     live.tunnel = null;
     this.set(live, {
@@ -692,10 +692,10 @@ function linkStateOf(live: Live): MachineLink['state'] {
   }
 }
 
-function failureOf(error: unknown): SshError {
-  return error instanceof SshError
+function failureOf(error: unknown): MachineError {
+  return error instanceof MachineError
     ? error
-    : new SshError(error instanceof Error ? error.message : String(error));
+    : new MachineError(error instanceof Error ? error.message : String(error));
 }
 
 /** One argument for the shell of the other machine. */

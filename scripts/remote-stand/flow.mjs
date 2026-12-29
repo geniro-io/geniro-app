@@ -47,7 +47,7 @@ const { MachinesService } = await app('main/machines/machines.service.ts');
 const { machineIdentity, openRelay } = await app(
   'main/machines/machine-relay.ts',
 );
-const { userSsh } = await app('main/machines/ssh.ts');
+const { SshWay } = await app('main/machines/own-server/ssh-way.ts');
 const { REMOTE_ROUTE_SESSION, REMOTE_SESSION_COOKIE } =
   await app('shared/remote.ts');
 
@@ -74,7 +74,7 @@ function launch() {
     save: (machines) => {
       kept.machines = machines;
     },
-    ssh: userSsh,
+    way: (address) => new SshWay(address),
     relay: openRelay,
     identity: machineIdentity,
     session: {

@@ -64,8 +64,8 @@ import { MachineLinksPush } from './machine-links-push';
 import { machineIdentity, openRelay } from './machines/machine-relay';
 import { MachineWindows } from './machines/machine-windows';
 import { MachinesService } from './machines/machines.service';
+import { SshWay } from './machines/own-server/ssh-way';
 import { isMachineContents, ownWindows } from './machines/own-windows';
-import { userSsh } from './machines/ssh';
 import {
   applyFakeMicrophone,
   askMicrophoneAccess,
@@ -275,7 +275,7 @@ const machines = new MachinesService({
   save: (list) => {
     updateSettings({ machines: list });
   },
-  ssh: userSsh,
+  way: (address) => new SshWay(address),
   relay: openRelay,
   identity: machineIdentity,
   session: machineWindows,

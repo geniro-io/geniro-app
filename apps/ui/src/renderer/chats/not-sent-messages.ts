@@ -1,4 +1,4 @@
-import { createContext } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 
 import type {
   ItemDto as ChatItem,
@@ -147,6 +147,27 @@ export function notSentDeliveryIds(
     }
   }
   return paired;
+}
+
+/**
+ * What became of the messages in `rows`, a call's conversation read apart from
+ * the thread, whose own rows never hold it after a reload.
+ */
+export function useDeliveriesWith(
+  rows: readonly ChatItem[],
+): NotSentMessages | null {
+  const thread = useContext(NotSentMessagesContext);
+  return useMemo(
+    () =>
+      thread === null
+        ? null
+        : {
+            ...thread,
+            unsent: new Map([...thread.unsent, ...notSentDeliveryIds(rows)]),
+            read: new Set([...(thread.read ?? []), ...readDeliveryIds(rows)]),
+          },
+    [thread, rows],
+  );
 }
 
 /**

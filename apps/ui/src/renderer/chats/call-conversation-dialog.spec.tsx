@@ -10,6 +10,7 @@ import {
   CallConversationDialog,
   type CallConversationTarget,
 } from './call-conversation-dialog';
+import { NotSentMessagesContext } from './not-sent-messages';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { WorkingAgentRow } from './working-agents';
 
@@ -110,16 +111,19 @@ function setup(reads: Reads) {
     act(() => {
       root!.render(
         <ThreadUiMemoryContext.Provider value={RUN}>
-          <CallConversationDialog
-            row={ROW}
-            target={target}
-            onClose={() => {}}
-            runId={RUN}
-            api={{ listRunItems }}
-            client={client}
-            collapseToolSteps={false}
-            onShowInChat={() => {}}
-          />
+          <NotSentMessagesContext.Provider
+            value={{ unsent: new Map(), resend: null }}>
+            <CallConversationDialog
+              row={ROW}
+              target={target}
+              onClose={() => {}}
+              runId={RUN}
+              api={{ listRunItems }}
+              client={client}
+              collapseToolSteps={false}
+              onShowInChat={() => {}}
+            />
+          </NotSentMessagesContext.Provider>
         </ThreadUiMemoryContext.Provider>,
       );
     });
@@ -261,4 +265,46 @@ describe('CallConversationDialog of a call the user stopped', () => {
       expect(lines()).toEqual(['Stopped · $3.00']);
     },
   );
+});
+
+describe('CallConversationDialog of a call the user wrote into', () => {
+  it('says what became of each message from the rows it read itself', async () => {
+    const sent = (seq: number, text: string): ChatItem => ({
+      ...item(seq, 'message', 'call-5', {
+        text,
+        callId: 'call-5',
+        deliveryId: `d${seq}`,
+        readReported: true,
+      }),
+      role: 'user',
+    });
+    const { draw } = setup({
+      'call-5': {
+        items: [
+          item(15, 'status', 'call-5', { status: 'running', callId: 'call-5' }),
+          sent(20, 'first'),
+          item(21, 'message_read', 'call-5', {
+            callId: 'call-5',
+            deliveryId: 'd20',
+          }),
+          sent(22, 'second'),
+          item(23, 'system', 'call-5', {
+            callId: 'call-5',
+            message: 'Your message was not sent',
+            severity: 'warning',
+            unsentMessages: ['d22'],
+          }),
+          sent(24, 'third'),
+        ],
+        anchors: [started(10, 'call-5', '')],
+      },
+    });
+    draw(null);
+    await settle();
+
+    const words = [...document.querySelectorAll('[data-user-item-id]')].map(
+      (row) => /Read|Not sent|Sent/.exec(row.textContent)?.[0],
+    );
+    expect(words).toEqual(['Read', 'Not sent', 'Sent']);
+  });
 });

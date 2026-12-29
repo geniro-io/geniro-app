@@ -22,7 +22,7 @@ alwaysApply: false
 
 ## Follow-ups
 
-- A mid-turn follow-up interrupts: cancel, await the stopped prompt's reply (bounded by `INTERRUPT_ACK_DEADLINE_MS`), then prompt. Parked requests are answered `cancelled`; open tool calls close as interrupted.
+- A mid-turn follow-up interrupts: cancel, await the stopped prompt's reply (bounded by `INTERRUPT_ACK_DEADLINE_MS`), then prompt. Parked requests are answered `cancelled`; open tool calls close as interrupted. Cursor forgets a prompt stopped before the agent's first step, so the turn's prompt and any unread follow-up the saved conversation lacks go out again with the new one, never when the stop was not confirmed.
 - Never drop an accepted follow-up silently: every path that empties `queuedFollowUps` without sending emits `follow_up_dropped` with the `deliveryId`s AHEAD of the turn's terminal. A `message_agent` id is recorded undelivered by the broker instead; a dropped broker tell or wake is never a user row and is delivered again after the turn when it carries `redeliver`. A team follow-up reads not sent only once every root it went to dropped it.
 
 ## The cursor profile

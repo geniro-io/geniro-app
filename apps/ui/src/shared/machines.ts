@@ -19,6 +19,18 @@ export const OWNER_META = 'geniro-owner';
 /** The port a server's gateway listens on, on its loopback address only. */
 export const MACHINE_DEFAULT_PORT = 47617;
 
+/**
+ * Asks a server's main process to sign commits by its owner's name where git
+ * there has none; answers whether it has one now.
+ * TWIN: `GIT_CHANNEL` in `apps/daemon/src/v1/machine-setup/services/machine-setup.service.ts`.
+ */
+export const GIT_IDENTITY_CHANNEL = 'geniro:adoptGitIdentity';
+
+export interface GitIdentity {
+  name: string;
+  email: string;
+}
+
 export const MAX_MACHINES = 20;
 export const MACHINE_NAME_MAX = 60;
 export const MACHINE_ADDRESS_MAX = 255;
@@ -168,6 +180,14 @@ export type AddMachineResult =
       /** The line is good and this Mac cannot find the way: only the address is missing. */
       needsAddress: boolean;
     };
+
+/** What Remove could not take back at the other end. */
+export interface RemovedMachine {
+  /** The sign-ins this Mac gave the machine may still stand there: it did not answer. */
+  signInsLeft: boolean;
+  /** Sign-ins erased there whose vendor did not confirm that they ended. */
+  unconfirmed: string[];
+}
 
 /** The version of a build nobody released; there is nothing to download for it. */
 const UNRELEASED = '0.1.0';

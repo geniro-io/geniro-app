@@ -9,6 +9,7 @@ import {
   type MachineLink,
   type MachineView,
   MAX_MACHINES,
+  type RemovedMachine,
 } from '../../shared/machines';
 import { callBridge } from './machine-bridge';
 import {
@@ -26,7 +27,12 @@ const CLOSING = 'Geniro is closing.';
 const REMOVED = 'This machine is not in the list any more.';
 const RENEWED = 'This machine is reached in a new way.';
 
+/** The user waits for Remove: a machine that is slow to forget does not hold them. */
+const TAKE_BACK_MS = 20_000;
+
 export interface MachinesDeps extends ConnectionHost {
+  /** Has a machine that answers erase the sign-ins this Mac gave it; answers those whose vendor did not confirm. */
+  takeBack: (machineId: string) => Promise<string[]>;
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
   providers: MachineProviders;
@@ -45,6 +51,8 @@ export class MachinesService {
   private readonly connections = new Map<string, MachineConnection>();
   private timer: NodeJS.Timeout | null = null;
   private readonly closing = new AbortController();
+  /** Aborted for a machine the user takes off the list. */
+  private readonly leaving = new Map<string, AbortController>();
 
   constructor(private readonly deps: MachinesDeps) {}
 
@@ -195,18 +203,46 @@ export class MachinesService {
     return this.view(renamed);
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string): Promise<RemovedMachine> {
     const machine = this.deps.machines().find((known) => known.id === id);
+    // Its window goes at once; the way to it stands until it has forgotten the sign-ins.
+    const leaving = this.leavingOf(id);
+    leaving.abort(new Error(REMOVED));
+    this.deps.windows.close(id);
+    const unconfirmed =
+      machine === undefined ? [] : await this.takeBack(machine);
     const ended = this.drop(id, REMOVED);
     this.deps.save(this.deps.machines().filter((known) => known.id !== id));
     this.deps.linked();
     // A session it was about to store must be forgotten too.
     await ended;
     await this.deps.session.forget(id);
+    this.leaving.delete(id);
     this.deps.changed();
     if (machine !== undefined) {
       this.letGo(machine);
     }
+    return {
+      signInsLeft: unconfirmed === null,
+      unconfirmed: unconfirmed ?? [],
+    };
+  }
+
+  /** Null when the machine may hold them still. */
+  private async takeBack(machine: Machine): Promise<string[] | null> {
+    if (this.connectionTo(machine).link().state !== 'ready') {
+      return null;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), TAKE_BACK_MS);
+    });
+    return Promise.race([this.deps.takeBack(machine.id), late])
+      .catch((error: unknown) => {
+        this.deps.log(`machine ${machine.id}: ${failureOf(error).message}`);
+        return null;
+      })
+      .finally(() => clearTimeout(timer));
   }
 
   /** Opens the machine's window, or throws the sentence that says why it cannot. */
@@ -215,9 +251,20 @@ export class MachinesService {
     if (machine === undefined) {
       throw new Error(REMOVED);
     }
+    const leaving = this.leavingOf(id).signal;
     return this.connectionTo(machine).open((localPort, signal) =>
-      this.deps.windows.open(machine, localPort, signal),
+      this.deps.windows.open(
+        machine,
+        localPort,
+        AbortSignal.any([signal, leaving]),
+      ),
     );
+  }
+
+  private leavingOf(id: string): AbortController {
+    const known = this.leaving.get(id) ?? new AbortController();
+    this.leaving.set(id, known);
+    return known;
   }
 
   private async drop(id: string, reason: string): Promise<void> {

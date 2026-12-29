@@ -51,6 +51,9 @@ export const MIGRATION_EXIT_CODE = 78;
 /** How often a daemon that gave up is started again: nobody is here to press Retry. */
 const DAEMON_WATCH_MS = 60_000;
 
+/** Tells the daemon it belongs to a server. TWIN: `windowless` in `apps/daemon/src/environments/environment.prod.ts`. */
+const WINDOWLESS_ENV = 'GENIRO_WINDOWLESS';
+
 const NOT_ON_A_SERVER = 'This works only in Geniro on a Mac.';
 
 export interface RunningServer {
@@ -64,6 +67,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
   // Before a byte in it is read or written: one Geniro to a folder.
   const letGoOfData = holdDataDir(dataDir);
   adoptUserShell();
+  process.env[WINDOWLESS_ENV] = '1';
   installFetchDispatcher();
   migrateSettingsFile(dataDir);
   if (!readSettings().onboardingComplete) {
@@ -187,7 +191,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     merger: () => background.merger,
     accessKeys: () => accessKeys,
   });
-  registerServerChannels(registry, updateState);
+  registerServerChannels(registry, updateState, askGitIdentity);
 
   const accessKeys = new AccessKeysService(apiKeys, apiGate, {
     url: () => `http://127.0.0.1:${config.port}`,

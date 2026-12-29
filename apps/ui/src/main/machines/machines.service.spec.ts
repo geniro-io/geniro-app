@@ -72,6 +72,10 @@ function world(machines: Machine[] = [BOX]) {
     },
     /** Accesses taken back, and through which other one. */
     takenBack: [] as { access: Machine['access']; through: string | null }[],
+    /** Has the machine erase its sign-ins. */
+    eraseSignIns: async (): Promise<string[]> => [],
+    /** Whether the machine was reachable while it was asked to. */
+    askedToErase: [] as { openTunnels: number }[],
     /** The step held until `release`. */
     held: null as Step | null,
     reached: () => undefined as void,
@@ -145,6 +149,10 @@ function world(machines: Machine[] = [BOX]) {
     },
   });
   const deps: MachinesDeps = {
+    takeBack: () => {
+      state.askedToErase.push({ openTunnels: state.openTunnels });
+      return state.eraseSignIns();
+    },
     machines: () => state.machines,
     save: (list) => {
       state.machines = list;
@@ -532,6 +540,33 @@ describe('MachinesService', () => {
     expect(state.closed).toContain(BOX.id);
     expect(state.commands).toHaveLength(said);
     expect(state.takenBack).toEqual([{ access: BOX.access, through: null }]);
+  });
+
+  it('has the sign-ins erased while the machine is still reached, and says when they may stand there', async () => {
+    const { state, service } = world();
+    await service.open(BOX.id);
+    state.eraseSignIns = async () => ['Codex'];
+    await expect(service.remove(BOX.id)).resolves.toMatchObject({
+      signInsLeft: false,
+      unconfirmed: ['Codex'],
+    });
+    expect(state.askedToErase).toEqual([{ openTunnels: 1 }]);
+
+    const silent = world();
+    silent.state.there = null;
+    silent.service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(silent.service.remove(BOX.id)).resolves.toMatchObject({
+      signInsLeft: true,
+    });
+    expect(silent.state.machines).toEqual([]);
+
+    const slow = world();
+    await slow.service.open(BOX.id);
+    slow.state.eraseSignIns = () => Promise.race<never>([]);
+    const removed = slow.service.remove(BOX.id);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(removed).resolves.toMatchObject({ signInsLeft: true });
   });
 
   it.each(STEPS)(

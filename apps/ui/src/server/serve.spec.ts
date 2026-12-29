@@ -29,6 +29,7 @@ beforeEach(() => {
   hold.gits = 0;
   dataDir = mkdtempSync(join(tmpdir(), 'geniro-serve-'));
   vi.stubEnv('GENIRO_SERVER_DATA', dataDir);
+  vi.stubEnv('GENIRO_WINDOWLESS', undefined);
   writeFileSync(join(dataDir, 'settings.json'), OLD);
 });
 afterEach(() => vi.unstubAllEnvs());

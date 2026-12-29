@@ -28,6 +28,7 @@ import type {
   FolderMethod,
   Machine,
   MachineView,
+  RemovedMachine,
   RepositorySource,
 } from './machines';
 import type { RemoteAccessState } from './remote';
@@ -3351,8 +3352,8 @@ export interface GeniroApi {
   onMachinesChanged(listener: () => void): () => void;
   /** Take the line a server printed, or an SSH address, and keep the Geniro found there. */
   addMachine(input: AddMachineInput): Promise<AddMachineResult>;
-  /** Take it off the list; the machine and its chats stay as they are. */
-  removeMachine(id: string): Promise<void>;
+  /** Take it off the list, and off the machine what this Mac gave it. Its chats stay. */
+  removeMachine(id: string): Promise<RemovedMachine>;
   renameMachine(id: string, name: string): Promise<MachineView>;
   /** Open its window; rejects with the sentence that says why it cannot. */
   openMachine(id: string): Promise<void>;

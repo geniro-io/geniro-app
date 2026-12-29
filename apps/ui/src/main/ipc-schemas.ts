@@ -288,6 +288,11 @@ const machineSchema = z.strictObject({
 
 export const typedPathSchema = z.string().trim().min(1).max(4096);
 
+export const gitIdentitySchema = z.object({
+  name: z.string().trim().min(1).max(500),
+  email: z.string().trim().min(1).max(500),
+});
+
 export const machineIdSchema = machineSchema.shape.id;
 
 export const accessKeyNameSchema = z

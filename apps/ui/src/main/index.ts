@@ -60,11 +60,17 @@ import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
 import { flushWindowsThen } from './line-measurement-flush';
-import { MachineLinksPush } from './machine-links-push';
+import { askDaemon } from './machine-chats/daemon-json';
+import {
+  type MachineLinksConfig,
+  MachineLinksPush,
+} from './machine-links-push';
+import { readForgotten } from './machines/machine-answers';
 import { machineProviders } from './machines/machine-providers';
 import { machineIdentity, openRelay } from './machines/machine-relay';
 import { MachineWindows } from './machines/machine-windows';
 import { MachinesService } from './machines/machines.service';
+import { OwnGitIdentity } from './machines/own-git-identity';
 import { daemonKeyring } from './machines/own-server/keyring';
 import {
   knownAddresses,
@@ -303,10 +309,15 @@ const machines = new MachinesService({
     }
     remoteAccess?.machinesChanged();
   },
-  linked: () => {
-    void machineLinksPush.pushIfChanged(supervisor.getHandle(), {
-      machines: machines.links(),
-    });
+  linked: () => pushMachineLinks(),
+  takeBack: async (machineId) => {
+    const handle = supervisor.getHandle();
+    if (handle === null) {
+      throw new Error('the daemon does not run');
+    }
+    return readForgotten(
+      await askDaemon(handle, 'DELETE', `/v1/machine-setup/${machineId}`),
+    );
   },
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'warn', message, {
@@ -314,6 +325,20 @@ const machines = new MachinesService({
     });
   },
 });
+
+const ownGitIdentity = new OwnGitIdentity(
+  () => readSettings().machines.length > 0,
+  () => pushMachineLinks(),
+);
+function machineLinks(): MachineLinksConfig {
+  return {
+    machines: machines.links(),
+    gitIdentity: ownGitIdentity.current(),
+  };
+}
+function pushMachineLinks(): void {
+  void machineLinksPush.pushIfChanged(supervisor.getHandle(), machineLinks());
+}
 
 /** Programs' own door on this Mac: its keys, the check at it and the loopback port it stands on. */
 const apiKeys = new AccessKeys(
@@ -902,7 +927,7 @@ function speechConfigNow(): SpeechConfig {
 function pushDaemonConfig(handle: DaemonHandle): void {
   const settings = readSettings();
   settingsPushes.pushAll(handle, settings);
-  void machineLinksPush.push(handle, { machines: machines.links() });
+  void machineLinksPush.push(handle, machineLinks());
   void pushFirstAccountReading(handle, settings);
 }
 
@@ -1129,6 +1154,7 @@ function main(): void {
     // reason to delay the window — see `RemoteAccess.sync`'s own doc block.
     void access.sync();
     machines.start();
+    ownGitIdentity.start();
     void localApi.sync();
     powerMonitor.on('resume', () => machines.checkNow());
     updates.restoreLastAttempt();
@@ -1305,7 +1331,11 @@ function main(): void {
         // including the relaunch an installed update triggers, which quits
         // through exactly this path.
         () => updates.stop(),
-        () => machineWindows.shutdown().finally(() => machines.stop()),
+        () =>
+          machineWindows.shutdown().finally(() => {
+            ownGitIdentity.stop();
+            machines.stop();
+          }),
         ...background.stops(),
         () => keepAwake.dispose(),
         () => terminals.disposeAll(),

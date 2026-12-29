@@ -12,7 +12,11 @@ import { registerServerChannels } from './channels';
 describe('registerServerChannels', () => {
   it('finds the folder a server’s page names', async () => {
     const registry = new IpcRegistry();
-    registerServerChannels(registry, () => ({}) as UpdateState);
+    registerServerChannels(
+      registry,
+      () => ({}) as UpdateState,
+      () => undefined,
+    );
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'server-folder-')));
 
     await expect(

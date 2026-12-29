@@ -1,4 +1,4 @@
-import type { MachineLink } from '../shared/machines';
+import type { GitIdentity, MachineLink } from '../shared/machines';
 import { DaemonConfigPush } from './daemon-config-push';
 
 /**
@@ -9,9 +9,12 @@ import { DaemonConfigPush } from './daemon-config-push';
  * TWIN PARSER: `MachineLinksConfigSchema` in
  * `apps/daemon/src/v1/machines/machines.types.ts`.
  */
-export class MachineLinksPush extends DaemonConfigPush<{
+export interface MachineLinksConfig {
   machines: MachineLink[];
-}> {
+  gitIdentity: GitIdentity | null;
+}
+
+export class MachineLinksPush extends DaemonConfigPush<MachineLinksConfig> {
   constructor(
     report: (message: string) => void,
     fetchImpl: typeof fetch = fetch,

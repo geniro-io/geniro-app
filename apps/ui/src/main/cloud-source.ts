@@ -25,7 +25,10 @@ export async function readCloudSource(
   };
 }
 
-/** What a card or a schedule starts from there: the default branch at `origin`, whatever is checked out here. */
+/**
+ * What a card or a schedule starts from there: the default branch at `origin`,
+ * whatever is checked out here. Never a guess: nobody is there to correct it.
+ */
 export async function readCloudBase(dir: string): Promise<CloudSource> {
   const head = await read(dir, [
     'symbolic-ref',
@@ -33,13 +36,7 @@ export async function readCloudBase(dir: string): Promise<CloudSource> {
     '--short',
     atOrigin('HEAD'),
   ]);
-  const named = [head?.slice('origin/'.length), 'main', 'master'];
-  for (const branch of named) {
-    if (branch !== undefined && (await isAtOrigin(dir, branch))) {
-      return sourceAt(dir, branch);
-    }
-  }
-  return sourceAt(dir, null);
+  return sourceAt(dir, head?.slice('origin/'.length) ?? null);
 }
 
 async function sourceAt(dir: string, ref: string | null): Promise<CloudSource> {

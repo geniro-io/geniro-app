@@ -57,6 +57,7 @@ it('says which commits and files stay on this Mac, and leaves the login of the r
 });
 
 it('reads a branch that was never pushed as one the cloud cannot start from, and a card starts from the default branch', async () => {
+  git(work, 'remote', 'set-head', 'origin', 'main');
   git(work, 'switch', '-qc', 'mine');
 
   expect(await readCloudSource(work)).toMatchObject({
@@ -66,6 +67,20 @@ it('reads a branch that was never pushed as one the cloud cannot start from, and
   expect(await readCloudBase(work)).toEqual({
     repositoryUrl: 'https://github.com/Acme/shelf',
     ref: 'main',
+    pushed: true,
+  });
+});
+
+it('names no branch for a card when origin does not say which is its default', async () => {
+  git(work, 'remote', 'set-head', 'origin', '--delete');
+  git(work, 'branch', '-q', 'develop');
+  git(work, 'update-ref', 'refs/remotes/origin/develop', 'develop');
+
+  expect(await readCloudBase(work)).toMatchObject({ ref: null, pushed: false });
+
+  git(work, 'remote', 'set-head', 'origin', 'develop');
+  expect(await readCloudBase(work)).toMatchObject({
+    ref: 'develop',
     pushed: true,
   });
 });

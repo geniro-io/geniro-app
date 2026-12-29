@@ -235,7 +235,7 @@ export class CloudChatsService {
       throw new ConflictException(
         'CLOUD_BRANCH_NOT_PUSHED',
         source.ref === null
-          ? 'No branch is checked out here for the cloud to start from'
+          ? 'This folder does not say which branch to start from: none is checked out, or “origin” names no default one. Run “git remote set-head origin --auto” there'
           : `The branch ${source.ref} is not at “origin” yet, so ${cloud.site} cannot start from it`,
       );
     }

@@ -3156,6 +3156,278 @@ export type AskAction = typeof AskAction[keyof typeof AskAction];
 /**
  * 
  * @export
+ * @interface AskedOfChatDto
+ */
+export interface AskedOfChatDto {
+    /**
+     * The same id asked again is answered, not done again
+     * @type {string}
+     * @memberof AskedOfChatDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {AskedOfChatDtoAsk}
+     * @memberof AskedOfChatDto
+     */
+    ask: AskedOfChatDtoAsk;
+}
+/**
+ * @type AskedOfChatDtoAsk
+ * 
+ * @export
+ */
+export type AskedOfChatDtoAsk = AskedOfChatDtoAskOneOf | AskedOfChatDtoAskOneOf1 | AskedOfChatDtoAskOneOf2 | AskedOfChatDtoAskOneOf3 | AskedOfChatDtoAskOneOf4;
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf
+ */
+export interface AskedOfChatDtoAskOneOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf
+     */
+    kind: AskedOfChatDtoAskOneOfKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf
+     */
+    messageId: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf
+     */
+    byPerson: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOfKindEnum = {
+    Message: 'message'
+} as const;
+export type AskedOfChatDtoAskOneOfKindEnum = typeof AskedOfChatDtoAskOneOfKindEnum[keyof typeof AskedOfChatDtoAskOneOfKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf1
+ */
+export interface AskedOfChatDtoAskOneOf1 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf1
+     */
+    kind: AskedOfChatDtoAskOneOf1KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf1
+     */
+    text: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf1
+     */
+    messageId: string;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf1KindEnum = {
+    ProgramSend: 'programSend'
+} as const;
+export type AskedOfChatDtoAskOneOf1KindEnum = typeof AskedOfChatDtoAskOneOf1KindEnum[keyof typeof AskedOfChatDtoAskOneOf1KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf2
+ */
+export interface AskedOfChatDtoAskOneOf2 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf2
+     */
+    kind: AskedOfChatDtoAskOneOf2KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf2
+     */
+    question: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf2
+     */
+    answer?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf2
+     */
+    allow?: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf2KindEnum = {
+    ProgramAnswer: 'programAnswer'
+} as const;
+export type AskedOfChatDtoAskOneOf2KindEnum = typeof AskedOfChatDtoAskOneOf2KindEnum[keyof typeof AskedOfChatDtoAskOneOf2KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf3
+ */
+export interface AskedOfChatDtoAskOneOf3 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf3
+     */
+    kind: AskedOfChatDtoAskOneOf3KindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf3KindEnum = {
+    ProgramStop: 'programStop'
+} as const;
+export type AskedOfChatDtoAskOneOf3KindEnum = typeof AskedOfChatDtoAskOneOf3KindEnum[keyof typeof AskedOfChatDtoAskOneOf3KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf4
+ */
+export interface AskedOfChatDtoAskOneOf4 {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    kind: AskedOfChatDtoAskOneOf4KindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    text: string;
+    /**
+     * 
+     * @type {AskedOfChatDtoAskOneOf4Sender}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    sender: AskedOfChatDtoAskOneOf4Sender;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4
+     */
+    replyCreditUntil: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf4KindEnum = {
+    ThreadMessage: 'threadMessage'
+} as const;
+export type AskedOfChatDtoAskOneOf4KindEnum = typeof AskedOfChatDtoAskOneOf4KindEnum[keyof typeof AskedOfChatDtoAskOneOf4KindEnum];
+
+/**
+ * 
+ * @export
+ * @interface AskedOfChatDtoAskOneOf4Sender
+ */
+export interface AskedOfChatDtoAskOneOf4Sender {
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    target: AskedOfChatDtoAskOneOf4SenderTargetEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    conversationId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    caller: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    member: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    title: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AskedOfChatDtoAskOneOf4Sender
+     */
+    forUser: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AskedOfChatDtoAskOneOf4SenderTargetEnum = {
+    Chat: 'chat',
+    Team: 'team'
+} as const;
+export type AskedOfChatDtoAskOneOf4SenderTargetEnum = typeof AskedOfChatDtoAskOneOf4SenderTargetEnum[keyof typeof AskedOfChatDtoAskOneOf4SenderTargetEnum];
+
+/**
+ * 
+ * @export
  * @interface AttachTaskFileDto
  */
 export interface AttachTaskFileDto {
@@ -15014,6 +15286,12 @@ export interface MachineStartDtoChat {
      * @memberof MachineStartDtoChat
      */
     startedUnattended?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    openingNote?: string;
 }
 
 
@@ -15144,6 +15422,12 @@ export interface MachineStartDtoTeam {
      * @memberof MachineStartDtoTeam
      */
     startedUnattended?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    openingNote?: string;
     /**
      * 
      * @type {string}
@@ -27201,6 +27485,19 @@ export const RunWorkStatus = {
 } as const;
 export type RunWorkStatus = typeof RunWorkStatus[keyof typeof RunWorkStatus];
 
+/**
+ * 
+ * @export
+ * @interface SaidOfChatDto
+ */
+export interface SaidOfChatDto {
+    /**
+     * 
+     * @type {any}
+     * @memberof SaidOfChatDto
+     */
+    said: any | null;
+}
 /**
  * 
  * @export

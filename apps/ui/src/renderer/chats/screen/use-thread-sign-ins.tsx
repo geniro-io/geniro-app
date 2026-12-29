@@ -67,8 +67,7 @@ export function useThreadSignIns({
   threadPages: ThreadPagesPart;
 }) {
   const { client, hosted } = screen;
-  const { apis, compactComposer, phoneViewport, chatApi, teamApi } =
-    shell;
+  const { apis, compactComposer, phoneViewport, chatApi, teamApi } = shell;
   const { configProfiles } = choices;
   const { setError, startHostedTurn, refuseHostedTurn, activeRunIdRef } =
     openRun;

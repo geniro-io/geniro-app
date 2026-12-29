@@ -15,6 +15,7 @@
 
 import * as runtime from '../runtime';
 import type {
+  AskedOfChatDto,
   CopyPageDto,
   CopyRequestDto,
   FinishedChatsDto,
@@ -23,7 +24,13 @@ import type {
   MachineLinksConfigDto,
   MachinePlacesDto,
   MachineStartDto,
+  SaidOfChatDto,
 } from '../models/index';
+
+export interface MachinesApiAskOfMachineChatRequest {
+    runId: string;
+    askedOfChatDto: AskedOfChatDto;
+}
 
 export interface MachinesApiFindFinishedMachineChatsRequest {
     finishedChatsQueryDto: FinishedChatsQueryDto;
@@ -51,6 +58,61 @@ export interface MachinesApiStartGivenChatRequest {
  * 
  */
 export class MachinesApi extends runtime.BaseAPI {
+
+    /**
+     * 
+     */
+    async askOfMachineChatRaw(requestParameters: MachinesApiAskOfMachineChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SaidOfChatDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling askOfMachineChat().'
+            );
+        }
+
+        if (requestParameters['askedOfChatDto'] == null) {
+            throw new runtime.RequiredError(
+                'askedOfChatDto',
+                'Required parameter "askedOfChatDto" was null or undefined when calling askOfMachineChat().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-exchange/chats/{runId}/ask`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['askedOfChatDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async askOfMachineChat(requestParameters: MachinesApiAskOfMachineChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SaidOfChatDto> {
+        const response = await this.askOfMachineChatRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
 
     /**
      * 

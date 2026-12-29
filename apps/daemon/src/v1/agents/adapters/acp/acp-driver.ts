@@ -1240,6 +1240,8 @@ interface SentFollowUp {
   readonly inBrief: boolean;
   /** {@link AcpTurnDriver.conversationAtFollowUp} as it went out. */
   readonly savedFrom: number | null;
+  /** The agent has begun on it, though only words: a cut-off prompt can still lose it. */
+  readonly taken: boolean;
 }
 
 const PROMPT_PROBE_CHARS = 400;
@@ -1343,7 +1345,7 @@ export class AcpTurnDriver {
   private readonly queuedFollowUps: FollowUpMessage[] = [];
   /** Messages the turn's own prompt carried: part of it wherever it is composed again. */
   private openingFollowUps: readonly FollowUpMessage[] = [];
-  /** Messages that went out and that nothing yet shows the agent took. */
+  /** Messages that went out and that the agent has neither acted on nor answered to the end. */
   private unreadFollowUps: SentFollowUp[] = [];
   /** How many messages the saved conversation held when the newest of them went out. */
   private conversationAtFollowUp: number | null = null;
@@ -2759,6 +2761,7 @@ export class AcpTurnDriver {
         promptId: this.latestPromptId,
         inBrief,
         savedFrom: this.conversationAtFollowUp,
+        taken: false,
       })),
     );
   }
@@ -2775,10 +2778,10 @@ export class AcpTurnDriver {
 
   private latestPromptTaken(): AgentEvent[] {
     const taken = this.unreadFollowUps.filter(
-      (sent) => sent.promptId === this.latestPromptId,
+      (sent) => !sent.taken && sent.promptId === this.latestPromptId,
     );
-    this.unreadFollowUps = this.unreadFollowUps.filter(
-      (sent) => !taken.includes(sent),
+    this.unreadFollowUps = this.unreadFollowUps.map((sent) =>
+      taken.includes(sent) ? { ...sent, taken: true } : sent,
     );
     return taken.flatMap(({ message: { deliveryId, fromUser } }) =>
       deliveryId === undefined
@@ -2791,6 +2794,11 @@ export class AcpTurnDriver {
             },
           ],
     );
+  }
+
+  /** The agent acted on what it took, or answered it to the end: never sent again. */
+  private forgetTaken(): void {
+    this.unreadFollowUps = this.unreadFollowUps.filter((sent) => !sent.taken);
   }
 
   /**
@@ -2828,7 +2836,7 @@ export class AcpTurnDriver {
       if (lost.includes(sent)) {
         return [
           {
-            message: sent.message,
+            ...sent,
             promptId: this.latestPromptId,
             inBrief: false,
             savedFrom: this.conversationAtFollowUp,
@@ -2840,7 +2848,7 @@ export class AcpTurnDriver {
       }
       // A dropped message of the host's is sent again by itself, which only a
       // user may decide for one that may have been acted on.
-      return sent.message.fromUser === true ? [sent] : [];
+      return sent.message.fromUser === true && !sent.taken ? [sent] : [];
     });
   }
 
@@ -3104,6 +3112,7 @@ export class AcpTurnDriver {
    * waiting, and those whose send just failed.
    */
   private undelivered(failed: readonly FollowUpMessage[] = []): AgentEvent[] {
+    this.forgetTaken();
     const unread = this.unreadFollowUps.map((sent) => sent.message);
     this.unreadFollowUps = [];
     return this.dropped([
@@ -3987,6 +3996,7 @@ export class AcpTurnDriver {
       ...this.flushPending(),
       ...dropped,
     ];
+    this.forgetTaken();
     if (this.holdForDelegates(rawStopReason, events)) {
       return events;
     }
@@ -5845,6 +5855,7 @@ export class AcpTurnDriver {
         // only: a call held before this one is still waiting for its own
         // arguments, and a sibling arriving says nothing about them.
         const closed = [...this.takenFollowUps(), ...this.flushTextBlock()];
+        this.forgetTaken();
         if (toolCall.status === 'pending' && toolCall.rawInput === null) {
           // Named and not yet described — see `heldToolCalls`.
           this.heldToolCalls.set(toolCall.toolCallId, toolCall);

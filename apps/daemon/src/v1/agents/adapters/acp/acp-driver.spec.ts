@@ -6197,6 +6197,41 @@ describe('AcpSession — a message delivered into the running turn', () => {
       expect(about(says(h, 'On it'))).toEqual([read('a'), read('b')]);
     });
 
+    it('gives a message again when only its first words had come before the next one cut it off, never once the agent acted on it', () => {
+      const cutAfter = (updates: unknown[]): Harness => {
+        const h = running(holding(() => [BASE_INPUT.prompt]));
+        h.driver.sendFollowUp({
+          text: 'use port 8080',
+          deliveryId: 'a',
+          fromUser: true,
+        });
+        h.feed(STOPPED);
+        for (const sent of updates) {
+          h.feed(sent);
+        }
+        h.driver.sendFollowUp({ text: 'B', deliveryId: 'b', fromUser: true });
+        h.feed({ id: 4, result: { stopReason: 'cancelled' } });
+        return h;
+      };
+      const words = chunk('agent_message_chunk', 'Auto routed to a model');
+
+      const spoke = cutAfter([words]);
+      expect(textOf(prompts(spoke)[2])).toBe('use port 8080\n\nB');
+      expect(about(says(spoke, 'Port 8080, and B'))).toEqual([read('b')]);
+
+      const acted = cutAfter([
+        words,
+        update({
+          sessionUpdate: 'tool_call',
+          toolCallId: 't-1',
+          name: 'shell',
+          status: 'in_progress',
+          rawInput: { command: 'serve --port 8080' },
+        }),
+      ]);
+      expect(textOf(prompts(acted)[2])).toBe('B');
+    });
+
     it.each([
       [
         'is a picture alone',

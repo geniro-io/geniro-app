@@ -207,8 +207,6 @@ export class MachineWindows {
 
 const ERR_ABORTED = -3;
 
-/** Cookies ignore the port, so this names the session whatever port its window asks. */
-
 const originOf = (port: number): string => `http://127.0.0.1:${port}`;
 
 const sessionOf = (machineId: string): Session =>

@@ -390,7 +390,7 @@ describe('MachinesService', () => {
     expect(service.list()[0]).toMatchObject({
       status: 'needs-update',
       version: '0.9.0',
-      fix: 'there: curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/main/scripts/install.sh | bash',
+      fix: 'there: curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/v2.0.0/scripts/install.sh | GENIRO_VERSION=v2.0.0 bash',
     });
   });
 

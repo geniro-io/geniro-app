@@ -19,6 +19,8 @@ The machine needs no open port but SSH. Geniro listens on its own loopback addre
 curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/main/scripts/install.sh | bash
 ```
 
+**Settings → Machines → Add machine** on your Mac shows this command with the version of your app in it, so the server gets the same Geniro as the Mac. Typed as above, it installs the latest stable release.
+
 It takes the release for the server's processor, checks it against the published checksum, installs what is missing (`git`, `procps`, `openssh-client`), lets Codex start its sandbox, and puts Geniro under systemd, so it starts with the machine before anyone signs in.
 
 **Until a release with Linux archives is out** run this on your Mac instead, in a checkout of this repository. It builds the archive and installs it over your own `ssh`:
@@ -154,7 +156,7 @@ A new Codex chat says so above the message field while the sandbox does not star
 
 ## Update
 
-Run the command of step 1 again. The chats, the settings and the Macs let in stay. A turn that was running goes on by itself after the restart.
+Run the command of step 1 again, or the one the Mac shows under the list when the machine reads **Needs update**, which installs the Mac's own version. The chats, the settings and the Macs let in stay. A turn that was running goes on by itself after the restart.
 
 The version before is kept until the new one has answered. If it does not answer within two minutes, the version before is started again. When the new one has already brought your data up to date, it is not: an older Geniro could damage newer data. The installer then says so and names the folder it is kept in.
 

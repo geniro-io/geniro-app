@@ -192,15 +192,15 @@ export interface RemovedMachine {
 /** The version of a build nobody released; there is nothing to download for it. */
 const UNRELEASED = '0.1.0';
 const INSTALLER =
-  'https://raw.githubusercontent.com/geniro-io/geniro-app/BRANCH/scripts/install.sh';
+  'https://raw.githubusercontent.com/geniro-io/geniro-app/TAG/scripts/install.sh';
 
-/** What puts Geniro, of the kind this app is, on a Linux machine: typed there, or null when there is nothing published. */
+/** What puts this app's own version of Geniro on a Linux machine: typed there, or null when there is nothing published. */
 export function serverInstallCommand(appVersion: string): string | null {
   if (appVersion === UNRELEASED) {
     return null;
   }
-  const branch = appVersion.includes('-') ? 'develop' : 'main';
-  return `curl -fsSL ${INSTALLER.replace('BRANCH', branch)} | bash`;
+  const tag = `v${appVersion}`;
+  return `curl -fsSL ${INSTALLER.replace('TAG', tag)} | GENIRO_VERSION=${tag} bash`;
 }
 
 /** The same from a checkout of the source, typed on this Mac. */

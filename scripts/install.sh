@@ -51,6 +51,9 @@ install_on_linux() {
   fi
   if [[ -z "$url" ]]; then
     echo "error: no release with Geniro for Linux ${arch} was found${GENIRO_VERSION:+ at ${GENIRO_VERSION}}." >&2
+    if [[ -n "${GENIRO_VERSION:-}" ]]; then
+      echo "Only the newest betas stay published: update Geniro on your Mac and copy its command again." >&2
+    fi
     exit 1
   fi
   asset="${url##*/}"

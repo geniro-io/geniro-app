@@ -19,6 +19,8 @@ export interface AccessKeysState {
   url: string | null;
   /** Why nothing listens though there is a key; null otherwise. */
   problem: string | null;
+  /** The folder of the `geniro` command this app carries, for the user's PATH; null where it carries none. */
+  commandFolder: string | null;
 }
 
 export interface CreatedAccessKey {

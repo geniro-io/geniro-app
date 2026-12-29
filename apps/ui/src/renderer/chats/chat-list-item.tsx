@@ -63,6 +63,7 @@ import {
   QUIET_TITLE_CLASS,
   RunStatusGlyph,
   ScheduledRunMark,
+  StartedWithMark,
   TaskIdentifierMark,
   TeamMark,
   threadAgentLabel,
@@ -139,6 +140,7 @@ export const ChatListItem = memo(function ChatListItem({
   agentKind = null,
   taskIdentifier = null,
   scheduleId = null,
+  startedWith = null,
   onOpenSchedule = openSchedule,
   pullRequest = null,
   active,
@@ -247,6 +249,8 @@ export const ChatListItem = memo(function ChatListItem({
   taskIdentifier?: string | null;
   /** The schedule that started this thread, or null; draws a clock that opens it. */
   scheduleId?: string | null;
+  /** The access key a program started it with. */
+  startedWith?: string | null;
   onOpenSchedule?: (scheduleId: string) => void;
   /**
    * The pull request this thread's folder is on, or null when there is none.
@@ -976,6 +980,9 @@ export const ChatListItem = memo(function ChatListItem({
           <span data-slot="system-kind" className="shrink-0 text-hint">
             {systemKind}
           </span>
+        )}
+        {startedWith === null ? null : (
+          <StartedWithMark keyName={startedWith} />
         )}
         {scheduleId === null ? null : (
           <ScheduledRunMark onOpen={() => onOpenSchedule(scheduleId)} />

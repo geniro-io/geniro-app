@@ -117,7 +117,12 @@ const NO_GIT: GitInfo = {
 };
 
 /** The switch-off zero state: nothing listening, nothing to show. */
-const NO_ACCESS_KEYS: AccessKeysState = { keys: [], url: null, problem: null };
+const NO_ACCESS_KEYS: AccessKeysState = {
+  keys: [],
+  url: null,
+  problem: null,
+  commandFolder: null,
+};
 
 const REMOTE_ACCESS_OFF: RemoteAccessState = {
   enabled: false,

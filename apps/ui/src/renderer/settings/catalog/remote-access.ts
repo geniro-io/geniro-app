@@ -10,6 +10,11 @@ export const REMOTE_ACCESS_SETTINGS = defineSettings('remote-access', {
     label: 'Pairing code',
     hint: 'Type this 6-digit code on the new device when it asks. The code changes by itself every few minutes and after each device pairs, so an old code cannot be reused. New code gives you a fresh one at once, for example if you showed the code to someone by mistake.',
   },
+  accessKeys: {
+    label: 'Access keys',
+    description: 'Let your own programs and scripts use chats here.',
+    hint: 'A program with a key can use the chats of this Geniro over HTTP, from JavaScript or with the geniro command. Read lets it see every chat. Run chats also lets it start chats, write to them and answer the agent, so it can run commands on this Mac through your agents.\n\nThe address works on this Mac only: not on your network and not through a public address. Revoke a key and it stops working at once; the chats it started stay.',
+  },
   internetAddress: {
     label: 'Internet address',
     hint: 'Runs a tunnel client on this Mac (cloudflared, else ngrok) and forwards a public address to it. Anyone with the link reaches the pairing screen, so the 6-digit code becomes the only thing in front of your agents.\n\nPressing Get an address starts the tunnel program (cloudflared, else ngrok) and shows a public link once it connects. Anyone who gets that link sees the pairing screen, so keep the pairing code private. The link may change each time it opens (cloudflared always gives a new one), and Close address shuts it down; Cancel stops a connection that is still starting.',

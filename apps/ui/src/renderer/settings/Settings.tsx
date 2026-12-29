@@ -109,11 +109,13 @@ import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, loginBesideAccount, useCliLogin } from '../use-cli-login';
+import { AccessKeys } from './access-keys';
 import { AGENTS_SETTINGS } from './catalog/agents';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { GENERAL_SETTINGS } from './catalog/general';
 import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
 import { MEMORY_SETTINGS } from './catalog/memory';
+import { REMOTE_ACCESS_SETTINGS } from './catalog/remote-access';
 import { ChangelogPage } from './changelog';
 import {
   type ConfigProfileEdit,
@@ -452,6 +454,7 @@ export function Settings({
   const [remoteWork, setRemoteWork] = useState(false);
   // A machine of the user's own keeps no list of others.
   const machinesShown = remoteWork && serverName() === null;
+  const accessKeysShown = remoteWork || serverName() !== null;
   const saveState = useSettingsSaveState();
   const searchQuery = useOwnLiveValue('');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -460,7 +463,8 @@ export function Settings({
       (entry) =>
         (entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
           (memoryWaiting ?? 0) > 0) &&
-        (entry.section !== 'machines' || machinesShown),
+        (entry.section !== 'machines' || machinesShown) &&
+        (entry.id !== REMOTE_ACCESS_SETTINGS.accessKeys.id || accessKeysShown),
     );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // The sections share one scroller; a setting found by search is scrolled to after this.
@@ -2449,7 +2453,10 @@ export function Settings({
                   onConflict={setActionConflict}
                 />
               ) : section === 'remote-access' ? (
-                <RemoteAccess onTurnedOff={() => setRemoteAccessOn(false)} />
+                <>
+                  <RemoteAccess onTurnedOff={() => setRemoteAccessOn(false)} />
+                  {accessKeysShown ? <AccessKeys /> : null}
+                </>
               ) : section === 'machines' ? (
                 machinesShown ? (
                   <Machines />

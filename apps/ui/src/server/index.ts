@@ -113,7 +113,9 @@ async function runKeys(
     return;
   }
   if (name === undefined || more.length > 0) {
-    throw new Error(`geniro keys ${action} needs one name, in quotes if it has spaces`);
+    throw new Error(
+      `geniro keys ${action} needs one name, in quotes if it has spaces`,
+    );
   }
   switch (action) {
     case 'create': {

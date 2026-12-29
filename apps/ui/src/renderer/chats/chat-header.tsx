@@ -19,6 +19,7 @@ import {
   Globe,
   History,
   IdCard,
+  KeyRound,
   Lightbulb,
   type LucideIcon,
   NotebookPen,
@@ -754,6 +755,7 @@ function ThreadIdentity({
   worktreeOf = null,
   configDir,
   configDirPin = null,
+  startedWith = null,
   project = null,
   projectColor = null,
   branch = null,
@@ -764,6 +766,7 @@ function ThreadIdentity({
   worktreeOf?: string | null;
   configDir: string | null;
   configDirPin?: ConfigDirPin | null;
+  startedWith?: string | null;
   project?: { name: string } | null;
   projectColor?: ProfileColor | null;
   branch?: string | null;
@@ -890,6 +893,12 @@ function ThreadIdentity({
             fallback={null}
           />
         )}
+        <IdentityRow
+          icon={<KeyRound aria-hidden="true" className="size-3.5 shrink-0" />}
+          name="Started with"
+          value={startedWith}
+          fallback={null}
+        />
       </ul>
     </HoverPopover>
   );
@@ -1178,6 +1187,7 @@ export function ChatHeader({
   worktreeOf = null,
   configDir = null,
   configDirPin = null,
+  startedWith = null,
   project = null,
   projectColor = null,
   branch = null,
@@ -1265,6 +1275,8 @@ export function ChatHeader({
   configDir?: string | null;
   /** What this run's folder pins for its CLI, overriding the profile above. */
   configDirPin?: ConfigDirPin | null;
+  /** The access key a program started this chat with. */
+  startedWith?: string | null;
   /** The project this run belongs to, shown in place of the folder; null when none. */
   project?: { name: string } | null;
   /** The project's colour, for its dot; null draws a neutral dot. */
@@ -1479,6 +1491,7 @@ export function ChatHeader({
           branch,
         ]),
     workplace === null ? null : WORKPLACE_META[workplace].label,
+    startedWith === null ? null : `Started with ${startedWith}`,
   ]
     .filter((part): part is string => part !== null && part !== undefined)
     .join(' · ');
@@ -1992,6 +2005,7 @@ export function ChatHeader({
                   worktreeOf={worktreeOf}
                   configDir={configDir}
                   configDirPin={configDirPin}
+                  startedWith={startedWith}
                   project={project}
                   projectColor={projectColor}
                   branch={branch}

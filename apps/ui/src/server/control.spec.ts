@@ -30,12 +30,22 @@ const control: ServerControl = {
     sessionToken: `for ${label}`,
   }),
   keys: {
-    state: () => ({ keys: [], url: 'http://127.0.0.1:47617', problem: null }),
+    state: () => ({
+      keys: [],
+      url: 'http://127.0.0.1:47617',
+      problem: null,
+      commandFolder: null,
+    }),
     create: async (name, right) => ({
       secret: `${right} key of ${name}`,
-      state: { keys: [], url: null, problem: null },
+      state: { keys: [], url: null, problem: null, commandFolder: null },
     }),
-    revoke: async () => ({ keys: [], url: null, problem: null }),
+    revoke: async () => ({
+      keys: [],
+      url: null,
+      problem: null,
+      commandFolder: null,
+    }),
   },
 };
 

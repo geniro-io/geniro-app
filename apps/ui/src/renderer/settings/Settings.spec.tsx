@@ -3783,6 +3783,7 @@ describe('Settings — every catalog row is drawn on its screen', () => {
   /** The Settings values a row is drawn from only once they hold a value. */
   const NEEDS_VALUE: Readonly<Record<string, Partial<SettingsShape>>> = {
     'machines.machines': { remoteWorkEnabled: true },
+    'remote-access.accessKeys': { remoteWorkEnabled: true },
   };
 
   const LISTENING_REMOTE: RemoteAccessState = {

@@ -24,6 +24,7 @@ export class AccessKeysService {
     private readonly keys: AccessKeys,
     private readonly gate: ApiGate,
     private readonly door: ApiDoor,
+    private readonly commandFolder: string | null = null,
   ) {}
 
   state(): AccessKeysState {
@@ -31,6 +32,7 @@ export class AccessKeysService {
       keys: this.keys.list(),
       url: this.door.url(),
       problem: this.door.problem(),
+      commandFolder: this.commandFolder,
     };
   }
 

@@ -379,7 +379,11 @@ describe('the Mac’s own door for programs', () => {
   it('opens with the first key, closes with the last, and comes back on the same port', async () => {
     const { api, service } = doorOf();
     await api.sync();
-    expect(service.state()).toEqual({ keys: [], url: null, problem: null });
+    expect(service.state()).toMatchObject({
+      keys: [],
+      url: null,
+      problem: null,
+    });
 
     const { secret, state } = await service.create('CI', 'read');
     expect(state.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);

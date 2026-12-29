@@ -320,7 +320,12 @@ const localApi = new LocalApi({
   gate: apiGate,
   enabled: () => readSettings().remoteWorkEnabled,
 });
-const accessKeys = new AccessKeysService(apiKeys, apiGate, localApi);
+const accessKeys = new AccessKeysService(
+  apiKeys,
+  apiGate,
+  localApi,
+  app.isPackaged ? join(process.resourcesPath, 'cli', 'bin') : null,
+);
 
 onSettingsWritten((settings) => {
   machines.sync();

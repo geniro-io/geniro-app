@@ -14914,6 +14914,7 @@ export function Chats({
       agentKind={run.agentKind}
       taskIdentifier={run.taskIdentifier}
       scheduleId={run.scheduleId}
+      startedWith={run.startedWith ?? null}
       pullRequest={rowPullRequestByRun.get(run.id) ?? null}
       dragging={drag?.kind === 'run' && drag.id === run.id}
       onActivate={handleActivateRun}
@@ -16977,6 +16978,7 @@ export function Chats({
                               // environment geniro hands it — so the row above is
                               // what this chat asked for, not necessarily what it got.
                               configDirPin={activeRun.configDirPin}
+                              startedWith={activeRun.startedWith ?? null}
                               status={activeRunStatus}
                               awaiting={
                                 heldRunIds.has(activeRun.id)

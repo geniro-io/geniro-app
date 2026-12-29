@@ -111,6 +111,9 @@ async function scenario([{ address, there }]) {
   step('the app adds the server and offers it to the agent app it has');
   const mac = macApp();
   launchId = mac.launchId;
+  if (values.keep) {
+    console.log(`the Mac stand: ${launchId}, its folder: ${folder}`);
+  }
   const added = mac.page(
     `window.geniro.addMachine(${JSON.stringify({ name: 'Dev server', address })})`,
   );
@@ -125,7 +128,10 @@ async function scenario([{ address, there }]) {
     return found.agents.includes('claude') && found;
   });
   const rowOf = async (runId) =>
-    (await mac.ask('GET', `/v1/chats?runId=${runId}`)).body[0];
+    [
+      ...(await mac.ask('GET', `/v1/chats?runId=${runId}`)).body,
+      ...(await mac.ask('GET', `/v1/teams/runs?runId=${runId}`)).body,
+    ][0];
   const rowsHere = async (runId) =>
     (await mac.ask('GET', `/v1/chats/${runId}/items`)).body.items.map(
       ({ seq, kind, payload }) => ({ seq, kind, payload }),
@@ -266,9 +272,6 @@ async function scenario([{ address, there }]) {
   assert.equal((await mac.ask('DELETE', `/v1/chats/${id}`)).status, 200);
   assert.deepEqual(await thereRows(id), []);
   assert.equal(await rowOf(id), undefined);
-  if (values.keep) {
-    console.log(`the Mac stand: ${launchId}, its folder: ${folder}`);
-  }
 }
 
 try {

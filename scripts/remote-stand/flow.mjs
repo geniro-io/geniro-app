@@ -110,7 +110,7 @@ function launch() {
     linked: () => undefined,
     log: () => undefined,
   });
-  service.sync();
+  service.start();
   return {
     service,
     call: async (path, body) => {

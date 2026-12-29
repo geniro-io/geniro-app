@@ -30,6 +30,7 @@ class SharedLogin extends MachineLogin<{ word: string }> {
   protected readonly grantSchema = z.object({ word: z.string() });
   word: string | null = null;
   asked = 0;
+  fails: string | null = null;
 
   constructor() {
     super(
@@ -45,6 +46,9 @@ class SharedLogin extends MachineLogin<{ word: string }> {
   }
 
   async grant(_machine: MachineRef, ask: SignInAsk): Promise<{ word: string }> {
+    if (this.fails !== null) {
+      throw new Error(this.fails);
+    }
     if (this.word === null) {
       await ask.open('https://vendor.test/sign-in');
       this.asked += 1;
@@ -74,8 +78,13 @@ class Server {
   held: string | null = null;
   standing: LoginStanding = 'missing';
   given = 0;
+  looks = 0;
   silent = false;
-  readonly signIn = { status: 'waiting', returned: null as string | null };
+  readonly signIn = {
+    status: 'waiting',
+    returned: null as string | null,
+    deaf: false,
+  };
 
   call(channel: string, [arg]: readonly unknown[]): unknown {
     this.requireAnswer();
@@ -109,6 +118,7 @@ class Server {
   }): unknown {
     this.requireAnswer();
     if (path === '/v1/machine-intake') {
+      this.looks += 1;
       return {
         agents: this.installed,
         logins: [
@@ -143,6 +153,9 @@ class Server {
       return { unconfirmed: [] };
     }
     if (path.endsWith('/return')) {
+      if (this.signIn.deaf) {
+        throw new Error('The sign-in there did not take the answer.');
+      }
       this.signIn.returned = (body as { query: string }).query;
       this.signIn.status = 'succeeded';
       this.standing = 'own';
@@ -356,7 +369,7 @@ describe('MachineSetup', () => {
     await settled('one');
     expect(rows('one').agents).toMatchObject({
       state: 'failed',
-      note: expect.stringContaining('no room on the disk') as string,
+      note: expect.stringContaining('was not installed: no room on the disk') as string,
       actions: [{ kind: 'retry' }],
     });
     expect(rows('one').claude!.state).toBe('done');
@@ -396,6 +409,26 @@ describe('MachineSetup', () => {
     expect(login.asked).toBe(0);
   });
 
+  it('says why a sign-in of its own was lost beside the one that still works', async () => {
+    const server = servers.get('one')!;
+    login.word = 'word-1';
+    server.signIn.deaf = true;
+    connect('one');
+    await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
+    await settled('one');
+    browser.mockImplementation(async () => {
+      await (await fetch('http://127.0.0.1:45917/callback?code=c1')).text();
+    });
+    setup.press('one', { row: 'claude', kind: 'sign-in' });
+    await vi.waitFor(() =>
+      expect(rows('one').claude).toMatchObject({
+        state: 'done',
+        note: 'The sign-in there did not take the answer.',
+        actions: [{ kind: 'sign-in' }],
+      }),
+    );
+  });
+
   it('stops waiting for the browser when the user gives up', async () => {
     connect('one');
     await settled('one');
@@ -408,6 +441,27 @@ describe('MachineSetup', () => {
         page: null,
       }),
     );
+  });
+
+  it('keeps saying why a sign-in did not come about until it is tried again', async () => {
+    connect('one');
+    await settled('one');
+    const before = servers.get('one')!.looks;
+    login.fails = 'The sign-in was not finished.';
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() =>
+      expect(rows('one')['claude']!.note).toBe('The sign-in was not finished.'),
+    );
+    const server = servers.get('one')!;
+    await vi.waitFor(() => expect(server.looks).toBeGreaterThan(before));
+    await settled('one');
+    expect(rows('one')['claude']).toMatchObject({
+      state: 'needs-you',
+      note: 'The sign-in was not finished.',
+    });
+    login.fails = null;
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() => expect(rows('one')['claude']!.state).toBe('done'));
   });
 
   it('takes back what it gave and gives nothing more while the machine leaves', async () => {

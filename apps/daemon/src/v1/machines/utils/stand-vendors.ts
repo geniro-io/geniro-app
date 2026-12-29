@@ -16,6 +16,11 @@ export function standOpenAi(): { issuer: string; api: string } | null {
   return { issuer: origin, api: `${origin}/v1` };
 }
 
+/** Whether the installers of agent apps may be fetched: a stand with no fakes has a machine fetch none. */
+export function mayInstallAgents(): boolean {
+  return !environment.standMode || environment.standVendors !== null;
+}
+
 /**
  * A program of the Mac this daemon may run for a sign-in: on a stand the fake of
  * that name or null, so no stand reads the user's own login or opens their

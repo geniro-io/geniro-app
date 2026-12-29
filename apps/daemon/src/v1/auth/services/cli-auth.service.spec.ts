@@ -1196,20 +1196,23 @@ describe('CliAuthService — bookkeeping', () => {
 
 describe('CliAuthService — a browser on another computer', () => {
   /** A CLI that opens its page and waits on this computer for the browser. */
-  const cliWaiting = async () => {
+  const cliWaiting = async (host = '127.0.0.1') => {
     const asked: string[] = [];
     const server = createServer((request, response) => {
       asked.push(request.url ?? '');
       response.writeHead(302, { location: 'https://vendor.test/done' }).end();
-    }).listen(0, '127.0.0.1');
+    }).listen(0, host);
     await once(server, 'listening');
     const { port } = server.address() as AddressInfo;
     const page = `https://vendor.test/authorize?state=s&redirect_uri=${encodeURIComponent(`http://localhost:${port}/callback`)}`;
     return { asked, server, port, page };
   };
 
-  it('gives the page the CLI opened and carries the answer back to it', async () => {
-    const { asked, server, port, page } = await cliWaiting();
+  it.each([
+    '127.0.0.1',
+    '::1',
+  ])('gives the page the CLI opened and carries the answer back to it on %s', async (host) => {
+    const { asked, server, port, page } = await cliWaiting(host);
     let returns: boolean | null = null;
     const { service, exit, cleanup } = build({
       onRunLogin: ({ env, browserReturns }) => {

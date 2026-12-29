@@ -23,6 +23,7 @@ import {
   type OpenLink,
 } from '../../machines/services/machine-links.service';
 import { awaitBrowserReturn } from '../../machines/utils/browser-return';
+import { mayInstallAgents } from '../../machines/utils/stand-vendors';
 import type { AgentKind } from '../../runs/runs.types';
 import {
   type LoginsForgotten,
@@ -70,6 +71,8 @@ interface Setup {
   again: 'all' | 'logins' | null;
   /** The browser waits under way, by row. */
   waits: Map<string, AbortController>;
+  /** Why a sign-in the user pressed did not come about, by row, until the next press. */
+  problems: Map<string, string>;
   /** The connection its steps were last taken over. */
   session: string | null;
 }
@@ -124,13 +127,14 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   read(): MachineSetups {
+    const order = [AGENTS_ROW, OWNER_ROW, ...this.logins.all().map(idOf)];
     return {
       machines: this.links.all().map(({ id }) => {
         const setup = this.setups.get(id);
         return {
           machineId: id,
           running: (setup?.running ?? null) !== null,
-          rows: [...(setup?.rows.values() ?? [])],
+          rows: order.flatMap((row) => setup?.rows.get(row) ?? []),
         };
       }),
     };
@@ -143,6 +147,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         'SETUP_ROW_UNKNOWN',
         'This machine has no such step now.',
       );
+    }
+    if (kind !== 'cancel') {
+      setup.problems.delete(row);
     }
     switch (kind) {
       case 'cancel':
@@ -217,6 +224,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       running: null,
       again: null,
       waits: new Map(),
+      problems: new Map(),
       session: null,
     };
     this.setups.set(machineId, setup);
@@ -274,6 +282,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     what: 'all' | 'logins',
   ): Promise<void> {
     if (what === 'all') {
+      setup.problems.clear();
       this.lineUp(setup);
       await this.agentApps(link, setup);
       await this.owner(link, setup);
@@ -327,7 +336,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     this.showBegun(setup, AGENTS_ROW, title);
     const failures: string[] = [];
     const found = await this.detect(link);
-    const missing = wanted.filter((kind) => !found.includes(kind));
+    const missing = mayInstallAgents()
+      ? wanted.filter((kind) => !found.includes(kind))
+      : [];
     for (const kind of missing) {
       const name = this.nameOf(kind);
       this.show(setup, {
@@ -341,7 +352,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         timeoutMs: INSTALL_TIMEOUT_MS,
       })) as { ok?: unknown; reason?: unknown } | null;
       if (done?.ok !== true) {
-        failures.push(`${name}: ${String(done?.reason ?? 'not installed')}`);
+        failures.push(
+          `${name} was not installed: ${String(done?.reason ?? 'no reason was given')}`,
+        );
       }
     }
     if (missing.length > 0) {
@@ -354,7 +367,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
             id: AGENTS_ROW,
             title,
             state: 'failed',
-            note: failures.join(' '),
+            note: `${failures.join('. ')}.`,
             actions: [RETRY],
           }
         : {
@@ -434,8 +447,14 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     const title = titleOf(known);
+    const problem = setup.problems.get(id);
     const show = (row: Partial<SetupRow> & Pick<SetupRow, 'state'>): void =>
-      this.show(setup, { id, title, ...row });
+      this.show(setup, {
+        id,
+        title,
+        ...row,
+        ...(problem !== undefined && !row.fix ? { note: problem } : {}),
+      });
     const { standing, mark, blocked } = reading;
     if (standing === 'missing' && (await this.unused(known, show))) {
       return;
@@ -450,7 +469,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     if (standing === 'own') {
-      show({ state: 'done', note: 'Signed in on this server.' });
+      this.show(setup, { id, title, state: 'done', note: 'Signed in on this server.' });
       return;
     }
     if (known.login === null || standing === 'ended') {
@@ -593,6 +612,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       });
     } catch (error) {
       this.unfinished.add(login.id);
+      setup.problems.set(login.id, wordsOf(error));
       const offer = await login.offer();
       this.show(setup, {
         ...row,
@@ -642,6 +662,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         ),
       );
     } catch (error) {
+      setup.problems.set(row, wordsOf(error));
       this.show(setup, {
         id: row,
         title,
@@ -649,7 +670,6 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         note: wordsOf(error),
         actions: [SIGN_IN],
       });
-      return;
     }
     this.start(machineId, 'logins');
   }
@@ -687,6 +707,8 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
               });
             },
           });
+    const lost: Error[] = [];
+    back?.returned.catch((why: Error) => lost.push(why));
     try {
       let shown: string | null = null;
       while (session.status === 'waiting' || session.status === 'needs_code') {
@@ -698,6 +720,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
           await ask.open(shown);
         }
         await pause(SIGN_IN_POLL_MS, ask.signal);
+        if (lost[0] !== undefined) {
+          throw lost[0];
+        }
         session = await speak('GET', `login/${id}`);
       }
       if (session.status !== 'succeeded') {

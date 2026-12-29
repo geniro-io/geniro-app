@@ -379,22 +379,35 @@ export class CliAuthService {
         'This sign-in waits for no answer of a browser.',
       );
     }
-    const address = new URL(`http://127.0.0.1:${returnsTo.port}`);
-    address.pathname = returnsTo.path;
-    address.search = query;
-    // The CLI answers with a page of its own or sends on to one; how it went is told by its exit.
-    const answer = await fetch(address, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(RETURN_TIMEOUT_MS),
-    }).catch(() => null);
-    await answer?.body?.cancel();
-    if (answer === null) {
+    if (!(await this.bringBack(returnsTo, query))) {
       throw new BadRequestException(
         'CLI_LOGIN_RETURN_LOST',
         'The sign-in there did not take the answer. Start it again.',
       );
     }
     return this.told(run);
+  }
+
+  /** A CLI that names `localhost` listens on one of its two addresses, and which one is its computer's choice. */
+  private async bringBack(
+    { port, path }: { port: number; path: string },
+    query: string,
+  ): Promise<boolean> {
+    for (const host of ['127.0.0.1', '[::1]']) {
+      const address = new URL(`http://${host}:${port}`);
+      address.pathname = path;
+      address.search = query;
+      // The CLI answers with a page of its own or sends on to one; how it went is told by its exit.
+      const answer = await fetch(address, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(RETURN_TIMEOUT_MS),
+      }).catch(() => null);
+      if (answer !== null) {
+        await answer.body?.cancel();
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Where a sign-in has got to. */

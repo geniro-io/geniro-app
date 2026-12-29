@@ -161,6 +161,7 @@ function Step({
                   type="button"
                   size="sm"
                   variant={waitsForUser && index === 0 ? 'outline' : 'ghost'}
+                  className="px-[12px]"
                   aria-label={`${label}: ${title}`}
                   onClick={() => onPress(kind)}>
                   {label}

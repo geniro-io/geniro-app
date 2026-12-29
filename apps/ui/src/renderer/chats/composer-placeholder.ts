@@ -32,24 +32,15 @@ export function followUpPlaceholder({
   return 'Message the agent…';
 }
 
-/** The hint while a card waits above the composer: the answer goes there, and a message either moves on or, when a send would queue, waits for it. */
+/** The hint while a card waits above the composer: a message is no answer to it, and goes out after one. */
 export function questionWaitingPlaceholder(
   narrow: boolean,
   approval = false,
-  queues = false,
 ): string {
-  if (queues) {
-    if (narrow) {
-      return 'Your message will queue…';
-    }
-    return approval
-      ? 'Allow it or not above — your message will queue…'
-      : 'Answer the question above — your message will queue…';
-  }
   if (narrow) {
-    return 'Or write to move on…';
+    return 'Goes after your answer…';
   }
   return approval
-    ? 'Allow it or not above — or write to move on…'
-    : 'Answer the question above — or write to move on…';
+    ? 'Write a message — it goes after you allow it or not…'
+    : 'Write a message — it goes after your answer…';
 }

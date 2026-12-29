@@ -730,6 +730,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly stopsRequested = new Set<string>();
   /** Fired by a Stop that finds its chat's turn still being prepared. */
   private readonly startStops = new Map<string, AbortController>();
+  /** Chats whose running turn a card's answer started: the queue waits for its end. */
+  private readonly answerTurns = new Set<string>();
   /** Prompts of turns geniro started, by `runId:openingSeq`; in memory only. */
   private readonly hostPrompts = new Map<string, string>();
 
@@ -2578,6 +2580,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     this.heldReplies.delete(runId);
     this.heldActions.delete(runId);
     this.runPosture.delete(runId);
+    this.answerTurns.delete(runId);
     this.sessions.close(runId, 'the chat became a team');
   }
 
@@ -5421,6 +5424,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // The run is gone, so its posture has nothing left to govern — and the
       // teardown has already closed the process that would have consulted it.
       this.runPosture.delete(runId);
+      this.answerTurns.delete(runId);
       // The ONE place this is cleared. A shell deliberately outlives its turn,
       // so neither the settle finalizer nor the next turn may drop it the way
       // `heldRuns` and `closedDelegates` are dropped — the whole point of the
@@ -7798,6 +7802,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       if (options.ownTurn === true) {
         throw new ConflictException('RUN_BUSY', 'a turn is running');
       }
+      if (
+        options.waitForAnswer === true &&
+        this.answerTurns.has(runId) &&
+        !this.heldRuns.has(runId)
+      ) {
+        throw runBusy('the agent is working on your answer');
+      }
       if (options.joinOnly === true && options.hostRow !== undefined) {
         return await this.deliverIntoRunningTurn(
           runId,
@@ -7831,7 +7842,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // nothing swept) and, on the answer's own turn, has already been cleared by
     // `deliverDeferredAnswer` before it called in here.
     if (options.cardIds === undefined) {
+      this.answerTurns.delete(runId);
       await this.retireDeferredQuestions(runId);
+    } else {
+      this.answerTurns.add(runId);
     }
     if (this.hasStandingCard(runId)) {
       this.announceAwaiting(runId);

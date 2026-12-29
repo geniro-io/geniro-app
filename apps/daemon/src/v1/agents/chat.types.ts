@@ -4732,7 +4732,9 @@ export const PressTraceSchema = z
   .object({
     pressedAt: z.iso.datetime({ offset: true }),
     decision: z.enum(['send', 'queue']),
-    rule: z.enum(['agent-working', 'behind-queue', 'run-busy']).nullable(),
+    rule: z
+      .enum(['agent-working', 'behind-card', 'behind-queue', 'run-busy'])
+      .nullable(),
     drainKicked: z.boolean(),
   })
   .meta({ id: 'PressTrace' });

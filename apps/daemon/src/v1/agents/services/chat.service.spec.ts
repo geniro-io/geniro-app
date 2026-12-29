@@ -5900,6 +5900,10 @@ describe('ChatService', () => {
           ]);
           expect(cursor.start).toHaveBeenCalledTimes(2);
           expect(promptOf(cursor)).toContain('Postgres');
+          await expect(queued()).rejects.toMatchObject({
+            errorCode: 'RUN_BUSY',
+          });
+          expect(cursor.handles.at(-1)!.sendUserMessage).not.toHaveBeenCalled();
           await settle(cursor);
           await drain();
           await queued();

@@ -165,7 +165,7 @@ export function QueuedStrip({
    * caller whose queue moves on a schedule of its own.
    */
   advancing?: boolean;
-  /** A question card is open: the head goes out after its answer, turn running or not. */
+  /** A card waits on the user: the head goes out after its answer, turn running or not. */
   awaitsAnswer?: boolean;
   /**
    * The rows whose send is in the air right now. Such a row says so, and its
@@ -201,7 +201,7 @@ export function QueuedStrip({
   // whose ending would. Both read the same on a row, so they are drawn alike.
   const waitsForUser = paused || (!advancing && !awaitsAnswer);
   const headNote = awaitsAnswer
-    ? 'kept — a question card is waiting for you'
+    ? 'kept — a card is waiting for you'
     : 'sends when the turn ends';
 
   useEffect(() => {
@@ -778,7 +778,7 @@ export function QueueSummary({
       : paused
         ? `Queue paused — ${waiting} held until you send them`
         : awaitsAnswer
-          ? `${waiting} queued — the next goes out after you answer the question`
+          ? `${waiting} queued — the next goes out after you answer the card`
           : advancing
             ? `${waiting} queued — ${flowingNote}`
             : `${waiting} queued — ${waitingNote}`;

@@ -65,7 +65,6 @@ import {
   projectInstructionsCardOf,
   UnifiedDiff,
 } from './diff-view';
-import { DockMessageButton } from './dock-message';
 import {
   BROWSER_HOST_CARD,
   GOAL_CHANGE_CARD,
@@ -1530,7 +1529,6 @@ function QuestionCard({
                         Skip
                       </Button>
                     )}
-                    <DockMessageButton className="ml-auto max-sm:ml-0 max-sm:basis-full in-data-answering:max-sm:basis-auto" />
                   </TranscriptCardFooter>
                 </>
               ) : (

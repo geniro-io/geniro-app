@@ -46,7 +46,6 @@ import type { ReaderPlacePart } from './use-reader-place';
 import type { RequestCardsPart } from './use-request-cards';
 import type { TeamSnapshotPart } from './use-team-snapshot';
 import type { ThreadChangesPart } from './use-thread-changes';
-import type { ThreadChipsPart } from './use-thread-chips';
 import type { ThreadComposerPart } from './use-thread-composer';
 import type { ThreadLoadersPart } from './use-thread-loaders';
 import type { ThreadNoticesPart } from './use-thread-notices';
@@ -85,7 +84,6 @@ export function ThreadTranscript({
   threadNotices,
   shelf,
   threadComposer,
-  chips,
   activeRunId,
 }: {
   screen: ChatsScreen;
@@ -111,7 +109,6 @@ export function ThreadTranscript({
   threadNotices: ThreadNoticesPart;
   shelf: ComposerShelfPart;
   threadComposer: ThreadComposerPart;
-  chips: ThreadChipsPart;
   activeRunId: string;
 }): React.JSX.Element {
   const {
@@ -182,7 +179,6 @@ export function ThreadTranscript({
   const { standingFlag, activeDecision, decisionShown } = threadNotices;
   const { pluginStrip, composerLine, composerShelf } = shelf;
   const { composerAlert } = threadComposer;
-  const { contextRing } = chips;
   return (
     <TranscriptContexts
       pluginProjects={pluginProjects}
@@ -468,7 +464,7 @@ export function ThreadTranscript({
         <div
           data-slot="composer-lines"
           style={DOCK_COLUMN_GUTTER}
-          className="flex shrink-0 flex-col gap-[6px] pt-[8px] pb-[6px] [&[hidden]]:hidden max-sm:has-[+[data-takes-field]]:[&_[data-slot=composer-shelf]]:hidden">
+          className="flex shrink-0 flex-col gap-[6px] pt-[8px] pb-[6px] [&[hidden]]:hidden max-sm:has-[+[data-request-open]]:[&_[data-slot=composer-shelf]]:hidden">
           {activeRun !== null && activeDecision !== null && decisionShown ? (
             <EpicThreadAsk
               runId={activeRun.id}
@@ -535,7 +531,6 @@ export function ThreadTranscript({
               askerOf={dockAskerOf}
               reveal={dockReveal}
               onRevealed={dockRevealed}
-              meter={contextRing('mx-1.5 shrink-0')}
             />
           </ComposerPicturesContext.Provider>
         ) : null}

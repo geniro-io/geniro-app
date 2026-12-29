@@ -27,7 +27,7 @@ A chat with `Run.location = 'machine:<id>'` runs on that machine. This Mac keeps
 
 - The machine gets the code itself, from the repository the folder calls `origin`, with its own access to it. Nothing is pushed for the user: a branch `origin` does not have whole is refused before anything is made. Work not committed is not told of.
 - Its main process, never its daemon, clones and cuts the chat's worktree (`chat-place.ts`, owner `chat` in `worktrees.json`) and collects it by the rules of any worktree.
-- Whose git answers is `FolderHost` (`renderer/folder-host.ts`), whose CLI is `agentsApiAt`. Code about a chat's folder never calls `window.geniro`'s git itself: the same path may exist on this Mac. `FOLDER_METHODS` is all a machine is asked, and each only reads.
+- Whose git answers is `FolderHost` (`renderer/folder-host.ts`), whose CLI is `agentsApiAt`. Code about a chat's folder never calls `window.geniro`'s git itself: the same path may exist on this Mac. `FOLDER_METHODS` is all a machine is asked, and each only reads: the folder, and the pull requests of a chat, which are read with the login they were opened with. A list over several chats asks each one's own machine (`use-thread-pull-requests.ts`) and keeps the answers apart. Merge is this Mac's own press, under this Mac's login.
 
 ## The connection
 

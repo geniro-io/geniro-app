@@ -1,5 +1,6 @@
 import { ConfirmDialog } from '../../components/confirm-dialog';
 import { Dialog } from '../../components/ui/dialog';
+import { FolderHostContext, folderHostOf } from '../../folder-host';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { currentRunSettings } from '../../run-settings';
 import { RunPopups } from '../agents-panel';
@@ -504,23 +505,26 @@ export function ChatDialogs({
                     fresh read (`refresh(true)`, past the freshness floor), which
                     is the behaviour the dialog documented for itself. */}
       {rosterReview !== null && rosterReviewPlan !== null ? (
-        <ChangesReviewDialog
-          open
-          folder=""
-          threadId={rosterReview.group.id}
-          threadName={rosterReview.group.name}
-          chatTitle={rosterReview.group.name}
-          startSha={null}
-          baseSha={null}
-          review={rosterReviewComments}
-          plan={rosterReviewPlan}
-          truncated={false}
-          unavailableReason={null}
-          error={null}
-          loading={false}
-          onRefresh={noRosterRefresh}
-          onClose={() => setRosterReview(null)}
-        />
+        <FolderHostContext.Provider
+          value={folderHostOf(rosterReview.group.machine)}>
+          <ChangesReviewDialog
+            open
+            folder=""
+            threadId={rosterReview.group.id}
+            threadName={rosterReview.group.name}
+            chatTitle={rosterReview.group.name}
+            startSha={null}
+            baseSha={null}
+            review={rosterReviewComments}
+            plan={rosterReviewPlan}
+            truncated={false}
+            unavailableReason={null}
+            error={null}
+            loading={false}
+            onRefresh={noRosterRefresh}
+            onClose={() => setRosterReview(null)}
+          />
+        </FolderHostContext.Provider>
       ) : null}
       {changesOpen && activeRun ? (
         <ChangesReviewDialog

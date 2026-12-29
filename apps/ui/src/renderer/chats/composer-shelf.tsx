@@ -568,6 +568,8 @@ export interface PullRequestGroup {
   /** The thread's own status beside its name, in the words its chat header and command center card use — so its pull requests' CI is not read as the thread's state. */
   status?: ThreadStatusReading | null;
   results: readonly PullRequestRefResult[];
+  /** The machine it runs on, whose login reads its pull requests. */
+  machine?: { id: string } | null;
   /** A team run's group, whose review goes through the team's route. */
   teamRun?: boolean;
 }

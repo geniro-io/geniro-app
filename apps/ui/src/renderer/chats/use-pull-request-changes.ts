@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 
 import type {
   PullRequestChanges,
@@ -7,6 +7,7 @@ import type {
 import { pullRequestKey } from '../../shared/pull-request-ref';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useWhenBack } from '../components/use-retried-read';
+import { FolderHostContext } from '../folder-host';
 import { VISIBLE_REFRESH_TTL_MS } from './use-thread-pull-requests';
 
 export interface PullRequestChangesReading {
@@ -26,6 +27,7 @@ export function usePullRequestChanges(
   );
   const [reading, setReading] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState<ReadonlyMap<string, string>>(new Map());
+  const host = useContext(FolderHostContext);
   const issued = useRef(0);
   const readAt = useRef(0);
   const key = refs.map((ref) => ref.url).join('\n');
@@ -48,7 +50,7 @@ export function usePullRequestChanges(
     };
     const readOne = async (ref: PullRequestRef): Promise<void> => {
       try {
-        const [result] = await window.geniro.getPullRequestChanges([ref]);
+        const [result] = await host.getPullRequestChanges([ref]);
         if (issued.current !== mine) {
           return;
         }
@@ -81,7 +83,7 @@ export function usePullRequestChanges(
     for (let at = 0; at < Math.min(READS_AT_ONCE, refs.length); at += 1) {
       void worker();
     }
-  }, [key]);
+  }, [key, host]);
 
   useEffect(() => {
     read();

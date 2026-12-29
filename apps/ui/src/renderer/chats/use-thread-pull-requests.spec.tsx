@@ -175,7 +175,7 @@ describe('GitLab merge requests', () => {
     let root: Root;
 
     const readOf = async (
-      runs: readonly { pullRequests?: RunPullRequest[] }[],
+      runs: Parameters<typeof useThreadPullRequests>[0],
     ): Promise<{ current: ReadonlyMap<string, PullRequestRefResult> }> => {
       const seen = {
         current: new Map() as ReadonlyMap<string, PullRequestRefResult>,
@@ -214,6 +214,34 @@ describe('GitLab merge requests', () => {
 
       expect(asked.mock.calls.map(([refs]) => refs.length)).toEqual([500, 1]);
       expect(seen.current.size).toBe(501);
+    });
+
+    it('reads a pull request with the login of the machine its thread runs on', async () => {
+      const known = { number: 5, title: 'Private', state: 'open' as const };
+      const here = vi.fn((refs: { url: string }[]) =>
+        Promise.resolve(refs.map((ref) => ({ ref, pullRequest: null }))),
+      );
+      const there = vi.fn((_id: string, _method: string, [refs]: [unknown[]]) =>
+        Promise.resolve(refs.map((ref) => ({ ref, pullRequest: known }))),
+      );
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: here,
+        callMachine: there,
+      };
+      const pullRequests = [row('platform', 5, 1)];
+      const onServer = { machine: { id: 'dev' }, pullRequests };
+
+      const seen = await readOf([{ pullRequests }, onServer]);
+
+      expect(there.mock.calls.map(([id, method]) => [id, method])).toEqual([
+        ['dev', 'getPullRequestsByRef'],
+      ]);
+      expect(
+        threadPullRequestsOf(onServer, seen.current)[0]?.pullRequest,
+      ).toEqual(known);
+      expect(
+        threadPullRequestsOf({ pullRequests }, seen.current)[0]?.pullRequest,
+      ).toBeNull();
     });
 
     it('keeps an earlier answer when a later resolve fails', async () => {

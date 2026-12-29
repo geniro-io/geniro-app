@@ -121,7 +121,7 @@ export interface RepositorySource {
   folder: string;
 }
 
-/** What is asked about the folder of a chat, each by the machine the chat runs on: it holds that folder. */
+/** What is asked about a chat's folder and its pull requests, each of the machine the chat runs on: the folder is there, and so is the login the pull request was opened with. */
 export const FOLDER_METHODS = [
   'getGitInfo',
   'getGitStamp',
@@ -131,6 +131,9 @@ export const FOLDER_METHODS = [
   'listCommits',
   'listWorktrees',
   'readFileLines',
+  'getPullRequestsByRef',
+  'getPullRequestChanges',
+  'getPullRequestCommits',
 ] as const;
 export type FolderMethod = (typeof FOLDER_METHODS)[number];
 

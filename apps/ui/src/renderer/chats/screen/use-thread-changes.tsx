@@ -71,6 +71,7 @@ export function useThreadChanges({
     refresh: reloadListedPullRequests,
     refreshIfStale: refreshListedPullRequests,
   } = useThreadPullRequests(runs);
+  const machineId = activeRun?.machine?.id ?? null;
   const activeRunRows = useMemo(
     () => (isHosted || activeRun === null ? NO_RUN_ROWS : [activeRun]),
     [isHosted, activeRun],
@@ -164,8 +165,14 @@ export function useThreadChanges({
         folders: chatChanges.folders,
         pullRequests: activeRun?.pullRequests,
         byKey: resolvedThreadPullRequests,
+        machineId,
       }),
-    [chatChanges.folders, activeRun?.pullRequests, resolvedThreadPullRequests],
+    [
+      chatChanges.folders,
+      activeRun?.pullRequests,
+      resolvedThreadPullRequests,
+      machineId,
+    ],
   );
   const hasFolder = Boolean(activeRun?.cwd && activeRun.startSha);
   const changesReading = useMemo(
@@ -212,11 +219,14 @@ export function useThreadChanges({
       runOutcomesOf(
         activeRunPullRequests,
         threadPullRequestsOf(
-          { pullRequests: activeRunPullRequests },
+          {
+            machine: machineId === null ? null : { id: machineId },
+            pullRequests: activeRunPullRequests,
+          },
           resolvedThreadPullRequests,
         ),
       ),
-    [activeRunPullRequests, resolvedThreadPullRequests],
+    [activeRunPullRequests, resolvedThreadPullRequests, machineId],
   );
   const markedAnswers = useMarkedAnswers(transcriptRows);
   const stoppedBills = useStoppedBills(transcriptRows);

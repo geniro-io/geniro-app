@@ -57,6 +57,8 @@ export interface ChangesPlanInput {
   folders: readonly FolderReading[];
   pullRequests: readonly DisplayedPullRequest[] | undefined;
   byKey: ReadonlyMap<string, PullRequestRefResult>;
+  /** The machine the thread runs on, whose login reads them; none for this Mac. */
+  machineId?: string | null;
 }
 
 export function hostNameOf(ref: PullRequestRef): 'GitHub' | 'GitLab' {
@@ -109,9 +111,13 @@ export function changesPlanOf({
   folders,
   pullRequests,
   byKey,
+  machineId = null,
 }: ChangesPlanInput): ChangesPlan {
   const results = threadPullRequestsOf(
-    { pullRequests: ownPullRequestRows(pullRequests ?? []) },
+    {
+      machine: machineId === null ? null : { id: machineId },
+      pullRequests: ownPullRequestRows(pullRequests ?? []),
+    },
     byKey,
   );
   const shown = results.slice(0, MAX_PULL_REQUEST_CHANGES);

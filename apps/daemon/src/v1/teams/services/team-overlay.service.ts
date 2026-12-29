@@ -976,7 +976,8 @@ export class TeamOverlayService
   }
 
   /**
-   * A team that cannot be put together, told in one short sentence naming it.
+   * A team that cannot be put together, told in one short sentence naming it;
+   * one refused for its lead or an agent's place says so itself.
    * The file to fix and the first line of why go beside it, in the error's
    * `detail` field.
    */
@@ -989,7 +990,8 @@ export class TeamOverlayService
     } catch (error) {
       if (
         !(error instanceof BaseException) ||
-        error.errorCode === 'TEAM_LEAD_MISSING'
+        error.errorCode === 'TEAM_LEAD_MISSING' ||
+        error.errorCode === 'TEAM_AGENT_IN_CLOUD'
       ) {
         throw error;
       }

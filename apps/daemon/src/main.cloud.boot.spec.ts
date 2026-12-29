@@ -135,6 +135,11 @@ beforeAllDaemon(async () => {
     join(root, 'profile', 'agents', 'ada.agent.yaml'),
     'name: Ada\nagent: cursor-agent\ninstructions: Keep the shelf sorted.\nlocation: cloud\n',
   );
+  mkdirSync(join(root, 'profile', 'teams'));
+  writeFileSync(
+    join(root, 'profile', 'teams', 'crew.team.yaml'),
+    'name: Crew\nlead: ada\nmembers:\n  - id: ada\n    uses: ada\n',
+  );
   writeFakeCodex(join(root, 'bin'));
   cloudUrl = await cloud.listen();
   await boot();
@@ -302,6 +307,18 @@ it('starts a saved agent where its file says, with its instructions, and nobody 
     cloudSource: { ...SOURCE, pushed: false },
   });
   expect(refused.body.code).toBe('CLOUD_BRANCH_NOT_PUSHED');
+});
+
+it('starts no team with an agent in a cloud, and says which agent', async () => {
+  const refused = await call('POST', '/v1/teams/crew/runs', {
+    cwd: shelf,
+    prompt: 'Sort it.',
+  });
+
+  expect(refused.body).toMatchObject({
+    code: 'TEAM_AGENT_IN_CLOUD',
+    message: expect.stringContaining('Ada works in a cloud'),
+  });
 });
 
 it('works a card and a schedule of a cloud agent with no worktree, and leaves the card in its column', async () => {

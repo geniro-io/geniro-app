@@ -1084,7 +1084,7 @@ export function RunningSubagentChips({
    *
    * Handed over rather than counted off {@link threads}, because it is a
    * reading taken across every agent of the run where the agents are
-   * (`Chats.tsx`), and the agents panel renders the same number. A second count
+   * (`screen/`), and the agents panel renders the same number. A second count
    * here would be a second answer to a question the app already answers once.
    */
   running: number;

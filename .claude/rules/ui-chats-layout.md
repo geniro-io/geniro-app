@@ -26,6 +26,11 @@ paths:
   - "apps/ui/src/renderer/command-center/**"
   - "apps/ui/src/renderer/components/browser-occlusion*"
   - "apps/ui/src/renderer/components/color-rename-menu*"
+  - "apps/ui/src/renderer/chats/screen/use-inspector-panel*"
+  - "apps/ui/src/renderer/chats/screen/thread-inspector-pane*"
+  - "apps/ui/src/renderer/chats/screen/use-composer-shelf*"
+  - "apps/ui/src/renderer/chats/screen/chat-list-*"
+  - "apps/ui/src/renderer/chats/screen/use-chat-sections*"
 ---
 # Chats — layout, thread UI memory, the manager and the Inbox
 

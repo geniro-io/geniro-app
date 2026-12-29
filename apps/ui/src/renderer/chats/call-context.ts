@@ -443,7 +443,7 @@ function addLive(
  * the model and does not move between one call's turns.
  *
  * EXTRACTED rather than written twice. The sidebar's per-call thread rings
- * resolve the identical pair, and `Chats.tsx` says at `cardContextOf` why that
+ * resolve the identical pair, and `screen/use-agent-roster.tsx` says at `cardContextOf` why that
  * matters — two copies of this order is how a card and its own thread rows come
  * to disagree about one window. A call block is the third surface drawing this
  * figure, so the order now lives in one place for all three.

@@ -305,7 +305,7 @@ export const ChatListItem = memo(function ChatListItem({
   dragging?: boolean;
   /**
    * Picked up, and put down. Where it LANDS is the section's business
-   * (`Chats.tsx`): a drop zone has to cover a whole group, including the space
+   * (`screen/chat-list-sections.tsx`): a drop zone has to cover a whole group, including the space
    * between its rows, and `dragover` bubbles there from here anyway.
    */
   onDragStartRun?: (runId: string) => void;

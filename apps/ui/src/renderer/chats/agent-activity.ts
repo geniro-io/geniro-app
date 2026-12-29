@@ -480,7 +480,7 @@ export function threadsOf(activity: AgentActivity | undefined): AgentThread[] {
  * The sub-agent threads a folded transcript implies, grouped by the agent that
  * launched each one.
  *
- * Lives here rather than inline in `Chats.tsx` because this module owns the
+ * Lives here rather than inline in the screen because this module owns the
  * {@link AgentThread} shape and its only other builder ({@link threadsOf}) —
  * and because the status translation below is a real decision that deserves to
  * be reachable without mounting a 3.5k-line component.

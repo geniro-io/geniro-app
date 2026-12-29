@@ -1481,7 +1481,9 @@ describe('Every place on one page', () => {
       ]);
       await renderPage({ place: 'p-web' });
       const words = (): string | null | undefined =>
-        document.querySelector('[data-slot="mcp-project-gets"]')?.textContent;
+        document
+          .querySelector('[data-slot="mcp-project-gets"]')
+          ?.textContent?.replaceAll('\u00a0', ' ');
       expect(words()).toContain('1 connection of another project needs you.');
 
       show([LINEAR, ownOf('p-web', 'web-db', { status: 'failed' })]);

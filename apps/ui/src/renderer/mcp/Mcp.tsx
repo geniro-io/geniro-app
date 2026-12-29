@@ -495,8 +495,8 @@ export function Mcp({
                   {needingElsewhere === 0
                     ? null
                     : needingElsewhere === 1
-                      ? '1 connection of another project needs you. '
-                      : `${needingElsewhere} connections of other projects need you. `}
+                      ? '1\u00a0connection of another project needs you. '
+                      : `${needingElsewhere}\u00a0connections of other projects need you. `}
                   <button
                     type="button"
                     onClick={() => pick(null)}

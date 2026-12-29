@@ -250,6 +250,13 @@ export class RemoteAccess {
     return token;
   }
 
+  /** Whether this device was let in over SSH rather than with a code. */
+  isOwnerDevice(deviceId: string): boolean {
+    return this.deviceRegistry
+      .list()
+      .some(({ id, owner }) => id === deviceId && owner === true);
+  }
+
   /**
    * Revoke a paired device; answers the WHOLE state, for the same reason as
    * {@link regenerateCode}.

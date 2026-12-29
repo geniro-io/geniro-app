@@ -7,10 +7,7 @@ import {
 } from '../main/daemon-supervisor';
 import { installFetchDispatcher } from '../main/fetch-dispatcher';
 import { pushFirstAccountReading } from '../main/first-account-reading';
-import { countChangedFiles, readGitStamp } from '../main/git-info';
 import { registerIpc } from '../main/ipc';
-import { ALLOW_REMOTELY } from '../main/ipc-registry';
-import { PullRequestMerger } from '../main/pull-request-merge';
 import { RemoteAccess } from '../main/remote/remote-access';
 import { searchConfigOf } from '../main/search-config-push';
 import searchModelManifest from '../main/search-model/search-model.manifest.json';
@@ -18,7 +15,6 @@ import { SearchModelService } from '../main/search-model/search-model.service';
 import {
   onSettingsWritten,
   readSettings,
-  rememberMergeMethod,
   stampFollowSince,
   updateSettings,
 } from '../main/settings';
@@ -26,14 +22,10 @@ import { migrateSettingsFile } from '../main/settings-migrations';
 import { SettingsPushes } from '../main/settings-pushes';
 import { settingsWritten } from '../main/settings-written';
 import { speechConfigOf } from '../main/speech-config-push';
-import type { RunStartDeps } from '../main/task-run-start';
 import { flushMainLogs, reportMainLog } from '../main/window-diagnostics';
-import {
-  prepareWorktree,
-  pruneWorktreeForTask,
-} from '../main/worktree-service';
-import { type DaemonHandle, IPC, type UpdateState } from '../shared/contracts';
+import type { DaemonHandle, UpdateState } from '../shared/contracts';
 import { MACHINE_PROTOCOL, type MachineIdentity } from '../shared/machines';
+import { registerServerChannels } from './channels';
 import type { ServerConfig } from './config';
 import { controlSocketPath, serveControl } from './control';
 import { adoptUserShell, serverDataDir, serverVersion } from './electron';
@@ -128,27 +120,6 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     });
   });
 
-  const runStartDeps: RunStartDeps = {
-    prepareWorktree: (input) =>
-      prepareWorktree(input, {
-        log: (level, message) => report(level, message, 'worktree'),
-      }),
-    discardWorktree: pruneWorktreeForTask,
-    gitStamp: readGitStamp,
-    changedFiles: countChangedFiles,
-    agentOptions: () => readSettings().agentOptions,
-    customInstructions: () => readSettings().customInstructions,
-    replyLanguage: () => readSettings().replyLanguage,
-  };
-  const merger = new PullRequestMerger({
-    handle: () => supervisor.getHandle(),
-    onMerged: () => undefined,
-    lastMethod: (repository) =>
-      readSettings().pullRequests.mergeMethods[repository] ?? null,
-    rememberMethod: rememberMergeMethod,
-    log: (message) => report('warn', message, 'pull-request-merge'),
-  });
-
   let access: RemoteAccess | null = null;
   const registry = registerIpc(
     supervisor,
@@ -177,15 +148,8 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
         daemonCameUp(handle);
       }
     },
-    undefined,
-    runStartDeps,
-    undefined,
-    undefined,
-    undefined,
-    () => merger,
   );
-  registry.register(IPC.getUpdateState, ALLOW_REMOTELY, updateState);
-  registry.register(IPC.checkForUpdates, ALLOW_REMOTELY, updateState);
+  registerServerChannels(registry, updateState);
 
   const identity = (): MachineIdentity | null => {
     const geniroId = own.current();

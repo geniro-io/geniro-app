@@ -22,7 +22,7 @@ import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError, readableDaemonError } from '../daemon-api';
 import { serverName } from '../remote/host-name';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { isGuestDevice, isRemoteRuntime } from '../remote/remote-session';
 import {
   REMOTE_ACCESS_SETTINGS,
   REMOTE_ACCESS_STATE_LINE,
@@ -287,10 +287,13 @@ function DeviceRow({
   device,
   onRevoke,
   revoking,
+  revocable,
 }: {
   device: RemoteAccessState['devices'][number];
   onRevoke: (deviceId: string) => void;
   revoking: boolean;
+  /** False for the owner's own window as a paired phone sees it: the server refuses that press. */
+  revocable: boolean;
 }): React.JSX.Element {
   return (
     <li
@@ -309,19 +312,22 @@ function DeviceRow({
             {device.label}
           </RowText>
           <RowText className="block text-[12px] text-muted-foreground">
-            Paired {shortDate(device.pairedAt)}
+            {device.owner === true ? 'Owner, over SSH since' : 'Paired'}{' '}
+            {shortDate(device.pairedAt)}
           </RowText>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={`Revoke ${device.label}`}
-          title={`Revoke ${device.label} — it will have to pair again`}
-          busy={revoking}
-          onClick={() => onRevoke(device.id)}>
-          Revoke
-        </Button>
+        {revocable ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={`Revoke ${device.label}`}
+            title={`Revoke ${device.label} — it will have to pair again`}
+            busy={revoking}
+            onClick={() => onRevoke(device.id)}>
+            Revoke
+          </Button>
+        ) : null}
       </Row>
     </li>
   );
@@ -673,7 +679,7 @@ export function RemoteAccess({
   } = useShowAll(state?.devices ?? NO_DEVICES, DEVICES_SHOWN);
 
   const codeLine =
-    server !== null
+    server !== null && !state?.pairingCode
       ? `Run geniro pair on ${server} to see it. A new device types it.`
       : remote && !state?.pairingCode
         ? 'Open Settings → Remote access on the computer running Geniro. A paired device is never sent the code.'
@@ -896,6 +902,7 @@ export function RemoteAccess({
                           device={device}
                           onRevoke={onRevoke}
                           revoking={revokingIds.has(device.id)}
+                          revocable={device.owner !== true || !isGuestDevice()}
                         />
                       ))}
                     </SettingsList>

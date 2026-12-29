@@ -237,6 +237,7 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   ...BROWSER_CHANNEL_KEYS,
   'getDaemonHandle',
   'pickProjectFolder',
+  'resolveFolder',
   'pickAgentBinary',
   'pickTaskFiles',
   'createConfigProfileDir',
@@ -442,7 +443,7 @@ describe('ensureDaemon — the connection banner’s Retry', () => {
     expect(entry?.policy.remote).toBe('allow');
     const redacted =
       entry?.policy.remote === 'allow' && entry.policy.redactForRemote
-        ? entry.policy.redactForRemote(value)
+        ? entry.policy.redactForRemote(value, { owner: false })
         : value;
     expect(redacted).toEqual({ ...handle, host: '', port: 0, token: '' });
   });

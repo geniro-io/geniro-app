@@ -309,7 +309,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
         const response: RemoteBridgeResponse = {
           value:
             entry.policy.remote === 'allow' && entry.policy.redactForRemote
-              ? entry.policy.redactForRemote(value)
+              ? entry.policy.redactForRemote(value, { owner })
               : value,
         };
         return { status: 200, body: response };

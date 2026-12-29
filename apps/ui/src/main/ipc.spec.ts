@@ -1106,6 +1106,7 @@ describe('registerIpc remote-access channels', () => {
     state: vi.fn(() => rawState),
     regenerateCode: vi.fn(() => rawState),
     revokeDevice: vi.fn(() => rawState),
+    isOwnerDevice: (id: string) => id === 'the-owner',
     sync: vi.fn(async () => undefined),
   };
   let registry: ReturnType<typeof registerIpc>;
@@ -1139,6 +1140,34 @@ describe('registerIpc remote-access channels', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows a server’s owner the code for their phone, and never a token hash', () => {
+    const { policy } = registry.get(IPC.getRemoteAccess)!;
+    const shown = (
+      policy.remote === 'allow'
+        ? policy.redactForRemote?.(rawState, { owner: true })
+        : null
+    ) as typeof rawState;
+
+    expect(shown.pairingCode).toBe(rawState.pairingCode);
+    expect(shown.pairingCodeExpiresAt).toBe(rawState.pairingCodeExpiresAt);
+    expect(shown.devices.map(({ tokenHash }) => tokenHash)).toEqual(
+      rawState.devices.map(() => ''),
+    );
+  });
+
+  it('refuses a paired phone the end of the owner’s session, not of another phone’s', () => {
+    const { policy } = registry.get(IPC.revokeRemoteDevice)!;
+    const refusal = (id: string) =>
+      policy.remote === 'allow' ? policy.refuseRemoteArgs?.([id]) : undefined;
+
+    expect(refusal('the-owner')).toContain('owner');
+    expect(refusal('device-1')).toBeNull();
+  });
+
+  it('keeps the folder question of a server’s page from a phone paired with a Mac', () => {
+    expect(registry.get(IPC.resolveFolder)?.policy.remote).toBe('deny');
   });
 
   // The DESKTOP call — through the plain handler, as `ipc.ts` itself invokes
@@ -1175,9 +1204,9 @@ describe('registerIpc remote-access channels', () => {
       ) {
         throw new Error(`${channel} carries no redactForRemote`);
       }
-      const redacted = entry.policy.redactForRemote(
-        rawState,
-      ) as typeof rawState;
+      const redacted = entry.policy.redactForRemote(rawState, {
+        owner: false,
+      }) as typeof rawState;
       expect(redacted.pairingCode).toBeNull();
       expect(redacted.pairingCodeExpiresAt).toBeNull();
       // The device LIST still crosses — a paired caller is meant to see which

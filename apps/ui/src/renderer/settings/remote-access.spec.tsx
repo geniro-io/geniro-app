@@ -2,16 +2,39 @@
 import * as QRCode from 'qrcode';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import type * as hostNameModule from '../remote/host-name';
+import type * as remoteSessionModule from '../remote/remote-session';
 import {
   REMOTE_ACCESS_ANSWER_MS,
   REMOTE_ACCESS_POLL_MS,
   REMOTE_ACCESS_POLL_WINDOW_MS,
   RemoteAccess,
 } from './remote-access';
+
+const page = vi.hoisted(() => ({
+  guest: false,
+  server: null as string | null,
+}));
+vi.mock('../remote/host-name', async (importOriginal) => ({
+  ...(await importOriginal<typeof hostNameModule>()),
+  serverName: () => page.server,
+}));
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteSessionModule>()),
+  isGuestDevice: () => page.guest,
+}));
 
 /**
  * The same `d` attribute `QrCode` would draw for `value` — built straight
@@ -284,6 +307,41 @@ describe('RemoteAccess', () => {
       container.querySelector('[data-slot="pairing-code-elsewhere"]')
         ?.textContent,
     ).toBe('New code is on your computer’s screen');
+  });
+
+  it('shows a server’s owner the code to type on a phone', async () => {
+    page.server = 'box';
+    onTestFinished(() => {
+      page.server = null;
+    });
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    await mount({ remote: true });
+
+    expect(container.textContent).toContain('482 917');
+    expect(container.textContent).toContain('A new device types this.');
+    expect(container.textContent).not.toContain('Run geniro pair');
+  });
+
+  it('gives a paired phone no press that would end the owner’s session', async () => {
+    geniro.getRemoteAccess.mockResolvedValue({
+      ...LISTENING,
+      devices: [
+        ...LISTENING.devices,
+        { ...LISTENING.devices[0]!, id: 'o', label: 'Ann’s Mac', owner: true },
+      ],
+    });
+    page.guest = true;
+    onTestFinished(() => {
+      page.guest = false;
+    });
+    await mount({ remote: true });
+
+    expect(container.textContent).toContain('Ann’s Mac');
+    expect(
+      [...container.querySelectorAll('button[aria-label^="Revoke"]')].map(
+        (button) => button.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Revoke iPhone — Safari']);
   });
 
   it('on the desktop, an absent code still reads "No code yet"', async () => {

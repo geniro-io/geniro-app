@@ -21,7 +21,10 @@ export type RemotePolicy =
        * so what is withheld is visible where the channel is registered and
        * cannot become a growing list of special cases somewhere else.
        */
-      readonly redactForRemote?: (value: unknown) => unknown;
+      readonly redactForRemote?: (
+        value: unknown,
+        caller: RemoteCaller,
+      ) => unknown;
       /**
        * Refuses specific ARGUMENTS before the handler ever runs, for a
        * channel that is safe to call remotely in general but whose payload
@@ -41,14 +44,21 @@ export type RemotePolicy =
       readonly ownerMay?: boolean;
     };
 
+/** Whose request a remote answer goes to. */
+export interface RemoteCaller {
+  /** A server's own owner, let in over SSH; never a device paired with a code. */
+  readonly owner: boolean;
+}
+
 /** The common case: nothing about this channel depends on a WebContents. */
 export const ALLOW_REMOTELY: RemotePolicy = { remote: 'allow' };
 
 /** Allowed remotely, but with part of its answer withheld — see {@link RemotePolicy}. */
 export function allowRemotelyRedacted(
-  redactForRemote: (value: unknown) => unknown,
+  redactForRemote: (value: unknown, caller: RemoteCaller) => unknown,
+  refuseRemoteArgs?: (args: readonly unknown[]) => string | null,
 ): RemotePolicy {
-  return { remote: 'allow', redactForRemote };
+  return { remote: 'allow', redactForRemote, refuseRemoteArgs };
 }
 
 /**

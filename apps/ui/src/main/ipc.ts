@@ -69,6 +69,7 @@ import {
   denyRemotely,
   type IpcChannelHandler,
   IpcRegistry,
+  type RemoteCaller,
   type RemotePolicy,
 } from './ipc-registry';
 import {
@@ -283,17 +284,21 @@ function withoutPermissionVerdict(value: unknown): unknown {
  * and the whole point of the code is that it is read off the Mac's own
  * screen. Handing it back over the bridge to an already-paired caller would
  * let it read the code once and pass it on, silently defeating the "type
- * what you see on the Mac" model. Applied to all three remote-access
+ * what you see on the Mac" model. The owner of a server is the one it is for:
+ * their window is the only screen that server has. Applied to all three remote-access
  * channels, since `regenerateRemotePairingCode`/`revokeRemoteDevice` answer
  * the same shape. The desktop Settings pane reaches `RemoteAccess` directly
  * rather than through this bridge, so it keeps both fields.
  */
-function redactRemoteAccessForRemote(value: unknown): unknown {
+function redactRemoteAccessForRemote(
+  value: unknown,
+  { owner }: RemoteCaller,
+): unknown {
   const state = value as RemoteAccessState;
   return {
     ...state,
-    pairingCode: null,
-    pairingCodeExpiresAt: null,
+    pairingCode: owner ? state.pairingCode : null,
+    pairingCodeExpiresAt: owner ? state.pairingCodeExpiresAt : null,
     // Every device's `tokenHash` rode this reply to the untrusted side. A
     // sha256 of 256 random bits is not going to be reversed, so this is not
     // a live credential — but it is a credential DIGEST, it buys a remote
@@ -507,9 +512,10 @@ export function registerIpc(
     },
   );
 
-  // Asked by the page of a machine without a window, which has no picker to open.
-  handle(IPC.resolveFolder, ALLOW_REMOTELY, (_event, path: unknown) =>
-    resolveFolder(typedPathSchema.parse(path)),
+  handle(
+    IPC.resolveFolder,
+    denyRemotely('looks for folders on the computer running geniro'),
+    (_event, path: unknown) => resolveFolder(typedPathSchema.parse(path)),
   );
   handle(
     IPC.pickProjectFolder,
@@ -1469,7 +1475,7 @@ export function registerIpc(
   };
 
   // ALLOW_REMOTELY on all three: a paired phone reads its own gateway's state
-  // and may revoke a device (itself or another), and none of the three acts
+  // and may revoke a paired device (itself or another), and none of the three acts
   // on the calling WebContents the way `toggleDevTools`/`notify` do. Each is
   // redacted, not merely allowed — see `redactRemoteAccessForRemote`.
   const remoteAccessRemotePolicy = allowRemotelyRedacted(
@@ -1483,7 +1489,11 @@ export function registerIpc(
   );
   handle(
     IPC.revokeRemoteDevice,
-    remoteAccessRemotePolicy,
+    allowRemotelyRedacted(redactRemoteAccessForRemote, ([deviceId]) =>
+      getRemoteAccess().isOwnerDevice(String(deviceId))
+        ? "ends the owner's own session, which only they may do"
+        : null,
+    ),
     (_event, deviceId: unknown) =>
       getRemoteAccess().revokeDevice(remoteDeviceIdSchema.parse(deviceId)),
   );

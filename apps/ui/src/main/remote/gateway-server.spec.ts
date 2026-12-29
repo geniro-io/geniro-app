@@ -16,6 +16,7 @@ import {
 } from '../../shared/remote';
 import {
   allowRemotelyExceptFields,
+  allowRemotelyRedacted,
   denyGuests,
   denyRemotely,
   IpcRegistry,
@@ -245,6 +246,32 @@ describe('a server gateway', () => {
     const phone = await seen('phone');
     expect(phone.daemon['x-geniro-via']).toBe('remote');
     expect(phone.page).not.toContain('geniro-owner');
+  });
+
+  it('withholds from a paired phone what it shows the owner', async () => {
+    const { port, deviceRegistry, ipcRegistry } = await serverGateway();
+    deviceRegistry.add({ token: 'mac', label: 'Mac', owner: true });
+    deviceRegistry.add({ token: 'phone', label: 'Phone' });
+    ipcRegistry.register(
+      'code',
+      allowRemotelyRedacted((value, { owner }) => (owner ? value : null)),
+      () => '482917',
+    );
+    const shownTo = async (token: string) => {
+      const { body } = await ask(port, REMOTE_ROUTE_BRIDGE, {
+        method: 'POST',
+        headers: {
+          host: 'localhost',
+          cookie: cookie(token),
+          [REMOTE_CSRF_HEADER]: '1',
+        },
+        body: JSON.stringify({ channel: 'code', args: [] }),
+      });
+      return (JSON.parse(body) as { value: unknown }).value;
+    };
+
+    expect(await shownTo('mac')).toBe('482917');
+    expect(await shownTo('phone')).toBeNull();
   });
 
   it('gives the owner the channels a paired phone is refused, but none that needs a window', async () => {

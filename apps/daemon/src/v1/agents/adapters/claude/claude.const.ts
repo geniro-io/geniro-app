@@ -523,18 +523,6 @@ export const CLAUDE_PRE_TOOL_USE_EVENT = 'PreToolUse';
 /** The tool a script's shell command is matched against: the CLI's own shell tool. */
 export const CLAUDE_SHELL_TOOL_NAME = 'Bash';
 
-/** claude's own commands and file tools: what `AgentEvent.ownTool` marks. */
-export const CLAUDE_OWN_TOOL_NAMES: ReadonlySet<string> = new Set([
-  CLAUDE_SHELL_TOOL_NAME,
-  'Edit',
-  'Glob',
-  'Grep',
-  'MultiEdit',
-  'NotebookEdit',
-  'Read',
-  'Write',
-]);
-
 export const CLAUDE_FILE_READ_TOOL_NAME = 'Read';
 
 /** The tools a script's file edit and file write are matched against, rules and hooks alike. */

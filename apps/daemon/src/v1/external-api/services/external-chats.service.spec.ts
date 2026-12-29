@@ -78,7 +78,7 @@ describe('answering a card with an access key', () => {
       'remote',
     );
     approvals.sweepNode(RUN, 'agent');
-    raise('cli_tool');
+    raise('cli_command');
     await service.answer(RUN, { question: 'card', allow: true });
     expect(answers.verdict).toHaveBeenCalledWith(
       RUN,

@@ -14,17 +14,6 @@ import type {
 
 const APPROVAL_TEXT_MAX_CHARS = 4000;
 
-/** Where a CLI's own command or file request says what it is about, in the order a person reads it. */
-const APPROVAL_SUBJECTS = [
-  'command',
-  'file_path',
-  'notebook_path',
-  'path',
-  'filePath',
-  'pattern',
-  'reason',
-];
-
 /** A transcript row as a program sees it; null for a row that is Geniro's own, a tool's data, or another agent's. */
 export function externalEventOf(item: ItemWire): NumberedEvent | null {
   const payload = asRecord(item.payload);
@@ -111,7 +100,7 @@ export function waitingOf(
   if (origin === 'question') {
     return { event: 'question', data: { id: card.id, ...questionOf(card) } };
   }
-  if (origin === 'cli_tool') {
+  if (origin === 'cli_command') {
     return {
       event: 'approval',
       data: {
@@ -192,16 +181,11 @@ function questionsIn(
   return asked.length === 0 ? null : asked;
 }
 
+/** The command itself, as every CLI's own command request carries it. */
 function approvalText(input: unknown): string {
-  const record = asRecord(input);
-  for (const key of APPROVAL_SUBJECTS) {
-    const value = record?.[key];
-    const text = Array.isArray(value)
-      ? value.filter((part) => typeof part === 'string').join(' ')
-      : asString(value);
-    if (text) {
-      return redactSecrets(text).slice(0, APPROVAL_TEXT_MAX_CHARS);
-    }
-  }
-  return '';
+  const command = asRecord(input)?.command;
+  const text = Array.isArray(command)
+    ? command.filter((part) => typeof part === 'string').join(' ')
+    : (asString(command) ?? '');
+  return redactSecrets(text).slice(0, APPROVAL_TEXT_MAX_CHARS);
 }

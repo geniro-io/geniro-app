@@ -23,7 +23,6 @@ import {
   CLAUDE_CONTINUATION_ORIGIN_KIND,
   CLAUDE_CONTROL_CANCEL_REQUEST_TYPE,
   CLAUDE_NOTIFICATION_SUBTYPE,
-  CLAUDE_OWN_TOOL_NAMES,
   CLAUDE_PERMISSION_CHANNEL_FAILURE_MARKERS,
   CLAUDE_PERMISSION_CHANNEL_FAILURE_NOTICE,
   CLAUDE_QUESTION_TOOL_NAME,
@@ -31,6 +30,7 @@ import {
   CLAUDE_RUN_FAILED_MESSAGE,
   CLAUDE_SESSION_IDLE_STATE,
   CLAUDE_SESSION_STATE_SUBTYPE,
+  CLAUDE_SHELL_TOOL_NAME,
   CLAUDE_STATUS_SUBTYPE,
   CLAUDE_STOPPED_CALL_NOTE_PREFIXES,
   CLAUDE_STOPPED_CALL_RESULT,
@@ -1275,7 +1275,7 @@ function mapClaudeLine(
           requiresUserInteraction: asBoolean(request.requires_user_interaction)
             ? true
             : undefined,
-          ...(CLAUDE_OWN_TOOL_NAMES.has(toolName) ? { ownTool: true } : {}),
+          ...(toolName === CLAUDE_SHELL_TOOL_NAME ? { ownCommand: true } : {}),
           ...(questions.length > 0 ? { questions } : {}),
           ...(options.length > 0 ? { options } : {}),
         },

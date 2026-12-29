@@ -1002,7 +1002,7 @@ export class CodexTurnDriver {
         toolName: card.toolName,
         input: card.input,
         ...(card.question ? { requiresUserInteraction: true } : {}),
-        ...(card.ownTool ? { ownTool: true } : {}),
+        ...(card.ownCommand ? { ownCommand: true } : {}),
         ...(card.questions && card.questions.length > 0
           ? { questions: card.questions }
           : {}),

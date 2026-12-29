@@ -30,16 +30,16 @@ function codexOrigin(method: string, params: object): string {
 }
 
 describe('whose card it is', () => {
-  it.each([
-    ['Bash', { command: 'ls' }],
-    ['Write', { file_path: 'a' }],
-    ['Edit', { file_path: 'a' }],
-    ['Read', { file_path: 'a' }],
-  ])("opens claude's own %s to an access key", (tool, input) => {
-    expect(claudeOrigin(tool, input)).toBe('cli_tool');
+  it("opens claude's own command to an access key", () => {
+    expect(claudeOrigin('Bash', { command: 'ls' })).toBe('cli_command');
   });
 
   it.each([
+    'Read',
+    'Write',
+    'Edit',
+    'NotebookEdit',
+    'Grep',
     'ExitPlanMode',
     'WebFetch',
     'mcp__geniro__delete_task',
@@ -75,13 +75,23 @@ describe('whose card it is', () => {
       'a command',
       'item/commandExecution/requestApproval',
       { itemId: 'c', command: 'npm test', cwd: '/repo' },
-      'cli_tool',
+      'cli_command',
     ],
     [
       'a file change',
       'item/fileChange/requestApproval',
       { itemId: 'c' },
-      'cli_tool',
+      'geniro',
+    ],
+    [
+      'a command that would widen the sandbox',
+      'item/commandExecution/requestApproval',
+      {
+        itemId: 'c',
+        command: 'ls',
+        additionalPermissions: { network: { enabled: true } },
+      },
+      'geniro',
     ],
     [
       'typing into a running command',

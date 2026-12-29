@@ -4972,12 +4972,13 @@ describe('AcpSession permissions', () => {
 
   it.each([
     ['its own command', { kind: 'execute' }, true],
-    ['its own file change', { kind: 'edit' }, true],
+    ['its own file change', { kind: 'edit' }, undefined],
+    ['a file it reads', { kind: 'read' }, undefined],
     ['something it does not name', { kind: 'other' }, undefined],
     ['a web page', { kind: 'fetch' }, undefined],
   ])(
     'tells a program it may answer a request for %s: %j → %s',
-    (_what, toolCall, ownTool) => {
+    (_what, toolCall, ownCommand) => {
       const h = harness({ autoDecide: () => null });
       expect(
         h
@@ -4987,7 +4988,7 @@ describe('AcpSession permissions', () => {
       const [asked] = h
         .feed(permissionRequest(6, { ...toolCall, toolCallId: 't-2' }))
         .filter(({ type }) => type === 'approval_request');
-      expect((asked as { ownTool?: true }).ownTool).toBe(ownTool);
+      expect((asked as { ownCommand?: true }).ownCommand).toBe(ownCommand);
     },
   );
 
@@ -5063,7 +5064,6 @@ describe('AcpSession permissions', () => {
         type: 'approval_request',
         id: 'n:5',
         toolName: 'write_file',
-        ownTool: true,
         input: { path: 'a.ts' },
       },
     ]);
@@ -5153,7 +5153,6 @@ describe('AcpSession permissions', () => {
         type: 'approval_request',
         id: 'n:5',
         toolName: 'write_file',
-        ownTool: true,
         input: { path: 'a.ts' },
         // Under the agent's own id, so the verdict answers with it; never
         // under the agent's own "Always" when geniro keeps it for a session.

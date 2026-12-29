@@ -11,6 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -29,7 +30,7 @@ if (archive === undefined) {
 
 const STAND = join(import.meta.dirname, 'remote-stand.mjs');
 const UI = join(import.meta.dirname, '..', '..', 'apps', 'ui');
-const NAME = `flow-${process.pid}`;
+const NAME = `flow-${randomBytes(6).toString('hex')}`;
 const WAIT_MS = 180_000;
 const COMMAND =
   'echo ran >> ~/began; while [ ! -e ~/go ]; do sleep 1; done; echo finished';
@@ -148,6 +149,7 @@ function launch() {
 
 const port = await freePort();
 let mac = null;
+let ours = false;
 try {
   step(
     'a machine with systemd and sshd, and Geniro installed on it by install.sh',
@@ -169,6 +171,7 @@ try {
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
     ),
   );
+  ours = true;
   process.env.PATH = `${path}${delimiter}${process.env.PATH}`;
   const run = promisify(execFile);
   const there = async (script) =>
@@ -246,7 +249,9 @@ try {
   console.log('ok');
 } finally {
   mac?.service.stop();
-  if (values.keep) {
+  if (!ours) {
+    console.log('no stand was put up');
+  } else if (values.keep) {
     console.log(`kept: ${NAME} on port ${port}`);
   } else {
     execFileSync(process.execPath, [STAND, 'down', NAME], { stdio: 'inherit' });

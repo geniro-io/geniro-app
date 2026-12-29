@@ -8,6 +8,7 @@
  *   node scripts/remote-stand/remote-stand.mjs list
  */
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -15,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const LABEL = 'geniro.remote-stand';
+/** Tells what this very `up` made from a stand of the same name that someone else keeps. */
+const MADE_BY = `${LABEL}.made-by=${randomUUID()}`;
 const IMAGE = 'geniro-remote-stand:1';
 /** What the Dockerfile starts from, so asking it about the machine costs nothing the build would not. */
 const BASE_IMAGE = 'ubuntu:24.04';
@@ -75,14 +78,16 @@ function up(stand) {
   try {
     prepare(stand);
   } catch (error) {
-    down(stand);
+    for (const id of docker(['ps', '-aq', '--filter', `label=${MADE_BY}`]).split('\n').filter(Boolean)) {
+      docker(['rm', '-f', '-v', id]);
+    }
     throw error;
   }
 }
 
 function prepare(stand) {
   const container = containerOf(stand);
-  docker(['run', '-d', '--name', container, '--hostname', stand, '--label', `${LABEL}=${stand}`,
+  docker(['run', '-d', '--name', container, '--hostname', stand, '--label', `${LABEL}=${stand}`, '--label', MADE_BY,
     '--memory', values.memory, '--cpus', '2', '--pids-limit', '2000',
     '--cgroupns', 'private', '--security-opt', 'writable-cgroups=true',
     '--tmpfs', '/run', '--tmpfs', '/run/lock',

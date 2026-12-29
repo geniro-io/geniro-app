@@ -3,7 +3,8 @@ import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { anyOverlayOpen } from './browser-occlusion';
+import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { anyOverlayOpen, dismissTips } from './browser-occlusion';
 import { MainMenu, OPEN_REST_MS, TILE_PRESS_MS } from './main-menu';
 import type { AppView } from './nav-rail';
 import { POINTER_GRACE_MS } from './use-pointer-grace';
@@ -11,6 +12,8 @@ import { POINTER_GRACE_MS } from './use-pointer-grace';
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+stubResizeObserver();
 
 const openRoot = mountRoots();
 
@@ -52,6 +55,9 @@ const wait = (ms: number): void =>
 
 type Pointer = 'mouse' | 'touch';
 
+/** Where the mouse lies on the rail when the menu comes up. */
+const AT_REST = { clientX: 30, clientY: 150 };
+
 function point(
   target: Element,
   type: string,
@@ -72,11 +78,20 @@ function point(
 const move = (target: Element, clientX: number, clientY: number): void =>
   point(target, 'pointermove', { clientX, clientY });
 
-function press(target: Element, pointerType: Pointer = 'mouse'): void {
-  point(target, 'pointerdown', { pointerType });
+function press(
+  target: Element,
+  pointerType: Pointer = 'mouse',
+  at: { clientX: number; clientY: number } = AT_REST,
+): void {
+  point(target, 'pointerdown', { pointerType, ...at });
   act(() => {
     target.dispatchEvent(
-      new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }),
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+        ...at,
+      }),
     );
   });
 }
@@ -93,7 +108,7 @@ const key = (name: string): void =>
   });
 
 function restOn(view: AppView): void {
-  move(tile(view), 30, 100);
+  move(tile(view), AT_REST.clientX, AT_REST.clientY);
   wait(OPEN_REST_MS);
 }
 
@@ -144,6 +159,12 @@ describe('MainMenu folded to the rail', () => {
     expect(anyOverlayOpen()).toBe(false);
   });
 
+  it('closes on a key pressed in the in-app browser’s page, which keeps the keyboard', () => {
+    restOn('tasks');
+    act(() => dismissTips());
+    expect(menu()).toBeNull();
+  });
+
   it('goes to the section on a press of its tile and opens nothing over the page then', () => {
     move(tile('projects'), 30, 150);
     press(tile('projects'));
@@ -154,7 +175,7 @@ describe('MainMenu folded to the rail', () => {
     expect(menu()).toBeNull();
   });
 
-  it('takes a press made as the menu came up for the tile it was aimed at, and a later one for the row', () => {
+  it('takes a press as the menu comes up for the tile only where the mouse still lies on it', () => {
     restOn('projects');
     press(row('scheduled'));
     expect(visited).toEqual(['projects']);
@@ -162,9 +183,22 @@ describe('MainMenu folded to the rail', () => {
 
     point(tile('projects'), 'pointerout', { relatedTarget: document.body });
     restOn('projects');
+    press(row('knowledge'), 'mouse', { clientX: 90, clientY: 270 });
+    expect(visited).toEqual(['projects', 'knowledge']);
+
+    point(tile('projects'), 'pointerout', { relatedTarget: document.body });
+    restOn('projects');
+    const fold = menu()!.querySelector('[data-nav-fold="agents"]')!;
+    press(fold, 'mouse', { clientX: 190, clientY: 206 });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(visited).toEqual(['projects', 'knowledge']);
+    key('Escape');
+
+    point(tile('projects'), 'pointerout', { relatedTarget: document.body });
+    restOn('projects');
     wait(TILE_PRESS_MS);
     press(row('scheduled'));
-    expect(visited).toEqual(['projects', 'scheduled']);
+    expect(visited).toEqual(['projects', 'knowledge', 'scheduled']);
     expect(menu()).toBeNull();
   });
 
@@ -184,7 +218,6 @@ describe('MainMenu folded to the rail', () => {
   it('opens on a tap, goes to a page on the next one, and closes on a tap beside it', () => {
     press(tile('agents'), 'touch');
     expect(visited).toEqual([]);
-    wait(TILE_PRESS_MS);
     press(row('knowledge'), 'touch');
     expect(visited).toEqual(['knowledge']);
     expect(menu()).toBeNull();

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect } from 'react';
 
 import { type AppView, sectionOf } from './nav-rail';
 import { useLatestCallback } from './use-latest-callback';
@@ -8,7 +8,7 @@ import { usePersistedFlag } from './use-persisted-flag';
 /** Up to this width the menu starts as the rail, or the page would lose too much room. */
 const TIGHT_MAX_WIDTH_PX = 1199;
 
-export const MAIN_MENU = '[data-slot="main-menu"]';
+const MAIN_MENU = '[data-slot="main-menu"]';
 
 function focusItem(name: string): void {
   const find = (item: string): HTMLElement | null =>
@@ -20,10 +20,27 @@ function focusItem(name: string): void {
   )?.focus();
 }
 
+/** Called by the wide menu and by the rail: the item that had the keyboard keeps it when one takes the other's place. */
+export function useFocusOverSwap(
+  focused: React.RefObject<string | null>,
+): void {
+  useLayoutEffect(() => {
+    if (focused.current !== null) {
+      focusItem(focused.current);
+      focused.current = null;
+    }
+    return () => {
+      const item = document.activeElement?.closest<HTMLElement>(
+        `${MAIN_MENU} :is([data-nav], [data-nav-fold])`,
+      );
+      focused.current = item?.dataset.nav ?? item?.dataset.navFold ?? null;
+    };
+  }, [focused]);
+}
+
 /**
  * Whether the main menu is drawn at full width. What the user chose is kept on
- * this device for a wide and for a narrow window apart. The item that had the
- * keyboard keeps it over the change.
+ * this device for a wide and for a narrow window apart.
  */
 export function useMainMenu(): { wide: boolean; toggle: () => void } {
   const tight = useNarrowViewport(TIGHT_MAX_WIDTH_PX);
@@ -36,19 +53,8 @@ export function useMainMenu(): { wide: boolean; toggle: () => void } {
     false,
   );
   const wide = tight ? tightWide : roomyWide;
-  const focused = useRef<string | null>(null);
   const toggle = useLatestCallback((): void => {
-    const item = document.activeElement?.closest<HTMLElement>(
-      `${MAIN_MENU} :is([data-nav], [data-nav-fold])`,
-    );
-    focused.current = item?.dataset.nav ?? item?.dataset.navFold ?? null;
     (tight ? setTightWide : setRoomyWide)(!wide);
   }, [tight, wide]);
-  useLayoutEffect(() => {
-    if (focused.current !== null) {
-      focusItem(focused.current);
-      focused.current = null;
-    }
-  }, [wide]);
   return { wide, toggle };
 }

@@ -281,7 +281,7 @@ function NavButton({
           className={
             item.quiet === true
               ? 'top-[4px] right-[calc(50%-14px)]'
-              : 'top-[2px] left-[calc(50%+4px)]'
+              : cn('top-[2px]', count > 99 ? 'right-0' : 'left-[calc(50%+4px)]')
           }
         />
       ) : null}

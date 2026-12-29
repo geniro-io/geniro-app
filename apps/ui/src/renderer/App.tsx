@@ -1790,12 +1790,11 @@ export function App(): React.JSX.Element {
     },
     [view, openView, showFirstPage],
   );
-  /** A press in the menu. From another section it brings a page back as it was left. */
+  /** A press in the menu: its list from its own section, from another one the page with what it keeps. */
   const openFromMenu = useLatestCallback(
     (next: AppView): void => {
       const pages = sectionPages(next);
-      const here = pages.some((page) => page.view === view);
-      if (here && next !== 'chats' && next !== 'settings') {
+      if (pages.length > 1 && pages.some((page) => page.view === view)) {
         openPage(next);
       } else {
         openView(next);
@@ -2487,7 +2486,9 @@ export function App(): React.JSX.Element {
                                         }
                                         onProjectShown={setShownProjectId}
                                         onSectionShown={noteProjectPart}
-                                        homeSignal={homeSignals.projects ?? 0}
+                                        phoneHomeSignal={
+                                          homeSignals.projects ?? 0
+                                        }
                                         onOpenBoard={(projectId) => {
                                           noteJump('tasks', projectId);
                                           setBoardProjectRequest({

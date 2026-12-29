@@ -470,15 +470,24 @@ Still the reference: a task full screen on a phone with its Task and Result tabs
 - **Every project in one list.** The project is a label on the row and one button in the header, shared by Tasks, Initiatives and Scheduled. The order is by priority. Saved filters, the manual order and the autopilot's button belong to one project and show once it is picked; a stopped autopilot shows always.
 - **Back:** a task, an initiative, a schedule, a document and a team lead back to the list they were opened from, with its filter.
 
-### Follow-up 2026-12-29 — the main menu holds the pages of a section (user decision)
+### Follow-up 2026-12-29 — the main menu holds the pages of a section
 
 The owner asked for the submenus of the left column to stand under the items of the main menu, opened and closed there, and picked the wide menu out of two drawn (the other kept an 84px strip and put small tiles under the open section). It replaces the column of 2026-12-28 for Tasks and Agents and the 64px rail as the only form of the menu. Reference: `shots/step-7/menu-*.png`.
 
+What the owner decided:
+
 - **Menu:** 208px, rows of 30, the section's first page is the section's own row, its other pages stand 12px in. A chevron at the right edge opens and folds a section; a press on the name goes there and folds nothing. Tasks and Agents start open. What the owner folded stays folded, over links into the section and restarts, and still shows the row of the page on show.
-- **Kept open or folded:** the menu stands open beside the page from a 1200px window up, in Chats too, and starts as the 64px rail below that. Its button and ⌘B keep it open or fold it at either width, and the choice is remembered for each apart. The button stands after the window's buttons, and at the foot of the menu in a browser.
-- **From the rail the whole menu opens over the page** (owner, 2026-12-29, chosen out of three drawn; a panel with one section's pages beside its tile was shown and rejected). It covers the rail and the page's edge and moves nothing. The owner asked for fewer accidental openings: it opens once the mouse has lain still on the rail for 400 ms, never for one that crosses it or presses a tile, and closes 300 ms after the mouse leaves, on Esc or on a press outside. A press in its first 300 ms goes to the tile it covered. A tap opens it and a tap on a row goes there; → on a tile opens it for the keyboard.
-- **Settings keeps its own column** (owner, verbatim: "We dont need this submenu for serrings - keep sidebar there"), with its groups, search and hide button. Its row in the menu stands at the foot and has no chevron.
-- **⌘B** hides the page's own column in Chats and Settings and folds the menu everywhere else.
+- **From the rail the whole menu opens over the page** (chosen out of three drawn; a panel with one section's pages beside its tile was shown and rejected). It covers the rail and the page's edge and moves nothing. It can still be kept open beside the page, and accidental openings by a passing mouse are kept few.
+- **Settings keeps its own column** (owner, verbatim: "We dont need this submenu for serrings - keep sidebar there"), with its groups, search and hide button, and no rows in the menu.
+
+The team's defaults, which the owner was told about and has not decided:
+
+- **Width:** the menu stands open beside the page from a 1200px window up, in Chats too, and starts as the 64px rail below that. The choice is remembered for each of the two apart.
+- **Button:** after the window's buttons, and at the foot of the menu in a browser. It keeps the menu open or folds it at either width.
+- **⌘B** hides the page's own column in Chats and Settings, as before, and folds the menu everywhere else.
+- **Settings** stands at the foot of the menu.
+- **Delays:** the menu opens over the page once the mouse has lain still on the rail for 400 ms, never for one that crosses it or presses a tile, and closes 300 ms after the mouse leaves, on Esc or on a press outside. For its first 300 ms a press with the mouse still where it lay goes to the tile it covered; every other press is for what is seen.
+- **Touch and keyboard:** a tap opens it and a tap on a row goes there; → on a tile opens it for the keyboard.
 - **Counts** stand once: on the page's row, and on a folded section for what it hides.
 - **Keyboard:** Tab walks every row, Enter and Space press, → opens a section, ← folds it, and ← on a page goes to its section.
 

@@ -684,6 +684,42 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
   });
 
+  it.each([
+    [
+      'another format',
+      { status: 200, body: { format: 99, agents: ['claude'] } },
+    ],
+    ['no such address', { status: 404, body: { code: 'NOT_FOUND' } }],
+  ])(
+    'only reads a chat of a server whose Geniro shares chats in another way (%s), and goes on once it was updated',
+    async (_what, facts) => {
+      const runId = await start('Before the update');
+      await settled(runId);
+      await same(runId);
+      const stateOf = async () =>
+        (await ask(mac, 'GET', '/v1/machines')).body.machines[0].state;
+
+      gateway.facts = facts;
+      await push('no-answer');
+      await push();
+      await vi.waitFor(async () =>
+        expect(await stateOf()).toBe('needs-update'),
+      );
+      expect((await say(runId, 'Go on')).body.code).toBe(
+        'MACHINE_NEEDS_UPDATE',
+      );
+      const read = await ask(mac, 'GET', `/v1/chats/${runId}/items`);
+      expect(read.body.items).toHaveLength(itemsOf('server', runId).length);
+
+      gateway.facts = null;
+      await push('no-answer');
+      await push();
+      await vi.waitFor(async () => expect(await stateOf()).toBe('ready'));
+      expect((await say(runId, 'Go on')).status).toBe(201);
+      await settled(runId);
+    },
+  );
+
   it('deletes a chat on both', async () => {
     const runId = await start('Delete me');
     await settled(runId);

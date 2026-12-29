@@ -1,0 +1,58 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import type { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
+import type { MachineClient } from '../../machines/services/machine-client.service';
+import { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
+import type { MachineCopiesService } from './machine-copies.service';
+import {
+  MachineSocketsService,
+  MEET_AGAIN_MS,
+} from './machine-sockets.service';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it('finds a server ready again after an update nobody announced', async () => {
+  const links = new MachineLinks();
+  let format = MACHINE_EXCHANGE_FORMAT + 1;
+  const sockets = new MachineSocketsService(
+    links,
+    {
+      json: async () => ({ format, agents: ['claude'] }),
+    } as unknown as MachineClient,
+    new MachineRuns(),
+    {} as AgentEventBus,
+    {} as MachineCopiesService,
+  );
+  links.onChanged(() => sockets.sync());
+  links.set({
+    machines: [
+      {
+        id: 'dev',
+        name: 'Dev server',
+        geniroId: 'g',
+        state: 'ready',
+        silentSince: null,
+        port: 48_200,
+        session: 'a-session-token-of-its-own',
+      },
+    ],
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(links.places().machines).toMatchObject([
+    { state: 'needs-update', agents: [] },
+  ]);
+
+  format = MACHINE_EXCHANGE_FORMAT;
+  await vi.advanceTimersByTimeAsync(MEET_AGAIN_MS);
+  expect(links.places().machines).toMatchObject([
+    { state: 'ready', agents: ['claude'] },
+  ]);
+  sockets.stop();
+});

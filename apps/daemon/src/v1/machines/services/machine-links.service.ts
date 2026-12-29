@@ -22,6 +22,8 @@ export class MachineLinks {
   private links: readonly MachineLink[] = [];
   private told = false;
   private readonly agents = new Map<string, readonly AgentKind[]>();
+  /** Machines that answer, in a language about chats this daemon does not speak. */
+  private readonly apart = new Set<string>();
   private readonly listeners = new Set<() => void>();
 
   set({ machines }: MachineLinksConfig): void {
@@ -43,7 +45,16 @@ export class MachineLinks {
   }
 
   all(): readonly MachineLink[] {
-    return this.links;
+    return this.links.map((link) =>
+      link.state === 'ready' && this.apart.has(link.id)
+        ? { ...link, state: 'needs-update' }
+        : link,
+    );
+  }
+
+  /** The machines that answer, whether or not chats can be shared with them. */
+  answering(): OpenLink[] {
+    return this.links.flatMap((link) => opened(link) ?? []);
   }
 
   nameOf(machineId: string): string | null {
@@ -57,12 +68,8 @@ export class MachineLinks {
 
   /** The machine when it answers now, else null. */
   open(machineId: string): OpenLink | null {
-    const link = this.links.find(({ id }) => id === machineId);
-    return link?.state === 'ready' &&
-      link.port !== null &&
-      link.session !== null
-      ? { ...link, port: link.port, session: link.session }
-      : null;
+    const link = this.all().find(({ id }) => id === machineId);
+    return link === undefined ? null : opened(link);
   }
 
   /** The machine, or the refusal that says why nothing can be asked of it; nothing was sent. */
@@ -71,7 +78,7 @@ export class MachineLinks {
     if (open !== null) {
       return open;
     }
-    const link = this.links.find(({ id }) => id === machineId);
+    const link = this.all().find(({ id }) => id === machineId);
     if (link === undefined) {
       throw this.told
         ? new ConflictException(
@@ -83,17 +90,27 @@ export class MachineLinks {
     throw link.state === 'needs-update'
       ? new ConflictException(
           'MACHINE_NEEDS_UPDATE',
-          `Geniro on ${link.name} is too old or too new for this one. Update it in Settings → Machines`,
+          `Geniro on ${link.name} and Geniro here are of versions too far apart to share a chat. Update the older one`,
         )
       : unreachable(link.name);
   }
 
-  /** The CLIs a machine said it has. */
-  setAgents(machineId: string, agents: readonly AgentKind[]): void {
-    if (this.agents.get(machineId)?.join() !== agents.join()) {
-      this.agents.set(machineId, agents);
-      this.announce();
+  /** The CLIs a machine said it has, or null when it speaks of chats in another format than this daemon. */
+  setAgents(machineId: string, agents: readonly AgentKind[] | null): void {
+    const known = agents ?? [];
+    if (
+      this.agents.get(machineId)?.join() === known.join() &&
+      this.apart.has(machineId) === (agents === null)
+    ) {
+      return;
     }
+    this.agents.set(machineId, known);
+    if (agents === null) {
+      this.apart.add(machineId);
+    } else {
+      this.apart.delete(machineId);
+    }
+    this.announce();
   }
 
   agentsOf(machineId: string): readonly AgentKind[] {
@@ -102,7 +119,7 @@ export class MachineLinks {
 
   places(): MachinePlaces {
     return {
-      machines: this.links.map((link) => ({
+      machines: this.all().map((link) => ({
         location: machineLocation(link.id),
         name: link.name,
         state: link.state,
@@ -117,6 +134,12 @@ export class MachineLinks {
       listener();
     }
   }
+}
+
+function opened(link: MachineLink): OpenLink | null {
+  return link.state === 'ready' && link.port !== null && link.session !== null
+    ? { ...link, port: link.port, session: link.session }
+    : null;
 }
 
 export function unreachable(name: string): ConflictException {

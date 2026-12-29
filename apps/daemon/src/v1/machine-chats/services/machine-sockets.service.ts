@@ -8,15 +8,21 @@ import type {
 } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { MACHINE_EXCHANGE_FORMAT } from '../../machines/machines.types';
-import { MachineClient } from '../../machines/services/machine-client.service';
+import {
+  MachineClient,
+  MachineRefusal,
+} from '../../machines/services/machine-client.service';
 import {
   MachineLinks,
   type OpenLink,
 } from '../../machines/services/machine-links.service';
 import { MachineRuns } from '../../machines/services/machine-runs.registry';
-import { isTerminalRunStatus } from '../../runs/runs.types';
+import { type AgentKind, isTerminalRunStatus } from '../../runs/runs.types';
 import { MachineFactsSchema } from '../machine-chats.types';
 import { MachineCopiesService } from './machine-copies.service';
+
+/** Geniro there may be updated and back within the silence main allows, so nobody says it changed. */
+export const MEET_AGAIN_MS = 60_000;
 
 interface Line {
   /** Port and session: another pair is another way in, and the old line is dead. */
@@ -35,6 +41,7 @@ export class MachineSocketsService {
   private readonly lines = new Map<string, Line>();
   private readonly watched = new Set<string>();
   private readonly met = new Set<string>();
+  private meetingAgain: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly links: MachineLinks,
@@ -59,16 +66,19 @@ export class MachineSocketsService {
         this.lines.delete(id);
       }
     }
+    const answering = this.links.answering();
     for (const id of this.met) {
-      if (!open.has(id)) {
+      if (!answering.some((link) => link.id === id)) {
         this.met.delete(id);
       }
     }
-    for (const link of open.values()) {
+    for (const link of answering) {
       if (!this.met.has(link.id)) {
         this.met.add(link.id);
         void this.meet(link);
       }
+    }
+    for (const link of open.values()) {
       if (!this.lines.has(link.id) && this.runs.on(link.id).length > 0) {
         this.lines.set(link.id, this.connect(link));
       }
@@ -88,6 +98,9 @@ export class MachineSocketsService {
   }
 
   stop(): void {
+    if (this.meetingAgain !== null) {
+      clearTimeout(this.meetingAgain);
+    }
     for (const { socket } of this.lines.values()) {
       socket.disconnect();
     }
@@ -99,7 +112,7 @@ export class MachineSocketsService {
     return machineId === null ? undefined : this.lines.get(machineId)?.socket;
   }
 
-  /** Which CLIs the machine has: what may be started there. */
+  /** Which CLIs the machine has and whether the two can share a chat: what may be started there. */
   private async meet(link: OpenLink): Promise<void> {
     try {
       const { format, agents } = MachineFactsSchema.parse(
@@ -109,13 +122,25 @@ export class MachineSocketsService {
           guest: false,
         }),
       );
-      this.links.setAgents(
-        link.id,
-        format === MACHINE_EXCHANGE_FORMAT ? agents : [],
-      );
-    } catch {
-      // An older Geniro there has no such address; a lost answer is asked for again.
-      this.met.delete(link.id);
+      this.found(link, format === MACHINE_EXCHANGE_FORMAT ? agents : null);
+    } catch (error) {
+      if (error instanceof MachineRefusal && error.status === 404) {
+        // Geniro there is from before chats were shared.
+        this.found(link, null);
+      } else {
+        this.met.delete(link.id);
+      }
+    }
+  }
+
+  private found(link: OpenLink, agents: readonly AgentKind[] | null): void {
+    this.links.setAgents(link.id, agents);
+    if (agents === null) {
+      this.meetingAgain ??= setTimeout(() => {
+        this.meetingAgain = null;
+        this.met.clear();
+        this.sync();
+      }, MEET_AGAIN_MS).unref();
     }
   }
 
@@ -127,6 +152,7 @@ export class MachineSocketsService {
       extraHeaders: this.client.credentials(link),
     });
     socket.on('connect', () => {
+      void this.meet(link);
       for (const runId of this.runs.on(link.id)) {
         if (this.watched.has(runId)) {
           socket.emit('join', { runId });

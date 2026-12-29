@@ -21,12 +21,14 @@ export const SOURCE = {
  * and the bridge puts a chat in `cwd`. `cut` ends every connection and takes no
  * new one; `cutAfter` ends every one once they have carried that many bytes
  * back between them; `loseCopies` leaves that many asks for a copy unanswered;
- * `holdCopy` keeps the next copy back until it is let go.
+ * `holdCopy` keeps the next copy back until it is let go; `facts` stands in
+ * for what the server says it speaks.
  */
 export class Gateway {
   readonly session = randomUUID();
   readonly seen: { method: string; path: string; via: unknown }[] = [];
   readonly calls: { channel: string; args: unknown[] }[] = [];
+  facts: { status: number; body: unknown } | null = null;
   private left: number | null = null;
   private lost = 0;
   private held: { asked: () => void; released: Promise<void> } | null = null;
@@ -65,6 +67,13 @@ export class Gateway {
               value: { cwd: this.cwd, projectId: null, startSha: null },
             }),
           );
+          return;
+        }
+        if (this.facts !== null && path === '/v1/machine-exchange') {
+          outgoing.writeHead(this.facts.status, {
+            'content-type': 'application/json',
+          });
+          outgoing.end(JSON.stringify(this.facts.body));
           return;
         }
         if (this.lost > 0 && path.endsWith('/copy')) {

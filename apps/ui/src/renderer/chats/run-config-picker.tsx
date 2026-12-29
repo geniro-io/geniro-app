@@ -825,6 +825,7 @@ export function RunConfigEditor({
     draft.location === undefined ? (agent?.location ?? null) : draft.location;
   const offersPlace = useOffersPlace(
     agent?.agent.agent ?? (cli ? kind : null),
+    agent === null ? draft.configDir : (agent.agent.configDir ?? null),
     location,
   );
   const choice = {

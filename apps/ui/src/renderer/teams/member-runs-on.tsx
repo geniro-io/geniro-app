@@ -1,4 +1,4 @@
-import { useContext, useMemo } from 'react';
+import { useMemo } from 'react';
 
 import type {
   AgentKind,
@@ -15,7 +15,7 @@ import {
   changedChoice,
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
-import { cloudPlaceOf, CloudPlacesContext } from '../chats/cloud-places';
+import { useCloudPlace } from '../chats/cloud-places';
 import { PlaceSelect, useOffersPlace } from '../chats/place-select';
 import type { PendingTexts } from '../components/committed-text';
 import { OwnValue, ValueRow, ValueRows } from '../components/ui/value-row';
@@ -97,10 +97,9 @@ export function MemberRunsOn({
   );
   const choice = memberChoice(member);
   const own = ownPartsOf(below, member);
-  const { places } = useContext(CloudPlacesContext);
-  const cloud = cloudPlaceOf(places, member.agent);
+  const cloud = useCloudPlace(member.agent, choice.configDir);
   const location = place?.location ?? null;
-  const offersPlace = useOffersPlace(member.agent, location);
+  const offersPlace = useOffersPlace(member.agent, choice.configDir, location);
 
   return (
     <ValueRows title="Runs on">

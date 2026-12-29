@@ -330,6 +330,7 @@ import {
   cloudPlaceOf,
   CloudPlacesContext,
   useCloudModels,
+  useCloudPlace,
 } from './cloud-places';
 import {
   cloudSourceWords,
@@ -2041,7 +2042,6 @@ export function Chats({
         : ownPicks?.location === undefined
           ? (savedAgent?.location ?? null)
           : ownPicks.location;
-  const newChatCloud = cloudPlaceOf(cloudPlaces, agentKind);
   // Approval mode for the NEXT new chat, narrowed to what its CLI honours.
   const [approvalMode, setApprovalMode] =
     useState<ChatApprovalMode>(NEW_CHAT_APPROVAL);
@@ -2093,6 +2093,10 @@ export function Chats({
   // the run records its own at creation and can never change it afterwards.
   /** This composer's own default — the derived form every read site below uses. */
   const configDir = configDirs[agentKind] ?? null;
+  const newChatCloud = useCloudPlace(
+    agentKind,
+    savedAgent === null ? configDir : (savedAgent.agent.configDir ?? null),
+  );
   /** This composer's own recents — the derived form every read site below uses. */
   const recentConfigDirs = recentConfigDirsByAgent[agentKind] ?? [];
   /**

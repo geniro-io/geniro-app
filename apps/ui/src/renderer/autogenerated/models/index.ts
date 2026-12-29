@@ -5314,6 +5314,19 @@ export interface CloudPlace {
 /**
  * 
  * @export
+ * @interface CloudPlaceReadingDto
+ */
+export interface CloudPlaceReadingDto {
+    /**
+     * 
+     * @type {CloudPlace}
+     * @memberof CloudPlaceReadingDto
+     */
+    place: CloudPlace | null;
+}
+/**
+ * 
+ * @export
  * @interface CloudPlacesDto
  */
 export interface CloudPlacesDto {

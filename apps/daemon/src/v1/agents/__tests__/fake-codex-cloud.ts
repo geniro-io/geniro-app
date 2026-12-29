@@ -14,7 +14,8 @@ import { join } from 'node:path';
  *   @@ busy | @@ fail     is still working, or fails
  *   @@ deaf | @@ cut      does not answer a stop, or loses the connection over it
  *
- * Every start and signal is a line of `log` there.
+ * Every start and signal is a line of `log` there. A profile with a file
+ * `api-key` in it is signed in without ChatGPT.
  */
 export function writeFakeCodex(dir: string): string {
   mkdirSync(dir, { recursive: true });
@@ -42,7 +43,10 @@ function fakeCodex(dir: string): void {
     return;
   }
   if (args[0] === 'login' && args[1] === 'status') {
-    process.stdout.write('Logged in using ChatGPT\n');
+    const home = process.env.CODEX_HOME ?? dir;
+    process.stdout.write(
+      `Logged in using ${existsSync(`${home}/api-key`) ? 'an API key' : 'ChatGPT'}\n`,
+    );
     return;
   }
   if (args[0] !== 'exec') {

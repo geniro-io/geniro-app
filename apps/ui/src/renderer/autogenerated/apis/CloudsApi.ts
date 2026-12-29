@@ -19,12 +19,18 @@ import type {
   ClosedCloudsDto,
   CloudKeyDto,
   CloudModelsDto,
+  CloudPlaceReadingDto,
   CloudPlacesDto,
   RemoteWorkConfigDto,
 } from '../models/index';
 
 export interface CloudsApiCloseCloudsRequest {
     closeCloudsDto: CloseCloudsDto;
+}
+
+export interface CloudsApiGetCloudPlaceRequest {
+    agent: string;
+    configDir?: string;
 }
 
 export interface CloudsApiListCloudModelsRequest {
@@ -89,6 +95,55 @@ export class CloudsApi extends runtime.BaseAPI {
      */
     async closeClouds(requestParameters: CloudsApiCloseCloudsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ClosedCloudsDto> {
         const response = await this.closeCloudsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async getCloudPlaceRaw(requestParameters: CloudsApiGetCloudPlaceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<CloudPlaceReadingDto>> {
+        if (requestParameters['agent'] == null) {
+            throw new runtime.RequiredError(
+                'agent',
+                'Required parameter "agent" was null or undefined when calling getCloudPlace().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['configDir'] != null) {
+            queryParameters['configDir'] = requestParameters['configDir'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/clouds/{agent}`;
+        urlPath = urlPath.replace(`{${"agent"}}`, encodeURIComponent(String(requestParameters['agent'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async getCloudPlace(requestParameters: CloudsApiGetCloudPlaceRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<CloudPlaceReadingDto> {
+        const response = await this.getCloudPlaceRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

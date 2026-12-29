@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
 import type { CliKind } from '../../shared/contracts';
 import {
@@ -14,9 +14,11 @@ import type { DaemonClient } from '../daemon-client';
 export const CLOUD_LOCATION = 'cloud';
 
 export interface CloudPlacesRead {
-  /** Every vendor cloud, the ones that cannot take a chat now with their reason; empty while remote work is off. */
+  /** Every vendor cloud under its CLI's default profile, the ones that cannot take a chat now with their reason; empty while remote work is off. */
   places: readonly CloudPlace[];
   api: DaemonApis['clouds'] | null;
+  /** Moves with every change that may have made a cloud usable or not. */
+  revision?: number;
 }
 
 const NO_PLACES: CloudPlacesRead = { places: [], api: null };
@@ -34,16 +36,24 @@ export function useCloudPlacesRead(
     source: api,
     read: (source) => source.listClouds(),
   });
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    const offClouds = client?.onCloudsChanged(retry);
-    const offSignIns = client?.onSignInsChanged(retry);
+    const again = (): void => {
+      retry();
+      setRevision((was) => was + 1);
+    };
+    const offClouds = client?.onCloudsChanged(again);
+    const offSignIns = client?.onSignInsChanged(again);
     return () => {
       offClouds?.();
       offSignIns?.();
     };
   }, [client, retry]);
   const places = value?.places;
-  return useMemo(() => ({ places: places ?? [], api }), [places, api]);
+  return useMemo(
+    () => ({ places: places ?? [], api, revision }),
+    [places, api, revision],
+  );
 }
 
 export function cloudPlaceOf(
@@ -53,7 +63,37 @@ export function cloudPlaceOf(
   return places.find((place) => place.agent === agent) ?? null;
 }
 
-/** The models `agent`'s cloud runs; nothing is asked while `wanted` is false. */
+/**
+ * `agent`'s cloud as a chat under `configDir` finds it. A cloud behind the
+ * CLI's own sign-in goes by that profile's, and offers nothing until it is read.
+ */
+export function useCloudPlace(
+  agent: CliKind | null,
+  configDir: string | null,
+): CloudPlace | null {
+  const { places, api, revision } = useContext(CloudPlacesContext);
+  const listed = cloudPlaceOf(places, agent);
+  const own = configDir !== null && listed?.needsKey === false;
+  const { value } = useRetriedRead({
+    id: own ? JSON.stringify([agent, configDir, revision]) : null,
+    source: api,
+    read: (source) =>
+      source.getCloudPlace({ agent: agent!, configDir: configDir! }),
+  });
+  const read = value?.place ?? null;
+  return useMemo(
+    () =>
+      own
+        ? (read ?? {
+            ...listed,
+            unavailableReason: 'Its sign-in has not been read yet',
+          })
+        : listed,
+    [own, read, listed],
+  );
+}
+
+/** The models `agent`'s cloud runs; nothing is asked while `wanted` is false or the cloud cannot be used. */
 export function useCloudModels(
   agent: CliKind | null,
   configDir: string | null,

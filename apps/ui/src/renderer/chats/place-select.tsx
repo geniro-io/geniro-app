@@ -7,6 +7,7 @@ import {
   CLOUD_LOCATION,
   cloudPlaceOf,
   CloudPlacesContext,
+  useCloudPlace,
 } from './cloud-places';
 
 const THIS_MAC = 'this-mac';
@@ -15,12 +16,11 @@ const INHERITED = 'inherited';
 /** Whether there is a place to choose for `agent`: a cloud it can use now, or one it is already set to. */
 export function useOffersPlace(
   agent: CliKind | null,
+  configDir: string | null,
   location: string | null | undefined,
 ): boolean {
-  const { places } = useContext(CloudPlacesContext);
-  return (
-    Boolean(location) || cloudPlaceOf(places, agent)?.unavailableReason === null
-  );
+  const usable = useCloudPlace(agent, configDir)?.unavailableReason === null;
+  return Boolean(location) || usable;
 }
 
 /** Where an agent works, beside the model of a surface that stores the two apart. */

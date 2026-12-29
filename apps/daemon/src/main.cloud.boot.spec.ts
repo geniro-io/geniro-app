@@ -213,6 +213,27 @@ it('refuses a chat before anything is kept: no key, no pushed branch, no reposit
   expect(cloud.agents.size).toBe(0);
 });
 
+it('offers the Codex cloud by the sign-in of the very profile', async () => {
+  const bin = join(root, 'bin');
+  const paid = join(root, 'codex-paid');
+  mkdirSync(paid);
+  const reasonOf = async (agent: string, configDir?: string) =>
+    (
+      await call(
+        'GET',
+        `/v1/clouds/${agent}${configDir === undefined ? '' : `?configDir=${encodeURIComponent(configDir)}`}`,
+      )
+    ).body.place.unavailableReason as string | null;
+
+  writeFileSync(join(bin, 'api-key'), '');
+  expect(await reasonOf('codex')).toBe('Sign in with ChatGPT');
+  expect(await reasonOf('codex', paid)).toBeNull();
+  rmSync(join(bin, 'api-key'));
+  writeFileSync(join(paid, 'api-key'), '');
+  expect(await reasonOf('codex')).toBeNull();
+  expect(await reasonOf('codex', paid)).toBe('Sign in with ChatGPT');
+});
+
 it('lets only this Mac give a key or switch remote work', async () => {
   const phone = { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE };
   const answers = [

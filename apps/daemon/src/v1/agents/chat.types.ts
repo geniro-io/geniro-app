@@ -5590,6 +5590,13 @@ export const CloudPlacesSchema = z.object({
 });
 export type CloudPlaces = z.infer<typeof CloudPlacesSchema>;
 
+export const CloudPlaceReadingSchema = z.object({
+  place: CloudPlaceSchema.nullable().describe(
+    'Null when there is none to offer',
+  ),
+});
+export type CloudPlaceReading = z.infer<typeof CloudPlaceReadingSchema>;
+
 export const CloudModelsSchema = z.object({
   models: z.array(z.object({ id: z.string(), label: z.string() })),
 });

@@ -84,27 +84,33 @@ export class CloudChatsService {
     if (!this.enabled) {
       return { enabled: false, places: [] };
     }
-    const hasKey = (await this.keys.read().catch(() => null)) !== null;
     const places = await Promise.all(
-      [...this.adapters.all()].map(
-        async ([agent, adapter]): Promise<CloudPlace[]> => {
-          const { cloud } = adapter.getConfig();
-          return cloud.kind === 'unavailable'
-            ? []
-            : [
-                {
-                  agent,
-                  label: cloud.label,
-                  site: cloud.site,
-                  needsKey: cloud.kind === 'agents-api',
-                  hasKey: cloud.kind === 'agents-api' && hasKey,
-                  unavailableReason: await adapter.cloudUnavailableReason(null),
-                },
-              ];
-        },
-      ),
+      this.agents().map((agent) => this.placeOf(agent, null)),
     );
-    return { enabled: true, places: places.flat() };
+    return { enabled: true, places: places.filter((place) => place !== null) };
+  }
+
+  /** `agent`'s cloud as a chat under this CLI profile would find it; null when there is none to offer. */
+  async placeOf(
+    agent: AgentKind,
+    configDir: string | null,
+  ): Promise<CloudPlace | null> {
+    const adapter = this.adapters.for(agent);
+    const { cloud } = adapter.getConfig();
+    if (!this.enabled || cloud.kind === 'unavailable') {
+      return null;
+    }
+    const needsKey = cloud.kind === 'agents-api';
+    const hasKey =
+      needsKey && (await this.keys.read().catch(() => null)) !== null;
+    return {
+      agent,
+      label: cloud.label,
+      site: cloud.site,
+      needsKey,
+      hasKey,
+      unavailableReason: await adapter.cloudUnavailableReason(configDir),
+    };
   }
 
   /** Keeps a key the vendor takes; one it refuses is not kept. */
@@ -244,23 +250,24 @@ export class CloudChatsService {
     agent: AgentKind,
     configDir: string | null,
   ): Promise<void> {
-    const adapter = this.adapters.for(agent);
-    const { cloud } = adapter.getConfig();
+    const { cloud } = this.adapters.for(agent).getConfig();
     if (cloud.kind === 'unavailable') {
       return;
     }
     this.assertOpen(agent, cloud.label);
-    if (cloud.kind === 'agents-api' && (await this.keys.read()) === null) {
+    const place = await this.placeOf(agent, configDir);
+    if (place?.needsKey === true && !place.hasKey) {
+      // A Keychain that refused says so itself.
+      await this.keys.read();
       throw new ConflictException(
         'CLOUD_KEY_MISSING',
         `${cloud.label} needs an API key. Add it in Settings → Agent apps`,
       );
     }
-    const reason = await adapter.cloudUnavailableReason(configDir);
-    if (reason !== null) {
+    if (place?.unavailableReason) {
       throw new ConflictException(
         'CLOUD_UNAVAILABLE',
-        `${cloud.label} cannot be used: ${reason}`,
+        `${cloud.label} cannot be used: ${place.unavailableReason}`,
       );
     }
   }

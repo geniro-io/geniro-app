@@ -976,6 +976,7 @@ const CLOUDS = {
   places: [CODEX_CLOUD],
   api: {
     listCloudModels: () => Promise.resolve({ models: [] }),
+    getCloudPlace: () => Promise.resolve({ place: CODEX_CLOUD }),
   } as unknown as DaemonApis['clouds'],
 };
 

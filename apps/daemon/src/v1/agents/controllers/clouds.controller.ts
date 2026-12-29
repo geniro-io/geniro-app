@@ -14,14 +14,20 @@ import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { type AgentKind, AgentKindSchema } from '../../runs/runs.types';
-import type { ClosedClouds, CloudModels, CloudPlaces } from '../chat.types';
+import type {
+  ClosedClouds,
+  CloudModels,
+  CloudPlaceReading,
+  CloudPlaces,
+} from '../chat.types';
 import {
   CloseCloudsDto,
   ClosedCloudsDto,
   CloudKeyDto,
   CloudModelsDto,
-  CloudModelsQueryDto,
+  CloudPlaceReadingDto,
   CloudPlacesDto,
+  CloudProfileQueryDto,
   RemoteWorkConfigDto,
 } from '../dto/clouds.dto';
 import { CloudChatsService } from '../services/cloud-chats.service';
@@ -73,12 +79,28 @@ export class CloudsController {
     return this.closing.close(body);
   }
 
+  /** One CLI's cloud under one of its profiles: the sign-in it goes by is that profile's. */
+  @Get(':agent')
+  @ApiOperation({ operationId: 'getCloudPlace' })
+  @ZodResponse({ status: 200, type: CloudPlaceReadingDto })
+  async place(
+    @Param('agent') agent: string,
+    @Query() { configDir }: CloudProfileQueryDto,
+  ): Promise<CloudPlaceReading> {
+    return {
+      place: await this.clouds.placeOf(
+        AgentKindSchema.parse(agent),
+        configDir ?? null,
+      ),
+    };
+  }
+
   @Get(':agent/models')
   @ApiOperation({ operationId: 'listCloudModels' })
   @ZodResponse({ status: 200, type: CloudModelsDto })
   models(
     @Param('agent') agent: string,
-    @Query() { configDir }: CloudModelsQueryDto,
+    @Query() { configDir }: CloudProfileQueryDto,
   ): Promise<CloudModels> {
     return this.clouds.models(
       AgentKindSchema.parse(agent) satisfies AgentKind,

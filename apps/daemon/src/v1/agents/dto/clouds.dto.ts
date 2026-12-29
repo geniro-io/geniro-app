@@ -6,6 +6,7 @@ import {
   ClosedCloudsSchema,
   CloudKeySchema,
   CloudModelsSchema,
+  CloudPlaceReadingSchema,
   CloudPlacesSchema,
   RemoteWorkConfigSchema,
 } from '../chat.types';
@@ -19,9 +20,13 @@ export class CloseCloudsDto extends createZodDto(CloseCloudsSchema) {}
 
 export class ClosedCloudsDto extends createZodDto(ClosedCloudsSchema) {}
 
+export class CloudPlaceReadingDto extends createZodDto(
+  CloudPlaceReadingSchema,
+) {}
+
 export class CloudPlacesDto extends createZodDto(CloudPlacesSchema) {}
 
-export class CloudModelsQueryDto extends createZodDto(
+export class CloudProfileQueryDto extends createZodDto(
   z.object({ configDir: z.string().min(1).optional() }),
 ) {}
 

@@ -105,13 +105,19 @@ export function MachineSetupDialog({
           data-slot="machine-setup-actions"
           className={cn(
             dialogFootClass({ pinned: true, sheet }),
-            'justify-between gap-3',
+            'gap-3',
+            sheet && 'flex-col items-stretch',
           )}>
-          <p
-            data-slot="machine-setup-foot"
-            className="m-0 min-w-0 text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px]">
-            {foot}
-          </p>
+          {foot === null ? null : (
+            <p
+              data-slot="machine-setup-foot"
+              className={cn(
+                'm-0 min-w-0 text-[12px] leading-[17px] text-muted-foreground max-sm:text-[13px]',
+                !sheet && 'flex-1',
+              )}>
+              {foot}
+            </p>
+          )}
           <Button
             type="button"
             variant={sheet ? 'secondary' : 'outline'}

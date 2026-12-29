@@ -91,8 +91,8 @@ export function MachineFilesQuestionProvider({
           ) : null}
         </ul>
         <p className="m-0">
-          Geniro remembers this for the project. Change it in Settings →
-          Machines.
+          Geniro remembers this for the project. Change it in{' '}
+          <span className="whitespace-nowrap">Settings → Machines</span>.
         </p>
       </ConfirmDialog>
     </MachineFilesQuestionContext.Provider>

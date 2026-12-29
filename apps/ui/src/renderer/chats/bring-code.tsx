@@ -136,7 +136,7 @@ export function BroughtLine({
     <div
       data-slot="brought-line"
       role="status"
-      className="flex shrink-0 items-start gap-[12px] border-b border-border px-5 py-2 text-[12.5px] text-muted-foreground max-sm:px-[16px] max-sm:text-[13px]">
+      className="flex shrink-0 items-start gap-[12px] border-b border-border px-5 py-2 text-[12.5px] text-muted-foreground max-sm:px-[16px] max-sm:py-[12px] max-sm:text-[13px]">
       <div className="flex min-w-0 flex-1 flex-col gap-[2px] leading-[20px]">
         <span className="wrap-anywhere">{broughtWords(last, code.mac)}</span>
         {last.leftCount === 0 ? null : (
@@ -150,7 +150,7 @@ export function BroughtLine({
           type="button"
           variant="ghost"
           size="sm"
-          className="-my-[4px] shrink-0 max-sm:-my-[8px] max-sm:h-touch"
+          className="-my-[4px] shrink-0 max-sm:-my-[12px] max-sm:-mr-[8px] max-sm:h-touch"
           busy={doing === 'undo'}
           aria-label={
             doing === 'undo' ? 'Undoing…' : 'Undo what was brought here'

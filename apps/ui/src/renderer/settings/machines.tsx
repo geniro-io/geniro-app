@@ -267,10 +267,14 @@ function SettingsFiles(): React.JSX.Element {
   const [answers, setAnswers] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    void window.geniro
-      .getSettings()
-      .then(({ machineFiles }) => setAnswers(machineFiles))
-      .catch(() => undefined);
+    const read = (): void => {
+      void window.geniro
+        .getSettings()
+        .then(({ machineFiles }) => setAnswers(machineFiles))
+        .catch(() => undefined);
+    };
+    read();
+    return window.geniro.onSettingsChanged(read);
   }, []);
   const change = async (project: string, allowed: boolean): Promise<void> => {
     setAnswers((now) => ({ ...now, [project]: allowed }));

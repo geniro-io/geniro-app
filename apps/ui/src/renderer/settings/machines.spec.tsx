@@ -51,10 +51,12 @@ const addMachine = vi.fn();
 const renameMachine = vi.fn(async () => undefined);
 
 let machineFiles: Record<string, boolean>;
+let settingsChanged: () => void;
 const allowMachineFiles = vi.fn(async () => undefined);
 
 beforeEach(() => {
   machineFiles = {};
+  settingsChanged = () => undefined;
   list = [BOX];
   setups = [];
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -68,6 +70,10 @@ beforeEach(() => {
       removeMachine,
       openMachine,
       getSettings: async () => ({ machineFiles }),
+      onSettingsChanged: (listener: () => void) => {
+        settingsChanged = listener;
+        return () => undefined;
+      },
       allowMachineFiles,
     },
   });
@@ -343,6 +349,18 @@ describe('Settings → Machines', () => {
     await act(async () => files().click());
     expect(allowMachineFiles).toHaveBeenLastCalledWith('/work/shelf', true);
     expect(files().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('draws an answer given on another device', async () => {
+    await show();
+    machineFiles = { '/work/shelf': true };
+    await act(async () => settingsChanged());
+
+    expect(
+      document
+        .querySelector('[role="switch"][aria-label*="shelf"]')
+        ?.getAttribute('aria-checked'),
+    ).toBe('true');
   });
 
   it('is read-only on a paired phone', async () => {

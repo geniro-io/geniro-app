@@ -59,12 +59,14 @@ export interface AskedAccess {
   named: string | null;
 }
 
-/** What became of the sign-ins the Macs gave this machine, once the last of them went. */
+/** What became of the sign-ins the Macs gave this machine when one of them went. */
 export interface SignInsLeft {
   /** Still here, and agents work by them. */
   left: string[];
   /** Erased here, and the vendor did not say that they ended. */
   unconfirmed: string[];
+  /** Another Mac is let in, so they stay for it. */
+  othersRemain: boolean;
   /** Why nothing is known of them. */
   problem: string | null;
 }
@@ -75,7 +77,12 @@ export interface RemovedMac {
   signIns: SignInsLeft;
 }
 
-const ALL_GONE: SignInsLeft = { left: [], unconfirmed: [], problem: null };
+const NOTHING: SignInsLeft = {
+  left: [],
+  unconfirmed: [],
+  othersRemain: false,
+  problem: null,
+};
 
 export interface JoiningDeps {
   keys: AuthorizedKeys;
@@ -91,8 +98,8 @@ export interface JoiningDeps {
   /** Throws while Geniro here cannot say who it is. */
   requireReady: () => void;
   signOut: (accessId: string) => void;
-  /** The last Mac was shut out: what they signed this machine in with is erased. */
-  nobodyLeft: () => Promise<Omit<SignInsLeft, 'problem'>>;
+  /** No Mac is let in: what they signed this machine in with is erased. */
+  nobodyLeft: () => Promise<Pick<SignInsLeft, 'left' | 'unconfirmed'>>;
   signedIn: () => SignedInOwner[];
 }
 
@@ -108,6 +115,8 @@ export class Joining {
   /** The one line that lets a Mac in now, known by its id to the command its key runs. */
   private open: OpenLine | null = null;
   private making = false;
+  /** One removal after another: whether it erases is judged by who is left at its turn. */
+  private removals: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: JoiningDeps) {}
 
@@ -241,20 +250,27 @@ export class Joining {
   }
 
   /**
-   * Both what lets it in and what it is signed in with; with the last Mac go
-   * the sign-ins they gave. Done again, it erases what the first time could not.
+   * Takes back what lets it in and what it is signed in with, and only with no
+   * Mac left erases the sign-ins they gave. Done again, it erases what the first
+   * time could not, while still nobody is let in.
    */
-  async remove(keyId: string): Promise<RemovedMac> {
+  remove(keyId: string): Promise<RemovedMac> {
+    const mine = this.removals.then(() => this.takeOut(keyId));
+    this.removals = mine.catch(() => undefined);
+    return mine;
+  }
+
+  private async takeOut(keyId: string): Promise<RemovedMac> {
     const was = this.macs().some((mac) => mac.keyId === keyId);
     this.deps.signOut(keyId);
     this.deps.keys.removeMac(keyId);
-    if (was && this.macs().length > 0) {
-      return { was, signIns: ALL_GONE };
+    if (this.macs().length > 0) {
+      return { was, signIns: { ...NOTHING, othersRemain: true } };
     }
     const signIns = await this.deps.nobodyLeft().then(
-      (gone) => ({ ...gone, problem: null }),
+      (gone) => ({ ...NOTHING, ...gone }),
       (error: unknown) => ({
-        ...ALL_GONE,
+        ...NOTHING,
         problem: error instanceof Error ? error.message : String(error),
       }),
     );

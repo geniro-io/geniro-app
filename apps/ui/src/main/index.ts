@@ -61,14 +61,12 @@ import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
 import { hideDataFolder } from './key-files';
 import { flushWindowsThen } from './line-measurement-flush';
-import { askDaemon } from './machine-chats/daemon-json';
 import { CodeDoor } from './machine-code/code-door';
 import {
   askMachinePlaces,
   type MachineLinksConfig,
   MachineLinksPush,
 } from './machine-links-push';
-import { readForgotten } from './machines/machine-answers';
 import { machineProviders } from './machines/machine-providers';
 import { machineIdentity, openRelay } from './machines/machine-relay';
 import { MachineWindows } from './machines/machine-windows';
@@ -321,15 +319,6 @@ const machines = new MachinesService({
     remoteAccess?.machinesChanged();
   },
   linked: () => pushMachineLinks(),
-  takeBack: async (machineId) => {
-    const handle = supervisor.getHandle();
-    if (handle === null) {
-      throw new Error('the daemon does not run');
-    }
-    return readForgotten(
-      await askDaemon(handle, 'DELETE', `/v1/machine-setup/${machineId}`),
-    );
-  },
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'warn', message, {
       source: 'machines',

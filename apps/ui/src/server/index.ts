@@ -209,12 +209,17 @@ async function runDevices(
   if (id === null) {
     throw new Error(`No Mac called ${name} is let in.`);
   }
-  const { was, signIns } = (await askControl(
+  const removed = (await askControl(
     socket,
     'POST',
     `/macs/remove?id=${id}`,
     ERASE_TIMEOUT_MS,
   )) as RemovedMac;
+  if (json) {
+    process.stdout.write(`${JSON.stringify(removed)}\n`);
+    return;
+  }
+  const { was, signIns } = removed;
   process.stdout.write(
     `${
       was
@@ -231,9 +236,12 @@ left another way in: look through ~/.ssh/authorized_keys.
 
 /** What the owner has to know of the sign-ins that did not go, and what to do. */
 function signInsText(
-  { left, unconfirmed, problem }: SignInsLeft,
+  { left, unconfirmed, othersRemain, problem }: SignInsLeft,
   id: string,
 ): string {
+  if (othersRemain) {
+    return 'The sign-ins stay on this server, since another Mac uses it.\n';
+  }
   const kept = [
     ...(problem === null
       ? []

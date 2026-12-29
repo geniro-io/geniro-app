@@ -56,7 +56,12 @@ const control: ServerControl = {
     macs: () => [],
     remove: async () => ({
       was: true,
-      signIns: { left: [], unconfirmed: [], problem: null },
+      signIns: {
+        left: [],
+        unconfirmed: [],
+        othersRemain: false,
+        problem: null,
+      },
     }),
   },
 };

@@ -29,12 +29,26 @@ const acceptedSchema = z.object({ accepted: z.literal(true) });
 
 const sessionSchema = z.object({ paired: z.boolean() });
 
+const titlesSchema = z.array(z.string().max(100)).max(50);
+
 /** TWIN: `LoginsForgottenSchema` in `apps/daemon/src/v1/machine-setup/machine-setup.types.ts`. */
 const forgottenSchema = z.object({
-  unconfirmed: z.array(z.string().max(100)).max(50),
-  left: z.array(z.string().max(100)).max(50),
+  unconfirmed: titlesSchema,
+  left: titlesSchema,
 });
-export type SignInsForgotten = z.infer<typeof forgottenSchema>;
+
+/** TWIN: `RemovedMac` in `apps/ui/src/server/connect/joining.ts`. */
+const removedSchema = z.object({
+  was: z.boolean(),
+  signIns: z.object({
+    left: titlesSchema,
+    unconfirmed: titlesSchema,
+    othersRemain: z.boolean(),
+    problem: z.string().max(1_000).nullable(),
+  }),
+});
+/** What the server says of the sign-ins the Macs gave it, after taking one Mac out. */
+export type ServerSignIns = z.infer<typeof removedSchema>['signIns'];
 
 /** The machine answered, and not in the words this app reads. */
 export class UnreadableAnswerError extends Error {
@@ -59,6 +73,9 @@ export const readPairing = reading(pairingSchema);
 export const readAccepted = reading(acceptedSchema);
 export const readSession = reading(sessionSchema);
 
-/** Of the daemon here, which asked the machine to erase the sign-ins it was given. */
-export const readForgotten = (answer: unknown): SignInsForgotten =>
-  forgottenSchema.parse(answer);
+export const readRemoved = reading(removedSchema);
+
+/** Of a server's own daemon, which erased the sign-ins it was given. */
+export const readForgotten = (
+  answer: unknown,
+): z.infer<typeof forgottenSchema> => forgottenSchema.parse(answer);

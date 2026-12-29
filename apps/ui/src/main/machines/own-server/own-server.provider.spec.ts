@@ -12,6 +12,12 @@ import { KeyRefusedError, OtherHostError, type SshDoor } from './ssh-way';
 import { UnfinishedJoins } from './unfinished-joins';
 
 const NOW = Date.parse('2026-12-29T10:00:00Z');
+const SIGN_INS = {
+  left: [],
+  unconfirmed: [],
+  othersRemain: false,
+  problem: null,
+};
 const HOST_KEY = 'H'.repeat(43);
 const lineTo = (host: string, port = 22) =>
   writeJoinLine({
@@ -40,6 +46,8 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
     /** A word of the command that fails. */
     fails: null as string | null,
     status: {} as Record<string, unknown>,
+    /** What the server answers a removal with. */
+    removed: JSON.stringify({ was: true, signIns: SIGN_INS }),
     known: [] as { host: string; port: number }[],
     now: NOW,
     made: 0,
@@ -80,8 +88,8 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
       return '{"accepted":true}';
     }
     if (command.startsWith('geniro devices remove ')) {
-      state.letIn.delete(command.split(' ').at(-1)!);
-      return '';
+      state.letIn.delete(command.split(' ')[3]!);
+      return state.removed;
     }
     return JSON.stringify({
       identity: {
@@ -321,9 +329,13 @@ describe('OwnServerProvider', () => {
     const { state, provider, work, add } = world();
     const machine = { id: 'm-1', ...(await add(lineTo('203.0.113.7'))) };
     provider.kept(machine);
-    const nothing = { command: null, keyKept: false };
+    const nothing = { command: null, keyKept: false, signIns: SIGN_INS };
     await expect(provider.remove(machine, work)).resolves.toEqual(nothing);
-    await expect(provider.remove(machine, work)).resolves.toEqual(nothing);
+    // Shut out already, so the server is not heard about the sign-ins.
+    await expect(provider.remove(machine, work)).resolves.toEqual({
+      ...nothing,
+      signIns: null,
+    });
     expect(state.kept.size).toBe(0);
     expect(state.letIn.size).toBe(0);
   });
@@ -341,6 +353,7 @@ describe('OwnServerProvider', () => {
       await expect(provider.remove(machine, work)).resolves.toEqual({
         command: 'geniro devices remove 0000000000000001',
         keyKept: false,
+        signIns: null,
       });
       expect(state.kept.size).toBe(0);
       expect(state.letIn.size).toBe(1);
@@ -353,12 +366,19 @@ describe('OwnServerProvider', () => {
     await provider.remove(machine, work);
     expect(state.asked.at(-1)).toMatchObject({
       by: 'user-ssh',
-      command: 'geniro devices remove m-1',
+      command: 'geniro devices remove m-1 --json',
+    });
+    state.removed = 'Shut out: Geniro on Ann';
+    await expect(provider.remove(machine, work)).resolves.toEqual({
+      command: null,
+      keyKept: false,
+      signIns: null,
     });
     state.fails = 'devices';
     await expect(provider.remove(machine, work)).resolves.toEqual({
       command: 'geniro devices remove m-1',
       keyKept: false,
+      signIns: null,
     });
   });
 
@@ -370,6 +390,7 @@ describe('OwnServerProvider', () => {
     await expect(provider.remove(machine, work)).resolves.toEqual({
       command: null,
       keyKept: true,
+      signIns: SIGN_INS,
     });
   });
 

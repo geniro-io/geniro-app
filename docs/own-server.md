@@ -108,7 +108,7 @@ So does the board of the server: autopilot takes its next card, schedules run in
 | Update this app     | The app on this Mac is too old for that Geniro.                                                                              |
 | Another Geniro      | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
 
-**⋯ → Remove…** takes the machine off the list, has the server erase the sign-ins this Mac gave it and takes the Mac's key back. Agents there that worked with those sign-ins stop; the chats stay. When the server does not answer at that moment, the window says **Removed from this Mac only** and shows the command to run there, `geniro devices remove <id>`, which does the rest. Chats you started there from the Mac stay in your list to read.
+**⋯ → Remove…** takes the machine off the list and takes the Mac's key back. The sign-ins the server was given are erased only when no other Mac uses it: agents there that worked with them then stop. The chats stay. When the server does not answer at that moment, the window says **Removed from this Mac only** and shows the command to run there, `geniro devices remove <id>`, which does the rest. Chats you started there from the Mac stay in your list to read.
 
 ## A phone
 
@@ -164,7 +164,7 @@ sudo systemctl disable --now geniro
 sudo rm -rf /opt/geniro /usr/local/bin/geniro /etc/systemd/system/geniro.service
 ```
 
-Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` too: they are the Macs let in. Remove the server on the Mac first: that erases the sign-ins it was given and ends its ChatGPT session. Your chats stay in `~/.local/share/geniro` until you delete them. Claude's token is one for all your servers; end it in your Claude account when a server was not yours alone.
+Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` too: they are the Macs let in. Remove the server on every Mac first: with the last one the server erases the sign-ins it was given and ends its ChatGPT session. Your chats stay in `~/.local/share/geniro` until you delete them. Claude's token is one for all your servers; end it in your Claude account when a server was not yours alone.
 
 ## Who can reach what
 

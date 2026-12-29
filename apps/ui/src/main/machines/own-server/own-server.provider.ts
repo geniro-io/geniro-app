@@ -8,7 +8,12 @@ import {
   MACHINE_NAME_MAX,
   parseSshAddress,
 } from '../../../shared/machines';
-import { readAccepted, UnreadableAnswerError } from '../machine-answers';
+import {
+  readAccepted,
+  readRemoved,
+  type ServerSignIns,
+  UnreadableAnswerError,
+} from '../machine-answers';
 import { askStatus } from '../machine-connection';
 import {
   type AccessLeft,
@@ -73,8 +78,8 @@ const UNFINISHED_KEPT_MS = 15 * 60_000;
 /** A server that answers no more by then holds a key nobody has: this Mac erases its own. */
 const GIVEN_UP_AFTER_MS = 30 * 24 * 60 * 60_000;
 
-/** Long enough for a server, short enough that the user is not kept waiting for one that went away. */
-const REMOVE_TIMEOUT_MS = 15_000;
+/** Past the server's own wait for the vendors (`ERASE_TIMEOUT_MS`); one that went away fails to connect long before. */
+const REMOVE_TIMEOUT_MS = 50_000;
 
 /**
  * A server of the user's own, reached over the SSH it already has. The line
@@ -129,11 +134,11 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
   ): Promise<AccessLeft> {
     const { access } = door;
     if (access.by !== 'geniro-key') {
-      return { command: await this.shutOut(id, door, work), keyKept: false };
+      return { ...(await this.shutOut(id, door, work)), keyKept: false };
     }
     const mine = { address: door.address, access };
     return this.isUnfinished(access.keyId)
-      ? { command: await this.letGo(mine, work), keyKept: false }
+      ? { ...(await this.letGo(mine, work)), keyKept: false }
       : this.giveUp(mine, work);
   }
 
@@ -143,37 +148,46 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     work: MachineWork & { through?: MachineWay },
   ): Promise<AccessLeft> {
     const { keyId } = door.access;
-    const command = await this.shutOut(keyId, door, work);
+    const ended = await this.shutOut(keyId, door, work);
     const keyKept = await this.deps.keyring.delete(keyId).then(
       () => false,
       () => true,
     );
-    return { command, keyKept };
+    return { ...ended, keyKept };
   }
 
-  /** Ends the access of that name and the session tied to it. Answers the command that does it when the machine did not. */
+  /**
+   * Ends the access of that name and the session tied to it, and hears what the
+   * server did with the sign-ins: it alone knows who else is let in. Answers the
+   * command that does it when the machine did not.
+   */
   private async shutOut(
     accessId: string,
     door: Pick<Machine, 'address' | 'access'>,
     { signal, through }: MachineWork & { through?: MachineWay },
-  ): Promise<string | null> {
+  ): Promise<Pick<AccessLeft, 'command' | 'signIns'>> {
     const command = `geniro devices remove ${accessId}`;
-    const ended = await (through ?? this.wayTo(door))
-      .run(command, {
+    return (through ?? this.wayTo(door))
+      .run(`${command} --json`, {
         signal: AbortSignal.any([
           signal,
           AbortSignal.timeout(REMOVE_TIMEOUT_MS),
         ]),
+        timeoutMs: REMOVE_TIMEOUT_MS,
       })
       .then(
-        () => true,
-        // Shut out already: by the owner there, or by an earlier try.
-        (error: unknown) =>
-          through === undefined &&
-          door.access.by === 'geniro-key' &&
-          error instanceof KeyRefusedError,
+        (said) => ({ command: null, signIns: signInsOf(said) }),
+        (error: unknown) => ({
+          // Shut out already: by the owner there, or by an earlier try.
+          command:
+            through === undefined &&
+            door.access.by === 'geniro-key' &&
+            error instanceof KeyRefusedError
+              ? null
+              : command,
+          signIns: null,
+        }),
       );
-    return ended ? null : command;
   }
 
   private async join(
@@ -292,7 +306,7 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     if (join === undefined) {
       return;
     }
-    const command = await this.letGo(doorOf(join), {
+    const { command } = await this.letGo(doorOf(join), {
       signal: AbortSignal.timeout(60_000),
     });
     if (command !== null && this.now() - join.since > GIVEN_UP_AFTER_MS) {
@@ -304,12 +318,12 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
   private async letGo(
     door: KeyedDoor,
     work: MachineWork,
-  ): Promise<string | null> {
-    const command = await this.shutOut(door.access.keyId, door, work);
-    if (command === null) {
+  ): Promise<Pick<AccessLeft, 'command' | 'signIns'>> {
+    const ended = await this.shutOut(door.access.keyId, door, work);
+    if (ended.command === null) {
       await this.forgetKey(door.access.keyId);
     }
-    return command;
+    return ended;
   }
 
   private async forgetKey(keyId: string): Promise<void> {
@@ -429,6 +443,15 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
       ...door,
       geniroId: identity.geniroId,
     };
+  }
+}
+
+/** Null for an answer of no words this app reads. */
+function signInsOf(said: string): ServerSignIns | null {
+  try {
+    return readRemoved(said).signIns;
+  } catch {
+    return null;
   }
 }
 

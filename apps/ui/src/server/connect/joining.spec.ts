@@ -28,6 +28,7 @@ let tried: string[];
 let signedOut: string[];
 let erased: number;
 let eraseFails: boolean;
+let erasing: Promise<void> | null;
 let owners: SignedInOwner[];
 
 const allowed = () => {
@@ -84,6 +85,7 @@ beforeEach(async () => {
   signedOut = [];
   erased = 0;
   eraseFails = false;
+  erasing = null;
   owners = [];
   refuses = 'nothing';
   const identity = JSON.stringify({
@@ -117,6 +119,7 @@ beforeEach(async () => {
         throw new Error('Geniro is starting.');
       }
       erased += 1;
+      await erasing;
       return { left: ['GitHub'], unconfirmed: ['Codex'] };
     },
     signedIn: () => owners,
@@ -272,15 +275,99 @@ describe('a line of this server', () => {
     eraseFails = true;
     await expect(joining.remove(keyId)).resolves.toEqual({
       was: true,
-      signIns: { left: [], unconfirmed: [], problem: 'Geniro is starting.' },
+      signIns: {
+        left: [],
+        unconfirmed: [],
+        othersRemain: false,
+        problem: 'Geniro is starting.',
+      },
     });
     expect(allowed()).toEqual([]);
     eraseFails = false;
     await expect(joining.remove(keyId)).resolves.toEqual({
       was: false,
-      signIns: { left: ['GitHub'], unconfirmed: ['Codex'], problem: null },
+      signIns: {
+        left: ['GitHub'],
+        unconfirmed: ['Codex'],
+        othersRemain: false,
+        problem: null,
+      },
     });
     expect(allowed()).toEqual([]);
+  });
+
+  const lettingIn = async (key: string, label: string): Promise<string> => {
+    await joining.connect(CAME_IN, '');
+    joining.accept(openLine(), JSON.stringify({ publicKey: key, label }));
+    return keyIdOf(key);
+  };
+  const OTHER_KEY = ed25519Line('N'.repeat(43));
+  const OWN_SSH = '3f0f6c1e-8a0f-4c37-9a61-0d5f6c2b7a11';
+
+  it.each(['a key of its own', 'the user’s own SSH'])(
+    'keeps the sign-ins while another Mac is let in by %s',
+    async (how) => {
+      const gone = await lettingIn(MACS_KEY, 'Geniro on Ann');
+      if (how === 'a key of its own') {
+        await lettingIn(OTHER_KEY, 'Work Mac');
+      } else {
+        owners = [
+          {
+            accessId: OWN_SSH,
+            label: 'Work Mac',
+            lastSeenAt: '2026-12-29T09:00:00.000Z',
+          },
+        ];
+      }
+      await expect(joining.remove(gone)).resolves.toMatchObject({
+        was: true,
+        signIns: { othersRemain: true },
+      });
+      expect(erased).toBe(0);
+      expect(joining.macs()).toHaveLength(1);
+    },
+  );
+
+  it('erases nothing for a Mac it does not know while one is let in, however often asked', async () => {
+    const standing = await lettingIn(MACS_KEY, 'Geniro on Ann');
+    for (const unknown of ['0000000000000000', '0000000000000000']) {
+      await expect(joining.remove(unknown)).resolves.toMatchObject({
+        was: false,
+        signIns: { left: [], unconfirmed: [], othersRemain: true },
+      });
+    }
+    expect(erased).toBe(0);
+    expect(joining.macs().map(({ keyId }) => keyId)).toEqual([standing]);
+  });
+
+  it('does not erase at a repeat what a Mac that joined meanwhile now works with', async () => {
+    const gone = await lettingIn(MACS_KEY, 'Geniro on Ann');
+    eraseFails = true;
+    await joining.remove(gone);
+    eraseFails = false;
+    await lettingIn(OTHER_KEY, 'Work Mac');
+    await expect(joining.remove(gone)).resolves.toMatchObject({
+      signIns: { othersRemain: true, problem: null },
+    });
+    expect(erased).toBe(0);
+  });
+
+  it('judges who is left only when its turn comes, behind an erase under way', async () => {
+    const gone = await lettingIn(MACS_KEY, 'Geniro on Ann');
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    erasing = held;
+    const first = joining.remove(gone);
+    const again = joining.remove(gone);
+    await lettingIn(OTHER_KEY, 'Work Mac');
+    release();
+    await first;
+    await expect(again).resolves.toMatchObject({
+      signIns: { othersRemain: true },
+    });
+    expect(erased).toBe(1);
   });
 
   it('ties a session to the key its connection came in by, whatever the Mac calls itself', async () => {

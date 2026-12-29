@@ -7,7 +7,11 @@ import {
   type MachineIdentity,
 } from '../../shared/machines';
 import { CHECK_EVERY_MS, SILENCE_MS } from './machine-connection';
-import type { MachineProvider, NewMachine } from './machine-provider';
+import type {
+  AccessLeft,
+  MachineProvider,
+  NewMachine,
+} from './machine-provider';
 import type { MachineRelayDeps } from './machine-relay';
 import {
   AddressNeededError,
@@ -76,15 +80,17 @@ function world(machines: Machine[] = [BOX]) {
     takenBack: [] as { access: Machine['access']; through: string | null }[],
     /** Accesses that stand in the list now, as the provider was told. */
     kept: [] as Machine['access'][],
-    /** Has the machine erase its sign-ins. */
-    eraseSignIns: async () => ({
-      unconfirmed: [] as string[],
-      left: [] as string[],
-    }),
-    /** Whether the machine was reachable while it was asked to. */
-    askedToErase: [] as { openTunnels: number }[],
     /** What taking an access back leaves behind. */
-    leaves: { command: null as string | null, keyKept: false },
+    leaves: {
+      command: null,
+      keyKept: false,
+      signIns: {
+        left: [],
+        unconfirmed: [],
+        othersRemain: false,
+        problem: null,
+      },
+    } as AccessLeft,
     /** The step that fails. */
     fails: null as Step | null,
     /** The step held until `release`. */
@@ -166,10 +172,6 @@ function world(machines: Machine[] = [BOX]) {
     resume: () => undefined,
   });
   const deps: MachinesDeps = {
-    takeBack: () => {
-      state.askedToErase.push({ openTunnels: state.openTunnels });
-      return state.eraseSignIns();
-    },
     machines: () => state.machines,
     save: (list) => {
       state.machines = list;
@@ -617,7 +619,11 @@ describe('MachinesService', () => {
 
   it('says that the server still trusts this Mac, and the key it kept, instead of a success', async () => {
     const { state, service } = world([{ ...BOX, access: KEYED.access }]);
-    state.leaves = { command: 'geniro devices remove b', keyKept: true };
+    state.leaves = {
+      command: 'geniro devices remove b',
+      keyKept: true,
+      signIns: null,
+    };
     await expect(service.remove(BOX.id)).resolves.toMatchObject({
       accessCommand: 'geniro devices remove b',
       keyKept: 'b'.repeat(16),
@@ -625,35 +631,46 @@ describe('MachinesService', () => {
     expect(state.machines).toEqual([]);
   });
 
-  it('has the sign-ins erased while the machine is still reached, and says when they may stand there', async () => {
+  it('passes on what the server did with the sign-ins, and erases nothing by itself', async () => {
     const { state, service } = world();
     await service.open(BOX.id);
-    state.eraseSignIns = async () => ({
-      unconfirmed: ['Codex'],
+    const said = state.commands.length;
+    state.leaves.signIns = {
       left: ['GitHub'],
-    });
+      unconfirmed: ['Codex'],
+      othersRemain: false,
+      problem: null,
+    };
     await expect(service.remove(BOX.id)).resolves.toMatchObject({
       signInsLeft: false,
+      signInsStay: false,
+      signInsProblem: null,
       unconfirmed: ['Codex'],
       notErased: ['GitHub'],
     });
-    expect(state.askedToErase).toEqual([{ openTunnels: 1 }]);
+    expect(state.commands).toHaveLength(said);
+    expect(state.takenBack).toHaveLength(1);
+  });
 
-    const silent = world();
-    silent.state.there = null;
-    silent.service.start();
-    await vi.advanceTimersByTimeAsync(0);
-    await expect(silent.service.remove(BOX.id)).resolves.toMatchObject({
-      signInsLeft: true,
+  it('says the sign-ins stay where the server lets another Mac in, and may be there where it did not say', async () => {
+    const kept = world();
+    kept.state.leaves.signIns!.othersRemain = true;
+    await expect(kept.service.remove(BOX.id)).resolves.toMatchObject({
+      signInsLeft: false,
+      signInsStay: true,
     });
-    expect(silent.state.machines).toEqual([]);
 
-    const slow = world();
-    await slow.service.open(BOX.id);
-    slow.state.eraseSignIns = () => Promise.race<never>([]);
-    const removed = slow.service.remove(BOX.id);
-    await vi.advanceTimersByTimeAsync(20_000);
-    await expect(removed).resolves.toMatchObject({ signInsLeft: true });
+    const unheard = world();
+    unheard.state.leaves = {
+      command: 'geniro devices remove b',
+      keyKept: false,
+      signIns: null,
+    };
+    await expect(unheard.service.remove(BOX.id)).resolves.toMatchObject({
+      signInsLeft: true,
+      signInsStay: false,
+    });
+    expect(unheard.state.machines).toEqual([]);
   });
 
   it.each(STEPS)(

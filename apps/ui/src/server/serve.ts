@@ -10,7 +10,10 @@ import { installFetchDispatcher } from '../main/fetch-dispatcher';
 import { pushFirstAccountReading } from '../main/first-account-reading';
 import { registerIpc } from '../main/ipc';
 import { hideDataFolder } from '../main/key-files';
-import { askDaemon } from '../main/machine-chats/daemon-json';
+import {
+  askDaemon,
+  MAIN_TOKEN_HEADER,
+} from '../main/machine-chats/daemon-json';
 import { readForgotten } from '../main/machines/machine-answers';
 import { daemonKeyring } from '../main/machines/own-server/keyring';
 import { SshWay } from '../main/machines/own-server/ssh-way';
@@ -250,11 +253,18 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     signOut: (accessId) => gateway.revokeAccess(accessId),
     nobodyLeft: async () => {
       const handle = supervisor.getHandle();
-      if (handle === null) {
+      const token = supervisor.mainToken();
+      if (handle === null || token === null) {
         throw new Error('Geniro is starting.');
       }
       return readForgotten(
-        await askDaemon(handle, 'DELETE', '/v1/machine-intake/logins'),
+        await askDaemon(
+          handle,
+          'DELETE',
+          '/v1/machine-intake/logins',
+          undefined,
+          { [MAIN_TOKEN_HEADER]: token },
+        ),
       );
     },
     signedIn: () => gateway.owners(),

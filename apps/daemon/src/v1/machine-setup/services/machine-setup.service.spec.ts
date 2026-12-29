@@ -610,22 +610,22 @@ describe('MachineSetup', () => {
     await vi.waitFor(() => expect(rows('one')['claude']!.state).toBe('done'));
   });
 
-  it('takes back what it gave and gives nothing more while the machine leaves', async () => {
+  it('asks nothing more of a machine taken out of the list, and nothing to be erased', async () => {
     login.word = 'ready';
     connect('one', 'two');
     await Promise.all([settled('one'), settled('two')]);
-    await setup.takeBack('one');
-    connect('one', 'two');
+    const { looks } = servers.get('one')!;
+    connect('two');
     setup.press('two', { row: 'agents', kind: 'retry' });
     await settled('two');
-    expect(servers.get('one')!.held).toBeNull();
+    expect(servers.get('one')).toMatchObject({ looks, held: 'ready' });
   });
 
   it('gives nothing to a machine taken out while the user was in the browser, and ends what was made for it', async () => {
     connect('one');
     await settled('one');
     browser.mockImplementation(async () => {
-      await setup.takeBack('one');
+      connect();
     });
     setup.press('one', { row: 'claude', kind: 'grant' });
     await vi.waitFor(() => expect(login.discarded).toEqual(['word-1']));
@@ -658,8 +658,6 @@ describe('MachineSetup', () => {
     await vi.waitFor(() => expect(server.held).toBe('word-1'));
     await vi.waitFor(() => expect(rows('one').claude!.state).toBe('done'));
     expect(login.discarded).toEqual([]);
-    await setup.takeBack('one');
-    expect(server.held).toBeNull();
   });
 
   it('names no agent: a new one brings its sign-in in its own adapter', () => {

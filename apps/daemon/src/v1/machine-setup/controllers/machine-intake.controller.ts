@@ -13,6 +13,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import { MainOnlyGuard } from '../../../auth/main-only.guard';
 import {
   GivenLoginDto,
   LoginsForgottenDto,
@@ -62,7 +63,9 @@ export class MachineIntakeController {
     return this.logins.renew(id);
   }
 
+  /** Only the service here knows whether another Mac still works by them. */
   @Delete('logins')
+  @UseGuards(MainOnlyGuard)
   @ApiOperation({ operationId: 'forgetMachineLogins' })
   @ZodResponse({ status: 200, type: LoginsForgottenDto })
   forget(): Promise<LoginsForgotten> {

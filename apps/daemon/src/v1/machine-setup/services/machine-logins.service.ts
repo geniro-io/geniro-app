@@ -150,15 +150,21 @@ export class MachineLogins implements OnApplicationBootstrap {
   async forgetAll(): Promise<LoginsForgotten> {
     this.requireMachine();
     this.term = randomUUID();
+    // Every one is asked at once: what is given under the new term waits behind.
+    const ended = await Promise.all(
+      this.shared().map(async ({ agent, login }) => {
+        const end = await login.forget();
+        if (end !== 'nothing' && agent !== null) {
+          this.changes.changed(agent, 'the Mac that signed it in was removed');
+          this.signIns.lapsedOn(agent, null);
+        }
+        return { title: login.title, end };
+      }),
+    );
     const forgotten: LoginsForgotten = { unconfirmed: [], left: [] };
-    for (const { agent, login } of this.shared()) {
-      const end = await login.forget();
+    for (const { title, end } of ended) {
       if (end === 'unconfirmed' || end === 'left') {
-        forgotten[end].push(login.title);
-      }
-      if (end !== 'nothing' && agent !== null) {
-        this.changes.changed(agent, 'the Mac that signed it in was removed');
-        this.signIns.lapsedOn(agent, null);
+        forgotten[end].push(title);
       }
     }
     return forgotten;

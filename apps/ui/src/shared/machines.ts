@@ -190,6 +190,10 @@ export interface RemovedMachine {
   keyKept: string | null;
   /** The sign-ins this Mac gave the machine may still stand there: it did not answer. */
   signInsLeft: boolean;
+  /** They stay there, since the machine lets another Mac in. */
+  signInsStay: boolean;
+  /** Why the machine, which answered, could not yet erase them. */
+  signInsProblem: string | null;
   /** Sign-ins the machine answered that it could not erase. */
   notErased: string[];
   /** Sign-ins erased there whose vendor did not confirm that they ended. */

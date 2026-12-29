@@ -47,10 +47,6 @@ export interface MachineSetupApiRenewMachineLoginRequest {
     id: string;
 }
 
-export interface MachineSetupApiTakeBackMachineLoginsRequest {
-    machineId: string;
-}
-
 /**
  * 
  */
@@ -417,51 +413,6 @@ export class MachineSetupApi extends runtime.BaseAPI {
      */
     async renewMachineLogin(requestParameters: MachineSetupApiRenewMachineLoginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.renewMachineLoginRaw(requestParameters, initOverrides);
-    }
-
-    /**
-     * 
-     */
-    async takeBackMachineLoginsRaw(requestParameters: MachineSetupApiTakeBackMachineLoginsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<LoginsForgottenDto>> {
-        if (requestParameters['machineId'] == null) {
-            throw new runtime.RequiredError(
-                'machineId',
-                'Required parameter "machineId" was null or undefined when calling takeBackMachineLogins().'
-            );
-        }
-
-        const queryParameters: any = {};
-
-        const headerParameters: runtime.HTTPHeaders = {};
-
-        if (this.configuration && this.configuration.accessToken) {
-            const token = this.configuration.accessToken;
-            const tokenString = await token("bearer", []);
-
-            if (tokenString) {
-                headerParameters["Authorization"] = `Bearer ${tokenString}`;
-            }
-        }
-
-        let urlPath = `/v1/machine-setup/{machineId}`;
-        urlPath = urlPath.replace(`{${"machineId"}}`, encodeURIComponent(String(requestParameters['machineId'])));
-
-        const response = await this.request({
-            path: urlPath,
-            method: 'DELETE',
-            headers: headerParameters,
-            query: queryParameters,
-        }, initOverrides);
-
-        return new runtime.JSONApiResponse(response);
-    }
-
-    /**
-     * 
-     */
-    async takeBackMachineLogins(requestParameters: MachineSetupApiTakeBackMachineLoginsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LoginsForgottenDto> {
-        const response = await this.takeBackMachineLoginsRaw(requestParameters, initOverrides);
-        return await response.value();
     }
 
 }

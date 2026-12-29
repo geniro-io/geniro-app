@@ -42,6 +42,8 @@ const GONE: RemovedMachine = {
   accessCommand: null,
   keyKept: null,
   signInsLeft: false,
+  signInsStay: false,
+  signInsProblem: null,
   notErased: [],
   unconfirmed: [],
 };
@@ -217,6 +219,19 @@ describe('Settings → Machines', () => {
     const said = document.body.textContent;
     expect(said).toContain('still work by it: GitHub');
     expect(said).toContain(`geniro devices remove ${keyId}`);
+  });
+
+  it('says that the sign-ins stay where another Mac uses the server', async () => {
+    removeMachine.mockResolvedValueOnce({
+      ...GONE,
+      signInsStay: true,
+      notErased: [],
+      keyKept: '0123456789abcdef',
+    });
+    await show();
+    await choose('Remove');
+    await press('Remove');
+    expect(document.body.textContent).toContain('another Mac uses it');
   });
 
   it('says since when a machine has not answered, and still tries to open it', async () => {

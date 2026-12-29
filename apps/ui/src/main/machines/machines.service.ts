@@ -12,7 +12,6 @@ import {
   MAX_MACHINES,
   type RemovedMachine,
 } from '../../shared/machines';
-import type { SignInsForgotten } from './machine-answers';
 import { callBridge, MachineSilentError } from './machine-bridge';
 import {
   type ConnectionHost,
@@ -29,12 +28,7 @@ const CLOSING = 'Geniro is closing.';
 const REMOVED = 'This machine is not in the list any more.';
 const RENEWED = 'This machine is reached in a new way.';
 
-/** The user waits for Remove: a machine that is slow to forget does not hold them. */
-const TAKE_BACK_MS = 20_000;
-
 export interface MachinesDeps extends ConnectionHost {
-  /** Has a machine that answers erase the sign-ins this Mac gave it; answers those whose vendor did not confirm. */
-  takeBack: (machineId: string) => Promise<SignInsForgotten>;
   machines: () => Machine[];
   save: (machines: Machine[]) => void;
   providers: MachineProviders;
@@ -251,14 +245,8 @@ export class MachinesService {
 
   async remove(id: string): Promise<RemovedMachine> {
     const machine = this.deps.machines().find((known) => known.id === id);
-    // Its window goes at once; the way to it stands until it has forgotten the sign-ins.
     const leaving = this.leavingOf(id);
     leaving.abort(new Error(REMOVED));
-    this.deps.windows.close(id);
-    const forgotten =
-      machine === undefined
-        ? { unconfirmed: [], left: [] }
-        : await this.takeBack(machine);
     const ended = this.drop(id, REMOVED);
     this.deps.save(this.deps.machines().filter((known) => known.id !== id));
     this.deps.linked();
@@ -267,39 +255,26 @@ export class MachinesService {
     await this.deps.session.forget(id);
     this.leaving.delete(id);
     this.deps.changed();
+    // The server takes this Mac's access, and erases the sign-ins only with no Mac left.
     const left =
       machine === undefined
         ? null
         : await this.deps.providers[machine.kind].remove(machine, {
             signal: this.closing.signal,
           });
+    const signIns = left?.signIns ?? null;
     return {
       accessCommand: left?.command ?? null,
       keyKept:
         left?.keyKept === true && machine?.access.by === 'geniro-key'
           ? machine.access.keyId
           : null,
-      signInsLeft: forgotten === null,
-      notErased: forgotten?.left ?? [],
-      unconfirmed: forgotten?.unconfirmed ?? [],
+      signInsLeft: machine !== undefined && signIns === null,
+      signInsStay: signIns?.othersRemain ?? false,
+      signInsProblem: signIns?.problem ?? null,
+      notErased: signIns?.left ?? [],
+      unconfirmed: signIns?.unconfirmed ?? [],
     };
-  }
-
-  /** Null when the machine may hold them still. */
-  private async takeBack(machine: Machine): Promise<SignInsForgotten | null> {
-    if (this.connectionTo(machine).link().state !== 'ready') {
-      return null;
-    }
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), TAKE_BACK_MS);
-    });
-    return Promise.race([this.deps.takeBack(machine.id), late])
-      .catch((error: unknown) => {
-        this.logOf(machine, error);
-        return null;
-      })
-      .finally(() => clearTimeout(timer));
   }
 
   /** Opens the machine's window, or throws the sentence that says why it cannot. */

@@ -515,13 +515,14 @@ function RemoveMachine({
               setLeft(kept);
               return;
             }
+            const stays = removed.signInsStay ? ` ${SIGN_INS_STAY}` : '';
             notice.show({
               id: 'machine-removed',
               icon: <Server />,
               title: `${machine.name} is removed`,
               detail: ofOurs
-                ? 'It lets this Mac in no more. Its chats stay there.'
-                : 'Its chats stay there.',
+                ? `It lets this Mac in no more. Its chats stay there.${stays}`
+                : `Its chats stay there.${stays}`,
             });
             onClose();
           },
@@ -531,14 +532,16 @@ function RemoveMachine({
           },
         );
       }}>
-      Its window closes and the sign-ins this Mac gave it are erased there, so
-      agents that work with them stop. Its chats stay.{' '}
+      Its window closes. Unless another Mac uses it, the sign-ins it was given
+      are erased there and agents that work with them stop. Its chats stay.{' '}
       {ofOurs
         ? 'It lets this Mac in no more, but an SSH connection already open goes on until it ends.'
         : 'Your own SSH access stays as it is.'}
     </ConfirmDialog>
   );
 }
+
+const SIGN_INS_STAY = 'The sign-ins stay on it, since another Mac uses it.';
 
 interface LeftBehind {
   title: string;
@@ -552,11 +555,14 @@ function leftBehind(
     accessCommand,
     keyKept,
     signInsLeft,
+    signInsStay,
+    signInsProblem,
     notErased,
     unconfirmed,
   }: RemovedMachine,
 ): LeftBehind | null {
   const parts: LeftBehind['parts'] = [];
+  const retry = `geniro devices remove ${access.by === 'geniro-key' ? access.keyId : id}`;
   if (accessCommand !== null) {
     parts.push({
       text: `${name} did not answer, so it still ${access.by === 'geniro-key' ? 'trusts the key of this Mac' : 'has this Mac signed in'}${signInsLeft ? ' and keeps the sign-ins it was given' : ''}. Run this there:`,
@@ -568,10 +574,16 @@ function leftBehind(
       command: null,
     });
   }
+  if (signInsProblem !== null) {
+    parts.push({
+      text: `${name} could not erase the sign-ins yet: ${signInsProblem.replace(/\.$/, '')}. Run this there to try again:`,
+      command: retry,
+    });
+  }
   if (notErased.length > 0) {
     parts.push({
       text: `${name} could not erase a sign-in this Mac gave it, so agents there still work by it: ${notErased.join(', ')}. Run this there to try again:`,
-      command: `geniro devices remove ${access.by === 'geniro-key' ? access.keyId : id}`,
+      command: retry,
     });
   }
   if (unconfirmed.length > 0) {
@@ -585,6 +597,9 @@ function leftBehind(
       text: 'macOS did not let the key of this server out of your Keychain. Delete it yourself:',
       command: `security delete-generic-password -s geniro.machine -a ${keyKept}`,
     });
+  }
+  if (signInsStay && parts.length > 0) {
+    parts.push({ text: SIGN_INS_STAY, command: null });
   }
   return parts.length === 0
     ? null

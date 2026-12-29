@@ -37,8 +37,6 @@ import {
 } from '../../machines/utils/stand-vendors';
 import type { AgentKind } from '../../runs/runs.types';
 import {
-  type LoginsForgotten,
-  LoginsForgottenSchema,
   type LoginsThere,
   LoginsThereSchema,
   type MachineSetups,
@@ -118,8 +116,6 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly turns = new Map<string, Promise<unknown>>();
   /** Sign-ins whose browser trip failed: the next one waits for a press. */
   private readonly unfinished = new Set<string>();
-  /** Machines being taken out of the list: nothing is given to them again. */
-  private readonly leaving = new Set<string>();
   private stopListening?: () => void;
   private timer: ReturnType<typeof setInterval> | null = null;
 
@@ -204,35 +200,12 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     await take(code);
   }
 
-  /** The user takes the machine out of Geniro: what this Mac gave it is erased there. */
-  async takeBack(machineId: string): Promise<LoginsForgotten> {
-    const link = this.links.require(machineId);
-    this.leaving.add(machineId);
-    const setup = this.setups.get(machineId);
-    if (setup !== undefined) {
-      endWaits(setup);
-      this.setups.delete(machineId);
-    }
-    return LoginsForgottenSchema.parse(
-      await this.client.json(link, {
-        method: 'DELETE',
-        path: '/v1/machine-intake/logins',
-        guest: false,
-      }),
-    );
-  }
-
   private linksChanged(): void {
     const known = new Set(this.links.all().map(({ id }) => id));
     for (const [id, setup] of this.setups) {
       if (!known.has(id)) {
         endWaits(setup);
         this.setups.delete(id);
-      }
-    }
-    for (const id of this.leaving) {
-      if (!known.has(id)) {
-        this.leaving.delete(id);
       }
     }
     for (const id of known) {
@@ -253,7 +226,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
 
   private start(machineId: string, what: 'all' | 'logins'): void {
     const link = this.links.open(machineId);
-    if (link === null || this.leaving.has(machineId)) {
+    if (link === null) {
       return;
     }
     const setup: Setup = this.setups.get(machineId) ?? {

@@ -36,7 +36,7 @@ export interface MachineWay {
   /** `input` goes to the command's stdin, never onto a command line. */
   run: (
     command: string,
-    options: { signal: AbortSignal; input?: string },
+    options: { signal: AbortSignal; input?: string; timeoutMs?: number },
   ) => Promise<string>;
   tunnel: (
     remotePort: number,

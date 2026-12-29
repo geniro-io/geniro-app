@@ -1,4 +1,5 @@
 import type { Machine, MachineKind } from '../../shared/machines';
+import type { ServerSignIns } from './machine-answers';
 import type { MachineWay } from './machine-way';
 
 export type NewMachine = Omit<Machine, 'id'>;
@@ -14,6 +15,8 @@ export interface AccessLeft {
   command: string | null;
   /** The key of this Mac could not be erased here. */
   keyKept: boolean;
+  /** What the machine said of the sign-ins it was given; null when it did not say. */
+  signIns: ServerSignIns | null;
 }
 
 /**

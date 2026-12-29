@@ -735,6 +735,8 @@ export function createPreloadStub(
         accessCommand: null,
         keyKept: null,
         signInsLeft: false,
+        signInsStay: false,
+        signInsProblem: null,
         notErased: [],
         unconfirmed: [],
       });

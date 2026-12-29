@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
+import { MainOnlyGuard } from '../../auth/main-only.guard';
 import { environment } from '../../environments';
 import { AgentsModule } from '../agents/agents.module';
 import { ProcessRegistry } from '../agents/services/process-registry';
@@ -30,6 +31,7 @@ const OWN_PAGE = /^http:\/\/(127\.0\.0\.1|\[::1\]):\d+\/start\/[0-9a-f]{32}$/;
   controllers: [MachineSetupController, MachineIntakeController],
   providers: [
     DesktopOnlyGuard,
+    MainOnlyGuard,
     MachineClock,
     MachineLogins,
     MachineSetup,

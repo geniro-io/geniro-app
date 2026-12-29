@@ -49,11 +49,15 @@ export class SshWay implements MachineWay {
 
   async run(
     command: string,
-    { signal, input = '' }: { signal: AbortSignal; input?: string },
+    {
+      signal,
+      input = '',
+      timeoutMs = RUN_TIMEOUT_MS,
+    }: { signal: AbortSignal; input?: string; timeoutMs?: number },
   ): Promise<string> {
     const entry = await enterWith(this.door.access, this.keyring, signal);
     try {
-      return await this.runIn(entry, command, input, signal);
+      return await this.runIn(entry, command, { input, signal, timeoutMs });
     } finally {
       entry.leave();
     }
@@ -62,8 +66,11 @@ export class SshWay implements MachineWay {
   private runIn(
     entry: SshEntry,
     command: string,
-    input: string,
-    signal: AbortSignal,
+    {
+      input,
+      signal,
+      timeoutMs,
+    }: { input: string; signal: AbortSignal; timeoutMs: number },
   ): Promise<string> {
     return new Promise((resolve, reject) => {
       const { child, said } = this.spawn(
@@ -81,7 +88,7 @@ export class SshWay implements MachineWay {
       const timer = setTimeout(() => {
         timedOut = true;
         child.kill('SIGKILL');
-      }, RUN_TIMEOUT_MS);
+      }, timeoutMs);
       child.on('error', (error) => {
         clearTimeout(timer);
         reject(error);

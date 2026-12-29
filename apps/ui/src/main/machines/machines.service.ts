@@ -37,7 +37,7 @@ const TICK_MS = 5_000;
 const OFF = 'Remote work is off in Settings → General.';
 const REMOVED = 'This machine is not in the list any more.';
 const NO_GIT_IDENTITY =
-  'Set your git name and email on this machine. Until then Geniro there cannot commit what an agent left unfinished, and keeps every copy it is in.';
+  'Set your git name and email on this machine. Until then Geniro cannot commit unfinished work there, and keeps the copy that holds it.';
 /** Asks for both, so the command is pasted as it stands. */
 const SET_GIT_IDENTITY =
   'printf "Name: "; read -r name; printf "Email: "; read -r email; git config --global user.name "$name" && git config --global user.email "$email"';

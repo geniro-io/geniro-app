@@ -998,7 +998,7 @@ describe('the stand home', () => {
       mkdirSync(folder, { recursive: true });
       prepareStandKeychain(profile, true);
       assert.equal(existsSync(folder), true);
-      writeFileSync(join(folder, '.geniro-stand'), '');
+      writeFileSync(join(folder, 'stand.keychain-db'), '');
       prepareStandKeychain(profile, true);
       assert.equal(existsSync(folder), false);
     });

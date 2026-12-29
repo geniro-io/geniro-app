@@ -299,10 +299,10 @@ export const accessKeyNameSchema = z
 export const accessKeyRightSchema = z.enum(ACCESS_KEY_RIGHTS);
 export const accessKeyIdSchema = z.uuid();
 
-/** The address is judged by the service, which has a sentence for a wrong one. */
 export const folderMethodSchema = z.enum(FOLDER_METHODS);
 export const folderArgsSchema = z.array(z.unknown()).max(6);
 
+/** What was pasted is judged by the provider, which has a sentence for a wrong one. */
 export const addMachineSchema = z.strictObject({
   line: z.string().trim().min(1).max(MACHINE_LINE_MAX),
   address: z.string().trim().min(1).max(MACHINE_ADDRESS_MAX).nullable(),

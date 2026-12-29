@@ -442,26 +442,29 @@ export function removeStandLogins(profile) {
 export function prepareStandKeychain(profile, realAgents) {
   const home = standHomeDir(profile);
   const folder = join(home, 'Library', 'Keychains');
-  const mark = join(folder, '.geniro-stand');
+  // Under macOS's own name for it, login.keychain-db, it could not be unlocked again.
+  const keychain = join(folder, 'stand.keychain-db');
+  const preferences = join(home, 'Library', 'Preferences');
   if (realAgents) {
-    if (existsSync(mark)) {
+    if (existsSync(keychain)) {
       rmSync(folder, { recursive: true, force: true });
+      rmSync(join(preferences, 'com.apple.security.plist'), { force: true });
     }
     return;
   }
-  const keychain = join(folder, 'login.keychain-db');
   const security = (...args) =>
     execFileSync('/usr/bin/security', [...args, keychain], {
       env: { ...process.env, HOME: home },
       stdio: 'ignore',
       timeout: 10_000,
     });
-  if (!existsSync(mark)) {
+  if (!existsSync(keychain)) {
     mkdirSync(folder, { recursive: true });
-    security('create-keychain', '-p', '');
-    writeFileSync(mark, '');
+    mkdirSync(preferences, { recursive: true });
+    security('create-keychain', '-p', 'stand');
+    security('default-keychain', '-d', 'user', '-s');
   }
-  security('unlock-keychain', '-p', '');
+  security('unlock-keychain', '-p', 'stand');
   security('set-keychain-settings');
 }
 

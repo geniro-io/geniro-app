@@ -126,12 +126,53 @@ describe('following a chat', () => {
     expect(presence.connected).toBe(0);
   });
 
+  it('never says a turn ended while a row of it is still being written, whichever was written first', async () => {
+    const [slow, quick] = [await seqs.reserve(RUN), await seqs.reserve(RUN)];
+    status = 'completed';
+    put(quick, 'the end');
+    const hangUp = new AbortController();
+    const told: unknown[] = [];
+    const reading = (async () => {
+      for await (const frame of events.follow(RUN, -1, hangUp.signal)) {
+        told.push(frame.kind === 'event' ? textsOf([frame])[0] : frame.kind);
+        if (told.length === 4) {
+          hangUp.abort();
+        }
+      }
+    })();
+    const page = events.page(RUN, -1, 50);
+
+    await vi.waitFor(() => expect(told).toEqual(['state']));
+    put(slow, 'the answer');
+    await reading;
+
+    expect(told).toEqual(['state', 'the answer', 'the end', 'state']);
+    expect(await page).toMatchObject({
+      events: [{ data: { text: 'the answer' } }, { data: { text: 'the end' } }],
+      next: null,
+    });
+  });
+
+  it('says there is more when a row takes too long, so nobody takes the reading for the whole', async () => {
+    vi.useFakeTimers();
+    const [quick] = [await seqs.reserve(RUN), await seqs.reserve(RUN)];
+    put(quick, 'the answer');
+
+    const page = events.page(RUN, -1, 50);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(await page).toMatchObject({
+      events: [{ data: { text: 'the answer' } }],
+      next: quick,
+    });
+  });
+
   it('says a turn ended only after everything said in it', async () => {
-    const seq = await seqs.reserve(RUN);
     const hangUp = new AbortController();
     const frames = events.follow(RUN, -1, hangUp.signal);
     await frames.next();
     await frames.next();
+    const seq = await seqs.reserve(RUN);
     const next = frames.next();
     status = 'completed';
     put(seq, 'the answer');

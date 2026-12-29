@@ -20,6 +20,12 @@ const ROWS_PER_READ = 200;
 /** Under the 30 s of silence after which the gateway drops a connection. */
 const KEEPALIVE_MS = 15_000;
 
+/** How often a row that is being written is looked for, beside the word of its writer. */
+const WRITING_POLL_MS = 250;
+
+/** How long a reading waits for a row that is being written, before it says that there is more. */
+const WRITING_WAIT_MS = 5_000;
+
 /** One frame of a followed chat: its state, a numbered event, or a sign of life. */
 export type FollowFrame =
   | { kind: 'state'; state: ExternalState }
@@ -44,14 +50,37 @@ export class ExternalEventsService {
     after: number,
     limit: number,
   ): Promise<{ events: NumberedEvent[]; next: number | null }> {
+    const cursor = { seq: after };
     const events: NumberedEvent[] = [];
-    for await (const event of this.eventsAfter(runId, { seq: after })) {
+    await this.written(runId);
+    const whole = !this.seqs.isWriting(runId);
+    for await (const event of this.eventsAfter(runId, cursor)) {
       if (events.length === limit) {
         return { events, next: events.at(-1)!.seq };
       }
       events.push(event);
     }
-    return { events, next: null };
+    return { events, next: whole ? null : cursor.seq };
+  }
+
+  /** Waits for the rows that have a number and are not down yet, though not for a writer that takes too long. */
+  private async written(runId: string): Promise<void> {
+    if (!this.seqs.isWriting(runId)) {
+      return;
+    }
+    const changes = new Changes();
+    const listening = this.bus
+      .all()
+      .pipe(filter((event) => event.runId === runId))
+      .subscribe(() => changes.note());
+    const until = Date.now() + WRITING_WAIT_MS;
+    try {
+      while (this.seqs.isWriting(runId) && Date.now() < until) {
+        await changes.after(changes.count, WRITING_POLL_MS);
+      }
+    } finally {
+      listening.unsubscribe();
+    }
   }
 
   /** Null once the chat is gone. */
@@ -81,7 +110,8 @@ export class ExternalEventsService {
   /**
    * The state first, then every event after `after`, then the state again once
    * none is left: a reader that waits for the turn to end takes a settled state
-   * only from the second one on. Open until `signal` aborts or the chat is gone.
+   * only from the second one on. A row still being written may belong to that
+   * turn, so no state overtakes one. Open until `signal` aborts or the chat is gone.
    */
   async *follow(
     runId: string,
@@ -108,6 +138,7 @@ export class ExternalEventsService {
       }
       yield { kind: 'state', state: told };
       let caughtUp = false;
+      let polls = 0;
       while (!signal.aborted) {
         const seen = changes.count;
         const state = await this.state(runId);
@@ -121,6 +152,15 @@ export class ExternalEventsService {
           }
         }
         if (changes.count !== seen) {
+          continue;
+        }
+        if (this.seqs.isWriting(runId)) {
+          // A write that failed tells nobody, so it is asked for as well.
+          await changes.after(seen, WRITING_POLL_MS);
+          polls += 1;
+          if (polls % (KEEPALIVE_MS / WRITING_POLL_MS) === 0) {
+            yield { kind: 'alive' };
+          }
           continue;
         }
         if (!caughtUp || JSON.stringify(state) !== JSON.stringify(told)) {

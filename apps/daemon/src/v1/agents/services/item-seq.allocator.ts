@@ -141,6 +141,12 @@ export class ItemSeqAllocator {
     return through;
   }
 
+  /** Whether some row of the run was given its number and is still being written. */
+  isWriting(runId: string): boolean {
+    const tail = this.reservedThrough(runId);
+    return this.writtenThrough(runId, tail) < tail;
+  }
+
   private async allocate(runId: string, count: number): Promise<number> {
     // The database is consulted ONCE per run per daemon launch. After that the
     // tail is ahead of (or equal to) what is committed — a row may still be in

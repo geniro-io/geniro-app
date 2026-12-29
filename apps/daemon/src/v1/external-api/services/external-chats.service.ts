@@ -144,13 +144,11 @@ export class ExternalChatsService {
     chatId: string,
     { after, limit }: ReadExternalChatQuery,
   ): Promise<ExternalChatReading> {
+    // Before the rows: a turn it says is over has all of them below.
+    const chat = await this.wireOf(chatId);
     await this.require(chatId);
     const page = await this.events.page(chatId, after, limit);
-    return {
-      chat: await this.wireOf(chatId),
-      waiting: this.events.waiting(chatId),
-      ...page,
-    };
+    return { chat, waiting: this.events.waiting(chatId), ...page };
   }
 
   /** The chat, or `404 CHAT_NOT_FOUND`: a team's run and Geniro's own chats are none of a program's. */

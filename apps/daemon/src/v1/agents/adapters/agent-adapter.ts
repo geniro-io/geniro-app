@@ -2812,9 +2812,11 @@ export abstract class AgentAdapter {
    */
   protected inheritedEnv(): Record<string, string> {
     const env: Record<string, string> = {};
+    const login = this.machineLogin();
+    const outranked = login instanceof MachineLogin ? login.outranked() : [];
     for (const key of this.getConfig().auth.inheritedEnvKeys) {
       const value = process.env[key];
-      if (value) {
+      if (value && !outranked.includes(key)) {
         env[key] = value;
       }
     }

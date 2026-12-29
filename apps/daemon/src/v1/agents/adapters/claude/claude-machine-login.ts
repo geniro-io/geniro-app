@@ -42,6 +42,7 @@ export class ClaudeMachineLogin extends MachineLogin<ClaudeGrant> {
   readonly title = 'Claude';
   readonly lacks = 'claude.ai connectors';
   protected readonly grantSchema = grantSchema;
+  protected override readonly outranking = [TOKEN_ENV];
 
   constructor(
     tools: MachineLoginTools,

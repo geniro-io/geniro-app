@@ -2,8 +2,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ClaudeAdapter } from './claude.adapter';
 import {
   ClaudeMachineLogin,
   type SetupTokenRunner,
@@ -82,5 +83,30 @@ describe('ClaudeMachineLogin', () => {
     expect(await mac.offer()).toMatchObject({ kind: 'ready' });
     await mac.refused(mark);
     expect(await mac.offer()).toMatchObject({ kind: 'ask' });
+  });
+
+  describe('where the service was started with a token of its own', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    class Started extends ClaudeAdapter {
+      token(): string | undefined {
+        return this.inheritedEnv().CLAUDE_CODE_OAUTH_TOKEN;
+      }
+    }
+
+    it('starts Claude with it only until the server is signed in another way', async () => {
+      vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'token-of-server-env');
+      const server = login(printing(), { windowless: true });
+      const claude = new Started({ login: () => server });
+      expect(claude.token()).toBe('token-of-server-env');
+      await server.ownedHere();
+      expect(claude.token()).toBeUndefined();
+
+      const given = login(printing(), { windowless: true });
+      await given.accept({ token: TOKEN, until: '2027-12-01T00:00:00.000Z' });
+      expect(new Started({ login: () => given }).token()).toBeUndefined();
+
+      expect(new Started().token()).toBe('token-of-server-env');
+    });
   });
 });

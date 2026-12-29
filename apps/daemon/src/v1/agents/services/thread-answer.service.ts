@@ -239,7 +239,10 @@ export class ThreadAnswerService {
    * What the thread's newest turn ended with. A reading that fails says
    * nothing: no text, and an ending that is news.
    */
-  async endingOf(runId: string): Promise<ThreadEnding> {
+  async endingOf(
+    runId: string,
+    maxChars = NOTICE_MAX_CHARS,
+  ): Promise<ThreadEnding> {
     try {
       const reading = (await this.read([runId])).get(runId);
       if (reading === undefined) {
@@ -266,8 +269,7 @@ export class ThreadAnswerService {
         ? (reading.answer?.text ?? null)
         : wordsSince(reading, from);
       return {
-        text:
-          text === null ? null : redactSecrets(text).slice(0, NOTICE_MAX_CHARS),
+        text: text === null ? null : redactSecrets(text).slice(0, maxChars),
         quiet,
         answered: reading.declared,
       };

@@ -44,7 +44,7 @@ import { createCliUpdateService } from './cli-update-service';
 import { createConfigProfileDir } from './config-profile-dir';
 import { notifyDaemonStarting } from './daemon-ready-notify';
 import type { DaemonSupervisor } from './daemon-supervisor';
-import { readFinishedScheduleFires } from './finished-schedule-fires';
+import { readFinishedFires } from './finished-fires';
 import { readFinishedTasks } from './finished-tasks';
 import {
   readChangesSince,
@@ -1209,7 +1209,7 @@ export function registerIpc(
     const daemon = supervisor.getHandle();
     return daemon === null
       ? Promise.resolve(null)
-      : readFinishedScheduleFires(daemon, fireIds);
+      : readFinishedFires(daemon, fireIds);
   };
   handle(IPC.nudgeSchedules, ALLOW_REMOTELY, () => {
     nudgeSchedules?.();

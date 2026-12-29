@@ -7456,6 +7456,114 @@ export interface CreateTeamOfAgentsDtoTeamMemberRef {
 /**
  * 
  * @export
+ * @interface CreateTriggerDto
+ */
+export interface CreateTriggerDto {
+    /**
+     * 
+     * @type {TriggerSource}
+     * @memberof CreateTriggerDto
+     */
+    source: TriggerSource;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDto
+     */
+    place: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDto
+     */
+    placeName: string;
+    /**
+     * 
+     * @type {CreateTriggerDtoTarget}
+     * @memberof CreateTriggerDto
+     */
+    target?: CreateTriggerDtoTarget;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CreateTriggerDto
+     */
+    enabled?: boolean;
+}
+
+
+/**
+ * Who runs it; anything left out falls back to the project. Approval defaults to ask
+ * @export
+ * @interface CreateTriggerDtoTarget
+ */
+export interface CreateTriggerDtoTarget {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof CreateTriggerDtoTarget
+     */
+    agentKind?: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDtoTarget
+     */
+    teamSlug?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDtoTarget
+     */
+    agentId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDtoTarget
+     */
+    model?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDtoTarget
+     */
+    effort?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDtoTarget
+     */
+    contextWindow?: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof CreateTriggerDtoTarget
+     */
+    modelParameters?: { [key: string]: string; };
+    /**
+     * 
+     * @type {ChatApprovalMode}
+     * @memberof CreateTriggerDtoTarget
+     */
+    approval?: ChatApprovalMode | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateTriggerDtoTarget
+     */
+    configDir?: string | null;
+}
+
+
+/**
+ * 
+ * @export
  * @interface CreateUserItemDto
  */
 export interface CreateUserItemDto {
@@ -8361,6 +8469,62 @@ export interface DueScheduleFiresDto {
      * @memberof DueScheduleFiresDto
      */
     anyEnabled: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface DueTriggerStart
+ */
+export interface DueTriggerStart {
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    startId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    triggerId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    folder: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DueTriggerStart
+     */
+    branch: string;
+}
+/**
+ * 
+ * @export
+ * @interface DueTriggerStartsDto
+ */
+export interface DueTriggerStartsDto {
+    /**
+     * 
+     * @type {Array<DueTriggerStart>}
+     * @memberof DueTriggerStartsDto
+     */
+    starts: Array<DueTriggerStart>;
+    /**
+     * Whether a message can still come in: Electron main holds the daemon open while it can
+     * @type {boolean}
+     * @memberof DueTriggerStartsDto
+     */
+    listening: boolean;
 }
 /**
  * 
@@ -9418,6 +9582,32 @@ export interface FinishedTasksDto {
      * @memberof FinishedTasksDto
      */
     taskIds: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface FinishedTriggerWorktreesDto
+ */
+export interface FinishedTriggerWorktreesDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedTriggerWorktreesDto
+     */
+    finished: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface FinishedTriggerWorktreesQueryDto
+ */
+export interface FinishedTriggerWorktreesQueryDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedTriggerWorktreesQueryDto
+     */
+    startIds: Array<string>;
 }
 /**
  * 
@@ -13975,7 +14165,8 @@ export const LibraryPlaceKindEnum = {
     Project: 'project',
     Task: 'task',
     Schedule: 'schedule',
-    RunConfig: 'run-config'
+    RunConfig: 'run-config',
+    Trigger: 'trigger'
 } as const;
 export type LibraryPlaceKindEnum = typeof LibraryPlaceKindEnum[keyof typeof LibraryPlaceKindEnum];
 
@@ -26411,6 +26602,25 @@ export interface SaveSavedAgentDto {
 /**
  * 
  * @export
+ * @interface SaveSlackTokensDto
+ */
+export interface SaveSlackTokensDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof SaveSlackTokensDto
+     */
+    appToken: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SaveSlackTokensDto
+     */
+    botToken: string;
+}
+/**
+ * 
+ * @export
  * @interface SaveSurfaceDraftsDto
  */
 export interface SaveSurfaceDraftsDto {
@@ -28790,6 +29000,172 @@ export interface ShellOutputDto {
 /**
  * 
  * @export
+ * @interface SlackChannel
+ */
+export interface SlackChannel {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackChannel
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackChannel
+     */
+    name: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SlackChannel
+     */
+    _private: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SlackChannelsDto
+ */
+export interface SlackChannelsDto {
+    /**
+     * 
+     * @type {Array<SlackChannel>}
+     * @memberof SlackChannelsDto
+     */
+    channels: Array<SlackChannel>;
+}
+
+/**
+ * 
+ * @export
+ */
+export const SlackState = {
+    None: 'none',
+    Connecting: 'connecting',
+    Connected: 'connected',
+    Offline: 'offline',
+    Failed: 'failed'
+} as const;
+export type SlackState = typeof SlackState[keyof typeof SlackState];
+
+/**
+ * 
+ * @export
+ * @interface SlackStatusDto
+ */
+export interface SlackStatusDto {
+    /**
+     * `offline` is tried again by itself, `failed` waits for the user
+     * @type {SlackState}
+     * @memberof SlackStatusDto
+     */
+    state: SlackState;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDto
+     */
+    problem: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof SlackStatusDto
+     */
+    sharedWithAnother: boolean;
+    /**
+     * 
+     * @type {SlackStatusDtoWorkspace}
+     * @memberof SlackStatusDto
+     */
+    workspace: SlackStatusDtoWorkspace | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDto
+     */
+    botName: string | null;
+    /**
+     * 
+     * @type {SlackStatusDtoOwner}
+     * @memberof SlackStatusDto
+     */
+    owner: SlackStatusDtoOwner | null;
+    /**
+     * 
+     * @type {SlackStatusDtoCode}
+     * @memberof SlackStatusDto
+     */
+    code: SlackStatusDtoCode | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDto
+     */
+    createAppUrl: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SlackStatusDtoCode
+ */
+export interface SlackStatusDtoCode {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoCode
+     */
+    value: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoCode
+     */
+    expiresAt: string;
+}
+/**
+ * 
+ * @export
+ * @interface SlackStatusDtoOwner
+ */
+export interface SlackStatusDtoOwner {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoOwner
+     */
+    userId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoOwner
+     */
+    boundAt: string;
+}
+/**
+ * 
+ * @export
+ * @interface SlackStatusDtoWorkspace
+ */
+export interface SlackStatusDtoWorkspace {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoWorkspace
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackStatusDtoWorkspace
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
  * @interface SpeechConfigAckDto
  */
 export interface SpeechConfigAckDto {
@@ -29978,6 +30354,49 @@ export interface StartThreadRunDto {
      * @memberof StartThreadRunDto
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+}
+/**
+ * 
+ * @export
+ * @interface StartTriggerRunDto
+ */
+export interface StartTriggerRunDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTriggerRunDto
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof StartTriggerRunDto
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTriggerRunDto
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTriggerRunDto
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof StartTriggerRunDto
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTriggerRunDto
+     */
+    branch: string | null;
 }
 /**
  * 
@@ -35159,6 +35578,112 @@ export type TranscribeSpeechDtoLanguageEnum = typeof TranscribeSpeechDtoLanguage
 /**
  * 
  * @export
+ * @interface Trigger
+ */
+export interface Trigger {
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    id: string;
+    /**
+     * 
+     * @type {TriggerSource}
+     * @memberof Trigger
+     */
+    source: TriggerSource;
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    projectId: string;
+    /**
+     * The channel it listens in, or `direct` for direct messages
+     * @type {string}
+     * @memberof Trigger
+     */
+    place: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    placeName: string;
+    /**
+     * 
+     * @type {ScheduleTarget}
+     * @memberof Trigger
+     */
+    target: ScheduleTarget;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof Trigger
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof Trigger
+     */
+    createdAt: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface TriggerRunStartedDto
+ */
+export interface TriggerRunStartedDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TriggerRunStartedDto
+     */
+    runId: string;
+}
+
+/**
+ * 
+ * @export
+ */
+export const TriggerSource = {
+    Slack: 'slack'
+} as const;
+export type TriggerSource = typeof TriggerSource[keyof typeof TriggerSource];
+
+/**
+ * 
+ * @export
+ * @interface TriggerStartFailedDto
+ */
+export interface TriggerStartFailedDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TriggerStartFailedDto
+     */
+    reason: string;
+}
+/**
+ * 
+ * @export
+ * @interface TriggersDto
+ */
+export interface TriggersDto {
+    /**
+     * 
+     * @type {Array<Trigger>}
+     * @memberof TriggersDto
+     */
+    triggers: Array<Trigger>;
+}
+/**
+ * 
+ * @export
  * @interface TrustFolderDto
  */
 export interface TrustFolderDto {
@@ -36090,6 +36615,43 @@ export interface UpdateTaskDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface UpdateTriggerDto
+ */
+export interface UpdateTriggerDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTriggerDto
+     */
+    projectId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTriggerDto
+     */
+    place?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UpdateTriggerDto
+     */
+    placeName?: string;
+    /**
+     * 
+     * @type {CreateTriggerDtoTarget}
+     * @memberof UpdateTriggerDto
+     */
+    target?: CreateTriggerDtoTarget;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof UpdateTriggerDto
+     */
+    enabled?: boolean;
+}
 /**
  * 
  * @export

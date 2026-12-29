@@ -1,0 +1,100 @@
+import { randomInt } from 'node:crypto';
+
+import { Injectable } from '@nestjs/common';
+
+import { safeEqual } from '../../../auth/safe-equal';
+import { TriggerOwnerDao } from '../dao/trigger-owner.dao';
+import { TriggerOwner } from '../entity/trigger-owner.entity';
+import type { TriggerSender, TriggerSource } from '../triggers.types';
+import { TriggerEventBus } from './trigger-events.bus';
+
+export const OWNER_CODE_TTL_MS = 10 * 60_000;
+/** No letter or digit that reads as another one. */
+const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const CODE_LENGTH = 10;
+
+export interface OwnerCode {
+  value: string;
+  expiresAt: Date;
+}
+
+/**
+ * Who may start, steer and answer agents from a source. Every message and
+ * every button press is judged by {@link admits} and by nothing else.
+ */
+@Injectable()
+export class TriggerSendersService {
+  private readonly codes = new Map<TriggerSource, OwnerCode>();
+
+  constructor(
+    private readonly owners: TriggerOwnerDao,
+    private readonly events: TriggerEventBus,
+  ) {}
+
+  ownerOf(source: TriggerSource): Promise<TriggerOwner | null> {
+    return this.owners.of(source);
+  }
+
+  async admits(source: TriggerSource, sender: TriggerSender): Promise<boolean> {
+    const owner = await this.owners.of(source);
+    return (
+      owner !== null &&
+      owner.userId === sender.userId &&
+      owner.workspaceId === sender.workspaceId
+    );
+  }
+
+  /** The code whose sender becomes the owner; null once it ran out or was used. */
+  codeOf(source: TriggerSource): OwnerCode | null {
+    const code = this.codes.get(source);
+    if (code === undefined || code.expiresAt.getTime() <= Date.now()) {
+      this.codes.delete(source);
+      return null;
+    }
+    return code;
+  }
+
+  issueCode(source: TriggerSource): OwnerCode {
+    const code = {
+      value: Array.from(
+        { length: CODE_LENGTH },
+        () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)],
+      ).join(''),
+      expiresAt: new Date(Date.now() + OWNER_CODE_TTL_MS),
+    };
+    this.codes.set(source, code);
+    this.events.publish();
+    return code;
+  }
+
+  /** Make the sender of the standing code the owner; the code is spent by it. */
+  async claim(
+    source: TriggerSource,
+    sender: TriggerSender,
+    text: string,
+  ): Promise<boolean> {
+    const code = this.codeOf(source);
+    if (
+      code === null ||
+      !safeEqual(text.toUpperCase().replace(/[\s-]/g, ''), code.value)
+    ) {
+      return false;
+    }
+    this.codes.delete(source);
+    await this.owners.remove(source);
+    await this.owners.bind(
+      Object.assign(new TriggerOwner(), {
+        source,
+        ...sender,
+        boundAt: new Date(),
+      }),
+    );
+    this.events.publish();
+    return true;
+  }
+
+  async forget(source: TriggerSource): Promise<void> {
+    this.codes.delete(source);
+    await this.owners.remove(source);
+  }
+}

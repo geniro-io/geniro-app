@@ -21,6 +21,7 @@ import { SuggestedRepliesModule } from '../suggested-replies/suggested-replies.m
 import { SystemAnalysisModule } from '../system-analysis/system-analysis.module';
 import { TasksModule } from '../tasks/tasks.module';
 import { TeamsModule } from '../teams/teams.module';
+import { TriggersModule } from '../triggers/triggers.module';
 import { NotificationsGateway } from './gateways/notifications.gateway';
 import { WsPresenceService } from './services/ws-presence.service';
 
@@ -67,6 +68,7 @@ import { WsPresenceService } from './services/ws-presence.service';
     SystemAnalysisModule,
     CommandCenterModule,
     SchedulesModule,
+    TriggersModule,
     TeamsModule,
     SuggestedRepliesModule,
   ],

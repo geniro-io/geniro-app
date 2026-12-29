@@ -9258,6 +9258,7 @@ export class TeamExecutorService
           // Already decided from this member's adapter — the registry never
           // re-derives it (`PendingApproval.question`).
           question: isQuestion,
+          agentCall: true,
           respond: (allow, answer, pickedOptionId) => {
             openCards.delete(cardId);
             // A gateway grant is Geniro's to keep, not the CLI's.

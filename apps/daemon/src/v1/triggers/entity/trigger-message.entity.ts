@@ -1,0 +1,45 @@
+import { randomUUID } from 'node:crypto';
+
+import { DateTimeType } from '@mikro-orm/core';
+import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { TimestampsEntity } from '@packages/mikroorm';
+
+/**
+ * Opens the id of a start, which names its worktree beside those of schedule
+ * fires. TWIN: `TRIGGER_START_PREFIX` in `apps/ui/src/main/trigger-conductor.ts`.
+ */
+export const TRIGGER_START_PREFIX = 'msg-';
+
+/** `stale` waits for its sender's word, `queued` for its chat, `starting` has been taken by the start. */
+export type TriggerMessageState =
+  'stale' | 'queued' | 'starting' | 'delivered' | 'skipped' | 'failed';
+
+/** One message of the owner's, kept until its chat has it. */
+@Entity({ tableName: 'trigger_messages' })
+export class TriggerMessage extends TimestampsEntity {
+  @PrimaryKey({ type: 'string' })
+  id: string = `${TRIGGER_START_PREFIX}${randomUUID()}`;
+
+  @Property({ type: 'string', index: true })
+  threadId!: string;
+
+  /** The source's own id of the event, which it sends again when it hears no answer. */
+  @Property({ type: 'string', unique: true })
+  externalId!: string;
+
+  @Property({ type: 'text' })
+  text!: string;
+
+  @Property({ type: DateTimeType })
+  sentAt!: Date;
+
+  @Property({ type: 'string', index: true })
+  state!: TriggerMessageState;
+
+  /** Whether its sender was asked, once it is `stale`. */
+  @Property({ type: 'boolean', default: false })
+  asked: boolean = false;
+
+  @Property({ type: 'text', nullable: true })
+  reason: string | null = null;
+}

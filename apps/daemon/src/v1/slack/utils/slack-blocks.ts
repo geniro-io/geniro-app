@@ -1,0 +1,227 @@
+import type { CardQuestion } from '../../agents/adapters/adapter.types';
+import type { PressAction, TriggerView } from '../../triggers/triggers.types';
+import { clip, escapeSlack, withoutMentions } from './slack-text';
+
+/** Slack's own limits for a block. */
+const SECTION_MAX = 3000;
+const LABEL_MAX = 75;
+const BUTTONS_MAX = 25;
+const OPTIONS_MAX = 100;
+const BLOCKS_MAX = 50;
+/** Slack allows 12,000 characters of Markdown in one message. */
+const ANSWER_MAX = 11_500;
+const REQUEST_MAX = 2900;
+const PREVIEW_MAX = 150;
+
+const ACTION = /^geniro:(allow|deny|run|skip|send|pick)(?::(\d{1,3}))?$/;
+const QUESTION_BLOCK = 'question:';
+const SELECT = 'geniro:select';
+
+export interface SlackMessage {
+  /** What a notification shows. */
+  text: string;
+  blocks: object[];
+}
+
+export function slackMessage(view: TriggerView, direct: boolean): SlackMessage {
+  switch (view.kind) {
+    case 'note':
+      return message(view.text, [section(view.text)]);
+    case 'answer': {
+      const text = withoutMentions(view.text);
+      return message(view.text, [
+        { type: 'markdown', text: clip(text, ANSWER_MAX) },
+        ...(text.length > ANSWER_MAX
+          ? [section('The rest of the answer is in Geniro.')]
+          : []),
+      ]);
+    }
+    case 'permission':
+      return message(`The agent asks to use ${view.toolName}`, [
+        section(`The agent asks to use ${view.toolName}:`),
+        {
+          type: 'rich_text',
+          elements: [
+            {
+              type: 'rich_text_preformatted',
+              elements: [{ type: 'text', text: view.request }],
+            },
+          ],
+        },
+        actions([
+          button('Allow', 'geniro:allow', view.cardId, 'primary'),
+          button('Deny', 'geniro:deny', view.cardId, 'danger'),
+        ]),
+      ]);
+    case 'stale':
+      return message('A message waited while Geniro was away', [
+        section(
+          `This came while Geniro was away, so it was not run: “${clip(view.text, 300)}”\nRun it now?`,
+        ),
+        actions([
+          button('Run', 'geniro:run', view.cardId, 'primary'),
+          button('Skip', 'geniro:skip', view.cardId),
+        ]),
+      ]);
+    case 'question':
+      return message(
+        `The agent asks: ${view.questions[0]?.question ?? ''}`,
+        questionBlocks(view.cardId, view.questions, direct),
+      );
+  }
+}
+
+/** Whether the view can be shown whole and pressed; a request is never cut. */
+export function fitsSlack(view: TriggerView): boolean {
+  if (view.kind === 'permission') {
+    return view.request.length <= REQUEST_MAX && view.toolName.length <= 200;
+  }
+  if (view.kind !== 'question') {
+    return true;
+  }
+  const most = asksOnce(view.questions) ? BUTTONS_MAX : OPTIONS_MAX;
+  return (
+    view.questions.length < BLOCKS_MAX &&
+    view.questions.every(
+      (question) =>
+        question.options.length <= most &&
+        questionText(question).length <= SECTION_MAX,
+    )
+  );
+}
+
+/** What a press on one of the buttons above says; null for anything else, a choice not sent yet included. */
+export function pressOf(
+  actionId: string,
+  values: Record<string, Record<string, unknown>>,
+): PressAction | null {
+  const [, kind, option] = ACTION.exec(actionId) ?? [];
+  switch (kind) {
+    case 'allow':
+    case 'deny':
+    case 'run':
+    case 'skip':
+      return { kind };
+    case 'pick':
+      return { kind: 'answer', picks: [[Number(option)]] };
+    case 'send':
+      return { kind: 'answer', picks: picksOf(values) };
+    default:
+      return null;
+  }
+}
+
+function questionBlocks(
+  cardId: string,
+  questions: readonly CardQuestion[],
+  direct: boolean,
+): object[] {
+  if (!asksOnce(questions)) {
+    return [
+      ...questions.map((question, index) => ({
+        ...section(questionText(question)),
+        block_id: `${QUESTION_BLOCK}${index}`,
+        accessory: {
+          type: question.multiSelect ? 'multi_static_select' : 'static_select',
+          action_id: SELECT,
+          placeholder: plain('Choose'),
+          options: question.options.map(({ label }, value) => ({
+            text: plain(clip(label, LABEL_MAX)),
+            value: String(value),
+          })),
+        },
+      })),
+      actions([button('Send answers', 'geniro:send', cardId, 'primary')]),
+    ];
+  }
+  const [question] = questions;
+  return [
+    section(questionText(question!)),
+    ...(question!.options.length === 0
+      ? []
+      : [
+          actions(
+            question!.options.map(({ label }, index) =>
+              button(label, `geniro:pick:${index}`, cardId),
+            ),
+          ),
+        ]),
+    {
+      type: 'context',
+      elements: [
+        plain(
+          `${question!.options.length === 0 ? 'Answer' : 'Or answer'} in this thread in your own words${direct ? '' : ', mentioning me'}.`,
+        ),
+      ],
+    },
+  ];
+}
+
+/** One question with one answer: its options are buttons, and a press is the answer. */
+function asksOnce(questions: readonly CardQuestion[]): boolean {
+  return (
+    questions.length === 1 &&
+    (!questions[0]!.multiSelect || questions[0]!.options.length === 0)
+  );
+}
+
+function questionText({ question, options }: CardQuestion): string {
+  const told = options.some(
+    ({ label, description }) =>
+      description !== null || label.length > LABEL_MAX,
+  );
+  return told
+    ? `${question}\n\n${options.map(({ label, description }) => `• ${label}${description === null ? '' : ` — ${description}`}`).join('\n')}`
+    : question;
+}
+
+function picksOf(values: Record<string, Record<string, unknown>>): number[][] {
+  const picks: number[][] = [];
+  for (const [block, state] of Object.entries(values)) {
+    if (!block.startsWith(QUESTION_BLOCK)) {
+      continue;
+    }
+    const chosen = state[SELECT] as
+      | {
+          selected_option?: { value?: unknown } | null;
+          selected_options?: { value?: unknown }[];
+        }
+      | undefined;
+    picks[Number(block.slice(QUESTION_BLOCK.length))] = [
+      ...(chosen?.selected_options ?? []),
+      ...(chosen?.selected_option ? [chosen.selected_option] : []),
+    ].map(({ value }) => Number(value));
+  }
+  return Array.from(picks, (pick) => pick ?? []);
+}
+
+function message(text: string, blocks: object[]): SlackMessage {
+  return { text: escapeSlack(clip(text, PREVIEW_MAX)), blocks };
+}
+
+function plain(text: string): object {
+  return { type: 'plain_text', text, emoji: false };
+}
+
+function section(text: string): object {
+  return { type: 'section', text: plain(clip(text, SECTION_MAX)) };
+}
+
+function actions(elements: object[]): object {
+  return { type: 'actions', elements };
+}
+
+function button(
+  label: string,
+  actionId: string,
+  value: string,
+  style?: 'primary' | 'danger',
+): object {
+  return {
+    type: 'button',
+    text: plain(clip(label, LABEL_MAX)),
+    action_id: actionId,
+    value,
+    ...(style === undefined ? {} : { style }),
+  };
+}

@@ -12,6 +12,7 @@ const KIND_WORDS: Record<LibraryPlace['kind'], string> = {
   task: 'Task',
   schedule: 'Scheduled task',
   'run-config': 'Saved setup',
+  trigger: 'Messages in',
 };
 
 /** The teams an agent is in, then everything else that names it. */

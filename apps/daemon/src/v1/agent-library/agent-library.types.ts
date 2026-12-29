@@ -148,6 +148,7 @@ export const LIBRARY_PLACE_KINDS = [
   'task',
   'schedule',
   'run-config',
+  'trigger',
 ] as const;
 
 export const LibraryPlaceSchema = z

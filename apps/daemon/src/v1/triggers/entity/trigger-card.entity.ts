@@ -1,0 +1,37 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  Entity,
+  PrimaryKey,
+  Property,
+  Unique,
+} from '@mikro-orm/decorators/legacy';
+import { TimestampsEntity } from '@packages/mikroorm';
+
+/** One request of an agent's shown at the source, until it is answered or closed. */
+@Entity({ tableName: 'trigger_cards' })
+@Unique({ properties: ['runId', 'requestId'] })
+export class TriggerCard extends TimestampsEntity {
+  /** What its buttons carry. */
+  @PrimaryKey({ type: 'string' })
+  id: string = randomUUID();
+
+  @Property({ type: 'string', index: true })
+  threadId!: string;
+
+  @Property({ type: 'string' })
+  runId!: string;
+
+  @Property({ type: 'string' })
+  requestId!: string;
+
+  @Property({ type: 'string' })
+  messageId!: string;
+
+  /** False for a request only Geniro's own screens answer. */
+  @Property({ type: 'boolean' })
+  answerable!: boolean;
+
+  @Property({ type: 'boolean', default: true })
+  open: boolean = true;
+}

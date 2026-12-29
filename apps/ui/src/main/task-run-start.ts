@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import type { CloudSource } from '../shared/contracts';
 import {
   type DaemonHandle,
   type GitStamp,
@@ -76,8 +75,6 @@ export interface RunTask {
    * on the branch that is out there. The daemon decides it.
    */
   checkout: boolean;
-  /** Its agent works in a vendor's cloud: nothing is cut here. The daemon decides it. */
-  inCloud?: boolean;
   /** The card's own worktree folder, when it has one. */
   worktreePath: string | null;
 }
@@ -107,8 +104,6 @@ export interface RunStartDeps {
    * changes nobody watched being made.
    */
   gitStamp: (dir: string) => Promise<GitStamp>;
-  /** What an agent in a cloud would start from in a project's folder; null while remote work is off. */
-  cloudBase: (folder: string) => Promise<CloudSource | null>;
   /** How many files of a checkout hold uncommitted changes, untracked ones included; null when git could not say. */
   changedFiles: (dir: string) => Promise<number | null>;
   /**
@@ -163,18 +158,12 @@ export async function prepareRunWorktree(
 export interface RunSnapshot extends RunSettings {
   startSha?: string;
   startDirty?: boolean;
-  /** Sent with every start: only the daemon knows whose agent it wakes. */
-  cloudSource?: CloudSource | null;
 }
 
 export async function runSnapshotOf(
   deps: Pick<
     RunStartDeps,
-    | 'customInstructions'
-    | 'replyLanguage'
-    | 'agentOptions'
-    | 'gitStamp'
-    | 'cloudBase'
+    'customInstructions' | 'replyLanguage' | 'agentOptions' | 'gitStamp'
   >,
   dir: string,
 ): Promise<RunSnapshot> {
@@ -183,13 +172,9 @@ export async function runSnapshotOf(
     replyLanguage: deps.replyLanguage(),
     agentOptions: deps.agentOptions(),
   });
-  const [stamp, cloudSource] = await Promise.all([
-    deps.gitStamp(dir).catch(() => null),
-    deps.cloudBase(dir).catch(() => null),
-  ]);
+  const stamp = await deps.gitStamp(dir).catch(() => null);
   return {
     ...runSettings,
-    ...(cloudSource === null ? {} : { cloudSource }),
     startSha: stamp?.sha ?? undefined,
     startDirty: stamp?.dirty ?? undefined,
   };
@@ -332,7 +317,7 @@ export async function startCardPress(
     return refusedPress(error);
   }
   let worktree: Worktree | null = null;
-  if (!task.attached && !task.checkout && task.inCloud !== true) {
+  if (!task.attached && !task.checkout) {
     const prepared = await prepareRunWorktree(deps, task);
     if (!prepared.ok) {
       return { ok: false, error: prepared.gitLine };
@@ -534,7 +519,6 @@ async function cardToRun(
     folder,
     attached: place === 'thread',
     checkout: place === 'checkout',
-    inCloud: place === 'cloud',
     worktreePath:
       typeof card.worktreePath === 'string' && card.worktreePath.trim() !== ''
         ? card.worktreePath

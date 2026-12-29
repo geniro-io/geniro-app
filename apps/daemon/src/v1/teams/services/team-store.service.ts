@@ -1336,19 +1336,6 @@ export class TeamStoreService {
     }
   }
 
-  /** Refuses a team with an agent that works in a cloud: nobody here could call it, nor it anybody. */
-  refuseAgentsInCloud(files: TeamFiles, uses: Iterable<string>): void {
-    for (const id of uses) {
-      const { agent, location } = this.agents.wireOf(files.agents, id);
-      if (location !== null) {
-        throw new BadRequestException(
-          'TEAM_AGENT_IN_CLOUD',
-          `${agent.name} works in a cloud, where no team can reach it. Set it to run on this Mac, or take it out of the team`,
-        );
-      }
-    }
-  }
-
   private checkDefinition(
     files: TeamFiles,
     definition: OwnTeamDefinition,
@@ -1356,10 +1343,6 @@ export class TeamStoreService {
     this.checkUses(
       files,
       definition.project ?? null,
-      definition.members.map((ref) => ref.uses),
-    );
-    this.refuseAgentsInCloud(
-      files,
       definition.members.map((ref) => ref.uses),
     );
     assertValidTeam(resolveOwnTeam(definition, this.agentReader(files)).team);
@@ -1371,10 +1354,6 @@ export class TeamStoreService {
     definition: BasedTeamDefinition,
   ): Team {
     const base = this.baseTeamOf(files, definition);
-    this.refuseAgentsInCloud(
-      files,
-      (definition.changes.add ?? []).map((ref) => ref.uses),
-    );
     return ledTeam(
       resolveBasedTeam(
         { slug, name: definition.name, projectId: definition.project ?? null },
@@ -1762,9 +1741,6 @@ function agentAfter(
       ...(before.changes.callable === undefined
         ? {}
         : { callable: before.changes.callable }),
-      ...(before.changes.location === undefined
-        ? {}
-        : { location: before.changes.location }),
     },
   };
 }
@@ -1774,18 +1750,16 @@ function placeOfAgent(before: AgentDefinition): {
   project?: string;
   insteadOf?: string;
   callable?: boolean;
-  location?: string;
 } {
   if (isBasedAgent(before)) {
     return { name: before.name };
   }
-  const { name, project, insteadOf, callable, location } = before;
+  const { name, project, insteadOf, callable } = before;
   return {
     name,
     ...(project === undefined ? {} : { project }),
     ...(insteadOf === undefined ? {} : { insteadOf }),
     ...(callable === undefined ? {} : { callable }),
-    ...(location === undefined ? {} : { location }),
   };
 }
 

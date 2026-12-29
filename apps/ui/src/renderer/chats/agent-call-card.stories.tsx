@@ -24,7 +24,6 @@ const GRACE = {
     approval: 'ask',
   },
   changes: null,
-  location: null,
   settingsAsleep: false,
 } satisfies SavedAgentWire;
 

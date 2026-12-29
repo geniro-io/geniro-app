@@ -22,7 +22,6 @@ import {
   CARD_REPORT_WAIT_MS,
   CardReportsService,
 } from '../../agents/services/card-reports.service';
-import type { CloudChatsService } from '../../agents/services/cloud-chats.service';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import type { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
@@ -304,48 +303,6 @@ describe('NotificationsGateway', () => {
     gw.onModuleDestroy();
     emit.mockClear();
     signIns.workedOn('claude', null);
-    expect(emit).not.toHaveBeenCalled();
-  });
-
-  it('tells every client that a cloud took a key or lost one, and stops on destroy', () => {
-    let changed: () => void = () => undefined;
-    const clouds: Pick<CloudChatsService, 'onChanged'> = {
-      onChanged: (listener) => {
-        changed = listener;
-        return () => {
-          changed = () => undefined;
-        };
-      },
-    };
-    const none = Array.from({ length: 15 }, () => undefined);
-    const gw = Reflect.construct(NotificationsGateway, [
-      runtime,
-      new AgentEventBus(),
-      new ApprovalRegistry(),
-      new WsPresenceService(),
-      debugLog(),
-      new UsageEventBus(),
-      new TaskEventBus(),
-      partials(),
-      subagents(),
-      new ShareEventBus(),
-      new MemoryEventBus(),
-      new ProjectEventBus(),
-      new KnowledgeEventBus(),
-      new ResourceAlertEventBus(),
-      new BrowserBridgeService(),
-      ...none,
-      clouds,
-    ]) as NotificationsGateway;
-    const emit = vi.fn();
-    gw.afterInit({ emit, to: vi.fn() } as unknown as Server);
-
-    changed();
-    expect(emit).toHaveBeenCalledWith('clouds_changed', {});
-
-    gw.onModuleDestroy();
-    emit.mockClear();
-    changed();
     expect(emit).not.toHaveBeenCalled();
   });
 

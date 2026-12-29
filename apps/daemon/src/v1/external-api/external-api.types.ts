@@ -1,10 +1,6 @@
 import { z } from 'zod';
 
-import {
-  AgentOptionsSchema,
-  CloudSourceSchema,
-  commitShaSchema,
-} from '../agents/chat.types';
+import { AgentOptionsSchema, commitShaSchema } from '../agents/chat.types';
 import {
   CustomInstructionsSchema,
   ReplyLanguageSchema,
@@ -188,7 +184,6 @@ export const StartContextSchema = z.strictObject({
   agentOptions: AgentOptionsSchema.optional(),
   startSha: commitShaSchema.optional(),
   startDirty: z.boolean().optional(),
-  cloudSource: CloudSourceSchema.nullable().optional(),
 });
 export type StartContext = z.infer<typeof StartContextSchema>;
 

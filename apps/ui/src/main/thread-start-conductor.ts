@@ -45,8 +45,6 @@ interface ApprovedCardStart {
   folder: string;
   /** The card gets no worktree and works in `folder`'s current checkout. */
   checkout?: boolean;
-  /** Its agent works in a cloud, so no worktree is cut. */
-  inCloud?: boolean;
   /** Who the run is started for, as the daemon recorded the request. */
   startedBy: 'manager' | 'user';
 }
@@ -190,8 +188,8 @@ export class ThreadStartConductor {
       await this.startThread(handle, start);
       return;
     }
-    if (start.checkout === true || start.inCloud === true) {
-      await this.startInPlace(handle, start);
+    if (start.checkout === true) {
+      await this.startInCheckout(handle, start);
       return;
     }
 
@@ -237,11 +235,11 @@ export class ThreadStartConductor {
   }
 
   /**
-   * Start a card in its folder's current checkout, or in a cloud. A checkout
-   * that is not free is reported rather than tried again: only a person's Run press may start there
+   * Start a card in its folder's current checkout. One that is not free is
+   * reported rather than tried again: only a person's Run press may start there
    * anyway, and nobody is asked here.
    */
-  private async startInPlace(
+  private async startInCheckout(
     handle: DaemonHandle,
     start: ApprovedCardStart,
   ): Promise<void> {
@@ -253,16 +251,12 @@ export class ThreadStartConductor {
         {
           stampDir: start.folder,
           branch: null,
-          ...(start.checkout === true
-            ? { checkout: { confirmed: false } }
-            : {}),
+          checkout: { confirmed: false },
         },
         starterOf(start),
       );
       this.deps.log(
-        start.checkout === true
-          ? `thread start began "${start.title}" in the current checkout of ${start.folder}`
-          : `thread start began "${start.title}" in a cloud`,
+        `thread start began "${start.title}" in the current checkout of ${start.folder}`,
       );
     } catch (error) {
       this.deps.log(

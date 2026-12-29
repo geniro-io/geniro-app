@@ -124,23 +124,14 @@ export function captureRunConfig(input: {
   contextWindows: Partial<Record<CliKind, string>>;
   modelParameters: Partial<Record<CliKind, Record<string, string>>>;
   approval: string | null;
-  /** The model, approvals and place picked for one chat with a saved agent. */
-  agentPicks?: {
-    model: string | null;
-    approval: string | null;
-    location?: string | null;
-  } | null;
-  /** The bare CLI runs in its vendor's cloud, on this model of the cloud's own. */
-  cloud?: { model: string | null } | null;
+  /** The model and approvals picked for one chat with a saved agent. */
+  agentPicks?: { model: string | null; approval: string | null } | null;
   /** The project the composer's run would be bound to by choice, or null. */
   projectId: string | null;
 }): RunConfigDraft {
   const kind = targetAgentKind(input.target);
   const cli = isCliTarget(input.target);
   const agent = savedAgentIdOf(input.target) !== null;
-  const cloud = cli ? (input.cloud ?? null) : null;
-  const location =
-    cloud === null ? (agent ? input.agentPicks?.location : undefined) : 'cloud';
   return {
     name: input.name.trim(),
     target: input.target,
@@ -148,18 +139,13 @@ export function captureRunConfig(input: {
     branch: input.branch,
     configDir: cli ? input.configDir : null,
     model: cli
-      ? cloud === null
-        ? (input.models[kind] ?? null)
-        : cloud.model
+      ? (input.models[kind] ?? null)
       : agent
         ? (input.agentPicks?.model ?? null)
         : null,
-    ...(location === undefined ? {} : { location }),
-    effort: cli && cloud === null ? (input.efforts[kind] ?? null) : null,
-    contextWindow:
-      cli && cloud === null ? (input.contextWindows[kind] ?? null) : null,
-    modelParameters:
-      cli && cloud === null ? (input.modelParameters[kind] ?? {}) : {},
+    effort: cli ? (input.efforts[kind] ?? null) : null,
+    contextWindow: cli ? (input.contextWindows[kind] ?? null) : null,
+    modelParameters: cli ? (input.modelParameters[kind] ?? {}) : {},
     approval: cli
       ? input.approval
       : agent
@@ -205,8 +191,6 @@ export interface AppliedRunConfig {
    * value the daemon would reject.
    */
   approval: ChatApprovalMode | null;
-  /** `cloud`, or null for this Mac; undefined leaves a saved agent its own place. */
-  location: string | null | undefined;
   /** The branch to switch the folder to, or null to take what is checked out. */
   branch: string | null;
   /**
@@ -262,13 +246,6 @@ export function applyRunConfig(
       (cli || agent) && own && isChatApprovalMode(config.approval)
         ? config.approval
         : null,
-    location: !own
-      ? undefined
-      : cli
-        ? (config.location ?? null)
-        : agent
-          ? config.location
-          : undefined,
     branch: config.branch,
     projectId: config.projectId ?? null,
     prompt: config.prompt?.trim() ? config.prompt : null,

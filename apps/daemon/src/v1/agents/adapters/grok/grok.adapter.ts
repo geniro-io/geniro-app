@@ -146,7 +146,6 @@ export class GrokAdapter extends AgentAdapter {
       clientVersion: deps.clientVersion,
       prices: deps.prices,
       signIns: deps.signIns,
-      cloudAgents: deps.cloudAgents,
     });
   }
 
@@ -317,7 +316,6 @@ export class GrokAdapter extends AgentAdapter {
         planLimits: { kind: 'reads', channel: 'account' },
         polledSpend: true,
       },
-      cloud: { kind: 'agents-api', label: 'Cursor cloud', site: 'Cursor' },
       handoff: { kind: 'unavailable', reason: GROK_HANDOFF_REASON },
     };
   }

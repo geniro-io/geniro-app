@@ -3989,7 +3989,6 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         event.bumpedAt !== undefined ||
         event.holdingFor !== undefined ||
         event.sessionStarted !== undefined ||
-        event.cloud !== undefined ||
         // The unread mark's two moments, announced on their own by the
         // daemon (`RunAttentionService`, `ChatService.markSeen`).
         event.attentionAt !== undefined ||

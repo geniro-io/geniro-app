@@ -1,7 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
-import { CloudSourceSchema } from '../../agents/chat.types';
 import {
   AgentOptionsSchema,
   ChatApprovalModeSchema,
@@ -63,7 +62,6 @@ export const startTaskRunSchema = z.object({
    */
   startSha: commitShaSchema.optional(),
   startDirty: z.boolean().optional(),
-  cloudSource: CloudSourceSchema.nullable().optional(),
   /**
    * The user's own words for this press — a nudge, a correction, the next
    * thing to do — on top of what the card already says.

@@ -68,14 +68,12 @@ import {
   differsFromBase,
   docOf,
   followingBase,
-  locationOf,
   patchDoc,
   runningAgent,
   saveOf,
   snapshotOf,
   withCallable,
   withExtra,
-  withLocation,
 } from './agent-doc';
 import { AgentPlaces } from './agent-places';
 import { announceSavedAgentsChanged } from './agent-write-signals';
@@ -267,24 +265,6 @@ export function AgentPanel({
       .setMcpRegistryServerCopy(copyRequestOf(copy, on))
       .catch((err: unknown) => setError(describeDaemonError(err)));
   };
-  const location = locationOf(doc, base?.location ?? null);
-  /** Another place has models of its own, so the one picked for this one goes. */
-  const chooseLocation = (next: string | null): void =>
-    edit((current) =>
-      withLocation(
-        patchDoc(
-          current,
-          {
-            model: undefined,
-            effort: undefined,
-            contextWindow: undefined,
-            modelParameters: undefined,
-          },
-          baseAgent,
-        ),
-        next,
-      ),
-    );
   const chooseConfigDir = async (): Promise<void> => {
     const chosen = await sources.browse(member.agent);
     if (chosen !== null) {
@@ -504,21 +484,9 @@ export function AgentPanel({
             below={sheetBase?.member ?? null}
             sources={sources}
             onBrowseConfigDir={() => void chooseConfigDir()}
-            onPatch={(change) => {
-              patch(change);
-              // A cloud is its vendor's: another app starts on this Mac.
-              if (change.agent !== undefined && location !== null) {
-                edit((current) => withLocation(current, null));
-              }
-            }}
+            onPatch={patch}
             onOpen={onOpen}
             pendingTexts={pendingTexts}
-            place={{
-              location,
-              own: base !== null && location !== base.location,
-              inTeam: teams.length > 0,
-              onChange: chooseLocation,
-            }}
           />
         )}
         backups={(onOpen) => (

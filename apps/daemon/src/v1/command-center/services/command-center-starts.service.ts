@@ -316,11 +316,6 @@ export class CommandCenterStartsService
         continue;
       }
       const folder = task.folder ?? project.folder;
-      const inCloud = await this.workplaces.worksInCloud(
-        task,
-        project,
-        this.em.fork(),
-      );
       cards.push({
         kind: 'card',
         taskId: task.id,
@@ -328,14 +323,11 @@ export class CommandCenterStartsService
         title: task.title,
         status: task.status,
         folder,
-        checkout:
-          !inCloud &&
-          this.workplaces.usesCheckout(
-            task,
-            project,
-            await checkoutStateOf(folder),
-          ),
-        inCloud,
+        checkout: this.workplaces.usesCheckout(
+          task,
+          project,
+          await checkoutStateOf(folder),
+        ),
         startedBy: task.startRequestKind === 'analysis' ? 'user' : 'manager',
       });
     }

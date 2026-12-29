@@ -26,7 +26,6 @@ const wire = (hash: string, instructions?: string): SavedAgentWire => ({
     ...(instructions === undefined ? {} : { instructions }),
   },
   changes: null,
-  location: null,
   settingsAsleep: false,
 });
 

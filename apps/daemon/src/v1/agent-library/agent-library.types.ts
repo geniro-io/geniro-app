@@ -17,9 +17,6 @@ export const SavedAgentSchema = TeamMemberSchema.omit({ id: true }).meta({
 });
 export type SavedAgent = z.infer<typeof SavedAgentSchema>;
 
-/** Where chats with an agent run: `cloud` is the vendor cloud of its CLI; none is this Mac. */
-const AgentLocationSchema = z.string().min(1).max(200);
-
 export const SavedAgentChangesSchema = TeamOverlayMemberSchema.extend({
   role: SavedAgentSchema.shape.role,
   character: SavedAgentSchema.shape.character,
@@ -29,9 +26,6 @@ export const SavedAgentChangesSchema = TeamOverlayMemberSchema.extend({
     .boolean()
     .optional()
     .describe("Can be called by other agents; omitted = the base agent's"),
-  location: AgentLocationSchema.nullable()
-    .optional()
-    .describe("Where it runs; null = this Mac, omitted = the base agent's"),
 }).meta({ id: 'SavedAgentChanges' });
 export type SavedAgentChanges = z.infer<typeof SavedAgentChangesSchema>;
 
@@ -53,7 +47,6 @@ const placeShape = {
 export const OwnAgentDefinitionSchema = SavedAgentSchema.extend({
   ...placeShape,
   callable: z.boolean().optional(),
-  location: AgentLocationSchema.optional(),
 }).meta({ id: 'OwnAgentDefinition' });
 export type OwnAgentDefinition = z.infer<typeof OwnAgentDefinitionSchema>;
 
@@ -90,9 +83,6 @@ export const SavedAgentWireSchema = z
     callable: z
       .boolean()
       .describe('Whether an agent that was itself called may call it'),
-    location: AgentLocationSchema.nullable().describe(
-      '`cloud`: its chats run in the vendor cloud of its CLI; null = this Mac',
-    ),
     agent: SavedAgentSchema.describe('As it runs, with its base applied'),
     changes: SavedAgentChangesSchema.nullable().describe(
       'What it keeps of its own over its base; null for an agent of its own',
@@ -131,7 +121,6 @@ export const CreateSavedAgentSchema = z.object({
     .describe('The name of an agent based on another'),
   projectId: z.string().min(1).nullable().optional(),
   callable: z.boolean().optional(),
-  location: AgentLocationSchema.nullable().optional(),
 });
 export type CreateSavedAgent = z.infer<typeof CreateSavedAgentSchema>;
 
@@ -142,7 +131,6 @@ export const SaveSavedAgentSchema = z.object({
     'The whole agent, for one of its own',
   ),
   callable: z.boolean().optional(),
-  location: AgentLocationSchema.nullable().optional(),
   changes: SavedAgentChangesSchema.optional().describe(
     'All of its own differences, for one based on another',
   ),

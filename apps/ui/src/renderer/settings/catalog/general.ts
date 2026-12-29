@@ -68,10 +68,9 @@ export const GENERAL_SETTINGS = defineSettings('general', {
   },
   remoteWork: {
     label: 'Remote work (experimental)',
-    description:
-      'Open Geniro on your own machines, use chats by key, run agents in a cloud.',
-    words: 'machines server linux ssh access keys api cloud experimental beta',
-    help: 'On, Settings gets two pages, and Agent apps says which agents can also run in the cloud of their maker. Machines: add a Linux machine that runs Geniro as a service, and open its chats in a window of their own over your own ssh. Access keys: let your own programs use the chats of this Mac.\n\nOff, neither shows, nothing connects, no key works and no chat starts in a cloud. The machines and keys you added stay for when you turn it on again.',
+    description: 'Open Geniro on machines of your own, and use chats by key.',
+    words: 'machines server linux ssh access keys api experimental beta',
+    help: 'On, Settings gets two pages. Machines: add a Linux machine that runs Geniro as a service, and open its chats in a window of their own over your own ssh. Access keys: let your own programs use the chats of this Mac.\n\nOff, neither shows, nothing connects and no key works. The machines and keys you added stay for when you turn it on again.',
     desktopOnly: true,
   },
   daemonInspect: {

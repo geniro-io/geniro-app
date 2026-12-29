@@ -23,7 +23,6 @@ import {
   createBeforeSendGuards,
 } from './chats/before-send-guards';
 import { type ChatCommand, Chats } from './chats/Chats';
-import { CloudPlacesContext, useCloudPlacesRead } from './chats/cloud-places';
 import type { ThreadMessage } from './chats/hosted-thread';
 import { PluginHostContext } from './chats/plugin-host-context';
 import {
@@ -726,10 +725,6 @@ export function App(): React.JSX.Element {
   );
   const heldRuns = useHeldRuns(apis, clientRef.current, readDaemonLaunch);
   const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
-  const cloudPlaces = useCloudPlacesRead(
-    apis?.clouds ?? null,
-    clientRef.current,
-  );
   // What waits on the user is read once, for every screen, by InboxHost into
   // this store: only the places that draw it redraw with it, never the shell.
   const [inbox] = useState(createInboxStore);
@@ -2796,14 +2791,12 @@ export function App(): React.JSX.Element {
             <PluginsApiContext.Provider value={apis?.plugins ?? null}>
               <PluginHostContext.Provider value={pluginHost}>
                 <AgentsApiContext.Provider value={apis?.agents ?? null}>
-                  <CloudPlacesContext.Provider value={cloudPlaces}>
-                    <SavedAgentsContext.Provider value={savedAgents.agents}>
-                      <SavedAgentsUnreadContext.Provider
-                        value={savedAgentsUnreadOf(savedAgents)}>
-                        {shell}
-                      </SavedAgentsUnreadContext.Provider>
-                    </SavedAgentsContext.Provider>
-                  </CloudPlacesContext.Provider>
+                  <SavedAgentsContext.Provider value={savedAgents.agents}>
+                    <SavedAgentsUnreadContext.Provider
+                      value={savedAgentsUnreadOf(savedAgents)}>
+                      {shell}
+                    </SavedAgentsUnreadContext.Provider>
+                  </SavedAgentsContext.Provider>
                   {onboarding === null ? null : (
                     <div
                       role="dialog"

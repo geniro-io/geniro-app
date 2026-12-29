@@ -29,7 +29,6 @@ import {
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
 import { CommandCenterOpsBroker } from '../../agents/services/command-center-ops.broker';
-import { isCloudRun } from '../../agents/utils/cloud-state';
 import { isCommandCenterChat } from '../../agents/utils/host-command-center';
 import { isProjectChat } from '../../agents/utils/project-chat';
 import { UNTITLED_THREAD } from '../../agents/utils/thread-message-text';
@@ -370,15 +369,6 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         .filter(({ run }) => Boolean(run?.archivedAt))
         .map(({ entry }) => entry.threadRunId),
     );
-    // Only the user may stop paid work nobody here can take up again.
-    const workingInCloud = new Set(
-      rosterThreads
-        .filter(
-          ({ run }) =>
-            run !== null && isCloudRun(run) && run.status === 'running',
-        )
-        .map(({ entry }) => entry.threadRunId),
-    );
     let shelvedRoster: RosterName[] | null = null;
     const resolved: { to: string; thread: RosterName }[] = [];
     const unresolved: Unresolved[] = [];
@@ -424,14 +414,6 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       if (shelved.has(thread.runId)) {
         left.push(thread.runId);
         archived.push({ ...row, outcome: 'already_archived', code: null });
-        continue;
-      }
-      if (workingInCloud.has(thread.runId)) {
-        archived.push({
-          ...row,
-          outcome: 'refused',
-          code: 'CLOUD_AGENT_WORKING',
-        });
         continue;
       }
       try {

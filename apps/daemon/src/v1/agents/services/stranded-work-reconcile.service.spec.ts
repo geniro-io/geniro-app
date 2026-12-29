@@ -34,7 +34,6 @@ function harness(
     monitors?: string[];
   } = {},
   ownRuns?: readonly string[],
-  inCloud: readonly string[] = [],
 ) {
   const em = {
     fork: () => em,
@@ -61,11 +60,7 @@ function harness(
   );
   const service = new StrandedWorkReconcileService(
     em,
-    {
-      reconcileMarks,
-      markReconciledThrough,
-      listRunningInCloud: async () => inCloud.map((id) => ({ id })),
-    } as unknown as RunDao,
+    { reconcileMarks, markReconciledThrough } as unknown as RunDao,
     {
       reconcileStrandedDelegates,
       reconcileStrandedShells,
@@ -112,23 +107,6 @@ describe('StrandedWorkReconcileService', () => {
     expect(h.markReconciledThrough.mock.calls.map(([runId]) => runId)).toEqual([
       'own',
     ]);
-  });
-
-  it('leaves the work of an agent that a cloud still runs open', async () => {
-    const h = harness(
-      [
-        { runId: 'here', newestSeq: 4, reconciledThroughSeq: 1 },
-        { runId: 'afar', newestSeq: 4, reconciledThroughSeq: 1 },
-      ],
-      [],
-      {},
-      undefined,
-      ['afar'],
-    );
-
-    await h.service.reconcile('quit');
-
-    expect(h.reconcileStrandedDelegates).toHaveBeenCalledWith(['here']);
   });
 
   it('hands every reconcile only the runs written to since their mark, or never marked', async () => {

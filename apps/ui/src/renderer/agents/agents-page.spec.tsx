@@ -63,7 +63,6 @@ const ROSA: SavedAgentWire = {
   callable: true,
   agent: { name: 'Rosa', agent: 'claude', approval: 'auto' },
   changes: null,
-  location: null,
   settingsAsleep: false,
 };
 

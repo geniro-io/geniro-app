@@ -44,12 +44,6 @@ export class StrandedWorkReconcileService {
         )
         .map(({ runId }) => runId);
       // A run copied from another profile is left as it was copied.
-      const inCloud = new Set(
-        (await this.runDao.listRunningInCloud(this.em.fork())).map(
-          ({ id }) => id,
-        ),
-      );
-      due = due.filter((runId) => !inCloud.has(runId));
       if (this.profiles) {
         due = await this.profiles.ownedIdsOf(due);
       }

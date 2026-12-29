@@ -219,7 +219,6 @@ const runConfigSchema = z.strictObject({
   approval: z.string().min(1).max(32).nullable(),
   configDir: absolutePath.nullable(),
   projectId: z.string().min(1).max(64).nullable().optional(),
-  location: z.string().min(1).max(200).nullable().optional(),
   prompt: z.string().min(1).max(MAX_RUN_CONFIG_PROMPT).optional(),
 });
 

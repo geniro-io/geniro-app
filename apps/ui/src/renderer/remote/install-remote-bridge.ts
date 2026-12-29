@@ -571,10 +571,6 @@ export function installRemoteBridge(): void {
       >,
     getGitInfo: (dir) =>
       invoke(IPC.getGitInfo, [dir]) as ReturnType<GeniroApi['getGitInfo']>,
-    getCloudSource: (dir) =>
-      invoke(IPC.getCloudSource, [dir]) as ReturnType<
-        GeniroApi['getCloudSource']
-      >,
     getGitStamp: (dir) =>
       invoke(IPC.getGitStamp, [dir]) as ReturnType<GeniroApi['getGitStamp']>,
     getGitHead: (dir) =>

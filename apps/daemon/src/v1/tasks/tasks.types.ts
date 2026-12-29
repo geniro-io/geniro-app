@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import type { CloudSource } from '../agents/chat.types';
 import {
   type ChatApprovalMode,
   ChatApprovalModeSchema,
@@ -254,10 +253,10 @@ export type WorkingThread = z.infer<typeof WorkingThreadSchema>;
  */
 export const TaskWorkplaceSchema = z.object({
   place: z
-    .enum(['worktree', 'checkout', 'thread', 'cloud'])
+    .enum(['worktree', 'checkout', 'thread'])
     .meta({ id: 'TaskWorkplaceKind' })
     .describe(
-      "A git worktree of the card's own; the checkout its folder already is; for an attached card, the folder of its thread; or the vendor's cloud its agent works in, where nothing is cut",
+      "A git worktree of the card's own; the checkout its folder already is; or, for an attached card, the folder of its thread",
     ),
   folder: z
     .string()
@@ -762,7 +761,6 @@ export interface ProjectRunStart extends Pick<
   | 'agentOptions'
   | 'startSha'
   | 'startDirty'
-  | 'cloudSource'
 > {
   projectId: string;
   /** The id main cut this run's own worktree under; absent works in the project's folder. */
@@ -772,8 +770,6 @@ export interface ProjectRunStart extends Pick<
   /** The agent or team the request named and its settings, read before the project's. */
   target: RunTargetLevel;
   startedBy: TaskRunStarter;
-  /** The work is a call of Geniro's own tools, which no agent in a cloud has. */
-  needsGeniroTools?: true;
   /**
    * A schedule's run: it works in the fire's own worktree when main cut one
    * (`worktree`), is linked to its schedule, and opens with `firstRow`.
@@ -822,8 +818,6 @@ export const TaskViewWireSchema = z.object({
 export type TaskViewWire = z.infer<typeof TaskViewWireSchema>;
 
 export interface StartTaskRun {
-  /** The project's repository as main read it: what an agent that works in a cloud starts from. */
-  cloudSource?: CloudSource | null;
   branch?: string;
   /** Started with no worktree, in the card's folder as it is checked out. */
   checkout?: boolean;

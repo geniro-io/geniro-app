@@ -66,7 +66,6 @@ import { RetryContext } from './retry-context';
 import { ReviewMessageCard } from './review-message-card';
 import { readReviewPayload } from './review-payload';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
-import { cloudOutcomeWords, readCloudOutcome } from './run-cloud';
 import { MemberSettingsContext, memberWayOn } from './run-member-settings';
 import { ChangeMemberSettingsAction } from './run-member-settings-action';
 import { pullRequestOutcomeKey, RunOutcomesContext } from './run-outcome';
@@ -493,14 +492,9 @@ export const TranscriptItem = memo(function TranscriptItem({
         <TurnEndLine tone="stopped">
           <TurnEndFigures
             label={
-              cloudOutcomeWords({
-                outcome: readCloudOutcome(
-                  (item.payload as { outcome?: unknown }).outcome,
-                ),
-              }) ??
-              (continuesAfterInterrupt(item.payload)
+              continuesAfterInterrupt(item.payload)
                 ? 'Interrupted'
-                : 'Stopped by you')
+                : 'Stopped by you'
             }
             item={stoppedBills.byStop.get(item.id) ?? item}
             worked={durations.get(item.id)}

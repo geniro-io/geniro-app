@@ -1,8 +1,7 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
 import { AgentSessionRegistry } from './agent-session.registry';
 import { ApprovalRegistry } from './approval-registry';
-import { CloudChatsService } from './cloud-chats.service';
 import { ProcessRegistry } from './process-registry';
 
 /** How long after a run's last turn a command it left running still counts as work. */
@@ -32,8 +31,6 @@ export class AgentActivityService {
     private readonly processes: ProcessRegistry,
     private readonly sessions: AgentSessionRegistry,
     private readonly approvals: ApprovalRegistry,
-    // Absent in tests; without it no chat runs in a cloud.
-    @Optional() private readonly clouds?: CloudChatsService,
   ) {}
 
   get working(): boolean {
@@ -60,9 +57,7 @@ export class AgentActivityService {
 
   private isWork(key: string): boolean {
     if (!key.includes(':')) {
-      return (
-        this.clouds?.isWorkingInCloud(key) !== true && !this.waitsOnUser(key)
-      );
+      return !this.waitsOnUser(key);
     }
     return WORK_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
   }

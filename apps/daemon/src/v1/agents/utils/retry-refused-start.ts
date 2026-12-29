@@ -96,10 +96,5 @@ export function retryRefusedStart(
     pauseSilence: () => current.pauseSilence?.() ?? (() => {}),
     attributableDelegate: () => current.attributableDelegate(),
     setApprovalMode: (mode) => current.setApprovalMode(mode),
-    // Told apart from a turn that can only be cancelled by being there at all.
-    detach: current.detach === undefined ? undefined : () => current.detach?.(),
-    get detached() {
-      return current.detached;
-    },
   };
 }

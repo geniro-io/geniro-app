@@ -31,7 +31,6 @@ import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
-import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
@@ -85,7 +84,6 @@ describe('TaskWorkplaceService', () => {
       projectDao,
       runDao,
       live.liveWork,
-      { worksInCloud: async () => false } as unknown as TeamOverlayService,
       worktrees,
     );
   });

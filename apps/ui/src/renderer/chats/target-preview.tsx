@@ -7,9 +7,7 @@ import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { ValueRowFact, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
-import { WORKPLACE_META } from '../tasks/workplace';
 import { approvalWords, connectionsWords } from '../teams/member-words';
-import { cloudPlaceOf, CloudPlacesContext } from './cloud-places';
 import { configDirName } from './settings-attention';
 import { savedAgentFace } from './target-list';
 import {
@@ -22,10 +20,6 @@ import { useModelDisplayName } from './use-model-display-name';
 
 export const CLI_PREVIEW_NOTE =
   'The agent app as it is: no name, role or instructions. It can still call your agents.';
-
-/** Of a CLI whose place is its vendor's cloud, where no Geniro tool reaches. */
-export const CLOUD_PREVIEW_NOTE =
-  'The agent app as it is: no name, role or instructions. There it works alone, without your agents, memory and connections.';
 
 /** The width of the details pane beside a "who works" list. */
 export const PREVIEW_PANE_WIDTH = 272;
@@ -185,7 +179,6 @@ export function AgentPreviewFacts({
   configProfiles?: readonly ConfigProfile[];
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
-  const { places } = React.useContext(CloudPlacesContext);
   const { configDir } = agent.agent;
   const model = useModelDisplayName(
     agentsApi,
@@ -201,33 +194,20 @@ export function AgentPreviewFacts({
           value={agentShortName(identities, agent.agent.agent)}
         />
         <ValueRowFact label="Model" value={model ?? 'Default model'} />
-        {agent.location === null ? null : (
-          <ValueRowFact
-            label="Runs on"
-            value={
-              cloudPlaceOf(places, agent.agent.agent)?.label ??
-              WORKPLACE_META.cloud.shortLabel
-            }
-          />
-        )}
-        {agent.location !== null ? null : (
-          <ValueRowFact
-            label="Permissions"
-            value={approvalWords(agent.agent.approval)}
-          />
-        )}
+        <ValueRowFact
+          label="Permissions"
+          value={approvalWords(agent.agent.approval)}
+        />
         {configDir === undefined ? null : (
           <ValueRowFact
             label="Account"
             value={configDirName(configDir, configProfiles)}
           />
         )}
-        {agent.location !== null ? null : (
-          <ValueRowFact
-            label="Connections"
-            value={connectionsWords(agent.agent)}
-          />
-        )}
+        <ValueRowFact
+          label="Connections"
+          value={connectionsWords(agent.agent)}
+        />
       </ValueRows>
     </div>
   );

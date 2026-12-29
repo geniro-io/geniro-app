@@ -383,9 +383,7 @@ export function ThreadInspector({
               commands={commands.shells}
               watching={watching.monitors.length}
               connections={
-                solo !== null &&
-                (agents.cloudPage ?? null) === null &&
-                hasConnections(solo, agents)
+                solo !== null && hasConnections(solo, agents)
                   ? {
                       value: connectionsFigure(solo, agents),
                       onOpen: () => setConnectionsOpen(true),

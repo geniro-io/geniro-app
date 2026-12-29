@@ -2352,8 +2352,6 @@ interface AgentFacts extends AgentMcpHandles {
   activityByAgent?: ReadonlyMap<string, string | null>;
   /** The folder the run works in; each member's terminal opens there. */
   workFolder?: string | null;
-  /** The agent's page at the vendor whose cloud it works in: it stands where the terminal would. */
-  cloudPage?: { site: string; url: string | null } | null;
   /** What that folder pins for the chat's own agent, over the account the chat picked. */
   configDirPin?: ConfigDirPin | null;
   /** Show one helper's timeline and conversation, by its tool call's id. */
@@ -2521,7 +2519,6 @@ export function AgentCard({
   onMessageMember,
   activityByAgent,
   workFolder = null,
-  cloudPage = null,
   configDirPin = null,
   onOpenSubagent,
   tasksByAgent,
@@ -2726,7 +2723,7 @@ export function AgentCard({
           members={members}
           pin={agent.id === CHAT_AGENT_KEY ? configDirPin : null}
         />
-        {cloudPage === null && hasConnections(agent, mcp) ? (
+        {hasConnections(agent, mcp) ? (
           <DetailsRow
             slot="agent-connections"
             icon={<Plug aria-hidden="true" />}
@@ -2736,19 +2733,7 @@ export function AgentCard({
             onPress={() => setConnectionsOpen(true)}
           />
         ) : null}
-        {cloudPage !== null ? (
-          cloudPage.url === null ? null : (
-            <DetailsRow
-              slot="agent-cloud-page"
-              icon={<ExternalLink aria-hidden="true" />}
-              label={`Open in ${cloudPage.site}`}
-              chevron={false}
-              onPress={() =>
-                window.open(cloudPage.url!, '_blank', 'noreferrer')
-              }
-            />
-          )
-        ) : remote ? (
+        {remote ? (
           <DetailsRow
             slot="agent-terminal"
             icon={<TerminalIcon aria-hidden="true" />}

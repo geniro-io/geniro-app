@@ -16,23 +16,12 @@ import {
 
 /** A saved agent as its panel edits it. */
 export type AgentDoc =
-  | {
-      kind: 'own';
-      agent: SavedAgent;
-      callable: boolean;
-      /** `RunDto.location`: null is this Mac. */
-      location: string | null;
-    }
+  | { kind: 'own'; agent: SavedAgent; callable: boolean }
   | { kind: 'based'; name: string; changes: SavedAgentChanges };
 
 export function docOf(wire: SavedAgentWire): AgentDoc {
   return wire.changes === null
-    ? {
-        kind: 'own',
-        agent: wire.agent,
-        callable: wire.callable,
-        location: wire.location,
-      }
+    ? { kind: 'own', agent: wire.agent, callable: wire.callable }
     : { kind: 'based', name: wire.agent.name, changes: wire.changes };
 }
 
@@ -42,12 +31,7 @@ export function snapshotOf(doc: AgentDoc): string {
 
 export function saveOf(doc: AgentDoc, baseHash: string): SaveSavedAgentDto {
   return doc.kind === 'own'
-    ? {
-        agent: doc.agent,
-        callable: doc.callable,
-        location: doc.location,
-        baseHash,
-      }
+    ? { agent: doc.agent, callable: doc.callable, baseHash }
     : { name: doc.name, changes: writtenChanges(doc.changes), baseHash };
 }
 
@@ -105,24 +89,6 @@ export function withCallable(doc: AgentDoc, callable: boolean): AgentDoc {
     : { ...doc, changes: { ...doc.changes, callable } };
 }
 
-/** Where it works: its own answer, else its base's. */
-export function locationOf(
-  doc: AgentDoc,
-  baseLocation: string | null,
-): string | null {
-  return doc.kind === 'own'
-    ? doc.location
-    : doc.changes.location === undefined
-      ? baseLocation
-      : doc.changes.location;
-}
-
-export function withLocation(doc: AgentDoc, location: string | null): AgentDoc {
-  return doc.kind === 'own'
-    ? { ...doc, location }
-    : { ...doc, changes: { ...doc.changes, location } };
-}
-
 const OWN_TEXT_FIELDS = ['role', 'character', 'avatar', 'commitEmail'] as const;
 
 /** A panel's patch written into the agent: a based one keeps it as its own difference. */
@@ -173,7 +139,6 @@ export function followingBase(doc: AgentDoc): AgentDoc {
     ...ownChanges(withTeamSettings(overlayOf(doc.changes), ID)),
   };
   delete changes.callable;
-  delete changes.location;
   delete changes.commitEmail;
   return { ...doc, changes };
 }
@@ -184,7 +149,6 @@ export function differsFromBase(doc: AgentDoc): boolean {
     doc.kind === 'based' &&
     (setsAnything(doc.changes) ||
       doc.changes.callable !== undefined ||
-      doc.changes.location !== undefined ||
       doc.changes.commitEmail !== undefined)
   );
 }

@@ -893,32 +893,6 @@ describe('CommandCenterOpsService', () => {
       ]);
     });
 
-    it('leaves a chat whose agent works in a cloud to the user', async () => {
-      roster.rosterThreads.mockResolvedValue([
-        {
-          entry: { handle: 't1', threadRunId: 'thread-1', note: null },
-          run: {
-            id: 'thread-1',
-            title: 'Billing cache',
-            archivedAt: null,
-            location: 'cloud',
-            status: 'running',
-          },
-          done: false,
-        },
-      ]);
-
-      const answer = await service.archive(MANAGER, { threads: ['t1'] });
-
-      expect(chats.archive).not.toHaveBeenCalled();
-      expect(answer.archived).toEqual([
-        expect.objectContaining({
-          outcome: 'refused',
-          code: 'CLOUD_AGENT_WORKING',
-        }),
-      ]);
-    });
-
     it("refuses to archive the manager's own run", async () => {
       rosterOf([{ handle: 't9', runId: MANAGER, title: 'Manager' }]);
 

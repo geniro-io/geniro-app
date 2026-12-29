@@ -83,7 +83,6 @@ export class CommandCenterInstructionsConfigDto extends createZodDto(
 export const startThreadRunSchema = startTaskRunSchema.pick({
   startSha: true,
   startDirty: true,
-  cloudSource: true,
   customInstructions: true,
   replyLanguage: true,
   agentOptions: true,

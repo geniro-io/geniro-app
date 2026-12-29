@@ -30,7 +30,6 @@ import { CallBroker } from './services/call-broker.service';
 import { CapabilitiesService } from './services/capabilities.service';
 import { ChatTeamService } from './services/chat-team.service';
 import { CliProfilesService } from './services/cli-profiles.service';
-import { CloudAgentStartsService } from './services/cloud-agent-starts.service';
 import { FreshSessionBaseService } from './services/fresh-session-base.service';
 import { HostWakeGraphDelivery } from './services/host-wake-graph-delivery.service';
 import { InstructionSizesService } from './services/instruction-sizes.service';
@@ -151,7 +150,6 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
       inject: [ConfigDirPinService, AccountSignIns],
     },
     TeamExecutorService,
-    CloudAgentStartsService,
     RestartContinuationService,
     CallBroker,
     TaskBoardBroker,

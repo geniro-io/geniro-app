@@ -28,10 +28,6 @@ import {
   readRunPullRequests,
   textNamesPullRequest,
 } from '../utils/pull-request-capture';
-import {
-  parsePullRequestUrl,
-  storedRefFields,
-} from '../utils/pull-request-ref';
 import { readRunOutcomes } from '../utils/run-outcomes';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
@@ -408,52 +404,6 @@ export class PullRequestCaptureService implements OnModuleInit {
       })
       .catch(() => undefined);
     return pass;
-  }
-
-  /** One a vendor's cloud says its agent opened: no call in the transcript shows it. */
-  async recordOpened(runId: string, url: string): Promise<void> {
-    const ref = parsePullRequestUrl(url);
-    if (ref === null) {
-      return;
-    }
-    await this.chain(runId, async () => {
-      const em = this.em.fork();
-      const run = await this.runDao.getById(runId, em);
-      if (run === null || this.deleted.has(runId)) {
-        return;
-      }
-      this.restoreWritten(run);
-      const carried = readRunPullRequests(run.pullRequests);
-      const merged = mergePullRequests(carried, [
-        {
-          owner: ref.owner,
-          repo: ref.repo,
-          number: ref.number,
-          url,
-          seq: Math.max(0, await this.itemDao.maxSeq(runId, em)),
-          ...storedRefFields(ref),
-        },
-      ]);
-      const pullRequests = JSON.stringify(merged);
-      if (pullRequests === run.pullRequests) {
-        return;
-      }
-      await this.remember(run, em, {
-        pullRequests,
-        touchedPullRequests: run.touchedPullRequests,
-        pullRequestsScannedSeq: run.pullRequestsScannedSeq,
-        pullRequestsScanVersion: run.pullRequestsScanVersion,
-      });
-      this.announce(
-        runId,
-        readDisplayedPullRequests(
-          pullRequests,
-          run.touchedPullRequests,
-          await this.outcomesOf(runId, em),
-        ),
-      );
-      await this.announceOpened(runId, carried, merged, em);
-    });
   }
 
   /** Queue `work` as the run's newest pass, after the one before it settles. */

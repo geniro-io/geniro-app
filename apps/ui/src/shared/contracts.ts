@@ -155,8 +155,6 @@ export interface RunConfig {
    * null leaves it to the folder; an id naming a deleted project reads as null.
    */
   projectId?: string | null;
-  /** The daemon's `location`: `cloud`, or null for this Mac. Absent leaves a saved agent its own place. */
-  location?: string | null;
   /** Put into an empty message box when the configuration is picked; never sent by itself. */
   prompt?: string;
 }
@@ -1961,23 +1959,6 @@ export interface GitInfo {
   worktreeOf: string | null;
 }
 
-/** What a cloud can start from: a branch at `origin`. Read off this checkout alone, as old as its last fetch. */
-export interface CloudSource {
-  /** `origin` as an https address with no login in it; null when the folder has none. */
-  repositoryUrl: string | null;
-  ref: string | null;
-  /** `origin` has that branch. */
-  pushed: boolean;
-}
-
-/** {@link CloudSource}, with what of this checkout the cloud will not see. */
-export interface CloudSourceReading extends CloudSource {
-  /** Commits of the branch that are not at `origin`. */
-  unpushedCommits: number;
-  /** Null when git could not say. */
-  dirtyFiles: number | null;
-}
-
 /**
  * Where a folder stood at ONE moment — stamped onto a chat when it is created,
  * so "what changed since this conversation started" has a fixed point.
@@ -2219,8 +2200,8 @@ export type TaskRunStartResult =
  * `apps/daemon/src/v1/tasks/tasks.types.ts`, plus what git says of the folder.
  */
 export interface TaskStartPlace {
-  /** A worktree of its own, its folder's current checkout, the thread the card is attached to, or a vendor's cloud. */
-  place: 'worktree' | 'checkout' | 'thread' | 'cloud';
+  /** A worktree of its own, its folder's current checkout, or the thread the card is attached to. */
+  place: 'worktree' | 'checkout' | 'thread';
   folder: string;
   repository: boolean;
   branch: string | null;
@@ -2984,8 +2965,6 @@ export interface GeniroApi {
    * chat is stamped with. Two subprocesses, against {@link getGitInfo}'s five.
    */
   getGitStamp(dir: string): Promise<GitStamp>;
-  /** What a chat in a cloud would start from in this folder, and what would stay here. */
-  getCloudSource(dir: string): Promise<CloudSourceReading>;
   /**
    * The repository a folder belongs to and its branch, or null when it is not a repository
    * with a commit. Desktop only: the line measurement that reads it is silent on a remote
@@ -3608,7 +3587,6 @@ export const IPC = {
   openMicrophoneSettings: 'geniro:openMicrophoneSettings',
   getGitInfo: 'geniro:getGitInfo',
   getGitStamp: 'geniro:getGitStamp',
-  getCloudSource: 'geniro:getCloudSource',
   getGitHead: 'geniro:getGitHead',
   getChangesSince: 'geniro:getChangesSince',
   readFileLines: 'geniro:readFileLines',

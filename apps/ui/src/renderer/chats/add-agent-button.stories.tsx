@@ -13,7 +13,6 @@ const agent = (id: string, name: string, role: string): SavedAgentWire => ({
   callable: true,
   agent: { name, role, agent: 'claude', approval: 'ask' },
   changes: null,
-  location: null,
   settingsAsleep: false,
 });
 

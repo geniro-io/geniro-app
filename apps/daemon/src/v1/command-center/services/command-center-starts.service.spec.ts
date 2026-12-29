@@ -30,7 +30,6 @@ import type { TaskRunsService } from '../../tasks/services/task-runs.service';
 import { TaskWorkplaceService } from '../../tasks/services/task-workplace.service';
 import type { TasksService } from '../../tasks/services/tasks.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
-import type { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
 import {
   type RosterReason,
@@ -282,7 +281,6 @@ describe('CommandCenterStartsService', () => {
         {} as ProjectDao,
         new RunDao(db.em),
         fakeLiveWork().liveWork,
-        { worksInCloud: async () => false } as unknown as TeamOverlayService,
         '/nowhere/worktrees',
       ),
     );
@@ -658,7 +656,6 @@ describe('CommandCenterStartsService', () => {
           status: 'backlog',
           folder: '/work/geniro',
           checkout: false,
-          inCloud: false,
           startedBy: 'manager',
         },
         {
@@ -669,7 +666,6 @@ describe('CommandCenterStartsService', () => {
           status: 'backlog',
           folder: '/work/custom',
           checkout: true,
-          inCloud: false,
           startedBy: 'manager',
         },
       ]);
@@ -1114,7 +1110,6 @@ describe('CommandCenterStartsService', () => {
               status: 'backlog',
               folder: '/work/geniro',
               checkout: false,
-              inCloud: false,
               startedBy: 'manager',
             },
             {

@@ -1,6 +1,5 @@
 import type { DaemonHandle } from '../shared/contracts';
 import { AutopilotConductor } from './autopilot-conductor';
-import { readCloudBase } from './cloud-source';
 import { DaemonKeepAlive, type TaskChange } from './daemon-keepalive';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
@@ -80,8 +79,6 @@ export class BackgroundWork {
       prepareWorktree: (input) => prepareWorktree(input, worktreeLog),
       discardWorktree: pruneWorktreeForTask,
       gitStamp: readGitStamp,
-      cloudBase: async (folder) =>
-        readSettings().remoteWorkEnabled ? readCloudBase(folder) : null,
       changedFiles: countChangedFiles,
       agentOptions: () => readSettings().agentOptions,
       customInstructions: () => readSettings().customInstructions,

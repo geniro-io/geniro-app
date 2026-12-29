@@ -65,8 +65,6 @@ const run1: ChatRun = {
   analysisSourceRunId: null,
   analysisSourceSeq: null,
   analysisTeamSlug: null,
-  location: null,
-  cloud: null,
   analysisPurpose: null,
   systemKind: null,
   editsTeamSlug: null,

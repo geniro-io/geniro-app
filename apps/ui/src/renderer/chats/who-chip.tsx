@@ -1,5 +1,5 @@
 import type { VariantProps } from 'class-variance-authority';
-import { Cloud, UsersRound } from 'lucide-react';
+import { UsersRound } from 'lucide-react';
 import * as React from 'react';
 
 import type { CliDetection, CliKind } from '../../shared/contracts';
@@ -30,7 +30,6 @@ import { effortWords } from './effort-words';
 import { FollowedDetails, useHoverPreview } from './hover-preview';
 import { LOADING_MODELS_TEXT, modelDisplayName } from './model-options';
 import {
-  cloudLabelOf,
   modelSettingsPick,
   modelSettingsRows,
   modelSettingsSections,
@@ -49,7 +48,6 @@ import {
   AgentPreviewFacts,
   AgentPreviewHead,
   CLI_PREVIEW_NOTE,
-  CLOUD_PREVIEW_NOTE,
   LoadedTeamPane,
   PREVIEW_PANE_WIDTH,
   PreviewNote,
@@ -204,8 +202,7 @@ export function WhoChip({
           (row) =>
             chosenAgentId === null ||
             row.value === 'axis:model:' ||
-            row.value === 'axis:approval:' ||
-            row.value === 'axis:location:',
+            row.value === 'axis:approval:',
         );
   const teamName =
     chosenTeamSlug === null
@@ -244,10 +241,8 @@ export function WhoChip({
     settings !== undefined &&
     settings.model !== null &&
     !settings.efforts.some((entry) => entry.id === settings.effort);
-  const placeText = cloudLabelOf(settings?.runsOn);
   const effortText =
     settings === undefined ||
-    placeText !== null ||
     chosenAgentId !== null ||
     settings.effort === null ||
     settings.efforts.length === 0 ||
@@ -403,13 +398,7 @@ export function WhoChip({
         : [
             {
               items: [],
-              content: (
-                <PreviewNote>
-                  {cloudLabelOf(settings.runsOn) === null
-                    ? CLI_PREVIEW_NOTE
-                    : CLOUD_PREVIEW_NOTE}
-                </PreviewNote>
-              ),
+              content: <PreviewNote>{CLI_PREVIEW_NOTE}</PreviewNote>,
             },
           ]),
     );
@@ -511,21 +500,6 @@ export function WhoChip({
             </>
           )}
         </span>
-      )}
-      {placeText === null ? null : (
-        <>
-          <span className="text-hint max-sm:hidden">·</span>
-          <span
-            data-slot="who-chip-place"
-            className="min-w-0 truncate max-sm:hidden">
-            {placeText}
-          </span>
-          <Cloud
-            role="img"
-            aria-label={placeText}
-            className="shrink-0 sm:hidden"
-          />
-        </>
       )}
     </>
   );

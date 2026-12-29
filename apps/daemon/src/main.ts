@@ -177,7 +177,6 @@ let callIndex: ItemCallIndexService | null = null;
 let monitorChats: MonitorChatDelivery | null = null;
 let hostWakeChats: HostWakeChatDelivery | null = null;
 let restartContinuations: RestartContinuationService | null = null;
-let chats: ChatService | null = null;
 let agentCalls: AgentCallsService | null = null;
 let shares: ShareService | null = null;
 let threadDelivery: ThreadDeliveryService | null = null;
@@ -261,7 +260,6 @@ bootstrapper.addExtension(
         // same terms: its agents need geniro's tools, and the monitor wakes
         // above must already be held for the chats it does not continue.
         if (!environment.standMode) {
-          void chats?.watchClouds();
           void restartContinuations?.drain();
           void agentCalls?.startOwed();
         }
@@ -478,7 +476,6 @@ bootstrapper.addExtension(
       monitorChats = app.get(MonitorChatDelivery);
       hostWakeChats = app.get(HostWakeChatDelivery);
       restartContinuations = app.get(RestartContinuationService);
-      chats = app.get(ChatService);
       agentCalls = app.get(AgentCallsService);
       shares = app.get(ShareService);
       threadDelivery = app.get(ThreadDeliveryService);

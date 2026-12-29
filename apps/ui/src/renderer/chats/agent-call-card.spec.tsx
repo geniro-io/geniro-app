@@ -31,7 +31,6 @@ const GRACE: SavedAgentWire = {
   callable: true,
   agent: { name: 'Grace', agent: 'claude', approval: 'ask' },
   changes: null,
-  location: null,
   settingsAsleep: false,
 };
 

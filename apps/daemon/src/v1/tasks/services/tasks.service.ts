@@ -1422,9 +1422,6 @@ function cardPlaceOf(
   task: Task,
   runPlace: TaskRunPlace | null,
 ): TaskRunPlace | null {
-  if (runPlace === 'cloud') {
-    return runPlace;
-  }
   if (task.worktreePath === null || task.runAttachedAt !== null) {
     return null;
   }

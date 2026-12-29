@@ -12,16 +12,11 @@ import {
   checkoutStateOf,
 } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
-import { Project } from '../../projects/entity/project.entity';
-import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TaskDao } from '../dao/task.dao';
-import { Task } from '../entity/task.entity';
 import type { TaskWorkplaceWire, WorkingThread } from '../tasks.types';
 import { isRunAttached } from '../utils/run-attached';
-import { isRunTargetProblem, resolveRunTarget } from '../utils/run-target';
 import { resolveTaskFolder } from '../utils/task-folder';
 import { taskWorktreesRoot } from '../utils/task-worktree';
-import { epicLevel, projectLevel } from '../utils/worker';
 
 /** Where a card's run works: a worktree of its own, or the checkout its folder already is. */
 @Injectable()
@@ -34,7 +29,6 @@ export class TaskWorkplaceService {
     private readonly projectDao: ProjectDao,
     private readonly runDao: RunDao,
     private readonly liveWork: RunLiveWork,
-    private readonly overlays: TeamOverlayService,
     /** Test seam only — nothing in the app passes it. */
     @Optional() worktreesRoot?: string,
   ) {
@@ -83,28 +77,6 @@ export class TaskWorkplaceService {
       }));
   }
 
-  /** Whether the card's own agent works in a cloud; a press that names another worker is asked again at its start. */
-  async worksInCloud(
-    task: Task,
-    project: Project,
-    em: EntityManager,
-  ): Promise<boolean> {
-    const epic =
-      task.parentId === null
-        ? null
-        : await this.taskDao.getById(task.parentId, em);
-    const target = resolveRunTarget([
-      task,
-      ...epicLevel(epic),
-      projectLevel(project),
-    ]);
-    return (
-      !isRunTargetProblem(target) &&
-      target.kind === 'saved-agent' &&
-      (await this.overlays.worksInCloud(target.agentId, project.id))
-    );
-  }
-
   async read(taskId: string): Promise<TaskWorkplaceWire> {
     const em = this.em.fork();
     const task = await this.taskDao.getById(taskId, em);
@@ -127,9 +99,6 @@ export class TaskWorkplaceService {
       return { place: 'thread', folder, ...state, workingThreads: [] };
     }
     resolveTaskFolder(folder);
-    if (await this.worksInCloud(task, project, em)) {
-      return { place: 'cloud', folder, ...state, workingThreads: [] };
-    }
     if (!this.usesCheckout(task, project, checkout)) {
       return { place: 'worktree', folder, ...state, workingThreads: [] };
     }

@@ -375,8 +375,7 @@ describe('a program with an access key', () => {
             const { status, type, body } = await ask(port, '/api/v1/chats', {
               headers: Object.fromEntries([header]),
             });
-            const { error } = JSON.parse(body) as { error: { code: string } };
-            return [status, type, error.code];
+            return [status, type, JSON.parse(body).error.code];
           }),
         ),
       ),

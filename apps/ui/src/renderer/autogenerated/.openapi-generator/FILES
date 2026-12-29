@@ -7,7 +7,6 @@ apis/BackgroundJobsApi.ts
 apis/CapabilitiesApi.ts
 apis/ChatsApi.ts
 apis/CliAuthApi.ts
-apis/CloudsApi.ts
 apis/CommandCenterApi.ts
 apis/DiagnosticsApi.ts
 apis/EmbeddingsApi.ts

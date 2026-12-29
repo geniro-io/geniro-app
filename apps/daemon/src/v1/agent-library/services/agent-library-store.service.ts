@@ -232,7 +232,6 @@ export class AgentLibraryStore {
         basedOn: null,
         insteadOf: definition.insteadOf ?? null,
         callable: definition.callable ?? false,
-        location: definition.location ?? null,
         agent: agentPartOf(definition),
         changes: null,
         settingsAsleep: false,
@@ -264,10 +263,6 @@ export class AgentLibraryStore {
       insteadOf: null,
       callable:
         definition.changes.callable ?? base.definition.callable ?? false,
-      location:
-        definition.changes.location === undefined
-          ? (base.definition.location ?? null)
-          : definition.changes.location,
       agent: laid.agent,
       changes: definition.changes,
       settingsAsleep: laid.settingsAsleep,
@@ -376,7 +371,6 @@ export class AgentLibraryStore {
           ? {}
           : { project: wire.projectId, insteadOf: wire.basedOn }),
         ...(wire.callable ? { callable: true } : {}),
-        ...(wire.location === null ? {} : { location: wire.location }),
       };
       await this.commit([
         { path: this.pathOf(id), content: serializeAgentYaml(definition) },
@@ -567,7 +561,6 @@ function definitionOf(
     ...input.agent,
     ...place,
     ...(input.callable === true ? { callable: true } : {}),
-    ...(input.location ? { location: input.location } : {}),
   };
 }
 
@@ -583,16 +576,13 @@ function savedDefinition(
       name: input.name ?? before.name,
       ...place,
       basedOn: before.basedOn,
-      changes: {
-        ...changes,
-        ...(input.callable === undefined ? {} : { callable: input.callable }),
-        ...(input.location === undefined ? {} : { location: input.location }),
-      },
+      changes:
+        input.callable === undefined
+          ? changes
+          : { ...changes, callable: input.callable },
     };
   }
   const callable = input.callable ?? before.callable ?? false;
-  const location =
-    input.location === undefined ? before.location : input.location;
   return {
     ...(input.agent ?? agentPartOf(before)),
     ...(input.name === undefined ? {} : { name: input.name }),
@@ -601,7 +591,6 @@ function savedDefinition(
       ? {}
       : { insteadOf: before.insteadOf }),
     ...(callable ? { callable: true } : {}),
-    ...(location ? { location } : {}),
   };
 }
 

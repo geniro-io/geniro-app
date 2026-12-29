@@ -696,10 +696,6 @@ export class TeamOverlayService
     }
     const entry = entries.find(({ id }) => id === found.id)!;
     return this.namingBroken(entry, () => {
-      this.store.refuseAgentsInCloud(
-        files,
-        Object.values(this.store.wireOf(files, found.id).uses),
-      );
       const wire =
         found.id === slug && entry.basedOn === null
           ? { team, projectId: entry.projectId }
@@ -736,7 +732,7 @@ export class TeamOverlayService
     agentId: string,
     projectId: string | null,
     settings?: TeamOverlayMemberSettings,
-  ): Promise<{ agentId: string; team: Team; location: string | null }> {
+  ): Promise<{ agentId: string; team: Team }> {
     const files = await this.store.files();
     const project =
       projectId === null
@@ -765,14 +761,10 @@ export class TeamOverlayService
         `${namesOf(found.entries)} all stand in for '${agentId}' in this project. Pick the one that works here by default.`,
       );
     }
-    const { agent, location } = this.store.agents.wireOf(
-      files.agents,
-      found.id,
-    );
+    const { agent } = this.store.agents.wireOf(files.agents, found.id);
     const member = { id: found.id, ...agent };
     return {
       agentId: found.id,
-      location,
       team: {
         name: agent.name,
         members: [
@@ -808,15 +800,6 @@ export class TeamOverlayService
       project?.agentId ?? null,
     );
     return found.kind === 'found' ? found.id : agentId;
-  }
-
-  /** Whether a run of this agent goes to a cloud, so nothing is cut for it here. One that cannot be read says so at its start. */
-  async worksInCloud(agentId: string, projectId: string): Promise<boolean> {
-    try {
-      return (await this.agentAlone(agentId, projectId)).location !== null;
-    } catch {
-      return false;
-    }
   }
 
   /** Why the saved agent cannot start in `projectId`, or null. */
@@ -976,8 +959,7 @@ export class TeamOverlayService
   }
 
   /**
-   * A team that cannot be put together, told in one short sentence naming it;
-   * one refused for its lead or an agent's place says so itself.
+   * A team that cannot be put together, told in one short sentence naming it.
    * The file to fix and the first line of why go beside it, in the error's
    * `detail` field.
    */
@@ -990,8 +972,7 @@ export class TeamOverlayService
     } catch (error) {
       if (
         !(error instanceof BaseException) ||
-        error.errorCode === 'TEAM_LEAD_MISSING' ||
-        error.errorCode === 'TEAM_AGENT_IN_CLOUD'
+        error.errorCode === 'TEAM_LEAD_MISSING'
       ) {
         throw error;
       }

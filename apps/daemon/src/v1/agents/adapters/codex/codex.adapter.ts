@@ -66,7 +66,6 @@ import type {
 } from '../adapter.types';
 import { agentStepUnmeasured, PLAIN_ASK_TIMEOUT_MS } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
-import type { CloudTurn } from '../cloud/cloud.types';
 import {
   MCP_CONFIG_MOVED_REASON,
   mcpServerExistsReason,
@@ -77,8 +76,6 @@ import {
   CODEX_ACCOUNT_ENV_KEYS,
   CODEX_APP_SERVER_ARGS,
   CODEX_AUTO_COMPACT_KEY,
-  CODEX_CHATGPT_LOGIN,
-  CODEX_CLOUD_MIN_VERSION,
   CODEX_CONFIG_FILE_NAME,
   CODEX_CONFIG_FLAG,
   CODEX_CONTEXT_READ_TIMEOUT_MS,
@@ -90,7 +87,6 @@ import {
   CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC,
   CODEX_HOME_ENV,
   CODEX_LIGHT_MODEL,
-  CODEX_LOGIN_STATUS_ARGS,
   CODEX_MCP_ADD_ARGS,
   CODEX_MCP_ADD_ENV_FLAG,
   CODEX_MCP_ADD_TIMEOUT_MS,
@@ -131,7 +127,6 @@ import {
 } from './codex.const';
 import { CODEX_MARK } from './codex.mark';
 import type { CodexThreadFacts } from './codex.types';
-import { codexCloudSession } from './codex-cloud.session';
 import { CodexSession } from './codex-session';
 import type { CodexTurnOptions } from './codex-turn.driver';
 import {
@@ -199,7 +194,6 @@ import {
   codexThreadUserTexts,
   readCodexThreads,
 } from './utils/codex-threads.utils';
-import { isOlderCodex } from './utils/codex-version.utils';
 
 /** Options the codex adapter accepts — the base's, plus a home override. */
 export interface CodexAdapterOptions extends AgentAdapterOptions {
@@ -487,7 +481,6 @@ export class CodexAdapter extends AgentAdapter {
           catalogWindows: false,
         },
       },
-      cloud: { kind: 'cli', label: 'Codex cloud', site: 'ChatGPT' },
       handoff: {
         kind: 'resume-command',
         resumeFlag: 'resume',
@@ -652,44 +645,6 @@ export class CodexAdapter extends AgentAdapter {
   /** The protocol is a dialogue: stdin stays open for the whole turn. */
   protected override keepStdinOpen(_input: AgentTurnInput): boolean {
     return true;
-  }
-
-  protected override startCloudSession(
-    input: AgentTurnInput,
-    cloud: CloudTurn,
-    runTag: Readonly<Record<string, string>>,
-  ): AgentSession {
-    return codexCloudSession(
-      {
-        command: this.command,
-        env: { ...this.buildEnv(input), ...runTag },
-        promptText: (turn) =>
-          cloud.state.agentId === null ? this.cloudOpening(turn) : turn.prompt,
-        spawn: this.codexOptions.spawn,
-        logger: this.codexOptions.logger,
-      },
-      cloud,
-    );
-  }
-
-  override listCloudModels(configDir: string | null): Promise<AgentModel[]> {
-    return this.listModels({ configDir });
-  }
-
-  override async cloudUnavailableReason(
-    configDir: string | null,
-  ): Promise<string | null> {
-    const version = await this.resolveBinaryVersion({});
-    if (isOlderCodex(version, CODEX_CLOUD_MIN_VERSION)) {
-      return `Update Codex to ${CODEX_CLOUD_MIN_VERSION} or later`;
-    }
-    const said = await this.runCommand([...CODEX_LOGIN_STATUS_ARGS], {
-      captureDiagnosis: true,
-      env: this.configDirEnv(configDir),
-    }).catch(() => null);
-    return said?.includes(CODEX_CHATGPT_LOGIN) === true
-      ? null
-      : 'Sign in with ChatGPT';
   }
 
   /** One process for the whole conversation — codex threads outlive turns. */

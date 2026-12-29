@@ -232,11 +232,7 @@ export class ProcessRegistry implements OnApplicationShutdown {
     }
     this.shutdownCancelled.add(handle);
     try {
-      if (handle.detach === undefined) {
-        handle.cancel();
-      } else {
-        handle.detach();
-      }
+      handle.cancel();
     } catch {
       // One bad handle must not prevent later registrations from being reaped.
     }

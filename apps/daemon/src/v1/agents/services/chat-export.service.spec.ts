@@ -102,7 +102,6 @@ function build(
                 status: 'completed',
                 title: 'A thread',
                 agentKind: AgentKind.Claude,
-                location: null,
                 cwd: '/proj',
                 startSha: 'a'.repeat(40),
                 startDirty: false,

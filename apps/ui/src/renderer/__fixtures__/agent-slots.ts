@@ -82,7 +82,6 @@ export function queuedCard(key: string, title: string): QueuedTask {
     folder: '/work',
     runAttached: false,
     checkout: false,
-    inCloud: false,
   };
 }
 

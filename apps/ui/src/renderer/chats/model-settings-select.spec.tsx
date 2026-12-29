@@ -4,7 +4,6 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ConfigProfile } from '../../shared/contracts';
-import { CURSOR_CLOUD } from '../__fixtures__/cloud-places';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { runtime } from '../__tests__/remote-runtime';
@@ -219,67 +218,6 @@ function submenuListRows(
     checked: r.getAttribute('aria-selected') === 'true',
   }));
 }
-
-describe('where the chat runs', () => {
-  const EFFORTS = [{ id: 'high', label: 'High' }];
-
-  it.each([
-    ['whose vendor has no cloud', null],
-    [
-      'whose cloud cannot take a chat',
-      { ...CURSOR_CLOUD, unavailableReason: 'No key' },
-    ],
-  ])('offers no place for an agent %s', (_which, cloud) => {
-    const { el } = render({
-      runsOn: { cloud, location: null, onLocationChange: () => {} },
-    });
-    open(el);
-
-    expect(axisRow(el, 'Model')).toBeDefined();
-    expect(axisRow(el, 'Runs on')).toBeUndefined();
-  });
-
-  it('moves the chat to the vendor’s cloud, and back', () => {
-    const moved: (string | null)[] = [];
-    const onLocationChange = (next: string | null): void => {
-      moved.push(next);
-    };
-    const { el, rerender } = render({
-      runsOn: { cloud: CURSOR_CLOUD, location: null, onLocationChange },
-    });
-    open(el);
-    openAxis(el, 'Runs on');
-    act(() => submenuRow(el, CURSOR_CLOUD.label)!.click());
-
-    rerender({
-      runsOn: { cloud: CURSOR_CLOUD, location: 'cloud', onLocationChange },
-    });
-    act(() => submenuRow(el, 'This Mac')!.click());
-
-    expect(moved).toEqual(['cloud', null]);
-  });
-
-  it('offers no other model once the conversation there has begun', () => {
-    const { el } = render({
-      runsOn: { cloud: CURSOR_CLOUD, location: 'cloud', modelFixed: true },
-    });
-    open(el);
-    expect(axisRow(el, 'Model')?.hasAttribute('disabled')).toBe(true);
-  });
-
-  it('drops the settings a cloud does not take', () => {
-    const { el } = render({
-      efforts: EFFORTS,
-      parameters: [OPTIMIZE_FOR],
-      runsOn: { cloud: CURSOR_CLOUD, location: 'cloud' },
-    });
-    open(el);
-
-    expect(axisRow(el, 'Model')).toBeDefined();
-    expect(axisRow(el, 'Thinking')).toBeUndefined();
-    expect(axisRow(el, OPTIMIZE_FOR.label)).toBeUndefined();
-  });
-});
 
 describe('ModelSettingsSelect', () => {
   it('offers local models in the model submenu and blocks models without tools', () => {

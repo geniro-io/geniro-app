@@ -5,7 +5,6 @@ import type {
 } from '../../shared/access-keys';
 import type { DaemonHandle, Settings } from '../../shared/contracts';
 import { runSettingsOf } from '../../shared/contracts';
-import { readCloudBase } from '../cloud-source';
 import { readGitStamp } from '../git-info';
 import { runSnapshotOf, type RunStartDeps } from '../task-run-start';
 import type { AccessKeys } from './access-keys';
@@ -66,8 +65,6 @@ export function apiGateOf(
     replyLanguage: () => settings().replyLanguage,
     agentOptions: () => settings().agentOptions,
     gitStamp: readGitStamp,
-    cloudBase: async (folder) =>
-      settings().remoteWorkEnabled ? readCloudBase(folder) : null,
   } satisfies Partial<RunStartDeps>;
   return new ApiGate({
     keys,

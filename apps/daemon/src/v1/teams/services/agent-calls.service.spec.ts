@@ -344,22 +344,6 @@ describe('AgentCallsService', () => {
       expect(calledAgents()).toEqual(['lead']);
     });
 
-    it('refuses an agent that works in a cloud, by its name', async () => {
-      await agents('scout');
-      agent('scout', { location: 'cloud' });
-      await addRun('c1');
-
-      expect(
-        await service.call('c1', SINGLE_AGENT_NODE, ask('scout')),
-      ).toMatchObject({
-        status: 'error',
-        error: expect.stringMatching(
-          /^AGENT_CANNOT_RUN.*scout works in a cloud/,
-        ),
-      });
-      expect(await waiting('c1')).toEqual([]);
-    });
-
     it('does not know an agent that belongs to another project', async () => {
       await agents('local');
       agent('local', { project: 'p2' });

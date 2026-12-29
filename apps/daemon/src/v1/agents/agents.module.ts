@@ -15,7 +15,6 @@ import { ProjectDao } from '../projects/dao/project.dao';
 import { ProjectsModule } from '../projects/projects.module';
 import type { AdapterDaemonDeps } from './adapters/adapter.types';
 import { ClaudeAdapter } from './adapters/claude/claude.adapter';
-import { CloudAgentsClient } from './adapters/cloud/cloud-agents.client';
 import { CodexAdapter } from './adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from './adapters/cursor-acp/cursor-acp.adapter';
 import { GrokAdapter } from './adapters/grok/grok.adapter';
@@ -30,7 +29,6 @@ import { AgentOptionsController } from './controllers/agent-options.controller';
 import { ArtifactsController } from './controllers/artifacts.controller';
 import { ChatController } from './controllers/chat.controller';
 import { ChatSearchController } from './controllers/chat-search.controller';
-import { CloudsController } from './controllers/clouds.controller';
 import { GeniroToolsController } from './controllers/geniro-tools.controller';
 import { GoalsController } from './controllers/goals.controller';
 import { KeptSessionsController } from './controllers/kept-sessions.controller';
@@ -113,9 +111,6 @@ import { ChatTitleService } from './services/chat-title.service';
 import { ChatUploadStoreService } from './services/chat-upload-store.service';
 import { ChatWaterfallService } from './services/chat-waterfall.service';
 import { CliSessionsService } from './services/cli-sessions.service';
-import { CloudChatsService } from './services/cloud-chats.service';
-import { CloudClosingService } from './services/cloud-closing.service';
-import { CLOUD_SECRETS_PLACE, CloudKeys } from './services/cloud-keys.service';
 import { CodeModeBroker } from './services/code-mode.broker';
 import { CodeStampService } from './services/code-stamp.service';
 import { CommandCenterBroker } from './services/command-center.broker';
@@ -262,7 +257,6 @@ import { WallWorkService } from './services/wall-work.service';
 import { WriteFailureNotices } from './services/write-failure.notices';
 import { CHILD_JOURNAL_FILE_NAME } from './utils/child-journal';
 import { runManagedCommand } from './utils/managed-command';
-import { cloudSecretsPlaceOf } from './utils/secrets-place';
 import { defaultSpawn } from './utils/spawn-cli';
 
 /**
@@ -299,7 +293,6 @@ import { defaultSpawn } from './utils/spawn-cli';
     ThreadMessagesController,
     ChatSearchController,
     KeptSessionsController,
-    CloudsController,
     McpController,
     ResourceAlertsController,
     MemoryCheckController,
@@ -799,14 +792,6 @@ import { defaultSpawn } from './utils/spawn-cli';
     MemoryCheckService,
     OneShotAskService,
     {
-      provide: CLOUD_SECRETS_PLACE,
-      useFactory: cloudSecretsPlaceOf,
-      inject: [ProcessRegistry],
-    },
-    CloudKeys,
-    CloudChatsService,
-    CloudClosingService,
-    {
       // Every CLI the daemon drives, each built by its own `forDaemon` — which
       // is where that CLI decides its directories, its stores and its probes.
       // This list is the whole of what registering a new agent takes here.
@@ -818,7 +803,6 @@ import { defaultSpawn } from './utils/spawn-cli';
         ModelPriceCatalog,
         HostToolResultLedger,
         AccountSignIns,
-        CloudKeys,
       ],
       useFactory: (
         vocabularyStore: ModelVocabularyStore,
@@ -827,7 +811,6 @@ import { defaultSpawn } from './utils/spawn-cli';
         prices: ModelPriceCatalog,
         hostToolResults: HostToolResultLedger,
         signIns: AccountSignIns,
-        cloudKeys: CloudKeys,
       ) => {
         const deps: AdapterDaemonDeps = {
           userDataDir: environment.userDataDir,
@@ -848,10 +831,6 @@ import { defaultSpawn } from './utils/spawn-cli';
           prices,
           hostToolResults,
           signIns,
-          cloudAgents: new CloudAgentsClient({
-            baseUrl: environment.cloudApiUrl,
-            key: () => cloudKeys.read(),
-          }),
         };
         return [
           ClaudeAdapter.forDaemon(deps),
@@ -863,7 +842,6 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
   ],
   exports: [
-    CloudChatsService,
     CommitAttributionService,
     ScriptWaits,
     RunScripts,

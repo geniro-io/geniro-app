@@ -21,7 +21,6 @@ import type { HostToolResultLedger } from '../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../services/model-vocabulary.store';
 import type { ProcessRegistry } from '../services/process-registry';
 import type { LessonsLane } from '../utils/answer-lane';
-import type { CloudOutcome, CloudState } from '../utils/cloud-state';
 import type {
   ModelPriceLookup,
   ModelPriceProvider,
@@ -35,8 +34,6 @@ import type {
   StoppedCommands,
 } from '../utils/spawn-cli';
 import type { SubagentRecoveryRefSchema } from '../utils/subagent-recovery-ref';
-import type { CloudTurn } from './cloud/cloud.types';
-import type { CloudAgentsClient } from './cloud/cloud-agents.client';
 
 // ── Geniro's own MCP server (agent-to-agent calls) ──────────────────────────
 // The two names that identify OUR server and OUR tools inside a CLI's config
@@ -885,8 +882,6 @@ export interface UntrustedFolder {
  */
 interface AgentEventOrigin {
   parentToolUseId?: string;
-  /** The vendor's side of a cloud chat once this event is written: its row and this go to the database as one. */
-  cloudState?: CloudState;
 }
 
 type AgentEventBody =
@@ -1281,8 +1276,6 @@ type AgentEventBody =
        * The CLI's ledger has moved past it by then, so this is the only record.
        */
       usage?: AgentUsage;
-      /** Why nobody here saw a turn in a cloud end; absent when it was stopped. */
-      outcome?: CloudOutcome;
     }
   | {
       /**
@@ -3781,8 +3774,6 @@ export interface AgentTurnInput {
    * of the turn itself (`AcpSessionOptions.compactionPrompt`).
    */
   autoCompact?: TurnAutoCompact | null;
-  /** Set for a turn that runs in the vendor's cloud, not on this Mac. */
-  cloud?: CloudTurn;
   /** Prior CLI session id to resume; null/undefined starts a fresh session. */
   resumeSessionId?: string | null;
   /**
@@ -4558,14 +4549,6 @@ export interface AgentTurnHandle {
   readonly done: Promise<void>;
   /** Terminate the underlying CLI process for this turn. */
   cancel(): void;
-  /**
-   * Leave the turn at work and settle `done` with no terminal event: a turn in
-   * a vendor's cloud outlives this daemon, which finds it again after a start.
-   * Absent on a turn that ends with its process.
-   */
-  detach?(): void;
-  /** The turn was left at work, so nothing may be written of its end. */
-  readonly detached?: boolean;
   /**
    * Answer an `approval_request` event: allow unblocks the tool call (echoing
    * `updatedInput` — the input the request carried); deny rejects it and the
@@ -6257,22 +6240,6 @@ export interface AdapterConfig {
         readonly reason: string;
       };
 
-  // ── The vendor's own cloud ──────────────────────────────────────────────
-  /**
-   * How a chat of this CLI runs on its vendor's machines, or why it cannot.
-   * `agents-api`: over the Cloud Agents API, with a key of the user's and no
-   * process here. `cli`: through the CLI itself, under the chat's own account.
-   */
-  readonly cloud:
-    | {
-        readonly kind: 'agents-api' | 'cli';
-        /** The place, as every picker and chat names it. */
-        readonly label: string;
-        /** Where its agents are seen and answered, for `Open in …`. */
-        readonly site: string;
-      }
-    | { readonly kind: 'unavailable'; readonly reason: string };
-
   // ── Compacting before the window fills ──────────────────────────────────
   /**
    * How this CLI is told to compact its OWN conversation before the window
@@ -6373,7 +6340,6 @@ export interface AdapterDaemonDeps {
   readonly hostToolResults: HostToolResultLedger;
   /** The record of which accounts are signed out, told what each turn learns. */
   readonly signIns: Pick<AccountSignIns, 'lapsedOn' | 'workedOn'>;
-  readonly cloudAgents: CloudAgentsClient;
 }
 
 /** One rewrite from a CLI's spelling of a model id to its vendor's. */

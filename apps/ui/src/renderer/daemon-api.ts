@@ -8,7 +8,6 @@ import {
   CapabilitiesApi,
   ChatsApi,
   CliAuthApi,
-  CloudsApi,
   CommandCenterApi,
   Configuration,
   DiagnosticsApi,
@@ -106,9 +105,6 @@ export const MEMORY_TRIAGE_TIMEOUT_MS = 4 * 60_000;
  * gateway's own three minutes, so a phone hears an answer that uses them all.
  */
 export const SYSTEM_ANALYSIS_TIMEOUT_MS = 3.25 * 60_000;
-
-/** Turning remote work off: every agent in a cloud has half a minute to confirm its stop, and one asked twice a minute. */
-export const CLOSE_CLOUDS_TIMEOUT_MS = 90_000;
 
 const DAEMON_TIMED_OUT =
   'The daemon did not answer in time — it may still finish the request.';
@@ -475,7 +471,6 @@ export interface DaemonApis {
   backgroundJobs: BackgroundJobsApi;
   /** The command center's board, manager chat and starts (`/v1/command-center`). */
   commandCenter: CommandCenterApi;
-  clouds: CloudsApi;
   /** The user's own to-do items (`/v1/attention/items`). */
   attention: AttentionApi;
   systemAnalyses: SystemAnalysesApi;
@@ -653,7 +648,6 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
     storage: new StorageApi(config),
     backgroundJobs: new BackgroundJobsApi(config),
     commandCenter: new CommandCenterApi(config),
-    clouds: new CloudsApi(config),
     attention: new AttentionApi(config),
     systemAnalyses: new SystemAnalysesApi(config),
   };

@@ -59,15 +59,9 @@ An agent is a file of its own (`<userData>/agents/<id>.agent.yaml`); a team is a
 - Neither side widens the other: the start takes the stricter of the two approvals, and one the CLI does not offer is refused, never replaced by a freer one. The agent's words stand ahead of the manager's brief, which says that its own rules win.
 - An agent of one project is refused (`AGENT_NOT_HERE`): the manager has no project. The agent's pool is not used: a plain chat has none.
 
-## Where an agent runs
-
-- `location` stands beside the agent in its file, never inside it: null is this Mac, `cloud` the cloud of its CLI's vendor. One based on another takes the place below unless it sets its own, this Mac included.
-- An agent there runs alone, as a plain chat (`daemon-cloud-chats.md`). A team, a call into a chat, a pool and an epic refuse it by its name (`AGENT_IN_CLOUD`, `TEAM_AGENT_IN_CLOUD`).
-- A place this Geniro cannot use refuses the start and names it, never runs the agent here.
-
 ## Files to share
 
-- An exported file carries the agents, the differences, the ticked documents and, for a based team, its base. Never an account folder, a commit address, a project id, a comment or the place an agent runs in (`library-exchange.ts`).
+- An exported file carries the agents, the differences, the ticked documents and, for a based team, its base. Never an account folder, a commit address, a project id or a comment (`library-exchange.ts`).
 - Import writes nothing until Approve, never changes what the library holds, starts every imported agent in `ask` with the tick off, one based on another included whatever its base is set to here, and puts its documents up for review. A document keeps its handle unless the place it lands in has it; the preview names the one it gets then.
 
 ## Migration 0009

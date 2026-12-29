@@ -214,9 +214,6 @@ export const DueScheduleFireSchema = z
     folder: z.string(),
     dueAt: z.string(),
     branch: z.string(),
-    inCloud: z
-      .boolean()
-      .describe('Whether its agent works in a cloud, so no worktree is cut'),
   })
   .meta({ id: 'DueScheduleFire' });
 export type DueScheduleFire = z.infer<typeof DueScheduleFireSchema>;

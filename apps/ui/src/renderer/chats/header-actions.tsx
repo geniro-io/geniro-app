@@ -3,7 +3,6 @@ import {
   Archive,
   Cpu,
   Download,
-  ExternalLink,
   Globe,
   History,
   Lightbulb,
@@ -56,8 +55,6 @@ export interface HeaderActionProps {
   onToggleBrowser?: () => void;
   terminalOpen?: boolean;
   onToggleTerminal?: () => void;
-  /** The agent's page at the vendor whose cloud it works in; null on every other chat. */
-  cloudPage?: { site: string; url: string } | null;
   onSearch?: () => void;
   onRename?: () => void;
   onTimeline?: () => void;
@@ -116,7 +113,6 @@ export function useHeaderActions(
     onToggleBrowser,
     terminalOpen = false,
     onToggleTerminal,
-    cloudPage = null,
     onSearch,
     onRename,
     onTimeline,
@@ -197,17 +193,6 @@ export function useHeaderActions(
         icon: Pencil,
         run: onRename,
         shortcut: phone ? undefined : primaryKeys('rename-thread'),
-      },
-    ],
-    [
-      {
-        value: 'cloud-page',
-        label: `Open in ${cloudPage?.site ?? ''}`,
-        icon: ExternalLink,
-        run:
-          cloudPage === null
-            ? undefined
-            : () => window.open(cloudPage.url, '_blank', 'noreferrer'),
       },
     ],
     surface

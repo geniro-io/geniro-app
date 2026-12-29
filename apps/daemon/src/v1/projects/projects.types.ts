@@ -383,9 +383,6 @@ export const QueuedTaskSchema = z
       .describe(
         "Whether the run works in the folder's current checkout, with no worktree cut for it",
       ),
-    inCloud: z
-      .boolean()
-      .describe('Whether its agent works in a cloud, so no worktree is cut'),
   })
   .meta({ id: 'QueuedTask' });
 export type QueuedTask = z.infer<typeof QueuedTaskSchema>;

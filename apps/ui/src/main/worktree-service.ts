@@ -324,39 +324,38 @@ async function inWorktreeTurn<T>(
 }
 
 /**
- * Take one worktree down and stop recording it, unless something in it is not
- * on its branch: git looks again right before it deletes, so a file written
- * after the caller looked keeps the whole folder. The branch is left behind.
+ * Take one worktree down and stop recording it, or answer why it still stands.
+ * Git looks again right before it deletes, so a file written after the caller
+ * looked keeps the whole folder; what git refuses is never forced, since
+ * forcing skips that look. The branch is left behind.
  */
-async function removeWorktree(record: WorktreeRecord): Promise<boolean> {
+async function removeWorktree(record: WorktreeRecord): Promise<string | null> {
   if (!isInsideWorktreesRoot(record.path)) {
     // Drop the row so it stops being offered to this function, and delete
     // nothing: a path outside the worktrees directory is not this app's to
     // remove, whatever the registry claims.
     forget(record.path);
-    return false;
+    return NOT_DELETED;
   }
-  const remove = (...options: string[]): Promise<void> =>
-    // Named, because the user's own setting may hide untracked files from git's check.
-    git(record.folder, [
-      '-c',
-      'status.showUntrackedFiles=normal',
-      'worktree',
-      'remove',
-      ...options,
-      '--',
-      record.path,
-    ]).catch(() => undefined);
-  await remove();
-  // Git also refuses a clean copy of a repository that names a submodule.
-  if (existsSync(record.path) && (await isDirty(record.path)) === false) {
-    await remove('--force');
-  }
+  // The setting is named, because the user's own may hide untracked files from git's check.
+  const refusal = await git(record.folder, [
+    '-c',
+    'status.showUntrackedFiles=normal',
+    'worktree',
+    'remove',
+    '--',
+    record.path,
+  ]).then(
+    () => null,
+    (error: unknown) => gitRefusal(error),
+  );
   if (existsSync(record.path)) {
-    return false;
+    return (await isDirty(record.path)) === false
+      ? (refusal ?? NOT_DELETED)
+      : CHANGED_MEANWHILE;
   }
   forget(record.path);
-  return true;
+  return null;
 }
 
 /**
@@ -500,7 +499,7 @@ const OPERATION_MARKERS = [
  * Where this worktree's HEAD is, and whether an operation is stopped in it —
  * or null when git cannot say, which every caller reads as "keep it".
  *
- * Collecting a worktree ends in `worktree remove --force`, which deletes
+ * Collecting a worktree ends in `git worktree remove`, which deletes
  * whatever HEAD alone holds, and the rescue commit before it lands on whatever
  * HEAD names. So "the agent's work is on the task's branch" — the whole
  * justification for removing a worktree — is only true on the task's own
@@ -751,7 +750,7 @@ async function prepareTaskWorktree(
             : `this task's separate copy at ${path} is ${head === 'detached' ? 'on a detached HEAD' : 'in the middle of a merge or rebase'} — finish or clear it before running it again`,
         );
       }
-      const removed = await removeWorktree(
+      const standing = await removeWorktree(
         existing ?? {
           taskId: input.taskId,
           path,
@@ -760,9 +759,9 @@ async function prepareTaskWorktree(
           createdAt: '',
         },
       );
-      if (!removed) {
+      if (standing !== null) {
         throw new Error(
-          `this task's separate copy at ${path} could not be cleared — clear it before running it again`,
+          `this task's separate copy at ${path} could not be cleared: ${standing} — clear it before running it again`,
         );
       }
     }
@@ -1190,7 +1189,7 @@ async function pruneRecord(record: WorktreeRecord): Promise<boolean> {
   ) {
     return false;
   }
-  return removeWorktree(record);
+  return (await removeWorktree(record)) === null;
 }
 
 /**
@@ -1330,8 +1329,10 @@ const COMMIT_REFUSED =
 const CHANGED_MEANWHILE = 'its files changed while it was being put away';
 const NOT_DELETED = 'its folder could not be deleted';
 
-async function whyStanding(path: string): Promise<string> {
-  return (await isDirty(path)) === false ? NOT_DELETED : CHANGED_MEANWHILE;
+function gitRefusal(error: unknown): string {
+  return `git refused: ${gitFailureLine(error, 'it did not say why')
+    .replace(/^(fatal|error): /, '')
+    .replace(/;$/, '')}`;
 }
 
 async function settleRecord(
@@ -1386,9 +1387,10 @@ async function settleRecord(
       return { ...keptBecause(why), committed };
     }
   }
-  return (await removeWorktree(record))
+  const standing = await removeWorktree(record);
+  return standing === null
     ? { removed: true, committed, kept: null }
-    : { ...keptBecause(await whyStanding(record.path)), committed };
+    : { ...keptBecause(standing), committed };
 }
 
 /**
@@ -1546,18 +1548,15 @@ async function removeStandingWorktree(
         };
   }
   if (record !== undefined) {
-    return (await removeWorktree(record))
-      ? { removed: true, reason: null }
-      : { removed: false, reason: await whyStanding(path) };
+    const standing = await removeWorktree(record);
+    return { removed: standing === null, reason: standing };
   }
   try {
     await git(folder, ['worktree', 'remove', '--', path]);
   } catch (error) {
     return {
       removed: false,
-      reason: `git refused: ${gitFailureLine(error, 'it did not say why')
-        .replace(/^(fatal|error): /, '')
-        .replace(/;$/, '')}`,
+      reason: gitRefusal(error),
     };
   }
   return { removed: true, reason: null };

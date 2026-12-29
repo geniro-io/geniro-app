@@ -687,6 +687,47 @@ describe('a file written right before the removal', () => {
     },
     TIMEOUT_MS,
   );
+
+  it(
+    'is still there when git refused a clean worktree: it is never asked twice',
+    async () => {
+      const made = await prepareWorktree({ taskId: 't1', folder: repo });
+      const bin = join(mocks.userData, 'bin');
+      const path = process.env.PATH ?? '';
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'git'),
+        [
+          '#!/bin/sh',
+          'case " $* " in',
+          '  *" worktree remove "*)',
+          `    if [ ! -e '${bin}/refused' ]; then`,
+          `      touch '${bin}/refused'`,
+          "      echo 'fatal: working trees containing submodules cannot be moved or removed' >&2",
+          '      exit 128',
+          '    fi',
+          `    echo late > "${made.path}/late.txt" ;;`,
+          'esac',
+          `PATH='${path}' exec git "$@"`,
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+      vi.stubEnv('PATH', `${bin}:${path}`);
+
+      await expect(settleWorktreeForTask('t1')).resolves.toEqual({
+        removed: false,
+        committed: false,
+        kept: 'git refused: working trees containing submodules cannot be moved or removed',
+      });
+
+      expect(existsSync(made.path)).toBe(true);
+      expect(readRegistry()).toMatchObject([
+        { kept: expect.stringContaining('git refused') },
+      ]);
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('two callers at one worktree', () => {

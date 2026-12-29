@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { BackgroundWork } from '../main/background-work';
 import {
   DaemonMigrationFailedError,
   DaemonSupervisor,
@@ -33,7 +34,9 @@ import { MACHINE_PROTOCOL, type MachineIdentity } from '../shared/machines';
 import { registerServerChannels } from './channels';
 import type { ServerConfig } from './config';
 import { controlSocketPath, serveControl } from './control';
+import { holdDataDir } from './data-lock';
 import { adoptUserShell, serverDataDir, serverVersion } from './electron';
+import { gitIdentityMissing } from './git-identity';
 import { OwnIdentity } from './own-identity';
 
 /** The daemon's own exit code for data it could not update; systemd does not restart on it. */
@@ -52,6 +55,8 @@ export interface RunningServer {
 export async function serve(config: ServerConfig): Promise<RunningServer> {
   const dataDir = serverDataDir();
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  // Before a byte in it is read or written: one Geniro to a folder.
+  const letGoOfData = holdDataDir(dataDir);
   adoptUserShell();
   installFetchDispatcher();
   migrateSettingsFile(dataDir);
@@ -69,11 +74,26 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     void reportMainLog(supervisor.getHandle(), level, message, { source });
   };
 
+  const background = new BackgroundWork({
+    handle: () => supervisor.getHandle(),
+    report,
+    windowless: true,
+  });
   const daemonCameUp = (handle: DaemonHandle): void => {
     pushes.pushAll(handle, readSettings());
     void pushFirstAccountReading(handle, readSettings());
     void flushMainLogs(handle);
     learnOwnId();
+    background.daemonCameUp(handle);
+  };
+  let needsGitIdentity = await gitIdentityMissing();
+  /** Asked again while it is missing, so the word of it goes away soon after the owner sets it. */
+  const askGitIdentity = (): void => {
+    if (needsGitIdentity) {
+      void gitIdentityMissing().then((missing) => {
+        needsGitIdentity = missing;
+      });
+    }
   };
   const learnOwnId = (): void => {
     own.learn().then(
@@ -156,11 +176,11 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       }
     },
     undefined,
+    background.runStart,
+    () => background.nudgeSchedules(),
+    () => background.nudgeAutopilot(),
     undefined,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
+    () => background.merger,
     undefined,
     () => accessKeys,
   );
@@ -174,9 +194,15 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
 
   const identity = (): MachineIdentity | null => {
     const geniroId = own.current();
+    askGitIdentity();
     return geniroId === null
       ? null
-      : { geniroId, protocol: MACHINE_PROTOCOL, version: serverVersion() };
+      : {
+          geniroId,
+          protocol: MACHINE_PROTOCOL,
+          version: serverVersion(),
+          needsGitIdentity,
+        };
   };
   const gateway = new RemoteAccess({
     ipcRegistry: registry,
@@ -229,12 +255,16 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
 
   const stopAll = async (): Promise<void> => {
     clearInterval(watch);
+    for (const stop of background.stops()) {
+      stop();
+    }
     await new Promise<void>((resolve) => {
       control.close(() => resolve());
     });
     await gateway.stop();
     // Nobody quits a server: it goes down to come back, so the turns it cuts off go on by themselves.
     await supervisor.stop('restart');
+    letGoOfData();
   };
   const watch = setInterval(() => {
     if (!supervisor.isConnected()) {
@@ -248,6 +278,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     }
   }, DAEMON_WATCH_MS);
 
+  background.start();
   await gateway.sync();
   const { listening, unavailableReason } = gateway.state();
   if (!listening) {

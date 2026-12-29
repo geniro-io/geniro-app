@@ -38,6 +38,8 @@ export interface MachineIdentity {
   geniroId: string;
   protocol: number;
   version: string;
+  /** git there has no name and email, so what an agent left uncommitted cannot be put on its branch. Unset by an older one. */
+  needsGitIdentity?: boolean;
 }
 
 /**
@@ -79,7 +81,7 @@ export type MachineStatus =
 export interface MachineView extends Machine {
   status: MachineStatus;
   version: string | null;
-  /** One sentence for the user when the machine cannot be opened; null while it can, and while the state says it all. */
+  /** One sentence for the user: why the machine cannot be opened, or what it needs while it can. Null while the state says it all. */
   problem: string | null;
   /** While it does not answer: its last answer, or when it was first tried without one. */
   silentSince: string | null;

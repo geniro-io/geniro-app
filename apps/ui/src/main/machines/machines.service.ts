@@ -36,6 +36,11 @@ const TICK_MS = 5_000;
 
 const OFF = 'Remote work is off in Settings → General.';
 const REMOVED = 'This machine is not in the list any more.';
+const NO_GIT_IDENTITY =
+  'Set your git name and email on this machine. Until then Geniro there cannot commit what an agent left unfinished, and keeps every copy it is in.';
+/** Asks for both, so the command is pasted as it stands. */
+const SET_GIT_IDENTITY =
+  'printf "Name: "; read -r name; printf "Email: "; read -r email; git config --global user.name "$name" && git config --global user.email "$email"';
 
 export interface MachinesDeps {
   /** Whether `Remote work (experimental)` is on. */
@@ -443,11 +448,14 @@ export class MachinesService {
     }
     if (answered) {
       live.lastAnswerAt = this.now();
+      const unsigned = identity.needsGitIdentity === true;
       this.set(live, {
         status: 'ready',
         version: identity.version,
-        problem: null,
-        fix: null,
+        problem: unsigned ? NO_GIT_IDENTITY : null,
+        fix: unsigned
+          ? `ssh -t ${sshWords(machine.address)} '${SET_GIT_IDENTITY}'`
+          : null,
         silentSince: null,
       });
     }

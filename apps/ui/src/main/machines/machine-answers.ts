@@ -11,6 +11,7 @@ const identitySchema = z.object({
   geniroId: z.string().min(1).max(200),
   protocol: z.number().int(),
   version: z.string().min(1).max(100),
+  needsGitIdentity: z.boolean().optional(),
 }) satisfies z.ZodType<MachineIdentity>;
 
 const portSchema = z.number().int().min(1).max(65_535);

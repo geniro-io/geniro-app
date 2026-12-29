@@ -29,6 +29,7 @@ const SOCKET_PATH_MAX_BYTES = 103;
 /**
  * A socket in the data folder, 0600: whoever may open it is the user the
  * service runs as. Never a route of the gateway, which a proxy may publish.
+ * The folder is held by then (`data-lock.ts`), so one found there is a leftover.
  */
 export function controlSocketPath(dataDir: string): string {
   return join(dataDir, 'control.sock');
@@ -42,9 +43,6 @@ export async function serveControl(
     throw new Error(
       `the data folder's path is too long for a socket: ${dirname(path)}`,
     );
-  }
-  if (await answers(path)) {
-    throw new Error(`Geniro already runs on ${dirname(path)}`);
   }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   rmSync(path, { force: true });
@@ -101,13 +99,6 @@ export async function serveControl(
   });
   chmodSync(path, 0o600);
   return server;
-}
-
-async function answers(path: string): Promise<boolean> {
-  return askControl(path, 'GET', '/status').then(
-    () => true,
-    (error: unknown) => !(error instanceof ServerNotRunningError),
-  );
 }
 
 export function askControl(

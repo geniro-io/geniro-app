@@ -1,0 +1,196 @@
+import { useEffect, useMemo } from 'react';
+
+import { agentShortName } from '../agent-identity';
+import { useNoticeReadingsReport } from '../chats/use-notice-readings-report';
+import {
+  type CoveredStrip,
+  shareCoveredStrip,
+} from '../components/alert-strip';
+import type { AppView, NavDetails } from '../components/nav-rail';
+import { useLatestCallback } from '../components/use-latest-callback';
+import { pushViewOverPage } from '../components/use-phone-back-entry';
+import { plural } from '../plural';
+import { isRemoteRuntime } from '../remote/remote-session';
+import { useResourceAlerts } from '../resource-alerts/use-resource-alerts';
+import { attentionCount } from '../scheduled/schedule-model';
+import {
+  settingsWaitingCounts,
+  settingsWaitingTitles,
+} from '../settings/settings-attention';
+import { useCliAttention } from '../settings/use-cli-attention';
+import { useMemoryWaitingCount } from '../settings/use-memory-waiting-count';
+import { useSuggestedRepliesStatus } from '../settings/use-suggested-replies-status';
+import type { AppPagesPart } from './use-app-pages';
+import type { AppStartPart } from './use-app-start';
+import type { DaemonConnectionPart } from './use-daemon-connection';
+import type { ShellActionsPart } from './use-shell-actions';
+import type { ShellDataPart } from './use-shell-data';
+import type { WayAroundPart } from './use-way-around';
+import type { WindowStatePart } from './use-window-state';
+
+/** Counts on the navigation and the alert strip. */
+export function useShellStatus({
+  appPages,
+  windowState,
+  wayAround,
+  shellData,
+  startParts,
+  daemonParts,
+  shellActions,
+}: {
+  appPages: AppPagesPart;
+  windowState: WindowStatePart;
+  wayAround: WayAroundPart;
+  shellData: ShellDataPart;
+  startParts: AppStartPart;
+  daemonParts: DaemonConnectionPart;
+  shellActions: ShellActionsPart;
+}) {
+  const { view, taskWaits } = appPages;
+  const { showFirstPage } = windowState;
+  const { forgetJumps } = wayAround;
+  const { apis, clientRef, agentIdentities, remote, needsYou } = shellData;
+  const { openView } = startParts;
+  const { daemonConnection } = daemonParts;
+  const { knowledgeCounts, schedules, mcpWaiting } = shellActions;
+
+  const memoryWaiting = useMemoryWaitingCount(apis, clientRef.current);
+  const suggestedReplies = useSuggestedRepliesStatus(apis, clientRef.current);
+  const suggestedRepliesNeedUser = suggestedReplies?.needsUser === true;
+  const cliAttention = useCliAttention(clientRef.current);
+  useNoticeReadingsReport({
+    apis,
+    client: clientRef.current,
+    detections: cliAttention.detections,
+    remote: isRemoteRuntime(),
+  });
+  const agentName = useLatestCallback(
+    (kind: string): string => agentShortName(agentIdentities, kind),
+    [agentIdentities],
+  );
+  const resourceAlerts = useResourceAlerts({
+    apis,
+    client: clientRef.current,
+    agentName,
+  });
+  const {
+    alerts: shownAlerts,
+    stoppingId: stoppingAlertId,
+    error: alertError,
+    stop: stopAlertCommand,
+    dismiss: dismissAlert,
+    dismissError: dismissAlertError,
+  } = resourceAlerts;
+  const strip = useMemo(
+    (): CoveredStrip => ({
+      connection: daemonConnection,
+      alerts: shownAlerts,
+      agentName,
+      stoppingId: stoppingAlertId,
+      error: alertError,
+      onStop: (alertId) => void stopAlertCommand(alertId),
+      onDismiss: dismissAlert,
+      onDismissError: dismissAlertError,
+      wrap: remote,
+    }),
+    [
+      daemonConnection,
+      shownAlerts,
+      agentName,
+      stoppingAlertId,
+      alertError,
+      stopAlertCommand,
+      dismissAlert,
+      dismissAlertError,
+      remote,
+    ],
+  );
+  useEffect(() => shareCoveredStrip(strip), [strip]);
+  useEffect(() => () => shareCoveredStrip(null), []);
+  const settingsWaitingInput = {
+    cliUpdatesAvailable: cliAttention.updatesAvailable,
+    cliSignInsNeeded: cliAttention.signInsNeeded,
+    memoryWaiting,
+    suggestedRepliesNeedUser,
+  };
+  const documentsWaiting = knowledgeCounts?.waiting ?? 0;
+  const schedulesWaiting = attentionCount(schedules.schedules);
+  const navCounts = useMemo(
+    () => ({
+      chats: needsYou ?? 0,
+      knowledge: documentsWaiting,
+      mcp: mcpWaiting,
+      scheduled: schedulesWaiting,
+      settings: settingsWaitingCounts(settingsWaitingInput).total,
+    }),
+    [
+      needsYou,
+      documentsWaiting,
+      mcpWaiting,
+      schedulesWaiting,
+      memoryWaiting,
+      suggestedRepliesNeedUser,
+      cliAttention.updatesAvailable,
+      cliAttention.signInsNeeded,
+    ],
+  );
+  const navDetails = useMemo<NavDetails>(() => {
+    const total = settingsWaitingTitles(settingsWaitingInput).total;
+    return {
+      ...(documentsWaiting === 0
+        ? {}
+        : { knowledge: `${plural(documentsWaiting, 'document')} to review` }),
+      ...(schedulesWaiting === 0
+        ? {}
+        : { scheduled: `${plural(schedulesWaiting, 'schedule')} to look at` }),
+      ...(total === '' ? {} : { settings: total }),
+      ...(mcpWaiting === 0
+        ? {}
+        : {
+            mcp: `${plural(mcpWaiting, 'connection')} ${mcpWaiting === 1 ? 'needs' : 'need'} you`,
+          }),
+    };
+  }, [
+    documentsWaiting,
+    schedulesWaiting,
+    mcpWaiting,
+    memoryWaiting,
+    suggestedRepliesNeedUser,
+    cliAttention.updatesAvailable,
+    cliAttention.signInsNeeded,
+  ]);
+  /** A page's own name in its section's menu or tabs: its list, whatever it has open. */
+  const openPage = useLatestCallback(
+    (next: AppView): void => {
+      if (next === view) {
+        forgetJumps();
+      } else {
+        pushViewOverPage();
+        openView(next);
+      }
+      showFirstPage(next);
+    },
+    [view, openView, showFirstPage],
+  );
+  const sectionNav = useMemo(
+    () => ({
+      onNavigate: openPage,
+      counts: navCounts,
+      details: navDetails,
+      waits: taskWaits,
+    }),
+    [openPage, navCounts, navDetails, taskWaits],
+  );
+
+  return {
+    strip,
+    sectionNav,
+    memoryWaiting,
+    suggestedReplies,
+    navCounts,
+    navDetails,
+    openPage,
+  };
+}
+
+export type ShellStatusPart = ReturnType<typeof useShellStatus>;

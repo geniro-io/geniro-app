@@ -1,0 +1,545 @@
+import { Plus } from 'lucide-react';
+
+import { agentShortName } from '../../agent-identity';
+import { ExportDialog } from '../../agents/export-dialog';
+import { AnalyzeThreadDialog } from '../../chats/analyze-thread-dialog';
+import { ConfirmDialog } from '../../components/confirm-dialog';
+import { SideSheetHost } from '../../components/side-sheet';
+import { Button } from '../../components/ui/button';
+import { DialogTakesBackContext } from '../../components/ui/dialog';
+import { currentRunSettings } from '../../run-settings';
+import { LiveTeamPart, memberNamesOf } from '../live-team-part';
+import { StagePreviewDialog } from '../stage-preview-dialog';
+import { TeamAnalysisChooser } from '../team-analysis-chooser';
+import { MakeIndependentDialog, NewBasedDialog } from '../team-based';
+import { defaultMemberAgent } from '../team-doc';
+import { withLead } from '../team-file';
+import { AddTeamDocument } from '../team-knowledge';
+import { TeamMetaDialog } from '../team-meta-dialog';
+import { TeamPage } from '../team-page';
+import { TeamVersionsDialog } from '../team-versions-dialog';
+import type { TeamsScreen } from './teams-screen';
+import { TeamSaveState } from './teams-shared';
+import type { MemberSettingsPart } from './use-member-settings';
+import type { OpenTeamFilePart } from './use-open-team-file';
+import type { TeamBackEntriesPart } from './use-team-back-entries';
+import { useTeamBanner } from './use-team-banner';
+import type { TeamChatsPart } from './use-team-chats';
+import type { TeamDialogsPart } from './use-team-dialogs';
+import type { TeamEditsPart } from './use-team-edits';
+import { useTeamFace } from './use-team-face';
+import type { TeamFactsPart } from './use-team-facts';
+import { useTeamHeader } from './use-team-header';
+import { useTeamIssues } from './use-team-issues';
+import type { TeamLeavingPart } from './use-team-leaving';
+import type { TeamLibraryActionsPart } from './use-team-library-actions';
+import type { TeamLoadingPart } from './use-team-loading';
+import { useTeamOutline } from './use-team-outline';
+import type { TeamPageStatePart } from './use-team-page-state';
+import type { TeamReadBackPart } from './use-team-read-back';
+import type { TeamSavingPart } from './use-team-saving';
+import { useTeamSheet } from './use-team-sheet';
+
+/** The page of one team. */
+export function OpenTeamPage({
+  screen,
+  teamFile,
+  pageState,
+  teamFacts,
+  loadingParts,
+  savingParts,
+  readBackParts,
+  leavingParts,
+  chatParts,
+  libraryParts,
+  editParts,
+  memberParts,
+  backParts,
+  dialogParts,
+  team,
+  opened,
+}: {
+  screen: TeamsScreen;
+  teamFile: OpenTeamFilePart;
+  pageState: TeamPageStatePart;
+  teamFacts: TeamFactsPart;
+  loadingParts: TeamLoadingPart;
+  savingParts: TeamSavingPart;
+  readBackParts: TeamReadBackPart;
+  leavingParts: TeamLeavingPart;
+  chatParts: TeamChatsPart;
+  libraryParts: TeamLibraryActionsPart;
+  editParts: TeamEditsPart;
+  memberParts: MemberSettingsPart;
+  backParts: TeamBackEntriesPart;
+  dialogParts: TeamDialogsPart;
+  team: NonNullable<OpenTeamFilePart['team']>;
+  opened: NonNullable<TeamPageStatePart['opened']>;
+}): React.JSX.Element {
+  const issueParts = useTeamIssues({
+    teamFile,
+    pageState,
+    teamFacts,
+    savingParts,
+    editParts,
+    memberParts,
+    team,
+  });
+  const headerParts = useTeamHeader({
+    teamFile,
+    pageState,
+    loadingParts,
+    chatParts,
+    libraryParts,
+    team,
+  });
+  const bannerParts = useTeamBanner({
+    screen,
+    teamFile,
+    pageState,
+    loadingParts,
+    savingParts,
+    readBackParts,
+    editParts,
+    issueParts,
+    team,
+    opened,
+  });
+  const outlineParts = useTeamOutline({
+    pageState,
+    teamFacts,
+    loadingParts,
+    savingParts,
+    editParts,
+    issueParts,
+    opened,
+  });
+  const faceParts = useTeamFace({
+    screen,
+    teamFile,
+    pageState,
+    teamFacts,
+    loadingParts,
+    savingParts,
+    libraryParts,
+    editParts,
+    memberParts,
+    backParts,
+    issueParts,
+    headerParts,
+    outlineParts,
+    team,
+    opened,
+  });
+  const sheetParts = useTeamSheet({
+    screen,
+    teamFile,
+    pageState,
+    teamFacts,
+    loadingParts,
+    savingParts,
+    editParts,
+    memberParts,
+    backParts,
+    issueParts,
+    bannerParts,
+    outlineParts,
+    opened,
+    team,
+  });
+  const { client, onOpenKnowledge, onOpenAgent, onOpenThread } = screen;
+  const { apis, teamStore, activeSlug, api, capabilities } = teamFile;
+  const {
+    section,
+    setBasedDialog,
+    homeSlug,
+    renameOpen,
+    renaming,
+    staleCopy,
+    chatWorking,
+    basedOn,
+    previewOpen,
+    setPreviewOpen,
+    setSelection,
+    versionsOpen,
+    setVersionsOpen,
+    versions,
+    basedDialog,
+    basing,
+    independentAsked,
+    baseName,
+    setIndependentAsked,
+    exporting,
+    setExporting,
+    analysisChoice,
+    setAnalysisChoice,
+    setAnalyzeOpen,
+    analyzeOpen,
+    hasAnalysis,
+    cliDetections,
+    teamAnalysis,
+  } = pageState;
+  const {
+    inResults,
+    projects,
+    leadAsked,
+    setLeadAsked,
+    removing,
+    setRemoving,
+  } = teamFacts;
+  const {
+    narrow,
+    wayBack,
+    error,
+    changeChat,
+    leavePrompt,
+    openAfterLeave,
+    returning,
+    setLeavePrompt,
+    backToLibrary,
+  } = loadingParts;
+  const { stagesHeld, flushTeam, invalid } = savingParts;
+  const { restoreVersion, readRestoreReach } = readBackParts;
+  const { goBack, goUp, closeRename, renameTeam, openRequested } = leavingParts;
+  const { openPickedAnalysis } = chatParts;
+  const { createBased, makeIndependent } = libraryParts;
+  const { addBlock, addStage, editFile, removeMember, addAgent } = editParts;
+  const { memberFixes, recentConfigDirs, configProfiles } = memberParts;
+  const {
+    leaveForPhone,
+    closeSectionForPhone,
+    closeSection,
+    closeSubsectionForPhone,
+    closeSubsection,
+  } = backParts;
+  const { newAgentDialog, importDialog, deleteDialog } = dialogParts;
+  const {
+    stages,
+    handlerKnown,
+    warningStageIds,
+    stageProblems,
+    leadAskedName,
+    leaderless,
+    removingName,
+    removeWarningOf,
+  } = issueParts;
+  const { headerActions } = headerParts;
+  const {
+    teamSaveStateProps,
+    compactSaveState,
+    statuses,
+    banner,
+    writeHeldReason,
+    elsewhereNotice,
+    savingNewTeam,
+    savedMeta,
+  } = bannerParts;
+  const { stageMembers, home } = outlineParts;
+  const { teamFace, sectionContent } = faceParts;
+  const { sheet } = sheetParts;
+
+  return (
+    <>
+      {memberFixes.dialogs}
+      <TeamPage
+        title={team.name}
+        saveState={
+          inResults ? (
+            <TeamSaveState {...teamSaveStateProps} onlyTrouble />
+          ) : compactSaveState === null ? (
+            <TeamSaveState {...teamSaveStateProps} />
+          ) : (
+            <>
+              <span className="flex min-w-0 @max-[640px]/page-header:hidden">
+                <TeamSaveState {...teamSaveStateProps} />
+              </span>
+              <span className="hidden min-w-0 @max-[640px]/page-header:flex">
+                {compactSaveState}
+              </span>
+            </>
+          )
+        }
+        statuses={statuses}
+        onBack={narrow ? leaveForPhone : goBack}
+        onUp={goUp}
+        cameFrom={wayBack}
+        headerActions={
+          section === null ? (
+            headerActions
+          ) : section === 'instructions' ? (
+            <Button type="button" variant="ghost" onClick={addBlock}>
+              <Plus aria-hidden="true" />
+              <span className="max-sm:sr-only">Add block</span>
+            </Button>
+          ) : section === 'based' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setBasedDialog(true)}>
+              <Plus aria-hidden="true" />
+              <span className="max-sm:sr-only">
+                Make a copy that follows it
+              </span>
+            </Button>
+          ) : section === 'knowledge' && apis !== null && homeSlug !== null ? (
+            <AddTeamDocument
+              apis={apis}
+              client={client}
+              slug={homeSlug}
+              onNew={(place) => onOpenKnowledge?.({ place, create: true })}
+            />
+          ) : null
+        }
+        section={section}
+        onCloseSection={narrow ? closeSectionForPhone : closeSection}
+        onCloseSubsection={narrow ? closeSubsectionForPhone : closeSubsection}
+        banner={banner}
+        sheet={sheet === null ? null : <SideSheetHost>{sheet}</SideSheetHost>}>
+        {section === null ? teamFace : sectionContent(section)}
+      </TeamPage>
+
+      <TeamMetaDialog
+        open={renameOpen}
+        busy={renaming}
+        error={renameOpen ? error : null}
+        heldReason={writeHeldReason}
+        {...(staleCopy && !chatWorking
+          ? {
+              heldAction: {
+                label: elsewhereNotice.action ?? 'Reload',
+                busy: savingNewTeam,
+                onPress: elsewhereNotice.onReload,
+              },
+            }
+          : {})}
+        title="Edit team"
+        submitLabel="Save"
+        nameOnly={basedOn !== null}
+        initial={{
+          name: savedMeta.name,
+          ...(savedMeta.description?.trim()
+            ? { description: savedMeta.description }
+            : {}),
+        }}
+        onClose={closeRename}
+        onSubmit={(meta) => void renameTeam(meta)}
+      />
+
+      <LiveTeamPart store={teamStore} read={memberNamesOf}>
+        {(open) => (
+          <StagePreviewDialog
+            open={previewOpen}
+            stages={stages}
+            members={stageMembers(open)}
+            triggerMemberId={handlerKnown}
+            warningStageIds={warningStageIds}
+            errorStageIds={new Set(stageProblems.keys())}
+            onOpenStage={(stageId) => {
+              setPreviewOpen(false);
+              setSelection({ kind: 'stage', id: stageId });
+            }}
+            onAddStage={() => {
+              setPreviewOpen(false);
+              addStage();
+            }}
+            onClose={() => setPreviewOpen(false)}
+          />
+        )}
+      </LiveTeamPart>
+
+      <TeamVersionsDialog
+        open={versionsOpen && activeSlug !== null}
+        onClose={() => setVersionsOpen(false)}
+        teamName={team.name}
+        data={versions.data}
+        loading={versions.loading}
+        error={versions.error}
+        onRetry={versions.reload}
+        onRestore={restoreVersion}
+        readReach={readRestoreReach}
+        restoreBlockedReason={
+          writeHeldReason ??
+          (stagesHeld ? 'A stage is not saved yet. Finish it first.' : null)
+        }
+      />
+
+      <NewBasedDialog
+        open={basedDialog}
+        baseName={team.name}
+        initialProjectId={opened.projectId}
+        projects={
+          opened.projectId === null
+            ? projects
+            : projects.filter((project) => project.id === opened.projectId)
+        }
+        everyProject={opened.projectId === null}
+        busy={basing}
+        error={basedDialog ? error : null}
+        onClose={() => setBasedDialog(false)}
+        onCreate={(name, projectId) => void createBased(name, projectId)}
+      />
+      <MakeIndependentDialog
+        open={independentAsked}
+        name={team.name}
+        baseName={baseName ?? ''}
+        projectName={home?.name ?? null}
+        busy={basing}
+        error={independentAsked ? error : null}
+        onCancel={() => setIndependentAsked(false)}
+        onConfirm={() => void makeIndependent()}
+      />
+      <ConfirmDialog
+        open={leadAsked !== null}
+        title={`Make ${leadAskedName} the lead?`}
+        confirmLabel="Make the lead"
+        busyLabel="Making the lead…"
+        confirmVariant="default"
+        onCancel={() => setLeadAsked(null)}
+        onConfirm={() => {
+          if (leadAsked !== null) {
+            editFile((current) => withLead(current, leadAsked));
+          }
+          setLeadAsked(null);
+        }}>
+        <p>
+          {`${leadAskedName} is not in ${leaderless.join(', ')}. ${
+            leaderless.length === 1
+              ? 'That team will have no lead and will not start until you pick one on its page.'
+              : 'Those teams will have no lead and will not start until you pick one on their pages.'
+          }`}
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={removing !== null}
+        title={`Take ${removingName} out of the team?`}
+        confirmLabel="Take out"
+        busyLabel="Taking out…"
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing !== null) {
+            removeMember(removing);
+          }
+          setRemoving(null);
+        }}>
+        <p>
+          The agent itself stays in your list.
+          {removing === null ? '' : ` ${removeWarningOf(removing) ?? ''}`}
+        </p>
+      </ConfirmDialog>
+      {!exporting || apis === null || activeSlug === null ? null : (
+        <ExportDialog
+          api={apis.libraryExchange}
+          teams={apis.teams}
+          target={{ kind: 'team', id: activeSlug, name: team.name }}
+          onClose={() => setExporting(false)}
+        />
+      )}
+      {newAgentDialog((wire) => {
+        addAgent(wire);
+        const agentId = wire.id;
+        void flushTeam().then((written) => {
+          if (written) {
+            onOpenAgent?.(agentId);
+          }
+        });
+      })}
+      {importDialog}
+
+      {changeChat.dialogs}
+      {activeSlug === null || apis === null ? null : (
+        <>
+          <TeamAnalysisChooser
+            teamName={team.name}
+            analyses={analysisChoice}
+            onClose={() => setAnalysisChoice(null)}
+            onOpen={(summary) => void openPickedAnalysis(summary)}
+            onNew={() => {
+              setAnalysisChoice(null);
+              setAnalyzeOpen(true);
+            }}
+          />
+          <AnalyzeThreadDialog
+            subject={
+              analyzeOpen && api !== null
+                ? { kind: 'team', slug: activeSlug, name: team.name, api }
+                : null
+            }
+            replaces={hasAnalysis}
+            agentLabelOf={(kind) =>
+              agentShortName(capabilities?.agents ?? [], kind)
+            }
+            sourceLabel={team.name}
+            chatApi={apis.chats}
+            agentsApi={apis.agents}
+            cliDetections={cliDetections}
+            composerSetup={{
+              agent: defaultMemberAgent(capabilities?.agents ?? []),
+              configDir: null,
+              model: null,
+              effort: null,
+              contextWindow: null,
+              autoCompactPercent: null,
+              modelParameters: {},
+              approval: null,
+            }}
+            recentConfigDirsFor={(kind) => recentConfigDirs[kind] ?? []}
+            configProfilesFor={(kind) =>
+              configProfiles.filter((profile) => profile.agent === kind)
+            }
+            configDirReasonFor={(kind) =>
+              capabilities
+                ? capabilities.configDirs.find((row) => row.agent === kind)
+                    ?.unavailableReason
+                : undefined
+            }
+            approvalCapabilityFor={(kind) =>
+              capabilities?.approvals.find((row) => row.agent === kind)
+            }
+            runSettings={currentRunSettings}
+            onClose={() => setAnalyzeOpen(false)}
+            onStarted={(run) => {
+              setAnalyzeOpen(false);
+              teamAnalysis.refresh();
+              onOpenThread?.(run.id);
+            }}
+          />
+        </>
+      )}
+
+      {deleteDialog}
+
+      <DialogTakesBackContext.Provider value={false}>
+        <ConfirmDialog
+          open={leavePrompt}
+          error={leavePrompt ? error : null}
+          title="Leave without saving?"
+          confirmLabel="Discard changes"
+          busyLabel="Leaving…"
+          onCancel={() => {
+            openAfterLeave.current = null;
+            returning.current = false;
+            setLeavePrompt(false);
+          }}
+          onConfirm={() => {
+            backToLibrary();
+            const slug = openAfterLeave.current;
+            openAfterLeave.current = null;
+            if (slug !== null) {
+              void openRequested(slug);
+            }
+          }}>
+          <p>
+            {chatWorking
+              ? 'The chat agent is still editing this team, so your changes are held back until its turn ends.'
+              : stagesHeld
+                ? 'A stage cannot be saved yet, so the team keeps working with the last saved stages.'
+                : invalid
+                  ? 'This team has problems the save would refuse, so your latest changes are held back until they are fixed.'
+                  : 'Your latest changes could not be saved.'}{' '}
+            Leaving now discards them.
+          </p>
+        </ConfirmDialog>
+      </DialogTakesBackContext.Provider>
+    </>
+  );
+}

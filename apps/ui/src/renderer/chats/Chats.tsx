@@ -580,6 +580,22 @@ export function Chats({
     commands,
     threadComposer,
   });
+  useWrittenRef(later, {
+    setError: openRun.setError,
+    runsRef: openRun.runsRef,
+    newChatPlace: newChatSetups.newChatPlace,
+    shownBox: lifecycle.shownBox,
+    whenDrawn: threadOpen.whenDrawn,
+    modelKind: vocabulary.modelKind,
+    effortModel: vocabulary.effortModel,
+    agentEfforts: vocabulary.agentEfforts,
+    setOfferedPrompt: newChatSetups.setOfferedPrompt,
+    git: vocabulary.git,
+    suggestedReply: threadComposer.suggestedReply,
+    nodeMeta: teamSnapshot.nodeMeta,
+    wfNodes: vocabulary.wfNodes,
+    renderSignInsCard: signInParts.renderSignInsCard,
+  });
   const {
     isHosted,
     apis,
@@ -645,23 +661,6 @@ export function Chats({
   const { resolveSignIn, retryOffer, folderTrust } = signInParts;
   const { listWidth } = commands;
   const { namesAround } = threadComposer;
-
-  useWrittenRef(later, {
-    setError,
-    runsRef: openRun.runsRef,
-    newChatPlace: newChatSetups.newChatPlace,
-    shownBox: lifecycle.shownBox,
-    whenDrawn: threadOpen.whenDrawn,
-    modelKind: vocabulary.modelKind,
-    effortModel: vocabulary.effortModel,
-    agentEfforts: vocabulary.agentEfforts,
-    setOfferedPrompt: newChatSetups.setOfferedPrompt,
-    git: vocabulary.git,
-    suggestedReply: threadComposer.suggestedReply,
-    nodeMeta: teamSnapshot.nodeMeta,
-    wfNodes: vocabulary.wfNodes,
-    renderSignInsCard: signInParts.renderSignInsCard,
-  });
 
   return (
     <CardBackedRequestsContext.Provider value={cardBacked}>

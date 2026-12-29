@@ -241,6 +241,21 @@ describe(
       expect(existsSync(join(two.data, 'machine-code', OTHER_RUN))).toBe(false);
     });
 
+    it('keeps the settings files it was let take out of every commit there', async () => {
+      two.clone();
+      two.write('.env', 'KEY=1');
+      two.write('apps/[id] copy/.env', 'KEY=2');
+      writeFileSync(join(two.mac, '.git', 'info', 'exclude'), '.env\n');
+      two.mayTake = true;
+
+      const { cwd } = await two.send();
+      writeFileSync(join(cwd, 'made.txt'), 'made');
+      git(cwd, 'add', '-A');
+
+      expect(read(cwd, 'apps/[id] copy/.env')).toBe('KEY=2');
+      expect(git(cwd, 'diff', '--cached', '--name-only')).toBe('made.txt');
+    });
+
     it('names a repository inside the folder, which git keeps apart', async () => {
       two.clone();
       const inner = join(two.mac, 'inner');

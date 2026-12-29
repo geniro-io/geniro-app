@@ -213,6 +213,10 @@ async function scenario([{ line, there }]) {
   const whole = await start();
   assert.equal(whole.status, 201, JSON.stringify(whole.body));
   assert.equal(await there(`cat '${whole.body.cwd}/.env'`), 'KEY=synthetic');
+  assert.doesNotMatch(
+    await there(`git -C '${whole.body.cwd}' status --porcelain`),
+    /\.env/,
+  );
 
   step('the work comes back into the folder and onto a branch, and out again');
   const work = whole.body.id;

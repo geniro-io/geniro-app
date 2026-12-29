@@ -1,5 +1,12 @@
 import { existsSync } from 'node:fs';
-import { chmod, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  chmod,
+  lstat,
+  mkdir,
+  readFile,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { z } from 'zod';
@@ -10,7 +17,7 @@ import {
   listWorktreeIncludePaths,
   WORKTREE_INCLUDE_FILE,
 } from '../worktree-include';
-import { runGit, splitZ } from './code-git';
+import { askGit, runGit, splitZ } from './code-git';
 import type { CodeFolder } from './code-store';
 
 /** Beside the code, not instead of it: a folder of data is no local setting. */
@@ -102,11 +109,49 @@ export async function readLocalFiles(
   return { files, left };
 }
 
+/**
+ * Keeps them out of every commit there: what hid them from git here can be a
+ * list of this computer's own, which no repository brings along.
+ */
+async function hideFromGit(
+  root: string,
+  paths: readonly string[],
+): Promise<void> {
+  const exclude = await askGit(
+    ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'],
+    { cwd: root, config: READ_CONFIG },
+  );
+  if (exclude === null || paths.length === 0) {
+    return;
+  }
+  const ignored = new Set(
+    splitZ(
+      await runGit(['check-ignore', '-z', '--stdin'], {
+        cwd: root,
+        config: READ_CONFIG,
+        input: `${paths.join('\0')}\0`,
+        answers: [0, 1],
+      }),
+    ),
+  );
+  const lines = paths
+    .filter((path) => !ignored.has(path) && !path.includes('\n'))
+    .map((path) => `/${path.replace(/[\\*?[\] ]/gu, '\\$&')}\n`);
+  if (lines.length > 0) {
+    await mkdir(dirname(exclude), { recursive: true });
+    await appendFile(exclude, `\n${lines.join('')}`);
+  }
+}
+
 /** Lays them into a chat's folder, never over a file and never through a link that leads out of it. */
 export async function layLocalFiles(
   root: string,
   files: readonly LocalFile[],
 ): Promise<void> {
+  await hideFromGit(
+    root,
+    files.map(({ path }) => path),
+  );
   for (const { path, mode, data } of files) {
     const target = join(root, path);
     const folder = dirname(target);

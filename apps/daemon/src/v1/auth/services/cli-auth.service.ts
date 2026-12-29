@@ -17,6 +17,10 @@ import { ensureFolderlessDir } from '../../agents/utils/folderless-dir';
 import { keychainRefusal } from '../../agents/utils/keychain-refusal';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { resolveValidCwd } from '../../agents/utils/resolve-cwd';
+import {
+  addressesOf,
+  type ReturnAddress,
+} from '../../machines/utils/browser-return';
 import type { AgentKind } from '../../runs/runs.types';
 import type { LoginSession, LoginStatus, LogoutResult } from '../auth.types';
 import {
@@ -27,10 +31,6 @@ import {
   SETTLED_LOGIN_RETENTION_MS,
   URL_WAIT_MS,
 } from '../auth.types';
-import {
-  addressesOf,
-  type ReturnAddress,
-} from '../../machines/utils/browser-return';
 import { BrowserElsewhere, returnAddressOf } from '../utils/browser-elsewhere';
 import {
   firstUrlIn,

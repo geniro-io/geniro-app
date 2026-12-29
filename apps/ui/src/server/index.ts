@@ -13,9 +13,9 @@ import { MAC_KEY_ENV } from './connect/authorized-keys';
 import {
   type IssuedLine,
   type KnownMac,
+  LINE_MINUTES,
   type RemovedMac,
   type SignInsLeft,
-  LINE_MINUTES,
 } from './connect/joining';
 import { askControl, controlSocketPath } from './control';
 import { readDataVersion } from './data-version';

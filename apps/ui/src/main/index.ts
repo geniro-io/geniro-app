@@ -59,6 +59,7 @@ import { pushFirstAccountReading } from './first-account-reading';
 import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
+import { hideDataFolder } from './key-files';
 import { flushWindowsThen } from './line-measurement-flush';
 import { askDaemon } from './machine-chats/daemon-json';
 import {
@@ -73,7 +74,6 @@ import { MachineWindows } from './machines/machine-windows';
 import { MachinesService } from './machines/machines.service';
 import { OwnGitIdentity } from './machines/own-git-identity';
 import { daemonKeyring } from './machines/own-server/keyring';
-import { hideDataFolder } from './key-files';
 import {
   knownAddresses,
   resolvedAddress,

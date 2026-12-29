@@ -25,7 +25,9 @@ function program(path, text) {
 
 /** Follows a page as a browser would: the ones on this Mac, and back to a program that waits on this Mac. */
 const OPEN = (pages) => `import { appendFileSync } from 'node:fs';
-const page = new URL(process.argv[2]);
+const start = new URL(process.argv[2]);
+if (start.hostname !== '127.0.0.1' || !start.pathname.startsWith('/start/')) throw new Error('not a page of Geniro');
+const page = new URL((await fetch(start, { redirect: 'manual' })).headers.get('location'));
 appendFileSync(${JSON.stringify(pages)}, page.origin + page.pathname + '\\n');
 const back = page.searchParams.get('redirect_uri');
 if (page.hostname === '127.0.0.1') {

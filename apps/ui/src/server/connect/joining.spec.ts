@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MachineError } from '../../main/machines/machine-way';
-import type { SignedInOwner } from '../../main/remote/remote-access';
 import { readJoinLine } from '../../main/machines/own-server/join-line';
 import { ed25519Line } from '../../main/machines/own-server/ssh-entry';
 import type { SshDoor } from '../../main/machines/own-server/ssh-way';
+import type { SignedInOwner } from '../../main/remote/remote-access';
 import { AuthorizedKeys } from './authorized-keys';
 import { Joining } from './joining';
 import { keyIdOf } from './key-id';

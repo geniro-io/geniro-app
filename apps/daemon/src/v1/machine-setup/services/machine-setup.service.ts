@@ -759,7 +759,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     const verdict = Promise.withResolvers<void>();
     verdict.promise.catch(() => undefined);
     let back: BrowserReturn | null = null;
-    let lost: Error | null = null;
+    const lost: Error[] = [];
     const leadTo = async ({ url, returnsTo }: LoginSession): Promise<void> => {
       const page = vendorPage(url ?? '', hosts);
       back?.close();
@@ -775,7 +775,9 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       });
       back = mine;
       mine.returned.catch((why: unknown) => {
-        lost = back === mine ? new Error(wordsOf(why)) : lost;
+        if (back === mine) {
+          lost.push(new Error(wordsOf(why)));
+        }
       });
       await ask.open(mine.startAt(page));
     };
@@ -793,8 +795,8 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         }
         askCode(session.status === 'needs_code' ? giveCode : null);
         await pause(SIGN_IN_POLL_MS, ask.signal);
-        if (lost !== null) {
-          throw lost;
+        if (lost[0] !== undefined) {
+          throw lost[0];
         }
         session = await speak('GET', `login/${id}`);
       }

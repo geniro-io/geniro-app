@@ -10,6 +10,7 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -86,6 +87,7 @@ function machine() {
   writeFileSync(join(dir, 'data'), '1\n');
   writeFileSync(join(dir, 'users'), 'ann\n');
   const target = join(dir, 'root', 'opt', 'geniro');
+  let system = '/usr/bin:/bin';
 
   const install = (version, behaviour, { root = false } = {}) => {
     const archive = join(dir, `geniro-server-${version}`);
@@ -103,7 +105,7 @@ function machine() {
     const { status, stdout, stderr } = spawnSync(join(archive, 'install.sh'), {
       encoding: 'utf8',
       env: {
-        PATH: `${tools}:/usr/bin:/bin`,
+        PATH: `${tools}:${system}`,
         HOME: dir,
         MACHINE: dir,
         MACHINE_UID: root ? '0' : '1000',
@@ -126,7 +128,17 @@ function machine() {
         ? readFileSync(join(readFileSync(join(dir, 'running'), 'utf8').trim(), 'VERSION'), 'utf8')
         : null,
     read: (file) => readFileSync(join(dir, file), 'utf8'),
-    offerNoGh: () => writeFileSync(join(dir, 'no-gh'), ''),
+    /** Without `gh`, whatever the computer of this test has, and none to be had. */
+    offerNoGh: () => {
+      writeFileSync(join(dir, 'no-gh'), '');
+      system = join(dir, 'system');
+      mkdirSync(system);
+      for (const name of new Set(['/usr/bin', '/bin'].flatMap((folder) => readdirSync(folder)))) {
+        if (name !== 'gh') {
+          symlinkSync(existsSync(join('/usr/bin', name)) ? join('/usr/bin', name) : join('/bin', name), join(system, name));
+        }
+      }
+    },
     refuseKeys: () => writeFileSync(join(dir, 'no-way-in'), ''),
     /** An Ubuntu that stops the sandbox until a profile for it is loaded. */
     restrictSandbox: () => {

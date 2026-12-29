@@ -10,7 +10,11 @@ import {
   CallConversationDialog,
   type CallConversationTarget,
 } from './call-conversation-dialog';
-import { NotSentMessagesContext } from './not-sent-messages';
+import {
+  callTargetOf,
+  type NotSentMessages,
+  NotSentMessagesContext,
+} from './not-sent-messages';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { WorkingAgentRow } from './working-agents';
 
@@ -91,7 +95,10 @@ interface Reads {
   'call-6'?: { items: ChatItem[]; anchors: ChatItem[] };
 }
 
-function setup(reads: Reads) {
+function setup(
+  reads: Reads,
+  resend: NonNullable<NotSentMessages['resend']> | null = null,
+) {
   const listRunItems = vi.fn(async (req: { call?: string }) => {
     const read = reads[req.call as keyof Reads];
     return read ?? { items: [], anchors: [] };
@@ -112,7 +119,7 @@ function setup(reads: Reads) {
       root!.render(
         <ThreadUiMemoryContext.Provider value={RUN}>
           <NotSentMessagesContext.Provider
-            value={{ unsent: new Map(), resend: null }}>
+            value={{ unsent: new Map(), resend }}>
             <CallConversationDialog
               row={ROW}
               target={target}
@@ -268,16 +275,58 @@ describe('CallConversationDialog of a call the user stopped', () => {
 });
 
 describe('CallConversationDialog of a call the user wrote into', () => {
+  const sent = (
+    seq: number,
+    text: string,
+    extra: Record<string, unknown> = {},
+  ): ChatItem => ({
+    ...item(seq, 'message', 'call-5', {
+      text,
+      callId: 'call-5',
+      deliveryId: `d${seq}`,
+      readReported: true,
+      ...extra,
+    }),
+    role: 'user',
+  });
+
+  it('offers Resend after a reload only for a message nobody has sent again, and knows its call', async () => {
+    const resend = vi.fn<NonNullable<NotSentMessages['resend']>>();
+    const { draw } = setup(
+      {
+        'call-5': {
+          items: [
+            sent(20, 'sent again'),
+            sent(21, 'still lost'),
+            item(22, 'system', 'call-5', {
+              callId: 'call-5',
+              message: 'Your messages were not sent',
+              severity: 'warning',
+              unsentMessages: ['d20', 'd21'],
+            }),
+            sent(23, 'sent again', { resends: ['d20'] }),
+          ],
+          anchors: [started(10, 'call-5', '')],
+        },
+      },
+      resend,
+    );
+    draw(null);
+    await settle();
+
+    const buttons = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="not-sent-notice"] button',
+      ),
+    ];
+    expect(buttons).toHaveLength(1);
+    buttons[0]!.click();
+    const [lost, rows] = resend.mock.calls[0]!;
+    expect(lost.seq).toBe(21);
+    expect(callTargetOf(lost, rows!)).toMatchObject({ callId: 'call-5' });
+  });
+
   it('says what became of each message from the rows it read itself', async () => {
-    const sent = (seq: number, text: string): ChatItem => ({
-      ...item(seq, 'message', 'call-5', {
-        text,
-        callId: 'call-5',
-        deliveryId: `d${seq}`,
-        readReported: true,
-      }),
-      role: 'user',
-    });
     const { draw } = setup({
       'call-5': {
         items: [

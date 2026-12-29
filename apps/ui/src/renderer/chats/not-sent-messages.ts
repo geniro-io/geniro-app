@@ -24,8 +24,11 @@ export interface NotSentMessages {
    * delivered" row retracts (`callFollowUpId`).
    */
   unsent: ReadonlyMap<string, string | null>;
-  /** Send one of those messages again, or null where this surface cannot. */
-  resend: ((item: ChatItem) => void) | null;
+  /**
+   * Send one of those messages again, or null where this surface cannot.
+   * `rows` are what a surface that reads its own holds beside the thread's.
+   */
+  resend: ((item: ChatItem, rows?: readonly ChatItem[]) => void) | null;
   /** The ones already sent again, from any client, or waiting in this one's queue to be. */
   again?: ReadonlyMap<string, ResendState>;
   /** `deliveryId`s of the messages their agent has read. */
@@ -157,17 +160,21 @@ export function useDeliveriesWith(
   rows: readonly ChatItem[],
 ): NotSentMessages | null {
   const thread = useContext(NotSentMessagesContext);
-  return useMemo(
-    () =>
-      thread === null
-        ? null
-        : {
-            ...thread,
-            unsent: new Map([...thread.unsent, ...notSentDeliveryIds(rows)]),
-            read: new Set([...(thread.read ?? []), ...readDeliveryIds(rows)]),
-          },
-    [thread, rows],
-  );
+  return useMemo(() => {
+    if (thread === null) {
+      return null;
+    }
+    const { resend } = thread;
+    return {
+      unsent: new Map([...thread.unsent, ...notSentDeliveryIds(rows)]),
+      resend: resend === null ? null : (item: ChatItem) => resend(item, rows),
+      again: new Map<string, ResendState>([
+        ...(thread.again ?? []),
+        ...resentDeliveryIds(rows).map((id) => [id, 'sent'] as const),
+      ]),
+      read: new Set([...(thread.read ?? []), ...readDeliveryIds(rows)]),
+    };
+  }, [thread, rows]);
 }
 
 /**

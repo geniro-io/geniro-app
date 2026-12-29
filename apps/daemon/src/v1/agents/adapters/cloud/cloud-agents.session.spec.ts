@@ -97,6 +97,17 @@ const said = () =>
   written.rows.flatMap((row) => (row.type === 'text' ? [row.text] : []));
 const posts = () => cloud.requests.filter((asked) => asked.startsWith('POST'));
 
+const answers = () => written.state.deliveries.map(({ answer }) => answer);
+/** A turn that has said `One.` and waits, with these messages sent into it. */
+async function working(...messages: string[]) {
+  const started = turn('@@ say One.\n@@ wait');
+  await vi.waitFor(() => expect(live).toBe('One.'));
+  messages.forEach((text, index) =>
+    started.handle.sendUserMessage({ text, deliveryId: `d-${index}` }),
+  );
+  return started;
+}
+
 const SCRIPT = [
   '@@ think Reading the tests.',
   '@@ say Two of them fail.',
@@ -225,7 +236,7 @@ describe('a turn in a cloud', () => {
 
   it('never sends a message twice when its answer is lost: found if it arrived, not confirmed if not', async () => {
     await turn('Hello').handle.done;
-    cloud.loseAnswerTo = /runs$/;
+    cloud.loseAnswerTo = /^POST .*runs$/;
     await turn('Again').handle.done;
     expect(agent().runs).toHaveLength(2);
     expect(said()).toEqual(['You said: Hello', 'You said: Again']);
@@ -247,7 +258,7 @@ describe('a turn in a cloud', () => {
     await vi.waitFor(() => expect(live).toBe('One.'));
     expect(handle.sendUserMessage({ text: 'Use tabs' })).toBe(true);
     expect(handle.sendUserMessage({ text: '@@ behind Two.' })).toBe(true);
-    await vi.waitFor(() => expect(written.state.queued).toBe(true));
+    await vi.waitFor(() => expect(answers()).toContain('queued'));
     cloud.release();
     await handle.done;
 
@@ -261,7 +272,7 @@ describe('a turn in a cloud', () => {
     const first = turn(`@@ say One.\n@@ wait\n@@ pr ${pullRequest}`);
     await vi.waitFor(() => expect(live).toBe('One.'));
     first.handle.sendUserMessage({ text: '@@ behind Two.' });
-    await vi.waitFor(() => expect(written.state.queued).toBe(true));
+    await vi.waitFor(() => expect(answers()).toContain('queued'));
     cloud.hold = /usage$/;
     cloud.release();
     await vi.waitFor(() => expect(cloud.requests.at(-1)).toMatch(/usage$/));
@@ -293,14 +304,88 @@ describe('a turn in a cloud', () => {
         reason: 'Steering is not enabled',
       }),
     );
-    cloud.steering = true;
-    cloud.loseAnswerTo = /runs$/;
-    handle.sendUserMessage({ text: 'Use spaces', deliveryId: 'd-2' });
-    await vi.waitFor(() => expect(ending().type).toBe('notice'));
     cloud.release();
     await handle.done;
-    expect(agent().steered).toEqual(['Use spaces']);
     expect(ending().type).toBe('turn_complete');
+  });
+
+  it.each([
+    ['that arrived in the run', 'Use spaces', ['One.']],
+    ['that was put behind it', '@@ behind Two.', ['One.', 'Two.']],
+  ])(
+    'ends as not confirmed, or on its answer, after a message %s and lost its reply',
+    async (_name, text, rows) => {
+      cloud.loseAnswerTo = /^POST .*runs$/;
+      const { handle } = await working(text);
+      await vi.waitFor(() => expect(answers()).toEqual(['unclear']));
+      await vi.waitFor(() => expect(ending().type).toBe('notice'));
+      cloud.release();
+      await handle.done;
+      expect(said()).toEqual(rows);
+      expect(ending()).toMatchObject(
+        rows.length === 1
+          ? { type: 'turn_cancelled', outcome: 'not-confirmed' }
+          : { type: 'turn_complete' },
+      );
+      expect(posts().filter((asked) => asked.endsWith('/runs'))).toHaveLength(
+        1,
+      );
+    },
+  );
+
+  it('never passes the run before for the answer to a message the cloud took and has not begun', async () => {
+    cloud.queueStands = true;
+    const { handle } = await working('@@ behind Two.');
+    await vi.waitFor(() => expect(answers()).toEqual(['queued']));
+    cloud.release();
+    await handle.done;
+    expect(said()).toEqual(['One.']);
+    expect(ending()).toMatchObject({
+      type: 'turn_cancelled',
+      outcome: 'not-confirmed',
+      usage: { inputTokens: 1_200 },
+    });
+    expect(written.state).toMatchObject({
+      outcome: 'not-confirmed',
+      deliveries: [],
+    });
+    expect(posts()).toHaveLength(2);
+  });
+
+  it('waits for the run of every message, whoever sent it, also over a restart', async () => {
+    const first = await working('@@ behind Two.', '@@ behind Three.');
+    await vi.waitFor(() => expect(answers()).toEqual(['queued', 'queued']));
+    first.handle.detach!();
+    await first.handle.done;
+    cloud.release();
+    await turn('', { attach: true }).handle.done;
+    expect(said()).toEqual(['One.', 'Two.', 'Three.']);
+    expect(ending()).toMatchObject({
+      type: 'turn_complete',
+      usage: { inputTokens: 3_600 },
+    });
+    expect(posts()).toHaveLength(3);
+  });
+
+  it('goes on with the run that took a message its own ended too early for', async () => {
+    const { handle } = await working('@@ late Two.');
+    await vi.waitFor(() => expect(answers()).toEqual(['steered']));
+    cloud.release();
+    await handle.done;
+    expect(said()).toEqual(['One.', 'Two.']);
+  });
+
+  it('stops the run of a message that was waiting too', async () => {
+    const { handle } = await working('@@ late Two.\n@@ wait');
+    await vi.waitFor(() => expect(answers()).toEqual(['steered']));
+    handle.cancel();
+    await handle.done;
+    expect(agent().runs.map(({ status }) => status)).toEqual([
+      'CANCELLED',
+      'CANCELLED',
+    ]);
+    expect(ending().type).toBe('turn_cancelled');
+    expect(written.state.outcome).toBeNull();
   });
 
   it('tells how a run ended once its stream is no longer kept, and that steps are missing', async () => {

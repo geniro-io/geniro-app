@@ -15,6 +15,17 @@ export const CloudOutcomeSchema = z
   .meta({ id: 'CloudOutcome' });
 export type CloudOutcome = z.infer<typeof CloudOutcomeSchema>;
 
+/**
+ * What the vendor said of a message sent to the agent at work. `steered`: its
+ * run has it, or the next one does when the run ended first. `queued`: a run of
+ * its own follows. `unclear`: no answer came.
+ */
+const CloudDeliverySchema = z.object({
+  id: z.string(),
+  answer: z.enum(['steered', 'queued', 'unclear']),
+});
+export type CloudDelivery = z.infer<typeof CloudDeliverySchema>;
+
 const CloudSpentSchema = z.object({
   inputTokens: z.number(),
   outputTokens: z.number(),
@@ -46,8 +57,8 @@ const CloudStateSchema = z.object({
   lastText: z.string().nullable().default(null),
   /** A message was being sent when this was written. */
   sending: z.boolean().default(false),
-  /** The vendor put a message behind `runId`: a run of its own follows. */
-  queued: z.boolean().default(false),
+  /** Messages sent into the turn, until a run after `runId` is known to have taken them. */
+  deliveries: z.array(CloudDeliverySchema).default([]),
   /** The user's Stop has yet to be confirmed. */
   stopping: z.boolean().default(false),
   outcome: CloudOutcomeSchema.nullable().catch(null).default(null),

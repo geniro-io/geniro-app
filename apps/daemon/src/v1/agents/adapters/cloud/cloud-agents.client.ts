@@ -63,7 +63,11 @@ const SentSchema = z.object({
   /** The run that took the message. */
   runId: z.string().nullish(),
   /** An ordinary message answers with its own new run. */
-  id: z.string().nullish(),
+  run: z.object({ id: z.string() }).nullish(),
+});
+
+const RunsSchema = z.object({
+  items: z.array(z.object({ id: z.string() })).default([]),
 });
 
 const UsageSchema = z.object({
@@ -183,12 +187,23 @@ export class CloudAgentsClient {
     );
     return {
       delivery: sent.delivery ?? 'started',
-      runId: sent.runId ?? sent.id ?? null,
+      runId: sent.runId ?? sent.run?.id ?? null,
     };
   }
 
   run(agentId: string, runId: string): Promise<CloudRun> {
     return this.json(RunSchema, 'GET', runPath(agentId, runId));
+  }
+
+  /** The run that came right after `runId`; null while there is none. */
+  async runAfter(agentId: string, runId: string): Promise<string | null> {
+    const { items } = await this.json(
+      RunsSchema,
+      'GET',
+      `${agentPath(agentId)}/runs?limit=100`,
+    );
+    const at = items.findIndex(({ id }) => id === runId);
+    return at < 1 ? null : items[at - 1]!.id;
   }
 
   async cancel(agentId: string, runId: string): Promise<void> {

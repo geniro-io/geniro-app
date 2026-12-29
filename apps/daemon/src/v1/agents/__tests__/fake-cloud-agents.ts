@@ -56,6 +56,8 @@ export class FakeCloudAgents {
   /** Requests that match get no answer until it is lifted. */
   hold: RegExp | null = null;
   steering = true;
+  /** What was put behind a run is not begun. */
+  queueStands = false;
   /** Streams kept by the vendor are gone. */
   expired = false;
   letterMs = 0;
@@ -188,6 +190,9 @@ export class FakeCloudAgents {
         })),
       });
     }
+    if (runId === undefined && req.method === 'GET') {
+      return reply(200, { items: agent.runs.map(runOf).toReversed() });
+    }
     if (runId === undefined) {
       const { text } = body.prompt!;
       if (body.delivery === 'steer') {
@@ -201,13 +206,13 @@ export class FakeCloudAgents {
           }
           return reply(202, { delivery: 'queued' });
         }
-        agent.steered.push(text);
+        (text.startsWith('@@ late') ? agent.queued : agent.steered).push(text);
         return reply(202, { delivery: 'steered', runId: latest.id });
       }
       if (!OVER.includes(latest.status)) {
         return refuse(409, 'agent_busy');
       }
-      return reply(200, runOf(this.work(agent, text)));
+      return reply(200, { run: runOf(this.work(agent, text)) });
     }
     const run = agent.runs.find(({ id }) => id === runId);
     if (run === undefined) {
@@ -221,6 +226,7 @@ export class FakeCloudAgents {
         return refuse(409, 'run_not_cancellable');
       }
       this.finish(run, 'CANCELLED');
+      this.next(agent);
       return reply(200, { id: run.id });
     }
     return this.stream(run, req, res);
@@ -276,15 +282,19 @@ export class FakeCloudAgents {
       watchers: new Set(),
     };
     agent.runs.push(run);
-    void this.play(run, prompt).then(() => this.next(agent));
+    void this.play(run, prompt).then(() => {
+      if (run.status !== 'CANCELLED') {
+        this.next(agent);
+      }
+    });
     return run;
   }
 
   /** What was put behind the run becomes the next one. */
   private next(agent: FakeAgent): void {
-    const text = agent.queued.shift();
+    const text = this.queueStands ? undefined : agent.queued.shift();
     if (text !== undefined) {
-      this.work(agent, text.replace('@@ behind', '@@ say'));
+      this.work(agent, text.replace(/@@ (behind|late)/, '@@ say'));
     }
   }
 

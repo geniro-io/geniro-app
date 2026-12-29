@@ -2,7 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import type { CloudSpent, CloudState } from '../../utils/cloud-state';
+import type {
+  CloudDelivery,
+  CloudSpent,
+  CloudState,
+} from '../../utils/cloud-state';
 import type {
   AgentEvent,
   AgentSession,
@@ -28,8 +32,9 @@ import type { ServerSentEvent } from './utils/sse';
 const RECONNECT_PAUSES_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 const REPEAT_PAUSES_MS = [1_000, 3_000];
 const POLL_MS = 5_000;
-/** How often the vendor is asked for the run of a message it said it has taken. */
+/** How often the vendor is asked for the run of a message: of one it said it has taken, and of any other. */
 const NEXT_RUN_TRIES = 12;
+const MAYBE_RUN_TRIES = 2;
 const STOP_WAIT_MS = 30_000;
 const STOP_POLL_MS = 2_000;
 const ENDED = new Set(['FINISHED', 'ERROR', 'CANCELLED', 'EXPIRED']);
@@ -213,7 +218,12 @@ class CloudAgentTurn implements AgentTurnHandle {
     );
     const known = this.state.runId;
     const agentId = this.state.agentId ?? `bc-${randomUUID()}`;
-    await this.write({ agentId, sending: true, outcome: null });
+    await this.write({
+      agentId,
+      sending: true,
+      deliveries: [],
+      outcome: null,
+    });
     const runId =
       known === null
         ? await this.create(agentId, prompt)
@@ -268,13 +278,13 @@ class CloudAgentTurn implements AgentTurnHandle {
   ): Promise<string | null> {
     try {
       const { runId } = await this.vendor.client.send(agentId, prompt, false);
-      return runId ?? (await this.runAfter(known, NEXT_RUN_TRIES));
+      return runId ?? (await this.runAfter(known, () => NEXT_RUN_TRIES));
     } catch (error) {
       if (!isUnclear(error)) {
         await this.write({ sending: false });
         throw error;
       }
-      return this.runAfter(known, REPEAT_PAUSES_MS.length);
+      return this.runAfter(known, () => MAYBE_RUN_TRIES);
     }
   }
 
@@ -324,7 +334,6 @@ class CloudAgentTurn implements AgentTurnHandle {
       runId,
       spent,
       sending: false,
-      queued: false,
       lastEventId: null,
       openCalls: [],
     });
@@ -532,27 +541,43 @@ class CloudAgentTurn implements AgentTurnHandle {
       ),
       run.durationMs ?? null,
     );
-    if (this.state.queued && !this.state.stopping) {
-      const next = await this.runAfter(run.id, NEXT_RUN_TRIES);
-      if (next !== null) {
-        await this.took(next, spent);
-        return false;
+    const next = await this.runAfter(run.id, () => this.triesForNext());
+    if (next !== null) {
+      this.state = {
+        ...this.state,
+        deliveries: withoutOneTaken(this.state.deliveries),
+      };
+      await this.took(next, spent);
+      if (this.state.stopping) {
+        void this.sendStop();
       }
-      this.onEvent({
-        type: 'notice',
-        message: `${this.vendor.name} took your message and shows no answer to it`,
-        severity: 'warning',
-        caption: 'not confirmed',
-      });
+      return false;
     }
     const usage = cloudUsage(spent);
     const over = {
       openCalls: [],
       spent: null,
-      queued: false,
+      deliveries: [],
       stopping: false,
     };
-    if (run.status === 'FINISHED') {
+    const lost = this.state.stopping
+      ? []
+      : this.state.deliveries.filter(({ answer }) => answer !== 'steered');
+    if (lost.some(({ answer }) => answer === 'queued')) {
+      this.tellNotConfirmed(
+        `${this.vendor.name} took your message and shows no answer to it. Open the agent there before you send it again.`,
+      );
+    }
+    if (lost.length > 0 && run.status !== 'ERROR' && run.status !== 'EXPIRED') {
+      this.end(
+        {
+          type: 'turn_cancelled',
+          outcome: 'not-confirmed',
+          ...(usage === null ? {} : { usage }),
+        },
+        { ...over, outcome: 'not-confirmed' },
+      );
+    } else if (run.status === 'FINISHED') {
       this.end(
         { type: 'turn_complete', usage, stopReason: null, finalText: said },
         over,
@@ -594,29 +619,48 @@ class CloudAgentTurn implements AgentTurnHandle {
       dropped();
       return;
     }
+    const id = deliveryId ?? randomUUID();
+    const mark = (answer: CloudDelivery['answer'] | null): Promise<void> =>
+      this.write({
+        deliveries: [
+          ...this.state.deliveries.filter((other) => other.id !== id),
+          ...(answer === null ? [] : [{ id, answer }]),
+        ],
+      });
     try {
       const prompt = await this.promptOf(text, images);
-      const { delivery } = await this.vendor.client.send(
+      // Written first: a Geniro that ends before the answer must not take the message for one never sent.
+      await mark('unclear');
+      const { delivery, runId } = await this.vendor.client.send(
         this.state.agentId!,
         prompt,
         true,
       );
-      if (delivery !== 'steered') {
-        await this.write({ queued: true });
-      }
+      await mark(
+        delivery === 'steered' && runId !== null ? 'steered' : 'queued',
+      );
     } catch (error) {
       if (isUnclear(error)) {
         // Asked again it could arrive twice.
-        this.onEvent({
-          type: 'notice',
-          message: `${this.vendor.name} may not have got your message. Open the agent there before you send it again.`,
-          severity: 'warning',
-          caption: 'not confirmed',
-        });
+        this.tellNotConfirmed(
+          `${this.vendor.name} may not have got your message. Open the agent there before you send it again.`,
+        );
       } else {
+        await mark(null);
         dropped(error instanceof Error ? error.message : String(error));
       }
     }
+  }
+
+  /** How long the run after an ended one is worth waiting for. */
+  private triesForNext(): number {
+    const { deliveries, stopping } = this.state;
+    if (deliveries.length === 0) {
+      return 0;
+    }
+    return !stopping && deliveries.some(({ answer }) => answer === 'queued')
+      ? NEXT_RUN_TRIES
+      : MAYBE_RUN_TRIES;
   }
 
   private async sendStop(): Promise<void> {
@@ -645,7 +689,11 @@ class CloudAgentTurn implements AgentTurnHandle {
     if (this.ended || this.left.signal.aborted) {
       return;
     }
-    if (run !== null && ENDED.has(run.status)) {
+    if (
+      run !== null &&
+      ENDED.has(run.status) &&
+      this.state.deliveries.length === 0
+    ) {
       await this.settle(run);
     } else {
       this.notConfirmed(
@@ -657,21 +705,25 @@ class CloudAgentTurn implements AgentTurnHandle {
 
   /** Not an ending anybody saw: the chat says so itself, and nothing is sent again. */
   private notConfirmed(message: string): void {
+    this.tellNotConfirmed(message);
+    this.end(
+      { type: 'turn_cancelled', outcome: 'not-confirmed' },
+      {
+        outcome: 'not-confirmed',
+        sending: false,
+        deliveries: [],
+        stopping: false,
+      },
+    );
+  }
+
+  private tellNotConfirmed(message: string): void {
     this.onEvent({
       type: 'notice',
       message,
       severity: 'warning',
       caption: 'not confirmed',
     });
-    this.end(
-      { type: 'turn_cancelled', outcome: 'not-confirmed' },
-      {
-        outcome: 'not-confirmed',
-        sending: false,
-        queued: false,
-        stopping: false,
-      },
-    );
   }
 
   private currentRun(): Promise<CloudRun> {
@@ -686,18 +738,26 @@ class CloudAgentTurn implements AgentTurnHandle {
     return latestRunId ?? null;
   }
 
-  /** The agent's newest run once it is another than `known`. */
-  private async runAfter(known: string, tries: number): Promise<string | null> {
-    for (let left = tries; left > 0; left -= 1) {
-      const { latestRunId } = await this.throughOutages(() =>
-        this.vendor.client.agent(this.state.agentId!),
-      );
-      if (latestRunId && latestRunId !== known) {
-        return latestRunId;
+  /** The run after `known`, asked for up to `tries()` times: what is said meanwhile may be worth a longer wait. */
+  private async runAfter(
+    known: string,
+    tries: () => number,
+  ): Promise<string | null> {
+    for (let tried = 0; ; tried += 1) {
+      await this.steers;
+      if (tried >= tries()) {
+        return null;
       }
-      await this.pause(POLL_MS);
+      if (tried > 0) {
+        await this.pause(POLL_MS);
+      }
+      const next = await this.throughOutages(() =>
+        this.vendor.client.runAfter(this.state.agentId!, known),
+      );
+      if (next !== null) {
+        return next;
+      }
     }
-    return null;
   }
 
   /** A question asked until it is answered: nothing it does can be done twice. */
@@ -802,6 +862,14 @@ function objectOf(data: string): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+/** A new run has taken one message: one that was to get a run of its own first. */
+function withoutOneTaken(deliveries: CloudDelivery[]): CloudDelivery[] {
+  const taken =
+    deliveries.find(({ answer }) => answer === 'queued') ??
+    deliveries.find(({ answer }) => answer === 'unclear');
+  return deliveries.filter((delivery) => delivery !== taken);
 }
 
 function digestOf(text: string): string {

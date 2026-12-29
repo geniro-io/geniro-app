@@ -101,16 +101,10 @@ export class MachineCopiesService {
     const runId = String(page.run.id);
     this.runs.add(runId, link.id);
     try {
-      await this.write(
-        link,
-        runId,
-        page,
-        {
-          ...mac,
-          location: machineLocation(link.id),
-        },
+      await this.write(link, runId, page, {
+        own: { ...mac, location: machineLocation(link.id) },
         source,
-      );
+      });
     } catch (error) {
       this.runs.remove(runId);
       throw error;
@@ -235,12 +229,15 @@ export class MachineCopiesService {
         });
       } catch (error) {
         if (error instanceof MachineRefusal && error.status === 404) {
-          await this.markGone(runId, own);
+          await this.markGone(runId);
           return;
         }
         throw error;
       }
-      await this.write(link, runId, page, own);
+      if (!(await this.write(link, runId, page))) {
+        this.forget(runId);
+        return;
+      }
       const status = page.run.status as RunStatus;
       if (!isTerminalRunStatus(status)) {
         following.untold = null;
@@ -294,19 +291,25 @@ export class MachineCopiesService {
     );
   }
 
-  /** One page, whole or not at all: a cut between two leaves a copy the next one goes on from. */
+  /**
+   * One page, whole or not at all: a cut between two leaves a copy the next one
+   * goes on from. False when the copy was deleted meanwhile: only `first`, a
+   * chat just started, makes a row.
+   */
   private async write(
     link: OpenLink,
     runId: string,
     page: CopyPage,
-    own: RawRow,
-    source?: PlaceSource,
-  ): Promise<void> {
+    first?: { own: RawRow; source: PlaceSource },
+  ): Promise<boolean> {
     const wire = RunWireSchema.safeParse(page.wire);
-    const before = stateOf(own);
-    await this.rows.fork().transactional(async (em) => {
-      // Read again inside: the user may have pinned or renamed a group meanwhile.
-      const now = (await this.rows.runRow(runId, em)) ?? own;
+    const written = await this.rows.fork().transactional(async (em) => {
+      // Read inside: the user may have pinned, regrouped or deleted it since the page was asked for.
+      const now = (await this.rows.runRow(runId, em)) ?? first?.own;
+      if (now === undefined || !this.runs.follows(runId, link.id)) {
+        return false;
+      }
+      const before = stateOf(now);
       await this.rows.addItems(ofRun(runId, page.items), em);
       await this.rows.rewriteItems(runId, page.rewritten, em);
       const tables = { ...before?.tables };
@@ -319,34 +322,41 @@ export class MachineCopiesService {
         wire: wire.success ? wire.data : (before?.wire ?? page.wire),
         heardAt: new Date().toISOString(),
         gone: false,
-        source: source ?? before?.source ?? null,
+        source: first?.source ?? before?.source ?? null,
         tables,
       };
-      await this.rows.writeRun(
-        runId,
-        {
-          ...copiedRow(page.run, now),
-          id: runId,
-          remote_state: JSON.stringify(state),
-        },
-        em,
-      );
+      const row = {
+        ...copiedRow(page.run, now),
+        id: runId,
+        remote_state: JSON.stringify(state),
+      };
+      if (!(await this.rows.updateRun(runId, row, em))) {
+        await this.rows.insertRun(row, em);
+      }
+      return true;
     });
     this.seqs.forget(runId);
+    return written;
   }
 
   /** The chat was deleted there. What was copied stays readable. */
-  private async markGone(runId: string, own: RawRow): Promise<void> {
-    const state = stateOf(own);
-    if (state === null || state.gone) {
-      return;
+  private async markGone(runId: string): Promise<void> {
+    const marked = await this.rows.fork().transactional(async (em) => {
+      const own = await this.rows.runRow(runId, em);
+      const state = own === undefined ? null : stateOf(own);
+      return (
+        state !== null &&
+        !state.gone &&
+        (await this.rows.updateRun(
+          runId,
+          { remote_state: JSON.stringify({ ...state, gone: true }) },
+          em,
+        ))
+      );
+    });
+    if (marked) {
+      await this.announce(runId);
     }
-    await this.rows.writeRun(
-      runId,
-      { ...own, remote_state: JSON.stringify({ ...state, gone: true }) },
-      this.rows.fork(),
-    );
-    await this.announce(runId);
   }
 
   private async copyFiles(
@@ -356,6 +366,9 @@ export class MachineCopiesService {
   ): Promise<void> {
     let room = MAX_COPIED_FILE_BYTES;
     for (const { path, size, stamp } of files) {
+      if (!this.runs.follows(runId, link.id)) {
+        return;
+      }
       const target = copiedPath(runId, path);
       room -= size;
       if (target === null || room < 0) {
@@ -385,6 +398,10 @@ export class MachineCopiesService {
       try {
         await pipeline(answer, createWriteStream(part));
         await utimes(part, at, at);
+        if (!this.runs.follows(runId, link.id)) {
+          await rm(part, { force: true });
+          return;
+        }
         await rename(part, target);
       } catch (error) {
         await rm(part, { force: true });

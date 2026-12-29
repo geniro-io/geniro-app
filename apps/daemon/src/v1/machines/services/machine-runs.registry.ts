@@ -8,13 +8,33 @@ import { Injectable } from '@nestjs/common';
 @Injectable()
 export class MachineRuns {
   private readonly machines = new Map<string, string>();
+  private readonly leaving = new Set<string>();
 
   add(runId: string, machineId: string): void {
+    this.leaving.delete(runId);
     this.machines.set(runId, machineId);
   }
 
   remove(runId: string): void {
+    this.leaving.delete(runId);
     this.machines.delete(runId);
+  }
+
+  /** The copy is being deleted: nothing the machine still answers may be written into it. */
+  leave(runId: string): void {
+    if (this.machines.has(runId)) {
+      this.leaving.add(runId);
+    }
+  }
+
+  /** The delete did not go through: the copy goes on. */
+  stay(runId: string): void {
+    this.leaving.delete(runId);
+  }
+
+  /** Whether what `machineId` says of the chat is still copied. */
+  follows(runId: string, machineId: string): boolean {
+    return this.machineOf(runId) === machineId && !this.leaving.has(runId);
   }
 
   has(runId: string): boolean {

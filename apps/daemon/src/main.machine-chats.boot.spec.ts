@@ -664,6 +664,26 @@ describe('a chat of this Mac on the user’s server', () => {
     await push();
   });
 
+  it('keeps a copy deleted here deleted, though an answer about it was still on its way', async () => {
+    const runId = await start('Forget me here');
+    await settled(runId);
+    await same(runId);
+    const copy = gateway.holdCopy();
+    await ask(server, 'PATCH', `/v1/chats/${runId}`, { title: 'Renamed' });
+    await copy.asked;
+
+    const gone = await ask(mac, 'DELETE', `/v1/chats/${runId}?copy=only`);
+    expect(gone.body).toEqual({ deleted: true });
+    copy.release();
+    const after = await start('Another one');
+    await settled(after);
+    await same(after);
+
+    expect(rowsOf('mac', 'runs', runId)).toEqual([]);
+    expect(rowsOf('mac', 'items', runId)).toEqual([]);
+    expect(rowsOf('server', 'runs', runId)).toHaveLength(1);
+  });
+
   it('deletes a chat on both', async () => {
     const runId = await start('Delete me');
     await settled(runId);

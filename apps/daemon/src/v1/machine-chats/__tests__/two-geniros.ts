@@ -20,7 +20,8 @@ export const SOURCE = {
  * the owner's session lets a request in, the launch token goes on beyond it,
  * and the bridge puts a chat in `cwd`. `cut` ends every connection and takes no
  * new one; `cutAfter` ends every one once they have carried that many bytes
- * back between them; `loseCopies` leaves that many asks for a copy unanswered.
+ * back between them; `loseCopies` leaves that many asks for a copy unanswered;
+ * `holdCopy` keeps the next copy back until it is let go.
  */
 export class Gateway {
   readonly session = randomUUID();
@@ -28,6 +29,7 @@ export class Gateway {
   readonly calls: { channel: string; args: unknown[] }[] = [];
   private left: number | null = null;
   private lost = 0;
+  private held: { asked: () => void; released: Promise<void> } | null = null;
   private readonly sockets = new Set<Socket>();
   private port = 0;
   private open = true;
@@ -79,7 +81,13 @@ export class Gateway {
             path,
             headers: { ...incoming.headers, authorization: `Bearer ${token}` },
           },
-          (answer) => {
+          async (answer) => {
+            if (this.held !== null && path.endsWith('/copy')) {
+              const { asked, released } = this.held;
+              this.held = null;
+              asked();
+              await released;
+            }
             outgoing.writeHead(answer.statusCode ?? 502, answer.headers);
             answer.on('data', (chunk: Buffer) => {
               if (this.left !== null) {
@@ -145,6 +153,17 @@ export class Gateway {
 
   loseCopies(count: number): void {
     this.lost = count;
+  }
+
+  holdCopy(): { asked: Promise<void>; release: () => void } {
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const asked = new Promise<void>((resolve) => {
+      this.held = { asked: resolve, released };
+    });
+    return { asked, release };
   }
 
   /** The bytes `cutAfter` gave are carried, and an answer was cut. */

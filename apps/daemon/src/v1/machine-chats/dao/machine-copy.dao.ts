@@ -189,17 +189,23 @@ export class MachineCopyDao {
     );
   }
 
-  async writeRun(runId: string, row: RawRow, em: EntityManager): Promise<void> {
-    const known = this.known(Run, row);
-    const { id: _id, ...changes } = known;
+  /** Writes these columns alone; false when the chat is not here. */
+  async updateRun(
+    runId: string,
+    row: RawRow,
+    em: EntityManager,
+  ): Promise<boolean> {
+    const { id: _id, ...changes } = this.known(Run, row);
     const updated = await this.db(em)
       .updateTable('runs')
       .set(changes)
       .where('id', '=', runId)
       .executeTakeFirst();
-    if (updated.numUpdatedRows === 0n) {
-      await this.db(em).insertInto('runs').values(known).execute();
-    }
+    return updated.numUpdatedRows > 0n;
+  }
+
+  async insertRun(row: RawRow, em: EntityManager): Promise<void> {
+    await this.db(em).insertInto('runs').values(this.known(Run, row)).execute();
   }
 
   private async insert(

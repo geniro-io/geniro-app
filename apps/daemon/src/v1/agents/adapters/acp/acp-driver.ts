@@ -37,6 +37,7 @@ import {
   type AcpImageBlock,
   type AcpMcpServerHttp,
   type AcpMcpToolCall,
+  type AcpPermissionDetails,
   type AcpPermissionOption,
   type AcpPermissionOptionKind,
   type AcpStopReason,
@@ -628,6 +629,16 @@ export interface AcpSessionOptions {
    * Absent: a call is always announced under its own name.
    */
   unnamedToolCall?: (call: AcpToolCall) => boolean;
+  /**
+   * What a permission request without `rawInput` asks to run, given its call
+   * (with what was announced for it filled in) and its `content`, for an agent
+   * that puts the arguments elsewhere in the request. It changes the card alone.
+   * Null or absent: the card shows what was announced for the call.
+   */
+  permissionDetails?: (
+    call: AcpToolCall,
+    content: unknown,
+  ) => AcpPermissionDetails | null;
   /**
    * The result to write for a call {@link mcpToolCall} named, given the output
    * the agent reported for it. Absent: the reported output.
@@ -5029,9 +5040,8 @@ export class AcpTurnDriver {
     // the arguments the approval card shows. Both were announced on the
     // `tool_call` update for this id, so fall back to those rather than asking
     // the user about a call the card cannot describe.
-    const toolCall = this.withCachedToolFacts(
-      this.toolCallOf(toolCallRecord ?? {}),
-    );
+    const requested = this.toolCallOf(toolCallRecord ?? {});
+    const toolCall = this.withCachedToolFacts(requested);
     const options = readPermissionOptions(root?.options);
 
     const decision = this.options.autoDecide(toolCall);
@@ -5059,12 +5069,22 @@ export class AcpTurnDriver {
       options,
       this.session.options.alwaysAnswerScope,
     );
+    const details =
+      requested.rawInput === null
+        ? (this.session.options.permissionDetails?.(
+            toolCall,
+            toolCallRecord?.content,
+          ) ?? null)
+        : null;
     return [
       {
         type: 'approval_request',
         id: encodedId,
-        toolName: toolCall.name,
-        input: toolCall.rawInput,
+        toolName: details?.name ?? toolCall.name,
+        input: details === null ? toolCall.rawInput : details.input,
+        ...(details?.inputNote === undefined
+          ? {}
+          : { inputNote: details.inputNote }),
         ...(remembering.length > 0 ? { options: remembering } : {}),
       },
     ];

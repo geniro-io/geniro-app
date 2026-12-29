@@ -2091,6 +2091,8 @@ type AgentEventBody =
       id: string;
       toolName: string;
       input: unknown;
+      /** Why `input` holds no arguments, as the card tells the user. */
+      inputNote?: string;
       /**
        * The CLI flagged this request as a genuine USER QUESTION (claude sets
        * `requires_user_interaction` on AskUserQuestion), not a permission

@@ -40,6 +40,7 @@ export function RequestCard({
       headline={headline}
       toolName={payloadString(request.item.payload, 'toolName') ?? 'tool'}
       input={payload?.input ?? null}
+      inputNote={payloadString(request.item.payload, 'inputNote')}
       questions={payload?.questions}
       options={payload?.options}
       requestId={request.requestId}

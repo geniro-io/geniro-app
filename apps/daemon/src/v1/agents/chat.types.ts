@@ -12913,6 +12913,7 @@ export interface ThreadQuestionCardInput {
   threadTitle: string;
   toolName: string;
   input: unknown;
+  inputNote?: unknown;
   questions?: unknown;
   options?: unknown;
   /** The thread row's `attachments`, as written (`utils/question-attachments.ts`). */

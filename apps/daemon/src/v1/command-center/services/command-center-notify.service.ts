@@ -853,6 +853,9 @@ export class CommandCenterNotifyService
         threadTitle: run.title ?? UNTITLED_THREAD,
         toolName: entry.toolName,
         input: entry.input,
+        ...(payload.inputNote === undefined
+          ? {}
+          : { inputNote: payload.inputNote }),
         ...(payload.questions === undefined
           ? {}
           : { questions: payload.questions }),

@@ -479,6 +479,18 @@ describe('mapEventToItem', () => {
     expect('requiresUserInteraction' in mapped!.payload).toBe(false);
   });
 
+  it('keeps on the card’s row why a call shows no arguments', () => {
+    expect(
+      mapEventToItem({
+        type: 'approval_request',
+        id: 'req-n',
+        toolName: 'linear-list_teams: list_teams',
+        input: null,
+        inputNote: 'This call has no arguments.',
+      })?.payload.inputNote,
+    ).toBe('This call has no arguments.');
+  });
+
   it('persists the remembering options the card draws, without the adapter-private reply', () => {
     const mapped = mapEventToItem({
       type: 'approval_request',

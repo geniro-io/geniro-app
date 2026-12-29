@@ -311,6 +311,21 @@ describe('ApprovalCard', () => {
     expect(el.querySelector('pre')?.textContent ?? null).not.toBe('null');
   });
 
+  it('says why a call shows no arguments when its agent’s request explains it', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="linear-create_issue: create_issue"
+        input={null}
+        inputNote="Geniro could not read the arguments Cursor sent."
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.querySelector('[data-slot="input-note"]')?.textContent).toBe(
+      'Geniro could not read the arguments Cursor sent.',
+    );
+  });
+
   it('renders the settled state with no buttons once a verdict exists', () => {
     const el = render(
       <ApprovalCard

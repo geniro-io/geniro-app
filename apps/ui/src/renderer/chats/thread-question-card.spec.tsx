@@ -95,6 +95,16 @@ function renderCard(
 }
 
 describe('a thread question relayed into the manager chat', () => {
+  it('says why a relayed call shows no arguments, as its own chat does', () => {
+    renderCard({
+      ...RELAYED_PERMISSION,
+      toolName: 'linear-list_teams: list_teams',
+      input: null,
+      inputNote: 'This call has no arguments.',
+    });
+    expect(slotText('input-note')).toBe('This call has no arguments.');
+  });
+
   it('reads the relayed request off the row, and refuses one with no handle', () => {
     expect(readThreadQuestionRelay(RELAYED_QUESTION)).toEqual({
       threadRunId: 'thread-1',

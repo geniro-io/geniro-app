@@ -1704,6 +1704,7 @@ function unwrittenVerbOf(
 function PermissionCard({
   toolName,
   input,
+  inputNote,
   requester,
   requestId,
   folder,
@@ -1721,6 +1722,8 @@ function PermissionCard({
 }: {
   toolName: string;
   input: unknown;
+  /** Said in place of the arguments when there are none to show. */
+  inputNote: string | null;
   /** Who asks, as the card names it; absent, "Agent". */
   requester: string | null;
   onOpenAgent?: (agentId: string) => void;
@@ -2011,6 +2014,12 @@ function PermissionCard({
             </div>
           ) : showsInput ? (
             <ToolInput input={input} raw={inputPreview} folder={folder} />
+          ) : inputNote !== null ? (
+            <p
+              data-slot="input-note"
+              className="m-0 text-[12.5px] break-words text-hint">
+              {inputNote}
+            </p>
           ) : null}
           {showDetails && showsDetails ? (
             <div
@@ -2282,6 +2291,7 @@ export function ApprovalCard({
 function ApprovalCardBody({
   toolName,
   input,
+  inputNote = null,
   requester = null,
   folder = null,
   verdictTime = null,
@@ -2311,6 +2321,11 @@ function ApprovalCardBody({
 }: {
   toolName: string;
   input: unknown;
+  /**
+   * The row's `inputNote` — why a call shows no arguments. TWIN PARSER:
+   * apps/daemon/src/v1/agents/utils/event-to-item.ts writes it.
+   */
+  inputNote?: string | null;
   /** Who asks, as the card names it; absent, "Agent". */
   requester?: string | null;
   /** The folder the run works in, drawn under a command. */
@@ -2619,6 +2634,7 @@ function ApprovalCardBody({
     <PermissionCard
       toolName={toolName}
       input={input}
+      inputNote={inputNote}
       requester={requester}
       requestId={requestId ?? null}
       folder={folder}
@@ -2743,6 +2759,7 @@ function RelayedRequestCard({
         <ApprovalCard
           toolName={relay.toolName}
           input={relay.input}
+          inputNote={relay.inputNote}
           questions={card}
           options={relay.options}
           requestId={requestId}

@@ -42,6 +42,9 @@ export const REMOTE_EVENT_DAEMON_STARTING = 'daemon-starting';
 /** The `REMOTE_ROUTE_EVENTS` event with no payload, what `onMachinesChanged` tells a Mac window. */
 export const REMOTE_EVENT_MACHINES = 'machines';
 
+/** The `REMOTE_ROUTE_EVENTS` event with no payload, what `onKeptWorktreesChanged` tells a Mac window. */
+export const REMOTE_EVENT_KEPT_WORKTREES = 'kept-worktrees';
+
 /** One device that has paired, as the registry stores it. */
 export interface RemoteDevice {
   /** Opaque id, minted with the device's session token. */

@@ -1254,6 +1254,23 @@ describe('useBoard', () => {
       );
     });
 
+    it('stops saying a copy was kept once it is gone, on a board that stayed open', async () => {
+      let kept: Record<string, string> = { t1: 'it holds unsaved work' };
+      let changed = (): void => undefined;
+      window.geniro.readKeptWorktrees = () => Promise.resolve(kept);
+      window.geniro.onKeptWorktreesChanged = (listener) => {
+        changed = listener;
+        return () => undefined;
+      };
+      const board = await mount(stubApis().apis, fakeClient().client);
+      expect(board.current.keptCopies).toEqual(kept);
+
+      kept = {};
+      await act(async () => changed());
+
+      expect(board.current.keptCopies).toEqual({});
+    });
+
     it('does NOT collect it when the card’s run merely settled', async () => {
       // The reported defect: the worktree went the moment the run settled,
       // taking the cwd of a conversation the user was about to continue. The

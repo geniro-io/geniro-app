@@ -232,6 +232,11 @@ export class RemoteAccess {
     this.events.machinesChanged();
   }
 
+  /** Tell every paired device's event stream that a finished card's copy was kept, or a kept one went. */
+  keptWorktreesChanged(): void {
+    this.events.keptWorktreesChanged();
+  }
+
   /** Force a new pairing code; answers the WHOLE state so the panel redraws from one reply. */
   regenerateCode(): RemoteAccessState {
     this.pairing.rotate();

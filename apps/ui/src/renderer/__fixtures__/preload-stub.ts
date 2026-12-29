@@ -714,6 +714,7 @@ export function createPreloadStub(
       note('listMachines');
       return Promise.resolve([]);
     },
+    onKeptWorktreesChanged: () => noSubscription('onKeptWorktreesChanged'),
     onMachinesChanged: () => noSubscription('onMachinesChanged'),
     addMachine: () => {
       note('addMachine');

@@ -131,6 +131,7 @@ import {
   shouldReloadAfterRendererGone,
 } from './window-diagnostics';
 import { reloadFocused } from './window-reload';
+import { onKeptReasonsChanged } from './worktree-service';
 
 /**
  * Product display name. Set before anything reads it: it drives
@@ -409,6 +410,13 @@ const updates = createUpdateService(
   },
   () => readSettings().updateChannel,
 );
+onKeptReasonsChanged(() => {
+  for (const win of ownWindows()) {
+    win.webContents.send(IPC.onKeptWorktreesChanged);
+  }
+  remoteAccess?.keptWorktreesChanged();
+});
+
 /** What goes on with every window closed; a Geniro without a window runs the same set. */
 const background = new BackgroundWork({
   handle: () => supervisor.getHandle(),

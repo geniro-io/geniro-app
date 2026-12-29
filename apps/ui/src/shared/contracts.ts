@@ -3160,6 +3160,7 @@ export interface GeniroApi {
   settleTaskWorktree(taskId: string): Promise<TaskWorktreeSettleResult>;
   /** Why the separate copies of finished cards are still there, by card id. */
   readKeptWorktrees(): Promise<Record<string, string>>;
+  onKeptWorktreesChanged(listener: () => void): () => void;
   /**
    * Ask main to look for due scheduled fires now rather than at its next tick,
    * for a schedule just saved or run by hand.
@@ -3597,6 +3598,7 @@ export const IPC = {
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',
   readKeptWorktrees: 'geniro:readKeptWorktrees',
+  onKeptWorktreesChanged: 'geniro:onKeptWorktreesChanged',
   nudgeSchedules: 'geniro:nudgeSchedules',
   nudgeAutopilot: 'geniro:nudgeAutopilot',
   openInTerminal: 'geniro:openInTerminal',

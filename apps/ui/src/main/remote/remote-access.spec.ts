@@ -551,6 +551,17 @@ describe('a paired device’s event stream against a real gateway', () => {
     expect(await phone.received('event: machines\ndata: {}\n\n')).toBe(true);
   });
 
+  it('tells a paired device that the copy of a finished card was kept or went', async () => {
+    const { remoteAccess, port } = await startGateway();
+    const phone = await openEvents(port, { cookie: 'geniro_remote=phone' });
+
+    remoteAccess.keptWorktreesChanged();
+
+    expect(await phone.received('event: kept-worktrees\ndata: {}\n\n')).toBe(
+      true,
+    );
+  });
+
   it('opens no stream for an unpaired device or a foreign page, and tells them nothing', async () => {
     const { remoteAccess, port } = await startGateway();
     remoteAccess.daemonStarting('starting');

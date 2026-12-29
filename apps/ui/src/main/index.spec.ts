@@ -353,6 +353,7 @@ vi.mock('./window-diagnostics', () => ({
   shouldReloadAfterRendererGone: vi.fn(),
 }));
 vi.mock('./worktree-service', () => ({
+  onKeptReasonsChanged: vi.fn(),
   prepareFireWorktree: vi.fn(),
   prepareWorktree: vi.fn(),
   pruneDeletedCardWorktree: vi.fn(),

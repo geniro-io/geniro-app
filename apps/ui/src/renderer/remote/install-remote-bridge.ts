@@ -3,6 +3,7 @@ import { type GeniroApi, IPC } from '../../shared/contracts';
 import {
   REMOTE_CSRF_HEADER,
   REMOTE_EVENT_DAEMON_STARTING,
+  REMOTE_EVENT_KEPT_WORKTREES,
   REMOTE_EVENT_MACHINES,
   REMOTE_ROUTE_BRIDGE,
   REMOTE_ROUTE_EVENTS,
@@ -150,7 +151,11 @@ function noSubscription(): () => void {
 }
 
 const startListeners = new Set<(phase: DaemonStartPhase) => void>();
-const machinesListeners = new Set<() => void>();
+/** Who hears each event that only says something changed. */
+const changeListeners = {
+  [REMOTE_EVENT_MACHINES]: new Set<() => void>(),
+  [REMOTE_EVENT_KEPT_WORKTREES]: new Set<() => void>(),
+};
 const pairingLostListeners = new Set<() => void>();
 let startStream: EventSource | null = null;
 let lastStartPhase: DaemonStartPhase | null = null;
@@ -171,8 +176,8 @@ function tellStart(phase: DaemonStartPhase): void {
   }
 }
 
-function tellMachinesChanged(): void {
-  for (const each of machinesListeners) {
+function tellAll(listeners: ReadonlySet<() => void>): void {
+  for (const each of listeners) {
     each();
   }
 }
@@ -249,10 +254,12 @@ function openStartStream(): void {
   stream.addEventListener('open', () => {
     if (startStream === stream) {
       reopenAttempt = 0;
-      tellMachinesChanged();
+      Object.values(changeListeners).forEach(tellAll);
     }
   });
-  stream.addEventListener(REMOTE_EVENT_MACHINES, tellMachinesChanged);
+  for (const [event, listeners] of Object.entries(changeListeners)) {
+    stream.addEventListener(event, () => tellAll(listeners));
+  }
   stream.addEventListener(REMOTE_EVENT_DAEMON_STARTING, (event) => {
     const phase = startPhaseOf(event.data);
     if (phase === 'starting') {
@@ -326,7 +333,10 @@ function holdStartStream(): void {
 }
 
 function releaseStartStream(): void {
-  if (startListeners.size === 0 && machinesListeners.size === 0) {
+  if (
+    startListeners.size === 0 &&
+    Object.values(changeListeners).every((listeners) => listeners.size === 0)
+  ) {
     stopStartStream();
     lastStartPhase = null;
     startSeen = false;
@@ -334,14 +344,16 @@ function releaseStartStream(): void {
 }
 
 /** Heard on the same stream; one that opens again may have missed a change, so its listeners read then too. */
-function onRemoteMachinesChanged(listener: () => void): () => void {
-  machinesListeners.add(listener);
-  holdStartStream();
-  return () => {
-    machinesListeners.delete(listener);
-    releaseStartStream();
+const heardAs =
+  (event: keyof typeof changeListeners) =>
+  (listener: () => void): (() => void) => {
+    changeListeners[event].add(listener);
+    holdStartStream();
+    return () => {
+      changeListeners[event].delete(listener);
+      releaseStartStream();
+    };
   };
-}
 
 const settingsListeners = new Set<() => void>();
 
@@ -682,6 +694,7 @@ export function installRemoteBridge(): void {
       invoke(IPC.pruneTaskWorktree, [taskId]) as ReturnType<
         GeniroApi['pruneTaskWorktree']
       >,
+    onKeptWorktreesChanged: heardAs(REMOTE_EVENT_KEPT_WORKTREES),
     readKeptWorktrees: () =>
       invoke(IPC.readKeptWorktrees) as ReturnType<
         GeniroApi['readKeptWorktrees']
@@ -754,7 +767,7 @@ export function installRemoteBridge(): void {
       >,
     listMachines: () =>
       invoke(IPC.listMachines) as ReturnType<GeniroApi['listMachines']>,
-    onMachinesChanged: onRemoteMachinesChanged,
+    onMachinesChanged: heardAs(REMOTE_EVENT_MACHINES),
     addMachine: (input) =>
       invoke(IPC.addMachine, [input]) as ReturnType<GeniroApi['addMachine']>,
     removeMachine: (id) =>

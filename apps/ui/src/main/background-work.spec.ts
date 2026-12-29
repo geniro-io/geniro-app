@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +34,8 @@ vi.mock('./settings', () => ({
 }));
 
 const { BackgroundWork } = await import('./background-work');
-const { prepareWorktree, readKeptReasons } = await import('./worktree-service');
+const { onKeptReasonsChanged, prepareWorktree, readKeptReasons } =
+  await import('./worktree-service');
 
 const HANDLE: DaemonHandle = {
   host: '127.0.0.1',
@@ -63,12 +64,13 @@ afterEach(() => {
   removeFixtureRepo(fixture);
 });
 
-const windowless = () =>
+const work = (windowless: boolean) =>
   new BackgroundWork({
     handle: () => HANDLE,
     report: () => undefined,
-    windowless: true,
+    windowless,
   });
+const windowless = () => work(true);
 const worktreeOf = async (taskId: string): Promise<string> =>
   (await prepareWorktree({ taskId, folder: fixture.repo })).path;
 
@@ -97,7 +99,7 @@ describe('a Geniro no window listens for', () => {
   });
 
   it('keeps unsaved work it cannot commit, with the reason for the board to read later', async () => {
-    windowless();
+    const background = windowless();
     const path = await worktreeOf('done');
     writeFileSync(join(path, 'unsaved.txt'), 'work\n');
     const hooks = join(fixture.repo, '.git', 'hooks');
@@ -114,5 +116,33 @@ describe('a Geniro no window listens for', () => {
       }),
     );
     expect(existsSync(join(path, 'unsaved.txt'))).toBe(true);
+
+    const changed = vi.fn();
+    const stop = onKeptReasonsChanged(changed);
+    rmSync(join(hooks, 'pre-commit'));
+    background.daemonCameUp(HANDLE);
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+    stop();
+    expect(readKeptReasons()).toEqual({});
+    expect(existsSync(path)).toBe(false);
+  });
+});
+
+describe('the app on a Mac', () => {
+  it('leaves the copy of a card just finished to the open board', async () => {
+    work(false);
+    const path = await worktreeOf('done');
+    finished = ['done'];
+    const asked = vi.fn(fetch);
+    vi.stubGlobal('fetch', asked);
+
+    socket.heard({ taskId: 'done', reason: 'work-finished' });
+    socket.heard({ taskId: 'done', reason: 'deleted' });
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(asked).not.toHaveBeenCalled();
+    expect(existsSync(path)).toBe(true);
   });
 });

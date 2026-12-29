@@ -1,6 +1,7 @@
 import type { DaemonStartPhase } from '../../shared/contracts';
 import {
   REMOTE_EVENT_DAEMON_STARTING,
+  REMOTE_EVENT_KEPT_WORKTREES,
   REMOTE_EVENT_MACHINES,
 } from '../../shared/remote';
 
@@ -32,6 +33,11 @@ export class RemoteEvents {
   /** A machine, or how one stands, changed; a device reads the list again over the bridge. */
   machinesChanged(): void {
     this.tellAll(sseFrame(REMOTE_EVENT_MACHINES, {}));
+  }
+
+  /** A finished card's copy was kept, or a kept one went; a device reads which over the bridge. */
+  keptWorktreesChanged(): void {
+    this.tellAll(sseFrame(REMOTE_EVENT_KEPT_WORKTREES, {}));
   }
 
   open(deviceId: string, stream: RemoteEventStream): () => void {

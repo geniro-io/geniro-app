@@ -29,6 +29,7 @@ import { SettingsPushes } from '../main/settings-pushes';
 import { settingsWritten } from '../main/settings-written';
 import { speechConfigOf } from '../main/speech-config-push';
 import { flushMainLogs, reportMainLog } from '../main/window-diagnostics';
+import { onKeptReasonsChanged } from '../main/worktree-service';
 import type { DaemonHandle, UpdateState } from '../shared/contracts';
 import { MACHINE_PROTOCOL, type MachineIdentity } from '../shared/machines';
 import { registerServerChannels } from './channels';
@@ -221,6 +222,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     },
   });
   access = gateway;
+  onKeptReasonsChanged(() => gateway.keptWorktreesChanged());
 
   const control = await serveControl(controlSocketPath(dataDir), {
     status: () => ({

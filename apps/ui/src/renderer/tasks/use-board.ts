@@ -627,17 +627,23 @@ export function useBoard(
     if (!apis) {
       return;
     }
-    let current = true;
-    window.geniro.readKeptWorktrees().then(
-      (kept) => {
-        if (current) {
-          setKeptCopies(kept);
-        }
-      },
-      () => undefined,
-    );
+    let newest = 0;
+    const read = (): void => {
+      const mine = ++newest;
+      window.geniro.readKeptWorktrees().then(
+        (kept) => {
+          if (mine === newest) {
+            setKeptCopies(kept);
+          }
+        },
+        () => undefined,
+      );
+    };
+    read();
+    const stop = window.geniro.onKeptWorktreesChanged(read);
     return () => {
-      current = false;
+      newest += 1;
+      stop();
     };
   }, [apis, connection]);
 
@@ -647,9 +653,6 @@ export function useBoard(
       .settleTaskWorktree(taskId)
       .then((settled) => settled.kept)
       .catch(() => null);
-    setKeptCopies(({ [taskId]: _, ...others }) =>
-      kept === null ? others : { ...others, [taskId]: kept },
-    );
     if (kept === null) {
       return;
     }

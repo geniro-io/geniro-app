@@ -92,7 +92,9 @@ export class BackgroundWork {
     });
     this.keepAlive.onTaskChanged((change) => {
       this.autopilot.nudge();
-      this.collectAfter(change);
+      if (deps.windowless) {
+        this.collectAfter(change);
+      }
     });
     this.threadStarts = new ThreadStartConductor({
       ...this.runStart,
@@ -231,7 +233,7 @@ export class BackgroundWork {
 
   /**
    * The worktree of a card just finished or deleted, by the rules the open
-   * board asks by (`use-board.ts`): with no window, nobody else asks.
+   * board asks by (`use-board.ts`). Only where no window may ever ask.
    */
   private collectAfter({ taskId, reason }: TaskChange): void {
     const finished = async (

@@ -525,6 +525,12 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.listMachines) as ReturnType<
       GeniroApi['listMachines']
     >,
+  onKeptWorktreesChanged: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.onKeptWorktreesChanged, handler);
+    return () =>
+      ipcRenderer.removeListener(IPC.onKeptWorktreesChanged, handler);
+  },
   onMachinesChanged: (listener) => {
     const handler = (): void => listener();
     ipcRenderer.on(IPC.onMachinesChanged, handler);

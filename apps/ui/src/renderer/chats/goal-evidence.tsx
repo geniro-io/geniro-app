@@ -22,6 +22,7 @@ import { folderLabel } from './goal-state';
 import { PictureFrame } from './local-picture';
 import { AttachmentLoaderContext } from './message-attachments';
 import { usePinnedPage } from './question-attachments';
+import { RelativeAge } from './relative-age';
 import { formatDayAndClock } from './relative-time';
 
 type DecidedKind = Exclude<GoalCheckKind, 'command'>;
@@ -227,7 +228,9 @@ export function GoalShownDetails({
       <dl className="m-0 grid grid-cols-[76px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[12.5px] leading-[1.45]">
         <Fact name="Proof">{decidedWords(decidedKind(check))}</Fact>
         {shown === undefined ? null : (
-          <Fact name="Shown">{formatDayAndClock(shown.at)}</Fact>
+          <Fact name="Shown">
+            <RelativeAge at={shown.at} words={formatDayAndClock} />
+          </Fact>
         )}
         {check.proof === GoalCheckProof.None ? null : (
           <Fact name="Code">{codeWords(check)}</Fact>

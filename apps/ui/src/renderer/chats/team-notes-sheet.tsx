@@ -9,6 +9,7 @@ import {
 import { formatAgo } from './relative-time';
 import { TeamNoteSubjectTag } from './team-note-kind';
 import { useThreadFlag } from './thread-ui-memory';
+import { useMinuteNow } from './use-minute-clock';
 
 const LINES_SHOWN = 4;
 
@@ -100,6 +101,7 @@ function SheetRow({
   picked: boolean;
   onPick: () => void;
 }): React.JSX.Element {
+  const now = useMinuteNow();
   const { pullRequest, pointers } = line;
   const body = (
     <>
@@ -108,7 +110,7 @@ function SheetRow({
         {pullRequest === null ? null : (
           <span
             className="flex min-w-0 items-center gap-1.5"
-            title={`Read from its host ${formatAgo(pullRequest.readAt)}`}>
+            title={`Read from its host ${formatAgo(pullRequest.readAt, now)}`}>
             <PullRequestStateIcon
               pullRequest={{
                 state: pullRequest.state,

@@ -5,13 +5,17 @@ import { defineConfig, mergeConfig } from 'vitest/config';
 import { APP_SUITE_WORKERS, defineBaseConfig } from '../../vitest.base';
 import pkg from './package.json';
 import { changelogPlugin } from './scripts/changelog.ts';
+import { reactCompilerForSpecs } from './scripts/react-compiler.ts';
 
 // Default environment is node; component tests opt into jsdom per-file via the
 // `// @vitest-environment jsdom` pragma on line 1.
 export default mergeConfig(
   defineBaseConfig(),
   defineConfig({
-    plugins: [changelogPlugin(resolve(import.meta.dirname, '..', '..'))],
+    plugins: [
+      changelogPlugin(resolve(import.meta.dirname, '..', '..')),
+      reactCompilerForSpecs(),
+    ],
     test: {
       name: pkg.name,
       environment: 'node',

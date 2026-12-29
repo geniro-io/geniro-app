@@ -29,6 +29,10 @@ paths:
   - "apps/ui/src/renderer/projects/project-run-configs*"
   - "apps/ui/src/renderer/projects/unbound-run-configs*"
   - "apps/ui/src/renderer/projects/use-bind-run-configs*"
+  - "apps/ui/src/renderer/chats/screen/use-thread-chips*"
+  - "apps/ui/src/renderer/chats/screen/use-composer-folder*"
+  - "apps/ui/src/renderer/chats/screen/use-new-chat-*"
+  - "apps/ui/src/renderer/chats/screen/use-run-settings*"
 ---
 # Chats — composer chips, fast actions, run configurations and sessions
 

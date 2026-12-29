@@ -92,7 +92,7 @@ export function teamPassStatus(
  * stream mirrors it as it happens, while the two REPLAY paths (activating a run,
  * and the post-reconnect delta) may only apply it for the item that is actually
  * LAST. That distinction is the whole reason this is a function rather than an
- * inline branch — see its callers in `Chats.tsx`.
+ * inline branch — see its callers under `screen/`.
  *
  * A row the daemon stamped `insideTurn` ends nothing: it is a background task's
  * continuation finishing while the user's own turn was still owed its answer.

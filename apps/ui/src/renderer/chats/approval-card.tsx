@@ -622,7 +622,7 @@ function OptionPreviews({
     return null;
   }
   // Stacked previews compete with the pinned region's own bound (see
-  // `pinned-request` in Chats.tsx) — a single preview keeps the taller cap, but
+  // `pinned-requests.tsx`) — a single preview keeps the taller cap, but
   // several of them are shrunk so the options below still fit inside it.
   const stacked = previews.length > 1;
   return (

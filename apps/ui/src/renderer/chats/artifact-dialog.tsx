@@ -15,6 +15,7 @@ import {
   type PublishedArtifact,
   updatedText,
 } from './published-artifact';
+import { useMinuteNow } from './use-minute-clock';
 
 /**
  * One published artifact, full-screen.
@@ -55,6 +56,7 @@ export function ArtifactDialog({
   const owner = useMemo(() => Symbol('artifact-dialog'), []);
   const artifactId = artifact?.artifactId ?? null;
   const [saved, setSaved] = useState<number | null>(null);
+  const now = useMinuteNow();
   useEffect(() => {
     setSaved(null);
     if (!open || answers === null || artifactId === null) {
@@ -81,7 +83,7 @@ export function ArtifactDialog({
     return null;
   }
 
-  const updated = updatedText(artifact);
+  const updated = updatedText(artifact, now);
   const savedText =
     saved === 0
       ? 'No answers saved'

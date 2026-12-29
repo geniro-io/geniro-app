@@ -4431,7 +4431,7 @@ export function taskCardIsLive(
  * as bare numbers, and in first-sighting order (`Task 2` above `Task 1`, `Task
  * 3` below task 9), beside a side panel naming every one of them off this same
  * fold — which is the rule the panel already follows (`tasksByAgent` in
- * `Chats.tsx`: the daemon's fold wins).
+ * `screen/use-thread-activity.tsx`: the daemon's fold wins).
  *
  * The two kinds of card mean different things, so they are completed
  * differently:
@@ -5021,7 +5021,7 @@ function foldCallBlock(
     // and `collectSubagentBlocks`' recursion into call blocks could never find
     // anything, making its "at any depth" claim false.
     //
-    // `buildTurnBlocks` LAST, exactly as `Chats.tsx` ends the main flow with
+    // `buildTurnBlocks` LAST, exactly as the main flow ends with
     // it, and its absence here is why a callee's prose read differently from
     // every other agent's: a message that folds into a turn block is drawn as
     // markdown in the flow, and one that does not goes through
@@ -6593,7 +6593,7 @@ function enclosingCallOf(
  * Only the arrays on the path to the block are copied — the block, and the turn
  * blocks enclosing it — which is what keeps every other block's identity, and
  * therefore its memo, stable across a delta (see `durableEntries` in
- * `Chats.tsx`).
+ * `screen/use-thread-opening.tsx`).
  */
 function placeInOpenCall(
   list: TranscriptEntry[],

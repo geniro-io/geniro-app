@@ -10,7 +10,7 @@ import {
   CHAT_ROW_TITLE_CLASS,
   LIST_SECTION_CLASS,
 } from '../chats/chat-row-look';
-import { formatRelativeTime } from '../chats/relative-time';
+import { RelativeAge } from '../chats/relative-age';
 import { ErrorText } from '../components/error-text';
 import { useLiveValue, useLiveValueFact } from '../components/live-value';
 import { Row, RowText } from '../components/ui/row';
@@ -81,7 +81,7 @@ function ItemRow({
             {item.text}
           </RowText>
           <time dateTime={item.createdAt} className={CHAT_ROW_TIME_CLASS}>
-            {formatRelativeTime(item.createdAt)}
+            <RelativeAge at={item.createdAt} />
           </time>
         </Row>
         <Row gap={1.5} className={CHAT_ROW_SUB_CLASS}>

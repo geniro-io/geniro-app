@@ -52,7 +52,7 @@ export interface DaemonHandle {
    * Carried for one reason, and it is a liveness one rather than a display one:
    * an agent's CLI process cannot outlive the daemon that spawned it, so
    * anything a transcript shows as still running whose row predates this
-   * stamp is definitionally over — see `Chats.tsx`'s `shellsByAgent`, where a
+   * stamp is definitionally over — see the renderer's `shellsByAgent`, where a
    * detached command is otherwise listed on the strength of a settle row the
    * dead daemon never got to write.
    */

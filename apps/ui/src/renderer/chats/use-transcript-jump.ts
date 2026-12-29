@@ -255,7 +255,7 @@ export interface TranscriptJump {
  * a wrong answer available — testable without mounting the chat screen.
  *
  * It does NOT own the transcript's scroll state: `followingRef` and
- * `setAboveTail` belong to the follow machinery in `Chats.tsx` and are passed
+ * `setAboveTail` belong to the follow machinery (`screen/use-reader-place.tsx`) and are passed
  * in. A second copy of "is the reader at the bottom" is how the Latest control
  * and the transcript come to disagree.
  */

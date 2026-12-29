@@ -38,7 +38,7 @@ const PANEL_CLASS =
 /**
  * The off-canvas phone drawer: a tap-outside backdrop plus a fixed panel that
  * slides in from the right edge, pinned under the title bar. It hosts the
- * run-details panel (`chats/Chats.tsx`'s `PanelHost`) — the one phone surface
+ * run-details panel (`chats/screen/thread-inspector-pane.tsx`) — the one phone surface
  * that is a panel over a page rather than a page of its own.
  *
  * The PANEL's own look — border, background, width — is the caller's

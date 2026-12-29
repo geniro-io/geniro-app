@@ -46,6 +46,8 @@ paths:
   - "apps/ui/src/renderer/chats/shell-*"
   - "apps/ui/src/renderer/components/stage-graph*"
   - "apps/ui/src/renderer/components/sign-in-action*"
+  - "apps/ui/src/renderer/chats/screen/use-request-card*"
+  - "apps/ui/src/renderer/chats/screen/use-approval-answers*"
 ---
 # Chats — cards, artifacts and shells
 
@@ -137,4 +139,4 @@ paths:
 ## Shells (`chats/shell-activity.ts`)
 
 - Detached state comes from the daemon's `shell_open` / `shell_info` rows, never from a text match; `readLaunchHandle` stays strict and anchored at the start of the reply. A failed kill is not a kill.
-- Foreground commands are gated on `isSettledRunStatus`; detached ones are not. The whole gate is `Chats.tsx`'s `shellsByAgent`, and every count flattens that map.
+- Foreground commands are gated on `isSettledRunStatus`; detached ones are not. The whole gate is `shellsByAgent` in `chats/screen/use-thread-work.tsx`, and every count flattens that map.

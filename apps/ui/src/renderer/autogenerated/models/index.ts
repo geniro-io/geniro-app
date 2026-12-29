@@ -27656,6 +27656,7 @@ export type SendMessageDtoPressTraceDecisionEnum = typeof SendMessageDtoPressTra
  */
 export const SendMessageDtoPressTraceRuleEnum = {
     AgentWorking: 'agent-working',
+    BehindCard: 'behind-card',
     BehindQueue: 'behind-queue',
     RunBusy: 'run-busy'
 } as const;

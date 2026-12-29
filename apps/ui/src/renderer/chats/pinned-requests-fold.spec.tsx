@@ -3,7 +3,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { DockMessageButton } from './dock-message';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
@@ -144,12 +143,7 @@ describe('PinnedRequests sharing the column with the message box', () => {
           {cards.length > 0 ? (
             <PinnedRequests
               requests={cards}
-              renderCard={(card) => (
-                <>
-                  <textarea aria-label={card.id} />
-                  <DockMessageButton />
-                </>
-              )}
+              renderCard={(card) => <textarea aria-label={card.id} />}
               askerOf={() => null}
             />
           ) : null}
@@ -170,52 +164,32 @@ describe('PinnedRequests sharing the column with the message box', () => {
     act(() => container.querySelector<HTMLElement>(selector)!.click());
   };
 
-  it('folds on Write a message instead, focuses the message box and keeps the typed answer for later', () => {
+  it.each(['', 'wait, first'])(
+    'arrives open and leaves the focus in the message box, which holds "%s"',
+    (typed) => {
+      draw([]);
+      field().value = typed;
+      field().focus();
+
+      draw([question]);
+
+      expect(cardsBox().hidden).toBe(false);
+      expect(toggle().hidden).toBe(true);
+      expect(document.activeElement).toBe(field());
+      expect(field().value).toBe(typed);
+    },
+  );
+
+  it('keeps a half-typed answer while it is folded to its line', () => {
     draw([question]);
     answer(question.id).value = 'half an answer';
 
-    press('[data-slot="dock-write-message"]');
-
+    press('[data-slot="pinned-request-fold"]');
     expect(cardsBox().hidden).toBe(true);
-    expect(toggle().hidden).toBe(false);
-    expect(document.activeElement).toBe(field());
-
     act(() => toggle().click());
+
     expect(cardsBox().hidden).toBe(false);
     expect(answer(question.id).value).toBe('half an answer');
-  });
-
-  it('shows the chat’s ring beside that link, as the message box and its own ring are hidden', () => {
-    act(() => {
-      root.render(
-        <PinnedRequests
-          requests={[question]}
-          renderCard={() => <DockMessageButton />}
-          askerOf={() => null}
-          meter={<span data-slot="context-meter" />}
-        />,
-      );
-    });
-
-    const link = container.querySelector('[data-slot="dock-write-message"]')!;
-    const ring = container.querySelector('[data-slot="context-meter"]')!;
-    expect(link.parentElement?.contains(ring)).toBe(true);
-    // While an answer is typed the link goes and the ring stays.
-    const goesWhileTyping = '[class*="in-data-answering:hidden"]';
-    expect(link.closest(goesWhileTyping)).not.toBeNull();
-    expect(ring.closest(goesWhileTyping)).toBeNull();
-  });
-
-  it('arrives folded while a message is being typed, leaving the focus in it', () => {
-    draw([]);
-    field().value = 'wait, first';
-    field().focus();
-
-    draw([question]);
-
-    expect(cardsBox().hidden).toBe(true);
-    expect(toggle().hidden).toBe(false);
-    expect(document.activeElement).toBe(field());
   });
 
   it('keeps a half-typed answer across a step to another card and back', () => {
@@ -231,22 +205,25 @@ describe('PinnedRequests sharing the column with the message box', () => {
     expect(answer(second.id).value).toBe('half an answer');
   });
 
-  it('takes the message box’s place for a question or an approval, not for lessons', () => {
-    const takes = (): boolean =>
+  it('is marked open for a question or an approval, not for lessons or once folded', () => {
+    const open = (): boolean =>
       container
         .querySelector('[data-slot="pinned-request"]')!
-        .hasAttribute('data-takes-field');
+        .hasAttribute('data-request-open');
 
-    draw([{ id: 'pinned-takes-lessons', kind: 'lessons', count: 1 }]);
-    expect(takes()).toBe(false);
+    draw([{ id: 'pinned-open-lessons', kind: 'lessons', count: 1 }]);
+    expect(open()).toBe(false);
 
     draw([
       {
-        id: 'pinned-takes-approval',
+        id: 'pinned-open-approval',
         kind: 'request',
         payload: { toolName: 'Bash' },
       },
     ]);
-    expect(takes()).toBe(true);
+    expect(open()).toBe(true);
+
+    press('[data-slot="pinned-request-fold"]');
+    expect(open()).toBe(false);
   });
 });

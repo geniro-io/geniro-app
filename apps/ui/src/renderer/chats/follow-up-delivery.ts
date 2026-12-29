@@ -15,6 +15,8 @@
  *   busy, WHATEVER background work it has out. That INCLUDES a tool call that
  *   blocks on other work: a SYNC sub-agent (Claude's `Task` without
  *   `run_in_background`) or a long foreground command.
+ * - A card that waits on the user holds every message back, the turn over or
+ *   not: a message is no answer, and one handed over would close the card.
  * - The agent PARKED — it has said its piece, or it is waiting on work it will
  *   be told about — reads a message at once. {@link parkedReason} names the
  *   ways the daemon reports that.
@@ -87,6 +89,8 @@ export function parkedReason(facts: ParkedFacts): ParkedReason | null {
 export interface FollowUpFacts extends ParkedFacts {
   /** Something the user wrote EARLIER is still in this thread's queue. */
   queued: boolean;
+  /** A card waits on the user that a message handed over now would close or jump. */
+  cardWaits: boolean;
   /** The daemon already holds this very message, its row is in the thread, so it answers a repeat with that row whatever the run is doing. */
   takenByDaemon?: boolean;
 }
@@ -99,8 +103,10 @@ export type FollowUpDecision =
        * `agent-working` — the agent is busy; the drain fires on its turn's
        * terminal item. `behind-queue` — the agent could take it, but an older
        * message is waiting, and a queue the composer can jump is not a queue.
+       * `behind-card` — a card waits on the user, and only Send now moves on
+       * from it; its answer lets the queue out.
        */
-      rule: 'agent-working' | 'behind-queue';
+      rule: 'agent-working' | 'behind-card' | 'behind-queue';
       /**
        * Whether the caller must kick the drain itself. Only behind an agent that
        * is NOT working: there is no turn whose ending would fire it, and a drain
@@ -113,6 +119,9 @@ export type FollowUpDecision =
 export function followUpDelivery(facts: FollowUpFacts): FollowUpDecision {
   if (facts.takenByDaemon === true) {
     return { action: 'send' };
+  }
+  if (facts.cardWaits) {
+    return { action: 'queue', rule: 'behind-card', kickDrain: false };
   }
   const working = facts.streaming && parkedReason(facts) === null;
   if (working) {
@@ -152,6 +161,18 @@ export const PARKED_SEND_TITLE: Record<ParkedReason, string> = {
     'Send — the agent has finished its reply; helpers it started run on in the background',
   'background-shells':
     'Send — the agent has finished its reply; a command it started runs on in the background',
+};
+
+const QUEUE_TITLE: Record<
+  Extract<FollowUpDecision, { action: 'queue' }>['rule'],
+  string
+> = {
+  'agent-working':
+    'Queue — goes out when the turn ends, or send it now from the queue above',
+  'behind-card':
+    'Queue — goes out after you answer the card above, or send it now from the queue',
+  'behind-queue':
+    'Queue — earlier messages are waiting, so this goes behind them and they start going out now',
 };
 
 /** What the composer's button says about one press. */
@@ -194,13 +215,7 @@ export function followUpButton(
         'Queue — the queue is paused, so this waits behind the messages held there',
     };
   }
-  return {
-    label: 'Queue',
-    title:
-      decision.rule === 'agent-working'
-        ? 'Queue — goes out when the turn ends, or send it now from the queue above'
-        : 'Queue — earlier messages are waiting, so this goes behind them and they start going out now',
-  };
+  return { label: 'Queue', title: QUEUE_TITLE[decision.rule] };
 }
 
 /** One CLI's mid-turn channel, as `GET /v1/capabilities` → `followUps` reports it. */

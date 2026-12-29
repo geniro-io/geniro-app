@@ -33,6 +33,7 @@ paths:
   - A held turn (`holdingFor`) is not a working agent. A synchronous sub-agent wait is NOT a hold: a message typed then queues, since the CLI takes it only once the call returns.
   - An agent blocked in its own wait on sub-agents is parked by the daemon's word, never the renderer's guess. Foreground or background is the CLI's word too.
   - A team whose manager has ended its turn (`rootsWorking = 0`) takes a message at once.
+- A card that waits on the user holds every message back, the turn running, parked or over (`cardWaits`, rule `behind-card`; user decision 2026-12-29): Send and Enter queue it, it is no answer to the card, and only Send now moves on from the card. A card that stands across turns holds nothing back. Until the opened chat's cards are read, its row's `awaiting` says whether one waits.
 - Queueing behind an idle run kicks the drain. Never kick it while the agent is working.
 - The daemon is the fact: `RUN_BUSY` means queue and retry, and its refusal is one whole sentence (`utils/run-busy.ts`), drawn whole under its row.
 
@@ -42,9 +43,11 @@ paths:
 - A pause ends with the queue it was set on: a run whose queue emptied, however it did, is never paused.
 - A stored queue too large for the device keeps its words and counts the pictures it lost (`lostImages`): its queue comes back paused, its row says so, and no drain, Resume or turn end ever sends it (`goesByItself`): only its own Send now does, and never empty. The messages behind it pass it.
 - A Stop leaves the queue standing on every surface; its head waits for its Send. Two things still go out after it: a message written after the Stop while the turn is still ending, and a row whose Send now that turn refused, before the Stop or after it, which goes first and exactly once. That refusal belongs to the turn (`refusedByTurnRef`), not to the row's drawn outcome, so it outlives opening another thread. Every drain on a settle asks `queueReleasedBy`, never `settleReleasesQueue` alone.
+- When the last card that held a chat's messages back is gone (`use-thread-processes.tsx`): answered, the end of the turn the answer starts or goes on with sends the queue, at once if the agent is only parked; closed unanswered with no turn running, `cardClosed` asks the daemon for the run's status and sends it then. Never on the verdict itself: the message would overtake the answer.
+- The daemon refuses the queue's own send `RUN_BUSY` while a turn started by a card's answer works (`ChatService.answerTurns`), or a retry would land inside that turn and, on Cursor, cut it short.
 - An answer that comes after the user opened another thread touches nothing of that one: check `activeRunIdRef` before `setStreaming` or `setError`.
 - The live announce drains once, on the transition into held; `queueMayDrainAfterReplay` treats a held run as drainable. The run row and the composer's holding map follow one rule (`heldAfterAnnounce`).
-- The drain POSTs `waitForAnswer: true`: `RUN_AWAITS_ANSWER` keeps the message queued with no banner until the answer's own turn ends, in a chat and a team run alike, for a question asked inside a running turn too; the strip then names the question (`awaitsAnswer`), never the turn. After a refusal Stop follows the status the daemon last said (`runsOnDaemon`), never the row this send marked `running`. `RUN_AWAITS_SIGN_IN` keeps it with the daemon's sentence and tries again on `sign_ins_changed` and after a reconnect, at once when that change was heard while the refused send was out. Its Send now stays live.
+- The drain POSTs `waitForAnswer: true`: `RUN_AWAITS_ANSWER` keeps the message queued with no banner until the answer's own turn ends, in a chat and a team run alike, for a question asked inside a running turn too; the strip then names the card (`awaitsAnswer`), never the turn. After a refusal Stop follows the status the daemon last said (`runsOnDaemon`), never the row this send marked `running`. `RUN_AWAITS_SIGN_IN` keeps it with the daemon's sentence and tries again on `sign_ins_changed` and after a reconnect, at once when that change was heard while the refused send was out. Its Send now stays live.
 
 ## Send now
 

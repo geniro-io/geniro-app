@@ -775,6 +775,22 @@ export function useMessageQueue({
     ],
   );
 
+  /**
+   * A card that held this run's messages back closed unanswered: no turn of an
+   * answer is coming to send them. A Send now that closed it starts its own.
+   */
+  const cardClosed = useLatestCallback(
+    (runId: string): void => {
+      const sending = (queuesRef.current[runId] ?? []).some(({ id }) =>
+        flightRef.current.has(id),
+      );
+      if (!sending) {
+        void goOnIfSettled(runId);
+      }
+    },
+    [goOnIfSettled],
+  );
+
   /** A sign-in changed: try again what was held for one. */
   const drainAwaitingSignIn = useLatestCallback((): void => {
     signInChangesRef.current += 1;
@@ -1111,6 +1127,7 @@ export function useMessageQueue({
     answerCancelAsk,
     enqueue,
     drain,
+    cardClosed,
     edit,
     remove,
     forgetRun,

@@ -18,6 +18,7 @@ const IDLE: FollowUpFacts = {
   rootsIdle: false,
   subagentsOut: false,
   shellsOut: false,
+  cardWaits: false,
 };
 
 /** A turn in flight with nothing parked — the agent producing its answer. */
@@ -102,6 +103,28 @@ describe('followUpDelivery', () => {
     });
   });
 
+  it.each([
+    ['the turn over', {}],
+    ['a turn running', { streaming: true }],
+    ['the turn held', { streaming: true, held: true }],
+    ['an older message queued', { queued: true }],
+  ])(
+    'queues behind a card that waits, and kicks no drain, with %s',
+    (_, facts) => {
+      expect(followUpDelivery({ ...IDLE, ...facts, cardWaits: true })).toEqual({
+        action: 'queue',
+        rule: 'behind-card',
+        kickDrain: false,
+      });
+    },
+  );
+
+  it('sends a message the daemon already holds past a card that waits', () => {
+    expect(
+      followUpDelivery({ ...IDLE, cardWaits: true, takenByDaemon: true }),
+    ).toEqual({ action: 'send' });
+  });
+
   it('never kicks the drain behind a WORKING agent — its turn ending does', () => {
     expect(followUpDelivery({ ...WORKING, queued: true })).toEqual({
       action: 'queue',
@@ -135,6 +158,14 @@ describe('followUpButton — what the button says about the press', () => {
     expect(button({ ...WORKING, held: true, queued: true }).label).toBe(
       'Queue',
     );
+  });
+
+  it('says Queue under a card that waits, and that the answer lets it out', () => {
+    expect(button({ ...IDLE, cardWaits: true })).toEqual({
+      label: 'Queue',
+      title:
+        'Queue — goes out after you answer the card above, or send it now from the queue',
+    });
   });
 
   it('promises no sending over a paused queue, the agent working or not', () => {

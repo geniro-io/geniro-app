@@ -17,7 +17,6 @@ import {
 } from '../conversation-work';
 import type { ConversationWorkSource } from '../conversation-work-chips';
 import type { MonitorGroup } from '../monitor-list';
-import { awaitingKindOf } from '../pinned-requests';
 import { PluginStrip } from '../plugin-strip';
 import { goesByItself } from '../queued-message-store';
 import { QueuedStrip, QueueSummary } from '../queued-strip';
@@ -44,7 +43,6 @@ import type { ThreadProgressPart } from './use-thread-progress';
 import type { ThreadSearchPart } from './use-thread-search';
 import type { ThreadVocabularyPart } from './use-thread-vocabulary';
 import type { ThreadWorkPart } from './use-thread-work';
-import type { TranscriptEntriesPart } from './use-transcript-entries';
 import type { UnsentMessagesPart } from './use-unsent-messages';
 
 /** The shelf over the composer: agents at work, monitors, pull requests, queued messages. */
@@ -61,7 +59,6 @@ export function useComposerShelf({
   vocabulary,
   teamSnapshot,
   threadActivity,
-  entries,
   callReveal,
   inspector,
   progress,
@@ -81,7 +78,6 @@ export function useComposerShelf({
   vocabulary: ThreadVocabularyPart;
   teamSnapshot: TeamSnapshotPart;
   threadActivity: ThreadActivityPart;
-  entries: TranscriptEntriesPart;
   callReveal: CallRevealPart;
   inspector: InspectorPanelPart;
   progress: ThreadProgressPart;
@@ -96,7 +92,7 @@ export function useComposerShelf({
   const { activeRun, callPopup, activeTeamId, setCallPopup, openChatChanges } =
     threadSearch;
   const { cancellingResetWakes, cancelResetWakes } = followUps;
-  const { runState, managerChat } = requestCards;
+  const { runState, managerChat, cardWaits } = requestCards;
   const { durableEntries, callClocks } = threadOpen;
   const {
     openedByActiveThread,
@@ -110,7 +106,6 @@ export function useComposerShelf({
     teamSnapshot;
   const { stateCalls, callChains, tasksByAgent, activeRunStatus } =
     threadActivity;
-  const { awaitingRequests } = entries;
   const { callBlockIndex, chatActions } = callReveal;
   const { openNotes } = inspector;
   const { teamNotes, threadPlugins, pluginsOffline, openPlugin } = progress;
@@ -263,7 +258,6 @@ export function useComposerShelf({
           },
           ...shelfRoster.pullRequests,
         ];
-  const queueAwaitsAnswer = awaitingKindOf(awaitingRequests) === 'question';
   const queuedRows =
     queueRows.length === 0 ? undefined : (
       <QueuedStrip
@@ -271,7 +265,7 @@ export function useComposerShelf({
         paused={activeRun ? pausedQueues.has(activeRun.id) : false}
         turnInFlight={streaming}
         advancing={streaming}
-        awaitsAnswer={queueAwaitsAnswer}
+        awaitsAnswer={cardWaits}
         postingIds={
           landing.length === 0
             ? postingIds
@@ -291,7 +285,7 @@ export function useComposerShelf({
       count={queueRows.length}
       paused={activeRun ? pausedQueues.has(activeRun.id) : false}
       advancing={streaming}
-      awaitsAnswer={queueAwaitsAnswer}
+      awaitsAnswer={cardWaits}
       onTogglePause={
         queueRows.some(goesByItself) ? messageQueue.togglePause : null
       }

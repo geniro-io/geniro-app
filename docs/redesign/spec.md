@@ -232,7 +232,7 @@ Agent buttons are small cards saying what a press does: a message button, a stop
 | --- | --- | --- | --- | --- |
 | `answered-cards` | A card after the user answered | receipt (one line) / full (whole card with a verdict) | receipt | **full** (user decision 2026-12-02; a plain tool permission keeps the receipt) |
 | `calls-view` | Team calls | rows (one Team activity block) / cards (a card per call) | rows | **rows**; an open row keeps the input and result blocks, a shut row its context and spend (owner, 2026-12-02) |
-| `waiting-composer` | Composer while a card waits | one-line / full | one-line | **one-line** |
+| `waiting-composer` | Composer while a card waits | one-line / full | one-line | **full** (owner, 2026-12-29: the message box is never put away; a card arriving changes nothing about it. A phone keeps its one line until something is typed) |
 | `tool-args` | Tool arguments on an approval card | rows (field — value, raw on demand) / json | rows | **rows** |
 | `event-rows` | Milestone, memory, note, goal | rows / cards | rows | **rows** |
 | `notes` | Free text | | | — |

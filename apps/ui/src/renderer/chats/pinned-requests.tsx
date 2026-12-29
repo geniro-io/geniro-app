@@ -23,9 +23,7 @@ import {
   PHONE_TOUCH_ROW_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
-import { useLatestCallback } from '../components/use-latest-callback';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
-import { DockMessageContext, DockMeterContext } from './dock-message';
 import {
   GOAL_CHANGE_CARD,
   GOAL_CHECK_CARD,
@@ -305,15 +303,6 @@ export function useDockSelection(
   return [shownId, setChosen];
 }
 
-/** Where the dock's column keeps the message box. */
-function composerFieldOf(dock: HTMLElement | null): HTMLTextAreaElement | null {
-  return (
-    dock?.parentElement?.querySelector<HTMLTextAreaElement>(
-      '[data-slot="composer-field"]',
-    ) ?? null
-  );
-}
-
 /** Which of several cards is on screen, with a step to each side. */
 function DockSteps({
   names,
@@ -367,15 +356,13 @@ function DockSteps({
 /**
  * Every card that waits on the user lifted out of the transcript to the
  * composer's edge, one on screen at a time with "1 of 2" and its arrows in the
- * card's own head; the rest stay mounted and `hidden`. A request that waits
- * takes the message box's place: the box comes back through "Write a message
- * instead", which folds the cards to a line that opens them again.
+ * card's own head; the rest stay mounted and `hidden`. The message box stays
+ * under them, and a card that arrives takes neither its place nor its focus.
  *
  * Folding and switching hide rather than unmount, so a half-typed answer, its
  * picks and its staged attachments survive both; the message box keeps its own
  * text the same way. The fold is remembered for the newest request, so one that
- * arrives later opens a folded dock, and then it is the one shown — unless the
- * user is writing a message, which it never takes from under them.
+ * arrives later opens a folded dock, and then it is the one shown.
  *
  * Under a phone's keyboard what is typed in keeps the room: an answer hides
  * the message box and the rows over the card; a message folds the cards to the
@@ -387,7 +374,6 @@ export function PinnedRequests<T extends DockCard>({
   askerOf,
   reveal = null,
   onRevealed,
-  meter = null,
 }: {
   requests: readonly T[];
   renderCard: (request: T) => React.JSX.Element;
@@ -396,8 +382,6 @@ export function PinnedRequests<T extends DockCard>({
   /** A card to bring on screen and focus, asked for from elsewhere in the chat. */
   reveal?: string | null;
   onRevealed?: () => void;
-  /** The chat's context ring, drawn by the card that takes the message box's place. */
-  meter?: React.ReactNode;
 }): React.JSX.Element {
   const waiting = requests.filter(waits);
   const nothingWaits = waiting.length === 0;
@@ -461,40 +445,6 @@ export function PinnedRequests<T extends DockCard>({
     requests.map((request) => request.id).join(' '),
   );
   const keepFieldInView = useKeepFieldInView(answering);
-  const takesField = !asLine && shownIsRequest;
-  const arrived = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    if (arrived.current === newestId) {
-      return;
-    }
-    arrived.current = newestId;
-    const field = composerFieldOf(dockRef.current);
-    if (
-      !newestIsRequest ||
-      field === null ||
-      document.activeElement !== field
-    ) {
-      return;
-    }
-    if (field.value.trim() !== '') {
-      setFolded(true);
-    } else {
-      dockRef.current
-        ?.querySelector<HTMLElement>('[data-dock-card]:not([hidden])')
-        ?.focus({ preventScroll: true });
-    }
-  }, [newestId, newestIsRequest, setFolded]);
-  const toField = useRef(false);
-  useLayoutEffect(() => {
-    if (folded && toField.current) {
-      toField.current = false;
-      composerFieldOf(dockRef.current)?.focus({ preventScroll: true });
-    }
-  }, [folded]);
-  const writeMessage = useLatestCallback((): void => {
-    toField.current = true;
-    setFolded(true);
-  }, [setFolded]);
   const action = nothingWaits
     ? 'Show the answer'
     : questions
@@ -528,11 +478,8 @@ export function PinnedRequests<T extends DockCard>({
       style={DOCK_COLUMN_GUTTER}
       onFocus={keepFocus.onFocus}
       onBlur={keepFocus.onBlur}
-      data-takes-field={takesField ? '' : undefined}
-      className={cn(
-        'flex min-h-0 shrink flex-col has-[+[data-slot=composer-dock][hidden]]:pb-3',
-        takesField && 'pb-3',
-      )}>
+      data-request-open={!asLine && shownIsRequest ? '' : undefined}
+      className="flex min-h-0 shrink flex-col has-[+[data-slot=composer-dock][hidden]]:pb-3">
       <div
         ref={keepFieldInView}
         data-slot="pinned-request-panel"
@@ -609,38 +556,31 @@ export function PinnedRequests<T extends DockCard>({
           )}>
           <div data-slot="pinned-request-content">
             <CardLayoutProvider value="docked">
-              <DockMessageContext.Provider
-                value={shownIsRequest ? writeMessage : null}>
-                <DockMeterContext.Provider value={meter}>
-                  {requests.map((request) => (
+              {requests.map((request) => (
+                <div
+                  key={request.id}
+                  data-dock-card={request.id}
+                  tabIndex={-1}
+                  hidden={request.id !== shownId}
+                  role="group"
+                  aria-label={names.find(({ id }) => id === request.id)?.title}
+                  className="rounded-card focus-outline">
+                  {request.kind === 'sign-ins' ? (
                     <div
-                      key={request.id}
-                      data-dock-card={request.id}
-                      tabIndex={-1}
-                      hidden={request.id !== shownId}
-                      role="group"
-                      aria-label={
-                        names.find(({ id }) => id === request.id)?.title
-                      }
-                      className="rounded-card focus-outline">
-                      {request.kind === 'sign-ins' ? (
-                        <div
-                          className={cn(
-                            'flex h-[36px] items-center gap-[8px] px-[12px] text-[13px] font-medium text-attention',
-                            DOCKED_HEAD_CLASS,
-                          )}>
-                          <KeyRound
-                            aria-hidden="true"
-                            className="size-[14px] shrink-0"
-                          />
-                          {waitingOnYouLabel([request])}
-                        </div>
-                      ) : null}
-                      {renderCard(request)}
+                      className={cn(
+                        'flex h-[36px] items-center gap-[8px] px-[12px] text-[13px] font-medium text-attention',
+                        DOCKED_HEAD_CLASS,
+                      )}>
+                      <KeyRound
+                        aria-hidden="true"
+                        className="size-[14px] shrink-0"
+                      />
+                      {waitingOnYouLabel([request])}
                     </div>
-                  ))}
-                </DockMeterContext.Provider>
-              </DockMessageContext.Provider>
+                  ) : null}
+                  {renderCard(request)}
+                </div>
+              ))}
             </CardLayoutProvider>
           </div>
         </div>

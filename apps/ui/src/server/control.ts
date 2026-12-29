@@ -35,6 +35,23 @@ export function controlSocketPath(dataDir: string): string {
   return join(dataDir, 'control.sock');
 }
 
+type ControlRoute = (control: ServerControl, asked: URLSearchParams) => unknown;
+
+/** One row for each command of the running service. */
+const ROUTES: Record<string, ControlRoute> = {
+  'GET /status': (control) => control.status(),
+  'POST /code': (control) => control.code(),
+  'POST /pair': (control, asked) => control.pair(asked.get('label') ?? ''),
+  'GET /keys': (control) => control.keys.state(),
+  'POST /keys': (control, asked) =>
+    control.keys.create(
+      accessKeyNameSchema.parse(asked.get('name')),
+      accessKeyRightSchema.parse(asked.get('right')),
+    ),
+  'POST /keys/revoke': (control, asked) =>
+    control.keys.revoke(accessKeyIdSchema.parse(asked.get('id'))),
+};
+
 export async function serveControl(
   path: string,
   control: ServerControl,
@@ -52,41 +69,20 @@ export async function serveControl(
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    const fail = (error: unknown): void =>
-      answer(503, {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    const settle = (made: Promise<unknown>): void => {
-      made.then((body) => answer(200, body), fail);
-    };
-    try {
-      if (req.method === 'GET' && url.pathname === '/keys') {
-        answer(200, control.keys.state());
-      } else if (req.method === 'POST' && url.pathname === '/keys') {
-        settle(
-          control.keys.create(
-            accessKeyNameSchema.parse(url.searchParams.get('name')),
-            accessKeyRightSchema.parse(url.searchParams.get('right')),
-          ),
-        );
-      } else if (req.method === 'POST' && url.pathname === '/keys/revoke') {
-        settle(
-          control.keys.revoke(
-            accessKeyIdSchema.parse(url.searchParams.get('id')),
-          ),
-        );
-      } else if (req.method === 'GET' && url.pathname === '/status') {
-        answer(200, control.status());
-      } else if (req.method === 'POST' && url.pathname === '/code') {
-        answer(200, control.code());
-      } else if (req.method === 'POST' && url.pathname === '/pair') {
-        answer(200, control.pair(url.searchParams.get('label') ?? ''));
-      } else {
-        answer(404, { error: 'not found' });
-      }
-    } catch (error) {
-      fail(error);
+    const route = ROUTES[`${req.method} ${url.pathname}`];
+    if (route === undefined) {
+      answer(404, { error: 'not found' });
+      return;
     }
+    Promise.resolve()
+      .then(() => route(control, url.searchParams))
+      .then(
+        (body) => answer(200, body),
+        (error: unknown) =>
+          answer(503, {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      );
   });
   await new Promise<void>((resolve, reject) => {
     const before = process.umask(0o177);

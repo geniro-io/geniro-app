@@ -2889,8 +2889,7 @@ export class AcpTurnDriver {
     }
     // Cursor forgets a prompt cut off before the agent's first step.
     const cutOff =
-      !this.promptOutstanding &&
-      (interrupted || this.scheduledResume !== null);
+      !this.promptOutstanding && (interrupted || this.scheduledResume !== null);
     const sending = [
       ...this.unreadFollowUps.filter(
         (message) => cutOff && this.promptSaved(message.text) === false,
@@ -4289,10 +4288,7 @@ export class AcpTurnDriver {
       {
         sessionId: this.session.sessionId,
         prompt: resendBrief
-          ? [
-              ...this.briefAgain(events),
-              { type: 'text', text: prompt },
-            ]
+          ? [...this.briefAgain(events), { type: 'text', text: prompt }]
           : [{ type: 'text', text: prompt }],
       },
       'prompt',

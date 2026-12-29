@@ -6110,9 +6110,7 @@ describe('AcpSession — a message delivered into the running turn', () => {
       },
     });
     const textOf = (frame: Record<string, unknown> | undefined): string =>
-      (
-        frame?.params as { prompt: { type: string; text?: string }[] }
-      ).prompt
+      (frame?.params as { prompt: { type: string; text?: string }[] }).prompt
         .map((block) => block.text ?? '')
         .join('\n');
 

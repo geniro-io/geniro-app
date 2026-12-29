@@ -325,7 +325,8 @@ export function CardAge({
  * An event in the transcript — a milestone, a memory write, a team note, a
  * goal: one quiet line, icon, what happened, the time. Never a card.
  * `wrapOnPhone` lets the line wrap below `sm` instead of being cut, for an
- * event whose words a phone must be able to read (a refusal's reason).
+ * event whose words a phone must be able to read (a refusal's reason);
+ * `two-lines` cuts it after the second, for a row that names its author.
  * `peek` is for a row whose words are one `EVENT_ROW_PEEK_TRIGGER_CLASS`
  * press: its backdrop reaches 4px past the words, so the row's clip is drawn
  * 4px wider on each side, by padding the negative margin takes back.
@@ -348,7 +349,7 @@ export function EventRow({
   icon: React.ReactNode;
   time?: React.ReactNode;
   result?: React.ReactNode;
-  wrapOnPhone?: boolean;
+  wrapOnPhone?: EventRowPhoneWrap;
   wraps?: boolean;
   peek?: boolean;
 } & Omit<React.ComponentProps<'div'>, 'children'> & {
@@ -358,9 +359,10 @@ export function EventRow({
   const firstLine = 'py-[calc((24px-1lh)/2)]';
   const words = (
     <RowText
-      wrapOnPhone={wrapOnPhone}
+      wrapOnPhone={wrapOnPhone !== false}
       className={cn(
         peek && '-mx-1 px-1',
+        !peek && wrapOnPhone === 'two-lines' && 'max-sm:line-clamp-2',
         wraps && 'whitespace-normal break-words',
         wraps && alone && firstLine,
       )}>
@@ -436,11 +438,14 @@ export const EVENT_ROW_PEEK_TRIGGER_CLASS =
 export const EVENT_ROW_PEEK_PANEL_CLASS =
   'flex max-h-[min(24rem,60vh)] w-[28rem] max-w-full flex-col divide-y divide-border/60 overflow-y-auto';
 
-/** The words inside that press: cut to the row with an ellipsis, wrapping on a phone when `wraps`. */
-export function eventRowPeekWordsClass(wraps: boolean): string {
+export type EventRowPhoneWrap = boolean | 'two-lines';
+
+/** The words inside that press: cut to the row with an ellipsis, wrapping on a phone as `wraps` says. */
+export function eventRowPeekWordsClass(wraps: EventRowPhoneWrap): string {
   return cn(
     'min-w-0 truncate',
-    wraps && 'max-sm:break-words max-sm:whitespace-normal',
+    wraps !== false && 'max-sm:break-words max-sm:whitespace-normal',
+    wraps === 'two-lines' && 'max-sm:line-clamp-2',
   );
 }
 

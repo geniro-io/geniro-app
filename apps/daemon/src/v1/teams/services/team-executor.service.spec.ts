@@ -22453,6 +22453,108 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     await drain();
   });
 
+  describe('a script a callee runs by itself after its call settled', () => {
+    const execute = `mcp__${HOST_MCP_SERVER_NAME}__execute`;
+    const lateCallee = async () => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const call = ctx.callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'start the build',
+      });
+      await drain();
+      const callee = ctx.claude.starts[1]!;
+      callee.emit({ type: 'session', sessionId: 'sess-callee' });
+      completeTurn(callee, 'started it');
+      await call;
+      await drain();
+      const saveFromScript = async (
+        id: string,
+      ): Promise<Record<string, unknown>> => {
+        const caller = callerKey('callee', 'call-1');
+        const code = `return '${id}';`;
+        callee.emitOffTurn({
+          type: 'tool_call',
+          id,
+          name: execute,
+          input: { code },
+        });
+        await drain();
+        const sink = ctx.codeModeSinks.sinkFor(run.id, 'callee')!;
+        const parentCallId = sink.openExecuteCall(caller, code);
+        const seq = await sink.persist(caller, 'tool_call', null, {
+          id: `${id}#1`,
+          name: `mcp__${HOST_MCP_SERVER_NAME}__memory_save`,
+          input: { title: 'A fact' },
+          ...(parentCallId === null ? {} : { parentCallId }),
+        });
+        const row = ctx.itemDao.items.find((item) => item.seq === seq)!;
+        return JSON.parse(row.payload) as Record<string, unknown>;
+      };
+      const settle = async (): Promise<void> => {
+        for (const turn of ctx.claude.starts) {
+          if (!turn.settled) {
+            completeTurn(turn, 'done');
+          }
+        }
+        await drain();
+      };
+      return { ...ctx, run, saveFromScript, settle };
+    };
+
+    it("keeps what it saved in that call's card, under its script", async () => {
+      const { itemDao, saveFromScript, settle } = await lateCallee();
+      const results = () =>
+        itemDao.items.filter((item) => item.kind === 'call_result').length;
+      const settled = results();
+
+      expect(await saveFromScript('late-script')).toMatchObject({
+        callId: 'call-1',
+        parentCallId: 'late-script',
+      });
+      expect(results()).toBe(settled);
+      await settle();
+    });
+
+    it("keeps it in that call's card once a later message started a new pass", async () => {
+      const { service, run, saveFromScript, settle } = await lateCallee();
+      await settle();
+      await service.sendMessage(run.id, 'anything else?');
+      await drain();
+
+      expect(await saveFromScript('late-script')).toMatchObject({
+        callId: 'call-1',
+        parentCallId: 'late-script',
+      });
+      await settle();
+    });
+
+    it("files it under the conversation's new call once one is answered there", async () => {
+      const { callBroker, run, saveFromScript, settle } = await lateCallee();
+      await callBroker.callAgent(run.id, 'a', {
+        title: 'more',
+        agent: 'callee',
+        message: 'fold it in',
+        thread: 'call-1',
+        mode: 'async',
+      });
+      await drain();
+
+      expect(await saveFromScript('next-script')).toMatchObject({
+        callId: 'call-2',
+        parentCallId: 'next-script',
+      });
+      await settle();
+    });
+  });
+
   it("keeps a callee's half sentence in its call's card when the call's turn dies", async () => {
     const { service, claude, callBroker, itemDao } = setup();
     const run = await service.startRun({

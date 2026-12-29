@@ -8,6 +8,7 @@ import {
   EVENT_ROW_PEEK_TRIGGER_CLASS,
   EventRow,
   eventRowPeekWordsClass,
+  type EventRowPhoneWrap,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
@@ -25,6 +26,7 @@ import { plural } from '../plural';
 import type { BlockStatus } from './block-shell';
 import { type GeniroKnowledgeTool, geniroKnowledgeToolOf } from './geniro-tool';
 import { formatClockTime } from './relative-time';
+import { RowAuthorContext } from './row-author-context';
 import {
   knowledgeHandleArg,
   recordOf,
@@ -990,11 +992,15 @@ export function KnowledgeToolRow({
     () => ownSearch === 'failed' || [...fresh.values()].includes('failed'),
     () => onOpenChange(true),
   );
+  const author = useContext(RowAuthorContext);
+  const wrapOnPhone: EventRowPhoneWrap =
+    status === 'error' || (author === null ? false : 'two-lines');
   const words = (
     <>
       <b className={cn(failed ? 'text-destructive' : undefined)}>
         {labelOf(entry, running)}
       </b>
+      {author === null ? null : <> · {author}</>}
       {hasDetail(entry) ? ' — ' : null}
       <Detail entry={entry} />
       {running ? <Spinner className="ml-1.5 inline-block" /> : null}
@@ -1009,7 +1015,7 @@ export function KnowledgeToolRow({
   const rowProps = {
     'data-role': 'knowledge-tool',
     'data-knowledge-tool': entry.tool,
-    wrapOnPhone: status === 'error',
+    wrapOnPhone,
     result:
       entry.tool === 'knowledge_save' &&
       !running &&
@@ -1036,11 +1042,9 @@ export function KnowledgeToolRow({
       <HoverPopover
         slot="knowledge-tool-peek"
         trigger={
-          <span className={eventRowPeekWordsClass(status === 'error')}>
-            {words}
-          </span>
+          <span className={eventRowPeekWordsClass(wrapOnPhone)}>{words}</span>
         }
-        label={`${labelOf(entry, running)}${named}`}
+        label={`${labelOf(entry, running)}${author === null ? '' : ` by ${author}`}${named}`}
         panelLabel={`Knowledge documents${named}`}
         align="start"
         className="min-w-0 max-w-full"

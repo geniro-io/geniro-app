@@ -6,12 +6,14 @@ import { CallActivityBlock, CallBlock, CallContinuedRow } from './call-block';
 import { EntryCard } from './entry-card';
 import { NotSentMessagesContext, userDeliveryId } from './not-sent-messages';
 import { formatClockTime } from './relative-time';
+import { RowAuthorContext } from './row-author-context';
 import { SenderRow } from './sender-row';
 import { SubagentBlock } from './subagent-block';
 import { NestedThreadContext } from './subagent-context';
 import { isMcpNotesRow } from './system-payload';
 import { isPlainNoteRow } from './system-row-view';
 import { ToolGroup } from './tool-group';
+import { liftedToolElementOf } from './tool-pair-element';
 import {
   type CallBlockEntry,
   isCardEntry,
@@ -26,6 +28,7 @@ import {
 } from './transcript-item';
 import { MEMBER_COLUMN_INSET, TurnBlock } from './turn-block';
 import { continuesAfterInterrupt } from './turn-duration';
+import { isLiftedPair } from './work-runs';
 
 /** Item kinds that read as a MESSAGE from someone (avatar + name + time). */
 const SENDER_KINDS = new Set([
@@ -69,6 +72,38 @@ function AgentFrame({
   );
 }
 
+const EVENT_ELEMENTS: ReadonlySet<string> = new Set([
+  'memory',
+  'knowledge',
+  'flag',
+]);
+
+function isTurnEnd(entry: TranscriptEntry): boolean {
+  return (
+    entry.type === 'item' &&
+    (entry.item.kind === 'turn_complete' ||
+      entry.item.kind === 'turn_cancelled')
+  );
+}
+
+/** Whether all a member's block draws is one-line events: a frame around them is a card holding no turn. */
+function isEventOnlyBlock(block: TurnBlockEntry): boolean {
+  const drawn = block.entries.filter((entry) => !isTurnEnd(entry));
+  return (
+    block.subagentId === null &&
+    drawn.length > 0 &&
+    drawn.every(
+      (entry) =>
+        entry.type === 'tools' &&
+        entry.pairs.every(
+          (pair) =>
+            isLiftedPair(pair) &&
+            EVENT_ELEMENTS.has(liftedToolElementOf(pair)?.kind ?? ''),
+        ),
+    )
+  );
+}
+
 /**
  * The block's rows when every one of them is an error, else null. A row whose
  * work continues is a note, not an error, so it never makes the block one.
@@ -76,11 +111,7 @@ function AgentFrame({
 function errorOnlyBlock(block: TurnBlockEntry): ChatItem[] | null {
   const errors: ChatItem[] = [];
   for (const entry of block.entries) {
-    if (
-      entry.type === 'item' &&
-      (entry.item.kind === 'turn_complete' ||
-        entry.item.kind === 'turn_cancelled')
-    ) {
+    if (isTurnEnd(entry)) {
       continue;
     }
     if (
@@ -182,15 +213,18 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
     (isPoolHandOff(entry.item) ||
       isMcpNotesRow(entry.item.payload) ||
       isPlainNoteRow(entry.item));
-  const solo =
+  const unnamed =
     soloAgent ||
     nested ||
     runOwned ||
     (soloNodeId !== null && ownNodeId !== null && ownNodeId === soloNodeId);
+  const eventsOnly =
+    !unnamed && entry.type === 'turn-block' && isEventOnlyBlock(entry);
+  const solo = unnamed || eventsOnly;
   // Every member's block is framed (no member's rows sit bare), so a row the
   // run owns starts where the frames' cards do, not in their avatar gutter.
   const inMemberColumn =
-    (runOwned || memberNote) &&
+    (runOwned || memberNote || eventsOnly) &&
     !soloAgent &&
     !nested &&
     soloNodeId === null &&
@@ -223,12 +257,15 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
       );
     }
     const block = (
-      <TurnBlock
-        block={entry}
-        nodes={nodes}
-        chatAgentName={chatAgentName}
-        soloAgent={solo}
-      />
+      <RowAuthorContext.Provider
+        value={eventsOnly ? agentName(entry.memberId) : null}>
+        <TurnBlock
+          block={entry}
+          nodes={nodes}
+          chatAgentName={chatAgentName}
+          soloAgent={solo}
+        />
+      </RowAuthorContext.Provider>
     );
     return inMemberColumn ? (
       <div

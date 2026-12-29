@@ -22,7 +22,7 @@ const SSH_OPTIONS = [
 
 export interface SshDoor {
   url: string;
-  /** What `ssh` said last, when it said anything. */
+  /** What `ssh` said of the newest connection, when it said anything. */
   said: () => string;
   close: () => void;
 }
@@ -36,6 +36,7 @@ export async function openSshDoor(
   const open = new Set<Socket>();
   let said = '';
   const server = createServer((socket) => {
+    said = '';
     open.add(socket);
     const child = spawn(
       ssh,

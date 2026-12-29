@@ -210,8 +210,12 @@ function MachineRow({
             {machine.address}
           </RowText>
         </span>
-        <span className="flex shrink-0 flex-col items-end text-[12.5px]/[17px] text-muted-foreground max-sm:text-[13px]/[18px] sm:flex-row sm:gap-[4px]">
-          <StatusDot tone={tone} word={word} />
+        <span className="flex shrink-0 flex-col items-end text-[12px]/[16px] text-muted-foreground max-sm:text-[13px]/[18px] sm:flex-row sm:items-center sm:gap-[4px]">
+          <StatusDot
+            tone={tone}
+            word={word}
+            className="max-sm:text-[13px]/[18px]"
+          />
           {machine.silentSince === null || opening ? null : (
             <span className="whitespace-nowrap">
               since {formatDayAndClock(machine.silentSince)}

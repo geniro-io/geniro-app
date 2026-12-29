@@ -2326,7 +2326,7 @@ export function Settings({
                         />
                       </SettingsGroup>
                       {remote ? null : (
-                        <SettingsGroup title="Experimental">
+                        <SettingsGroup title="Beyond this Mac">
                           <SettingsPanel>
                             <SettingsPanelRow
                               {...settingRow(GENERAL_SETTINGS.remoteWork)}

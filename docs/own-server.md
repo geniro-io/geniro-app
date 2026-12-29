@@ -94,7 +94,7 @@ The server hands out its own page, but only on its own loopback address. Reach i
 GENIRO_SERVER_PROXY_HOSTS=server.tail1234.ts.net
 ```
 
-The code for the phone stands in **Settings → Remote access** of the server's window, and `geniro pair` prints it too. A phone gets the rights of a paired phone, not the owner's: it sees no code, and it cannot disconnect the Mac that owns the server.
+The code for the phone stands in **Settings → Phone access** of the server's window, and `geniro pair` prints it too. A phone gets the rights of a paired phone, not the owner's: it sees no code, and it cannot disconnect the Mac that owns the server.
 
 ## Codex and its sandbox
 

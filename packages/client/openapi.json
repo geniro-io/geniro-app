@@ -3,7 +3,7 @@
   "info": {
     "title": "Geniro: chats for programs",
     "version": "1",
-    "summary": "What an access key opens, on the Mac at the address in Settings → Remote access, on a server at its own",
+    "summary": "What an access key opens, on the Mac at the address in Settings → Access keys, on a server at its own",
     "description": "Nothing promised here goes away or changes its meaning. New fields, events and error codes may appear: pass over the ones you do not know. A request takes no field that is not named here."
   },
   "servers": [

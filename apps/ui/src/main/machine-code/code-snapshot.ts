@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { copyFile, lstat, rm } from 'node:fs/promises';
+import { copyFile, lstat, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { READ_CONFIG, readSafeConfig } from '../git-safe-config';
@@ -76,7 +76,12 @@ export async function snapshotOf(
 
   await rm(env.GIT_INDEX_FILE, { force: true });
   if (folder.repository !== null && existsSync(folder.repository.index)) {
+    // git takes a file changed after the index was written for unchanged when the index looks newer than it is.
+    const written = Math.floor(
+      (await stat(folder.repository.index)).mtimeMs / 1000,
+    );
     await copyFile(folder.repository.index, env.GIT_INDEX_FILE);
+    await utimes(env.GIT_INDEX_FILE, written, written);
   }
   const [changed, untracked, staged] = await Promise.all([
     git(['ls-files', '-z', '--modified', '--deleted']).then(splitZ),

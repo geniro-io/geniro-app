@@ -4,6 +4,7 @@ import {
   readFileSync,
   statSync,
   truncateSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -98,6 +99,22 @@ describe(
         two.shelfUrl,
       );
       expect(git(two.projects[0]!.folder, 'status', '--porcelain')).toBe('');
+    });
+
+    it('takes a change made in the same second as the last commit, of the same length', async () => {
+      two.clone();
+      const at = Math.floor(Date.now() / 1000) - 60;
+      git(two.mac, 'config', 'core.trustctime', 'false');
+      utimesSync(join(two.mac, 'gone.txt'), at, at);
+      git(two.mac, 'update-index', '-q', '--refresh');
+      two.write('gone.txt', 'here');
+      for (const path of ['gone.txt', '.git/index']) {
+        utimesSync(join(two.mac, path), at, at);
+      }
+
+      const placed = await two.send();
+
+      expect(read(placed.cwd, 'gone.txt')).toBe('here');
     });
 
     it('comes from here whole when the server is not let in at its address', async () => {

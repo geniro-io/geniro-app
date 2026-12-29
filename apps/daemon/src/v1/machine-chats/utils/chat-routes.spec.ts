@@ -50,6 +50,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   LessonsConfigController: 'setConfig',
   LessonsController: 'history save reject updateRule moveUp undo edit approve',
   MachineExchangeController: 'facts',
+  MachineKeysController: 'create load remove',
   MachinesController: 'list set',
   McpOAuthCallbackController: 'callback',
   McpRegistryController:

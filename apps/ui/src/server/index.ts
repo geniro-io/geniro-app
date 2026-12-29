@@ -1,6 +1,11 @@
 import { parseArgs } from 'node:util';
 
 import { DaemonMigrationFailedError } from '../main/daemon-supervisor';
+import type {
+  AccessKeyInfo,
+  AccessKeysState,
+  CreatedAccessKey,
+} from '../shared/access-keys';
 import type { MachineServiceStatus } from '../shared/machines';
 import { loadServerEnv, readServerConfig, serverEnvFile } from './config';
 import { askControl, controlSocketPath } from './control';
@@ -15,6 +20,13 @@ const HELP = `geniro ${serverVersion()} — Geniro on this machine, without a wi
   geniro serve             run in the foreground; the service does this
   geniro version
 
+  geniro keys                              the access keys of programs
+  geniro keys create <name> [--right run]  a new key: it reads chats, with run it starts them too
+  geniro keys revoke <name or id>
+
+  geniro login, chat, list, read, watch, send, answer, stop
+                           chats from this console, here or on another machine: geniro chat --help
+
 Settings of this server: ${serverEnvFile()}
 `;
 
@@ -25,10 +37,11 @@ async function main(argv: readonly string[]): Promise<void> {
     options: {
       json: { type: 'boolean', default: false },
       device: { type: 'string', default: '' },
+      right: { type: 'string', default: 'read' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
-  const [command = 'help'] = positionals;
+  const [command = 'help', ...words] = positionals;
   loadServerEnv();
   const socket = controlSocketPath(serverDataDir());
   if (values.help || command === 'help') {
@@ -75,9 +88,68 @@ async function main(argv: readonly string[]): Promise<void> {
       );
       return;
     }
+    case 'keys':
+      await runKeys(socket, words, values);
+      return;
     default:
       throw new Error(`unknown command: ${command}\n\n${HELP}`);
   }
+}
+
+async function runKeys(
+  socket: string,
+  [action, name, ...more]: string[],
+  { json, right }: { json: boolean; right: string },
+): Promise<void> {
+  const list = async (): Promise<AccessKeyInfo[]> =>
+    ((await askControl(socket, 'GET', '/keys')) as AccessKeysState).keys;
+  if (action === undefined) {
+    const keys = await list();
+    process.stdout.write(
+      json
+        ? `${JSON.stringify(keys)}\n`
+        : keys.map(keyLine).join('') || 'There are no access keys.\n',
+    );
+    return;
+  }
+  if (name === undefined || more.length > 0) {
+    throw new Error(`geniro keys ${action} needs one name, in quotes if it has spaces`);
+  }
+  switch (action) {
+    case 'create': {
+      const asked = new URLSearchParams({ name, right });
+      const { secret } = (await askControl(
+        socket,
+        'POST',
+        `/keys?${asked}`,
+      )) as CreatedAccessKey;
+      process.stderr.write('This key is shown once. Keep it:\n');
+      process.stdout.write(`${secret}\n`);
+      return;
+    }
+    case 'revoke': {
+      const matching = (await list()).filter(
+        (key) => key.id === name || key.name === name,
+      );
+      const [key] = matching;
+      if (key === undefined || matching.length > 1) {
+        throw new Error(
+          key === undefined
+            ? `There is no access key ${name}.`
+            : `Several keys are called ${name}. Name one by its id:\n${matching.map(keyLine).join('')}`,
+        );
+      }
+      await askControl(socket, 'POST', `/keys/revoke?id=${key.id}`);
+      process.stdout.write(`Revoked: ${key.name}\n`);
+      return;
+    }
+    default:
+      throw new Error(`unknown command: keys ${action}\n\n${HELP}`);
+  }
+}
+
+function keyLine({ id, name, right, lastUsedAt }: AccessKeyInfo): string {
+  return `${id}  ${right.padEnd(4)}  ${name}  (${lastUsedAt === null ? 'never used' : `used ${lastUsedAt}`})\n`;
 }
 
 function statusText(status: MachineServiceStatus): string {

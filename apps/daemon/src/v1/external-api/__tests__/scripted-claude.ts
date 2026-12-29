@@ -50,7 +50,7 @@ const work = (text) => {
     const wait = setInterval(() => {
       if (!existsSync(rest)) return;
       clearInterval(wait);
-      end('Finished');
+      end('Finished ' + rest);
     }, 20);
   } else if (word === 'FAIL') {
     end('It broke', true);

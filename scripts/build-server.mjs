@@ -27,6 +27,8 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { addClient } from './client-package.mjs';
+
 /** The Node the archive carries; the same major the app ships on. */
 const NODE_VERSION = '24.16.0';
 const ELF_MACHINE = { x64: 0x3e, arm64: 0xb7 };
@@ -133,6 +135,7 @@ if (!existsSync(sqlite)) {
 for (const part of ['server', 'renderer']) {
   cpSync(join(root, 'apps', 'ui', 'out', part), join(staging, 'ui', 'out', part), { recursive: true });
 }
+addClient(join(staging, 'client'));
 mkdirSync(join(staging, 'bin'));
 cpSync(join(root, 'scripts', 'server', 'geniro'), join(staging, 'bin', 'geniro'));
 for (const file of ['install.sh', 'geniro.service', 'server.env.example']) {

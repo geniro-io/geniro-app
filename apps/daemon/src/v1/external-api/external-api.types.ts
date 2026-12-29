@@ -160,6 +160,10 @@ export type ExternalChatReading = z.infer<typeof ExternalChatReadingSchema>;
 export const ExternalSentSchema = z.object({
   id: z.uuid(),
   status: ExternalStatusSchema,
+  seq: z
+    .number()
+    .int()
+    .describe('The number of the message: what comes of it is after'),
 });
 export type ExternalSent = z.infer<typeof ExternalSentSchema>;
 

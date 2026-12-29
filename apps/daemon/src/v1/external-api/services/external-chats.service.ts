@@ -8,7 +8,7 @@ import {
 } from '@packages/common';
 
 import { AgentLibraryStore } from '../../agent-library/services/agent-library-store.service';
-import type { RunWire } from '../../agents/chat.types';
+import type { ItemWire, RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
@@ -169,8 +169,12 @@ export class ExternalChatsService {
     message: string,
   ): Promise<ExternalSent> {
     const run = await this.require(chatId);
-    await this.deliver(run, message, messageIdOf(key, chatId, idempotencyKey));
-    return { id: chatId, status: await this.statusOf(chatId) };
+    const { seq } = await this.deliver(
+      run,
+      message,
+      messageIdOf(key, chatId, idempotencyKey),
+    );
+    return { id: chatId, status: await this.statusOf(chatId), seq };
   }
 
   /**
@@ -305,7 +309,7 @@ export class ExternalChatsService {
     run: Run,
     message: string,
     messageId: string,
-  ): Promise<void> {
+  ): Promise<ItemWire> {
     if (run.archivedAt !== null) {
       throw new ConflictException(
         'CHAT_ARCHIVED',
@@ -314,12 +318,12 @@ export class ExternalChatsService {
     }
     try {
       if (run.teamId === null) {
-        await this.chats.sendMessage(run.id, message, [], {
+        return await this.chats.sendMessage(run.id, message, [], {
           clientMessageId: messageId,
           byPerson: true,
         });
       } else {
-        await this.executor.sendMessage(
+        return await this.executor.sendMessage(
           run.id,
           message,
           [],

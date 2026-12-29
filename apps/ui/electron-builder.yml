@@ -31,6 +31,8 @@ extraResources:
     to: daemon/package.json
   - from: ../daemon/node_modules
     to: daemon/node_modules
+  - from: ../cli
+    to: cli
 
 asar: true
 asarUnpack:

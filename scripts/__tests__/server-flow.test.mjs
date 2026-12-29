@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -18,6 +19,7 @@ import { after, before, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
+import { writeScriptedClaude } from '../../apps/daemon/src/v1/external-api/__tests__/scripted-claude.ts';
 import {
   REMOTE_CSRF_HEADER,
   REMOTE_ROUTE_BRIDGE,
@@ -28,54 +30,13 @@ import {
 const REPO = join(import.meta.dirname, '..', '..');
 const SERVER = join(REPO, 'apps', 'ui', 'out', 'server', 'index.js');
 const DAEMON = join(REPO, 'apps', 'daemon', 'dist', 'main.js');
+const CLIENT = join(REPO, 'packages', 'client', 'dist');
 const TOKEN = 'synthetic-token-marker';
 
 /** On each test, not on the suite: a suite over its limit skips `after`, and the server would outlive the run. */
 const LIMIT = { timeout: 120_000 };
 
 const run = promisify(execFile);
-
-/** A claude that works until the file its prompt names exists, and writes down every prompt it was handed. */
-const AGENT = (log) => `#!${process.execPath}
-const { appendFileSync, existsSync } = require('node:fs');
-const { createInterface } = require('node:readline');
-const { randomUUID } = require('node:crypto');
-const argv = process.argv.slice(2);
-const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
-const session_id = flag('--resume') ?? flag('--session-id') ?? randomUUID();
-const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
-const send = (message) => process.stdout.write(JSON.stringify({ session_id, ...message }) + '\\n');
-const textOf = ({ content }) => (typeof content === 'string' ? content : content.map(({ text }) => text ?? '').join(''));
-if (argv.includes('--version')) {
-  process.stdout.write('2.1.325 (Claude Code)\\n');
-} else if (argv[0] === 'auth') {
-  send({ loggedIn: true, authMethod: 'stub' });
-} else if (!argv.includes('--input-format')) {
-  send({ type: 'result', subtype: 'success', is_error: false, result: '' });
-} else {
-  createInterface({ input: process.stdin }).on('line', (line) => {
-    const said = JSON.parse(line);
-    if (said.type === 'control_request') {
-      const kind = said.request?.subtype;
-      const response = kind === 'mcp_status' ? { mcpServers: [{ name: 'geniro', status: 'connected' }] } : kind === 'initialize' ? { models: [], commands: [] } : {};
-      send({ type: 'control_response', response: { subtype: 'success', request_id: said.request_id, response } });
-      return;
-    }
-    if (said.type !== 'user') return;
-    const text = textOf(said.message);
-    appendFileSync(${JSON.stringify(log)}, JSON.stringify(text) + '\\n');
-    send({ type: 'system', subtype: 'init', cwd: process.cwd(), model: 'stub', tools: [], mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
-    send({ type: 'user', parent_tool_use_id: null, message: said.message, isReplay: true });
-    const file = /WORK (\\S+)/.exec(text)?.[1];
-    const wait = setInterval(() => {
-      if (file !== undefined && !existsSync(file)) return;
-      clearInterval(wait);
-      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + randomUUID(), type: 'message', role: 'assistant', model: 'stub', content: [{ type: 'text', text: 'Finished ' + file }], stop_reason: 'end_turn', stop_sequence: null, usage } });
-      send({ type: 'result', subtype: 'success', is_error: false, result: 'Finished ' + file, num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage, permission_denials: [] });
-    }, 50);
-  }).on('close', () => process.exit(0));
-}
-`;
 
 async function freePort() {
   const probe = createServer().listen(0, '127.0.0.1');
@@ -179,13 +140,12 @@ describe('Geniro without a window', () => {
       .map(({ payload }) => payload.text);
 
   before(async () => {
-    for (const file of [SERVER, DAEMON]) {
+    for (const file of [SERVER, DAEMON, CLIENT]) {
       assert.ok(existsSync(file), `${file} is not built: run pnpm build first`);
     }
     home = realpathSync(mkdtempSync(join(tmpdir(), 'gflow-')));
     const agent = join(home, 'claude');
-    writeFileSync(agent, AGENT(join(home, 'prompts.log')));
-    chmodSync(agent, 0o755);
+    writeScriptedClaude(agent, join(home, 'prompts.log'));
     const cliPaths = {
       claude: agent,
       codex: '/usr/bin/false',
@@ -331,4 +291,364 @@ describe('Geniro without a window', () => {
       );
     },
   );
+
+  describe('with an access key', () => {
+    const UTC = 'Switch to UTC';
+    let api;
+    let key;
+    let client;
+    let GeniroClient;
+    let runCli;
+
+    const http = async (path, { body, ...init } = {}) => {
+      const response = await fetch(`${api}/api/v1${path}`, {
+        headers: {
+          authorization: `Bearer ${key}`,
+          ...(body === undefined
+            ? {}
+            : {
+                'content-type': 'application/json',
+                'idempotency-key': randomUUID(),
+              }),
+        },
+        ...(body === undefined
+          ? {}
+          : { method: 'POST', body: JSON.stringify(body) }),
+        ...init,
+      });
+      const text = await response.text();
+      assert.ok(response.ok, `${path} answered ${response.status}: ${text}`);
+      return JSON.parse(text);
+    };
+
+    /** The stream as any HTTP client reads it, until the turn ends or waits. */
+    const httpFollow = async (id, after = -1) => {
+      const response = await fetch(
+        `${api}/api/v1/chats/${id}/events?after=${after}`,
+        { headers: { authorization: `Bearer ${key}` } },
+      );
+      const events = [];
+      let states = 0;
+      let rest = '';
+      for await (const chunk of response.body.pipeThrough(
+        new TextDecoderStream(),
+      )) {
+        const blocks = (rest + chunk).split('\n\n');
+        rest = blocks.pop();
+        for (const block of blocks) {
+          const [, seq, event, data] =
+            /^(?:id: (\d+)\n)?event: (\w+)\ndata: (.*)$/.exec(block) ?? [];
+          if (event === 'state') {
+            states += 1;
+            const state = JSON.parse(data);
+            if (states > 1 && state.status !== 'running') {
+              return { events, state };
+            }
+          } else if (event !== undefined) {
+            events.push({ seq: Number(seq), event, data: JSON.parse(data) });
+          }
+        }
+      }
+      throw new Error('the stream ended');
+    };
+
+    const jsFollow = async (id, after) => {
+      const events = [];
+      for await (const frame of client.follow(id, { after })) {
+        if (frame.event !== 'state') {
+          events.push(frame);
+        } else if (frame.caughtUp && frame.data.status !== 'running') {
+          return { events, state: frame.data };
+        }
+      }
+    };
+
+    const cli = async (args, { typed, left, ask = null, login } = {}) => {
+      let out = '';
+      let note = '';
+      const kept = login === undefined ? { at: { url: api }, key } : login;
+      let saved = null;
+      const code = await runCli(args, {
+        out: (text) => (out += text),
+        note: (text) => (note += text),
+        readKey: async () => typed,
+        ask,
+        left: left ?? new AbortController().signal,
+        logins: {
+          read: async () => kept,
+          write: async (given) => (saved = given),
+          remove: async () => (saved = null),
+        },
+      });
+      return { code, out, note, saved };
+    };
+    const cliJson = async (code, ...args) => {
+      const done = await cli([...args, '--json']);
+      assert.equal(done.code, code, done.note);
+      return done.out
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    };
+
+    /** The seven actions, each way in. */
+    const ways = {
+      http: {
+        start: async (message) =>
+          (
+            await http('/chats', {
+              body: { agent: 'linus', project: 'shelf', message },
+            })
+          ).id,
+        until: (id, after) => httpFollow(id, after),
+        read: async (id) => (await http(`/chats/${id}`)).events,
+        list: async () => (await http('/chats')).chats,
+        send: async (id, message) =>
+          (await http(`/chats/${id}/messages`, { body: { message } })).seq,
+        answer: (id, question, answer) =>
+          http(`/chats/${id}/answers`, { body: { question, ...answer } }),
+        stop: (id) => http(`/chats/${id}/stop`, { body: {} }),
+      },
+      javascript: {
+        start: async (message) =>
+          (await client.start({ agent: 'linus', project: 'shelf', message }))
+            .id,
+        until: (id, after) => jsFollow(id, after),
+        read: async (id) => (await client.read(id)).events,
+        list: async () => (await client.list()).chats,
+        send: async (id, message) => (await client.send(id, message)).seq,
+        answer: (id, question, answer) => client.answer(id, question, answer),
+        stop: (id) => client.stop(id),
+      },
+      console: {
+        start: async (message) => {
+          const { code, note } = await cli([
+            'chat',
+            message,
+            '--agent',
+            'linus',
+            '--project',
+            'shelf',
+          ]);
+          assert.equal(code, 3, note);
+          assert.match(note, /Keep local time or switch to UTC\?/);
+          const [, id] = /geniro answer (\S+) \S+ "…"/.exec(note);
+          return id;
+        },
+        until: async (id, after) => {
+          const { state } = await httpFollow(id, after);
+          const code = { waiting: 3, completed: 0 }[state.status];
+          return {
+            events: await cliJson(
+              code,
+              'watch',
+              id,
+              ...(after === undefined ? [] : ['--after', String(after)]),
+            ),
+            state,
+          };
+        },
+        read: (id) => cliJson(0, 'read', id),
+        list: () => cliJson(0, 'list'),
+        send: async (id, message) => {
+          const [first] = await cliJson(3, 'send', id, message);
+          return first.seq - 1;
+        },
+        answer: (id, question, answer) =>
+          cliJson(
+            0,
+            'answer',
+            id,
+            question,
+            ...(answer.allow === undefined ? [answer.answer] : ['--allow']),
+          ),
+        stop: async (id) => (await cliJson(0, 'stop', id))[0],
+      },
+    };
+
+    const scenario = async (way) => {
+      const id = await way.start('ASK');
+      const told = [];
+      const asked = await way.until(id);
+      told.push(asked);
+      const [question] = asked.state.waiting;
+      await way.answer(id, question.data.id, { answer: UTC });
+      told.push(await way.until(id, asked.events.at(-1).seq));
+      const from = await way.send(id, 'RUN npm test');
+      const wanted = await way.until(id, from);
+      told.push(wanted);
+      const [approval] = wanted.state.waiting;
+      await way.answer(id, approval.data.id, { allow: true });
+      told.push(await way.until(id, wanted.events.at(-1).seq));
+      const listed = (await way.list()).find((entry) => entry.id === id);
+      const read = await way.read(id);
+      const names = new Map(
+        [question, approval].map(({ data }, index) => [data.id, `card ${index}`]),
+      );
+      const { createdAt: _created, ...rest } = listed;
+      return JSON.parse(
+        JSON.stringify(
+          {
+            told,
+            read: read.map(({ at: _at, ...event }) => event),
+            listed: { ...rest, id: 'chat' },
+            stopped: await way.stop(id),
+          },
+          (_name, value) => names.get(value) ?? value,
+        ),
+      );
+    };
+
+    before(async () => {
+      ({ GeniroClient } = await import(join(CLIENT, 'index.js')));
+      ({ runCli } = await import(join(CLIENT, 'cli', 'run.js')));
+      api = `http://127.0.0.1:${port}`;
+      mkdirSync(join(home, 'shelf'));
+      const project = await call(owner, '/v1/projects', {
+        method: 'POST',
+        body: { name: 'Shelf', folder: join(home, 'shelf') },
+      });
+      await call(owner, '/v1/agent-library', {
+        method: 'POST',
+        body: {
+          agent: { name: 'Linus', agent: 'claude', approval: 'ask' },
+          projectId: project.id,
+        },
+      });
+      key = (await geniro('keys', 'create', 'CI', '--right', 'run')).trim();
+      client = new GeniroClient({ url: api, key });
+    });
+
+    it('gives the same chat from the console, over HTTP and from JavaScript', LIMIT, async () => {
+      const [overHttp, fromJs, fromConsole] = [
+        await scenario(ways.http),
+        await scenario(ways.javascript),
+        await scenario(ways.console),
+      ];
+      assert.deepEqual(fromJs, overHttp);
+      assert.deepEqual(fromConsole, overHttp);
+      assert.deepEqual(
+        overHttp.read.map(({ event }) => event),
+        [
+          'message',
+          'tool',
+          'question',
+          'answered',
+          'message',
+          'done',
+          'message',
+          'tool',
+          'approval',
+          'answered',
+          'message',
+          'done',
+        ],
+      );
+      assert.equal(overHttp.listed.status, 'completed');
+      assert.deepEqual(overHttp.stopped, { stopped: false });
+    });
+
+    it('tells a script how a chat ended by the exit code', LIMIT, async () => {
+      const chat = (message, ...more) =>
+        cli(['chat', message, '--agent', 'linus', ...more]);
+
+      const answered = await chat('Hello');
+      assert.deepEqual([answered.code, answered.out], [0, 'You said: Hello\n']);
+      assert.equal((await chat('FAIL')).code, 1);
+      assert.equal((await chat('Hello', '--project', 'attic')).code, 2);
+      assert.equal((await cli(['chat'])).code, 2);
+      assert.equal((await chat('RUN npm test')).code, 3);
+      assert.equal((await cli(['list'], { login: null })).code, 4);
+      assert.equal(
+        (await cli(['list'], { login: { at: { url: api }, key: 'other' } })).code,
+        4,
+      );
+      const nobody = `http://127.0.0.1:${await freePort()}`;
+      assert.equal(
+        (await cli(['list'], { login: { at: { url: nobody }, key } })).code,
+        5,
+      );
+
+      const refused = await cli(['login', api], { typed: 'other\n' });
+      assert.deepEqual([refused.code, refused.saved], [4, null]);
+      const signedIn = await cli(['login', api], { typed: `${key}\n` });
+      assert.deepEqual(signedIn.saved, { at: { url: api }, key });
+    });
+
+    it('asks the person at the terminal, and goes on', LIMIT, async () => {
+      const { code, out } = await cli(['chat', 'ASK', '--agent', 'linus'], {
+        ask: async () => UTC,
+      });
+      assert.equal(code, 0);
+      assert.match(out, /^Heard: .*Switch to UTC/);
+    });
+
+    it('leaves the agent at work when the reader leaves', LIMIT, async () => {
+      const file = join(home, 'third');
+      const { id } = await client.start({ agent: 'linus', message: `WORK ${file}` });
+      const leaving = new AbortController();
+      const watching = cli(['watch', id], { left: leaving.signal });
+      await until(async () => prompts().at(-1) === `WORK ${file}`);
+      leaving.abort();
+      const { code, note } = await watching;
+      assert.equal(code, 130);
+      assert.match(note, new RegExp(`geniro watch ${id}`));
+
+      writeFileSync(file, '');
+      assert.equal((await jsFollow(id)).state.status, 'completed');
+    });
+
+    it('opens the seven actions and nothing else, and nothing once it is revoked', LIMIT, async () => {
+      const status = async (path) =>
+        (
+          await fetch(`${api}${path}`, {
+            headers: { authorization: `Bearer ${key}` },
+          })
+        ).status;
+      for (const path of ['/v1/chats', '/v1/storage']) {
+        assert.equal(await status(path), 401, path);
+      }
+      const bridged = await fetch(`${api}${REMOTE_ROUTE_BRIDGE}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${key}`,
+          'content-type': 'application/json',
+          [REMOTE_CSRF_HEADER]: '1',
+        },
+        body: '{"channel":"geniro:getSettings","args":[]}',
+      });
+      assert.equal(bridged.status, 401);
+      assert.equal(await status('/api/v1/settings'), 404);
+
+      const { id } = await client.start({
+        agent: 'linus',
+        message: `WORK ${join(home, 'never')}`,
+      });
+      await assert.rejects(
+        async () => {
+          for await (const frame of client.follow(id)) {
+            if (frame.event === 'state' && frame.caughtUp) {
+              await geniro('keys', 'revoke', 'CI');
+            }
+          }
+        },
+        { status: 401 },
+      );
+      assert.equal((await cli(['watch', id])).code, 4);
+      assert.equal(await status('/api/v1/chats'), 401);
+      assert.match(await geniro('keys'), /no access keys/);
+    });
+
+    it('is written down nowhere', LIMIT, async () => {
+      await stop();
+      const files = readdirSync(home, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name));
+      assert.ok(files.some((path) => path.endsWith('access-keys.json')));
+      assert.deepEqual(
+        files.filter((path) => readFileSync(path).includes(key)),
+        [],
+      );
+    });
+  });
 });

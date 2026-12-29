@@ -110,6 +110,8 @@ export interface KnowledgeRequest {
   create?: boolean;
   /** Open this document. */
   documentId?: string;
+  /** It stood open when the page was left: one deleted since gives way to the list without a word. */
+  kept?: boolean;
   /** Open a document a transcript named by its handle. */
   handle?: string;
   /** Whose places `handle` is looked up in. */
@@ -291,7 +293,9 @@ export function Knowledge({
   const [openId, setOpenId] = useState<string | null>(
     resumed?.document?.id ?? null,
   );
-  const [opening, setOpening] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(
+    resumed === null ? (request?.documentId ?? null) : null,
+  );
   const [revealId, setRevealId] = useState<string | null>(null);
   const [listing, setListing] = useState<{
     id: string;
@@ -589,7 +593,10 @@ export function Knowledge({
       if (asked.documentId !== undefined) {
         const title = deleted.current.get(asked.documentId);
         if (title === undefined) {
-          void openDocument(asked.documentId);
+          void openDocument(
+            asked.documentId,
+            asked.kept === true ? closeDocument : undefined,
+          );
         } else {
           setInfo((standing) => standing ?? alreadyDeleted(title));
         }
@@ -637,8 +644,8 @@ export function Knowledge({
   }, [request, apis, takeRequest, onRequestHandled]);
 
   useEffect(() => {
-    onDocumentShown(mode === 'new' ? null : openId);
-  }, [openId, mode, onDocumentShown]);
+    onDocumentShown(mode === 'new' ? null : (openId ?? opening));
+  }, [openId, opening, mode, onDocumentShown]);
 
   useEffect(() => {
     if (

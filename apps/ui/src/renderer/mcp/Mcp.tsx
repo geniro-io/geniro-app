@@ -296,6 +296,8 @@ export function Mcp({
       placeBack();
     } else if (openId !== null) {
       overlays.closeDetails();
+    } else {
+      onPlaceChange(null);
     }
   });
   const pick = (projectId: string | null): void => {
@@ -366,6 +368,16 @@ export function Mcp({
     current === null || view === null
       ? null
       : projectGetsWords(current.name, view);
+  // The menu counts every project's, and opens the page still narrowed to one.
+  const needingElsewhere =
+    current === null || phone
+      ? 0
+      : all.filter(
+          (server) =>
+            server.scope === 'project' &&
+            server.projectId !== current.id &&
+            needsYou(server),
+        ).length;
 
   const checkable = onScreen.length > 0 && api !== null;
   const offersSearch = all.length >= SEARCH_FROM || search !== '';
@@ -480,6 +492,11 @@ export function Mcp({
                       team’s page.
                     </HelpHint>
                   </span>{' '}
+                  {needingElsewhere === 0
+                    ? null
+                    : needingElsewhere === 1
+                      ? '1 connection of another project needs you. '
+                      : `${needingElsewhere} connections of other projects need you. `}
                   <button
                     type="button"
                     onClick={() => pick(null)}

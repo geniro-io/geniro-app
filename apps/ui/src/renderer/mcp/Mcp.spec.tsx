@@ -1468,6 +1468,22 @@ describe('Every place on one page', () => {
     });
   });
 
+  it('says while one project is shown that a connection of another one needs the user, who comes from the menu’s count', async () => {
+    show([
+      LINEAR,
+      ownOf('p-web', 'web-db', { status: 'failed' }),
+      ownOf('p-api', 'api-db', { status: 'failed' }),
+    ]);
+    await renderPage({ place: 'p-web' });
+    const words = (): string | null | undefined =>
+      document.querySelector('[data-slot="mcp-project-gets"]')?.textContent;
+    expect(words()).toContain('1 connection of another project needs you.');
+
+    show([LINEAR, ownOf('p-web', 'web-db', { status: 'failed' })]);
+    await emit({ scope: 'p-api', reason: 'changed' });
+    expect(words()).not.toContain('of another project');
+  });
+
   it('switches a global server off for one project from its details', async () => {
     show([LINEAR, ownOf('p-api', 'linear')]);
     api.setProjectMcpRegistryDisabled.mockResolvedValue({ names: [] });

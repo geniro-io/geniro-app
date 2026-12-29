@@ -78,7 +78,6 @@ import {
   type NavDetails,
   navItem,
   sectionOf,
-  sectionPages,
 } from './components/nav-rail';
 import { useStoredProject } from './components/project-filter';
 import { SectionNavContext } from './components/section-nav';
@@ -1047,7 +1046,7 @@ export function App(): React.JSX.Element {
       .finally(() => setOfferSettled(true));
   }, [remote, phase, migrationSettled, migrationOpen]);
 
-  /** Opens a view from the menu or another page. Connections always opens on every server, where whatever its count calls to stands. */
+  /** Opens a view from a link or a phone's tab, Connections on every server. The menu goes through `openFromMenu`. */
   const openView = useLatestCallback((next: AppView): void => {
     forgetJumps();
     if (next === 'mcp') {
@@ -1790,14 +1789,32 @@ export function App(): React.JSX.Element {
     },
     [view, openView, showFirstPage],
   );
-  /** A press in the menu: its list from its own section, from another one the page with what it keeps. */
+  /** Asks a page that is drawn afresh for what stood open on it when it was left. */
+  const reopenKept = (next: AppView): void => {
+    if (next === 'projects' && shownProjectId !== null) {
+      setProjectRequest({
+        projectId: shownProjectId,
+        section: projectPart.current,
+        kept: true,
+      });
+    } else if (next === 'scheduled' && shownScheduleId !== null) {
+      setScheduleRequest({ scheduleId: shownScheduleId });
+    } else if (next === 'knowledge' && shownDocumentId !== null) {
+      setKnowledgeRequest({ documentId: shownDocumentId, kept: true });
+    }
+  };
+  /** A press in the menu: its list from its own section, from another one the page as it was left. */
   const openFromMenu = useLatestCallback(
     (next: AppView): void => {
-      const pages = sectionPages(next);
-      if (pages.length > 1 && pages.some((page) => page.view === view)) {
-        openPage(next);
-      } else {
+      if (sectionOf(next) !== sectionOf(view)) {
+        forgetJumps();
+        reopenKept(next);
+        setView(next);
+      } else if (next === 'chats' || next === 'settings') {
+        // Their list stands beside what is open.
         openView(next);
+      } else {
+        openPage(next);
       }
     },
     [view, openView, openPage],
@@ -2486,9 +2503,7 @@ export function App(): React.JSX.Element {
                                         }
                                         onProjectShown={setShownProjectId}
                                         onSectionShown={noteProjectPart}
-                                        phoneHomeSignal={
-                                          homeSignals.projects ?? 0
-                                        }
+                                        homeSignal={homeSignals.projects ?? 0}
                                         onOpenBoard={(projectId) => {
                                           noteJump('tasks', projectId);
                                           setBoardProjectRequest({

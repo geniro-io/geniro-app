@@ -21,6 +21,8 @@ import type {
   FinishedChatsDto,
   FinishedChatsQueryDto,
   MachineFactsDto,
+  MachineKeyDto,
+  MachineKeyLoadDto,
   MachineLinksConfigDto,
   MachinePlacesDto,
   MachineStartDto,
@@ -32,8 +34,16 @@ export interface MachinesApiAskOfMachineChatRequest {
     askedOfChatDto: AskedOfChatDto;
 }
 
+export interface MachinesApiDeleteMachineKeyRequest {
+    keyId: string;
+}
+
 export interface MachinesApiFindFinishedMachineChatsRequest {
     finishedChatsQueryDto: FinishedChatsQueryDto;
+}
+
+export interface MachinesApiLoadMachineKeyRequest {
+    machineKeyLoadDto: MachineKeyLoadDto;
 }
 
 export interface MachinesApiReadChatCopyRequest {
@@ -112,6 +122,87 @@ export class MachinesApi extends runtime.BaseAPI {
     async askOfMachineChat(requestParameters: MachinesApiAskOfMachineChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SaidOfChatDto> {
         const response = await this.askOfMachineChatRaw(requestParameters, initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async createMachineKeyRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<MachineKeyDto>> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machines/keys`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async createMachineKey(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MachineKeyDto> {
+        const response = await this.createMachineKeyRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async deleteMachineKeyRaw(requestParameters: MachinesApiDeleteMachineKeyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['keyId'] == null) {
+            throw new runtime.RequiredError(
+                'keyId',
+                'Required parameter "keyId" was null or undefined when calling deleteMachineKey().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machines/keys/{keyId}`;
+        urlPath = urlPath.replace(`{${"keyId"}}`, encodeURIComponent(String(requestParameters['keyId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async deleteMachineKey(requestParameters: MachinesApiDeleteMachineKeyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.deleteMachineKeyRaw(requestParameters, initOverrides);
     }
 
     /**
@@ -196,6 +287,52 @@ export class MachinesApi extends runtime.BaseAPI {
     async listMachinePlaces(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MachinePlacesDto> {
         const response = await this.listMachinePlacesRaw(initOverrides);
         return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async loadMachineKeyRaw(requestParameters: MachinesApiLoadMachineKeyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['machineKeyLoadDto'] == null) {
+            throw new runtime.RequiredError(
+                'machineKeyLoadDto',
+                'Required parameter "machineKeyLoadDto" was null or undefined when calling loadMachineKey().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machines/keys/load`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['machineKeyLoadDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async loadMachineKey(requestParameters: MachinesApiLoadMachineKeyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.loadMachineKeyRaw(requestParameters, initOverrides);
     }
 
     /**

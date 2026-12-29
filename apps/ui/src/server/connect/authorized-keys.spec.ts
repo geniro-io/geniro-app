@@ -22,7 +22,10 @@ const USERS_OWN = [
   '',
   'command="/bin/true" ssh-rsa AAAAother   two  spaces ',
 ];
-const ONCE = { command: '/opt/geniro/bin/geniro accept', until: '20261229101500Z' };
+const ONCE = {
+  command: '/opt/geniro/bin/geniro accept',
+  until: '20261229101500Z',
+};
 const MAC = {
   publicKey: 'ssh-ed25519 AAAAmac',
   keyId: 'a'.repeat(16),

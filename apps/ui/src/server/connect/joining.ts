@@ -5,7 +5,10 @@ import { z } from 'zod';
 
 import { machineIdentity } from '../../main/machines/machine-relay';
 import type { MachineWay } from '../../main/machines/machine-way';
-import { type JoinLine, writeJoinLine } from '../../main/machines/own-server/join-line';
+import {
+  type JoinLine,
+  writeJoinLine,
+} from '../../main/machines/own-server/join-line';
 import { ed25519Line } from '../../main/machines/own-server/ssh-entry';
 import type { SshDoor } from '../../main/machines/own-server/ssh-way';
 import { hostAndPort, parseSshAddress } from '../../shared/machines';
@@ -26,7 +29,12 @@ const handedInSchema = z.union([
     label: z
       .string()
       .max(300)
-      .transform((label) => label.replace(/\p{Cc}/gu, ' ').trim().slice(0, 120))
+      .transform((label) =>
+        label
+          .replace(/\p{Cc}/gu, ' ')
+          .trim()
+          .slice(0, 120),
+      )
       .transform((label) => label || 'A Mac'),
   }),
 ]);
@@ -76,10 +84,7 @@ export class Joining {
    * Makes a line, tries both ways in it opens, and only then gives it out: the
    * one-time key, and a key as a Mac's with its tunnel to Geniro.
    */
-  async connect(
-    sshConnection: string,
-    named: string,
-  ): Promise<IssuedLine> {
+  async connect(sshConnection: string, named: string): Promise<IssuedLine> {
     this.deps.requireReady();
     const told = named === '' ? addressOf(sshConnection) : namedDoor(named);
     const door = doorOf(sshConnection);
@@ -165,7 +170,10 @@ export class Joining {
     { address, hostKey }: { address: string; hostKey: string },
   ): Promise<void> {
     const until = new Date(Date.now() + LINE_MS);
-    const written = [`${stampOf(until.toISOString())}Z`, stampOf(localIso(until))];
+    const written = [
+      `${stampOf(until.toISOString())}Z`,
+      stampOf(localIso(until)),
+    ];
     let refusal: unknown = null;
     for (const time of written) {
       this.deps.keys.allowOnce(publicKey, {
@@ -173,13 +181,15 @@ export class Joining {
         until: time,
       });
       try {
-        await this.deps.sshd.way({
-          address,
-          access: { by: 'line', secret, hostKey },
-        }).run('geniro accept', {
-          signal: AbortSignal.timeout(20_000),
-          input: '{"check":true}\n',
-        });
+        await this.deps.sshd
+          .way({
+            address,
+            access: { by: 'line', secret, hostKey },
+          })
+          .run('geniro accept', {
+            signal: AbortSignal.timeout(20_000),
+            input: '{"check":true}\n',
+          });
         return;
       } catch (error) {
         refusal = error;
@@ -200,10 +210,12 @@ export class Joining {
     });
     try {
       const signal = AbortSignal.timeout(20_000);
-      const tunnel = await this.deps.sshd.way({
-        address,
-        access: { by: 'line', secret, hostKey },
-      }).tunnel(this.deps.port, () => undefined, signal);
+      const tunnel = await this.deps.sshd
+        .way({
+          address,
+          access: { by: 'line', secret, hostKey },
+        })
+        .tunnel(this.deps.port, () => undefined, signal);
       try {
         await machineIdentity(tunnel);
       } finally {
@@ -215,7 +227,6 @@ export class Joining {
       this.deps.keys.removeMac(keyId);
     }
   }
-
 }
 
 interface NewKey {
@@ -233,7 +244,9 @@ function newKey(): NewKey {
 function namedDoor(named: string): Door {
   const target = parseSshAddress(named);
   if (target === null || target.destination.includes('@')) {
-    throw new Error(`This is not an address: ${named}. Write host or host:port.`);
+    throw new Error(
+      `This is not an address: ${named}. Write host or host:port.`,
+    );
   }
   return { host: target.destination, port: target.port ?? 22 };
 }
@@ -254,5 +267,7 @@ function stampOf(iso: string): string {
 }
 
 function localIso(date: Date): string {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString();
+  return new Date(
+    date.getTime() - date.getTimezoneOffset() * 60_000,
+  ).toISOString();
 }

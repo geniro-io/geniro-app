@@ -14982,6 +14982,89 @@ export interface MachineFactsDto {
      */
     agents: Array<AgentKind>;
 }
+/**
+ * 
+ * @export
+ * @interface MachineKeyDto
+ */
+export interface MachineKeyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineKeyDto
+     */
+    id: string;
+    /**
+     * As a line of authorized_keys names it
+     * @type {string}
+     * @memberof MachineKeyDto
+     */
+    publicKey: string;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyLoadDto
+ */
+export interface MachineKeyLoadDto {
+    /**
+     * The socket of the ssh-agent that is to hold it
+     * @type {string}
+     * @memberof MachineKeyLoadDto
+     */
+    socket: string;
+    /**
+     * 
+     * @type {MachineKeyLoadDtoKey}
+     * @memberof MachineKeyLoadDto
+     */
+    key: MachineKeyLoadDtoKey;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyLoadDtoKey
+ */
+export interface MachineKeyLoadDtoKey {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineKeyLoadDtoKey
+     */
+    id: string;
+    /**
+     * A key that is kept nowhere: the one of a connection line
+     * @type {string}
+     * @memberof MachineKeyLoadDtoKey
+     */
+    once: string;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyLoadDtoKeyAnyOf
+ */
+export interface MachineKeyLoadDtoKeyAnyOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineKeyLoadDtoKeyAnyOf
+     */
+    id: string;
+}
+/**
+ * 
+ * @export
+ * @interface MachineKeyLoadDtoKeyAnyOf1
+ */
+export interface MachineKeyLoadDtoKeyAnyOf1 {
+    /**
+     * A key that is kept nowhere: the one of a connection line
+     * @type {string}
+     * @memberof MachineKeyLoadDtoKeyAnyOf1
+     */
+    once: string;
+}
 
 /**
  * 

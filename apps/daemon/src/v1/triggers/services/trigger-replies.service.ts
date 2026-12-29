@@ -62,6 +62,8 @@ const POST_RETRIES_MS = [2_000, 5_000, 15_000, 60_000];
 
 /** One of the user's own words to the chat: a message, or an answer given in words. */
 interface Said {
+  /** An answer closes a question of the agent's; a message asks for one. */
+  message: boolean;
   /** Whether it is known to have been written at the source. */
   here: boolean;
   /** Whether whoever reads there waits to hear of it: they wrote it, or saw the question it answers. */
@@ -74,8 +76,8 @@ interface EndedTurn {
   /** Its words are those after this row. */
   from: number;
   newest: boolean;
-  /** How many times the user wrote to it. */
-  asked: number;
+  /** Whether the user wrote to it. */
+  asked: boolean;
 }
 
 /**
@@ -372,18 +374,37 @@ export class TriggerRepliesService {
       }
       const said = await this.saidBetween(thread, runId, from, end.seq);
       here = askedHere(said, here);
-      const view = here
+      const closing = here
         ? await this.endingView(run, {
             end,
             from,
             newest,
-            asked: said.length,
+            asked: said.length > 0,
           })
         : said.some(({ awaited }) => awaited)
           ? NOT_SHOWN
           : null;
-      if (view !== null && (await this.tell(thread.id, view)) === null) {
-        return false;
+      const several = said.filter(({ message }) => message).length > 1;
+      const views =
+        here && several
+          ? [
+              ...(await this.allSaid(thread, runId, from, end.seq)),
+              ...(closing?.kind === 'note' ? [closing] : []),
+            ]
+          : closing === null
+            ? []
+            : [closing];
+      for (const [index, view] of views.entries()) {
+        const post = (): Promise<WrittenMessage | null> =>
+          this.tell(thread.id, view);
+        // Given up on, all of them would be written again from the first.
+        const written =
+          index === 0
+            ? await post()
+            : await this.patiently(thread.source, post);
+        if (written === null) {
+          return false;
+        }
       }
       from = end.seq;
       await this.dao.change(thread.id, { repliedSeq: from, askedHere: here });
@@ -425,9 +446,10 @@ export class TriggerRepliesService {
           id === null
             ? after === -1 && index === 0 && fields?.text === opening?.text
             : ids.has(id);
-        return [{ here, awaited: here }];
+        return [{ message: true, here, awaited: here }];
       }),
       ...answers.map((requestId) => ({
+        message: false,
         here: kept.cards.get(requestId) === true,
         awaited: kept.cards.has(requestId),
       })),
@@ -464,44 +486,37 @@ export class TriggerRepliesService {
   }
 
   /**
-   * What the agent answered between two rows, in order. A team closes its pass
-   * once, however many messages it took meanwhile, and nothing in the rows says
-   * which words answer which. Told are all it did not go on working after, and
-   * the first after a message it took at work, which it may answer in passing.
+   * Everything the agent said between two rows, in order, in as few messages as
+   * hold it. A team closes its pass once, however many messages it took
+   * meanwhile, and nothing in the rows says which words answer which, so none
+   * is left out.
    */
-  private async answersBetween(
+  private async allSaid(
+    { source }: TriggerThread,
     runId: string,
     after: number,
     before: number,
-  ): Promise<string[]> {
-    const rows = (
-      await this.everyRow(
-        [
-          { runId, kind: 'message', role: 'assistant', before },
-          { runId, kind: 'message', role: 'user', before },
-          ...(['tool_call', ...TURN_ENDS] as const).map((kind) => ({
-            runId,
-            kind,
-            before,
-          })),
-        ],
-        after,
-      )
-    ).filter((row) => row.kind !== 'message' || wordsIn(row) !== '');
-    const answers: string[] = [];
-    let written = 0;
-    let answered = 1;
-    for (const [index, row] of rows.entries()) {
-      if (row.role === 'user') {
-        written += 1;
-      } else if (row.kind === 'message') {
-        if (rows[index + 1]?.kind !== 'tool_call' || written > answered) {
-          answers.push(wordsIn(row));
-        }
-        answered = Math.max(answered, written);
+  ): Promise<TriggerView[]> {
+    const views: TriggerView[] = [];
+    let text = '';
+    for (const row of await this.everyRow(
+      [{ runId, kind: 'message', role: 'assistant', before }],
+      after,
+    )) {
+      const words = wordsIn(row);
+      const longer = [text, words].filter((each) => each !== '').join('\n\n');
+      if (
+        text === '' ||
+        words === '' ||
+        this.ports.of(source)?.fits({ kind: 'answer', text: longer }) === true
+      ) {
+        text = longer;
+      } else {
+        views.push({ kind: 'answer', text });
+        text = words;
       }
     }
-    return answers;
+    return text === '' ? views : [...views, { kind: 'answer', text }];
   }
 
   /** The last thing the agent said between two rows. */
@@ -573,13 +588,9 @@ export class TriggerRepliesService {
     }
     const last = await this.lastWordsBetween(runId, from, end.seq);
     if (last === undefined) {
-      return asked > 0
+      return asked
         ? { kind: 'note', text: 'The agent finished without a message.' }
         : null;
-    }
-    if (asked > 1) {
-      const answers = await this.answersBetween(runId, from, end.seq);
-      return { kind: 'answer', text: answers.join('\n\n') || last };
     }
     if (newest) {
       const { text, quiet } = await this.answers.endingOf(runId, Infinity);

@@ -198,7 +198,12 @@ export class TriggersService implements OnModuleInit {
               (await this.overlays.teamHere(teamSlug, projectId)).slug,
             )
           : null,
-      problem: refusal?.reason ?? null,
+      problem:
+        refusal === null
+          ? null
+          : refusal.detail === undefined
+            ? refusal.reason
+            : `${refusal.reason} Open that team to fix it.`,
       projectId,
       place: row.place,
       placeName: row.placeName,

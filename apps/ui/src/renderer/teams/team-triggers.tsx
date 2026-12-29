@@ -94,6 +94,10 @@ export function TeamTriggers({
   const connected =
     status.data !== null && status.data.state !== SlackState.None;
   const own = triggers.data === null ? null : triggersOf(triggers.data, slug);
+  const startsNothing =
+    own !== null &&
+    own.length > 0 &&
+    own.every(({ problem }) => problem !== null);
   const projectNameOf = ({ projectId }: Trigger): string =>
     projects.find(({ id }) => id === projectId)?.name ?? 'A deleted project';
 
@@ -129,7 +133,11 @@ export function TeamTriggers({
                   word={connectionWord(status.data)}
                 />
               ),
-              description: `What you write there goes to ${leadName ?? teamName}, like any first message.`,
+              ...(startsNothing
+                ? {}
+                : {
+                    description: `What you write there goes to ${leadName ?? teamName}, like any first message.`,
+                  }),
             })}
         actions={
           connected && own !== null && own.length > 0 ? (

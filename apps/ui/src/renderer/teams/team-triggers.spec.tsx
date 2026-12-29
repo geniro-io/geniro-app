@@ -292,6 +292,18 @@ describe('what starts a team', () => {
     await mount();
     expect(rowValue()).toBe('Cannot start');
     expect(shown()).toContain('the team it is based on is gone');
+    expect(shown()).not.toContain('goes to Ada');
+
+    triggers.listTriggers.mockResolvedValue({
+      triggers: [broken, aTrigger({ id: 't2', placeName: '#dev' })],
+    });
+    act(() => {
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+    await settle();
+    expect(shown()).toContain('goes to Ada');
   });
 
   it('leads to Settings while Slack is not set up, and says so when its connection is lost', async () => {

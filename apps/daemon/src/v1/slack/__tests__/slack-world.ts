@@ -89,7 +89,13 @@ export let baseUrl: string;
 export let project: Project;
 /** The teams there are. */
 export let library: LibraryEntry[];
+/** Why no team can be put together; null while they all can. */
+let brokenTeam: string | null = null;
 let daemons: { close: () => void }[];
+
+export function breakTeam(why: string): void {
+  brokenTeam = why;
+}
 
 export function aTeam(over: Partial<LibraryEntry> = {}): LibraryEntry {
   return {
@@ -134,6 +140,9 @@ export function daemon(profileId = PROFILE) {
         }
       },
       refusalOf: async (slug: string, projectId: string) => {
+        if (brokenTeam !== null) {
+          return { reason: brokenTeam, detail: 'crew.team.yaml' };
+        }
         const { kind } = lookUp(library, slug, projectId, null);
         return kind === 'several'
           ? { reason: 'TEAM_SEVERAL_HERE' }
@@ -446,6 +455,7 @@ export function freshWorld(): void {
   beforeEach(async () => {
     daemons = [];
     library = [aTeam()];
+    brokenTeam = null;
     keychain = fakeKeychain();
     slack = new FakeSlack();
     baseUrl = await slack.start();

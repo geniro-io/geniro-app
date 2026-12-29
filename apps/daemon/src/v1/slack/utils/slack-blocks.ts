@@ -71,10 +71,13 @@ export function slackMessage(view: TriggerView, direct: boolean): SlackMessage {
   }
 }
 
-/** Whether the view can be shown whole and pressed; a request is never cut. */
+/** Whether the view can be shown whole, and pressed where it asks; a request is never cut. */
 export function fitsSlack(view: TriggerView): boolean {
   if (view.kind === 'permission') {
     return view.request.length <= REQUEST_MAX && view.toolName.length <= 200;
+  }
+  if (view.kind === 'answer') {
+    return withoutMentions(view.text).length <= ANSWER_MAX;
   }
   if (view.kind !== 'question') {
     return true;

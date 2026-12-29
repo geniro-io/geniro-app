@@ -139,6 +139,7 @@ describe('AgentAdapter.modelPriceOf', () => {
       clientVersion: '0.0.0',
       prices,
       hostToolResults: {},
+      machineLogins: { place: {}, windowless: false },
     } as unknown as AdapterDaemonDeps;
 
     expect(

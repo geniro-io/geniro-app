@@ -369,7 +369,9 @@ describe('MachineSetup', () => {
     await settled('one');
     expect(rows('one').agents).toMatchObject({
       state: 'failed',
-      note: expect.stringContaining('was not installed: no room on the disk') as string,
+      note: expect.stringContaining(
+        'was not installed: no room on the disk',
+      ) as string,
       actions: [{ kind: 'retry' }],
     });
     expect(rows('one').claude!.state).toBe('done');

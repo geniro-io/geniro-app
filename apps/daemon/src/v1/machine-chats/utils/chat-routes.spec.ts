@@ -51,7 +51,7 @@ const OF_NO_CHAT: Readonly<Record<string, string>> = {
   LessonsController: 'history save reject updateRule moveUp undo edit approve',
   MachineExchangeController: 'facts',
   MachineIntakeController: 'read giveClock give renew forget',
-  MachineKeysController: 'create load remove',
+  MachineKeysController: 'create end load remove',
   MachineSetupController: 'read press takeBack',
   MachinesController: 'list set',
   McpOAuthCallbackController: 'callback',

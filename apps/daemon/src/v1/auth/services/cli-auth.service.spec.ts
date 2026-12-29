@@ -1208,39 +1208,39 @@ describe('CliAuthService — a browser on another computer', () => {
     return { asked, server, port, page };
   };
 
-  it.each([
-    '127.0.0.1',
-    '::1',
-  ])('gives the page the CLI opened and carries the answer back to it on %s', async (host) => {
-    const { asked, server, port, page } = await cliWaiting(host);
-    let returns: boolean | null = null;
-    const { service, exit, cleanup } = build({
-      onRunLogin: ({ env, browserReturns }) => {
-        returns = browserReturns;
-        execFileSync(env!.BROWSER!, [page]);
-      },
-    });
-    const own = vi.fn(async () => undefined);
-    service.onOwnSignIn(own);
-    const session = await service.startLogin({
-      agent: AgentKind.Claude,
-      browser: 'elsewhere',
-    });
-    expect(returns).toBe(true);
-    expect(session).toMatchObject({
-      url: page,
-      returnsTo: { port, path: '/callback' },
-    });
+  it.each(['127.0.0.1', '::1'])(
+    'gives the page the CLI opened and carries the answer back to it on %s',
+    async (host) => {
+      const { asked, server, port, page } = await cliWaiting(host);
+      let returns: boolean | null = null;
+      const { service, exit, cleanup } = build({
+        onRunLogin: ({ env, browserReturns }) => {
+          returns = browserReturns;
+          execFileSync(env!.BROWSER!, [page]);
+        },
+      });
+      const own = vi.fn(async () => undefined);
+      service.onOwnSignIn(own);
+      const session = await service.startLogin({
+        agent: AgentKind.Claude,
+        browser: 'elsewhere',
+      });
+      expect(returns).toBe(true);
+      expect(session).toMatchObject({
+        url: page,
+        returnsTo: { port, path: '/callback' },
+      });
 
-    await service.returned(session.id, 'code=c&state=s');
-    expect(asked).toEqual(['/callback?code=c&state=s']);
-    exit('');
-    await tick();
-    expect(service.status(session.id).status).toBe('succeeded');
-    expect(own).toHaveBeenCalledWith(AgentKind.Claude);
-    server.close();
-    cleanup();
-  });
+      await service.returned(session.id, 'code=c&state=s');
+      expect(asked).toEqual(['/callback?code=c&state=s']);
+      exit('');
+      await tick();
+      expect(service.status(session.id).status).toBe('succeeded');
+      expect(own).toHaveBeenCalledWith(AgentKind.Claude);
+      server.close();
+      cleanup();
+    },
+  );
 
   it('takes no answer for a sign-in whose browser is here', async () => {
     const { service, fake, cleanup } = build();

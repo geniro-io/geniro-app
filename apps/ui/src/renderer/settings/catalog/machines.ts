@@ -9,7 +9,8 @@ export const MACHINES_HELP = [
 export const MACHINES_SETTINGS = defineSettings('machines', {
   machines: {
     label: 'Your machines',
-    words: 'machine remote work server linux ssh add open rename line connect sign in setup',
+    words:
+      'machine remote work server linux ssh add open rename line connect sign in setup',
     help: MACHINES_HELP.join('\n\n'),
   },
 });

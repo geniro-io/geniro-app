@@ -219,7 +219,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
     if (link === null || this.leaving.has(machineId)) {
       return;
     }
-    const setup = this.setups.get(machineId) ?? {
+    const setup: Setup = this.setups.get(machineId) ?? {
       rows: new Map(),
       running: null,
       again: null,
@@ -469,7 +469,12 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     if (standing === 'own') {
-      this.show(setup, { id, title, state: 'done', note: 'Signed in on this server.' });
+      this.show(setup, {
+        id,
+        title,
+        state: 'done',
+        note: 'Signed in on this server.',
+      });
       return;
     }
     if (known.login === null || standing === 'ended') {
@@ -543,9 +548,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
       return false;
     }
     show({
-      ...(offer === null
-        ? { actions: [SIGN_IN] }
-        : waitsFor(offer, [SIGN_IN])),
+      ...(offer === null ? { actions: [SIGN_IN] } : waitsFor(offer, [SIGN_IN])),
       state: 'optional',
       note: 'You are not signed in to it on this Mac either.',
     });
@@ -708,7 +711,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
             },
           });
     const lost: Error[] = [];
-    back?.returned.catch((why: Error) => lost.push(why));
+    back?.returned.catch((why: unknown) => lost.push(new Error(wordsOf(why))));
     try {
       let shown: string | null = null;
       while (session.status === 'waiting' || session.status === 'needs_code') {

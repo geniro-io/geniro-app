@@ -1,8 +1,10 @@
 ---
-description: Chats of this Mac on a server of the user's own — who runs them, the copy kept here, which requests go there, and what an unreachable machine changes
+description: Chats of this Mac on a server of the user's own — who runs them, the copy kept here, which requests go there, what an unreachable machine changes — and how a server is set up and signed in
 paths:
   - "apps/daemon/src/v1/machine-chats/**"
   - "apps/daemon/src/v1/machines/**"
+  - "apps/daemon/src/v1/machine-setup/**"
+  - "apps/daemon/src/v1/agents/adapters/**/*machine-login*"
   - "apps/ui/src/main/machine-chats/**"
   - "apps/ui/src/main/machines/**"
   - "apps/ui/src/main/repository-source*"
@@ -31,13 +33,21 @@ A chat with `Run.location = 'machine:<id>'` runs on that machine. This Mac keeps
 - `act` is done there or refused with nothing written here. `read` falls back to the copy while the machine is silent. `both` is an archive, its undoing or a delete. The chat of a machine that was removed, or that deleted the chat, is put away here alone.
 - What this Mac does with a chat by itself, with no request to pass on (a card run again, stopped with its card, an old chat of a schedule or one the manager puts away), goes through `MachineActs.done` first, or `MachineActs.ask` where the machine's answer is needed. Calling `ChatService` or the executor on a copy writes nowhere or only here.
 - A paired phone's request goes on as a phone's: the machine judges it by the same rights (`x-geniro-via`). Never send one as the owner's.
-- What travels: the message with its files, the saved agent or team as this Mac resolved it, the project's instructions, the settings of the start. Never an account folder, a key, an MCP server or its switch, memory or knowledge.
+- What travels: the message with its files, the saved agent or team as this Mac resolved it, the project's instructions, the settings of the start. Never an account folder, a key, an MCP server or its switch, memory or knowledge. Sign-ins go once, when the machine is set up, never with a chat.
 
 ## The folder
 
 - The machine gets the code itself, from the repository the folder calls `origin`, with its own access to it. Nothing is pushed for the user: a branch `origin` does not have whole is refused before anything is made. Work not committed is not told of.
 - Its main process, never its daemon, clones and cuts the chat's worktree (`chat-place.ts`, owner `chat` in `worktrees.json`) and collects it by the rules of any worktree.
 - Whose git answers is `FolderHost` (`renderer/folder-host.ts`), whose CLI is `agentsApiAt`. Code about a chat's folder never calls `window.geniro`'s git itself: the same path may exist on this Mac. `FOLDER_METHODS` is all a machine is asked, and each only reads: the folder, and the pull requests of a chat, which are read with the login they were opened with. A list over several chats asks each one's own machine (`use-thread-pull-requests.ts`) and keeps the answers apart. Merge is this Mac's own press, under this Mac's login.
+
+## Setting a machine up
+
+- `MachineSetup` (`v1/machine-setup/`) gets a machine ready once it answers: the agent apps this Mac has, the git name, the clock and language, the sign-ins. It holds the order alone and names no agent. What stands there is asked each time, so nothing is done twice, and a step cut off goes on after the next connection.
+- One sign-in is one `MachineLogin` in the folder of its CLI, the same class on both ends: `offer` and `grant` on the Mac, the rest on the machine. A CLI without one says why (`{ unavailableReason }` of `machineLogin()`), and is signed in to on each machine. A new CLI brings its own and changes nothing else.
+- A sign-in made on the machine itself wins: nothing is given to that agent there again, and no token of the Mac's reaches its processes. On the Mac `launch()` adds nothing to any process.
+- Every way a sign-in can stand is on the row: done, waiting for the user, failed with its reason, or not used on this Mac either. A reason stays until the next press. A browser is opened unasked only for a sign-in the user already approved once, and one that was not finished waits for a press.
+- On a stand no installer, `gh`, browser or vendor is reached unless `GENIRO_STAND_VENDORS` names a folder of fakes (`machines/utils/stand-vendors.ts`).
 
 ## The connection
 

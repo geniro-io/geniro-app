@@ -114,7 +114,9 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 `main/machines/`: other Geniros of the user's, each reached over SSH (`network-constraints.md`, item 12). Chats of this Mac that run there: `machine-chats.md`.
 - A kind of machine is one `MachineProvider` (add, wayTo, remove) in a folder of its own and one line of `machine-providers.ts`. Nothing outside that folder knows how the machine is reached (`machine-boundaries.spec.ts`): the life of a connection (`MachineConnection`) sees a `MachineWay` alone.
-- `own-server/` has two ways in: a line of `geniro connect` and an address of the user's. A key of ours never enters main: the daemon puts it into an `ssh-agent` that lives for the start of one connection (`ssh-entry.ts`) and ends with the app however that ends. A key made for an add that then failed is deleted.
+- `own-server/` has two ways in: a line of `geniro connect` and an address of the user's. A key of ours never enters main: the daemon puts it into an `ssh-agent` of its own for the start of one connection (`ssh-entry.ts`), and lends that to main alone. A key made for an add that then failed is deleted.
+- An add is saved only once the whole way was taken: signed in, tunnel up, the Geniro there named. When the answer to a line is lost, the next connection asks the server which key it let in (`own-server.provider.ts` → `unheard`), so no key stays there unknown.
+- Remove answers what it could not do there (`RemovedMachine`), with the exact command: "removed" and "removed from this Mac only" are never one result.
 - Adding the server that is in the list already changes how it is entered and keeps its name and chats; the key before is taken back there and here.
 - A machine is known by the `geniroId` it answered with when it was added, never by its address: SSH vouches for the machine, not for the Geniro behind the port. It is compared before a session is asked for and on every check.
 - One tunnel per machine, a child of this app whose far side reads our stdin, so it ends with the app however that ends. `ssh` opens no port of this Mac: it listens on a socket in a 0700 folder.

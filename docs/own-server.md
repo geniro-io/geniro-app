@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/geniro-io/geniro-app/main/scripts/i
 
 **Settings → Machines → Add machine** on your Mac shows this command with the version of your app in it, so the server gets the same Geniro as the Mac. Typed as above, it installs the latest stable release.
 
-It takes the release for the server's processor, checks it against the published checksum, installs what is missing (`git`, `procps`, `openssh-client`), lets Codex start its sandbox, and puts Geniro under systemd, so it starts with the machine before anyone signs in.
+It takes the release for the server's processor, checks it against the published checksum, installs what is missing (`git`, `procps`, `openssh-client`, GitHub's `gh`), lets Codex start its sandbox, and puts Geniro under systemd, so it starts with the machine before anyone signs in.
 
 **Until a release with Linux archives is out** run this on your Mac instead, in a checkout of this repository. It builds the archive and installs it over your own `ssh`:
 
@@ -51,45 +51,34 @@ Both end with a line:
 
 **By your own SSH instead.** The same field takes an address you already reach by a key: `you@server`, or a `Host` from your `~/.ssh/config`. Use it for a jump host or Tailscale SSH. Geniro then uses your `ssh`, its keys and its settings, and keeps none of them.
 
-## 3. Install and sign in to your agents
+## 3. It sets itself up
 
-**Claude**
+Once the server is in the list, your Mac gets it ready. The window **Set up <name>** shows each step; it goes on when you close it, and the list says how far it is. **⋯ → Setup and sign-ins…** opens it again.
 
-```bash
-curl -fsSL https://claude.ai/install.sh | bash
-```
+| Step | What happens |
+| --- | --- |
+| Agent apps | The server installs the agent apps your Mac has, each with its vendor's own installer. |
+| Git name, time zone and language | The server takes the name and email your Mac's git signs with, unless it has its own, and shows and schedules everything in your Mac's time zone. |
+| GitHub | `gh` on the server gets the sign-in of `gh` on your Mac, so agents reach your private repositories and pull requests. |
+| Claude | You press **Sign in to Claude** once. It makes a token for a year, kept in your Keychain and given to every server you add. Geniro offers a new one 30 days before it ends. |
+| Codex | You press **Continue with ChatGPT** once. Each server then gets a session of its own, which it renews by itself. |
+| Cursor, Grok | They have no sign-in that several machines can share. Press **Sign in** on each server; the page opens on your Mac. |
 
-On your Mac run `claude setup-token`. It opens your browser and prints a token. Make one for this server alone, so you can revoke it alone. On the server put it into `~/.config/geniro/server.env`. Geniro does not start while anyone but your user may read that file (`chmod 600`), and never shows it in a chat's files or changes:
+A second server asks for no sign-in to Claude, Codex or GitHub. A step that failed says why and has **Try again**, and the others go on without it. An agent you are not signed in to on the Mac either is offered and not asked for.
+
+**A sign-in of its own.** What the Mac gives does not cover everything: Claude works there without the connectors of claude.ai, Codex without the connectors of ChatGPT and without making pictures. Press **Sign in** beside the agent to sign in on that server itself. From then on it uses that sign-in and not the one from the Mac.
+
+**When OpenAI refuses.** Some ChatGPT accounts, those of a workspace for example, may not be used this way. Geniro says so and offers the ordinary **Sign in** on each server. A Codex chat begun with one way of signing in cannot go on with the other: start a new one.
+
+**What is sent.** The sign-ins above, your git name and email, your time zone and language. They go to the server over its SSH, and stand there in files only your user may read. Whoever can sign in to the server as your user, or as root, can use them: add only a server you trust.
+
+**By hand.** What you set on the server yourself is left alone. `claude`, `codex login --device-auth` and `gh auth login` work there as anywhere, and a token of your own can stand in `~/.config/geniro/server.env` (`chmod 600`, then `sudo systemctl restart geniro`):
 
 ```bash
 CLAUDE_CODE_OAUTH_TOKEN=…
 ```
 
-Then `sudo systemctl restart geniro`.
-
-**Codex**
-
-```bash
-curl -fsSL https://chatgpt.com/codex/install.sh | sh
-codex login --device-auth
-```
-
-Open the page it names on any device and type the code. Device sign-in may first have to be allowed in ChatGPT's security settings. Starting a sign-in drops the one Codex had, so finish it once you began. **Settings → Agent apps → Sign in** in the server's window does the same.
-
-Then clone a repository, for example `git clone … ~/work/shelf`. The server uses its own access to your git host: give it a key or a token of its own.
-
-**Git and pull requests**
-
-Agents commit there, and so does Geniro when it saves the work of a finished card. Both need a name for the commits:
-
-```bash
-git config --global user.name "Ada Lovelace"
-git config --global user.email "ada@example.com"
-```
-
-Until then the machine is **Ready** and a line under the list says so. The copy of a finished card with unsaved work stays where it is.
-
-To show, follow and merge pull requests the server needs `gh`, signed in with `gh auth login`, or `glab` for GitLab. Where one is missing or signed out, the chat shows the command to run there.
+For GitLab install `glab` there and sign it in.
 
 ## 4. Open it from your Mac
 
@@ -97,7 +86,7 @@ To show, follow and merge pull requests the server needs `gh`, signed in with `g
 
 In a new chat choose **Folder → Choose folder…** and type the path on the server, for example `~/work/shelf`.
 
-**From the Mac itself.** In a new chat of the Mac open the model menu and choose **Runs on → your server**. Any server whose agent apps the chat needs is there. The server clones the repository your folder has as `origin` into `~/Geniro/<name>`, unless one of its projects has it already, and the chat works in a copy of its own, on the branch `geniro/chat-…`. So the server needs its own access to that repository, and the branch you start from has to be pushed.
+**From the Mac itself.** In a new chat of the Mac open the model menu and choose **Runs on → your server**. Any server whose agent apps the chat needs is there. The server clones the repository your folder has as `origin` into `~/Geniro/<name>`, unless one of its projects has it already, and the chat works in a copy of its own, on the branch `geniro/chat-…`. So the server needs access to that repository, which the GitHub step gives it, and the branch you start from has to be pushed.
 
 The chat runs with the server's agent logins, MCP servers, memory and knowledge. Yours stay on the Mac. Archiving it on the Mac archives it on the server and takes its copy of the repository away, with unfinished work committed to the branch first.
 
@@ -107,7 +96,9 @@ So does the board of the server: autopilot takes its next card, schedules run in
 
 | In the list | What it means |
 | --- | --- |
-| Ready | Its Geniro answers. |
+| Setting up · 3 of 6 | Its steps are under way. |
+| Needs you | A step waits for you or failed. **Set up** beside it shows which. |
+| Ready | Its Geniro answers, and nothing waits. |
 | No answer | The machine or its Geniro has said nothing for 30 seconds. Geniro keeps trying. |
 | Needs update | Its Geniro is too old for this app. The commands that update it stand under the list. |
 | Update this app | The app on this Mac is too old for that Geniro. |
@@ -169,13 +160,13 @@ sudo systemctl disable --now geniro
 sudo rm -rf /opt/geniro /usr/local/bin/geniro /etc/systemd/system/geniro.service
 ```
 
-Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` too: they are the Macs let in. Your chats stay in `~/.local/share/geniro` and the token in `~/.config/geniro` until you delete them. Revoke Claude's token in your Claude account and sign Codex out with `codex logout`.
+Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` too: they are the Macs let in. Remove the server on the Mac first: that erases the sign-ins it was given and ends its ChatGPT session. Your chats stay in `~/.local/share/geniro` until you delete them. Claude's token is one for all your servers; end it in your Claude account when a server was not yours alone.
 
 ## Who can reach what
 
 - A Mac that was let in holds a key of its own for this server. It signs in as your user, without a terminal, reaches no port but Geniro's and opens none. Only its public half is on the server, in `~/.ssh/authorized_keys`; the other lines of that file are left as they are.
 - Whoever can sign in to the server as your user, or as root, can read its chats and use its agent logins and its git access.
-- Keys and tokens of MCP servers are kept in `~/.local/share/geniro/secrets.json`, a file only your user may read. A Linux server has no Keychain.
+- Keys and tokens of MCP servers, and the sign-ins your Mac gave, are kept in `~/.local/share/geniro/secrets.json`, a file only your user may read. A Linux server has no Keychain.
 - A program with a **Run chats** key can do on the server whatever its agents can. Only the fingerprint of a key is kept, in `~/.local/share/geniro/access-keys.json`.
 - Agents on the server act on the server only. They cannot run anything on your Mac.
 

@@ -85,6 +85,7 @@ Scenarios and the command: `scripts/stand/README.md`. Seeders live in `src/db/se
 - `v1/auth` sign-in runs under `/usr/bin/script`; the reap re-confirms each child before killing its group.
 - `AccountSignIns` (`v1/agents`) is the one record of each account's login, in memory only. The newest evidence wins, judged by when it was taken. Once a refused turn contradicts a status reading, later status readings no longer free the account until a turn or a sign-in does (`statusDoubted`). What a run needs signed in is answered from what is already known (`ui-chats-cards.md` → _The dock above the composer_).
 - claude answers "not logged in" both for a missing Keychain item and for one macOS refuses, so a refused turn asks `SavedLoginService`: `security find-generic-password` with its stdout thrown away, never polled, reading only its exit status: 0 is handed over, 44 is no such login, anything else is macOS refusing it. A sign-in for an unreadable account opens no browser.
+- A sign-in with its browser on another computer (`browser: 'elsewhere'`): the CLI's page is kept through `BROWSER`, and what the browser brought back goes to the CLI's own port here, on whichever loopback address it listens.
 - An error with `recovery: 'cli-login'` names the account its own turn ran on.
 
 ## Importing CLI conversations
@@ -101,6 +102,7 @@ The OpenAPI document at `/swagger-api` is authoritative for every route and shap
 - Auth by prefix (`auth/token.guard.ts`): every route needs the launch token except the public prefixes `/health`, `/v1/artifacts` and `/v1/plugin-pages` (matched at segment boundaries) and the one exact path `/v1/mcp/oauth/callback`, whose single-use `state` is the credential.
 - `/api/v1` (`v1/external-api/`) needs the launch token and `x-geniro-key`, which only this Geniro's own gate writes; it takes no work on trust from it but the key's id, name and right. What it answers is a promise to programs outside: a field or address may be added, never changed or dropped (`external-api.promise.spec.ts`). `network-constraints.md` → _Programs with an access key_.
 - `/v1/artifacts` and `/v1/plugin-pages` are gated by a 256-bit key of their own in the URL, per artifact and per page, because an iframe cannot send a header: compared in constant time, one uniform 404 for every failure, `Referrer-Policy: no-referrer`. Never put the launch token in a URL.
+- `daemon.json` holds a second token beside the launch token. A route under `MainOnlyGuard` asks for it in `x-geniro-main`: Electron main reads it, and no window, device or server's page is ever given it. The keys of the user's machines are lent by it.
 - `/ws` bypasses Nest guards, so every gateway authenticates through the one `enforceWsHandshakeAuth` (`auth/ws-auth.ts`).
 - `/v1/mcp/<runId>/<nodeId>[/<conversationId>]` takes that node's own call token, revoked at run teardown, or the launch token. No other route accepts a call token.
 - `GENIRO_STAND=1` is stripped from every agent's env, and a packaged app never passes it to its daemon. `GENIRO_SPEND_POLL_FLOOR_MS` is for a dev stand only.

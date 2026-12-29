@@ -1,9 +1,11 @@
 import {
+  chmodSync,
   existsSync,
   readFileSync,
   renameSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 
@@ -14,7 +16,8 @@ vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => mocks.userData) },
 }));
 
-import { git, MacAndServer, RUN } from './__tests__/mac-and-server';
+import { git, MacAndServer, OTHER_RUN, RUN } from './__tests__/mac-and-server';
+import { moveBranch } from './code-bring';
 
 /** Dozens of git processes on both sides. */
 const TIMEOUT_MS = 30_000;
@@ -216,6 +219,70 @@ describe('the work of a chat on a server', { timeout: TIMEOUT_MS }, () => {
     expect(existsSync(join(two.mac, 'first.txt'))).toBe(false);
   });
 
+  it('leaves both names of a rename that cannot be made here', async () => {
+    two.clone();
+    two.write('.gitignore', '*.local\n');
+    two.write('moved.txt', 'moved');
+    two.commit('more');
+    const { cwd, place } = await two.send();
+    git(cwd, 'mv', 'gone.txt', 'GONE.txt');
+    git(cwd, 'mv', 'moved.txt', 'mine.local');
+    two.write('plain.txt', 'agent', cwd);
+    two.commit('renames', cwd);
+    two.write('mine.local', 'the user’s');
+    const isOneName = existsSync(join(two.mac, 'GONE.txt'));
+
+    const brought = await two.bring(place);
+
+    expect(brought.left).toEqual([
+      ...(isOneName ? ['GONE.txt'] : []),
+      ...(isOneName ? ['gone.txt'] : []),
+      'mine.local',
+      'moved.txt',
+    ]);
+    expect(read(two.mac, isOneName ? 'gone.txt' : 'GONE.txt')).toBe('gone');
+    expect(read(two.mac, 'moved.txt')).toBe('moved');
+    expect(read(two.mac, 'mine.local')).toBe('the user’s');
+    expect(read(two.mac, 'plain.txt')).toBe('agent');
+    expect(git(two.mac, 'show', `${BRANCH}:mine.local`)).toBe('moved');
+  });
+
+  it('puts a file where a folder was and back, whole or not at all', async () => {
+    two.clone();
+    two.write('docs/deep/one.txt', 'one');
+    two.write('tools/two.txt', 'two');
+    two.commit('folders');
+    const { cwd, place } = await two.send();
+    for (const folder of ['docs', 'tools']) {
+      rmSync(join(cwd, folder), { recursive: true });
+      two.write(folder, 'a file now', cwd);
+    }
+    two.write('tools/extra.log', 'the user’s');
+
+    const brought = await two.bring(place);
+
+    expect(read(two.mac, 'docs')).toBe('a file now');
+    expect(read(two.mac, 'tools/two.txt')).toBe('two');
+    expect(read(two.mac, 'tools/extra.log')).toBe('the user’s');
+    expect(brought.left).toEqual(['tools', 'tools/two.txt']);
+    await two.undo();
+    expect(read(two.mac, 'docs/deep/one.txt')).toBe('one');
+  });
+
+  it('is not taken back out of a file the user went on with, wherever in it', async () => {
+    two.clone();
+    const { cwd, place } = await two.send();
+    two.write('a.txt', '1\n2\n3\n4\n5\n6\nAGENT\n', cwd);
+    two.write('b.txt', 'agent', cwd);
+    await two.bring(place);
+    const edited = 'USER\n2\n3\n4\n5\n6\nAGENT\n';
+    two.write('a.txt', edited);
+
+    expect(await two.undo()).toMatchObject({ files: 1, left: ['a.txt'] });
+    expect(read(two.mac, 'a.txt')).toBe(edited);
+    expect(existsSync(join(two.mac, 'b.txt'))).toBe(false);
+  });
+
   it('writes neither a file nor a branch into another folder at the same path', async () => {
     two.clone();
     const { cwd, place } = await two.send();
@@ -238,5 +305,109 @@ describe('the work of a chat on a server', { timeout: TIMEOUT_MS }, () => {
     symlinkSync(moved, two.mac);
     expect(await two.bring(place)).toMatchObject({ files: 1, left: [] });
     expect(read(moved, 'second.txt')).toBe('2');
+  });
+
+  it('stays away from a file that changes while the work is on its way into the folder', async () => {
+    two.clone();
+    const { cwd, place } = await two.send();
+    two.write('.gitattributes', 'trigger.txt filter=late\n', cwd);
+    two.write('trigger.txt', 'agent', cwd);
+    two.write('a.txt', 'agent', cwd);
+    two.write('new.txt', 'agent', cwd);
+    git(
+      two.root,
+      'config',
+      '--file',
+      join(two.home, '.gitconfig'),
+      'filter.late.smudge',
+      `echo user > '${join(two.mac, 'a.txt')}'; echo user > '${join(two.mac, 'new.txt')}'; cat`,
+    );
+
+    const brought = await two.bring(place);
+
+    expect(brought.left).toEqual(['a.txt', 'new.txt']);
+    expect(read(two.mac, 'a.txt')).toBe('user\n');
+    expect(read(two.mac, 'new.txt')).toBe('user\n');
+    expect(read(two.mac, 'trigger.txt')).toBe('agent');
+  });
+
+  it('says what it could not write, and takes back what it did', async () => {
+    two.clone();
+    const { cwd, place } = await two.send();
+    two.write('a.txt', 'agent', cwd);
+    two.write('apps/ui/page.txt', 'agent', cwd);
+    chmodSync(join(two.mac, 'apps/ui'), 0o555);
+    try {
+      expect(await two.bring(place)).toMatchObject({
+        files: 1,
+        left: ['apps/ui/page.txt'],
+        canUndo: true,
+      });
+      expect(read(two.mac, 'apps/ui/page.txt')).toBe('page');
+      expect(await two.undo()).toMatchObject({ files: 1, left: [] });
+      expect(read(two.mac, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+
+      chmodSync(two.mac, 0o555);
+      await expect(two.bring(place)).rejects.toThrow('Nothing was changed in');
+      expect(git(two.mac, 'show', `${BRANCH}:a.txt`)).toBe('agent');
+    } finally {
+      chmodSync(two.mac, 0o755);
+      chmodSync(join(two.mac, 'apps/ui'), 0o755);
+    }
+    expect(git(two.mac, 'status', '--porcelain')).toBe('');
+  });
+
+  it('can be taken back when it was cut off half way', async () => {
+    two.clone();
+    const { cwd, place } = await two.send();
+    two.write('a.txt', 'agent', cwd);
+    two.write('b.txt', 'agent', cwd);
+    await two.bring(place);
+    // As it stands noted down before the first file is written.
+    const notes = join(two.data, 'machine-code', `${RUN}.git`, 'geniro.json');
+    const noted = JSON.parse(readFileSync(notes, 'utf8')) as object;
+    writeFileSync(notes, JSON.stringify({ ...noted, brought: null }));
+    rmSync(join(two.mac, 'b.txt'));
+    two.write(`.geniro-${RUN}/new-0`, 'on its way');
+
+    expect(await two.undo()).toMatchObject({ files: 1, left: [] });
+
+    expect(git(two.mac, 'status', '--porcelain')).toBe('');
+  });
+
+  it('comes from two chats at once into one folder, one after the other', async () => {
+    two.clone();
+    const chats = [];
+    for (const [at, runId] of [RUN, OTHER_RUN].entries()) {
+      const { cwd, place } = await two.send({ runId });
+      two.write(`from-${at}.txt`, 'agent', cwd);
+      const lines = ['1', '2', '3', '4', '5', '6', '7'];
+      lines[at * 6] = `AGENT ${at}`;
+      two.write('a.txt', `${lines.join('\n')}\n`, cwd);
+      chats.push({ runId, place });
+    }
+
+    const brought = await Promise.all(
+      chats.map(({ runId, place }) => two.bring(place, two.mac, runId)),
+    );
+
+    expect(brought.map(({ files, left }) => ({ files, left }))).toEqual([
+      { files: 2, left: [] },
+      { files: 2, left: [] },
+    ]);
+    expect(read(two.mac, 'a.txt')).toBe('AGENT 0\n2\n3\n4\n5\n6\nAGENT 1\n');
+  });
+
+  it('moves its branch only from where it was seen', async () => {
+    two.clone();
+    const first = git(two.mac, 'rev-parse', 'HEAD');
+    two.write('next.txt', 'next');
+    const second = two.commit('next');
+    const ref = 'refs/heads/geniro/chat-x';
+
+    expect(await moveBranch(two.mac, ref, first, second)).toBe(false);
+    expect(await moveBranch(two.mac, ref, first, null)).toBe(true);
+    expect(await moveBranch(two.mac, ref, second, null)).toBe(false);
+    expect(git(two.mac, 'rev-parse', ref)).toBe(first);
   });
 });

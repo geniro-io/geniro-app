@@ -34,6 +34,18 @@ export interface Snapshot {
   local: string[];
 }
 
+/** What git goes by in the folder, both ways: a file is written as it was read. */
+export async function folderConfig(folder: CodeFolder): Promise<string[]> {
+  const safe =
+    folder.repository === null
+      ? READ_CONFIG
+      : await readSafeConfig(folder.root);
+  if (safe === null) {
+    throw new Error(`git could not read ${folder.root}`);
+  }
+  return [...safe, '-c', 'core.splitIndex=false', ...WHOLE_LFS_FILES];
+}
+
 /** How git is run in the folder with `store`'s own index, writing nothing into the user's repository. */
 export function inFolder(folder: CodeFolder, store: CodeStore) {
   return {
@@ -58,19 +70,13 @@ export async function snapshotOf(
   store: CodeStore,
   message = 'Work not committed yet',
 ): Promise<Snapshot> {
-  const safe =
-    folder.repository === null
-      ? READ_CONFIG
-      : await readSafeConfig(folder.root);
-  if (safe === null) {
-    throw new Error(`git could not read ${folder.root}`);
-  }
+  const config = await folderConfig(folder);
   const { cwd, env } = inFolder(folder, store);
   const git = (args: string[], input?: string) =>
     runGit(args, {
       cwd,
       env,
-      config: [...safe, '-c', 'core.splitIndex=false', ...WHOLE_LFS_FILES],
+      config,
       ...(input === undefined ? {} : { input }),
     });
 

@@ -17,6 +17,7 @@ import { bringChat, forgetBrought, undoBring } from './code-bring';
 import { type AskMachine, sendChat } from './code-send';
 import { placeSchema } from './code-wire';
 import { codeRoot } from './pieces';
+import { Turns } from './turns';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -57,7 +58,8 @@ export interface CodeDoorDeps {
  */
 export class CodeDoor {
   private server: Server | null = null;
-  private readonly turns = new Map<string, Promise<unknown>>();
+  /** One thing at a time with one chat's code, whichever window asked. */
+  private readonly turns = new Turns();
 
   constructor(private readonly deps: CodeDoorDeps) {}
 
@@ -121,7 +123,7 @@ export class CodeDoor {
     switch (path) {
       case '/place': {
         const { machineId, ...asked } = placeBody.parse(body);
-        return this.inTurn(asked.runId, () =>
+        return this.turns.run(asked.runId, () =>
           sendChat(asked, {
             ...this.deps,
             ask: this.deps.machine(machineId),
@@ -131,17 +133,17 @@ export class CodeDoor {
       }
       case '/bring': {
         const { machineId, ...asked } = bringBody.parse(body);
-        return this.inTurn(asked.runId, () =>
+        return this.turns.run(asked.runId, () =>
           bringChat(asked, this.deps.machine(machineId)),
         );
       }
       case '/undo': {
         const asked = undoBody.parse(body);
-        return this.inTurn(asked.runId, () => undoBring(asked));
+        return this.turns.run(asked.runId, () => undoBring(asked));
       }
       case '/forget': {
         const asked = forgetBody.parse(body);
-        return this.inTurn(asked.runId, async () => {
+        return this.turns.run(asked.runId, async () => {
           await forgetBrought(asked.runId);
           return {};
         });
@@ -149,19 +151,6 @@ export class CodeDoor {
       default:
         throw new Error('not found');
     }
-  }
-
-  /** One thing at a time with one chat's code, whichever window asked. */
-  private inTurn<T>(id: string, action: () => Promise<T>): Promise<T> {
-    const turn = (this.turns.get(id) ?? Promise.resolve()).then(action);
-    const settled = turn.catch(() => undefined);
-    this.turns.set(id, settled);
-    void settled.then(() => {
-      if (this.turns.get(id) === settled) {
-        this.turns.delete(id);
-      }
-    });
-    return turn;
   }
 }
 

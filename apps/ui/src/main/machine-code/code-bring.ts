@@ -1,15 +1,14 @@
 import { lstatSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { z } from 'zod';
 
 import { MACHINE_IPC } from '../../shared/contracts';
 import { SAFE_CONFIG } from '../git-safe-config';
 import { readWorktreeEntries } from '../worktree-list';
-import { askGit, GitError, runGit, splitZ } from './code-git';
+import { askGit, runGit } from './code-git';
 import type { AskMachine } from './code-send';
-import { inFolder, snapshotOf } from './code-snapshot';
 import {
   checkoutIdOf,
   type CodeFolder,
@@ -25,30 +24,41 @@ import {
   type PackInput,
   type ReadPieceInput,
 } from './code-wire';
+import { changesOf, planChanges } from './folder-changes';
+import { turnedRound, writeUnits } from './folder-write';
 import { codeRoot, putPiece } from './pieces';
+import { Turns } from './turns';
 
 const PACK_TIMEOUT_MS = 10 * 60_000;
 /** Paths named at most; the count beside them is whole. */
 const MAX_NAMED = 200;
 const NAMES = 50;
 const NOTHING = '0'.repeat(40);
-/** What `git` answers for a command it does not know in this form. */
-const TOO_OLD = 129;
-
+const entrySchema = z.object({ mode: z.string(), blob: z.string() }).nullable();
+const unitSchema = z.array(
+  z.object({ path: z.string(), was: entrySchema, becomes: entrySchema }),
+);
+/** The chat's folder as it last came; null before the first time. */
+const broughtSchema = z
+  .object({
+    head: z.string(),
+    tip: z.string(),
+    /** The part of it the user's folder took: what was left is offered again. */
+    taken: z.string(),
+  })
+  .nullable();
 const keptSchema = z.object({
-  /** The state of the chat's folder that is in the user's; null before the first time. */
-  brought: z.object({ head: z.string(), tip: z.string() }).nullable(),
+  brought: broughtSchema,
   branch: z.object({ name: z.string(), tip: z.string() }).nullable(),
-  /** The user's folder around the last bringing, as commits. */
+  /** What the last bringing did to the user's folder, noted down before the first file is written. */
   undo: z
-    .object({
-      before: z.string(),
-      after: z.string(),
-      brought: z.object({ head: z.string(), tip: z.string() }).nullable(),
-    })
+    .object({ units: z.array(unitSchema), brought: broughtSchema })
     .nullable(),
 });
 type Kept = z.infer<typeof keptSchema>;
+
+/** Two chats may have been started in one folder: only one of them writes at a time. */
+const folders = new Turns();
 
 export interface BringRequest {
   runId: string;
@@ -93,7 +103,11 @@ export async function bringChat(
   { runId, folder, checkout, place }: BringRequest,
   ask: AskMachine,
 ): Promise<BroughtCode> {
-  const { target, store, kept } = await openStore(runId, folder, checkout);
+  const { target, store, kept, confirm } = await openStore(
+    runId,
+    folder,
+    checkout,
+  );
   const have = [
     ...(kept.brought === null ? [] : [kept.brought.tip, kept.brought.head]),
     ...(place.work === null ? [] : [place.work]),
@@ -106,57 +120,126 @@ export async function bringChat(
   );
   await fetchPacked(runId, store, packed, ask);
 
-  const from = kept.brought ?? { head: place.head, tip: packed.start };
-  const now = { head: packed.head, tip: packed.tip };
-  const isSame =
-    (await store.treeOf(from.tip)) === (await store.treeOf(now.tip));
+  const isSent =
+    kept.brought?.head === packed.head &&
+    (await isAlike(store, kept.brought.tip, packed.tip));
+  const tip = isSent ? (kept.brought?.tip ?? packed.tip) : packed.tip;
+  const taken = kept.brought?.taken ?? packed.start;
   const stays = [
     ...packed.nested.map((path) => `${path}/`),
     ...packed.local.filter((path) => !standsAt(target.root, path)),
   ];
-  if (isSame && from.head === now.head) {
+  if (
+    (await isAlike(store, taken, tip)) &&
+    (isSent || packed.head === place.head)
+  ) {
     return {
       ...said(kept, 0, stays),
       nothingNew: true,
       canUndo: kept.undo !== null,
     };
   }
-  const branch = await keepBranch(target, store, runId, now.tip, kept.branch);
-  const laid = await layChanges(target, store, from.tip, now.tip);
-  const next: Kept = {
-    brought: laid === null ? kept.brought : now,
-    branch,
-    undo:
-      laid === null || laid.files === 0
-        ? kept.undo
-        : { before: laid.before, after: laid.after, brought: kept.brought },
-  };
-  await keep(store, next);
-  return {
-    ...said(next, laid?.files ?? 0, [...(laid?.left ?? []), ...stays]),
-    branchOnly: laid === null,
-  };
+  return folders.run(target.root, async () => {
+    confirm();
+    const branch = await keepBranch(target, store, runId, tip, kept.branch);
+    const onBranch: Kept = { ...kept, branch };
+    await keep(store, onBranch);
+    const plan = await planChanges(target, store, taken, tip);
+    if (plan === null) {
+      return { ...said(onBranch, 0, stays), branchOnly: true };
+    }
+    const made = await writeUnits(target, store, plan.tree, plan.units, {
+      side: sideOf(runId),
+      confirm,
+      before: () =>
+        keep(store, {
+          ...onBranch,
+          undo: { units: plan.units, brought: kept.brought },
+        }),
+    }).catch(async (error: unknown) => {
+      await keep(store, onBranch);
+      throw new Error(
+        `Nothing was changed in ${target.root}${branch === null ? '' : `, and the work is on the branch ${branch.name}`}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    });
+    const written = new Set(made);
+    const left = [
+      ...plan.apart,
+      ...plan.units.filter((unit) => !written.has(unit)),
+    ].flatMap((unit) => unit.map(({ path }) => path));
+    const next: Kept = {
+      brought: {
+        head: packed.head,
+        tip,
+        taken: tip,
+      },
+      branch,
+      undo:
+        made.length === 0 ? kept.undo : { units: made, brought: kept.brought },
+    };
+    await keep(store, next);
+    const differs = new Set(
+      (await changesOf(store, plan.tree, tip)).map(({ path }) => path),
+    );
+    return said(next, made.flat().length, [
+      ...left.filter((path) => differs.has(path)).toSorted(),
+      ...stays,
+    ]);
+  });
 }
 
-/** Takes out of the folder what the last bringing put there, except where the user went on with it. */
+/** Takes out of the folder what the last bringing put there: the files that are still just as it left them. */
 export async function undoBring({
   runId,
   folder,
   checkout,
 }: Omit<BringRequest, 'place'>): Promise<BroughtCode> {
-  const { target, store, kept } = await openStore(runId, folder, checkout);
-  if (kept.undo === null) {
+  const { target, store, kept, confirm } = await openStore(
+    runId,
+    folder,
+    checkout,
+  );
+  const { undo } = kept;
+  if (undo === null) {
     throw new Error('There is nothing left to take back');
   }
-  const laid = await layChanges(
-    target,
-    store,
-    kept.undo.after,
-    kept.undo.before,
-  );
-  const next: Kept = { ...kept, brought: kept.undo.brought, undo: null };
-  await keep(store, next);
-  return said(next, laid?.files ?? 0, laid?.left ?? []);
+  return folders.run(target.root, async () => {
+    const { tree, back, left } = await turnedRound(target, store, undo.units);
+    const made = await writeUnits(target, store, tree, back, {
+      side: sideOf(runId),
+      confirm,
+      before: async () => undefined,
+    }).catch((error: unknown) => {
+      throw new Error(
+        `Nothing was changed in ${target.root}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    });
+    const written = new Set(made);
+    const next: Kept = { ...kept, brought: undo.brought, undo: null };
+    await keep(store, next);
+    return said(
+      next,
+      made.flat().length,
+      [...left, ...back.filter((unit) => !written.has(unit))]
+        .flatMap((unit) => unit.map(({ path }) => path))
+        .toSorted(),
+    );
+  });
+}
+
+async function isAlike(
+  store: CodeStore,
+  one: string,
+  other: string,
+): Promise<boolean> {
+  return (await store.treeOf(one)) === (await store.treeOf(other));
+}
+
+/** Where files wait in the user's folder for the moment they are put in place. */
+function sideOf(runId: string): string {
+  return `.geniro-${runId}`;
 }
 
 function said({ branch, undo }: Kept, files: number, left: string[]) {
@@ -175,13 +258,23 @@ async function openStore(
   runId: string,
   folder: string,
   checkout: string | null,
-): Promise<{ target: CodeFolder; store: CodeStore; kept: Kept }> {
+): Promise<{
+  target: CodeFolder;
+  store: CodeStore;
+  kept: Kept;
+  confirm: () => void;
+}> {
   const target = await codeFolderOf(folder);
-  if (checkoutIdOf(target) !== checkout) {
-    throw new Error(
-      `${folder} is not the folder this chat was started in: another one stands there now`,
-    );
-  }
+  const confirm = (): void => {
+    if (checkoutIdOf(target) !== checkout) {
+      throw new Error(
+        `${folder} is not the folder this chat was started in: another one stands there now`,
+      );
+    }
+  };
+  confirm();
+  // Left by a bringing that was cut off; what it held is in the store too.
+  await rm(join(target.root, sideOf(runId)), { recursive: true, force: true });
   await mkdir(codeRoot(), { recursive: true, mode: 0o700 });
   const store = await CodeStore.open(storeDir(runId), target);
   const stored = await readFile(join(store.dir, 'geniro.json'), 'utf8').catch(
@@ -194,11 +287,22 @@ async function openStore(
       stored === null
         ? { brought: null, branch: null, undo: null }
         : keptSchema.parse(JSON.parse(stored)),
+    confirm,
   };
 }
 
-function keep(store: CodeStore, kept: Kept): Promise<void> {
-  return writeFile(join(store.dir, 'geniro.json'), JSON.stringify(kept));
+async function keep(store: CodeStore, kept: Kept): Promise<void> {
+  const path = join(store.dir, 'geniro.json');
+  await writeFile(`${path}.new`, JSON.stringify(kept), { flush: true });
+  await rename(`${path}.new`, path);
+}
+
+function standsAt(root: string, path: string): boolean {
+  try {
+    return lstatSync(join(root, path), { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 /** Where the branches of the user's repository stand, so nothing the user has is fetched. */
@@ -268,269 +372,54 @@ async function keepBranch(
     ),
   );
   await store.git(['update-ref', 'refs/geniro/tip', tip]);
+  await runGit(
+    [
+      'fetch',
+      '--quiet',
+      '--no-tags',
+      '--no-write-fetch-head',
+      '--no-auto-maintenance',
+      '--no-recurse-submodules',
+      store.dir,
+      'refs/geniro/tip',
+    ],
+    {
+      cwd: root,
+      config: [...SAFE_CONFIG, '-c', 'protocol.file.allow=always'],
+    },
+  );
   for (let at = 1; at <= NAMES; at += 1) {
     const name = `geniro/chat-${runId.slice(0, 8)}${at === 1 ? '' : `-${at}`}`;
     const ref = `refs/heads/${name}`;
     const stands = await askGit(['rev-parse', '--verify', '-q', ref], call);
-    const isOurs = kept?.name === name && kept.tip === stands;
-    if ((stands !== null && !isOurs) || taken.has(ref)) {
-      continue;
+    if (stands === tip) {
+      return { name, tip };
     }
-    await runGit(
-      [
-        'fetch',
-        '--quiet',
-        '--no-tags',
-        '--no-write-fetch-head',
-        '--no-auto-maintenance',
-        '--no-recurse-submodules',
-        store.dir,
-        `+refs/geniro/tip:${ref}`,
-      ],
-      {
-        cwd: root,
-        config: [...SAFE_CONFIG, '-c', 'protocol.file.allow=always'],
-      },
-    );
-    return { name, tip };
+    const isOurs =
+      stands === null || (kept?.name === name && kept.tip === stands);
+    if (
+      isOurs &&
+      !taken.has(ref) &&
+      (await moveBranch(root, ref, tip, stands))
+    ) {
+      return { name, tip };
+    }
   }
   throw new Error(`this repository has too many branches of this chat`);
 }
 
-interface Laid {
-  /** The folder before and after, as commits of the store. */
-  before: string;
-  after: string;
-  files: number;
-  left: string[];
-}
-
-interface Change {
-  path: string;
-  mode: string;
-  blob: string;
-  isNew: boolean;
-}
-
-/**
- * Brings what changed between two commits into the folder, beside what the user
- * changed in it. A path that cannot be both stays the user's and is named. All
- * of the rest is written, or nothing is. Null when git here is too old for it.
- */
-async function layChanges(
-  target: CodeFolder,
-  store: CodeStore,
-  from: string,
-  to: string,
-): Promise<Laid | null> {
-  const { tree } = await snapshotOf(target, store);
-  const [fromTree, toTree] = [await store.treeOf(from), await store.treeOf(to)];
-  const base = await store.commit(fromTree, null, 'from');
-  const mine = await store.commit(tree, base, 'mine');
-  const theirs = await store.commit(toTree, base, 'theirs');
-  const merged = await mergeOf(store, mine, theirs);
-  if (merged === null) {
-    return null;
-  }
-  const wanted = await changesOf(store, fromTree, toTree);
-  const apart = new Set(merged.conflicts);
-  const changes = (await changesOf(store, tree, merged.tree)).filter(
-    ({ path, mode }) => {
-      if (isUnder(path, apart)) {
-        return false;
-      }
-      if (mode === '160000') {
-        apart.add(path);
-        return false;
-      }
-      return true;
-    },
-  );
-  const goes = new Set(
-    changes.filter(({ blob }) => blob === NOTHING).map(({ path }) => path),
-  );
-  const laid = changes.filter(({ path, isNew }) => {
-    const isBlocked = isNew && inTheWay(target.root, path, goes);
-    if (isBlocked) {
-      apart.add(path);
-    }
-    return !isBlocked;
-  });
-  const after = await treeWith(store, tree, laid);
-  await putInFolder(target, store, tree, after);
-  return {
-    before: mine,
-    after: await store.commit(after, null, 'after'),
-    files: laid.length,
-    left: wanted
-      .map(({ path }) => path)
-      .filter((path) => isUnder(path, apart))
-      .toSorted(),
-  };
-}
-
-async function mergeOf(
-  store: CodeStore,
-  mine: string,
-  theirs: string,
-): Promise<{ tree: string; conflicts: string[] } | null> {
-  const answer = await store
-    .git(
-      [
-        '-c',
-        'merge.renames=false',
-        'merge-tree',
-        '--write-tree',
-        '--name-only',
-        '--messages',
-        '-z',
-        mine,
-        theirs,
-      ],
-      { answers: [0, 1] },
-    )
-    .catch((error: unknown) => {
-      if (error instanceof GitError && error.code === TOO_OLD) {
-        return null;
-      }
-      throw error;
-    });
-  if (answer === null) {
-    return null;
-  }
-  const [tree = '', ...rest] = answer.split('\0');
-  const listed = rest.indexOf('');
-  const conflicts = new Set(listed === -1 ? [] : rest.slice(0, listed));
-  // Then each message: how many paths, the paths, its kind, its words.
-  for (let at = listed + 1; listed !== -1 && at < rest.length;) {
-    const count = Number(rest[at]);
-    if (!Number.isInteger(count) || rest[at] === '') {
-      break;
-    }
-    const kind = rest[at + count + 1] ?? '';
-    if (kind.startsWith('CONFLICT')) {
-      for (const path of rest.slice(at + 1, at + 1 + count)) {
-        conflicts.add(path);
-      }
-    }
-    at += count + 3;
-  }
-  return { tree, conflicts: [...conflicts] };
-}
-
-async function changesOf(
-  store: CodeStore,
-  before: string,
-  after: string,
-): Promise<Change[]> {
-  const fields = splitZ(
-    await store.git([
-      'diff-tree',
-      '-r',
-      '-z',
-      '--raw',
-      '--no-renames',
-      '--no-abbrev',
-      before,
-      after,
-    ]),
-  );
-  const changes: Change[] = [];
-  for (let at = 0; at + 1 < fields.length; at += 2) {
-    const [was = '', mode = '', , blob = ''] = (fields[at] ?? '')
-      .slice(1)
-      .split(' ');
-    changes.push({
-      path: fields[at + 1] ?? '',
-      mode,
-      blob,
-      isNew: was === '000000',
-    });
-  }
-  return changes;
-}
-
-function isUnder(path: string, apart: ReadonlySet<string>): boolean {
-  for (let at = path; at !== '.'; at = dirname(at)) {
-    if (apart.has(at)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Whether something of the user's git does not know stands where a new file would. */
-function inTheWay(
+/** Moves a branch only from where it was seen last; null for one that is made. */
+export function moveBranch(
   root: string,
-  path: string,
-  goes: ReadonlySet<string>,
-): boolean {
-  if (standsAt(root, path)) {
-    return true;
-  }
-  for (let at = dirname(path); at !== '.'; at = dirname(at)) {
-    const found = lstatSync(join(root, at), { throwIfNoEntry: false });
-    if (found !== undefined && !found.isDirectory() && !goes.has(at)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function standsAt(root: string, path: string): boolean {
-  try {
-    return lstatSync(join(root, path), { throwIfNoEntry: false }) !== undefined;
-  } catch {
-    return false;
-  }
-}
-
-/** The tree with the changes in it. */
-async function treeWith(
-  store: CodeStore,
-  tree: string,
-  changes: readonly Change[],
-): Promise<string> {
-  const env = { GIT_INDEX_FILE: join(store.dir, 'next.index') };
-  await store.git(['read-tree', tree], { env });
-  const removed = changes.filter(({ blob }) => blob === NOTHING);
-  const put = changes.filter(({ blob }) => blob !== NOTHING);
-  await store.git(['update-index', '-z', '--index-info'], {
-    env,
-    input: [
-      ...removed.map(({ path }) => `0 ${NOTHING}\t${path}\0`),
-      ...put.map(({ path, mode, blob }) => `${mode} ${blob}\t${path}\0`),
-    ].join(''),
-  });
-  return (await store.git(['write-tree'], { env })).trim();
-}
-
-/** Writes the difference into the folder; git refuses the whole of it when a file changed under its hands. */
-async function putInFolder(
-  target: CodeFolder,
-  store: CodeStore,
-  before: string,
-  after: string,
-): Promise<void> {
-  if (before === after) {
-    return;
-  }
-  const { cwd, env } = inFolder(target, store);
-  const call = {
-    cwd,
-    env,
-    config: [...SAFE_CONFIG, '-c', 'core.splitIndex=false'],
-  };
-  await runGit(['update-index', '-q', '--refresh'], {
-    ...call,
-    answers: [0, 1],
-  });
-  await runGit(['read-tree', '-m', '-u', before, after], call).catch(
-    (error: unknown) => {
-      throw new Error(
-        `Nothing was changed in ${target.root}: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
-    },
+  ref: string,
+  to: string,
+  from: string | null,
+): Promise<boolean> {
+  return runGit(['update-ref', ref, to, from ?? NOTHING], {
+    cwd: root,
+    config: SAFE_CONFIG,
+  }).then(
+    () => true,
+    () => false,
   );
 }

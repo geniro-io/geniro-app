@@ -53,6 +53,7 @@ export const GROK_DESCRIPTOR: CliAgentDescriptor = {
     'GROK_BUILD_SERVICE_ACCOUNT_KEY',
     'GROK_HOME',
   ],
+  signInFiles: ['.grok/auth.json'],
   loginProbe: {
     args: ['whoami', '--format', 'json'],
     read: readGrokLogin,

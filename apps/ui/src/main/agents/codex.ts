@@ -74,6 +74,7 @@ export const CODEX_DESCRIPTOR: CliAgentDescriptor = {
   // it answers `Not logged in`, exit 1, while the default profile answers
   // `Logged in using ChatGPT`; a home that does not exist is an error, which
   // reads as unknown rather than as signed out).
+  signInFiles: ['.codex/auth.json', '.codex/.credentials.json'],
   loginProbe: {
     args: ['login', 'status'],
     profileEnv: (dir) => ({ CODEX_HOME: dir }),

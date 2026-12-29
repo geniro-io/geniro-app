@@ -1,9 +1,12 @@
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
+  symlinkSync,
   truncateSync,
   utimesSync,
   writeFileSync,
@@ -272,6 +275,85 @@ describe(
 
       expect(read(cwd, 'apps/[id] copy/.env')).toBe('KEY=2');
       expect(git(cwd, 'diff', '--cached', '--name-only')).toBe('made.txt');
+    });
+
+    it('never takes a sign-in or a key along, however git holds it, and names it', async () => {
+      two.clone();
+      two.write('.ssh/config', 'Host shelf');
+      two.write('.codex/config.toml', 'model = "x"');
+      two.commit('dotfiles');
+      two.publish();
+      symlinkSync(join(two.mac, '.ssh'), join(two.home, '.ssh'));
+      const secrets = {
+        '.codex/auth.json': 'untracked',
+        'home/.claude/.credentials.json': 'staged',
+        '.ssh/id_ed25519': 'worktree include',
+        '.ssh/config': 'changed since the commit',
+      };
+      for (const [path, text] of Object.entries(secrets)) {
+        two.write(path, text);
+      }
+      git(two.mac, 'add', 'home/.claude/.credentials.json');
+      two.write('.worktreeinclude', '.ssh/id_ed25519\n');
+      writeFileSync(join(two.mac, '.git/info/exclude'), 'id_ed25519\n');
+      two.mayTake = true;
+
+      const placed = await two.send();
+
+      expect(placed.left).toEqual([
+        '.codex/auth.json',
+        '.ssh/config',
+        'home/.claude/.credentials.json',
+      ]);
+      expect(read(placed.cwd, '.codex/config.toml')).toBe('model = "x"');
+      expect(read(placed.cwd, '.ssh/config')).toBe('Host shelf');
+      expect(existsSync(join(placed.cwd, '.ssh/id_ed25519'))).toBe(false);
+      const project = two.projects[0]!.folder;
+      const everything = git(
+        project,
+        'rev-list',
+        '--objects',
+        '--all',
+        '--no-object-names',
+      );
+      for (const text of Object.values(secrets)) {
+        const blob = execFileSync('git', ['hash-object', '--stdin'], {
+          cwd: project,
+          input: text,
+          encoding: 'utf8',
+        }).trim();
+        expect(everything).not.toContain(blob);
+      }
+    });
+
+    it('does not start with commits that hold a sign-in, unless the server has them already', async () => {
+      two.clone();
+      two.write('.codex/auth.json', '{}');
+      two.commit('by mistake');
+      rmSync(join(two.mac, '.codex'), { recursive: true });
+      two.commit('gone again');
+
+      await expect(two.send()).rejects.toThrow(
+        '.codex/auth.json is a file with a sign-in or a key',
+      );
+      expect(two.sent).toBe(0);
+      two.publish();
+      expect((await two.send()).left).toEqual([]);
+    });
+
+    it('tells the server an address without the key in it', async () => {
+      two.clone();
+      git(
+        two.mac,
+        'remote',
+        'set-url',
+        'origin',
+        `${two.shelfUrl}?token=secret`,
+      );
+
+      const { place } = await two.send();
+
+      expect(place.project.url).toBe(two.shelfUrl);
     });
 
     it('names a repository inside the folder, which git keeps apart', async () => {

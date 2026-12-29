@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { neverSentOf } from '../key-files';
 import { chatWorktreePath } from '../worktree-service';
 import { askGit, runGit } from './code-git';
 import { snapshotOf } from './code-snapshot';
@@ -150,6 +151,7 @@ export async function packChat(input: unknown): Promise<Packed> {
       file,
       { tip, start },
       await store.knows(have),
+      neverSentOf(folder.root),
     );
     return {
       head,

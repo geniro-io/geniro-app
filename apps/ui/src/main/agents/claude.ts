@@ -93,6 +93,7 @@ export const CLAUDE_DESCRIPTOR: CliAgentDescriptor = {
   // is passed although it is documented as the default, so a default flip
   // cannot silently hand the reader prose. The account lives INSIDE the config
   // directory, so a named configuration is probed by pointing the CLI at it.
+  signInFiles: ['.claude/.credentials.json', '.claude.json'],
   loginProbe: {
     args: ['auth', 'status', '--json'],
     read: jsonBooleanField('loggedIn'),

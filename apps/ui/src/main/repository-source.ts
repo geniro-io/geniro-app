@@ -2,7 +2,7 @@ const BY_SCHEME =
   /^(https?|ssh|git):\/\/(?:([^@/]*)@)?([^/:]+)(:\d+)?\/(.+)$/iu;
 const SCP_LIKE = /^([^@/\s:]+)@([^:/\s]+):(?!\/\/)(.+)$/u;
 
-/** A remote another machine can be told. The password some addresses carry is left out; a folder or a file is no address. */
+/** A remote another machine can be told. The password or the key some addresses carry is left out; a folder or a file is no address. */
 export function withoutLogin(remote: string | null): string | null {
   const [, scheme, login, host, port = '', path] =
     BY_SCHEME.exec(remote ?? '') ?? [];
@@ -11,7 +11,7 @@ export function withoutLogin(remote: string | null): string | null {
       scheme.toLowerCase() === 'ssh' && login !== undefined
         ? `${login.replace(/:.*$/u, '')}@`
         : '';
-    return `${scheme.toLowerCase()}://${user}${host}${port}/${path}`;
+    return `${scheme.toLowerCase()}://${user}${host}${port}/${path?.replace(/[?#].*$/u, '')}`;
   }
   return SCP_LIKE.test(remote ?? '') ? remote : null;
 }

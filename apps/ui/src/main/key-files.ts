@@ -1,6 +1,8 @@
 import { realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+
+import { AGENT_DESCRIPTORS } from './agents/agent-descriptors';
 
 /** Names a server's file of tokens to the daemon, and to the git readers here. */
 export const SERVER_ENV_FILE_ENV = 'GENIRO_SERVER_ENV_FILE';
@@ -30,16 +32,8 @@ export function hideDataFolder(folder: string): void {
  * TWIN: `isGeniroCredentialFile` in `apps/daemon/src/v1/agents/utils/geniro-own-data.ts`.
  */
 export function keyFilesOf(root: string): (path: string) => boolean {
-  const files = [
-    process.env[SERVER_ENV_FILE_ENV],
-    ...[process.env.XDG_CONFIG_HOME, join(homedir(), '.config')].flatMap(
-      (folder) => KEPT_IN_CONFIG.map((name) => folder && join(folder, name)),
-    ),
-    process.env.GH_CONFIG_DIR && join(process.env.GH_CONFIG_DIR, 'hosts.yml'),
-    ...KEPT_IN_DATA.map((name) => dataFolder && join(dataFolder, name)),
-  ].filter((file): file is string => Boolean(file));
   const known = new Set(
-    files.flatMap((file) => [resolve(file), placeOf(file)]),
+    knownKeyFiles().flatMap((file) => [resolve(file), placeOf(file)]),
   );
   const hidden =
     dataFolder === null || isInside(root, placeOf(dataFolder))
@@ -50,6 +44,72 @@ export function keyFilesOf(root: string): (path: string) => boolean {
     known.has(resolve(path)) ||
     known.has(placeOf(path)) ||
     (hidden !== null && isInside(path, hidden));
+}
+
+function knownKeyFiles(): string[] {
+  return [
+    process.env[SERVER_ENV_FILE_ENV],
+    ...[process.env.XDG_CONFIG_HOME, join(homedir(), '.config')].flatMap(
+      (folder) => KEPT_IN_CONFIG.map((name) => folder && join(folder, name)),
+    ),
+    process.env.GH_CONFIG_DIR && join(process.env.GH_CONFIG_DIR, 'hosts.yml'),
+    ...KEPT_IN_DATA.map((name) => dataFolder && join(dataFolder, name)),
+  ].filter((file): file is string => Boolean(file));
+}
+
+/** Keys and sign-ins of other programs, in the user's home. */
+const KEPT_AT_HOME = [
+  '.ssh',
+  '.gnupg',
+  '.netrc',
+  '.git-credentials',
+  '.aws/credentials',
+  '.docker/config.json',
+  '.kube/config',
+];
+
+/**
+ * Tells the paths of a folder that no code takes along to another computer:
+ * the sign-in files of the agent apps wherever they lie, and the user's keys
+ * and Geniro's data when the folder holds the real ones, under any name. Said
+ * by the path alone, so a whole repository can be asked about.
+ */
+export function neverSentOf(root: string): (path: string) => boolean {
+  const names = [
+    ...Object.values(AGENT_DESCRIPTORS).flatMap(
+      ({ signInFiles }) => signInFiles,
+    ),
+    ...KEPT_IN_CONFIG,
+  ].map(spelled);
+  const real = realOf(root);
+  const places = [
+    ...knownKeyFiles(),
+    ...KEPT_AT_HOME.map((name) => join(homedir(), name)),
+    ...(dataFolder === null ? [] : [dataFolder]),
+  ]
+    .map((place) => relative(real, realOf(place)))
+    .filter((place) => place !== '' && !place.startsWith('..'))
+    .map(spelled);
+  return (path) => {
+    const asked = spelled(path);
+    return (
+      names.some((name) => asked === name || asked.endsWith(`/${name}`)) ||
+      places.some((place) => asked === place || asked.startsWith(`${place}/`))
+    );
+  };
+}
+
+/** One name for every spelling a Mac opens the same file by. */
+function spelled(path: string): string {
+  return path.normalize('NFC').toLowerCase();
+}
+
+function realOf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return whereItStood(resolve(path));
+  }
 }
 
 function isKeptInConfig(path: string): boolean {

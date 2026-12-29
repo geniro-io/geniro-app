@@ -54,6 +54,7 @@ export const CURSOR_AGENT_DESCRIPTOR: CliAgentDescriptor = {
   // wording — a half-expired session read as ready while turns failed.
   // A named configuration's account is the CLI's file store under that
   // directory as HOME; its Keychain login ignores every config directory.
+  signInFiles: ['.cursor/auth.json', '.cursor/mcp-auth.json'],
   loginProbe: {
     args: ['status', '--format', 'json'],
     read: jsonBooleanField('isAuthenticated'),

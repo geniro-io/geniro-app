@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 
 import { MACHINE_IPC } from '../../shared/contracts';
 import { READ_CONFIG } from '../git-safe-config';
+import { neverSentOf } from '../key-files';
 import { repositoryKeyOf, withoutLogin } from '../repository-source';
 import { serverBaseOf } from '../worktree-base';
 import { askGit } from './code-git';
@@ -204,6 +205,7 @@ async function packFor(
     file,
     { head, ...(work === null ? {} : { work }) },
     await store.knows(have),
+    neverSentOf(from.root),
   );
 }
 

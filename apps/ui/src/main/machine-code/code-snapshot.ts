@@ -3,6 +3,7 @@ import { copyFile, lstat, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { READ_CONFIG, readSafeConfig } from '../git-safe-config';
+import { neverSentOf } from '../key-files';
 import { runGit, splitZ } from './code-git';
 import type { CodeFolder, CodeStore } from './code-store';
 import { isLocalFile } from './local-files';
@@ -30,7 +31,7 @@ export interface Snapshot {
   work: string | null;
   /** Repositories inside the folder: git keeps them apart, so they are not in it. */
   nested: string[];
-  /** Files of settings and keys nobody gave to git, which are not in it either. */
+  /** Files of settings and keys, which are not in it either; of one that is in the last commit, that version is. */
   local: string[];
 }
 
@@ -100,13 +101,20 @@ export async function snapshotOf(
       .map((entry) => entry.slice(entry.indexOf('\t') + 1)),
   );
   const nested = untracked.filter((path) => path.endsWith('/'));
-  const local = untracked.filter(isLocalFile);
+  const isNeverSent = neverSentOf(folder.root);
+  const local = [
+    ...new Set([
+      ...untracked.filter((path) => isLocalFile(path) || isNeverSent(path)),
+      ...pathsOf(staged).filter(isNeverSent),
+    ]),
+  ];
+  const stays = new Set(local);
   const taken = [
     ...new Set([
       ...changed.filter((path) => !links.has(path)),
-      ...untracked.filter((path) => !path.endsWith('/') && !isLocalFile(path)),
+      ...untracked.filter((path) => !path.endsWith('/')),
     ]),
-  ];
+  ].filter((path) => !stays.has(path));
   await refuseTooMuch(cwd, taken);
   if (taken.length > 0) {
     await git(
@@ -114,8 +122,13 @@ export async function snapshotOf(
       `${taken.join('\0')}\0`,
     );
   }
-  const tree = (await git(['write-tree'])).trim();
   const head = folder.repository?.head ?? null;
+  await asCommitted(
+    git,
+    head,
+    pathsOf(staged).filter((path) => stays.has(path)),
+  );
+  const tree = (await git(['write-tree'])).trim();
   return {
     head,
     tree,
@@ -126,6 +139,42 @@ export async function snapshotOf(
     nested: nested.map((path) => path.slice(0, -1)),
     local,
   };
+}
+
+function pathsOf(staged: readonly string[]): string[] {
+  return staged.map((entry) => entry.slice(entry.indexOf('\t') + 1));
+}
+
+/** Puts paths of the index back to what the last commit has of them, or out of it. */
+async function asCommitted(
+  git: (args: string[], input?: string) => Promise<string>,
+  head: string | null,
+  paths: readonly string[],
+): Promise<void> {
+  if (paths.length === 0) {
+    return;
+  }
+  const committed =
+    head === null
+      ? []
+      : splitZ(
+          await git([
+            '--literal-pathspecs',
+            'ls-tree',
+            '-z',
+            head,
+            '--',
+            ...paths,
+          ]),
+        ).map((line) => line.replace(/^(\d+) \w+ (\w+)\t/u, '$1 $2\t'));
+  await git(
+    ['update-index', '-z', '--index-info'],
+    [
+      ...paths.map((path) => `0 ${'0'.repeat(40)}\t${path}`),
+      ...committed,
+      '',
+    ].join('\0'),
+  );
 }
 
 async function refuseTooMuch(

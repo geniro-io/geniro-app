@@ -162,12 +162,14 @@ export class CodeStore {
 
   /**
    * One file with everything `refs` (a name each, under refs/geniro/) need
-   * beside `have`; false when the other side has it all.
+   * beside `have`; false when the other side has it all. A bundle takes whole
+   * commits along, so one with a file that stays on this computer is refused.
    */
   async bundle(
     file: string,
     refs: Readonly<Record<string, string>>,
     have: readonly string[],
+    isNeverSent: (path: string) => boolean,
   ): Promise<boolean> {
     const names: string[] = [];
     for (const [name, commit] of Object.entries(refs)) {
@@ -182,6 +184,18 @@ export class CodeStore {
     });
     if (missing.trim() === '0') {
       return false;
+    }
+    const held = await this.git(['rev-list', '--objects', '--stdin'], {
+      input,
+    });
+    const found = held
+      .split('\n')
+      .map((line) => line.slice(line.indexOf(' ') + 1))
+      .find(isNeverSent);
+    if (found !== undefined) {
+      throw new Error(
+        `${found} is a file with a sign-in or a key, and the commits here hold it. Geniro does not send such files to another computer. Take it out of git’s history first`,
+      );
     }
     await this.git(['bundle', 'create', '-q', file, '--stdin'], { input });
     return true;

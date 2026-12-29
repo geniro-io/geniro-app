@@ -19,6 +19,8 @@ export interface CliAgentDescriptor {
    * CLI. A credential added on either side belongs on the other.
    */
   readonly ownEnvKeys: readonly string[];
+  /** Where it keeps a sign-in in a file, as `folder/name`. Such a file never leaves this computer. */
+  readonly signInFiles: readonly string[];
   /**
    * How to ask this CLI whether it is signed in, or null when it cannot be
    * asked — its card then reports `loggedIn: null` (unknown), never "signed

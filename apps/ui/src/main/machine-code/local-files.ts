@@ -12,6 +12,7 @@ import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 
 import { READ_CONFIG } from '../git-safe-config';
+import { neverSentOf } from '../key-files';
 import {
   landsInWorktree,
   listWorktreeIncludePaths,
@@ -52,9 +53,10 @@ export async function localFilesOf({
     list('--ignored', '--exclude-standard', '--directory'),
     existsSync(includePath) ? listWorktreeIncludePaths(root, includePath) : [],
   ]);
-  return [
-    ...new Set([...[...fresh, ...ignored].filter(isLocalFile), ...named]),
-  ].toSorted();
+  const isNeverSent = neverSentOf(root);
+  return [...new Set([...[...fresh, ...ignored].filter(isLocalFile), ...named])]
+    .filter((path) => !isNeverSent(path))
+    .toSorted();
 }
 
 const localFileSchema = z.strictObject({

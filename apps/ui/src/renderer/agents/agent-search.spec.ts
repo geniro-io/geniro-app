@@ -17,6 +17,7 @@ const saved = (name: string, basedOn: string | null): SavedAgentWire => ({
     approval: 'auto',
   },
   changes: null,
+  location: null,
   settingsAsleep: false,
 });
 

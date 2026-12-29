@@ -81,6 +81,8 @@ interface QueuedTask {
    * daemon resolved its option against the project's.
    */
   checkout?: boolean;
+  /** Its agent works in a cloud, so no worktree is cut. */
+  inCloud?: boolean;
 }
 
 interface ProjectQueue {
@@ -285,9 +287,10 @@ export class AutopilotConductor {
       folder: task.folder,
       attached: task.runAttached === true,
       checkout: task.checkout === true,
+      inCloud: task.inCloud === true,
       worktreePath: null,
     };
-    if (run.attached || run.checkout) {
+    if (run.attached || run.checkout || run.inCloud === true) {
       await this.startInFolder(handle, run);
       return;
     }
@@ -339,9 +342,9 @@ export class AutopilotConductor {
   }
 
   /**
-   * An attached card continues its thread in that thread's own folder, and a
-   * card with no worktree works in its folder's checkout: neither names a
-   * branch, so a refusal has nothing to give back. One over uncommitted changes
+   * An attached card continues its thread in that thread's own folder, a card
+   * with no worktree works in its folder's checkout, and one of an agent in a
+   * cloud there: none names a branch, so a refusal has nothing to give back. One over uncommitted changes
    * is reported, since only git can tell the board about them.
    */
   private async startInFolder(
@@ -363,7 +366,9 @@ export class AutopilotConductor {
       this.deps.log(
         run.checkout
           ? `autopilot started "${run.title}" in the current checkout of ${run.folder}`
-          : `autopilot continued "${run.title}" in its attached thread`,
+          : run.inCloud === true
+            ? `autopilot started "${run.title}" in a cloud`
+            : `autopilot continued "${run.title}" in its attached thread`,
       );
     } catch (error) {
       this.deps.log(

@@ -368,6 +368,38 @@ it('works a card and a schedule of a cloud agent with no worktree, and leaves th
   await settled(fired.body.runId, 'completed');
 });
 
+it('starts a cloud agent once for a program with a key', async () => {
+  const key = Buffer.from(
+    JSON.stringify({ id: randomUUID(), name: 'CI', right: 'run' }),
+  ).toString('base64url');
+  const ask = (): Promise<Reply> =>
+    call(
+      'POST',
+      '/api/v1/chats',
+      {
+        agent: 'ada',
+        project: 'Shelf',
+        message: '@@ say Restocked.',
+        context: { cloudSource: SOURCE },
+      },
+      {
+        'x-geniro-key': key,
+        'idempotency-key': 'n-1',
+      },
+    );
+  const started = await ask();
+  expect(started.body).toMatchObject({ id: expect.any(String) });
+  await settled(started.body.id, 'completed');
+  const agents = cloud.agents.size;
+
+  expect((await ask()).body.id).toBe(started.body.id);
+  expect(cloud.agents.size).toBe(agents);
+  expect(await wordsOf(started.body.id)).toEqual([
+    'user: @@ say Restocked.',
+    'assistant: Restocked.',
+  ]);
+});
+
 it(
   'says of a Codex turn cut by a restart that nobody knows its end, and never sends it again',
   withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {

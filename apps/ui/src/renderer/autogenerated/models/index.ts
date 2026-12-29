@@ -5157,6 +5157,127 @@ export interface CloseRunGoalDtoGoalSeen {
 /**
  * 
  * @export
+ * @interface CloudKeyDto
+ */
+export interface CloudKeyDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CloudKeyDto
+     */
+    key: string;
+}
+/**
+ * 
+ * @export
+ * @interface CloudModelsDto
+ */
+export interface CloudModelsDto {
+    /**
+     * 
+     * @type {Array<CloudModelsDtoModelsInner>}
+     * @memberof CloudModelsDto
+     */
+    models: Array<CloudModelsDtoModelsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface CloudModelsDtoModelsInner
+ */
+export interface CloudModelsDtoModelsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof CloudModelsDtoModelsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CloudModelsDtoModelsInner
+     */
+    label: string;
+}
+
+/**
+ * 
+ * @export
+ */
+export const CloudOutcome = {
+    NotConfirmed: 'not-confirmed',
+    Unknown: 'unknown',
+    Asked: 'asked'
+} as const;
+export type CloudOutcome = typeof CloudOutcome[keyof typeof CloudOutcome];
+
+/**
+ * 
+ * @export
+ * @interface CloudPlace
+ */
+export interface CloudPlace {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof CloudPlace
+     */
+    agent: AgentKind;
+    /**
+     * The place by name: `Cursor cloud`
+     * @type {string}
+     * @memberof CloudPlace
+     */
+    label: string;
+    /**
+     * Where its agents are seen: `ChatGPT`
+     * @type {string}
+     * @memberof CloudPlace
+     */
+    site: string;
+    /**
+     * It takes an API key of the user’s, and no account of the CLI
+     * @type {boolean}
+     * @memberof CloudPlace
+     */
+    needsKey: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CloudPlace
+     */
+    hasKey: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CloudPlace
+     */
+    unavailableReason: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface CloudPlacesDto
+ */
+export interface CloudPlacesDto {
+    /**
+     * `Remote work (experimental)` is on
+     * @type {boolean}
+     * @memberof CloudPlacesDto
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {Array<CloudPlace>}
+     * @memberof CloudPlacesDto
+     */
+    places: Array<CloudPlace>;
+}
+/**
+ * 
+ * @export
  * @interface CodeModeBridges
  */
 export interface CodeModeBridges {
@@ -5665,6 +5786,18 @@ export interface CommandCenterCardRun {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    location: string | null;
+    /**
+     * 
+     * @type {RunCloud}
+     * @memberof CommandCenterCardRun
+     */
+    cloud: RunCloud | null;
+    /**
+     * 
      * @type {TaskRunPlace}
      * @memberof CommandCenterCardRun
      */
@@ -6018,6 +6151,12 @@ export interface CommandCenterStartOneOf {
      * @memberof CommandCenterStartOneOf
      */
     checkout: boolean;
+    /**
+     * Whether its agent works in a cloud, so no worktree is cut
+     * @type {boolean}
+     * @memberof CommandCenterStartOneOf
+     */
+    inCloud: boolean;
     /**
      * Who the run is started for: the command center's manager, or the user's own press of a system analysis's Implement right away
      * @type {string}
@@ -6586,6 +6725,18 @@ export interface CreateChatDto {
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
     /**
+     * `cloud`: the vendor cloud of the chat’s CLI. Absent: this Mac
+     * @type {string}
+     * @memberof CreateChatDto
+     */
+    location?: string | null;
+    /**
+     * 
+     * @type {CreateChatDtoCloudSource}
+     * @memberof CreateChatDto
+     */
+    cloudSource?: CreateChatDtoCloudSource | null;
+    /**
      * 
      * @type {string}
      * @memberof CreateChatDto
@@ -6606,6 +6757,31 @@ export interface CreateChatDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface CreateChatDtoCloudSource
+ */
+export interface CreateChatDtoCloudSource {
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateChatDtoCloudSource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateChatDtoCloudSource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch
+     * @type {boolean}
+     * @memberof CreateChatDtoCloudSource
+     */
+    pushed: boolean;
+}
 /**
  * 
  * @export
@@ -7011,6 +7187,12 @@ export interface CreateSavedAgentDto {
      * @memberof CreateSavedAgentDto
      */
     callable?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateSavedAgentDto
+     */
+    location?: string | null;
 }
 /**
  * 
@@ -8348,6 +8530,12 @@ export interface DueScheduleFire {
      * @memberof DueScheduleFire
      */
     branch: string;
+    /**
+     * Whether its agent works in a cloud, so no worktree is cut
+     * @type {boolean}
+     * @memberof DueScheduleFire
+     */
+    inCloud: boolean;
 }
 /**
  * 
@@ -22095,6 +22283,12 @@ export interface QueuedTask {
      * @memberof QueuedTask
      */
     checkout: boolean;
+    /**
+     * Whether its agent works in a cloud, so no worktree is cut
+     * @type {boolean}
+     * @memberof QueuedTask
+     */
+    inCloud: boolean;
 }
 
 
@@ -22290,6 +22484,19 @@ export interface RejectLessonDto {
      * @memberof RejectLessonDto
      */
     reason?: string;
+}
+/**
+ * 
+ * @export
+ * @interface RemoteWorkConfigDto
+ */
+export interface RemoteWorkConfigDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof RemoteWorkConfigDto
+     */
+    enabled: boolean;
 }
 /**
  * 
@@ -23627,6 +23834,63 @@ export type RunCallsWait = typeof RunCallsWait[keyof typeof RunCallsWait];
 /**
  * 
  * @export
+ * @interface RunCloud
+ */
+export interface RunCloud {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunCloud
+     */
+    label: string;
+    /**
+     * A message reaches the agent while it works
+     * @type {boolean}
+     * @memberof RunCloud
+     */
+    takesMessages: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunCloud
+     */
+    site: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunCloud
+     */
+    url: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunCloud
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunCloud
+     */
+    branch: string | null;
+    /**
+     * 
+     * @type {CloudOutcome}
+     * @memberof RunCloud
+     */
+    outcome: CloudOutcome | null;
+    /**
+     * The connection is lost; the agent works on
+     * @type {boolean}
+     * @memberof RunCloud
+     */
+    reconnecting: boolean;
+}
+
+
+/**
+ * 
+ * @export
  * @interface RunDelegateState
  */
 export interface RunDelegateState {
@@ -24049,6 +24313,18 @@ export interface RunDto {
      * @memberof RunDto
      */
     taskIdentifier: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    location: string | null;
+    /**
+     * 
+     * @type {RunCloud}
+     * @memberof RunDto
+     */
+    cloud: RunCloud | null;
     /**
      * 
      * @type {TaskRunPlace}
@@ -26421,6 +26697,12 @@ export interface SaveSavedAgentDto {
      */
     callable?: boolean;
     /**
+     * 
+     * @type {string}
+     * @memberof SaveSavedAgentDto
+     */
+    location?: string | null;
+    /**
      * All of its own differences, for one based on another
      * @type {SavedAgentChanges}
      * @memberof SaveSavedAgentDto
@@ -26804,6 +27086,12 @@ export interface SavedAgentChanges {
      * @memberof SavedAgentChanges
      */
     callable?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SavedAgentChanges
+     */
+    location?: string | null;
 }
 
 
@@ -26881,6 +27169,12 @@ export interface SavedAgentWire {
      * @memberof SavedAgentWire
      */
     callable: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SavedAgentWire
+     */
+    location: string | null;
     /**
      * As it runs, with its base applied
      * @type {SavedAgent}
@@ -29609,6 +29903,43 @@ export interface StartSavedAgentRunDto {
      * @memberof StartSavedAgentRunDto
      */
     settings?: TeamOverlayMemberSettings;
+    /**
+     * `cloud`: the vendor cloud of the chat’s CLI. Absent: this Mac
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    location?: string | null;
+    /**
+     * 
+     * @type {StartSavedAgentRunDtoCloudSource}
+     * @memberof StartSavedAgentRunDto
+     */
+    cloudSource?: StartSavedAgentRunDtoCloudSource | null;
+}
+/**
+ * 
+ * @export
+ * @interface StartSavedAgentRunDtoCloudSource
+ */
+export interface StartSavedAgentRunDtoCloudSource {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDtoCloudSource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDtoCloudSource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch
+     * @type {boolean}
+     * @memberof StartSavedAgentRunDtoCloudSource
+     */
+    pushed: boolean;
 }
 /**
  * 
@@ -29628,6 +29959,12 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     startDirty?: boolean;
+    /**
+     * 
+     * @type {StartScheduleFireDtoCloudSource}
+     * @memberof StartScheduleFireDto
+     */
+    cloudSource?: StartScheduleFireDtoCloudSource | null;
     /**
      * 
      * @type {string}
@@ -29658,6 +29995,31 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     twelveHourClock?: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface StartScheduleFireDtoCloudSource
+ */
+export interface StartScheduleFireDtoCloudSource {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartScheduleFireDtoCloudSource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartScheduleFireDtoCloudSource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch
+     * @type {boolean}
+     * @memberof StartScheduleFireDtoCloudSource
+     */
+    pushed: boolean;
 }
 /**
  * 
@@ -29808,6 +30170,12 @@ export interface StartTaskRunDto {
      */
     startDirty?: boolean;
     /**
+     * 
+     * @type {StartTaskRunDtoCloudSource}
+     * @memberof StartTaskRunDto
+     */
+    cloudSource?: StartTaskRunDtoCloudSource | null;
+    /**
      * Extra instructions for this one press, on top of the card
      * @type {string}
      * @memberof StartTaskRunDto
@@ -29892,6 +30260,31 @@ export const StartTaskRunDtoStartedByEnum = {
 } as const;
 export type StartTaskRunDtoStartedByEnum = typeof StartTaskRunDtoStartedByEnum[keyof typeof StartTaskRunDtoStartedByEnum];
 
+/**
+ * 
+ * @export
+ * @interface StartTaskRunDtoCloudSource
+ */
+export interface StartTaskRunDtoCloudSource {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTaskRunDtoCloudSource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTaskRunDtoCloudSource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch
+     * @type {boolean}
+     * @memberof StartTaskRunDtoCloudSource
+     */
+    pushed: boolean;
+}
 /**
  * 
  * @export
@@ -29987,6 +30380,12 @@ export interface StartThreadRunDto {
     startDirty?: boolean;
     /**
      * 
+     * @type {StartThreadRunDtoCloudSource}
+     * @memberof StartThreadRunDto
+     */
+    cloudSource?: StartThreadRunDtoCloudSource | null;
+    /**
+     * 
      * @type {string}
      * @memberof StartThreadRunDto
      */
@@ -30003,6 +30402,31 @@ export interface StartThreadRunDto {
      * @memberof StartThreadRunDto
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+}
+/**
+ * 
+ * @export
+ * @interface StartThreadRunDtoCloudSource
+ */
+export interface StartThreadRunDtoCloudSource {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartThreadRunDtoCloudSource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartThreadRunDtoCloudSource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch
+     * @type {boolean}
+     * @memberof StartThreadRunDtoCloudSource
+     */
+    pushed: boolean;
 }
 /**
  * 
@@ -31771,7 +32195,8 @@ export type TaskPriority = typeof TaskPriority[keyof typeof TaskPriority];
 export const TaskRunPlace = {
     Worktree: 'worktree',
     Checkout: 'checkout',
-    Folder: 'folder'
+    Folder: 'folder',
+    Cloud: 'cloud'
 } as const;
 export type TaskRunPlace = typeof TaskRunPlace[keyof typeof TaskRunPlace];
 
@@ -31918,7 +32343,7 @@ export interface TaskViewFilter {
  */
 export interface TaskWorkplaceDto {
     /**
-     * A git worktree of the card's own; the checkout its folder already is; or, for an attached card, the folder of its thread
+     * A git worktree of the card's own; the checkout its folder already is; for an attached card, the folder of its thread; or the vendor's cloud its agent works in, where nothing is cut
      * @type {TaskWorkplaceKind}
      * @memberof TaskWorkplaceDto
      */
@@ -31970,7 +32395,8 @@ export interface TaskWorkplaceDto {
 export const TaskWorkplaceKind = {
     Worktree: 'worktree',
     Checkout: 'checkout',
-    Thread: 'thread'
+    Thread: 'thread',
+    Cloud: 'cloud'
 } as const;
 export type TaskWorkplaceKind = typeof TaskWorkplaceKind[keyof typeof TaskWorkplaceKind];
 
@@ -34352,6 +34778,18 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     taskIdentifier: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    location: string | null;
+    /**
+     * 
+     * @type {RunCloud}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    cloud: RunCloud | null;
     /**
      * 
      * @type {TaskRunPlace}

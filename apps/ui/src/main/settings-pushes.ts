@@ -12,6 +12,7 @@ import {
   pullRequestFixConfigOf,
   PullRequestFixConfigPush,
 } from './pull-request-fix-config-push';
+import { RemoteWorkPush } from './remote-work-push';
 import { ResourceAlertsConfigPush } from './resource-alerts-config-push';
 import { type SearchConfig, SearchConfigPush } from './search-config-push';
 import type { SettingsWrittenEffect } from './settings-written';
@@ -52,6 +53,7 @@ export class SettingsPushes {
   private readonly knowledge: KnowledgeConfigPush;
   private readonly resourceAlerts: ResourceAlertsConfigPush;
   private readonly pullRequestFixes: PullRequestFixConfigPush;
+  private readonly remoteWork: RemoteWorkPush;
   private readonly snapshot: AppSettingsSnapshotPush;
 
   constructor(private readonly deps: SettingsPushesDeps) {
@@ -81,6 +83,7 @@ export class SettingsPushes {
     this.pullRequestFixes = new PullRequestFixConfigPush(
       under('pull-request-follow'),
     );
+    this.remoteWork = new RemoteWorkPush(under('remote-work'));
     this.snapshot = new AppSettingsSnapshotPush(under('app-settings-snapshot'));
   }
 
@@ -113,6 +116,7 @@ export class SettingsPushes {
     if (pullRequestFixes !== null) {
       void this.pullRequestFixes.push(handle, pullRequestFixes);
     }
+    void this.remoteWork.push(handle, { enabled: settings.remoteWorkEnabled });
     void this.snapshot.push(handle, appSettingsSnapshotOf(settings));
   }
 
@@ -160,6 +164,10 @@ export class SettingsPushes {
           ? undefined
           : this.pullRequestFixes.pushIfChanged(handle, config);
       },
+      (settings, handle) =>
+        this.remoteWork.pushIfChanged(handle, {
+          enabled: settings.remoteWorkEnabled,
+        }),
       (_settings, handle) =>
         this.search.pushIfChanged(handle, this.deps.searchConfig()),
     ];

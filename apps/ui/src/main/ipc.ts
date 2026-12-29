@@ -41,6 +41,7 @@ import { lastDetection, readClis } from './cli-detect';
 import { runCliInstall } from './cli-install';
 import { detectionExpectsNewer, runCliUpdate } from './cli-update';
 import { createCliUpdateService } from './cli-update-service';
+import { readCloudSource } from './cloud-source';
 import { createConfigProfileDir } from './config-profile-dir';
 import { notifyDaemonStarting } from './daemon-ready-notify';
 import type { DaemonSupervisor } from './daemon-supervisor';
@@ -980,6 +981,9 @@ export function registerIpc(
 
   handle(IPC.getGitInfo, ALLOW_REMOTELY, (_event, dir: unknown) =>
     readGitInfo(gitDirSchema.parse(dir)),
+  );
+  handle(IPC.getCloudSource, ALLOW_REMOTELY, (_event, dir: unknown) =>
+    readCloudSource(gitDirSchema.parse(dir)),
   );
   handle(IPC.getGitStamp, ALLOW_REMOTELY, (_event, dir: unknown) =>
     readGitStamp(gitDirSchema.parse(dir)),

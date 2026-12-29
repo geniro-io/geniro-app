@@ -25,6 +25,7 @@ interface ApprovedCardRow {
   folder: string;
   startedBy?: 'manager' | 'user';
   checkout?: boolean;
+  inCloud?: boolean;
 }
 
 interface ApprovedThreadRow {
@@ -147,6 +148,7 @@ function deps(over: Partial<ThreadStartDeps> = {}): ThreadStartDeps {
       reused: false,
     })),
     discardWorktree: vi.fn(async () => true),
+    cloudBase: vi.fn(async () => null),
     gitStamp: vi.fn(async (): Promise<GitStamp> => ({
       sha: START_SHA,
       dirty: false,
@@ -414,6 +416,24 @@ describe('ThreadStartConductor', () => {
     expect(failures).toHaveLength(0);
     expect(d.prepareWorktree).not.toHaveBeenCalled();
     expect(d.log).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a card of an agent in a cloud with the repository it starts from, and no worktree', async () => {
+    const { fetchMock, starts } = daemon([row('t1', { inCloud: true })]);
+    vi.stubGlobal('fetch', fetchMock);
+    const cloudSource = {
+      repositoryUrl: 'https://github.com/acme/shelf',
+      ref: 'main',
+      pushed: true,
+    };
+    const d = deps({ cloudBase: vi.fn(async () => cloudSource) });
+
+    await new ThreadStartConductor(d).tick();
+
+    expect(d.prepareWorktree).not.toHaveBeenCalled();
+    expect(starts[0]?.body).toMatchObject({ cloudSource });
+    expect(starts[0]?.body).not.toHaveProperty('branch');
+    expect(starts[0]?.body).not.toHaveProperty('checkout');
   });
 
   // A thread with no board card runs in its project's folder, which the daemon

@@ -457,11 +457,14 @@ export function cliPathsEnv(
 
 /** TWIN: `standMode` in `apps/daemon/src/environments/environment.prod.ts`. */
 export const STAND_ENV = 'GENIRO_STAND';
+/** TWIN: `cloudApiUrl` in `apps/daemon/src/environments/environment.prod.ts`. */
+export const CLOUD_API_ENV = 'GENIRO_CLOUD_API_URL';
 
 /**
  * The environment a daemon is spawned with, before the supervisor's own
  * keys. A packaged app drops the stand switch: a real profile on a daemon that
- * read it would take an id of its own, leaving every thread read-only.
+ * read it would take an id of its own, leaving every thread read-only. And the
+ * cloud's address: the user's key goes to the vendor and nowhere else.
  */
 export function daemonBaseEnv(
   env: NodeJS.ProcessEnv,
@@ -471,7 +474,9 @@ export function daemonBaseEnv(
     return env;
   }
   return Object.fromEntries(
-    Object.entries(env).filter(([key]) => key !== STAND_ENV),
+    Object.entries(env).filter(
+      ([key]) => key !== STAND_ENV && key !== CLOUD_API_ENV,
+    ),
   );
 }
 

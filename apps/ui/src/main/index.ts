@@ -43,6 +43,7 @@ import {
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
+import { readCloudBase } from './cloud-source';
 import { sweepCodeStampLeftovers } from './code-stamp';
 import { installContextMenu } from './context-menu';
 import { DaemonKeepAlive } from './daemon-keepalive';
@@ -472,6 +473,8 @@ const runStartDeps: RunStartDeps = {
     }),
   discardWorktree: pruneWorktreeForTask,
   gitStamp: readGitStamp,
+  cloudBase: async (folder) =>
+    readSettings().remoteWorkEnabled ? readCloudBase(folder) : null,
   changedFiles: countChangedFiles,
   agentOptions: () => readSettings().agentOptions,
   customInstructions: () => readSettings().customInstructions,

@@ -28,11 +28,14 @@ interface DueFire {
   scheduleName: string;
   folder: string;
   branch: string;
+  /** Its agent works in a cloud, so no worktree is cut. */
+  inCloud?: boolean;
 }
 
 export interface ScheduleConductorDeps extends Pick<
   RunStartDeps,
   | 'gitStamp'
+  | 'cloudBase'
   | 'agentOptions'
   | 'customInstructions'
   | 'replyLanguage'
@@ -166,14 +169,17 @@ export class ScheduleConductor {
   }
 
   private async startFire(handle: DaemonHandle, fire: DueFire): Promise<void> {
-    let worktree: Worktree;
+    let worktree: Worktree | null;
     try {
-      worktree = await this.deps.prepareFireWorktree({
-        fireId: fire.fireId,
-        scheduleId: fire.scheduleId,
-        folder: fire.folder,
-        branch: fire.branch,
-      });
+      worktree =
+        fire.inCloud === true
+          ? null
+          : await this.deps.prepareFireWorktree({
+              fireId: fire.fireId,
+              scheduleId: fire.scheduleId,
+              folder: fire.folder,
+              branch: fire.branch,
+            });
     } catch (error) {
       const line = messageOf(error).trim() || 'git failed without saying why';
       this.deps.log(
@@ -188,14 +194,14 @@ export class ScheduleConductor {
         handle,
         `/v1/schedules/fires/${encodeURIComponent(fire.fireId)}/runs`,
         {
-          branch: worktree.branch,
+          branch: worktree?.branch ?? null,
           twelveHourClock: this.deps.twelveHourClock(),
-          ...(await runSnapshotOf(this.deps, worktree.path)),
+          ...(await runSnapshotOf(this.deps, worktree?.path ?? fire.folder)),
         },
         this.deps.fetchTimeoutMs,
       );
       this.deps.log(
-        `schedule "${fire.scheduleName}" began ${workPlaceOf(worktree)}`,
+        `schedule "${fire.scheduleName}" began ${worktree === null ? 'in a cloud' : workPlaceOf(worktree)}`,
       );
     } catch (error) {
       if (isTaken(error)) {
@@ -208,6 +214,9 @@ export class ScheduleConductor {
         return;
       }
       await this.reportFailed(handle, fire, refusalLineOf(error));
+      if (worktree === null) {
+        return;
+      }
       await this.deps
         .discardFireWorktree(fire.fireId)
         .catch((cleanupError: unknown) => {

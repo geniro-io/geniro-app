@@ -400,6 +400,16 @@ export function createPreloadStub(
       note('getGitInfo');
       return Promise.resolve(NO_GIT);
     },
+    getCloudSource: () => {
+      note('getCloudSource');
+      return Promise.resolve({
+        repositoryUrl: null,
+        ref: null,
+        pushed: false,
+        unpushedCommits: 0,
+        dirtyFiles: 0,
+      });
+    },
     getGitStamp: () => {
       note('getGitStamp');
       // All null, matching NO_GIT beside it: the fixture's folder is not a

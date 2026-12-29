@@ -287,6 +287,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getGitInfo, dir) as ReturnType<
       GeniroApi['getGitInfo']
     >,
+  getCloudSource: (dir) =>
+    ipcRenderer.invoke(IPC.getCloudSource, dir) as ReturnType<
+      GeniroApi['getCloudSource']
+    >,
   getGitStamp: (dir) =>
     ipcRenderer.invoke(IPC.getGitStamp, dir) as ReturnType<
       GeniroApi['getGitStamp']

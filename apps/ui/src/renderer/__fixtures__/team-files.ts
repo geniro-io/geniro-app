@@ -33,6 +33,7 @@ export function savedAgentWire(
     callable: false,
     agent,
     changes: null,
+    location: null,
     settingsAsleep: false,
     ...fields,
   };

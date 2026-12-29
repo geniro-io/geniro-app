@@ -16,7 +16,7 @@ const handle: DaemonHandle = {
 
 const START_SHA = 'c'.repeat(40);
 
-function dueFire(fireId: string) {
+function dueFire(fireId: string, over: { inCloud?: boolean } = {}) {
   return {
     fireId,
     scheduleId: 's1',
@@ -25,6 +25,7 @@ function dueFire(fireId: string) {
     folder: '/repo',
     dueAt: '2026-12-04T03:00:00.000Z',
     branch: 'geniro/sched-nightly-20261204-0300',
+    ...over,
   };
 }
 
@@ -88,6 +89,7 @@ function deps(
     settleFireWorktree: vi.fn(async () => ({ removed: true })),
     standingFireIds: () => [],
     finishedFires: vi.fn(async () => new Set<string>()),
+    cloudBase: vi.fn(async () => null),
     gitStamp: vi.fn(async (): Promise<GitStamp> => ({
       sha: START_SHA,
       dirty: false,
@@ -165,6 +167,36 @@ describe('ScheduleConductor', () => {
     await new ScheduleConductor(d).tick();
 
     expect(starts[0]?.body.branch).toBeNull();
+  });
+
+  it('starts a fire of an agent in a cloud from its folder’s repository, with no worktree to make or give back', async () => {
+    const { fetchMock, starts, failures, refuseWith } = daemon([
+      dueFire('f1', { inCloud: true }),
+      dueFire('f2', { inCloud: true }),
+    ]);
+    refuseWith.set('f2', { status: 400, body: '{"description":"No key"}' });
+    vi.stubGlobal('fetch', fetchMock);
+    const cloudSource = {
+      repositoryUrl: 'https://github.com/acme/shelf',
+      ref: 'main',
+      pushed: true,
+    };
+    const d = deps({ cloudBase: vi.fn(async () => cloudSource) });
+
+    await new ScheduleConductor(d).tick();
+
+    expect(d.cloudBase).toHaveBeenCalledWith('/repo');
+    expect(d.prepareFireWorktree).not.toHaveBeenCalled();
+    expect(starts).toEqual([
+      {
+        fireId: 'f1',
+        body: expect.objectContaining({ branch: null, cloudSource }),
+      },
+    ]);
+    expect(failures).toMatchObject([
+      { fireId: 'f2', reason: expect.stringContaining('No key') },
+    ]);
+    expect(d.discardFireWorktree).not.toHaveBeenCalled();
   });
 
   it('reports a failed prepare and starts nothing', async () => {

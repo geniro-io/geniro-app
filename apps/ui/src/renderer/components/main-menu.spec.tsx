@@ -3,6 +3,7 @@ import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { anyOverlayOpen } from './browser-occlusion';
 import { MainMenu, OPEN_REST_MS, TILE_PRESS_MS } from './main-menu';
 import type { AppView } from './nav-rail';
 import { POINTER_GRACE_MS } from './use-pointer-grace';
@@ -135,6 +136,14 @@ describe('MainMenu folded to the rail', () => {
     ]);
   });
 
+  it('has the in-app browser’s page step aside while it stands over the page', () => {
+    expect(anyOverlayOpen()).toBe(false);
+    restOn('tasks');
+    expect(anyOverlayOpen()).toBe(true);
+    key('Escape');
+    expect(anyOverlayOpen()).toBe(false);
+  });
+
   it('goes to the section on a press of its tile and opens nothing over the page then', () => {
     move(tile('projects'), 30, 150);
     press(tile('projects'));
@@ -161,15 +170,13 @@ describe('MainMenu folded to the rail', () => {
 
   it('closes a moment after the mouse leaves, not when it comes back at once', () => {
     restOn('tasks');
-    const over = menu()!;
-    point(over, 'pointerover', { relatedTarget: document.body });
-    point(over, 'pointerout', { relatedTarget: document.body });
+    move(document.body, 400, 100);
     wait(POINTER_GRACE_MS / 2);
-    point(over, 'pointerover', { relatedTarget: document.body });
+    move(row('teams'), 100, 100);
     wait(POINTER_GRACE_MS * 2);
     expect(menu()).not.toBeNull();
 
-    point(over, 'pointerout', { relatedTarget: document.body });
+    move(document.body, 400, 100);
     wait(POINTER_GRACE_MS);
     expect(menu()).toBeNull();
   });

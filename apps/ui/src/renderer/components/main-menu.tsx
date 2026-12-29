@@ -158,6 +158,38 @@ function RailMenu({
       dropFrameFocus();
     };
   }, [isOpen, close]);
+  // Read off the pointer's place: a menu that came up under a mouse lying still
+  // gets no enter, and so no leave once the mouse goes.
+  useEffect(() => {
+    if (openedBy !== 'mouse') {
+      return;
+    }
+    const leave = (): void => {
+      mouse.current = null;
+      leaving.current ??= setTimeout(close, POINTER_GRACE_MS);
+    };
+    const follow = (event: PointerEvent): void => {
+      if (event.pointerType !== 'mouse') {
+        return;
+      }
+      if (menu.current?.contains(event.target as Node)) {
+        mouse.current = pointOf(event);
+        stay();
+      } else {
+        leave();
+      }
+    };
+    const page = document.documentElement;
+    document.addEventListener('pointermove', follow);
+    // A frame takes the moves over it, and is entered all the same.
+    document.addEventListener('pointerover', follow);
+    page.addEventListener('pointerleave', leave);
+    return () => {
+      document.removeEventListener('pointermove', follow);
+      document.removeEventListener('pointerover', follow);
+      page.removeEventListener('pointerleave', leave);
+    };
+  }, [openedBy, close, stay]);
   useEffect(
     () => () => {
       stopRest();
@@ -217,6 +249,7 @@ function RailMenu({
         onPointerLeave={() => {
           stopRest();
           if (!isOpen) {
+            mouse.current = null;
             quietAt.current = null;
           }
         }}
@@ -264,21 +297,8 @@ function RailMenu({
           style={opened.box}
           className={cn(
             TOP_LAYER_PANEL,
-            'fixed z-50 flex animate-fade-in overflow-visible border-0 bg-window shadow-panel-lg',
+            'fixed z-50 flex animate-menu-over-in overflow-visible border-0 bg-window shadow-panel-lg',
           )}
-          onPointerEnter={stay}
-          onPointerMove={(event) => {
-            if (event.pointerType === 'mouse') {
-              mouse.current = pointOf(event);
-            }
-          }}
-          onPointerLeave={(event) => {
-            if (event.pointerType === 'mouse' && opened.by === 'mouse') {
-              mouse.current = null;
-              stay();
-              leaving.current = setTimeout(close, POINTER_GRACE_MS);
-            }
-          }}
           onClickCapture={(event) => {
             if (
               event.detail !== 0 &&

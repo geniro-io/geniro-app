@@ -5007,8 +5007,8 @@ describe('App — the menu bar’s Claude Code commands', () => {
         await act(async () => {
           location.hash = list(page);
         });
-        await waitUntil(() => location.hash === list(page));
-        expect(main()).not.toContain(shows);
+        await waitUntil(() => main()?.includes(shows) === false);
+        expect(location.hash).toBe(list(page));
       });
     }
   });

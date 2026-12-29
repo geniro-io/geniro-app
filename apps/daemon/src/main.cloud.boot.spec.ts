@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -87,7 +88,7 @@ async function call<T = any>(
   };
 }
 
-const boot = async (): Promise<void> => {
+const boot = async (env: Record<string, string> = {}): Promise<void> => {
   daemon = await bootDaemon(join(root, 'profile'), {
     GENIRO_CLOUD_API_URL: cloudUrl,
     GENIRO_CLI_PATHS: JSON.stringify({
@@ -96,6 +97,7 @@ const boot = async (): Promise<void> => {
       'cursor-agent': '/usr/bin/false',
       grok: '/usr/bin/false',
     }),
+    ...env,
   });
   await call('PUT', '/v1/clouds/config', { enabled: true });
 };
@@ -525,6 +527,88 @@ it(
     const said = readFileSync(log, 'utf8').slice(before);
     expect(said).not.toContain('SIGINT');
     expect(said.match(/"--cloud"/g)).toHaveLength(1);
+  }),
+  Infinity,
+);
+
+it(
+  'holds a message back while Codex works, and then sends it once however often it is posted',
+  withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+    const { id } = (await chat({ agentKind: 'codex' })).body;
+    const log = join(root, 'bin', 'log');
+    const before = readFileSync(log, 'utf8').length;
+    const sentToCloud = (): string[][] =>
+      readFileSync(log, 'utf8')
+        .slice(before)
+        .split('\n')
+        .filter((line) => line.includes('"--cloud"'))
+        .map((line) => (JSON.parse(line) as { args: string[] }).args);
+    await say(id, '@@ say One.\n@@ wait');
+    await vi.waitFor(async () =>
+      expect((await wordsOf(id)).at(-1)).toBe('assistant: One.'),
+    );
+    const queued = {
+      text: 'And then?',
+      clientMessageId: randomUUID(),
+      waitForAnswer: true,
+    };
+    const send = (): Promise<Reply> =>
+      call('POST', `/v1/chats/${id}/messages`, queued);
+    expect((await send()).body.code).toBe('RUN_BUSY');
+    expect(sentToCloud()).toHaveLength(1);
+
+    writeFileSync(join(root, 'bin', 'release'), '');
+    try {
+      await settled(id, 'completed');
+      await Promise.all([send(), send()]);
+      await vi.waitFor(async () =>
+        expect((await wordsOf(id)).slice(-2)).toEqual([
+          'user: And then?',
+          'assistant: You said: And then?',
+        ]),
+      );
+      await settled(id, 'completed');
+      await send();
+    } finally {
+      rmSync(join(root, 'bin', 'release'));
+    }
+    expect(sentToCloud().map((args) => args.slice(0, 2))).toEqual([
+      ['exec', '--cloud'],
+      ['exec', 'resume'],
+    ]);
+    expect(
+      (await wordsOf(id)).filter((words) => words === 'user: And then?'),
+    ).toHaveLength(1);
+  }),
+  Infinity,
+);
+
+it(
+  'stays up with no window while Codex works, takes its whole answer, and only then leaves',
+  withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+    const windowMs = 1_500;
+    const { id } = (await chat({ agentKind: 'codex' })).body;
+    await stopDaemon(daemon.child);
+    await boot({ GENIRO_IDLE_EXIT_MS: String(windowMs) });
+    const { child } = daemon;
+    const left = new Promise<void>((resolve) => {
+      child.once('exit', () => resolve());
+    });
+    try {
+      await say(id, '@@ say One.\n@@ wait\n@@ say Two.');
+      await sleep(3 * windowMs);
+      expect(child.exitCode).toBeNull();
+      writeFileSync(join(root, 'bin', 'release'), '');
+      await left;
+    } finally {
+      rmSync(join(root, 'bin', 'release'), { force: true });
+      await boot();
+    }
+    expect((await runOf(id)).status).toBe('completed');
+    expect((await wordsOf(id)).slice(-2)).toEqual([
+      'assistant: One.',
+      'assistant: Two.',
+    ]);
   }),
   Infinity,
 );

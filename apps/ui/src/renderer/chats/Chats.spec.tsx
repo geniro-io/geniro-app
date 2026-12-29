@@ -18019,6 +18019,54 @@ describe('Chats queued messages', () => {
     expect(composerButton(container, 'Stop')).not.toBeNull();
   });
 
+  it.each([
+    ['its turn ends', false],
+    ['the link is back after its turn ended unseen', true],
+  ])(
+    'sends a message queued behind a Codex cloud turn once %s, and its row is gone',
+    async (_when, unseen) => {
+      const cloud = aRunCloud({
+        label: CODEX_CLOUD.label,
+        site: CODEX_CLOUD.site,
+        takesMessages: false,
+      });
+      const working = {
+        ...run1,
+        agentKind: 'codex',
+        cwd: null,
+        status: 'running',
+        location: 'cloud',
+        cloud,
+      };
+      api.listChats.mockResolvedValue([working]);
+      api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'and then?'));
+      const { client, emitItem, fireDisconnect, fireReconnect } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await type(container, 'and then?');
+      await clickButton(container, 'Queue');
+      expect(queueText(container)).toContain('and then?');
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+      if (unseen) {
+        await act(async () => fireDisconnect());
+        api.listChats.mockResolvedValue([{ ...working, status: 'completed' }]);
+        api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(5)]);
+        await act(async () => fireReconnect());
+      } else {
+        await act(async () => emitItem(terminal(5)));
+      }
+      await vi.waitFor(() =>
+        expect(api.sendChatMessage).toHaveBeenCalledTimes(1),
+      );
+      await act(async () => fireReconnect());
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(
+        container.querySelector('[aria-label="Queued messages"]'),
+      ).toBeNull();
+    },
+  );
+
   it('gives the arrow beside Queue a 44px press on a phone and makes the model chip give way to it, only while Queue stands', async () => {
     const chipGivesWay = (container: HTMLElement): boolean =>
       TIGHT_MODEL_CLASS.split(' ').every((name) =>

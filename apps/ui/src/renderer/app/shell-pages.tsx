@@ -390,7 +390,7 @@ export function ShellPages({
                 onRequestHandled={() => setProjectRequest(null)}
                 onProjectShown={setShownProjectId}
                 onSectionShown={noteProjectPart}
-                phoneHomeSignal={homeSignals.projects ?? 0}
+                homeSignal={homeSignals.projects ?? 0}
                 onOpenBoard={(projectId) => {
                   noteJump('tasks', projectId);
                   setBoardProjectRequest({

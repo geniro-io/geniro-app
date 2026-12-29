@@ -26,6 +26,11 @@ export interface PointerGrace {
     panel: Element | null,
     onLapse: () => void,
   ) => void;
+  /**
+   * The pointer is off a panel that opened under it, so no leave told of it:
+   * `onLapse` runs once the time alone is out, counted from the first call.
+   */
+  away: (onLapse: () => void) => void;
   /** Whether a pointer at `point` is still on its way to the panel. */
   covers: (point: Point) => boolean;
   /** Ends the grace without lapsing: the pointer is back, or the panel is gone. */
@@ -35,7 +40,7 @@ export interface PointerGrace {
 interface ActiveGrace {
   area: Point[] | null;
   timer: ReturnType<typeof setTimeout>;
-  listener: (event: MouseEvent) => void;
+  listener: ((event: MouseEvent) => void) | null;
 }
 
 function distanceTo(box: DOMRect, point: Point): number {
@@ -156,7 +161,9 @@ export function usePointerGrace(whileApproaching = false): PointerGrace {
     }
     active.current = null;
     clearTimeout(current.timer);
-    document.removeEventListener('mousemove', current.listener, true);
+    if (current.listener !== null) {
+      document.removeEventListener('mousemove', current.listener, true);
+    }
   }, []);
 
   const start = useLatestCallback(
@@ -202,6 +209,20 @@ export function usePointerGrace(whileApproaching = false): PointerGrace {
     [stop, whileApproaching],
   );
 
+  const away = useLatestCallback(
+    (onLapse: () => void): void => {
+      active.current ??= {
+        area: null,
+        listener: null,
+        timer: setTimeout(() => {
+          stop();
+          onLapse();
+        }, POINTER_GRACE_MS),
+      };
+    },
+    [stop],
+  );
+
   const covers = useLatestCallback((point: Point): boolean => {
     const area = active.current?.area;
     return area !== undefined && area !== null && isInside(point, area);
@@ -209,7 +230,10 @@ export function usePointerGrace(whileApproaching = false): PointerGrace {
 
   useEffect(() => stop, [stop]);
 
-  return useMemo(() => ({ start, covers, stop }), [start, covers, stop]);
+  return useMemo(
+    () => ({ start, away, covers, stop }),
+    [start, away, covers, stop],
+  );
 }
 
 export interface RowHoverGrace {

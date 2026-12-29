@@ -165,7 +165,7 @@ export function useAppStart({
       .finally(() => setOfferSettled(true));
   }, [remote, phase, migrationSettled, migrationOpen]);
 
-  /** Opens a view from the menu or another page. Connections always opens on every server, where whatever its count calls to stands. */
+  /** Opens a view from a link or a phone's tab, Connections on every server. The menu goes through `openFromMenu`. */
   const openView = useLatestCallback((next: AppView): void => {
     forgetJumps();
     if (next === 'mcp') {

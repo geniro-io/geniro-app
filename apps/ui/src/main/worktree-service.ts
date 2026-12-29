@@ -26,6 +26,7 @@ import {
   readSafeConfig,
   SAFE_CONFIG,
 } from './git-safe-config';
+import { serverBaseOf } from './worktree-base';
 import { copyWorktreeIncludeFiles, type WorktreeLog } from './worktree-include';
 import { readWorktreeEntries } from './worktree-list';
 
@@ -641,6 +642,27 @@ async function releaseBranchFromMissingWorktree(
   }
 }
 
+/** Checks out `branch` at `path`: one that stands as it is, a new one from the base `serverBaseOf` names. */
+async function addWorktree(
+  folder: string,
+  {
+    path,
+    branch,
+    reuseBranch,
+    log,
+  }: { path: string; branch: string; reuseBranch: boolean; log: WorktreeLog },
+): Promise<void> {
+  if (reuseBranch) {
+    await git(folder, ['worktree', 'add', path, branch]);
+    return;
+  }
+  const base = await serverBaseOf(folder, log);
+  await git(folder, [
+    ...['worktree', 'add', '-b', branch, path],
+    ...(base === null ? [] : [base]),
+  ]);
+}
+
 /**
  * Make the worktree and branch a task's agent will work in — or hand back the
  * one this task already has.
@@ -771,12 +793,8 @@ async function prepareTaskWorktree(
   if (reuseBranch) {
     await releaseBranchFromMissingWorktree(input.folder, branch);
   }
-  await git(
-    input.folder,
-    reuseBranch
-      ? ['worktree', 'add', path, branch]
-      : ['worktree', 'add', '-b', branch, path],
-  );
+  const log = options.log ?? logToConsole;
+  await addWorktree(input.folder, { path, branch, reuseBranch, log });
 
   remember({
     taskId: input.taskId,
@@ -790,7 +808,7 @@ async function prepareTaskWorktree(
   await copyWorktreeIncludeFiles({
     folder: input.folder,
     worktree: path,
-    log: options.log ?? logToConsole,
+    log,
   });
   return { path, branch, reused: false };
 }
@@ -811,9 +829,9 @@ export function fireWorktreePath(fireId: string): string {
 }
 
 /**
- * Make the worktree and branch one scheduled fire runs in, cut from the
- * folder's current HEAD with no fetch — or hand back this fire's own, already
- * standing, so a retried start is idempotent.
+ * Make the worktree and branch one scheduled fire runs in, cut as a card's is
+ * — or hand back this fire's own, already standing, so a retried start is
+ * idempotent.
  *
  * A branch name that is already taken gets the fire's id appended rather than
  * being continued: a schedule fires at distinct minutes, so a clash is someone
@@ -864,12 +882,8 @@ export async function prepareFireWorktree(
   if (reuseBranch) {
     await releaseBranchFromMissingWorktree(input.folder, branch);
   }
-  await git(
-    input.folder,
-    reuseBranch
-      ? ['worktree', 'add', path, branch]
-      : ['worktree', 'add', '-b', branch, path],
-  );
+  const log = options.log ?? logToConsole;
+  await addWorktree(input.folder, { path, branch, reuseBranch, log });
   remember({
     owner: 'schedule-fire',
     fireId: input.fireId,
@@ -882,7 +896,7 @@ export async function prepareFireWorktree(
   await copyWorktreeIncludeFiles({
     folder: input.folder,
     worktree: path,
-    log: options.log ?? logToConsole,
+    log,
   });
   return { path, branch, reused: false };
 }

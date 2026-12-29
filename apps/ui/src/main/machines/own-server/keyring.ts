@@ -13,14 +13,28 @@ const keySchema = z.object({
 });
 export type MachineKey = z.infer<typeof keySchema>;
 
+/** TWIN: `MachineKeyAgentSchema` there. */
+const agentSchema = z.object({
+  id: z.uuid(),
+  socket: z.string().regex(/^\/[^"\n]+$/),
+});
+
+/** TWIN: `MAIN_TOKEN_HEADER` in `apps/daemon/src/auth/main-only.guard.ts`. */
+const MAIN_TOKEN_HEADER = 'x-geniro-main';
+
 /** A key kept in the Keychain, by its name, or one that is kept nowhere. */
 export type KeyToLoad = { id: string } | { once: string };
+
+export interface HeldKey {
+  socket: string;
+  end: () => void;
+}
 
 /** Geniro's own SSH keys. The daemon keeps them; what signs never comes here. */
 export interface Keyring {
   create: (signal: AbortSignal) => Promise<MachineKey>;
-  /** Puts a key into the ssh-agent that listens on `socket`. */
-  load: (socket: string, key: KeyToLoad, signal: AbortSignal) => Promise<void>;
+  /** An ssh-agent of the daemon's that holds the key until `end`, and for a minute or two at most. */
+  hold: (key: KeyToLoad, signal: AbortSignal) => Promise<HeldKey>;
   /** A key already gone is a success. */
   delete: (id: string) => Promise<void>;
 }
@@ -31,12 +45,25 @@ const ASK_AGAIN_MS = 250;
 
 const KEYS = '/v1/machines/keys';
 
-export function daemonKeyring(handle: () => DaemonHandle | null): Keyring {
-  const daemon = async (signal?: AbortSignal): Promise<DaemonHandle> => {
+/** The daemon as main alone may ask it. */
+export interface MainAccess {
+  getHandle: () => DaemonHandle | null;
+  mainToken: () => string | null;
+}
+
+export function daemonKeyring(access: MainAccess): Keyring {
+  const ask = async (
+    method: 'POST' | 'DELETE',
+    path: string,
+    { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+  ): Promise<unknown> => {
     for (let waited = 0; ; waited += ASK_AGAIN_MS) {
-      const running = handle();
-      if (running !== null) {
-        return running;
+      const handle = access.getHandle();
+      const token = access.mainToken();
+      if (handle !== null && token !== null) {
+        return askDaemon(handle, method, `${KEYS}${path}`, body, {
+          [MAIN_TOKEN_HEADER]: token,
+        });
       }
       if (waited >= DAEMON_WAIT_MS) {
         throw new MachineError('Geniro is still starting. Try again.');
@@ -46,15 +73,18 @@ export function daemonKeyring(handle: () => DaemonHandle | null): Keyring {
   };
   return {
     create: async (signal) =>
-      keySchema.parse(await askDaemon(await daemon(signal), 'POST', KEYS)),
-    load: async (socket, key, signal) => {
-      await askDaemon(await daemon(signal), 'POST', `${KEYS}/load`, {
+      keySchema.parse(await ask('POST', '', { signal })),
+    hold: async (key, signal) => {
+      const { id, socket } = agentSchema.parse(
+        await ask('POST', '/agents', { body: { key }, signal }),
+      );
+      return {
         socket,
-        key,
-      });
+        end: () => void ask('DELETE', `/agents/${id}`).catch(() => undefined),
+      };
     },
     delete: async (id) => {
-      await askDaemon(await daemon(), 'DELETE', `${KEYS}/${id}`);
+      await ask('DELETE', `/${id}`);
     },
   };
 }

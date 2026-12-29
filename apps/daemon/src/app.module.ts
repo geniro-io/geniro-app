@@ -46,6 +46,7 @@ import { TeamsModule } from './v1/teams/teams.module';
 
 export interface AppModuleOptions {
   runtime: RuntimeInfo;
+  mainToken: string;
 }
 
 /**
@@ -61,7 +62,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
-        RuntimeModule.forRoot(options.runtime),
+        RuntimeModule.forRoot(options.runtime, options.mainToken),
         RunsModule,
         AgentsModule,
         AppSettingsModule,

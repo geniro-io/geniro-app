@@ -1376,6 +1376,12 @@ export class DaemonSupervisor {
     return this.handle;
   }
 
+  /** What opens the daemon's routes for main alone, read where it stands: a handle goes to windows too. */
+  mainToken(): string | null {
+    const info = this.handle === null ? null : this.readInfo(pidfilePath());
+    return info?.pid === this.currentPid ? (info?.mainToken ?? null) : null;
+  }
+
   isConnected(): boolean {
     return this.handle !== null;
   }

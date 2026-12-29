@@ -231,7 +231,7 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
   access = gateway;
   onKeptReasonsChanged(() => gateway.keptWorktreesChanged());
 
-  const keyring = daemonKeyring(() => supervisor.getHandle());
+  const keyring = daemonKeyring(supervisor);
   const joining = new Joining({
     keys: new AuthorizedKeys(),
     sshd: { hostKeyAt, way: (door) => new SshWay(door, keyring) },

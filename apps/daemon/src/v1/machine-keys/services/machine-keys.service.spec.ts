@@ -9,17 +9,28 @@ import { redactSecrets } from '../../diagnostics/utils/redact';
 import { MachineKeys } from './machine-keys.service';
 
 let folder: string;
-let loaded: { socket: string; privateKey: string }[];
+let loaded: string[];
+let takes: boolean;
+let ended: number;
 let keys: MachineKeys;
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'geniro-keys-'));
   loaded = [];
+  takes = true;
+  ended = 0;
   keys = new MachineKeys(
     { secretsFile: join(folder, 'secrets.json') },
-    async (socket, privateKey) => {
-      loaded.push({ socket, privateKey });
-      return socket !== '/refuses';
+    async (privateKey) => {
+      loaded.push(privateKey);
+      return takes
+        ? {
+            socket: '/of/this/daemon',
+            end: () => {
+              ended += 1;
+            },
+          }
+        : null;
     },
   );
 });
@@ -37,10 +48,10 @@ function publicHalf(privateKey: string): string {
 describe('MachineKeys', () => {
   it('gives an agent a key OpenSSH reads, and answers with its public half alone', async () => {
     const key = await keys.create();
-    await keys.load({ socket: '/agent', key: { id: key.id } });
+    const agent = await keys.load({ key: { id: key.id } });
 
-    const [{ privateKey } = { privateKey: '' }] = loaded;
-    expect(publicHalf(privateKey)).toBe(key.publicKey);
+    expect(publicHalf(loaded[0]!)).toBe(key.publicKey);
+    expect(Object.keys(agent)).toEqual(['id', 'socket']);
     expect(Object.keys(key)).toEqual(['id', 'publicKey']);
     const kept = Object.values(
       (
@@ -55,21 +66,33 @@ describe('MachineKeys', () => {
 
   it('hands over the key of a connection line without keeping it', async () => {
     const once = 'A'.repeat(43);
-    await keys.load({ socket: '/agent', key: { once } });
-    expect(publicHalf(loaded[0]!.privateKey)).toMatch(/^ssh-ed25519 /);
+    await keys.load({ key: { once } });
+    expect(publicHalf(loaded[0]!)).toMatch(/^ssh-ed25519 /);
     expect(redactSecrets(once)).not.toContain(once);
     expect(() => readFileSync(join(folder, 'secrets.json'))).toThrow();
   });
 
   it('refuses a deleted key and an agent that does not take one', async () => {
     const { id } = await keys.create();
-    await expect(
-      keys.load({ socket: '/refuses', key: { id } }),
-    ).rejects.toMatchObject({ errorCode: 'MACHINE_KEY_NOT_LOADED' });
+    takes = false;
+    await expect(keys.load({ key: { id } })).rejects.toMatchObject({
+      errorCode: 'MACHINE_KEY_NOT_LOADED',
+    });
     await keys.delete(id);
     await keys.delete(id);
-    await expect(
-      keys.load({ socket: '/agent', key: { id } }),
-    ).rejects.toMatchObject({ errorCode: 'MACHINE_KEY_MISSING' });
+    await expect(keys.load({ key: { id } })).rejects.toMatchObject({
+      errorCode: 'MACHINE_KEY_MISSING',
+    });
+  });
+
+  it('ends an agent once its connection is made, and every other with the daemon', async () => {
+    const { id } = await keys.create();
+    const first = await keys.load({ key: { id } });
+    await keys.load({ key: { id } });
+    keys.end(first.id);
+    keys.end(first.id);
+    expect(ended).toBe(1);
+    keys.onModuleDestroy();
+    expect(ended).toBe(2);
   });
 });

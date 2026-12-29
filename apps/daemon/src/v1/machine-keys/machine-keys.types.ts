@@ -15,11 +15,6 @@ export const MachineKeySchema = z.object({
 export type MachineKey = z.infer<typeof MachineKeySchema>;
 
 export const MachineKeyLoadSchema = z.object({
-  socket: z
-    .string()
-    .max(200)
-    .regex(/^\/[^\0\n]+$/)
-    .describe('The socket of the ssh-agent that is to hold it'),
   key: z.union([
     z.strictObject({ id: MachineKeyIdSchema }),
     z.strictObject({
@@ -32,10 +27,18 @@ export const MachineKeyLoadSchema = z.object({
 });
 export type MachineKeyLoad = z.infer<typeof MachineKeyLoadSchema>;
 
+/** An ssh-agent of this daemon's own that holds one key for one connection to be made. */
+export const MachineKeyAgentSchema = z.object({
+  id: z.uuid(),
+  socket: z.string().describe('Where `ssh` finds it'),
+});
+export type MachineKeyAgent = z.infer<typeof MachineKeyAgentSchema>;
+
 export const MACHINE_SECRETS_PLACE = Symbol('MACHINE_SECRETS_PLACE');
-export const MACHINE_KEY_LOADER = Symbol('MACHINE_KEY_LOADER');
-/** Hands an OpenSSH private key to the ssh-agent behind `socket`; false when it did not take it. */
-export type MachineKeyLoader = (
-  socket: string,
-  privateKey: string,
-) => Promise<boolean>;
+export const MACHINE_KEY_AGENTS = Symbol('MACHINE_KEY_AGENTS');
+export interface HeldKey {
+  socket: string;
+  end: () => void;
+}
+/** Starts an agent that holds this OpenSSH private key; null when it could not. */
+export type KeyAgentStarter = (privateKey: string) => Promise<HeldKey | null>;

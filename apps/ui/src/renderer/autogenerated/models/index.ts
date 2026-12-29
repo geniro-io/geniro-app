@@ -15132,6 +15132,25 @@ export interface MachineFactsDto {
 /**
  * 
  * @export
+ * @interface MachineKeyAgentDto
+ */
+export interface MachineKeyAgentDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineKeyAgentDto
+     */
+    id: string;
+    /**
+     * Where `ssh` finds it
+     * @type {string}
+     * @memberof MachineKeyAgentDto
+     */
+    socket: string;
+}
+/**
+ * 
+ * @export
  * @interface MachineKeyDto
  */
 export interface MachineKeyDto {
@@ -15154,12 +15173,6 @@ export interface MachineKeyDto {
  * @interface MachineKeyLoadDto
  */
 export interface MachineKeyLoadDto {
-    /**
-     * The socket of the ssh-agent that is to hold it
-     * @type {string}
-     * @memberof MachineKeyLoadDto
-     */
-    socket: string;
     /**
      * 
      * @type {MachineKeyLoadDtoKey}

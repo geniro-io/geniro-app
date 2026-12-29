@@ -118,6 +118,7 @@ guardOutputStreams((stream, err) =>
 
 const startedAt = Date.now();
 const token = mintToken();
+const mainToken = mintToken();
 
 // BEFORE the bootstrapper, and before the token can reach a log line.
 //
@@ -133,6 +134,7 @@ configureDebugSink({
   dir: join(environment.userDataDir, DEBUG_LOG_DIR_NAME),
 });
 registerSecret(token, 'launch token');
+registerSecret(mainToken, 'main token');
 
 // The daemon logs down TWO paths and only one of them was going anywhere. The
 // vendored pino logger is teed by `createPinoSinkStream` below; everything
@@ -229,6 +231,7 @@ bootstrapper.addExtension(
           host,
           port,
           token,
+          mainToken,
           version: environment.version,
           // `process.argv[1]` and not the resolved module path: it is the file
           // the supervisor named on the command line, so it is the same string
@@ -522,7 +525,7 @@ bootstrapper.setupLogger({
   // would need it.
   streams: [createPinoSinkStream()],
 });
-bootstrapper.addModules([AppModule.forRoot({ runtime })]);
+bootstrapper.addModules([AppModule.forRoot({ runtime, mainToken })]);
 
 /**
  * Boot: claim the userData dir, start recording spawned child groups, then hand

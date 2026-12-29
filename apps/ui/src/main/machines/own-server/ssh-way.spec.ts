@@ -1,13 +1,13 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseSshAddress } from '../../../shared/machines';
 import { resolveBinary } from '../../resolve-binary';
 import type { Keyring } from './keyring';
+import { ed25519Line } from './ssh-entry';
 import { sshFailure, SshWay } from './ssh-way';
 
 afterEach(() => {
@@ -51,22 +51,22 @@ Host box
 
 const noKeys: Keyring = {
   create: () => Promise.reject(new Error('no key is made here')),
-  load: () => Promise.reject(new Error('no key is used here')),
+  hold: () => Promise.reject(new Error('no key is used here')),
   delete: () => Promise.resolve(),
 };
 const usersOwn = (address: string) =>
   new SshWay({ address, access: { by: 'user-ssh' } }, noKeys);
 
-/** The words an `ssh` first on PATH was started with, and whether the agent it was pointed at answered. */
-function recordingSsh(): () => { args: string[]; agent: string } {
+/** The words an `ssh` first on PATH was started with, and the known hosts it was given. */
+function recordingSsh(): () => { args: string[]; known: string } {
   const dir = mkdtempSync(join(tmpdir(), 'geniro-ssh-recorded-'));
   writeFileSync(
     join(dir, 'ssh'),
     `#!/bin/sh
 printf '%s\\n' "$@" > '${dir}/args'
-for word in "$@"; do case "$word" in IdentityAgent=*) socket=\${word#IdentityAgent=};; esac; done
-socket=\${socket%\\"}; socket=\${socket#\\"}
-SSH_AUTH_SOCK="$socket" ssh-add -l > '${dir}/agent' 2>&1
+for word in "$@"; do case "$word" in UserKnownHostsFile=*) known=\${word#UserKnownHostsFile=};; esac; done
+known=\${known%\\"}; known=\${known#\\"}
+cat "$known" > '${dir}/known'
 exit 0
 `,
     { mode: 0o755 },
@@ -74,14 +74,14 @@ exit 0
   vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
   return () => ({
     args: readFileSync(join(dir, 'args'), 'utf8').trim().split('\n'),
-    agent: readFileSync(join(dir, 'agent'), 'utf8').trim(),
+    known: readFileSync(join(dir, 'known'), 'utf8').trim(),
   });
 }
 
 describe('a connection of Geniro’s own', () => {
-  it('comes with a key of ours into a running agent, to the one server it was made for, and leaves neither behind', async () => {
+  it('comes with a key of ours alone, to the one server it was made for, and leaves neither behind', async () => {
     const recorded = recordingSsh();
-    const sockets: string[] = [];
+    let held = 0;
     const way = new SshWay(
       {
         address: 'ann@box:2222',
@@ -93,34 +93,38 @@ describe('a connection of Geniro’s own', () => {
       },
       {
         ...noKeys,
-        load: async (socket, key) => {
+        hold: async (key) => {
           expect(key).toEqual({ id: 'a'.repeat(16) });
-          sockets.push(socket);
+          held += 1;
+          return {
+            socket: '/of the daemon/a',
+            end: () => {
+              held -= 1;
+            },
+          };
         },
       },
     );
 
     await way.run('geniro status', { signal: new AbortController().signal });
 
-    const { args, agent } = recorded();
+    const { args, known } = recorded();
     expect(args.slice(0, 2)).toEqual(['-F', '/dev/null']);
     expect(args).toEqual(
       expect.arrayContaining([
+        'IdentityAgent="/of the daemon/a"',
         'StrictHostKeyChecking=yes',
         'GlobalKnownHostsFile=/dev/null',
         'IdentityFile=none',
         'BatchMode=yes',
       ]),
     );
-    // The agent answered while ssh ran; it holds nothing, since no key was really loaded.
-    expect(agent).toBe('The agent has no identities.');
-    expect(sockets).toHaveLength(1);
-    expect(existsSync(dirname(sockets[0]!))).toBe(false);
-    await vi.waitFor(() =>
-      expect(
-        execFileSync('/bin/ps', ['-axo', 'command'], { encoding: 'utf8' }),
-      ).not.toContain(sockets[0]),
-    );
+    expect(known).toBe(`geniro ${ed25519Line('B'.repeat(43))}`);
+    expect(held).toBe(0);
+    const file = args
+      .find((word) => word.startsWith('UserKnownHostsFile='))!
+      .split('"')[1]!;
+    expect(existsSync(file)).toBe(false);
   });
 
   it('shares no agent, screen, ticket or port, whatever the user’s ssh config turns on, and keeps their route and key', async () => {

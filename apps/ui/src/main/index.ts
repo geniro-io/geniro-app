@@ -285,7 +285,7 @@ const machineLinksPush = new MachineLinksPush((message) => {
 });
 /** How this Mac is named in a machine's list of those it lets in. */
 const DEVICE_LABEL = `Geniro on ${hostname().replace(/\.local$/, '')}`;
-const machineKeyring = daemonKeyring(() => supervisor.getHandle());
+const machineKeyring = daemonKeyring(supervisor);
 const machines = new MachinesService({
   machines: () => readSettings().machines,
   save: (list) => {

@@ -8,10 +8,12 @@ export async function askDaemon(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
+  headers: Record<string, string> = {},
 ): Promise<unknown> {
   const response = await fetch(`http://${handle.host}:${handle.port}${path}`, {
     method,
     headers: {
+      ...headers,
       authorization: `Bearer ${handle.token}`,
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },

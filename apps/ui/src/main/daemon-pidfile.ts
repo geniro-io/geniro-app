@@ -138,6 +138,8 @@ export interface DaemonInfo {
   host: string;
   port: number;
   token: string;
+  /** Main's own, beside {@link token}; no handle carries it to a window. Null from a daemon that has none. */
+  mainToken: string | null;
   version: string;
   /** The entry script the running daemon started from, as it looked then. */
   entry: DaemonEntryStamp;
@@ -241,6 +243,7 @@ export function parseDaemonInfo(raw: unknown): DaemonInfo | null {
       host: v.host,
       port: v.port,
       token: v.token,
+      mainToken: typeof v.mainToken === 'string' ? v.mainToken : null,
       version: v.version,
       entry,
       pidStartedAtMs: v.pidStartedAtMs,

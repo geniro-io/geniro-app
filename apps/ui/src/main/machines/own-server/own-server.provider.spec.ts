@@ -92,7 +92,7 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
         state.kept.add(id);
         return { id, publicKey: `ssh-ed25519 ${id}` };
       },
-      load: async () => undefined,
+      hold: async () => ({ socket: '/agent', end: () => undefined }),
       delete: async (id) => {
         state.kept.delete(id);
       },

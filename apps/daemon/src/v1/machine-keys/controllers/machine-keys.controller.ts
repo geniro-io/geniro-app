@@ -10,20 +10,22 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import { MainOnlyGuard } from '../../../auth/main-only.guard';
 import {
+  MachineKeyAgentDto,
+  MachineKeyAgentParamsDto,
   MachineKeyDto,
   MachineKeyLoadDto,
   MachineKeyParamsDto,
 } from '../dto/machine-keys.dto';
-import type { MachineKey } from '../machine-keys.types';
+import type { MachineKey, MachineKeyAgent } from '../machine-keys.types';
 import { MachineKeys } from '../services/machine-keys.service';
 
 /** For Electron main alone, which runs `ssh`. No answer carries a key's private half. */
 @Controller('v1/machines/keys')
 @ApiTags('machines')
 @ApiBearerAuth()
-@UseGuards(DesktopOnlyGuard)
+@UseGuards(MainOnlyGuard)
 export class MachineKeysController {
   constructor(private readonly keys: MachineKeys) {}
 
@@ -34,11 +36,18 @@ export class MachineKeysController {
     return this.keys.create();
   }
 
-  @Post('load')
-  @HttpCode(204)
-  @ApiOperation({ operationId: 'loadMachineKey' })
-  load(@Body() body: MachineKeyLoadDto): Promise<void> {
+  @Post('agents')
+  @ApiOperation({ operationId: 'startMachineKeyAgent' })
+  @ZodResponse({ status: 201, type: MachineKeyAgentDto })
+  load(@Body() body: MachineKeyLoadDto): Promise<MachineKeyAgent> {
     return this.keys.load(body);
+  }
+
+  @Delete('agents/:agentId')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'endMachineKeyAgent' })
+  end(@Param() { agentId }: MachineKeyAgentParamsDto): void {
+    this.keys.end(agentId);
   }
 
   @Delete(':keyId')

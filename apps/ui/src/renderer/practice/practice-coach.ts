@@ -1,4 +1,5 @@
 import type { PracticeStepId } from '../../shared/contracts';
+import { NEW_SETUP_LABEL } from '../chats/new-chat-button';
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
 import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
 
@@ -96,7 +97,7 @@ function rowTarget(runId: string, title: string): CoachTarget | null {
     return {
       element: button,
       reveal: row,
-      text: `Open the menu of “${title}”: press ⋯, or right-click the thread.`,
+      text: `Open the menu of “${title}”: press ⋯, or right-click the chat.`,
     };
   }
   return row === null
@@ -117,8 +118,7 @@ function tourTarget(name: string): HTMLElement | null {
   return firstVisible(`[data-tour="${name}"]`);
 }
 
-const CONFIG_PROJECT_FIELD =
-  '[aria-label="Project this configuration binds its runs to"]';
+const CONFIG_PROJECT_FIELD = '[aria-label="Project of this setup"]';
 
 const RUN_CONFIG = '[data-tour="project-run-config"]';
 
@@ -187,23 +187,23 @@ function configTarget(
     return { element: save, text: 'Press Done to save it.' };
   }
   return (
-    option(['New configuration…'], 'Choose New configuration….') ??
+    option([NEW_SETUP_LABEL], `Choose ${NEW_SETUP_LABEL}.`) ??
     tourStep('new-chat-menu', 'Open the arrow beside New chat.') ??
     navTarget('chats')
   );
 }
 
-/** The way onto the sample project's page: its card in the gallery, else Projects. */
+/** The way onto the sample project's page: its row in the list, else Projects. */
 function intoProject(projectName: string | null): CoachTarget | null {
   if (projectName === null) {
     return navTarget('projects');
   }
-  const card = firstVisible(
-    `[data-slot="library-card"] [aria-label="${CSS.escape(`Open ${projectName}`)}"]`,
+  const row = firstVisible(
+    `[data-slot="project-library"] [aria-label="${CSS.escape(`Open ${projectName}`)}"]`,
   );
-  return card === null
+  return row === null
     ? navTarget('projects')
-    : { element: card, text: `Open “${projectName}”.` };
+    : { element: row, text: `Open “${projectName}”.` };
 }
 
 function teamTarget(
@@ -221,7 +221,7 @@ function teamTarget(
   return chooser !== null
     ? {
         element: chooser,
-        text: 'Open Works here by default and pick a team.',
+        text: 'Under Who does the work, pick a team.',
       }
     : intoProject(context.projectName);
 }
@@ -260,7 +260,7 @@ export function coachFallbackText(
       ? 'Open Projects.'
       : `Open “${context.projectName}” in Projects.`;
   }
-  return `Open Chats and find “${context.title ?? 'the sample thread'}” in the list.`;
+  return `Open Chats and find “${context.title ?? 'the sample chat'}” in the list.`;
 }
 
 /**
@@ -321,7 +321,7 @@ export function coachTarget(
   return (
     option(
       ['New group…'],
-      'Choose New group… to make a group with this thread in it.',
+      'Choose New group… to make a group with this chat in it.',
     ) ??
     option(['Move to group'], 'Choose Move to group.') ??
     rowTarget(runId, title)

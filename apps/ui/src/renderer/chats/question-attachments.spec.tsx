@@ -174,7 +174,7 @@ describe('QuestionAttachments compact variant', () => {
 
     act(() => cards()[0]?.click());
     const close = [...document.querySelectorAll('button')].find(
-      (button) => button.getAttribute('aria-label') === 'Close',
+      (button) => button.getAttribute('aria-label') === 'Back',
     );
     act(() => close?.click());
 

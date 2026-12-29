@@ -174,7 +174,7 @@ describe('RunTaskDialog when the folder check fails', () => {
       false,
     );
 
-    expect(text).toContain("Geniro's background service isn't answering");
+    expect(text).toContain("Geniro isn't responding");
     expect(text).not.toContain('Failed to fetch');
   });
 
@@ -463,8 +463,8 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
       aTask({ createWorktree: true }),
     );
 
-    expect(dialog().textContent).toContain('In a worktree');
-    expect(dialog().textContent).not.toContain('In the folder itself');
+    expect(dialog().textContent).toContain('In a separate copy');
+    expect(dialog().textContent).not.toContain('which is not a git repository');
     pressRun('Run task');
 
     expect(onRun).toHaveBeenCalledWith('', false);

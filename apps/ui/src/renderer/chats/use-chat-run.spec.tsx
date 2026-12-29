@@ -630,7 +630,7 @@ describe('useChatRun', () => {
 
     const shown = stripMessageOf(harness.state().error ?? '');
     expect(shown.message).toBe(
-      "Couldn't load your chats: Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+      "Couldn't load your chats: Geniro isn't responding. It usually comes back by itself; try again in a moment.",
     );
     expect(shown.detail).toBe(
       'daemon GET /v1/chats failed (no answer): Failed to fetch',
@@ -4444,7 +4444,7 @@ describe('useChatRun — jumping to a hit outside the loaded window', () => {
     await act(async () => {
       await harness.state().loadAround(2000);
     });
-    expect(said()).toContain('load that part of the thread');
+    expect(said()).toContain('load that part of the chat');
 
     await act(async () => {
       await harness.state().returnToTail();

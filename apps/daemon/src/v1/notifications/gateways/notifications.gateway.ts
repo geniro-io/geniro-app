@@ -581,7 +581,7 @@ export class NotificationsGateway
       error: (err: unknown) =>
         this.logger.error(`MCP registry event bus errored: ${String(err)}`),
     });
-    // Settings → Search re-reads the status on it; it carries only why.
+    // Settings → Knowledge and search re-reads the status on it; it carries only why.
     this.embeddingsSubscription = this.embeddings?.changes().subscribe({
       next: (change) => {
         try {

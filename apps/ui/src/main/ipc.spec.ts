@@ -16,7 +16,7 @@ import type { DaemonSupervisor } from './daemon-supervisor';
 import type * as gitChangesModule from './git-changes';
 import { lineMeasurementFlush } from './line-measurement-flush';
 import { markMachineContents } from './machines/own-windows';
-import { appNotificationLog } from './notifications/notification-log';
+import { appPermissionAnswer } from './notifications/notification-permission';
 import type { PullRequestMerger } from './pull-request-merge';
 import { answerRemotely, REMOTE_ANSWER_GRACE_MS } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
@@ -199,7 +199,7 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('electron', () => ({
-  app: { getPath: mocks.getPath },
+  app: { getPath: mocks.getPath, getSystemLocale: () => 'en-US' },
   dialog: {
     showOpenDialog: vi.fn(),
     showSaveDialog: vi.fn(),
@@ -1626,7 +1626,7 @@ describe('registerIpc startTaskRun', () => {
     expect(result).toEqual({
       ok: false,
       error:
-        "Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+        "Geniro isn't responding. It usually comes back by itself; try again in a moment.",
     });
     expect(cardStarts.startCardPress).not.toHaveBeenCalled();
   });
@@ -1976,20 +1976,19 @@ describe('registerIpc daemon start and the autopilot', () => {
     expect(told).toEqual(['starting', 'started', 'starting', 'failed']);
   });
 
-  it('tells every window and every paired device that the notification log moved', () => {
-    const onChange = vi.spyOn(appNotificationLog, 'onChange');
+  it('tells every window that macOS answered, and keeps the answer from a paired device', () => {
+    const onChange = vi.spyOn(appPermissionAnswer, 'onChange');
     onTestFinished(() => onChange.mockRestore());
-    const notificationLogChanged = vi.fn();
-    register(
-      () => Promise.resolve(daemonHandle),
-      undefined,
-      () => ({ notificationLogChanged }) as unknown as RemoteAccess,
-    );
+    const registry = register(() => Promise.resolve(daemonHandle));
 
     onChange.mock.lastCall![0]();
 
-    expect(mocks.sendToWindow).toHaveBeenCalledWith(IPC.onNotificationLog);
-    expect(notificationLogChanged).toHaveBeenCalledOnce();
+    expect(mocks.sendToWindow).toHaveBeenCalledWith(
+      IPC.onNotificationPermission,
+    );
+    expect(registry.get(IPC.getNotificationPermission)?.policy.remote).toBe(
+      'deny',
+    );
   });
 
   it('sweeps the autopilot when the window asks, a channel a paired device may not call', async () => {

@@ -43,10 +43,8 @@ function type(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-const button = (el: HTMLElement, text: string): HTMLButtonElement =>
-  [...el.querySelectorAll('button')].find((node) =>
-    (node.textContent ?? '').includes(text),
-  ) as HTMLButtonElement;
+const labelled = <T extends HTMLElement>(el: HTMLElement, name: string): T =>
+  el.querySelector<T>(`[aria-label="${name}"]`)!;
 
 describe('TaskBlockersEditor', () => {
   it('lists each blocker with its key and title, and removes one', () => {
@@ -67,14 +65,12 @@ describe('TaskBlockersEditor', () => {
     ).toEqual(['GEN-1design system', 'GEN-2part 1']);
 
     act(() => {
-      (
-        el.querySelector('[aria-label="Stop waiting on GEN-1"]') as HTMLElement
-      ).click();
+      labelled(el, 'Do not start after GEN-1').click();
     });
     expect(onChange).toHaveBeenCalledWith(['b']);
   });
 
-  it('offers only cards not already blocking, narrowed by key or title, and adds the pick', () => {
+  it('lists the project’s cards with the blocking ones checked, narrowed by key or title, and adds the pick', () => {
     const onChange = vi.fn();
     const el = render(
       <TaskBlockersEditor
@@ -86,22 +82,26 @@ describe('TaskBlockersEditor', () => {
     );
 
     act(() => {
-      button(el, 'Add').click();
+      labelled(el, 'Add a task to start after').click();
     });
-    const options = () =>
-      [...el.querySelectorAll('[role="option"]')].map((o) => o.textContent);
-    expect(options()).toEqual(['GEN-2part 1', 'GEN-3docs']);
+    const options = () => [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ];
+    expect(
+      options().map((o) => [o.textContent, o.getAttribute('aria-selected')]),
+    ).toEqual([
+      ['GEN-1design system', 'true'],
+      ['GEN-2part 1', 'false'],
+      ['GEN-3docs', 'false'],
+    ]);
 
     act(() => {
-      type(
-        el.querySelector('input[aria-label="Find a card to wait on"]')!,
-        'gen-3',
-      );
+      type(labelled(document.body, 'Find a task…'), 'gen-3');
     });
-    expect(options()).toEqual(['GEN-3docs']);
+    expect(options().map((o) => o.textContent)).toEqual(['GEN-3docs']);
 
     act(() => {
-      (el.querySelector('[role="option"]') as HTMLElement).click();
+      options()[0]!.click();
     });
     expect(onChange).toHaveBeenCalledWith(['a', 'c']);
   });

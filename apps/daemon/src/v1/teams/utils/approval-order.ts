@@ -1,3 +1,7 @@
+import {
+  CHAT_DEFAULT_APPROVAL,
+  type ChatApprovalMode,
+} from '../../agents/chat.types';
 import type { ApprovalMode, TeamMember } from '../teams.types';
 
 /** From the mode that asks most to the one that asks nothing. */
@@ -7,6 +11,12 @@ const ORDER: readonly ApprovalMode[] = [
   'autoReview',
   'auto',
 ];
+
+/** A chat's approval mode as a member's (user decision: new agents ask as the chat does). */
+export function memberApprovalOf(mode: ChatApprovalMode | null): ApprovalMode {
+  const chat = mode ?? CHAT_DEFAULT_APPROVAL;
+  return chat === 'plan' ? 'ask' : chat;
+}
 
 export function stricterApproval(
   a: ApprovalMode,

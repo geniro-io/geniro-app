@@ -15,7 +15,9 @@ import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useSecondClock } from '../components/use-second-tick';
 import { formatDuration } from '../stats/stats-format';
+import { startsAfter } from './blocked-words';
 import { blockerName, unfinishedBlockers } from './task-blockers';
+import { PILL_CLASS } from './task-parts';
 import { isClosed } from './task-status';
 
 /** The one thing a row says at its right edge. */
@@ -123,9 +125,18 @@ function WorkedFor({ since }: { since: string }): React.JSX.Element {
 }
 
 const QUIET_CLASS =
-  'inline-flex min-w-0 items-center gap-[5px] whitespace-nowrap text-[12px] text-muted-foreground';
-const LIVE_CLASS =
-  'inline-flex items-center gap-[6px] whitespace-nowrap text-[12px] text-info';
+  'inline-flex min-w-0 items-center gap-[5px] whitespace-nowrap text-[12px] text-muted-foreground max-sm:text-[13px]';
+/** Work that goes on: a spinner and its word. */
+export const LIVE_CLASS =
+  'inline-flex items-center gap-[6px] whitespace-nowrap text-[12px] text-info max-sm:text-[13px]';
+/** The size of a state's tag at a row's edge. */
+export const TAG_CLASS =
+  'h-[20px] px-[7px] text-[12px] max-sm:h-[22px] max-sm:text-[13px]';
+
+/** The Inbox's word on a task: a failed one says so, its button is what tries again. */
+export function needWord(word: string): string {
+  return word === 'Retry' ? 'Failed' : word;
+}
 
 export function RowStateMark({
   state,
@@ -144,12 +155,20 @@ export function RowStateMark({
           variant="type"
           hue={state.word === 'Retry' ? 'crimson' : 'caramel'}
           title={state.text ?? undefined}
-          className="h-[20px] px-[7px] text-[12px]">
-          {state.word}
+          className={TAG_CLASS}>
+          {needWord(state.word)}
         </Tag>
       );
     case 'unopened':
-      return <WaitsDot label="Finished, not opened yet" />;
+      return (
+        <Tag
+          variant="type"
+          hue="sky"
+          title="Finished, not opened yet"
+          className={TAG_CLASS}>
+          New result
+        </Tag>
+      );
     case 'working':
       return (
         <span className={LIVE_CLASS} title="An agent is working on it">
@@ -166,7 +185,7 @@ export function RowStateMark({
       );
     case 'cannot-start':
       return (
-        <span className={QUIET_CLASS} title={state.reason}>
+        <span className={PILL_CLASS} title={state.reason}>
           <TriangleAlert className="size-[12px] shrink-0" aria-hidden />
           Can’t start
         </span>
@@ -174,9 +193,9 @@ export function RowStateMark({
     case 'waits': {
       const names = state.for.map((blocker) => blockerName(taskKey, blocker));
       return (
-        <span className={QUIET_CLASS} title={`Waits for ${names.join(', ')}`}>
+        <span className={cn(PILL_CLASS, 'shrink')} title={startsAfter(names)}>
           <Lock className="size-[12px] shrink-0" aria-hidden />
-          <span className="min-w-0 truncate">{names[0]}</span>
+          <span className="min-w-0 truncate">After {names[0]}</span>
           {names.length > 1 ? ` +${names.length - 1}` : null}
         </span>
       );
@@ -198,7 +217,7 @@ export function rowStateWords(
 ): string | null {
   switch (state?.kind) {
     case 'word':
-      return `needs you: ${state.word}`;
+      return `needs you: ${needWord(state.word)}`;
     case 'unopened':
       return 'finished, not opened yet';
     case 'working':
@@ -208,7 +227,9 @@ export function rowStateWords(
     case 'cannot-start':
       return `can’t start: ${state.reason}`;
     case 'waits':
-      return `waits for ${state.for.map((blocker) => blockerName(taskKey, blocker)).join(', ')}`;
+      return startsAfter(
+        state.for.map((blocker) => blockerName(taskKey, blocker)),
+      );
     case 'merged':
     case undefined:
       return null;

@@ -79,12 +79,14 @@ function mount({
   inherited,
   onChange = vi.fn(),
   allowCustom = false,
+  look,
 }: {
   value: AgentModelChoice;
   agentsApi: DaemonApis['agents'];
   inherited?: InheritedModelSettings;
   onChange?: (next: AgentModelChoice) => void;
   allowCustom?: boolean;
+  look?: 'row';
 }): void {
   root = openRoot().root;
   act(() => {
@@ -98,6 +100,7 @@ function mount({
         recentConfigDirs={{}}
         configProfiles={[]}
         allowCustom={allowCustom}
+        {...(look === undefined ? {} : { look })}
         {...(inherited === undefined ? {} : { inherited })}
       />,
     );
@@ -177,10 +180,12 @@ describe('ChoiceModelSettings — a stored id the CLI lists under an alias', () 
     { id: 'opus', label: 'Opus', resolvedModel: 'claude-opus-5-5' },
   ];
 
-  it('shows the alias, ticks it and draws no free-text field', async () => {
+  it('names it as the alias does, draws no free-text field and saves the alias once it is pressed', async () => {
+    const onChange = vi.fn();
     mount({
       value: { ...OWN, model: 'claude-opus-5-5', contextWindow: null },
       agentsApi: agentsListing(ALIASED),
+      onChange,
       allowCustom: true,
     });
     await flush();
@@ -188,10 +193,17 @@ describe('ChoiceModelSettings — a stored id the CLI lists under an alias', () 
     expect(
       document.body.querySelector('[aria-label="Custom model id"]'),
     ).toBeNull();
+    expect(
+      document.body.querySelector('[data-menu-trigger]')?.textContent,
+    ).toContain('Opus');
     openModelChip();
     press(settingRow('Model'));
-    expect(valueRow('Opus').getAttribute('aria-selected')).toBe('true');
     expect(valueRow('Custom…').getAttribute('aria-selected')).not.toBe('true');
+
+    press(valueRow('Opus'));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'opus' }),
+    );
   });
 
   it('keeps the free-text field for an id no listed model runs as', async () => {
@@ -206,6 +218,25 @@ describe('ChoiceModelSettings — a stored id the CLI lists under an alias', () 
       '[aria-label="Custom model id"]',
     );
     expect(field?.value).toBe('claude-experimental-9');
+  });
+
+  it('names such an id once on a settings row, and opens its field on Custom…', async () => {
+    mount({
+      value: { ...OWN, model: 'claude-experimental-9', contextWindow: null },
+      agentsApi: agentsListing(ALIASED),
+      allowCustom: true,
+      look: 'row',
+    });
+    await flush();
+    const field = (): HTMLInputElement | null =>
+      document.body.querySelector('[aria-label="Custom model id"]');
+    expect(field()).toBeNull();
+
+    openModelChip();
+    press(settingRow('Model'));
+    press(valueRow('Custom…'));
+    expect(field()?.value).toBe('claude-experimental-9');
+    expect(document.activeElement).toBe(field());
   });
 });
 

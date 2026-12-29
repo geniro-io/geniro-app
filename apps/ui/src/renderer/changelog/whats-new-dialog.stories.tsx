@@ -64,7 +64,7 @@ const meta = {
   args: {
     open: true,
     releases: RELEASES,
-    since: '1.349.4',
+    changes: 23,
     current: '1.350.1',
     onClose: () => undefined,
     onOpenFullChangelog: () => undefined,
@@ -74,18 +74,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** After an update: the range on top, every change in it, newest first. */
-export const AfterUpdate: Story = {};
+/** Releases without a note: the newest one's first change stands for the update. */
+export const WithoutANote: Story = {};
 
-/** The first version a profile sees: no range, only this version's notes. */
-export const FirstVersion: Story = {
-  args: {
-    since: null,
-    releases: RELEASES.slice(0, 1),
-  },
-};
-
-/** A stable release with its hand-written note: the note on top, then its changes folded by kind, then the older releases as before. */
+/** A stable release with its note: the note's first highlight. */
 export const WithReleaseNote: Story = {
   args: {
     current: '1.351.0',

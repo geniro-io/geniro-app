@@ -1,4 +1,3 @@
-import { ArrowUpRight, Check } from 'lucide-react';
 import { useContext } from 'react';
 
 import { parsePullRequestUrl } from '../../shared/pull-request-ref';
@@ -11,6 +10,7 @@ import {
   TranscriptCardBody,
   TranscriptCardFooter,
 } from '../components/transcript-card';
+import { OpenChatButton } from './attention-frame';
 import { InboxCardStatus } from './inbox-card-parts';
 import { itemAuthorOf } from './inbox-words';
 
@@ -30,10 +30,10 @@ export function UserItemCard({
       <TranscriptCardBody className="flex flex-col gap-[8px] pt-[12px]">
         <InboxCardStatus
           kind="item"
-          text={itemAuthorOf(item)}
+          text={`My to-dos · ${itemAuthorOf(item)}`}
           at={item.createdAt}
         />
-        <p className="text-[16.5px] leading-snug font-semibold wrap-anywhere whitespace-pre-wrap text-foreground">
+        <p className="text-[15px] leading-snug font-semibold wrap-anywhere whitespace-pre-wrap text-foreground">
           {item.text}
         </p>
         {pullRequest === null ? null : (
@@ -49,30 +49,23 @@ export function UserItemCard({
           </div>
         )}
       </TranscriptCardBody>
-      <TranscriptCardFooter className="flex-col flex-nowrap items-stretch">
-        <div className="flex min-w-0">
-          <ThreadActionButton
-            slot="user-item-done"
-            form="block"
-            label={`Mark “${item.text}” done`}
-            title="Close this item"
-            icon={<Check aria-hidden="true" />}
-            onClick={() => onClose(item)}>
-            Done
-          </ThreadActionButton>
-        </div>
+      <TranscriptCardFooter>
+        <ThreadActionButton
+          slot="user-item-done"
+          form="main"
+          label={`Mark “${item.text}” done`}
+          title="Close this item"
+          onClick={() => onClose(item)}>
+          Done
+        </ThreadActionButton>
         {runId === null || open === null ? null : (
-          <div className="flex min-w-0 gap-[8px]">
-            <ThreadActionButton
-              slot="user-item-go"
-              form="stacked"
-              label="Go to its thread"
-              title="Go to this item's thread in Chats"
-              icon={<ArrowUpRight aria-hidden="true" />}
-              onClick={() => open(runId)}>
-              Go to thread
-            </ThreadActionButton>
-          </div>
+          <span className="ml-auto flex">
+            <OpenChatButton
+              slot="user-item"
+              title="its chat"
+              onOpen={() => open(runId)}
+            />
+          </span>
         )}
       </TranscriptCardFooter>
     </TranscriptCard>

@@ -28,14 +28,14 @@ export const OnSettings: Story = {
   args: { view: 'settings' },
 };
 
-export const OnMoreView: Story = {
-  args: { view: 'more' },
+export const OnKnowledge: Story = {
+  args: { view: 'knowledge' },
 };
 
-export const MoreCountsWhatItHolds: Story = {
+export const CountsAWholeSection: Story = {
   args: {
     view: 'chats',
-    counts: { projects: 2, stats: 1, chats: 4 },
+    counts: { knowledge: 2, mcp: 1, chats: 4 },
   },
 };
 

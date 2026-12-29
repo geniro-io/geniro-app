@@ -405,11 +405,9 @@ export class Run extends TimestampsEntity {
    *
    * Its own column rather than joined into {@link customInstructions}, because
    * the two have different owners and different lifetimes. That column is the
-   * USER's standing text, and `POST /v1/chats/forget-custom-instructions`
-   * exists to purge it — a purge that must not take a task run's label block
-   * and report ask with it. And this one is REFRESHED when a card is continued
-   * in its existing thread (`TaskRunsService.resume`), so a label instruction
-   * edited or added since the first press reaches the next turn; the user's own
+   * USER's standing text. This one is REFRESHED when a card is continued in its
+   * existing thread (`TaskRunsService.resume`), so a label instruction edited
+   * or added since the first press reaches the next turn; the user's own
    * snapshot is never re-read that way.
    *
    * Composed onto the turn right after {@link customInstructions}
@@ -531,10 +529,8 @@ export class Run extends TimestampsEntity {
    *
    * Its own column beside {@link taskInstructions} rather than folded into it,
    * because the two describe different jobs and a run is only ever one of
-   * them; and NOT folded into {@link customInstructions} for that field's own
-   * reason — `POST /v1/chats/forget-custom-instructions` purges the user's
-   * text, and a purge that also erased which file this agent edits would leave
-   * it editing nothing.
+   * them; and NOT folded into {@link customInstructions}, which is the user's
+   * own text.
    *
    * SNAPSHOTTED rather than re-derived per turn, on `customInstructions`'
    * terms: `AgentAdapter.sessionKey` hashes it, so a brief that changed under
@@ -1097,13 +1093,20 @@ export class Run extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   teamChild: string | null = null;
 
-  /** The name the {@link teamChild} or the saved agent had when this run started; what a deleted one is still called. */
+  /** The name the {@link teamChild} or the saved agent had when this run started (the manager's follows its file); what a deleted one is still called. */
   @Property({ type: 'string', nullable: true })
   workerName: string | null = null;
 
   /** The saved agent this chat works as, or that a card named, when it runs one. */
   @Property({ type: 'string', nullable: true })
   agentId: string | null = null;
+
+  /**
+   * JSON `RunAgentCopy`: what a plain chat with a saved agent keeps of its
+   * file, followed before each turn; null for every other run.
+   */
+  @Property({ type: 'text', nullable: true })
+  agentCopy: string | null = null;
 
   /**
    * JSON `RunJoinedAgent[]`: the saved agents that joined this run while it

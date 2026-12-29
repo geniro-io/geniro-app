@@ -173,7 +173,7 @@ describe('removalBlocks', () => {
         'Its board and 3 cards, a saved setup, a team of its own',
       ],
       ['team', TEAM, 'Made by the practice for step 6'],
-      ['threads', '3 sample threads', 'and the group “Billing”'],
+      ['threads', '3 sample chats', 'and the group “Billing”'],
       ['folder', 'Sample folder', '…/practice/shop-website'],
     ]);
   });
@@ -191,8 +191,8 @@ describe('removalBlocks', () => {
 
     expect(views.map((view) => [view.id, view.line, view.stays])).toEqual([
       ['team', 'One of your projects uses it', true],
-      ['threads', 'The group “Billing” stays: it holds your threads', false],
-      ['folder', 'One of your threads works in it', true],
+      ['threads', 'The group “Billing” stays: it holds your chats', false],
+      ['folder', 'One of your chats works in it', true],
     ]);
   });
 });

@@ -3,7 +3,33 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type SlotsScenario, slotsScenario } from '../__fixtures__/agent-slots';
 import { ThemePair } from '../__stories__/sheet';
 import { agentSlotsOf, keptSlotsOf } from './agent-slots';
-import { AgentSlotsSection } from './agent-slots-section';
+import { AgentsAtWork, AgentsOnStandby } from './agent-slots-section';
+
+function Both({
+  model,
+  kept,
+}: {
+  model: ReturnType<typeof agentSlotsOf>;
+  kept: ReturnType<typeof keptSlotsOf>;
+}): React.JSX.Element {
+  return (
+    <ThemePair surface="block">
+      <div className="flex w-[20.5rem] flex-col gap-[12px]">
+        <AgentsAtWork
+          slots={model}
+          now={Date.now()}
+          onOpenThread={() => undefined}
+        />
+        <div aria-hidden="true" className="border-t border-border" />
+        <AgentsOnStandby
+          kept={kept}
+          now={Date.now()}
+          onOpenThread={() => undefined}
+        />
+      </div>
+    </ThemePair>
+  );
+}
 
 function Scenario({
   scenario,
@@ -16,21 +42,15 @@ function Scenario({
   const { slots, kept } = slotsScenario(scenario);
   const model = agentSlotsOf(slots.projects, slots.queues);
   return (
-    <ThemePair surface="block">
-      <div className="w-[20.5rem]">
-        <AgentSlotsSection
-          slots={model}
-          kept={keptSlotsOf(
-            keptLimit === undefined
-              ? kept
-              : { ...kept, limit: keptLimit, automatic: false },
-            model,
-          )}
-          now={Date.now()}
-          onOpenThread={() => undefined}
-        />
-      </div>
-    </ThemePair>
+    <Both
+      model={model}
+      kept={keptSlotsOf(
+        keptLimit === undefined
+          ? kept
+          : { ...kept, limit: keptLimit, automatic: false },
+        model,
+      )}
+    />
   );
 }
 
@@ -71,18 +91,7 @@ export const OverCap: Story = {
       queues.set('acme-web', { ...web, cap: 2 });
     }
     const model = agentSlotsOf(slots.projects, queues);
-    return (
-      <ThemePair surface="block">
-        <div className="w-[20.5rem]">
-          <AgentSlotsSection
-            slots={model}
-            kept={keptSlotsOf(kept, model)}
-            now={Date.now()}
-            onOpenThread={() => undefined}
-          />
-        </div>
-      </ThemePair>
-    );
+    return <Both model={model} kept={keptSlotsOf(kept, model)} />;
   },
 };
 

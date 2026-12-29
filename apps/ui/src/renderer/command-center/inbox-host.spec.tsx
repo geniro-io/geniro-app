@@ -20,7 +20,7 @@ import type { DaemonClient } from '../daemon-client';
 import type * as remoteSessionModule from '../remote/remote-session';
 import { ACTION_GUARD_MS } from './attention-gallery';
 import { InboxHost } from './inbox-host';
-import { createInboxStore, type InboxStore } from './inbox-store';
+import { createInboxStore, type InboxStore, needsYouOf } from './inbox-store';
 import type * as managerDockModule from './manager-dock';
 import type * as useOpenRequestsModule from './use-open-requests';
 import type { OpenRequestsState } from './use-open-requests';
@@ -204,6 +204,7 @@ function boardOf(
     cards,
     manager: null,
     managerAwaiting: null,
+    managerFailed: null,
     pendingStarts: 0,
     generatedAt: null,
     error: null,
@@ -536,9 +537,7 @@ describe('InboxHost — what the cards’ presses reach', () => {
       )!,
     );
 
-    expect(document.body.textContent).toContain(
-      'Could not run the thread again',
-    );
+    expect(document.body.textContent).toContain('Could not run the chat again');
     expect(document.body.textContent).toContain('the chat is busy');
     expect(gallery()).toBeNull();
   });
@@ -646,7 +645,7 @@ describe('InboxHost — what the cards’ presses reach', () => {
     );
   });
 
-  it('goes to a card’s thread from Go to thread, and to the manager for its own question, closing the Inbox', async () => {
+  it('goes to a card’s thread from Open chat, and to the manager for its own question, closing the Inbox', async () => {
     fakes.board = boardOf([finishedCard('run-b')], {
       manager: managerRun({ awaiting: 'question' }),
       managerAwaiting: 'question',
@@ -784,7 +783,8 @@ describe('InboxHost — what the cards’ presses reach', () => {
       ]);
       listRead(['run-b']);
       await draw({ apis });
-      return store.view.get().stack?.projectColor;
+      await openInbox('finished:run-b');
+      return inGallery<HTMLElement>('[data-color]').dataset.color;
     };
 
     expect(await colorOf('shop', 'Shop')).toBe('orange');
@@ -816,7 +816,7 @@ describe('InboxHost — what the cards’ presses reach', () => {
     expect(colors()).toBe('alpha:indigo beta:purple');
   });
 
-  it('closes the Inbox once its last card is dealt with', async () => {
+  it('keeps the window open once its last card is dealt with, until the user closes it', async () => {
     fakes.board = boardOf([finishedCard('run-b')]);
     listRead(['run-b']);
     await draw();
@@ -826,8 +826,17 @@ describe('InboxHost — what the cards’ presses reach', () => {
     act(() => listRead([]));
     await settle();
 
+    expect(gallery()?.textContent).toContain('All done');
+
+    act(() =>
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="attention-gallery-close"]',
+        )!
+        .click(),
+    );
+    await settle();
     expect(store.opening.get()).toBeNull();
-    expect(gallery()).toBeNull();
   });
 });
 
@@ -843,7 +852,7 @@ describe('InboxHost — what it reads', () => {
       requests: [questionRequest('run-q', 'q-1')],
     });
     await draw();
-    expect(setDockBadge).toHaveBeenLastCalledWith(2);
+    expect(setDockBadge).toHaveBeenLastCalledWith(1);
 
     fakes.requests = requestsOf();
     act(() => listRead([]));
@@ -857,14 +866,15 @@ describe('InboxHost — what it reads', () => {
   ])(
     'keeps the Dock’s number while a source %s, and clears it only on an answer of 0',
     async (_case, unread) => {
-      fakes.board = boardOf([finishedCard('run-b')]);
-      listRead(['run-b']);
+      listRead([]);
+      fakes.requests = requestsOf({
+        requests: [questionRequest('run-q', 'q-1')],
+      });
       await draw();
       expect(setDockBadge).toHaveBeenLastCalledWith(1);
       setDockBadge.mockClear();
 
       fakes.requests = requestsOf(unread);
-      act(() => listRead([]));
       await draw();
       expect(setDockBadge).not.toHaveBeenCalled();
 
@@ -874,7 +884,55 @@ describe('InboxHost — what it reads', () => {
     },
   );
 
-  it('keeps an old finish nobody marked in the Inbox, out of the number, until the thread is read', async () => {
+  it('keeps the number everywhere while only what waits for a review could not be read, and says that failure', async () => {
+    fakes.requests = requestsOf({
+      requests: [questionRequest('run-q', 'q-1')],
+    });
+    fakes.waiting = {
+      memories: null,
+      lessons: null,
+      knowledge: null,
+      readFailed: true,
+    };
+    listRead([]);
+    await draw();
+
+    expect(needsYouOf(store.view.get())).toBe(1);
+    expect(setDockBadge).toHaveBeenLastCalledWith(1);
+    expect(store.view.get().failure).toBe(
+      'The items waiting for your review could not be read.',
+    );
+  });
+
+  it('counts the manager’s own failed turn, once, with its reason and Try again, until it is hidden', async () => {
+    const retryChat = vi.fn(async () => undefined);
+    const dismissDone = vi.fn();
+    const failed = boardCard('manager-1', { status: 'failed' });
+    fakes.board = boardOf([], {
+      manager: managerRun({ status: 'failed' }),
+      managerFailed: { ...failed, failure: 'Rate limited.', finishKey: 'f1' },
+    });
+    fakes.notices = noticesOf({ dismissDone });
+    listRead([]);
+    await draw({ apis: { chats: { retryChat } } });
+
+    expect(needsYouOf(store.view.get())).toBe(1);
+    expect(store.view.get().manager?.need?.count).toBe(1);
+    expect(store.view.get().waits).toMatchObject([{ line: 'Rate limited.' }]);
+
+    await openInbox('failed:manager-1');
+    expect(gallery()?.textContent).toContain('Rate limited.');
+    await pastTheGuard();
+    await press(inGallery('[data-slot="inbox-card-retry"]'));
+    expect(retryChat).toHaveBeenCalledWith({
+      runId: 'manager-1',
+      retryChatDto: {},
+    });
+    await press(inGallery('[data-slot="inbox-card-dismiss"]'));
+    expect(dismissDone).toHaveBeenCalledWith('manager-1', null, 'f1');
+  });
+
+  it('keeps an old finish nobody marked in the Inbox, after the unread ones, until the thread is read', async () => {
     const marks = { attentionAt: null, seenAt: null, lastReadRootSeq: null };
     fakes.board = boardOf([
       finishedCard('old', marks),
@@ -892,15 +950,49 @@ describe('InboxHost — what it reads', () => {
     report(['old']);
     await draw();
 
-    const { counts, stack, needs } = store.view.get();
-    expect([counts.needsYou, counts.later]).toEqual([1, 2]);
+    const { counts, stack } = store.view.get();
+    expect([counts.needsYou, counts.later]).toEqual([0, 3]);
     expect(stack?.key).toBe('finished:run-b');
-    expect([...needs.keys()]).toEqual(['run-b']);
-    expect(setDockBadge).toHaveBeenLastCalledWith(1);
+    expect(setDockBadge).toHaveBeenLastCalledWith(0);
 
     act(() => report([]));
     await settle();
-    expect(store.view.get().counts).toMatchObject({ needsYou: 1, later: 1 });
+    expect(store.view.get().counts).toMatchObject({ needsYou: 0, later: 2 });
+  });
+
+  it('names the chats at work, a chat on a monitor and the manager included, and none that rests or asks', async () => {
+    const manager = {
+      id: 'manager',
+      agentKind: 'claude',
+      status: 'running',
+      createdAt: '2026-11-27T09:00:00.000Z',
+    } as unknown as RunDto;
+    const asking = boardCard('asks', { column: 'waiting', status: 'running' });
+    fakes.board = boardOf(
+      [
+        boardCard('runs', { status: 'running', title: 'Fix the login' }),
+        {
+          ...boardCard('watches'),
+          run: { ...boardCard('watches').run, monitorsOpen: 1 },
+        },
+        { ...asking, run: { ...asking.run, awaiting: 'question' } },
+        boardCard('rests'),
+      ],
+      { manager },
+    );
+    await draw();
+
+    expect(
+      store.view.get().working?.map(({ runId, title }) => [runId, title]),
+    ).toEqual([
+      ['manager', 'Manager'],
+      ['runs', 'Fix the login'],
+      ['watches', 'Thread watches'],
+    ]);
+
+    fakes.board = boardOf([], { cards: null });
+    await draw();
+    expect(store.view.get().working).toBeNull();
   });
 
   it('leaves the Dock to the desktop window: a paired phone sends nothing', async () => {

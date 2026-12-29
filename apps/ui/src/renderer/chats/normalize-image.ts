@@ -107,7 +107,8 @@ export interface NormalizedImage {
  *
  * An image already inside both comes back UNTOUCHED — same bytes, same
  * media type — which is the common case and the one where doing nothing is
- * strictly better than re-encoding.
+ * strictly better than re-encoding. A `mediaType` of null is a type the model
+ * does not take (a phone's HEIC photo), which is always re-encoded.
  *
  * PNG first when a resize is needed, because the images being pasted here are
  * screenshots: lossless keeps the text sharp and the alpha channel, and a
@@ -117,7 +118,7 @@ export interface NormalizedImage {
  */
 export async function normalizeImage(
   blob: Blob,
-  mediaType: AttachmentMediaType,
+  mediaType: AttachmentMediaType | null,
   maxBytes: number,
   codec: ImageCodec,
 ): Promise<NormalizedImage> {
@@ -128,7 +129,7 @@ export async function normalizeImage(
       image.height,
       MAX_ATTACHMENT_PIXELS,
     );
-    if (smaller === null && blob.size <= maxBytes) {
+    if (mediaType !== null && smaller === null && blob.size <= maxBytes) {
       return { mediaType, blob };
     }
     const target = smaller ?? { width: image.width, height: image.height };

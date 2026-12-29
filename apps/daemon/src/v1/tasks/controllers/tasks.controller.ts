@@ -105,7 +105,7 @@ export class TasksController {
    * Catch a board up on runs that settled while it was closed.
    *
    * Declared BEFORE the `:taskId` routes so the path is never read as a task
-   * id — the same ordering `forget-custom-instructions` takes on the chat
+   * id — the same ordering `sweep-archived` takes on the chat
    * controller. It answers with the board so one call serves the load.
    */
   @Post('reconcile')

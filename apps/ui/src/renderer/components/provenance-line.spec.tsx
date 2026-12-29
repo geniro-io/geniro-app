@@ -96,7 +96,7 @@ describe('ProvenanceLine', () => {
     );
   });
 
-  it('says a reflection filed it, which agent ran it, and keeps its model in the title', () => {
+  it('says it was learned from a chat, which agent ran it, and keeps its model in the title', () => {
     render(
       memoryEntry({
         source: source({
@@ -106,7 +106,7 @@ describe('ProvenanceLine', () => {
         }),
       }),
     );
-    expect(items()[2]?.textContent).toBe('filed by a reflection (Claude)');
+    expect(items()[2]?.textContent).toBe('learned from a chat (Claude)');
     expect(
       items()[2]?.querySelector('[title]')?.getAttribute('title') ??
         items()[2]?.getAttribute('title'),

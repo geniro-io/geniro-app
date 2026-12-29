@@ -144,6 +144,20 @@ const buttonNamed = (el: HTMLElement, text: string): HTMLButtonElement =>
     (node.textContent ?? '').includes(text),
   ) as HTMLButtonElement;
 
+const worksInTrigger = (el: HTMLElement): HTMLButtonElement =>
+  el.querySelector<HTMLButtonElement>('button[aria-label^="Works in:"]')!;
+function openWorksIn(el: HTMLElement): void {
+  act(() => {
+    worksInTrigger(el).click();
+  });
+}
+const agentTrigger = (el: HTMLElement): HTMLButtonElement | null =>
+  el.querySelector<HTMLButtonElement>('button[aria-label^="Agent:"]');
+const needLine = (el: HTMLElement): string =>
+  el.querySelector('[data-slot="task-need"]')?.textContent ?? '';
+const WORKING = 'An agent is working on it';
+const NEXT_IN_CHAT = 'The next run goes on in its chat.';
+
 /** The panel's ⋯ menu button, wherever the panel is drawn: beside the board or in the popup. */
 const moreButton = (): HTMLButtonElement =>
   document.body.querySelector(
@@ -161,12 +175,6 @@ function pickFromMore(name: string): void {
   });
   act(() => {
     menuRow(name)?.click();
-  });
-}
-/** The Task | Result tab with this label. */
-function openTab(el: HTMLElement, label: string): void {
-  act(() => {
-    buttonNamed(el, label).click();
   });
 }
 /** The confirmation the ⋯ menu's Delete task opens, or null while it is shut. */
@@ -200,29 +208,29 @@ describe('TaskDetail', () => {
       task: { folder: '/elsewhere' },
     });
 
-    expect(el.querySelector('[data-slot="task-folder"]')?.textContent).toBe(
-      '/elsewhere',
-    );
+    openWorksIn(el);
+    expect(
+      document.querySelector('[data-slot="task-folder"]')?.textContent,
+    ).toBe('/elsewhere');
     act(() => {
-      buttonNamed(el, 'Use project folder').click();
+      buttonNamed(document.body, 'Use the project folder').click();
     });
 
     expect(onSave).toHaveBeenCalledWith({ folder: null });
   });
 
-  it('lets a long folder path SHRINK, so the page never scrolls sideways', () => {
-    // jsdom lays nothing out: these classes are what lets the path truncate.
-    const long =
-      '/Users/someone/Library/Application Support/Geniro/worktrees/a-very-long-task-worktree';
-    const el = detailWith({ projectFolder: long, task: { folder: null } });
+  it('lets a long folder name SHRINK, so the page never scrolls sideways', () => {
+    // jsdom lays nothing out: these classes are what lets the name truncate.
+    const long = '/Users/someone/code/a-very-long-task-worktree-folder-name';
+    const el = detailWith({ task: { folder: long } });
 
-    const folder = el.querySelector<HTMLElement>('[data-slot="task-folder"]')!;
-    for (const box of [folder, folder.querySelector('button')!]) {
-      const classes = box.className.split(/\s+/);
-      expect(classes).toContain('shrink');
-      expect(classes).not.toContain('shrink-0');
-    }
-    expect(folder.querySelector('span.truncate')).not.toBeNull();
+    const chip = worksInTrigger(el);
+    const classes = chip.className.split(/\s+/);
+    expect(classes).toContain('shrink');
+    expect(classes).not.toContain('shrink-0');
+    expect(chip.querySelector('span.truncate')?.textContent).toContain(
+      'a-very-long-task-worktree-folder-name',
+    );
   });
 
   it('runs the task when there is a handler for it', () => {
@@ -244,7 +252,7 @@ describe('TaskDetail', () => {
     });
 
     expect(buttonNamed(el, 'Running').disabled).toBe(true);
-    expect(el.textContent).toContain('An agent is working this task');
+    expect(needLine(el)).toContain(WORKING);
   });
 
   it('reads a card whose run ended as idle, though it stays in progress until its agent moves it', () => {
@@ -254,9 +262,8 @@ describe('TaskDetail', () => {
       working: false,
     });
 
-    expect(el.textContent).not.toContain('An agent is working this task');
+    expect(el.textContent).not.toContain(WORKING);
     expect(buttonNamed(el, 'Run task').disabled).toBe(false);
-    expect(el.querySelector('[data-slot="result-mark"]')).toBeNull();
   });
 
   it('deletes the card only once its popup confirms', async () => {
@@ -403,7 +410,7 @@ describe('TaskDetail — properties, report and failure', () => {
   ])('reads a failed card %s as failed, saying why', (_label, over, why) => {
     const el = detail({ status: 'failed', ...over });
 
-    expect(el.querySelector('[data-slot="task-failed"]')).not.toBeNull();
+    expect(needLine(el)).toContain('Failed');
     expect(el.textContent).toContain(why);
   });
 });
@@ -420,7 +427,7 @@ describe('the card’s pull requests', () => {
   it('links what the card’s run opened, without opening the thread', () => {
     const el = detail({ pullRequests: [opened] });
 
-    expect(el.textContent).toContain('Pull requests');
+    expect(el.querySelector('[aria-label="Pull requests"]')).not.toBeNull();
     // `gh` is never asked in this environment, so the row renders from the ref
     // alone — which is the arm that has to work: a card whose result vanished
     // because the machine is signed out would be worse than one that links
@@ -500,14 +507,14 @@ describe('status', () => {
     ['desktop', false],
     ['phone', true],
   ])(
-    'shows a failure after everything on the %s page, so the tabs and fields above it stay where they were',
+    'shows a failure after everything on the %s page, so the fields above it stay where they were',
     (_, phone) => {
       if (phone) {
         stubPhoneViewport();
       }
       const el = detailWith({ banner: <p data-failure>Not saved</p> });
       const failure = el.ownerDocument.querySelector('[data-failure]')!;
-      const labels = [...el.ownerDocument.querySelectorAll('span')].find(
+      const labels = [...el.ownerDocument.querySelectorAll('h3')].find(
         (node) => node.textContent === 'Labels',
       )!;
       expect(
@@ -519,11 +526,6 @@ describe('status', () => {
   );
 
   describe('the Agent row', () => {
-    const agentTrigger = (el: HTMLElement): HTMLButtonElement =>
-      el.querySelector<HTMLButtonElement>(
-        '[aria-label="Who works on this task"]',
-      )!;
-
     const project = {
       projectTarget: 'team:review',
       teams: [{ slug: 'review', name: 'Review crew' }],
@@ -535,12 +537,11 @@ describe('status', () => {
         task: { agentKind: null, teamSlug: null },
       });
 
-      expect(agentTrigger(el).textContent).toContain('Review crew');
-      expect(el.textContent).toContain('As the project does');
-      expect(buttonNamed(el, 'Use the project’s')).toBeUndefined();
+      expect(agentTrigger(el)?.textContent).toContain('Review crew');
+      expect(agentTrigger(el)?.title).toBe('Same as project');
     });
 
-    it('shows the EPIC’s worker on a task of one that names none, not the project’s', () => {
+    it('shows the INITIATIVE’s worker on a task of one that names none, not the project’s', () => {
       const el = detailWith({
         ...project,
         teams: [...project.teams, { slug: 'web', name: 'Web crew' }],
@@ -548,8 +549,8 @@ describe('status', () => {
         task: { parent: { id: 'e1', number: 1, title: 'Checkout' } },
       });
 
-      expect(agentTrigger(el).textContent).toContain('Web crew');
-      expect(el.textContent).toContain('As the epic does');
+      expect(agentTrigger(el)?.textContent).toContain('Web crew');
+      expect(agentTrigger(el)?.title).toBe('Same as initiative');
     });
 
     it('offers a way back to the project’s worker, clearing every CLI-bound field', () => {
@@ -561,7 +562,13 @@ describe('status', () => {
       });
 
       act(() => {
-        buttonNamed(el, 'Use the project’s').click();
+        agentTrigger(el)!.click();
+      });
+      // The first row is the project's own worker.
+      act(() => {
+        document.body
+          .querySelector<HTMLElement>('[data-slot="composer-panel-row"]')!
+          .click();
       });
 
       // Every one of them, always. A reset that cleared only the agent would
@@ -615,16 +622,49 @@ describe('TaskDetail — what the page asks the user to do', () => {
     expect(onMove).toHaveBeenCalledWith('done');
   });
 
+  it.each([
+    ['a chat to open', { runId: 'run-7' }],
+    ['no chat', { runId: null }],
+  ])(
+    'never closes a task that asks for a merge in one press, with %s, and still takes Done from its status',
+    (_, over) => {
+      const onMove = vi.fn();
+      const el = show(
+        { status: 'in_review', ...over },
+        {
+          onRun: vi.fn(),
+          onMove,
+          onOpenThread: vi.fn(),
+          state: { kind: 'word', word: 'Merge', text: null },
+        },
+      );
+
+      expect(buttonNamed(el, 'Mark as done')).toBeUndefined();
+
+      act(() => {
+        el.querySelector<HTMLElement>('button[aria-label="Status"]')!.click();
+      });
+      act(() => {
+        menuRow('Done')!.click();
+      });
+      expect(onMove).toHaveBeenCalledWith('done');
+    },
+  );
+
   it('leads to the thread that asks for an answer, rather than to marking it done', () => {
     const onOpenThread = vi.fn();
     const el = show(
       { status: 'in_review', runId: 'run-7' },
-      { need: 'Approve', onOpenThread, onMove: vi.fn() },
+      {
+        state: { kind: 'word', word: 'Approve', text: null },
+        onOpenThread,
+        onMove: vi.fn(),
+      },
     );
 
     expect(buttonNamed(el, 'Mark as done')).toBeUndefined();
     act(() => {
-      buttonNamed(el, 'Approve').click();
+      buttonNamed(el, 'Open chat').click();
     });
 
     expect(onOpenThread).toHaveBeenCalledWith('run-7');
@@ -635,7 +675,7 @@ describe('TaskDetail — what the page asks the user to do', () => {
     const el = show({ status: 'failed', runId: 'run-1' }, { onRun });
 
     act(() => {
-      buttonNamed(el, 'Retry').click();
+      buttonNamed(el, 'Try again').click();
     });
 
     expect(onRun).toHaveBeenCalledTimes(1);
@@ -650,6 +690,29 @@ describe('TaskDetail — what the page asks the user to do', () => {
     expect(onRun).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the chat of a task in review behind its main button, which marks it done', () => {
+    const onOpenThread = vi.fn();
+    const onMove = vi.fn();
+    const el = show(
+      { status: 'in_review', runId: 'run-1' },
+      { onOpenThread, onMove, onRun: vi.fn() },
+    );
+    expect(buttonNamed(el, 'Mark as done')).toBeDefined();
+    expect(buttonNamed(el, 'Open chat')).toBeUndefined();
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="More run actions"]',
+      )!.click();
+    });
+    act(() => {
+      menuRow('Open chat')!.click();
+    });
+
+    expect(onOpenThread).toHaveBeenCalledWith('run-1');
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
   it('cancels a task from the menu', () => {
     const onMove = vi.fn();
     show({ status: 'todo' }, { onMove });
@@ -661,7 +724,7 @@ describe('TaskDetail — what the page asks the user to do', () => {
 
   it.each([
     ['Type', 'Bug', { type: 'bug' }],
-    ['Epic', 'Ship the board', { parentId: 'epic-1' }],
+    ['Initiative', 'Ship the board', { parentId: 'epic-1' }],
   ])('saves the %s the user picks', (name, option, patch) => {
     const onSave = saveSpy();
     const el = show(
@@ -728,43 +791,32 @@ describe('TaskDetail — on a phone', () => {
     expect(onRun).toHaveBeenCalledTimes(1);
   });
 
-  it('opens the card’s thread from the top bar', () => {
-    const onOpenThread = vi.fn();
-    const el = onPhone({ runId: 'run-7' }, { onOpenThread });
-
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        'button[aria-label="Open thread"]',
-      )!.click();
-    });
-
-    expect(onOpenThread).toHaveBeenCalledWith('run-7');
-  });
-
   it('answers a waiting card from the button docked at the foot', () => {
     const onOpenThread = vi.fn();
     const el = onPhone(
       { status: 'in_progress', runId: 'run-7' },
-      { onOpenThread, need: 'Answer', active: true },
+      {
+        onOpenThread,
+        state: { kind: 'word', word: 'Answer', text: null },
+        active: true,
+      },
     );
 
     act(() => {
-      buttonNamed(el, 'Answer').click();
+      buttonNamed(el, 'Open chat').click();
     });
 
     expect(onOpenThread).toHaveBeenCalledWith('run-7');
   });
 
-  it('shows why a card failed on its Result tab', () => {
+  it('shows why a card failed on the phone page', () => {
     const el = onPhone({
       status: 'failed',
       runId: 'run-1',
       report: 'Could not reproduce the crash.',
     });
 
-    openTab(el, 'Result');
-
-    expect(el.querySelector('[data-slot="task-failed"]')).not.toBeNull();
+    expect(needLine(el)).toContain('Failed');
     expect(el.textContent).toContain('Could not reproduce the crash.');
   });
 
@@ -774,7 +826,7 @@ describe('TaskDetail — on a phone', () => {
 
     act(() => {
       el.querySelector<HTMLButtonElement>(
-        '[data-slot="side-sheet-phone-sub"] [data-menu-trigger][aria-label="Status"]',
+        '[data-menu-trigger][aria-label="Status"]',
       )!.click();
     });
     act(() => {
@@ -810,7 +862,7 @@ describe('TaskDetail — the card’s own thread', () => {
     const el = detail({ runId: 'run-7', status: 'in_progress', onOpenThread });
 
     act(() => {
-      buttonNamed(el, 'Open thread').click();
+      buttonNamed(el, 'Open chat').click();
     });
 
     expect(onOpenThread).toHaveBeenCalledWith('run-7');
@@ -925,7 +977,7 @@ describe('TaskDetail — the pull request of the card’s thread', () => {
     });
 
     expect(container!.textContent).toContain(
-      'Fix CI and conflicts in this chat',
+      'Fix failed checks and conflicts in this chat',
     );
     expect(
       container!.querySelector('[data-slot="pull-request-line"]')?.textContent,
@@ -948,16 +1000,16 @@ describe('TaskDetail — the pull request of the card’s thread', () => {
   });
 });
 
-describe('TaskDetail — the Worktree row of a card', () => {
+describe('TaskDetail — the Works in row of a card', () => {
   const openWith = async (
     readTaskWorkplace: DaemonApis['tasks']['readTaskWorkplace'],
-  ): Promise<string> => {
+  ): Promise<void> => {
     await renderCard({
       listChats: async () => [],
       over: { createWorktree: true, workplace: 'folder' },
       tasksApi: { readTaskWorkplace } as unknown as DaemonApis['tasks'],
     });
-    return document.body.textContent ?? '';
+    openWorksIn(container!);
   };
   const answering =
     (cutsWorktrees: boolean): DaemonApis['tasks']['readTaskWorkplace'] =>
@@ -971,14 +1023,15 @@ describe('TaskDetail — the Worktree row of a card', () => {
       workingThreads: [],
     });
   const choice = (): Element | null =>
-    document.querySelector('[aria-label="Worktree for this task"]');
+    document.querySelector('[role="menuitemcheckbox"]');
 
   it('agrees with where the agent works in a folder that is not a git repository', async () => {
-    const panel = await openWith(answering(false));
+    await openWith(answering(false));
 
-    expect(panel).toContain('In the folder itself');
-    expect(panel).toContain('None: the folder is not a git repository');
-    expect(panel).not.toContain('In the current checkout');
+    expect(worksInTrigger(container!).getAttribute('aria-label')).toBe(
+      'Works in: Folder',
+    );
+    expect(document.body.textContent).toContain('it is not a git repository');
     expect(choice()).toBeNull();
   });
 
@@ -1079,9 +1132,7 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
       runs.reconnect();
     });
 
-    expect(bannerOf()?.textContent).toContain(
-      "This task's thread is archived.",
-    );
+    expect(bannerOf()?.textContent).toContain("This task's chat is archived.");
   });
 
   it('reads a team run’s archive as a chat’s, so a card a team works shows its archived thread', async () => {
@@ -1090,25 +1141,18 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
       listTeamRuns: async () => [runRow('run-1', ARCHIVED)],
     });
 
-    expect(bannerOf()?.textContent).toContain(
-      "This task's thread is archived.",
-    );
-    expect(hasButton('Follow the agent')).toBe(false);
+    expect(bannerOf()?.textContent).toContain("This task's chat is archived.");
+    expect(document.body.textContent).not.toContain(WORKING);
   });
 
-  it('says the thread is archived, and offers to open or restore it instead of Follow the agent', async () => {
+  it('says the chat is archived, and offers to open or restore it, not that an agent works', async () => {
     await renderCard({ listChats: async () => [runRow('run-1', ARCHIVED)] });
 
-    expect(bannerOf()?.textContent).toContain(
-      "This task's thread is archived.",
-    );
+    expect(bannerOf()?.textContent).toContain("This task's chat is archived.");
     expect(hasButton('Open archived chat')).toBe(true);
-    expect(hasButton('Restore thread')).toBe(true);
-    expect(hasButton('Follow the agent')).toBe(false);
-    expect(hasButton('Open thread')).toBe(true);
-    expect(document.body.textContent).not.toContain(
-      'An agent is working this task',
-    );
+    expect(hasButton('Restore chat')).toBe(true);
+    expect(hasButton('Open chat')).toBe(true);
+    expect(document.body.textContent).not.toContain(WORKING);
   });
 
   it('flips to the archived state when the archive is announced, and back when it is restored, without a reload', async () => {
@@ -1117,19 +1161,19 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
       listChats: async () => [runRow('run-1', null)],
       runClient: runs.client,
     });
-    expect(hasButton('Follow the agent')).toBe(true);
+    expect(document.body.textContent).toContain(WORKING);
 
     await act(async () => {
       runs.announceRuns([runRow('run-1', ARCHIVED)]);
     });
     expect(bannerOf()).not.toBeNull();
-    expect(hasButton('Follow the agent')).toBe(false);
+    expect(document.body.textContent).not.toContain(WORKING);
 
     await act(async () => {
       runs.announceRuns([runRow('run-1', null)]);
     });
     expect(bannerOf()).toBeNull();
-    expect(hasButton('Follow the agent')).toBe(true);
+    expect(document.body.textContent).toContain(WORKING);
   });
 
   it('opens the archived chat from the banner', async () => {
@@ -1151,28 +1195,22 @@ describe('TaskDetail — a run archived, restored or deleted while the card is o
       unarchiveChat,
     });
 
-    await pressButton('Restore thread');
+    await pressButton('Restore chat');
 
     expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'run-1' });
     expect(bannerOf()).toBeNull();
-    expect(hasButton('Follow the agent')).toBe(true);
+    expect(document.body.textContent).toContain(WORKING);
   });
 
   it('stops following a run the daemon no longer has, and offers to run the card', async () => {
     await renderCard({ listChats: async () => [] });
 
     expect(bannerOf()).toBeNull();
-    expect(hasButton('Follow the agent')).toBe(false);
-    expect(hasButton('Open thread')).toBe(false);
+    expect(document.body.textContent).not.toContain(WORKING);
+    expect(hasButton('Open chat')).toBe(false);
     expect(hasButton('Run task')).toBe(true);
   });
 });
-
-/** The property row a name stands at the left of. */
-const rowNamed = (name: string): HTMLElement | null =>
-  [...document.body.querySelectorAll('span')].find(
-    (node) => node.textContent === name && node.nextElementSibling !== null,
-  )?.parentElement ?? null;
 
 describe('TaskDetail — a card attached to a thread', () => {
   const FOLDER = '/Users/me/code/very/long/thread-folder';
@@ -1194,17 +1232,19 @@ describe('TaskDetail — a card attached to a thread', () => {
       listChats: async () => [threadRun()],
       over: { runAttached: true },
     });
-    const worker = rowNamed('Works on it');
+    const stated = (slot: string): HTMLElement | null =>
+      document.body.querySelector(`[data-slot="${slot}"]`);
+    const worker = stated('task-attached-agent');
 
-    expect(worker?.textContent).toContain('As the attached thread');
+    expect(worker?.title).toBe('Same as in its chat');
     expect(worker?.textContent).toContain('claude');
     expect(worker?.querySelector('button')).toBeNull();
-    expect(rowNamed('Folder')?.textContent).toContain(shortenPath(FOLDER));
-    expect(rowNamed('Folder')?.querySelector('button')).toBeNull();
-    expect(document.body.textContent).toContain('Run continues this thread.');
-    expect(
-      document.body.querySelector('[aria-label="Who works on this task"]'),
-    ).toBeNull();
+    expect(stated('task-attached-folder')?.textContent).toContain(
+      shortenPath(FOLDER),
+    );
+    expect(stated('task-attached-folder')?.querySelector('button')).toBeNull();
+    expect(document.body.textContent).toContain(`${WORKING} in its chat.`);
+    expect(agentTrigger(document.body)).toBeNull();
   });
 
   it.each([
@@ -1221,10 +1261,8 @@ describe('TaskDetail — a card attached to a thread', () => {
         working: false,
       });
 
-      expect(container!.textContent).toContain('Run continues this thread.');
-      expect(container!.textContent).not.toContain(
-        'An agent is working this task',
-      );
+      expect(needLine(container!)).toContain(NEXT_IN_CHAT);
+      expect(container!.textContent).not.toContain(WORKING);
     },
   );
 });
@@ -1254,23 +1292,17 @@ describe('TaskDetail — an attached card whose thread is gone or unread', () =>
         onRunDeleted: () => () => undefined,
       },
     });
-    expect(rowNamed('Works on it')?.textContent).toContain(
-      'As the attached thread',
-    );
+    const attachedMark = (): Element | null =>
+      document.body.querySelector('[title="Same as in its chat"]');
+    expect(attachedMark()).not.toBeNull();
 
     act(() => {
       refile?.([{ ...live, archivedAt: '2026-12-12T10:00:00.000Z' }]);
     });
 
-    expect(rowNamed('Works on it')?.textContent).not.toContain(
-      'As the attached thread',
-    );
-    expect(document.body.textContent).not.toContain(
-      'Run continues this thread.',
-    );
-    expect(
-      document.body.querySelector('[aria-label="Who works on this task"]'),
-    ).not.toBeNull();
+    expect(attachedMark()).toBeNull();
+    expect(document.body.textContent).not.toContain(NEXT_IN_CHAT);
+    expect(agentTrigger(document.body)).not.toBeNull();
   });
 
   it('never says an agent works an attached card whose thread it cannot read', async () => {
@@ -1281,10 +1313,8 @@ describe('TaskDetail — an attached card whose thread is gone or unread', () =>
       working: false,
     });
 
-    expect(document.body.textContent).not.toContain('Follow the agent');
-    expect(document.body.textContent).toContain('Run continues this thread.');
-    expect(document.body.textContent).not.toContain('Working now');
-    expect(document.body.querySelector('[data-slot="result-mark"]')).toBeNull();
+    expect(needLine(document.body)).toContain(NEXT_IN_CHAT);
+    expect(document.body.textContent).not.toContain(WORKING);
   });
 });
 
@@ -1754,7 +1784,7 @@ describe('TaskDetail — typed text that is not on the card yet', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it('opens the editor again on a refused description, and Retry sends it', async () => {
+  it('opens the editor again on a refused description, and Try again sends it', async () => {
     const onSave = vi
       .fn<SaveHandler>()
       .mockResolvedValueOnce('refused')
@@ -1765,7 +1795,7 @@ describe('TaskDetail — typed text that is not on the card yet', () => {
     await leaveField();
 
     expect(editor()!.value).toBe('Typed on a phone');
-    await press('Retry');
+    await press('Try again');
 
     expect(onSave.mock.calls).toEqual([
       [{ description: 'Typed on a phone', expectedDescription: 'Old text' }],
@@ -1900,6 +1930,8 @@ describe('TaskDetail — the run’s own figures', () => {
     });
 
     expect(readChatTotals).toHaveBeenCalledWith({ runId: 'run-1' });
-    expect(container.textContent).toContain('claude · worked 42m · $3.18');
+    expect(
+      container.querySelector('[data-slot="task-facts"]')?.textContent,
+    ).toContain('Worked 42m · $3.18');
   });
 });

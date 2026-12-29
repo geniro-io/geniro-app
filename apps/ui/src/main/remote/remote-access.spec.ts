@@ -203,7 +203,9 @@ describe('RemoteAccess and the public address', () => {
 
     // A tunnel is a FORWARDER: pointed at a port nothing bound, it publishes a
     // URL that answers with a connection error and reads as a broken app.
-    await expect(remoteAccess.startTunnel()).rejects.toThrow(/not listening/i);
+    await expect(remoteAccess.startTunnel()).rejects.toThrow(
+      /Phone access is not on/i,
+    );
   });
 
   it('points the tunnel at the port that actually bound', async () => {
@@ -540,16 +542,12 @@ describe('a paired device’s event stream against a real gateway', () => {
     expect(await late.received(STARTED)).toBe(true);
   });
 
-  it('tells a paired device that the notification log moved, without what it holds', async () => {
+  it('tells a paired device that a machine changed, without what changed', async () => {
     const { remoteAccess, port } = await startGateway();
     const phone = await openEvents(port, { cookie: 'geniro_remote=phone' });
 
-    remoteAccess.notificationLogChanged();
     remoteAccess.machinesChanged();
 
-    expect(await phone.received('event: notification-log\ndata: {}\n\n')).toBe(
-      true,
-    );
     expect(await phone.received('event: machines\ndata: {}\n\n')).toBe(true);
   });
 
@@ -562,15 +560,12 @@ describe('a paired device’s event stream against a real gateway', () => {
       cookie: 'geniro_remote=phone',
       origin: 'http://evil.example',
     });
-    remoteAccess.notificationLogChanged();
     await Promise.all([unpaired.closed, foreign.closed]);
 
     expect(unpaired.status).toBe(401);
     expect(foreign.status).toBe(403);
     expect(unpaired.text()).not.toContain('daemon-starting');
     expect(foreign.text()).not.toContain('daemon-starting');
-    expect(unpaired.text()).not.toContain('notification-log');
-    expect(foreign.text()).not.toContain('notification-log');
   });
 
   it('meets every Origin exactly as the gateway’s other own routes do', async () => {

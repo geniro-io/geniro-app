@@ -99,7 +99,7 @@ export function SessionPicker({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Continue a session"
+      title="Continue a chat from terminal"
       // Wide enough for a row to state its path, which is what replaced the
       // folder-scope control: a leaf name alone ("app", "src") does not
       // identify a project among the several checkouts a machine holds.
@@ -116,7 +116,7 @@ export function SessionPicker({
             take it out of the list rather than squeezing the sentence that
             explains the dialog or the row that filters it. */}
         <p className="shrink-0 text-sm text-muted-foreground">
-          Threads you already have with these CLIs on this machine. Picking one
+          Chats you already have with these agent apps on this Mac. Picking one
           opens it here and carries on where it left off.
         </p>
 
@@ -280,7 +280,9 @@ function SessionRow({
       <button
         type="button"
         disabled={disabled || busy || !resumable}
-        title={resumable ? undefined : 'This CLI recorded no folder for it'}
+        title={
+          resumable ? undefined : 'This agent app recorded no folder for it'
+        }
         onClick={() => onResume(row)}
         className={cn(
           'flex w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left',

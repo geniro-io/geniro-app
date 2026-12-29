@@ -9,10 +9,12 @@ import {
   CardLayoutProvider,
   EVENT_ROW_PEEK_TRIGGER_CLASS,
   EventRow,
+  TITLE_BESIDE_CONTROLS_CLASS,
   TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
   TranscriptCardHeader,
+  WRAPPED_HEAD_CLASS,
 } from './transcript-card';
 
 (
@@ -71,6 +73,32 @@ describe('TranscriptCardHeader', () => {
   }
 
   const chips = <b data-slot="test-chip">chip</b>;
+
+  it('lets only the first line of a docked wrapping title stand beside the dock’s controls on a phone', () => {
+    const docked = (meta?: string): HTMLElement =>
+      headerOf(
+        <CardLayoutProvider value="docked">
+          <TranscriptCardHeader
+            title="Claude asks Geniro to check 2 goals with commands"
+            meta={meta}
+            wrapTitleOnPhone
+          />
+        </CardLayoutProvider>,
+      );
+    const holdsRoom = (header: HTMLElement): boolean =>
+      TITLE_BESIDE_CONTROLS_CLASS.split(' ').every((name) =>
+        header
+          .querySelector('[data-slot="row-text"]')!
+          .classList.contains(name),
+      );
+    const alone = docked();
+    expect(alone.classList.contains(WRAPPED_HEAD_CLASS)).toBe(true);
+    expect(holdsRoom(alone)).toBe(true);
+
+    const besideMeta = docked('2 goals');
+    expect(besideMeta.classList.contains(WRAPPED_HEAD_CLASS)).toBe(false);
+    expect(holdsRoom(besideMeta)).toBe(false);
+  });
 
   it('lets the gallery title row wrap on a phone, the title on line one and the chips under it', () => {
     const header = headerOf(

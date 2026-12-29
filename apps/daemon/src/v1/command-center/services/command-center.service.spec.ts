@@ -14,7 +14,7 @@ import type { ChatService } from '../../agents/services/chat.service';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
 import { STAGE_REMINDER_ROW } from '../../agents/utils/thread-answer';
-import type { Run } from '../../runs/entity/run.entity';
+import { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
 import { commandCenterDb } from '../__tests__/command-center-db';
@@ -537,6 +537,29 @@ describe('CommandCenterService.board', () => {
 
     open('own', 'ask_user_question');
     expect((await service.board()).managerAwaiting).toBe('question');
+  });
+
+  it('hands over the manager’s own chat as a card with the reason once its turn failed, among no threads', async () => {
+    await db.seedRun('manager', { commandCenter: true });
+    expect((await service.board()).managerFailed).toBeNull();
+    const fork = db.em.fork();
+    await fork.nativeUpdate(Run, { id: 'manager' }, { status: 'failed' });
+    await db.seedItem('manager', 1, new Date(now), 'error', {
+      message: 'Rate limited.',
+    });
+
+    const board = await service.board(['some-thread']);
+
+    expect(board.cards).toEqual([]);
+    expect(board.managerFailed).toMatchObject({
+      run: { id: 'manager' },
+      failure: 'Rate limited.',
+      finishKey: expect.any(String),
+    });
+    expect(await service.threadOrManager('manager')).toMatchObject({
+      id: 'manager',
+      status: 'failed',
+    });
   });
 
   it('counts a cardless start the manager asked for that still waits on the user, and no one else’s', async () => {

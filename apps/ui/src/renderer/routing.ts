@@ -13,24 +13,33 @@ import {
  * its own state (`threadRequest`) without a branch per shape.
  */
 export type Route =
-  | { view: 'chats'; runId: string | null }
+  /** `list` asks for the list of chats itself, whatever thread is open. */
+  | { view: 'chats'; runId: string | null; list?: true }
   | { view: 'agents'; agentId: string | null }
   | { view: 'teams'; slug: string | null }
   | { view: 'tasks'; projectId: string | null }
+  | { view: 'initiatives' }
   | { view: 'scheduled'; scheduleId: string | null }
   | { view: 'projects'; projectId: string | null; section?: ProjectSection }
   | { view: 'knowledge'; documentId: string | null }
   | { view: 'mcp'; projectId: string | null }
   | { view: 'command-center' }
-  | { view: 'settings'; section: SettingsSection | null }
-  | { view: 'stats' }
-  | { view: 'more' };
+  | { view: 'settings'; section: SettingsSection | null };
 
 /** The teams view's hash before the rename, still found in saved links. */
 const LEGACY_TEAMS_VIEW = 'workflows';
 
-/** The settings section the MCP servers page was, still named by links in old messages. */
+/** The settings section the Connections page was, still named by links in old messages. */
 const LEGACY_MCP_SECTION = 'mcp';
+
+/** Search by meaning's own section before it joined Knowledge. */
+const LEGACY_SEARCH_SECTION = 'search';
+
+/** The statistics page before it became the Usage section of Settings. */
+const LEGACY_STATS_VIEW = 'stats';
+
+/** The phone's page of the views its tabs left out; every one of them has a place of its own now. */
+const LEGACY_MORE_VIEW = 'more';
 
 /**
  * Decode a hash's id segment, folding a malformed percent-escape into `null`
@@ -47,8 +56,8 @@ function decodeId(raw: string): string | null {
 
 /**
  * Parse a `window.location.hash` into a {@link Route}, or `null` for
- * anything this build does not recognise — an unknown view, a settings/stats
- * hash carrying a stray id segment, or an id segment that fails to decode.
+ * anything this build does not recognise — an unknown view, a hash carrying a
+ * stray id segment, or an id segment that fails to decode.
  * The caller's job on `null` is to leave the app on its current view rather
  * than blank it; this function only reads, it never falls back.
  */
@@ -88,8 +97,6 @@ export function parseRoute(hash: string): Route | null {
         return section === null ? null : { view: 'settings', section };
       }
       default:
-        // `stats` takes no id at all — a stray segment names no route rather
-        // than one this build merely ignores.
         return null;
     }
   }
@@ -103,6 +110,8 @@ export function parseRoute(hash: string): Route | null {
       return { view: 'teams', slug: null };
     case 'tasks':
       return { view: 'tasks', projectId: null };
+    case 'initiatives':
+      return { view: 'initiatives' };
     case 'scheduled':
       return { view: 'scheduled', scheduleId: null };
     case 'projects':
@@ -115,10 +124,10 @@ export function parseRoute(hash: string): Route | null {
       return { view: 'command-center' };
     case 'settings':
       return { view: 'settings', section: null };
-    case 'stats':
-      return { view: 'stats' };
-    case 'more':
-      return { view: 'more' };
+    case LEGACY_STATS_VIEW:
+      return { view: 'settings', section: 'usage' };
+    case LEGACY_MORE_VIEW:
+      return { view: 'chats', runId: null, list: true };
     default:
       return null;
   }
@@ -154,6 +163,9 @@ function projectRoute(
 }
 
 function sectionNamed(name: string): SettingsSection | null {
+  if (name === LEGACY_SEARCH_SECTION) {
+    return 'knowledge';
+  }
   return SETTINGS_SECTIONS.find((section) => section === name) ?? null;
 }
 
@@ -180,8 +192,7 @@ function idOf(route: Route): string | null {
     case 'settings':
       return route.section;
     case 'command-center':
-    case 'stats':
-    case 'more':
+    case 'initiatives':
       return null;
   }
 }

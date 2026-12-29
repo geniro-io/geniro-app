@@ -19,8 +19,8 @@ export function UnofferedApprovalNote({
   return (
     <p
       data-slot={slot}
-      className="m-0 px-[14px] pb-[9px] text-[12px] text-warning">
-      This CLI does not offer “
+      className="m-0 px-[14px] pb-[9px] text-[12px] text-warning max-sm:text-[13px]">
+      This agent app does not offer “
       {MODE_LABELS.find((entry) => entry.value === mode)?.label ?? mode}”, so
       calls on it may stop to ask.
     </p>

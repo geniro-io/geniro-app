@@ -509,10 +509,9 @@ export class TasksService implements OnModuleInit {
    * Put one column's cards in the order a drag left them.
    *
    * Positions are rewritten `0..n-1` over the named cards alone. A card of the
-   * same column the client did not name — another project's, on a board scoped
-   * to one — keeps its own, which leaves every project's internal order intact.
-   * On the every-project board the client names the whole mixed column, so
-   * every project's cards in it are renumbered together.
+   * same column the client did not name — another project's — keeps its
+   * own, which leaves every project's internal order intact. The board writes an
+   * order only while it shows one project.
    * A named card that has left `status` since the drag began is skipped rather
    * than pulled back into a column someone else moved it out of — decided by
    * the database per card, so a move landing mid-reorder keeps its position.
@@ -833,7 +832,7 @@ export class TasksService implements OnModuleInit {
     if (type === 'epic') {
       throw new BadRequestException(
         'EPIC_NO_PARENT',
-        'an epic holds tasks, never another epic',
+        'an initiative holds tasks, never another initiative',
       );
     }
     const epic = await this.taskDao.getById(epicId, em);
@@ -845,7 +844,7 @@ export class TasksService implements OnModuleInit {
     ) {
       throw new BadRequestException(
         'EPIC_INVALID',
-        `there is no open epic ${epicId} on this project's board`,
+        `there is no open initiative ${epicId} on this project's board`,
       );
     }
   }
@@ -865,7 +864,7 @@ export class TasksService implements OnModuleInit {
       ) {
         throw new ConflictException(
           'EPIC_CONVERT_BUSY',
-          'an agent works this task: stop it before making the task an epic',
+          'an agent works this task: stop it before making the task an initiative',
         );
       }
       const board = await this.taskDao.listBoard(task.projectId, em);
@@ -884,7 +883,7 @@ export class TasksService implements OnModuleInit {
     ) {
       throw new BadRequestException(
         'EPIC_HOLDS_TASKS',
-        'an epic with tasks or an approved plan stays an epic',
+        'an initiative with tasks or an approved plan stays an initiative',
       );
     }
   }
@@ -1327,7 +1326,7 @@ export class TasksService implements OnModuleInit {
 function epicCannotWait(): BadRequestException {
   return new BadRequestException(
     'EPIC_CANNOT_WAIT',
-    'an epic waits for nothing and nothing waits for a whole epic: name its tasks. Nothing was saved.',
+    'an initiative waits for nothing and nothing waits for a whole initiative: name its tasks. Nothing was saved.',
   );
 }
 

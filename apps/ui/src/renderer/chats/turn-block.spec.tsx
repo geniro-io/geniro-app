@@ -16,11 +16,13 @@ import {
 } from './new-messages-divider';
 import { RetryContext } from './retry-context';
 import { NestedThreadContext } from './subagent-context';
+import { CollapseToolStepsContext } from './tool-group';
 import { TranscriptEntryView } from './transcript-entry';
 import {
   buildSubagentBlocks,
   buildTurnBlocks,
   groupTranscript,
+  pullFileChangesOutOfGroups,
   type TranscriptEntry,
   transcriptEntryKey,
 } from './transcript-groups';
@@ -341,7 +343,7 @@ describe('TurnBlock identity frame', () => {
   it('draws the agent’s words at the composer’s 16px on a phone', () => {
     renderTurn(false, 'writer');
     const prose = container.querySelector('[data-role="assistant"] > div');
-    expect(prose?.className.split(' ')).toContain('max-sm:text-[16px]');
+    expect(prose?.className.split(' ')).toContain('max-sm:text-[17px]');
   });
 
   it('drops the frame INSIDE a sub-agent enclosure, even in a multi-agent run', () => {
@@ -472,7 +474,7 @@ describe('standalone transcript rows', () => {
   });
 
   it.each([true, false])(
-    'says a delegate’s words are a sub-agent’s (soloAgent=%s)',
+    'says a delegate’s words are a helper’s (soloAgent=%s)',
     (solo) => {
       // Reproduced in the real UI before this existed: five near-identical
       // reviewer openers rendered as flat main-thread prose, indistinguishable
@@ -526,7 +528,7 @@ describe('standalone transcript rows', () => {
       expect(
         delegate.querySelector('[data-role="subagent-label"]'),
       ).not.toBeNull();
-      expect(delegate.textContent).toContain('sub-agent');
+      expect(delegate.textContent).toContain('helper');
 
       // …and the main thread is NOT labelled, or the marker would mean nothing.
       expect(main.getAttribute('data-subagent')).toBeNull();
@@ -713,7 +715,7 @@ describe('a turn end the run owns', () => {
   it('starts at the member blocks’ column when every member is framed', () => {
     renderPass(null);
     const end = container.querySelector('[data-slot="turn-end"]');
-    expect(end?.textContent).toContain('Turn done');
+    expect(end?.textContent).toContain('Done');
     const column = end?.closest<HTMLElement>('[data-slot="member-column"]');
     expect(column).not.toBeNull();
     const frame = container.querySelector<HTMLElement>(
@@ -729,7 +731,7 @@ describe('a turn end the run owns', () => {
   it('stays in the flow when the lead’s own rows sit bare', () => {
     renderPass('writer');
     const end = container.querySelector('[data-slot="turn-end"]');
-    expect(end?.textContent).toContain('Turn done');
+    expect(end?.textContent).toContain('Done');
     expect(end?.closest('[data-slot="member-column"]')).toBeNull();
   });
 });
@@ -1129,6 +1131,7 @@ describe('TurnBlock — the New messages line inside a half-read turn', () => {
               key: transcriptEntryKey(block),
               inside: true,
               from: newFrom,
+              at: '',
             },
             flat: false,
             spaces: [],
@@ -1226,7 +1229,7 @@ describe('TurnBlock — adjacent sub-agents share one block', () => {
     ].filter((shell) =>
       shell
         .querySelector('[data-slot="block-header"]')
-        ?.textContent?.includes('Sub-agents'),
+        ?.textContent?.includes('Helpers'),
     );
   const rowsOf = (group: HTMLElement): (string | null)[] =>
     [...group.querySelectorAll('[data-role="subagent-block"]')].map((row) =>
@@ -1303,6 +1306,7 @@ describe('TurnBlock — adjacent sub-agents share one block', () => {
         key: transcriptEntryKey(turn),
         inside: true,
         from: read.at(-1)!.seq,
+        at: '',
       },
       flat: false,
       spaces: [],
@@ -1320,5 +1324,130 @@ describe('TurnBlock — adjacent sub-agents share one block', () => {
     expect(
       line.compareDocumentPosition(second!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
+  });
+});
+
+describe('TurnBlock — a stretch of work', () => {
+  const call = (
+    id: string,
+    name: string,
+    input: unknown,
+    result = 'ok',
+  ): ChatItem[] => [
+    item('tool_call', { id, name, input }, null),
+    item('tool_result', { id, result }, null),
+  ];
+  const thinking = (): ChatItem =>
+    item('reasoning', { text: 'Which file next?' }, null);
+  const edit = (): ChatItem[] =>
+    call('e1', 'Edit', {
+      file_path: '/proj/a.ts',
+      old_string: 'one',
+      new_string: 'two\nthree',
+    });
+  const work = (): ChatItem[] => [
+    ...call('r1', 'Read', { file_path: '/proj/a.ts' }),
+    thinking(),
+    ...edit(),
+    ...call('b1', 'Bash', { command: 'pnpm test' }),
+  ];
+
+  function renderWork(rows: ChatItem[], collapseSteps = false): void {
+    const grouped = groupTranscript(rows);
+    const entries = buildTurnBlocks(
+      collapseSteps ? grouped : pullFileChangesOutOfGroups(grouped),
+    );
+    act(() => {
+      root.render(
+        <CollapseToolStepsContext.Provider value={collapseSteps}>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView key={index} entry={entry} soloAgent />
+          ))}
+        </CollapseToolStepsContext.Provider>,
+      );
+    });
+  }
+
+  const lines = (): HTMLElement[] => [
+    ...container.querySelectorAll<HTMLElement>(
+      '[data-role="work-run"] > [data-slot="work-line"]',
+    ),
+  ];
+
+  it('says in one line what the turn read, changed and ran, with the lines changed', () => {
+    renderWork(work());
+
+    expect(lines()).toHaveLength(1);
+    expect(
+      lines()[0]!.querySelector('[data-slot="work-line-summary"]')?.textContent,
+    ).toBe('Read 1 file, edited 1, ran 1 command');
+    expect(
+      lines()[0]!.querySelector('[data-slot="work-line-changes"]')?.textContent,
+    ).toBe('+2 −1');
+  });
+
+  it('starts open over a changed file, and the reader’s press closes it', () => {
+    renderWork(work());
+
+    expect(lines()[0]!.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('[data-slot="diff"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-role="tool-group"]')).toHaveLength(
+      3,
+    );
+
+    act(() => lines()[0]!.click());
+    expect(container.querySelector('[data-slot="diff"]')).toBeNull();
+    expect(container.querySelector('[data-role="tool-group"]')).toBeNull();
+    expect(container.querySelector('[data-role="reasoning"]')).toBeNull();
+  });
+
+  it('starts closed over a changed file when every step is asked to start folded', () => {
+    renderWork(work(), true);
+
+    expect(lines()[0]!.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('[data-slot="diff"]')).toBeNull();
+    act(() => lines()[0]!.click());
+    expect(container.querySelector('[data-role="reasoning"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-role="tool-group"]')).toHaveLength(
+      2,
+    );
+  });
+
+  it('starts closed over a stretch that changed nothing', () => {
+    renderWork([
+      ...call('r1', 'Read', { file_path: '/proj/a.ts' }),
+      thinking(),
+      ...call('b1', 'Bash', { command: 'ls' }),
+    ]);
+
+    expect(lines()[0]!.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      lines()[0]!.querySelector('[data-slot="work-line-changes"]'),
+    ).toBeNull();
+  });
+
+  it('breaks the stretch at what stays visible between the steps', () => {
+    renderWork([
+      ...call('r1', 'Read', { file_path: '/proj/a.ts' }),
+      ...call('m1', 'mcp__geniro-run-1__memory_search', { query: 'x' }),
+      ...call('b1', 'Bash', { command: 'ls' }),
+    ]);
+
+    expect(container.querySelector('[data-role="work-run"]')).toBeNull();
+    expect(
+      container.querySelectorAll('[data-role="memory-tool"]'),
+    ).toHaveLength(1);
+    expect(container.querySelectorAll('[data-role="tool-group"]')).toHaveLength(
+      2,
+    );
+  });
+
+  it('keeps one group as its own line rather than folding it twice', () => {
+    renderWork(call('b1', 'Bash', { command: 'ls' }));
+
+    expect(container.querySelector('[data-role="work-run"]')).toBeNull();
+    expect(container.querySelectorAll('[data-slot="work-line"]')).toHaveLength(
+      1,
+    );
   });
 });

@@ -6,13 +6,14 @@ import { createPortal } from 'react-dom';
 import { AttentionBar } from './attention-bar';
 import { FoldChevron } from './ui/fold-chevron';
 import { Row, RowText } from './ui/row';
+import { PHONE_TOUCH_ROW_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /**
  * The one block of the transcript: a tonal ground, radius 10, no border. A card
  * that needs the user carries the straight attention bar and an attention kind
- * icon; a docked one (pinned above the composer) adds a hairline ring. A card
- * drawn inside one that already carries the bar draws neither a bar nor a
+ * icon; in the dock, whose frame it fills, its title says it in the attention
+ * ink instead of the bar. A card drawn inside one that already carries the bar draws neither a bar nor a
  * ground of its own, so it never covers that bar; the bar also stands above
  * the card's sticky footer.
  */
@@ -43,7 +44,7 @@ export function TranscriptCard({
         className,
       )}
       {...props}>
-      {needsYou && !barAbove && layout !== 'gallery' ? (
+      {needsYou && !barAbove && layout === 'chat' ? (
         <AttentionBar inset="card" className="z-[2]" />
       ) : null}
       <AttentionBarAboveContext.Provider value={barAbove || needsYou}>
@@ -71,6 +72,10 @@ const AttentionBarAboveContext = createContext(false);
 const CardCaptionContext = createContext<React.ReactNode>(null);
 const HeaderCaptionContext = createContext<React.ReactNode>(null);
 const CardFooterSlotContext = createContext<HTMLDivElement | null>(null);
+const CardFootContext = createContext<HTMLDivElement | null>(null);
+
+/** Where the footers of the cards below are drawn, out of what scrolls: the foot of the Needs you window. */
+export const CardFootProvider = CardFootContext.Provider;
 
 /**
  * A muted line the card's own header draws under its title — where a card
@@ -83,6 +88,27 @@ export const CardCaptionProvider = CardCaptionContext.Provider;
 export function useCardCaption(): React.ReactNode {
   return useContext(HeaderCaptionContext);
 }
+
+/** The room a docked card's first line leaves the dock's own controls at its end. */
+export const DOCK_CONTROLS_ROOM_CLASS =
+  'in-data-[slot=pinned-request-cards]:pr-(--dock-controls)';
+
+/**
+ * A card's head while it is docked above the composer: it stays in sight as the
+ * card scrolls under it, and leaves the dock's own controls their room at its
+ * end. Typed in under a phone's keyboard it scrolls away, so the answer has it.
+ */
+export const DOCKED_HEAD_CLASS =
+  'in-data-[slot=pinned-request-cards]:sticky in-data-[slot=pinned-request-cards]:top-0 in-data-[slot=pinned-request-cards]:z-[2] in-data-[slot=pinned-request-cards]:bg-card in-data-answering:static ' +
+  DOCK_CONTROLS_ROOM_CLASS;
+
+/** On a phone a docked head with a wrapping title runs to the card's edge; `TITLE_BESIDE_CONTROLS_CLASS` keeps its first line off the dock's controls. */
+export const WRAPPED_HEAD_CLASS =
+  'max-sm:in-data-[slot=pinned-request-cards]:pr-[12px]';
+
+/** The title of such a head: an empty float as tall as its first line holds the controls' room, and the lines under it take the card's width. The caller gives the float its height. */
+export const TITLE_BESIDE_CONTROLS_CLASS =
+  "max-sm:before:float-right max-sm:before:w-[calc(var(--dock-controls,12px)-12px)] max-sm:before:content-['']";
 
 /**
  * A card's header row, 36px: kind icon, title, a muted meta, and whatever the
@@ -111,8 +137,14 @@ export function TranscriptCardHeader({
   aside?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
-  const gallery = useCardLayout() === 'gallery';
+  const layout = useCardLayout();
+  const gallery = layout === 'gallery';
   const caption = useContext(HeaderCaptionContext);
+  const titleAlone = [chips, meta, aside].every(
+    (part) => part === undefined || part === null,
+  );
+  const wrapsUnderControls =
+    wrapTitleOnPhone && titleAlone && layout === 'docked';
   const row = (
     <Row
       gap={2}
@@ -121,14 +153,19 @@ export function TranscriptCardHeader({
         'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
         // The gallery's ✕ stands over the row's end.
         gallery && 'pr-[44px] max-sm:flex-wrap max-sm:gap-y-1 max-sm:pr-[48px]',
-        wrapTitleOnPhone && 'max-sm:py-[8px]',
+        wrapTitleOnPhone && 'max-sm:items-baseline max-sm:py-[7px]',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
+        DOCKED_HEAD_CLASS,
+        wrapsUnderControls && WRAPPED_HEAD_CLASS,
         className,
       )}>
       {icon === undefined ? null : (
         <span
           data-slot="card-kind-icon"
-          className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]">
+          className={cn(
+            'flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]',
+            wrapTitleOnPhone && 'max-sm:h-[22px] max-sm:self-start',
+          )}>
           {icon}
         </span>
       )}
@@ -136,6 +173,13 @@ export function TranscriptCardHeader({
         wrapOnPhone={wrapTitleOnPhone}
         className={cn(
           'font-medium',
+          wrapTitleOnPhone && 'max-sm:leading-[22px]',
+          wrapsUnderControls && [
+            'max-sm:flex-1 max-sm:before:h-[22px]',
+            TITLE_BESIDE_CONTROLS_CLASS,
+          ],
+          layout === 'docked' &&
+            'group-data-[needs-you]/card:text-attention max-sm:text-[15px]',
           gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',
         )}>
         {title}
@@ -210,18 +254,10 @@ export function useCardLayout(): CardLayout {
 /** A plain action button in a gallery card's row: the sheet's button on a desk, 44px tall on a phone. */
 export const GALLERY_ACTION_CLASS = 'max-sm:h-[44px]';
 
-/** A column of cards capped in height, scrolling inside: no card shrinks to fit, and each keeps its action row at the column's foot. */
-export const CARD_SCROLLER_CLASS = cn(
-  'flex min-h-0 flex-col overflow-y-auto [&>*]:shrink-0',
-  // A thread's messages above a card scroll in their own box, so only the cards are clipped.
-  '[&>:not([data-slot=question-context-region])]:overflow-clip',
-  '[&_[data-slot=transcript-card-footer]]:sticky [&_[data-slot=transcript-card-footer]]:bottom-0 [&_[data-slot=transcript-card-footer]]:z-10 [&_[data-slot=transcript-card-footer]]:bg-card',
-);
-
 /**
  * A card's action row: buttons 8px apart, the primary first and a refusal
- * pushed to the right. In the gallery it is a bar under a hairline across the
- * card, ending in its age (`CardAge`), and each button takes the phone's
+ * pushed to the right. In the gallery it stands on the window's own foot
+ * (`CardFootProvider`) and each button takes the phone's
  * touch height (`GALLERY_ACTION_CLASS`). Docked above the composer it sticks
  * to the dock's foot while the card scrolls behind it, so the way to answer
  * stays in sight.
@@ -232,14 +268,18 @@ export function TranscriptCardFooter({
 }: React.ComponentProps<'div'>): React.ReactNode {
   const layout = useCardLayout();
   const slot = useContext(CardFooterSlotContext);
+  const foot = useContext(CardFootContext);
   const portalled = layout === 'docked' && slot !== null;
+  const onFoot = layout === 'gallery' && foot !== null;
   const footer = (
     <div
       data-slot="transcript-card-footer"
       data-layout={layout}
       className={cn(
-        'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
+        'flex flex-wrap items-center gap-[8px]',
+        !onFoot && 'px-[12px] pb-[12px]',
         layout === 'gallery' &&
+          !onFoot &&
           'mt-[4px] border-t border-border/60 pt-[12px] max-sm:gap-y-[10px]',
         layout === 'docked' &&
           '-mt-[4px] sticky -bottom-(--dock-foot,0px) z-[1] border-t border-border/60 bg-card pt-[10px]',
@@ -249,7 +289,11 @@ export function TranscriptCardFooter({
       {...props}
     />
   );
-  return portalled ? createPortal(footer, slot) : footer;
+  return portalled
+    ? createPortal(footer, slot)
+    : onFoot
+      ? createPortal(footer, foot)
+      : footer;
 }
 
 /** The age of a gallery card, the last item of its footer bar; nothing in the chat. */
@@ -328,7 +372,7 @@ export function EventRow({
       gap={2}
       data-slot="event-row"
       className={cn(
-        'min-h-[24px] text-[12.5px] text-muted-foreground [&_b]:font-medium [&_b]:text-foreground',
+        'min-h-[24px] text-[12.5px] text-muted-foreground max-sm:text-[13px] [&_b]:font-medium [&_b]:text-foreground',
         wraps && 'items-start',
         className,
       )}
@@ -386,7 +430,7 @@ export function EventRow({
  * while it holds the keyboard's focus, so its ring is drawn whole.
  */
 export const EVENT_ROW_PEEK_TRIGGER_CLASS =
-  '-mx-1 w-max max-w-[calc(100%+8px)] min-w-0 rounded-md px-1 text-left text-[12.5px] hover:bg-accent/50 hover:text-foreground';
+  '-mx-1 w-max max-w-[calc(100%+8px)] min-w-0 rounded-md px-1 text-left text-[12.5px] font-normal hover:bg-accent/50 hover:text-foreground max-sm:min-h-touch max-sm:text-[13px]';
 
 /** The panel such a press opens: 28rem, capped at the width the popover leaves it (on a phone, the window between its margins less its own border and padding). */
 export const EVENT_ROW_PEEK_PANEL_CLASS =
@@ -403,7 +447,9 @@ export function eventRowPeekWordsClass(wraps: boolean): string {
 /**
  * One line saying what the user answered — "You approved · pnpm db:migrate ·
  * 15:31" — with a glyph in the outcome's colour: the verdict at an answered
- * card's foot, or, given `onToggle`, a receipt that opens onto the card.
+ * card's foot, or, given `onToggle`, a receipt that opens onto the card. A
+ * receipt that opens is a row of its own on a phone: 44px tall, its time left
+ * out, and only what it was about cut.
  */
 export function ReceiptRow({
   outcome,
@@ -414,6 +460,10 @@ export function ReceiptRow({
   onToggle,
   children,
   className,
+  whole = false,
+  slot,
+  title,
+  toggleRef,
 }: {
   outcome: 'yes' | 'no';
   /** "You approved", "You answered", "You declined". */
@@ -425,7 +475,14 @@ export function ReceiptRow({
   /** The answered card, drawn under the line while open. */
   children?: React.ReactNode;
   className?: string;
+  /** `verb` is never cut: the detail gives way, and it wraps once that is gone. */
+  whole?: boolean;
+  /** The `data-slot` of the press, given `onToggle`. */
+  slot?: string;
+  title?: string;
+  toggleRef?: React.Ref<HTMLButtonElement>;
 }): React.JSX.Element {
+  const pressed = onToggle !== undefined;
   const line = (
     <>
       <span
@@ -440,17 +497,38 @@ export function ReceiptRow({
           <X aria-hidden="true" />
         )}
       </span>
-      <span className="shrink-0 font-medium text-foreground">{verb}</span>
+      <span
+        data-slot="receipt-verb"
+        data-whole={whole || undefined}
+        className={cn(
+          'font-medium text-foreground',
+          whole ? 'min-w-0 break-words' : 'shrink-0',
+        )}>
+        {verb}
+      </span>
       {detail === undefined || detail === null ? null : (
-        <RowText>{detail}</RowText>
+        <RowText data-receipt="detail" className={cn(whole && 'shrink-[999]')}>
+          {detail}
+        </RowText>
       )}
       {time === undefined || time === null ? null : (
-        <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
+        <span
+          data-slot="receipt-time"
+          className={cn(
+            'ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums',
+            pressed && 'max-sm:hidden',
+          )}>
           {time}
         </span>
       )}
-      {onToggle === undefined ? null : (
-        <FoldChevron open={open === true} className="size-[14px] text-hint" />
+      {!pressed ? null : (
+        <FoldChevron
+          open={open === true}
+          className={cn(
+            'size-[14px] text-hint',
+            time === undefined || time === null ? 'ml-auto' : 'max-sm:ml-auto',
+          )}
+        />
       )}
     </>
   );
@@ -464,10 +542,16 @@ export function ReceiptRow({
         </Row>
       ) : (
         <button
+          ref={toggleRef}
           type="button"
+          data-slot={slot}
+          title={title}
           aria-expanded={open === true}
           onClick={onToggle}
-          className="flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground transition-colors is-hover:text-foreground focus-outline">
+          className={cn(
+            'flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground transition-colors is-hover:text-foreground focus-outline-inset max-sm:text-[13px]',
+            PHONE_TOUCH_ROW_CLASS,
+          )}>
           {line}
         </button>
       )}

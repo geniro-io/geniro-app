@@ -5,69 +5,85 @@ import { EmptyState } from '../components/empty-state';
 import { Button } from '../components/ui/button';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { RowStateMark, rowStateWords } from './board-state';
-import { epicLine, EpicProgressBar, EpicRing } from './epic-look';
-import { taskIdentifier } from './task-identifier';
-import { type CardFacts, TaskWho } from './task-parts';
+import { epicLine, EpicRing } from './epic-look';
+import { type CardFacts, ProjectPill } from './task-parts';
 
-const GROUPS: readonly { name: string; phases: readonly EpicPhase[] }[] = [
-  {
-    name: 'In work',
-    phases: [
-      EpicPhase.Working,
-      EpicPhase.Planning,
-      EpicPhase.CheckWaiting,
-      EpicPhase.Checking,
-      EpicPhase.Checked,
-    ],
-  },
-  {
-    name: 'Waiting for a plan',
-    phases: [EpicPhase.Draft, EpicPhase.PlanReady],
-  },
-  { name: 'Done', phases: [EpicPhase.Done] },
-  { name: 'Canceled', phases: [EpicPhase.Canceled] },
-];
+const GROUPS = ['In progress', 'Planning', 'Done', 'Canceled'] as const;
+
+function groupOf(epic: TaskDto): (typeof GROUPS)[number] | null {
+  switch (epic.epic?.phase) {
+    case undefined:
+      return null;
+    case EpicPhase.Done:
+      return 'Done';
+    case EpicPhase.Canceled:
+      return 'Canceled';
+    case EpicPhase.Draft:
+    case EpicPhase.PlanReady:
+      return 'Planning';
+    case EpicPhase.Planning:
+      return epic.epic.total === 0 ? 'Planning' : 'In progress';
+    default:
+      return 'In progress';
+  }
+}
 
 export function EpicsList({
   epics,
+  projectName,
   facts,
   workingOf,
   onOpen,
   onNew,
+  onShowAllProjects,
 }: {
+  /** In the order they stand within a group. */
   epics: readonly TaskDto[];
+  /** The one project listed; null for all of them. */
+  projectName: string | null;
   facts: CardFacts;
   /** The epic's tasks an agent works on now. */
   workingOf: (epicId: string) => readonly TaskDto[];
   onOpen: (epicId: string) => void;
   onNew: () => void;
+  /** Given where another project may hold some. */
+  onShowAllProjects?: () => void;
 }): React.JSX.Element {
   if (epics.length === 0) {
     return (
       <EmptyState
         className="py-[96px]"
         icon={<Hexagon />}
-        heading="No epics yet"
+        heading={
+          projectName === null
+            ? 'No initiatives yet'
+            : `No initiatives in ${projectName} yet`
+        }
         actions={
-          <Button onClick={onNew}>
-            <Plus aria-hidden />
-            New epic
-          </Button>
+          <>
+            <Button onClick={onNew}>
+              <Plus aria-hidden />
+              New initiative
+            </Button>
+            {onShowAllProjects === undefined ? null : (
+              <Button variant="secondary" onClick={onShowAllProjects}>
+                Show all projects
+              </Button>
+            )}
+          </>
         }>
-        An epic is a big goal. An agent splits it into tasks, you approve the
-        plan once, and the tasks start by themselves.
+        An initiative is a big goal. An agent splits it into tasks, you approve
+        the plan once, and the tasks start by themselves.
       </EmptyState>
     );
   }
   return (
     <div className="flex flex-col gap-[10px] px-[8px] pt-[6px] pb-[max(40px,var(--floating-status-room,0px))] max-sm:px-[4px] max-sm:pt-0">
-      {GROUPS.map(({ name, phases }) => {
-        const held = epics.filter(
-          (epic) => epic.epic !== null && phases.includes(epic.epic.phase),
-        );
+      {GROUPS.map((name) => {
+        const held = epics.filter((epic) => groupOf(epic) === name);
         return held.length === 0 ? null : (
           <section key={name} aria-label={`${name}, ${held.length}`}>
-            <h2 className="sticky top-0 z-[2] flex h-[34px] items-center gap-[8px] rounded-card bg-background px-[10px] text-[13px] font-semibold max-sm:h-[40px]">
+            <h2 className="sticky top-0 z-[2] flex h-[34px] items-center gap-[8px] rounded-card bg-background px-[10px] text-[13px] font-semibold max-sm:h-[40px] max-sm:px-[12px] max-sm:text-[15px]">
               {name}
               <span className="font-normal text-hint tabular-nums">
                 {held.length}
@@ -78,7 +94,7 @@ export function EpicsList({
                 key={epic.id}
                 epic={epic}
                 facts={facts}
-                line={epicLine(epic, workingOf(epic.id), facts.taskKey)}
+                line={epicLine(epic, workingOf(epic.id), facts.taskKeyOf(epic))}
                 onOpen={() => onOpen(epic.id)}
               />
             ))}
@@ -102,16 +118,16 @@ function EpicRow({
 }): React.JSX.Element {
   const phone = useNarrowViewport();
   const state = facts.stateOf(epic);
-  const identifier = taskIdentifier(facts.taskKey, epic.number);
-  const total = epic.epic?.total ?? 0;
+  const taskKey = facts.taskKeyOf(epic);
+  const project = facts.projectOf(epic);
   const shared = {
     type: 'button' as const,
     'data-board-row': true,
     'aria-label': [
-      identifier,
       epic.title,
       line,
-      rowStateWords(state, facts.taskKey),
+      rowStateWords(state, taskKey),
+      project === null ? null : `project ${project.name}`,
     ]
       .filter((part) => part !== null)
       .join(' — '),
@@ -121,24 +137,23 @@ function EpicRow({
     return (
       <button
         {...shared}
-        className="flex w-full min-w-0 cursor-pointer flex-col gap-[5px] rounded-card px-[10px] py-[9px] text-left focus-outline-inset is-hover:bg-accent/55">
-        <span className="flex w-full min-w-0 items-start gap-[11px]">
-          <span className="flex h-[21px] items-center">
-            <EpicRing epic={epic} size={20} />
-          </span>
-          <span className="line-clamp-2 min-w-0 flex-1 text-[15.5px] leading-[21px] wrap-anywhere">
+        className="flex w-full min-w-0 cursor-pointer items-start gap-[11px] rounded-card px-[12px] py-[10px] text-left focus-outline-inset is-hover:bg-accent/55">
+        <span className="flex h-[22px] items-center">
+          <EpicRing epic={epic} size={20} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="line-clamp-2 text-[17px]/[22px] wrap-anywhere">
             {epic.title}
           </span>
-          <span className="flex h-[21px] shrink-0 items-center">
-            <RowStateMark state={state} taskKey={facts.taskKey} />
+          <span className="line-clamp-2 text-[13px]/[20px] text-muted-foreground">
+            {line}
           </span>
-        </span>
-        <span className="flex min-h-[20px] w-full min-w-0 items-center gap-[8px] pl-[31px] text-[12.5px] text-muted-foreground">
-          <span className="shrink-0 font-mono text-[11.5px]">{identifier}</span>
-          <span className="min-w-0 truncate">{line}</span>
-          {total === 0 ? null : (
-            <span className="ml-auto shrink-0 tabular-nums">
-              {epic.epic?.done}/{total}
+          {project === null && state === null ? null : (
+            <span className="mt-[5px] flex min-w-0 items-center gap-[8px]">
+              {project === null ? null : (
+                <ProjectPill project={project} className="min-w-[40px]" />
+              )}
+              <RowStateMark state={state} taskKey={taskKey} />
             </span>
           )}
         </span>
@@ -148,22 +163,21 @@ function EpicRow({
   return (
     <button
       {...shared}
-      className="grid min-h-[56px] w-full min-w-0 cursor-pointer grid-cols-[22px_minmax(0,1fr)_40px_118px_100px] items-center gap-[12px] rounded-card px-[10px] py-[8px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55">
+      className="grid min-h-[56px] w-full min-w-0 cursor-pointer grid-cols-[22px_minmax(0,1fr)_minmax(0,auto)_132px] items-center gap-[12px] rounded-card px-[10px] py-[8px] text-left transition-colors duration-fast focus-outline-inset is-hover:bg-accent/55">
       <EpicRing epic={epic} size={20} />
       <span className="flex min-w-0 flex-col">
         <span title={epic.title} className="truncate text-[14px] font-medium">
           {epic.title}
         </span>
-        <span className="truncate text-[12px] text-muted-foreground">
-          <span className="font-mono text-[11.5px]">{identifier}</span> · {line}
+        <span className="truncate text-[12.5px] text-muted-foreground">
+          {line}
         </span>
       </span>
-      <span className="flex justify-end">
-        <TaskWho worker={facts.workerOf(epic)} />
+      <span className="flex min-w-0 justify-end">
+        {project === null ? null : <ProjectPill project={project} />}
       </span>
-      {total === 0 ? <span /> : <EpicProgressBar epic={epic} />}
-      <span className="flex justify-end">
-        <RowStateMark state={state} taskKey={facts.taskKey} />
+      <span className="flex min-w-0 justify-end">
+        <RowStateMark state={state} taskKey={taskKey} />
       </span>
     </button>
   );

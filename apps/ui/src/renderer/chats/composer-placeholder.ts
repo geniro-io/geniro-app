@@ -20,7 +20,7 @@ export function followUpPlaceholder({
   }
   if (working) {
     if (narrow) {
-      return 'Working — your message will queue…';
+      return 'Your message will queue…';
     }
     return team
       ? 'The team is working — your message will queue…'
@@ -43,13 +43,13 @@ export function questionWaitingPlaceholder(
       return 'Your message will queue…';
     }
     return approval
-      ? 'Approve or deny above — your message will queue…'
+      ? 'Allow it or not above — your message will queue…'
       : 'Answer the question above — your message will queue…';
   }
   if (narrow) {
     return 'Or write to move on…';
   }
   return approval
-    ? 'Approve or deny above — or write to move on…'
+    ? 'Allow it or not above — or write to move on…'
     : 'Answer the question above — or write to move on…';
 }

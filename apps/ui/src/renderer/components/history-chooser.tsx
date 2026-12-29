@@ -1,6 +1,7 @@
 import { ArchiveRestore, type LucideIcon, MessageSquare } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { formatDayTime } from '../chats/relative-time';
 import { ShowAllButton, useShowAll } from './show-all';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
@@ -12,12 +13,7 @@ const EARLIER_SHOWN = 3;
 
 /** When a chat started, to the minute: two of one day stay apart. */
 export function historyDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatDayTime(new Date(iso));
 }
 
 /** One chat of the history, as the chooser draws it. */

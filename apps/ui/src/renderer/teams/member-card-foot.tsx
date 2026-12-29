@@ -18,31 +18,17 @@ export interface MemberCardProblem {
   onFix: () => void;
 }
 
-/** The amber sign before the model: something about it could not be checked. */
-function UnsureMark({ note }: { note: string }): React.JSX.Element {
-  return (
-    <span
-      data-slot="member-unsure"
-      title={note}
-      className="flex shrink-0 items-center text-attention">
-      <TriangleAlert aria-hidden="true" className="size-[14px]" />
-      <span className="sr-only">{note}</span>
-    </span>
-  );
-}
-
 const NO_PROFILES: readonly ConfigProfile[] = [];
 
 /**
- * The foot of a member's card: the model it runs on and an account other than
- * the default. What differs from `below` is bold, and `marks` name the rest in
+ * The foot of a member's card: the app and model it runs on and an account
+ * other than the default. What differs from `below` is bold, and `marks` name the rest in
  * a tag at the right. A member that needs setting up says that instead.
  */
 export function MemberCardFoot({
   agentsApi,
   member,
   problem = null,
-  unsure = null,
   below = null,
   configProfiles = NO_PROFILES,
   marks = [],
@@ -51,8 +37,6 @@ export function MemberCardFoot({
   /** The member as it runs here. */
   member: TeamMember;
   problem?: MemberCardProblem | null;
-  /** What could not be checked, such as the sign-in; the model still stands. */
-  unsure?: string | null;
   /** The member as it would run without what is set here. */
   below?: TeamMember | null;
   configProfiles?: readonly ConfigProfile[];
@@ -78,8 +62,8 @@ export function MemberCardFoot({
   const ownClass = 'font-semibold text-foreground';
   return (
     <>
-      {unsure === null ? null : <UnsureMark note={unsure} />}
       <span
+        data-slot="member-model-words"
         className={cn(
           'min-w-0 truncate',
           marks.length > 0 && !own.has('account') && 'max-sm:hidden',
@@ -89,7 +73,7 @@ export function MemberCardFoot({
             own.has('model') && ownClass,
             marks.length > 0 && 'max-sm:hidden',
           )}>
-          <MemberModelName agentsApi={agentsApi} runsOn={member} />
+          <MemberModelName agentsApi={agentsApi} runsOn={member} withAgent />
         </span>
         {member.configDir === undefined && !own.has('account') ? null : (
           <>
@@ -106,7 +90,7 @@ export function MemberCardFoot({
       </span>
       {marks.length === 0 ? null : (
         // The tag gives way before the model does; on a phone the model gives way whole.
-        <span className="ml-auto flex min-w-0 shrink-[100] max-sm:max-w-full max-sm:shrink-0">
+        <span className="ml-auto flex min-w-[64px] justify-end shrink-[100] max-sm:max-w-full max-sm:shrink-0">
           <Tag className="min-w-0 shrink" title={marks.join(', ')}>
             <span className="truncate">{marks.join(', ')}</span>
           </Tag>

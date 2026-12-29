@@ -8,7 +8,7 @@ import {
 } from '../__fixtures__/inbox-store';
 import { ThemePair } from '../__stories__/sheet';
 import { Button } from '../components/ui/button';
-import { InboxCardsToggle, InboxStack } from './inbox-stack';
+import { InboxStack } from './inbox-stack';
 import type { InboxStackView } from './inbox-words';
 
 const QUESTION: InboxStackView = {
@@ -68,36 +68,18 @@ const LATER: InboxViewOverrides = {
 
 function Stack({
   view,
-  filter = 'all',
   hidden = false,
   width = 300,
 }: {
   view: InboxViewOverrides;
-  filter?: string;
   hidden?: boolean;
   width?: number;
 }): React.JSX.Element {
   const [store] = useState(() => inboxStoreOf(view));
   return (
     <ul className="m-0 p-0" style={{ width }}>
-      <InboxStack store={store} filter={filter} hidden={hidden} />
+      <InboxStack store={store} filter="all" hidden={hidden} />
     </ul>
-  );
-}
-
-function Toggle({
-  view,
-  initiallyHidden,
-}: {
-  view: InboxViewOverrides;
-  initiallyHidden: boolean;
-}): React.JSX.Element {
-  const [store] = useState(() => inboxStoreOf(view));
-  const [hidden, setHidden] = useState(initiallyHidden);
-  return (
-    <div className="flex items-center gap-3">
-      <InboxCardsToggle store={store} hidden={hidden} onChange={setHidden} />
-    </div>
   );
 }
 
@@ -113,7 +95,6 @@ export const Default: Story = {
         <Stack view={MANY} />
         <Stack view={ONE} />
         <Stack view={LATER} />
-        <Stack view={MANY} filter="waiting" />
         <Stack
           view={{ loaded: false, failure: 'The board could not be read.' }}
         />
@@ -124,15 +105,12 @@ export const Default: Story = {
             failure: 'The board could not be read.',
           }}
         />
-        <Toggle view={MANY} initiallyHidden={false} />
-        <Toggle view={MANY} initiallyHidden />
-        <Toggle view={LATER} initiallyHidden />
       </div>
     </ThemePair>
   ),
 };
 
-/** The narrowest the chat list goes: the verb drops and fewer options fit. */
+/** The narrowest the chat list goes: fewer options fit. */
 export const Narrow: Story = {
   render: () => <Stack view={MANY} width={220} />,
 };

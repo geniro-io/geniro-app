@@ -52,5 +52,5 @@ alwaysApply: false
 
 - The queue of a call's messages is `ui-chats-calls.md`.
 - Queue drag: call `preventDefault` on `dragover` first, then decide what to move; never return early over the dragged row.
-- The paperclip is an `<input type="file">`, which also works on a phone, where a non-image file is uploaded first (`POST /v1/chats/uploads`); elsewhere it becomes its path. Insert a pasted path with `execCommand('insertText')`, and give back a paste you cannot replace.
+- The paperclip is an `<input type="file">`, which also works on a phone. There every picture the browser can open is attached as a picture, shrunk and re-encoded where it must be (iPhone screenshots and photos over the size cap; HEIC, which iOS hands over when its picker is set to the current format or the photo comes from Files); anything else, a GIF over the cap included, is uploaded first (`POST /v1/chats/uploads`) and becomes the copy's path. On the Mac a picture over the cap or of another type becomes its own path. Insert a pasted path with `execCommand('insertText')`, and give back a paste you cannot replace.
 - The renderer never re-creates a removed worktree (user decision): the message goes out as any other and the daemon picks the folder (`TurnFolderService`, `daemon-agent-turns.md`).

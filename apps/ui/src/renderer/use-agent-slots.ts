@@ -12,8 +12,8 @@ export interface AgentSlotsReading {
 }
 
 /**
- * Every project with its autopilot queue, for the title bar's slots section
- * and the mark on its usage glyph. Kept current by the board's own events
+ * Every project with its autopilot queue, for the Activity panel's slots page
+ * and the mark on its glyph. Kept current by the board's own events
  * whether or not the panel is open, so the mark needs no timer of its own.
  * Edits of a project's texts are not read: no slot draws them.
  */

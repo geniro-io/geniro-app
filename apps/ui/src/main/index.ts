@@ -125,6 +125,7 @@ import {
 import { type SpeechConfig, speechConfigOf } from './speech-config-push';
 import speechModelManifest from './speech-model/speech-model.manifest.json';
 import { SpeechModelService } from './speech-model/speech-model.service';
+import { currentTwelveHourClock } from './system-clock';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
 import { ThreadStartConductor } from './thread-start-conductor';
@@ -534,6 +535,7 @@ const schedules = new ScheduleConductor({
     }),
   discardFireWorktree: pruneFireWorktree,
   settleFireWorktree,
+  twelveHourClock: currentTwelveHourClock,
   standingFireIds: () => readFireRegistry().map((row) => row.fireId),
   finishedFires: readFinishedScheduleFires,
   log: (message) => {

@@ -227,6 +227,10 @@ export interface WorkRowFold {
   headerAction?: React.ReactNode;
 }
 
+/** A row of a block the reader can be SENT to, ringed inside its own straight edges. */
+export const REVEALABLE_ROW_CLASS =
+  'w-full transition-shadow duration-panel only:rounded-card first:rounded-t-card data-[revealed]:ring-2 data-[revealed]:ring-ring data-[revealed]:ring-inset';
+
 /**
  * A press on a row's header opens the row, unless it lands on a control of its
  * own (the toggle, a chip's popover, a jump): those keep their own action.
@@ -244,8 +248,8 @@ function isOwnControlPress(target: EventTarget): boolean {
  * A row of a work block: the leading avatars or icon, a title over one muted
  * line and chips. The state, the actions and the figures sit at the right,
  * top-aligned with the title line. With `fold` the row is a disclosure: its
- * header is the button, and its children draw in place under it while it is
- * open. Rows are split by a hairline (`WorkRows`).
+ * header is the button, led by the fold chevron, and its children draw in place
+ * under it while it is open. Rows are split by a hairline (`WorkRows`).
  */
 export function WorkRow({
   leading,
@@ -258,10 +262,13 @@ export function WorkRow({
   actions,
   notice,
   fold,
+  oneLine = false,
   children,
   className,
   ...props
 }: {
+  /** One line at every width: nothing wraps under the title on a phone. */
+  oneLine?: boolean;
   leading?: React.ReactNode;
   title: React.ReactNode;
   /** One muted line under the title. */
@@ -292,6 +299,9 @@ export function WorkRow({
   const hasFigures = figures !== undefined && figures !== null;
   const content = (
     <>
+      {fold === undefined ? null : (
+        <FoldChevron open={open} className="-mr-[4px] size-[14px] text-hint" />
+      )}
       {leading === undefined || leading === null ? null : (
         <span className="flex shrink-0 items-center gap-[4px] text-hint">
           {leading}
@@ -315,8 +325,10 @@ export function WorkRow({
       ) : null}
     </>
   );
-  const contentClass =
-    'flex min-w-0 flex-1 items-center gap-[12px] compact:flex-wrap compact:gap-y-[4px] roomy:self-start';
+  const contentClass = cn(
+    'flex min-w-0 flex-1 items-center gap-[12px]',
+    !oneLine && 'compact:flex-wrap compact:gap-y-[4px] roomy:self-start',
+  );
   const openFromHeader =
     fold === undefined
       ? undefined
@@ -370,7 +382,8 @@ export function WorkRow({
       <span
         data-slot="work-row-state"
         className={cn(
-          'flex h-[1lh] shrink-0 items-center self-start compact:order-1',
+          'flex h-[1lh] shrink-0 items-center compact:order-1',
+          !oneLine && 'self-start',
           figuresUnderState && 'roomy:col-start-2 roomy:row-start-1',
         )}>
         {state}
@@ -386,9 +399,10 @@ export function WorkRow({
         data-slot="work-row-header"
         onClick={openFromHeader}
         className={cn(
-          'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px] compact:flex-wrap compact:gap-y-[4px]',
+          'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px]',
+          !oneLine && 'compact:flex-wrap compact:gap-y-[4px]',
           fold !== undefined &&
-            'cursor-pointer transition-colors duration-fast hover:bg-accent',
+            'cursor-pointer transition-colors duration-fast hover:bg-accent max-sm:min-h-touch',
         )}>
         {fold === undefined ? (
           <span className={contentClass}>{content}</span>
@@ -705,8 +719,8 @@ export function BlockToolFooter({
           data-slot="block-footer-context"
           title={
             contextWindowTokens === null
-              ? 'How full this agent’s context window is. This CLI reports no per-turn token usage, so this is the only token figure it gives.'
-              : `Context window ${formatTokens(contextTokens)} of ${formatTokens(contextWindowTokens)}. This CLI reports no per-turn token usage, so this is the only token figure it gives.`
+              ? 'How full this agent’s context window is. This agent app reports no token usage per reply, so this is the only token figure it gives.'
+              : `Context window ${formatTokens(contextTokens)} of ${formatTokens(contextWindowTokens)}. This agent app reports no token usage per reply, so this is the only token figure it gives.`
           }
           className="whitespace-nowrap tabular-nums">
           {formatTokens(contextTokens)} ctx

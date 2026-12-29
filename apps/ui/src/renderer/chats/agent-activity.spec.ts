@@ -1044,7 +1044,7 @@ describe('subagentThreadsByAgent', () => {
     // row — so "which spinner is which piece of work" had no answer on screen.
     expect(
       labelOf({ id: 'toolu_01ADkfzGRTjn5M6mo', label: null, kind: null }),
-    ).toBe('Sub-agent n5M6mo');
+    ).toBe('Helper n5M6mo');
     // Two unnamed delegates are two DIFFERENT rows, which is the whole point.
     expect(
       labelOf({ id: 'toolu_01ADkfzGRTjn5M6mo', label: null, kind: null }),

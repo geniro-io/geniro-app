@@ -22,7 +22,7 @@ export function ImproveScene(): React.JSX.Element {
           <b className="font-semibold">Archive “Fix flaky login test”?</b>
           <SceneLine className="my-[3px]">
             <Check aria-hidden="true" className="size-[13px] text-success" />
-            <span>Extract lessons from this thread</span>
+            <span>Save lessons first</span>
             <Muted>· usually $0.04</Muted>
           </SceneLine>
         </SceneBox>

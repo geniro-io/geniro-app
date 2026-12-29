@@ -241,7 +241,7 @@ export default function TerminalView({
     <div
       ref={surfaceRef}
       className={cn(
-        'flex min-h-0 flex-1 bg-card text-foreground',
+        'flex min-h-0 flex-1 bg-background px-[12px] pt-[4px] pb-[8px] text-foreground',
         !shown && 'hidden',
       )}>
       <div ref={hostRef} className="min-h-0 min-w-0 flex-1" />

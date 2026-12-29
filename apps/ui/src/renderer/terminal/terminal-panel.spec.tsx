@@ -56,10 +56,16 @@ async function mount(
       seed(tabs);
       // Seeded once, like a user's first presses.
     }, []);
+    const [column, setColumn] = useState<HTMLElement | null>(null);
     const [below, setBelow] = useState<HTMLElement | null>(null);
     return (
-      <main>
-        <TerminalPanel terminals={tabs} onNewTab={onNewTab} below={below} />
+      <main ref={setColumn}>
+        <TerminalPanel
+          terminals={tabs}
+          onNewTab={onNewTab}
+          column={column}
+          below={below}
+        />
         <div id="debug-place" ref={setBelow} />
       </main>
     );
@@ -110,6 +116,17 @@ describe('TerminalPanel', () => {
     expect(
       tabButtons(container).map((tab) => tab.getAttribute('aria-pressed')),
     ).toEqual(['true', 'false']);
+  });
+
+  it('names the panel and its folder for one shell, and draws tabs from the second', async () => {
+    const { container, tabs } = await mount((t) => t.openTab('/work/app'));
+    const strip = (): string =>
+      container.querySelector('[aria-label="Terminals"]')!.textContent ?? '';
+    expect(strip()).toBe('Terminalapp');
+
+    await act(async () => tabs().openTab('/work/site'));
+
+    expect(strip()).toBe('appsite');
   });
 
   it('ends a shell when its tab is closed', async () => {

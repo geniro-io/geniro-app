@@ -75,6 +75,7 @@ export interface KnowledgeApiListKnowledgeRequest {
     runId?: string;
     limit?: number;
     cursor?: string;
+    sort?: ListKnowledgeSortEnum;
 }
 
 export interface KnowledgeApiListKnowledgeRevisionsRequest {
@@ -540,6 +541,10 @@ export class KnowledgeApi extends runtime.BaseAPI {
 
         if (requestParameters['cursor'] != null) {
             queryParameters['cursor'] = requestParameters['cursor'];
+        }
+
+        if (requestParameters['sort'] != null) {
+            queryParameters['sort'] = requestParameters['sort'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -1224,6 +1229,14 @@ export const ListKnowledgeStatusEnum = {
     Archived: 'archived'
 } as const;
 export type ListKnowledgeStatusEnum = typeof ListKnowledgeStatusEnum[keyof typeof ListKnowledgeStatusEnum];
+/**
+ * @export
+ */
+export const ListKnowledgeSortEnum = {
+    Edited: 'edited',
+    Read: 'read'
+} as const;
+export type ListKnowledgeSortEnum = typeof ListKnowledgeSortEnum[keyof typeof ListKnowledgeSortEnum];
 /**
  * @export
  */

@@ -8,9 +8,10 @@ import { LoadFailed } from '../components/load-state';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { groupTimelineDays } from '../components/timeline-days';
 import { TimelineEventRow } from '../components/timeline-event-row';
-import { Select } from '../components/ui/select';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useSecondNow } from '../components/use-second-tick';
 import { ChatLink } from './browser/chat-link';
 import { AcceptanceBadge } from './run-outcome';
@@ -67,29 +68,25 @@ export function TimelineDensity(): React.JSX.Element {
     'timeline:everything',
     false,
   );
+  const narrow = useNarrowViewport();
   return (
-    <Select
-      groups={[
-        {
-          items: [
-            { value: 'key', label: 'Key steps' },
-            { value: 'everything', label: 'Everything' },
-          ],
-        },
+    <SegmentedControl
+      ariaLabel="Which events to show"
+      size={narrow ? 'touch' : 'default'}
+      options={[
+        { id: 'key', label: 'Highlights' },
+        { id: 'everything', label: 'All' },
       ]}
       value={everything ? 'everything' : 'key'}
-      onValueChange={(id) => setEverything(id === 'everything')}
-      variant="ghost"
-      className="h-[24px]"
-      aria-label="Which events to show"
+      onSelect={(id) => setEverything(id === 'everything')}
     />
   );
 }
 
 /**
- * The inspector Timeline tab's events: the user's messages and what happened on
+ * The History page's events: the user's messages and what happened on
  * the thread, newest first, by day, on one rail, the older ones behind Show all.
- * Key steps by default; Everything adds the calls, notes, pages, goals and
+ * Highlights by default; All adds the calls, notes, pages, goals and
  * plain approvals. Both choices are remembered per thread.
  */
 export function ThreadTimeline({
@@ -134,14 +131,14 @@ export function ThreadTimeline({
 
   return (
     <section
-      aria-label="Timeline"
+      aria-label="History"
       data-slot="thread-timeline"
       className="flex flex-col gap-[10px]">
       {timeline.status === 'error' ? (
         <LoadFailed
           layout="inline"
           data-slot="timeline-error"
-          what="the timeline"
+          what="the history"
           onRetry={timeline.retry}
         />
       ) : timeline.status !== 'ready' ? (
@@ -162,7 +159,7 @@ export function ThreadTimeline({
             <section key={day.key} aria-label={day.label}>
               <h4
                 data-slot="timeline-day"
-                className="m-0 pb-[6px] text-[11.5px] font-medium text-hint">
+                className="m-0 pb-[6px] text-[12px] max-sm:text-[13px] font-medium text-hint">
                 {day.label}
               </h4>
               <ol className="m-0 list-none p-0">
@@ -194,13 +191,13 @@ export function ThreadTimeline({
             expanded={expanded}
             onToggle={() => setExpanded(!expanded)}
             noun="events"
-            className="-ml-[8px]"
+            className="-ml-[8px] max-sm:min-h-touch"
           />
           {partial.map((reason) => (
             <p
               key={reason}
               data-slot="timeline-partial"
-              className="m-0 text-xs text-muted-foreground">
+              className="m-0 text-xs max-sm:text-[13px] text-muted-foreground">
               {reason}
             </p>
           ))}
@@ -291,7 +288,7 @@ function EventRow({
           <ChatLink
             href={event.url}
             data-slot="timeline-link"
-            className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline">
+            className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline max-sm:min-h-touch max-sm:min-w-touch max-sm:text-[14px]">
             <ExternalLink aria-hidden="true" className="size-3" />
             Open {event.text ?? 'pull request'}
           </ChatLink>
@@ -319,7 +316,7 @@ function EventBadge({
         hue="caramel"
 
         data-slot="timeline-waiting"
-        className="shrink-0 px-1.5 py-0 text-[11px] font-normal">
+        className="shrink-0 px-1.5 py-0 text-[12px] max-sm:text-[13px] font-normal">
         waiting on you
       </Tag>
     );

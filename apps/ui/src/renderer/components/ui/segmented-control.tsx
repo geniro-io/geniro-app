@@ -21,7 +21,7 @@ import { cn } from './utils';
  * takes the chips tone, ink and weight 500; the rest are secondary text whose
  * hover changes tone only. The phone's are 30px and share the width; a label
  * longer than its share wraps and the track grows. On a
- * touch screen each reaches 40px: the row that scrolls pads 6px above and
+ * touch screen each reaches 44px: the row that scrolls pads 8px above and
  * below for it, over the lines around, so the drawn track keeps its height.
  */
 const segmentVariants = cva(
@@ -53,7 +53,7 @@ export function SegmentedControl<T extends string>({
   className,
 }: {
   ariaLabel: string;
-  /** `icon` is optional — the Stats page's options are words alone. */
+  /** `icon` is optional — the Usage page's options are words alone. */
   options: readonly { id: T; label: React.ReactNode; icon?: React.ReactNode }[];
   value: T;
   onSelect: (id: T) => void;
@@ -75,7 +75,7 @@ export function SegmentedControl<T extends string>({
         className,
       )}>
       {/* A set too wide for its column scrolls inside itself, never past it. */}
-      <div className="flex min-w-0 flex-auto items-center gap-[2px] overflow-x-auto overflow-y-hidden rounded-lg p-[2px] [scrollbar-width:none] pointer-coarse:-my-[6px] pointer-coarse:py-[8px]">
+      <div className="flex min-w-0 flex-auto items-center gap-[2px] overflow-x-auto overflow-y-hidden rounded-lg p-[2px] [scrollbar-width:none] pointer-coarse:-my-[8px] pointer-coarse:py-[10px]">
         {options.map((option) => (
           <button
             key={option.id}

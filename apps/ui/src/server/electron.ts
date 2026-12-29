@@ -86,6 +86,9 @@ export class Notification {
 /** The channels are answered through the `IpcRegistry` alone: there is no renderer beside this process. */
 export const ipcMain = { handle: noop, on: noop };
 
+/** Read on a Mac alone (`main/system-clock.ts`). */
+export const systemPreferences = undefined;
+
 export const nativeTheme = {
   themeSource: 'system',
   shouldUseDarkColors: false,

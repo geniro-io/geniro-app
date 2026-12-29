@@ -67,6 +67,7 @@ import { ActionCommandRegistry } from './action-command.registry';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
 import type { AgentSessionRegistry } from './agent-session.registry';
+import type { AnswerOutbox } from './answer-outbox.service';
 import type { ArtifactStoreService } from './artifact-store.service';
 import type { AttachmentStoreService } from './attachment-store.service';
 import type { ChatUploadStoreService } from './chat-upload-store.service';
@@ -272,6 +273,9 @@ describe('RunTeardownService (in-memory sqlite)', () => {
         stopRun: (runId: string) => goalChecks?.stopRun(runId),
       } as unknown as GoalCheckService,
       new GoalCheckDao(em),
+      {
+        drop: (runId: string) => processEnds.push(`drop answers ${runId}`),
+      } as unknown as AnswerOutbox,
     );
   });
 
@@ -295,7 +299,11 @@ describe('RunTeardownService (in-memory sqlite)', () => {
 
     await teardown.purge(orm.em.fork(), 'run-a', undefined);
 
-    expect(processEnds).toEqual(['closeRun run-a', 'reap run-a']);
+    expect(processEnds).toEqual([
+      'drop answers run-a',
+      'closeRun run-a',
+      'reap run-a',
+    ]);
   });
 
   it('cancels what waits for the thread before its rows go', async () => {

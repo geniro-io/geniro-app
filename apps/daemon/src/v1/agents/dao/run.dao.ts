@@ -501,12 +501,26 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
-  /** How many chats a project holds, archived ones included: what a project delete leaves in the chat list. */
-  async countInProject(
+  /** How many chats a project delete leaves in the chat list, archived ones included: all but the project's own, which go with it. */
+  async countKeptWithoutProject(
     projectId: string,
     txEm?: EntityManager,
   ): Promise<number> {
-    return this.getRepo(txEm).count({ projectId });
+    return this.getRepo(txEm).count({
+      projectId,
+      $or: [{ editsProjectId: null }, { editsTeamSlug: { $ne: null } }],
+    });
+  }
+
+  /** How many chats of a project's own it has, archived ones included. */
+  async countEditingProject(
+    projectId: string,
+    txEm?: EntityManager,
+  ): Promise<number> {
+    return this.getRepo(txEm).count({
+      editsProjectId: projectId,
+      editsTeamSlug: null,
+    });
   }
 
   /** Every project's own chat for one project, newest first — archived ones included, for the reason {@link listEditingTeam} gives. */
@@ -1178,31 +1192,6 @@ export class RunDao extends BaseDao<Run> {
         fields: ['id', 'status', 'pendingQuestion', 'archivedAt'],
         disableIdentityMap: true,
       },
-    );
-  }
-
-  /**
-   * Forget the snapshotted custom instructions on every run still holding any,
-   * and report how many were cleared.
-   *
-   * EVERY run, not only the unsettled ones. A settled chat is a chat whose last
-   * turn ended, not one that is closed — the user can send it another message
-   * at any time, and that turn would re-send the text they retracted. Limiting
-   * this to in-flight runs would leave the retention it exists to end.
-   *
-   * The cost is deliberate and is the whole reason this is a BUTTON rather
-   * than something clearing the settings box does on its own: it discards the
-   * per-run snapshot, so an old chat continued afterwards runs without the
-   * instructions it started under.
-   *
-   * The USER's text only. `Run.taskInstructions` — a task run's label block
-   * and report ask — is not theirs to retract through this button, so it is
-   * left exactly as it is.
-   */
-  async forgetCustomInstructions(txEm?: EntityManager): Promise<number> {
-    return this.getRepo(txEm).nativeUpdate(
-      { customInstructions: { $ne: null } },
-      { customInstructions: null },
     );
   }
 

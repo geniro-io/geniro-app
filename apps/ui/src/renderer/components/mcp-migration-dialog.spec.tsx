@@ -222,7 +222,7 @@ function buttonIn(scope: ParentNode, label: string): HTMLButtonElement {
 function shownKeys(): string[] {
   return [
     ...document.querySelectorAll<HTMLElement>(
-      'ul[aria-label="Servers in your CLIs"] > [data-mcp-key]',
+      'ul[aria-label="Connections in your agent apps"] > [data-mcp-key]',
     ),
   ].map((card) => card.dataset.mcpKey ?? '');
 }
@@ -313,7 +313,7 @@ describe('McpMigrationDialog', () => {
     });
     await renderWith([LINEAR]);
 
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
+    await press(buttonIn(cardOf('k-linear'), 'Bring in'));
 
     const failed = cardOf('k-linear').querySelector<HTMLElement>(
       '[data-slot="mcp-move-card-error"]',
@@ -350,7 +350,7 @@ describe('McpMigrationDialog', () => {
     );
     await renderWith([SENTRY, LINEAR]);
 
-    await press(buttonIn(cardOf('k-sentry'), 'Move'));
+    await press(buttonIn(cardOf('k-sentry'), 'Bring in'));
 
     expect(api.moveDiscoveredMcpServers).toHaveBeenCalledTimes(1);
     expect(movedRequest()).toEqual({
@@ -362,9 +362,9 @@ describe('McpMigrationDialog', () => {
     const moved = document.querySelector<HTMLElement>(
       '[data-mcp-moved="sentry"]',
     );
-    expect(moved?.textContent).toContain('Moved to Geniro');
+    expect(moved?.textContent).toContain('Brought in');
     expect(buttonLabels(moved!)).toContain('Sign in');
-    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Move', 'Dismiss']);
+    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Bring in', 'Hide']);
   });
 
   it('moves a server found in a CLI profile into the project the window was opened for', async () => {
@@ -377,7 +377,7 @@ describe('McpMigrationDialog', () => {
         '[data-slot="mcp-migration-place"] [data-menu-trigger]',
       )?.textContent,
     ).toContain('acme-web');
-    await press(buttonIn(cardOf('k-sentry'), 'Move'));
+    await press(buttonIn(cardOf('k-sentry'), 'Bring in'));
 
     expect(movedRequest()).toEqual({
       mcpMoveRequestDto: {
@@ -400,13 +400,13 @@ describe('McpMigrationDialog', () => {
     const trigger = document.querySelector<HTMLButtonElement>(
       '[data-slot="mcp-migration-place"] [data-menu-trigger]',
     );
-    expect(trigger?.textContent).toContain('Global — every project');
+    expect(trigger?.textContent).toContain('Every project');
     await press(trigger!);
     const option = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
     ].find((item) => item.textContent?.includes('acme-web'));
     await press(option as HTMLButtonElement);
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
+    await press(buttonIn(cardOf('k-linear'), 'Bring in'));
 
     expect(movedRequest()).toEqual({
       mcpMoveRequestDto: {
@@ -434,7 +434,7 @@ describe('McpMigrationDialog', () => {
     });
     await renderWith([own]);
 
-    await press(buttonIn(cardOf('k-own'), 'Move'));
+    await press(buttonIn(cardOf('k-own'), 'Bring in'));
 
     expect(movedRequest()).toEqual({
       mcpMoveRequestDto: {
@@ -455,8 +455,10 @@ describe('McpMigrationDialog', () => {
       into: { kind: 'project', projectId: 'p-web', name: 'acme-web' },
     });
 
-    expect(cardOf('k-stripe').textContent).toContain('In Geniro · Global');
-    await press(buttonIn(cardOf('k-stripe'), 'Turn off CLI copy'));
+    expect(cardOf('k-stripe').textContent).toContain(
+      'In Geniro · Every project',
+    );
+    await press(buttonIn(cardOf('k-stripe'), 'Turn off its own copy'));
 
     expect(movedRequest()).toEqual({
       mcpMoveRequestDto: {
@@ -470,7 +472,7 @@ describe('McpMigrationDialog', () => {
     expect(row?.textContent).toContain('Its own copy is off now');
   });
 
-  it('offers a server the picked project already holds only Turn off CLI copy, tied to that project', async () => {
+  it('offers a server the picked project already holds only Turn off its own copy, tied to that project', async () => {
     api.moveDiscoveredMcpServers.mockResolvedValue({
       moved: ['project/p-web/linear-app'],
       skipped: [],
@@ -486,10 +488,10 @@ describe('McpMigrationDialog', () => {
     });
 
     expect(buttonLabels(cardOf('k-linear'))).toEqual([
-      'Turn off CLI copy',
-      'Dismiss',
+      'Turn off its own copy',
+      'Hide',
     ]);
-    await press(buttonIn(cardOf('k-linear'), 'Turn off CLI copy'));
+    await press(buttonIn(cardOf('k-linear'), 'Turn off its own copy'));
 
     expect(movedRequest()).toEqual({
       mcpMoveRequestDto: {
@@ -529,13 +531,13 @@ describe('McpMigrationDialog', () => {
     });
     await renderWith([unknown]);
 
-    await press(buttonIn(cardOf('k-docs'), 'Move'));
+    await press(buttonIn(cardOf('k-docs'), 'Bring in'));
     const moved = document.querySelector<HTMLElement>(
       '[data-mcp-moved="docs"]',
     )!;
-    expect(moved.textContent).toContain('Connection refused');
+    expect(moved.textContent).toContain('Nothing answers at its address');
     expect(buttonLabels(moved)).not.toContain('Sign in');
-    await press(buttonIn(moved, 'Check'));
+    await press(buttonIn(moved, 'Check now'));
 
     expect(api.checkMcpRegistryServer).toHaveBeenCalledWith(
       { scope: 'global', name: 'docs' },
@@ -551,12 +553,12 @@ describe('McpMigrationDialog', () => {
     });
     await renderWith([LINEAR]);
 
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
+    await press(buttonIn(cardOf('k-linear'), 'Bring in'));
 
     expect(cardOf('k-linear').textContent).toContain(
       'linear is already in your list',
     );
-    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Try again', 'Dismiss']);
+    expect(buttonLabels(cardOf('k-linear'))).toEqual(['Try again', 'Hide']);
   });
 
   it('moves a renamed server under the name committed in its field, and says only that a typed name is taken', async () => {
@@ -576,9 +578,9 @@ describe('McpMigrationDialog', () => {
       typeName(input, 'linear');
     });
     await commitName(input);
-    expect(buttonIn(cardOf('k-linear-work'), 'Move').disabled).toBe(true);
+    expect(buttonIn(cardOf('k-linear-work'), 'Bring in').disabled).toBe(true);
     expect(cardOf('k-linear-work').textContent).toContain(
-      'Your global list already has a server with this name.',
+      'The list for every project already has a connection with this name.',
     );
     expect(
       cardOf('k-linear-work').querySelector(
@@ -590,7 +592,7 @@ describe('McpMigrationDialog', () => {
       typeName(input, 'linear-eu');
     });
     await commitName(input);
-    await press(buttonIn(cardOf('k-linear-work'), 'Move'));
+    await press(buttonIn(cardOf('k-linear-work'), 'Bring in'));
 
     expect(movedRequest()).toEqual({
       mcpMoveRequestDto: {
@@ -646,15 +648,15 @@ describe('McpMigrationDialog', () => {
     expect(input?.value).toBe('linear');
     expect(
       cardOf('k-linear').querySelector('[role="alert"]')?.textContent,
-    ).toBe('acme-web already has a server with this name.');
-    expect(buttonIn(cardOf('k-linear'), 'Move').disabled).toBe(true);
+    ).toBe('acme-web already has a connection with this name.');
+    expect(buttonIn(cardOf('k-linear'), 'Bring in').disabled).toBe(true);
     expect(api.moveDiscoveredMcpServers).not.toHaveBeenCalled();
 
     await act(async () => {
       typeName(input!, 'linear-public');
     });
     await commitName(input!);
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
+    await press(buttonIn(cardOf('k-linear'), 'Bring in'));
 
     expect(movedRequest()).toEqual({
       mcpMoveRequestDto: {
@@ -722,17 +724,19 @@ describe('McpMigrationDialog', () => {
     api.copyMcpRegistryServerSecrets.mockResolvedValue(undefined);
     await renderWith([KEYED]);
 
-    await press(buttonIn(cardOf('k-git'), 'Move'));
+    await press(buttonIn(cardOf('k-git'), 'Bring in'));
     const moved = document.querySelector<HTMLElement>(
       '[data-mcp-moved="git-tools"]',
     )!;
-    await press(buttonIn(moved, 'Copy key(s) to Keychain'));
+    await press(buttonIn(moved, 'Copy key(s)'));
 
     expect(api.copyMcpRegistryServerSecrets).toHaveBeenCalledWith({
       scope: 'global',
       name: 'git-tools',
     });
-    expect(moved.textContent).toContain('Keys copied to Keychain');
+    expect(moved.textContent).toContain(
+      'Keys copied, stored safely on your Mac',
+    );
   });
 
   it('reads the registry once for a burst of events that arrive during a slow read', async () => {
@@ -809,7 +813,7 @@ describe('McpMigrationDialog — a finished moved row', () => {
     );
     await renderWith([LINEAR], { client: live.client });
 
-    await press(buttonIn(cardOf('k-linear'), 'Move'));
+    await press(buttonIn(cardOf('k-linear'), 'Bring in'));
 
     expect(movedRow('linear').textContent).toContain(
       'Checking the connection…',
@@ -839,8 +843,8 @@ describe('McpMigrationDialog — a finished moved row', () => {
       });
       await renderWith([KEYED], { client: live.client });
 
-      await press(buttonIn(cardOf('k-git'), 'Move'));
-      await press(buttonIn(movedRow('git-tools'), 'Copy key(s) to Keychain'));
+      await press(buttonIn(cardOf('k-git'), 'Bring in'));
+      await press(buttonIn(movedRow('git-tools'), 'Copy key(s)'));
       await live.checked();
 
       expect(movedRow('git-tools').textContent).toContain(
@@ -856,7 +860,7 @@ describe('McpMigrationDialog — a finished moved row', () => {
   );
 
   it.each([
-    ['keys_missing', 'Key missing', 'warn', '1 key is not in the Keychain'],
+    ['keys_missing', 'Key missing', 'warn', ''],
     [
       'needs_sign_in',
       'Key not accepted',
@@ -875,12 +879,12 @@ describe('McpMigrationDialog — a finished moved row', () => {
       const live = registryClient();
       await renderWith([KEYED], { client: live.client });
 
-      await press(buttonIn(cardOf('k-git'), 'Move'));
-      await press(buttonIn(movedRow('git-tools'), 'Copy key(s) to Keychain'));
+      await press(buttonIn(cardOf('k-git'), 'Bring in'));
+      await press(buttonIn(movedRow('git-tools'), 'Copy key(s)'));
       await live.checked();
 
       const mark = movedRow('git-tools').querySelector<HTMLElement>(
-        '[data-slot="status-dot"]',
+        '[data-slot="mcp-status-word"]',
       );
       expect(mark?.textContent).toBe(word);
       expect(mark?.dataset.tone).toBe(tone);

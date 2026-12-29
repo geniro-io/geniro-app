@@ -1513,7 +1513,7 @@ describe('EmbeddingIndexService', () => {
         chatWindowDays: 30,
       });
       expect(index.meaningNote('knowledge')).toBe(
-        'Search by meaning is off for knowledge documents in Settings → Search, so only word matches are listed.',
+        'Search by meaning is off for knowledge documents in Settings → Knowledge and search, so only word matches are listed.',
       );
       expect(index.meaningNote('chats')).toBe(
         'Search by meaning covers only chats from the last 30 days; older messages are found by their words alone.',

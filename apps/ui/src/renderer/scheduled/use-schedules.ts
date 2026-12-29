@@ -78,6 +78,8 @@ export interface ScheduleFires {
   error: string | null;
   /** Reads every older page. */
   showAll: () => void;
+  /** Asks again after a read that failed. */
+  retry: () => void;
 }
 
 async function readFires(
@@ -168,5 +170,6 @@ export function useScheduleFires(
     more: current && state.more,
     error,
     showAll,
+    retry: read,
   };
 }

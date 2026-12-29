@@ -5,15 +5,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type * as taskFieldsModule from './task-fields';
 
-const renders = vi.hoisted(() => ({ basicRows: 0 }));
+const renders = vi.hoisted(() => ({ column: 0 }));
 
 vi.mock('./task-fields', async (importOriginal) => {
   const actual = await importOriginal<typeof taskFieldsModule>();
   return {
     ...actual,
-    TaskBasicRows: (props: Parameters<typeof actual.TaskBasicRows>[0]) => {
-      renders.basicRows += 1;
-      return actual.TaskBasicRows(props);
+    AgentPicker: (props: Parameters<typeof actual.AgentPicker>[0]) => {
+      renders.column += 1;
+      return actual.AgentPicker(props);
     },
   };
 });
@@ -55,7 +55,7 @@ function typeInto(
 }
 
 describe('typing redraws the field, not the card around it', () => {
-  it('leaves the property rows of the task panel alone while the description is typed, and saves the text on Save', () => {
+  it('leaves the property column of the task page alone while the description is typed, and saves the text on Save', () => {
     const onSave = vi.fn();
     mount(
       <TaskDetail
@@ -73,12 +73,12 @@ describe('typing redraws the field, not the card around it', () => {
     });
     const field =
       document.body.querySelector<HTMLTextAreaElement>('#task-description')!;
-    const before = renders.basicRows;
+    const before = renders.column;
     expect(before).toBeGreaterThan(0);
 
     typeInto(field, 'abcd');
 
-    expect(renders.basicRows).toBe(before);
+    expect(renders.column).toBe(before);
     act(() => {
       [...document.body.querySelectorAll('button')]
         .find((button) => button.textContent?.trim() === 'Save')!
@@ -90,7 +90,7 @@ describe('typing redraws the field, not the card around it', () => {
     });
   });
 
-  it('leaves the property rows of the task panel alone while the title is typed, and saves it on blur', () => {
+  it('leaves the property column of the task page alone while the title is typed, and saves it on blur', () => {
     const onSave = vi.fn();
     mount(
       <TaskDetail
@@ -107,12 +107,12 @@ describe('typing redraws the field, not the card around it', () => {
     const field = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="Task title"]',
     )!;
-    const before = renders.basicRows;
+    const before = renders.column;
     expect(before).toBeGreaterThan(0);
 
     typeInto(field, 'abcd');
 
-    expect(renders.basicRows).toBe(before);
+    expect(renders.column).toBe(before);
     act(() => {
       field.blur();
     });

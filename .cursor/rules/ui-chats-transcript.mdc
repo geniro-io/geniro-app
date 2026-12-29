@@ -14,7 +14,7 @@ alwaysApply: false
 - The cursor belongs to the window it was taken from. Every path that stands another window at the tail (a jump, Latest, reading on, a renewal) calls `standAtTail`, which gives it a cursor of its own; an answer read for an older cursor changes no rows, and the replay reads again from the new one.
 - The run's own rows and deltas are drawn as they come; what callees write is drawn together every `CALLEE_REDRAW_MS` in a transition, rows and deltas in one commit. A value the rows read keeps its identity while its content is unchanged (`keepUnchanged`, `useSteadyResolver`, `useCalleeReadings`): a new object in a context redraws every card.
 - The replay reads from the gap (`gapAfterRef`), which survives a second drop and a failed read; only the newest replay applies. Rows read back together join through `ingestAll`, never `ingest` per row, which copies the list each time.
-- A window that may lack the newest rows says so, with Retry, only in the one floating pill shared with Latest (`jump-to-latest.tsx`), hung from a zero-height row so it never resizes the transcript. Latest gives way to the start of a row a jump landed on while a docked card leaves no room for both (`use-landing-clear.ts`).
+- A window that may lack the newest rows says so, with Retry, only in the one floating pill shared with Latest (`jump-to-latest.tsx`), hung from a zero-height row so it never resizes the transcript. Latest gives way to the start of a row a jump landed on while a docked card leaves no room for both (`use-landing-clear.ts`), and is not offered at all over a strip too short to hold it, where it would lie on the chat's header.
 
 ## Opening a thread
 
@@ -61,6 +61,10 @@ alwaysApply: false
 - `useRunState` has one read out at a time and re-reads on a structural row or a status announce, never on an activity phrase. The daemon decides what has ENDED: a shell, delegate or call that began at or before the read's `throughSeq` and that the read says is over, is over (`durable-transcript.ts`); a later one is the window's to judge.
 - A late script result that only joined a running turn is never drawn; one that opened a turn is a thin divider (user decision 2026-12-18; `late-result-divider.tsx`), and it counts as the turn resuming.
 - A daemon `info` notice with a `caption` is one quiet line; text the CLI wrote is never captioned.
+
+## Quiet work
+
+- A stretch of work (tool calls and the thinking between them) is one fold with one line, keyed by its first call (`work-runs.ts`). A message, a card, a call or a call that draws its own element ends it; `foldsHolding` opens the same folds for a jump, so a change to the split is made in both.
 
 ## Jumps (`use-transcript-jump.ts`, DOM contract `jump-target.ts`)
 

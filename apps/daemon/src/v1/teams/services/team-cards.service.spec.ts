@@ -893,6 +893,7 @@ describe('TeamCardsService — a member’s own question', () => {
       expect.any(String),
       expect.any(Function),
       expect.any(Function),
+      expect.any(Function),
     );
   });
 
@@ -919,7 +920,7 @@ describe('TeamCardsService — a member’s own question', () => {
     );
     expect(answerOutbox.handedOver).not.toHaveBeenCalled();
     const [call] = wakeLead.mock.calls as unknown as unknown[][];
-    (call!.at(-1) as () => void)();
+    (call![6] as () => void)();
     expect(answerOutbox.handedOver).toHaveBeenCalledWith(RUN, [first]);
 
     wakeLead.mockRejectedValueOnce(new Error('the run is gone'));
@@ -976,7 +977,7 @@ describe('TeamCardsService — a member’s own question', () => {
     expect(handedOver).not.toHaveBeenCalled();
 
     const [call] = wakeLead.mock.calls as unknown as unknown[][];
-    (call!.at(-1) as () => void)();
+    (call![6] as () => void)();
     await vi.waitFor(() => expect(handedOver).toHaveBeenCalled());
   });
 
@@ -1005,6 +1006,7 @@ describe('TeamCardsService — a member’s own question', () => {
       `card:${RUN}:${onScreen}`,
       'Postgres',
       expect.any(String),
+      expect.any(Function),
       expect.any(Function),
       expect.any(Function),
     );
@@ -1086,9 +1088,9 @@ describe('TeamCardsService — a member’s own question', () => {
       const [card] = approvals.listByRun(RUN);
       approvals.resolve(RUN, 'card-1', true, 'Postgres');
       await settle(wakeLead);
-      const withdrawn = (wakeLead.mock.calls as unknown as unknown[][])[0]!.at(
-        -2,
-      ) as () => boolean;
+      const withdrawn = (
+        wakeLead.mock.calls as unknown as unknown[][]
+      )[0]![5] as () => boolean;
       expect(withdrawn()).toBe(false);
 
       expect(await cards.standing(RUN, 'worker', retyped)).toEqual({
@@ -1124,7 +1126,7 @@ describe('TeamCardsService — a member’s own question', () => {
       approvals.resolve(RUN, 'card-1', true, 'Postgres');
       await settle(wakeLead);
       const [call] = wakeLead.mock.calls as unknown as unknown[][];
-      (call!.at(-1) as () => void)();
+      (call![6] as () => void)();
 
       expect(await cards.standing(RUN, 'worker', retyped)).toBeNull();
     });

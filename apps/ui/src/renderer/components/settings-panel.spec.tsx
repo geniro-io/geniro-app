@@ -114,7 +114,7 @@ describe('SettingsList', () => {
   it('is a real list, so its rows can be counted by something that cannot see them', () => {
     act(() => {
       root.render(
-        <SettingsList aria-label="Fast actions">
+        <SettingsList aria-label="Saved prompts">
           <li>Review my diff</li>
           <li>Write the tests</li>
         </SettingsList>,
@@ -128,7 +128,7 @@ describe('SettingsList', () => {
     // and correctly is NOT a list.
     const list = container.querySelector('ul');
     expect(list).not.toBeNull();
-    expect(list?.getAttribute('aria-label')).toBe('Fast actions');
+    expect(list?.getAttribute('aria-label')).toBe('Saved prompts');
     expect(list?.querySelectorAll('li')).toHaveLength(2);
   });
 });

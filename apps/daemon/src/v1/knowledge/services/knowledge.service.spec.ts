@@ -158,6 +158,18 @@ describe('KnowledgeService', () => {
       ]);
     });
 
+    it('makes a name for a title of any script, and one for a title with no letters', async () => {
+      const named = async (title: string, body: string) =>
+        applied(await service.create(doc({ title, body }))).handle;
+
+      expect([
+        await named('Чек-лист релиза', 'a'),
+        await named('发布流程', 'b'),
+        await named('🚀🚀', 'c'),
+        await named('🚀', 'd'),
+      ]).toEqual(['чек-лист-релиза', '发布流程', 'document', 'document-2']);
+    });
+
     it('takes a Cyrillic handle and refuses an uppercase one', async () => {
       expect(
         applied(await service.create(doc({ handle: 'чек-лист' }))).handle,
@@ -1033,6 +1045,27 @@ describe('KnowledgeService', () => {
       expect((await service.list({ place: 'project:p1' })).documents).toEqual(
         [],
       );
+    });
+
+    it('lists what agents read last, however many documents were edited since', async () => {
+      const early = applied(await service.create(doc({ handle: 'early' })));
+      const late = applied(await service.create(doc({ handle: 'late' })));
+      for (const handle of ['x', 'y', 'z']) {
+        applied(await service.create(doc({ handle })));
+      }
+      await service.read(NOWHERE, early.handle);
+      await new Promise((done) => {
+        setTimeout(done, 2);
+      });
+      await service.read(NOWHERE, late.handle);
+
+      const { documents, next } = await service.list({
+        sort: 'read',
+        limit: 2,
+      });
+
+      expect(documents.map((row) => row.handle)).toEqual(['late', 'early']);
+      expect(next).toBeNull();
     });
 
     it('finds a handle in every place that holds it', async () => {

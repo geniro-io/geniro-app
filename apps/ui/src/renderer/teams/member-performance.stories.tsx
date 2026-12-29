@@ -12,6 +12,7 @@ const meta = {
   title: 'Teams/MemberPerformance',
   component: MemberPerformance,
   args: {
+    teamCostUsd: 41.2,
     row: REVIEWER,
     answered: true,
     error: null,

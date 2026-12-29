@@ -5,22 +5,21 @@ import {
   GALLERY_ACTION_CLASS,
   TranscriptCard,
   TranscriptCardBody,
-  TranscriptCardFooter,
   useCardLayout,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
 import {
   type CardFold,
+  SETTLED_LINE_CARD_CLASS,
   SettledCardHeader,
   settledSummary,
   useSettledFold,
 } from './settled-fold';
-import { HazardAck, HazardWarning, useHazardGate } from './text-hazard-gate';
+import { HazardWarning, useHazardGate } from './text-hazard-gate';
 import { recordOf } from './tool-result-text';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
+import { CardVerdict, VerdictFooter } from './verdict-footer';
 
 /** The `optionId` the middle button sends: every host for this chat until Geniro quits. */
 const SESSION_OPTION_ID = 'session';
@@ -58,9 +57,8 @@ export function readBrowserHostRequest(
 }
 
 /**
- * An agent's first open of a host in this chat, under review: Approve allows
- * that host for the chat, Allow for this session every host until Geniro quits,
- * Deny refuses. The agent was told to wait and is woken by the answer, so the
+ * An agent's first open of a host in this chat, under review: Allow allows
+ * that host for the chat, Allow in this chat every host until Geniro quits. The agent was told to wait and is woken by the answer, so the
  * card stands across turns.
  */
 export function BrowserHostCard({
@@ -99,15 +97,17 @@ export function BrowserHostCard({
   );
   const gallery = useCardLayout() === 'gallery';
   const settledFold = useSettledFold(foldKey, verdict, fold);
-  const verb = verdict ? 'You approved' : 'You denied';
+  const verb = verdict ? 'You allowed' : 'You didn’t allow';
   return (
     <TranscriptCard
       data-slot="browser-host-card"
-      needsYou={verdict === null && !expired}>
+      needsYou={verdict === null && !expired}
+      className={cn(settledFold.collapsed && SETTLED_LINE_CARD_CLASS)}>
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true}
         summary={settledSummary(verb, verdictOption, request.host)}
+        time={verdictTime}
         icon={<Globe aria-hidden="true" />}
         title={`${request.memberName} wants to open ${request.host}`}
       />
@@ -123,68 +123,42 @@ export function BrowserHostCard({
               {request.url}
             </p>
           </TranscriptCardBody>
-          {expired && verdict === null ? (
-            <ExpiredFoot />
-          ) : sending ? (
-            <TranscriptCardFooter>
-              <p className="m-0 text-[12px] text-hint">Sending…</p>
-            </TranscriptCardFooter>
-          ) : verdict === null ? (
-            <TranscriptCardFooter className="flex-col items-stretch">
-              <AnswerRefusalNote />
-              {gate.hazards.gates ? (
-                <div className="flex">
-                  <HazardAck
-                    id={gate.ackId}
-                    checked={gate.acknowledged}
-                    onCheckedChange={gate.setAcknowledged}
-                  />
-                </div>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-[8px]">
-                <Button
-                  type="button"
-                  className={cn(
-                    PHONE_BUTTON_CLASS,
-                    gallery && GALLERY_ACTION_CLASS,
-                  )}
-                  disabled={gate.blocksApprove}
-                  onClick={() => respond(true)}>
-                  Approve
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className={cn(
-                    PHONE_BUTTON_CLASS,
-                    gallery && GALLERY_ACTION_CLASS,
-                  )}
-                  title="Lets this agent open any address in this chat until Geniro quits"
-                  disabled={gate.blocksApprove}
-                  onClick={() =>
-                    respond(true, undefined, undefined, SESSION_OPTION_ID)
-                  }>
-                  Allow for this session
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
-                  onClick={() => respond(false)}>
-                  Deny
-                </Button>
-              </div>
-            </TranscriptCardFooter>
-          ) : (
-            <TranscriptCardFooter className="flex-col items-stretch">
+          <VerdictFooter
+            verdict={verdict}
+            expired={expired}
+            sending={sending}
+            gate={gate}
+            respond={(allow) => respond(allow)}
+            optionButtons={
+              <Button
+                type="button"
+                variant="secondary"
+                className={cn(
+                  'max-sm:h-touch max-sm:text-[15px]',
+                  gallery && GALLERY_ACTION_CLASS,
+                )}
+                disabled={gate.blocksApprove}
+                onClick={() =>
+                  respond(true, undefined, undefined, SESSION_OPTION_ID)
+                }>
+                Allow in this chat
+              </Button>
+            }
+            notes={
+              <p className="m-0 text-[12px]/[17px] text-hint max-sm:text-[13px]/[18px]">
+                Allow is for this site in this chat. Allow in this chat lets the
+                agent open any address here until Geniro quits.
+              </p>
+            }
+            verdictLine={
               <CardVerdict
-                outcome={verdict}
+                outcome={verdict === true}
                 verb={verb}
                 detail={verdictOption}
                 time={verdictTime}
               />
-            </TranscriptCardFooter>
-          )}
+            }
+          />
         </>
       )}
     </TranscriptCard>

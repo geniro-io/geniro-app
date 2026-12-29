@@ -89,7 +89,7 @@ function Checkbox({
   /** A muted line under the label, inside the same press target. */
   description?: React.ReactNode;
   disabled?: boolean;
-  /** One control of a line of others: on a phone it keeps its own height and only its press target grows to 40px. */
+  /** One control of a line of others: on a phone it keeps its own height and only its press target grows to 44px. */
   compact?: boolean;
   id?: string;
   /** For a short label that only makes sense beside what it ticks. */

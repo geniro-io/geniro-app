@@ -256,7 +256,7 @@ export function preferredMemberSkipNote(
   if (spend !== null) {
     const until = new Date(spend.until).toISOString();
     if (spend.signedOut) {
-      return `member ${preferred} could not sign in — name member: ${preferred} on the call to try it now, or see its profile in Geniro's Settings → CLIs; otherwise it is tried again from ${until}.`;
+      return `member ${preferred} could not sign in — name member: ${preferred} on the call to try it now, or see its profile in Geniro's Settings → Agent apps; otherwise it is tried again from ${until}.`;
     }
     return spend.standing === 'limit'
       ? `member ${preferred} hit a usage limit; it is tried again from ${until}.`
@@ -320,7 +320,7 @@ export function poolHandOffNotice(
       : outcome.failureClass === 'auth_expired'
         ? keychainRefused === null
           ? 'is not signed in'
-          : `could not sign in: ${keychainRefusal(keychainRefused)} Restarting your Mac usually fixes it; then press Re-check in Settings → CLIs`
+          : `could not sign in: ${keychainRefusal(keychainRefused)} Restarting your Mac usually fixes it; then press Check again in Settings → Agent apps`
         : 'failed before doing any work';
   const back =
     from === preferred

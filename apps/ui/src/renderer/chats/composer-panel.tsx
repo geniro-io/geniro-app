@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import { ErrorText } from '../components/error-text';
 import { SearchField, useSearchQuery } from '../components/search-panel';
+import { ShowAllButton, useShowAll } from '../components/show-all';
 import { BottomSheet } from '../components/ui/bottom-sheet';
 import {
   Menu,
@@ -12,9 +13,13 @@ import {
 import { Popover } from '../components/ui/popover';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { Row, rowHintInk, RowText } from '../components/ui/row';
+import { SwitchMark } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
+  type Point,
+  type PointerExit,
   pointOf,
   type RowHoverGrace,
   useRowHoverGrace,
@@ -38,6 +43,9 @@ export interface PanelItem {
   /** The right-hand value: a word, or a node such as a coloured dot and a name. */
   hint?: React.ReactNode;
   checked?: boolean;
+  /** An on/off row, drawn with a switch; a press turns it and leaves the panel open. */
+  switched?: boolean;
+  tone?: 'destructive';
   disabled?: boolean;
   title?: string;
   /** A command rather than a value ("Choose folder…"): it closes the panel even where picks keep it open. */
@@ -78,6 +86,8 @@ export interface PanelSection {
   content?: React.ReactNode;
   /** A hairline above the section, separating it from the one before. */
   divider?: boolean;
+  /** Only the first `limit` rows until Show all is pressed; the checked row is always one of them. */
+  fold?: { limit: number; noun: string };
   items: PanelItem[];
 }
 
@@ -91,6 +101,8 @@ export interface PanelPane {
     onValueChange: (value: string) => void;
   };
   sections: PanelSection[];
+  /** Draws the pane's own rows inside something with state of its own, which redraws this pane alone; a phone's sheet shows the sections. */
+  follow?: (own: React.ReactNode) => React.ReactNode;
 }
 
 /**
@@ -117,6 +129,7 @@ export function menuGroupsToSections(
           : { checked: item.action !== true && item.value === value }
         : { checked: item.checked }),
       ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
+      ...(item.tone === undefined ? {} : { tone: item.tone }),
       ...(item.title === undefined ? {} : { title: item.title }),
       ...(item.action === true || item.closesMenu === true
         ? { action: true }
@@ -146,12 +159,69 @@ function closesPanel(groups: MenuGroup[], value: string): boolean {
 }
 
 export const PANEL_HEADING_CLASS =
-  'px-[9px] pt-[6px] pb-[4px] text-[12px]/[16px] text-hint';
+  'px-[9px] pt-[6px] pb-[4px] text-[12px]/[16px] text-hint max-sm:text-[13px]/[18px]';
 
-const NOTE_CLASS = 'px-[9px] pb-[6px] text-[12px]/[16px] text-hint';
+const NOTE_CLASS =
+  'px-[9px] pb-[6px] text-[12px]/[16px] text-hint max-sm:text-[13px]/[18px]';
+
+/** Every row of the panel and every Show all under one, in the order they are drawn. */
+const FOCUSABLE_ROWS = 'button[data-slot^="composer-panel-"]:not(:disabled)';
+
+interface PreviewHover {
+  enter: (point: Point, row: Element, item: PanelItem) => void;
+  leave: (exit: PointerExit, row: Element, item: PanelItem) => void;
+  focus: (item: PanelItem, focused: boolean) => void;
+  reset: () => void;
+}
+
+/** The hover rule of rows whose details stand beside the list: a mouse on its way to them changes nothing. */
+function usePreviewHover(
+  body: React.RefObject<HTMLDivElement | null>,
+): PreviewHover {
+  const grace = useRowHoverGrace(true);
+  const shownKey = React.useRef<string | null>(null);
+  const show = (item: PanelItem): void => {
+    shownKey.current = item.key;
+    item.onActiveChange?.(true);
+  };
+  const hide = (item: PanelItem): void => {
+    if (shownKey.current === item.key) {
+      shownKey.current = null;
+    }
+    item.onActiveChange?.(false);
+  };
+  const details = (): Element | null => {
+    const pane =
+      body.current?.querySelector('[data-slot="composer-panel-follow"]') ??
+      null;
+    return pane === null || pane.getBoundingClientRect().width === 0
+      ? null
+      : pane;
+  };
+  return {
+    enter: (point, row, item) =>
+      grace.enterRow(point, row, item.key, shownKey.current, () => show(item)),
+    leave: (exit, row, item) =>
+      grace.leaveRow(exit, row, item.key, shownKey.current, details(), () =>
+        hide(item),
+      ),
+    focus: (item, focused) => {
+      if (focused) {
+        grace.stop();
+        show(item);
+      } else {
+        hide(item);
+      }
+    },
+    reset: () => {
+      grace.stop();
+      shownKey.current = null;
+    },
+  };
+}
 
 const ROW_CLASS = cn(
-  'min-h-menu-item w-full min-w-0 rounded-lg px-[9px] text-left text-[13px] text-foreground outline-none max-sm:min-h-touch',
+  'min-h-menu-item w-full min-w-0 rounded-lg px-[9px] text-left text-[13px] text-foreground outline-none max-sm:min-h-touch max-sm:text-[15px]',
   'transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent',
   'disabled:cursor-not-allowed disabled:text-hint [&>svg]:shrink-0',
 );
@@ -161,6 +231,7 @@ function PanelRowView({
   open,
   openKey,
   hover,
+  preview,
   onOpen,
   onCloseSubmenu,
   onPicked,
@@ -170,7 +241,9 @@ function PanelRowView({
   open: boolean;
   /** The row whose second level is showing, across the whole panel. */
   openKey: string | null;
-  hover: RowHoverGrace;
+  /** Null in a phone's sheet, where a level opens on a press alone. */
+  hover: RowHoverGrace | null;
+  preview: PreviewHover;
   onOpen: () => void;
   onCloseSubmenu: () => void;
   /** A value was picked somewhere in this row's levels, or the row committed. */
@@ -185,7 +258,7 @@ function PanelRowView({
       className="relative"
       onMouseLeave={(event) => {
         if (pointerKind.current === 'mouse') {
-          hover.leaveRow(
+          hover?.leaveRow(
             event.nativeEvent,
             event.currentTarget,
             item.key,
@@ -193,32 +266,45 @@ function PanelRowView({
             event.currentTarget.querySelector(MENU_PANEL_SELECTOR),
             onCloseSubmenu,
           );
+          if (item.onActiveChange !== undefined) {
+            preview.leave(event.nativeEvent, event.currentTarget, item);
+          }
         }
       }}>
       <button
         ref={ref}
         type="button"
-        role="menuitem"
+        role={item.switched === undefined ? 'menuitem' : 'menuitemcheckbox'}
         data-slot="composer-panel-row"
         data-key={item.key}
         title={item.title}
         disabled={item.disabled}
-        aria-checked={item.checked}
+        aria-checked={item.switched ?? item.checked}
         aria-haspopup={opens ? 'menu' : undefined}
         aria-expanded={opens ? open : undefined}
         className={cn(
           ROW_CLASS,
           open && 'bg-accent',
+          item.tone === 'destructive' && 'text-destructive',
           item.subLabel !== undefined && 'py-[5px]',
         )}
         onPointerEnter={(event) => {
           pointerKind.current = event.pointerType;
-          item.onActiveChange?.(true);
+          if (event.pointerType !== 'mouse') {
+            item.onActiveChange?.(true);
+          }
         }}
-        onPointerLeave={() => item.onActiveChange?.(false)}
+        onPointerLeave={() => {
+          if (pointerKind.current !== 'mouse') {
+            item.onActiveChange?.(false);
+          }
+        }}
         onMouseEnter={(event) => {
           if (pointerKind.current === 'mouse') {
-            hover.enterRow(
+            if (item.onActiveChange !== undefined) {
+              preview.enter(pointOf(event), event.currentTarget, item);
+            }
+            hover?.enterRow(
               pointOf(event),
               event.currentTarget,
               item.key,
@@ -227,8 +313,16 @@ function PanelRowView({
             );
           }
         }}
-        onFocus={() => item.onActiveChange?.(true)}
-        onBlur={() => item.onActiveChange?.(false)}
+        onFocus={() => {
+          if (item.onActiveChange !== undefined) {
+            preview.focus(item, true);
+          }
+        }}
+        onBlur={() => {
+          if (item.onActiveChange !== undefined) {
+            preview.focus(item, false);
+          }
+        }}
         onKeyDown={(event) => {
           if (opens && event.key === 'ArrowRight') {
             event.preventDefault();
@@ -241,21 +335,27 @@ function PanelRowView({
             return;
           }
           item.onSelect?.();
-          onPicked();
+          if (item.switched === undefined) {
+            onPicked();
+          }
         }}>
         <Row gap={2} className="w-full">
           {item.face === undefined ? null : (
             <span className="flex shrink-0 items-center">{item.face}</span>
           )}
           {item.icon === undefined ? null : (
-            <span className="flex size-[14px] shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-[14px]">
+            <span
+              className={cn(
+                'flex size-[14px] shrink-0 items-center justify-center text-muted-foreground max-sm:size-[18px] [&>svg]:size-[14px] max-sm:[&>svg]:size-[18px]',
+                item.tone === 'destructive' && 'text-destructive',
+              )}>
               {item.icon}
             </span>
           )}
           <span className="flex min-w-0 flex-1 flex-col">
             <RowText>{item.label}</RowText>
             {item.subLabel === undefined ? null : (
-              <RowText className="text-[12px]/[16px] text-hint">
+              <RowText className="text-[12px]/[16px] text-hint max-sm:text-[13px]/[18px]">
                 {item.subLabel}
               </RowText>
             )}
@@ -264,11 +364,14 @@ function PanelRowView({
             <span
               data-slot="composer-panel-row-hint"
               className={cn(
-                'max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px]',
+                'max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px] tabular-nums max-sm:text-[13px]/[18px]',
                 rowHintInk(item.disabled),
               )}>
               {item.hint}
             </span>
+          )}
+          {item.switched === undefined ? null : (
+            <SwitchMark checked={item.switched} />
           )}
           {item.checked === true ? (
             <Check
@@ -313,6 +416,17 @@ function PanelRowView({
   );
 }
 
+function foldedRows(items: PanelItem[], limit: number): PanelItem[] {
+  if (items.length <= limit) {
+    return items;
+  }
+  const head = items.slice(0, limit);
+  const chosen = items.find((item) => item.checked === true);
+  return chosen === undefined || head.includes(chosen)
+    ? head
+    : [...head.slice(0, -1), chosen];
+}
+
 /** One section's heading, note, static content and rows, drawn the same on a phone and beside it. */
 function PanelSectionView({
   section,
@@ -321,8 +435,27 @@ function PanelSectionView({
   section: PanelSection;
   renderRow: (item: PanelItem) => React.JSX.Element;
 }): React.JSX.Element {
+  const limit = section.fold?.limit ?? section.items.length;
+  const { expanded, setExpanded } = useShowAll(section.items, limit);
+  const shown = expanded ? section.items : foldedRows(section.items, limit);
+  const rows = React.useRef<HTMLDivElement | null>(null);
+  const revealed = React.useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    const key = revealed.current;
+    if (key === null) {
+      return;
+    }
+    revealed.current = null;
+    [
+      ...(rows.current?.querySelectorAll<HTMLElement>(
+        '[data-slot="composer-panel-row"]',
+      ) ?? []),
+    ]
+      .find((row) => row.dataset.key === key)
+      ?.focus();
+  }, [expanded]);
   return (
-    <div className="flex flex-col">
+    <div ref={rows} className="flex flex-col">
       {section.divider === true ? (
         <div className="my-[4px] h-px bg-border" />
       ) : null}
@@ -333,10 +466,32 @@ function PanelSectionView({
         <div className={NOTE_CLASS}>{section.note}</div>
       )}
       {section.content}
-      {section.items.map(renderRow)}
+      {shown.map(renderRow)}
+      {section.fold === undefined ? null : (
+        <ShowAllButton
+          row
+          slot="composer-panel-show-all"
+          total={section.items.length}
+          limit={section.fold.limit}
+          expanded={expanded}
+          noun={section.fold.noun}
+          className="min-h-menu-item rounded-lg px-[9px] max-sm:text-[15px]"
+          onToggle={() => {
+            revealed.current = expanded
+              ? null
+              : (section.items.find((item) => !shown.includes(item))?.key ??
+                null);
+            setExpanded(!expanded);
+          }}
+        />
+      )}
     </div>
   );
 }
+
+/** A list keeps its unfolded state while the sections around it come and go. */
+const sectionKey = (section: PanelSection, index: number): string | number =>
+  section.label ?? index;
 
 /**
  * The levels a phone has drilled into, by row key, read from the panes as they
@@ -404,6 +559,7 @@ export function ComposerPanel({
   panes,
   side = 'bottom',
   align = 'start',
+  focusInside = false,
   failure = null,
 }: {
   open: boolean;
@@ -414,6 +570,8 @@ export function ComposerPanel({
   panes: PanelPane[];
   side?: 'top' | 'bottom';
   align?: 'start' | 'end';
+  /** See `Popover`'s: only for a panel whose first row merely changes a view. */
+  focusInside?: boolean;
   /** Why the last pick was refused, under the last pane's rows and at every level of a phone's sheet. */
   failure?: string | null;
 }): React.JSX.Element | null {
@@ -423,6 +581,8 @@ export function ComposerPanel({
   const body = React.useRef<HTMLDivElement | null>(null);
   const sheetBody = React.useRef<HTMLDivElement | null>(null);
   const hover = useRowHoverGrace();
+  const preview = usePreviewHover(body);
+  const resetPreview = useLatestCallback(preview.reset, []);
 
   React.useEffect(() => {
     if (open && focusOnNothing(document.activeElement)) {
@@ -436,8 +596,9 @@ export function ComposerPanel({
     if (!open) {
       setActiveKey(null);
       setDrill([]);
+      resetPreview();
     }
-  }, [open]);
+  }, [open, resetPreview]);
 
   // The line moves the rows, and an open second level stays where its row was.
   React.useEffect(() => {
@@ -454,20 +615,34 @@ export function ComposerPanel({
     );
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+    const ends = event.key === 'Home' || event.key === 'End';
+    if (!ends && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    const from = event.target as HTMLElement;
+    if (
+      ends &&
+      (from instanceof HTMLInputElement ||
+        from.closest(MENU_PANEL_SELECTOR) !== null)
+    ) {
       return;
     }
     const rows = [
       ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="composer-panel-row"]:not(:disabled)',
+        FOCUSABLE_ROWS,
       ),
-    ];
+    ].filter((row) => row.closest('[inert]') === null);
     if (rows.length === 0) {
       return;
     }
     const at = rows.indexOf(document.activeElement as HTMLButtonElement);
     const step = event.key === 'ArrowDown' ? 1 : -1;
-    rows[(at + step + rows.length) % rows.length]?.focus();
+    const next = ends
+      ? event.key === 'Home'
+        ? 0
+        : rows.length - 1
+      : (at + step + rows.length) % rows.length;
+    rows[next]?.focus();
     event.preventDefault();
   };
 
@@ -486,9 +661,13 @@ export function ComposerPanel({
         item={item}
         open={false}
         openKey={null}
-        hover={hover}
+        hover={null}
+        preview={preview}
         onOpen={() => {
-          if (item.submenu !== undefined || item.level !== undefined) {
+          if (
+            open &&
+            (item.submenu !== undefined || item.level !== undefined)
+          ) {
             setDrill([...drill.slice(0, levels.length), item.key]);
           }
         }}
@@ -526,7 +705,7 @@ export function ComposerPanel({
           )}
           {sections.map((section, index) => (
             <PanelSectionView
-              key={index}
+              key={sectionKey(section, index)}
               section={section}
               renderRow={renderRow}
             />
@@ -544,6 +723,7 @@ export function ComposerPanel({
       open={activeKey === item.key}
       openKey={activeKey}
       hover={hover}
+      preview={preview}
       onOpen={() => setActiveKey(item.key)}
       onCloseSubmenu={() => setActiveKey(null)}
       onPicked={onClose}
@@ -558,33 +738,59 @@ export function ComposerPanel({
       side={side}
       align={align}
       anchor="viewport"
+      focusInside={focusInside}
       label={label}
       className="flex items-stretch">
       <div ref={body} onKeyDown={onKeyDown} className="flex">
-        {panes.map((pane, paneIndex) => (
-          <div
-            key={paneIndex}
-            data-slot="composer-panel-pane"
-            style={{ width: pane.width }}
-            className={cn(
-              'flex min-h-0 min-w-0 flex-none flex-col overflow-y-auto p-[4px]',
-              paneIndex < panes.length - 1 && 'border-r border-border',
-            )}>
-            {pane.search === undefined ? null : (
-              <div className="-mx-[4px] mb-[4px] border-b border-border px-[4px]">
-                <PaneSearch search={pane.search} />
-              </div>
-            )}
-            {pane.sections.map((section, sectionIndex) => (
-              <PanelSectionView
-                key={sectionIndex}
-                section={section}
-                renderRow={renderPaneRow}
-              />
-            ))}
-            {paneIndex === panes.length - 1 ? failureLine : null}
-          </div>
-        ))}
+        {panes.map((pane, paneIndex) => {
+          const divided = paneIndex > 0 && 'border-l border-border';
+          const failed =
+            paneIndex === panes.length - 1 ? failureLine : undefined;
+          const scroller = (
+            <div
+              data-slot="composer-panel-pane"
+              style={
+                pane.follow === undefined ? { width: pane.width } : undefined
+              }
+              className={cn(
+                'flex min-h-0 min-w-0 flex-col overflow-y-auto p-[4px]',
+                pane.follow === undefined
+                  ? ['flex-none', divided]
+                  : 'w-full flex-1',
+              )}>
+              {pane.search === undefined ? null : (
+                <div className="-mx-[4px] mb-[4px] border-b border-border px-[4px]">
+                  <PaneSearch search={pane.search} />
+                </div>
+              )}
+              {pane.sections.map((section, sectionIndex) => (
+                <PanelSectionView
+                  key={sectionKey(section, sectionIndex)}
+                  section={section}
+                  renderRow={renderPaneRow}
+                />
+              ))}
+              {failed}
+            </div>
+          );
+          if (pane.follow === undefined) {
+            return <React.Fragment key={paneIndex}>{scroller}</React.Fragment>;
+          }
+          return (
+            <div
+              key={paneIndex}
+              data-slot="composer-panel-follow"
+              style={{ width: pane.width }}
+              className={cn(
+                'relative flex min-h-0 min-w-0 flex-none flex-col empty:hidden',
+                divided,
+              )}>
+              {pane.follow(
+                pane.sections.length === 0 && !failed ? null : scroller,
+              )}
+            </div>
+          );
+        })}
       </div>
     </Popover>
   );

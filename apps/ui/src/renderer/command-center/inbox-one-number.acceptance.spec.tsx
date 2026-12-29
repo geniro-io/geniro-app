@@ -104,7 +104,7 @@ const OPEN_REQUESTS = {
   'manager-1': [questionRequest('manager-1', 'm-1')],
 } as const;
 
-/** A daemon and a Mac holding the acceptance criterion's set: nine things need the user, two can wait. */
+/** A daemon and a Mac holding the acceptance criterion's set: seven things need the user, four can wait. */
 function acceptanceDaemon() {
   let cards: CommandCenterCard[] = [
     asking('asks', 'question'),
@@ -161,6 +161,7 @@ function acceptanceDaemon() {
           generatedAt: '2026-11-27T10:05:00.000Z',
           manager: MANAGER,
           managerAwaiting: 'question',
+          managerFailed: null,
           pendingStarts: 0,
           cards:
             runIds === undefined
@@ -299,7 +300,10 @@ async function settle(): Promise<void> {
 const textOf = (name: string): string | null =>
   container.querySelector(`[data-slot="${name}"]`)?.textContent ?? null;
 
-async function expectEveryPlaceToShow(needsYou: number): Promise<void> {
+async function expectEveryPlaceToShow(
+  needsYou: number,
+  later: number,
+): Promise<void> {
   await settle();
   expect({
     stack: textOf('inbox-stack-count'),
@@ -307,7 +311,7 @@ async function expectEveryPlaceToShow(needsYou: number): Promise<void> {
     chats: textOf('chats-count'),
     dock: setDockBadge.mock.lastCall,
   }).toEqual({
-    stack: `${needsYou}+2`,
+    stack: `${needsYou}+${later}`,
     titleBar: `${needsYou} need you`,
     chats: String(needsYou),
     dock: [needsYou],
@@ -315,7 +319,7 @@ async function expectEveryPlaceToShow(needsYou: number): Promise<void> {
 }
 
 describe('one number of what needs the user', () => {
-  it('counts the same nine in every place, and follows what the user dealt with', async () => {
+  it('counts the same seven in every place, never a finish that asks nothing, and follows what the user dealt with', async () => {
     const daemon = acceptanceDaemon();
     const store = createInboxStore();
     const open = (runIds: readonly string[]): void => {
@@ -354,7 +358,11 @@ describe('one number of what needs the user', () => {
       root.render(
         <NoticeHostProvider>
           <NoticeHost />
-          <WaitingStatus store={store} onJump={() => undefined} />
+          <WaitingStatus
+            store={store}
+            onOpenThread={() => undefined}
+            onOpenCard={() => undefined}
+          />
           <ChatsCount store={store} />
           <ul>
             <InboxStack store={store} filter="all" hidden={false} />
@@ -384,21 +392,21 @@ describe('one number of what needs the user', () => {
     const unread = ['decide', 'done-a', 'done-b', ...REPLIES];
     open(unread);
 
-    await expectEveryPlaceToShow(9);
-    expect(newReplies()).toEqual(REPLIES);
+    await expectEveryPlaceToShow(7, 4);
+    expect(newReplies()).toEqual(['done-a', 'done-b', ...REPLIES]);
     expect(store.view.get().needs.get('asks')?.count).toBe(2);
 
     const afterOpening = unread.filter((runId) => runId !== 'done-a');
     open(afterOpening);
-    await expectEveryPlaceToShow(8);
+    await expectEveryPlaceToShow(7, 3);
 
     act(() => store.opening.set({ key: 'finished:done-b', option: null }));
     await settle();
     act(() => store.opening.set(null));
-    await expectEveryPlaceToShow(8);
+    await expectEveryPlaceToShow(7, 3);
 
     await dismissInGallery('failed:broke');
-    await expectEveryPlaceToShow(7);
+    await expectEveryPlaceToShow(6, 3);
 
     await act(async () => {
       daemon.failAgain();
@@ -406,10 +414,10 @@ describe('one number of what needs the user', () => {
         setTimeout(resolve, BOARD_CHANGES_GATHER_MS + 50);
       });
     });
-    await expectEveryPlaceToShow(8);
+    await expectEveryPlaceToShow(7, 3);
 
     open(afterOpening.filter((runId) => runId !== 'decide'));
-    await expectEveryPlaceToShow(8);
-    expect(newReplies()).toEqual(REPLIES);
+    await expectEveryPlaceToShow(7, 3);
+    expect(newReplies()).toEqual(['done-b', ...REPLIES]);
   });
 });

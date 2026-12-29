@@ -13,7 +13,7 @@ import { cn } from './ui/utils';
  */
 export function SecretField({
   secret = true,
-  caption = 'Stored in the macOS Keychain',
+  caption = 'Stored safely on your Mac',
   className,
   ...inputProps
 }: Omit<React.ComponentProps<'input'>, 'type'> & {

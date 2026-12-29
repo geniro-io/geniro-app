@@ -323,11 +323,8 @@ export function pictureSource(url: string): string {
   return urlTransform(url, 'src', { tagName: 'img' });
 }
 
-/**
- * A conversation message's size on a phone: the composer's 16px (iOS zooms
- * into a smaller field), so what is read and what is typed match.
- */
-export const MESSAGE_TEXT_CLASS = 'max-sm:text-[16px]';
+export const MESSAGE_TEXT_CLASS =
+  'max-sm:text-[17px] max-sm:leading-[25px] max-sm:[&_code]:text-[15px] max-sm:[&_pre]:text-[15px] max-sm:[&_table]:text-[15px]';
 
 function decodedUri(url: string): string {
   try {

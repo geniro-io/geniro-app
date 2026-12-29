@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2, Zap } from 'lucide-react';
+import { ChevronRight, Plus, Zap } from 'lucide-react';
 import * as React from 'react';
 
 import type { FastAction } from '../../shared/contracts';
@@ -7,6 +7,8 @@ import {
   MAX_FAST_ACTION_TEXT,
   MAX_FAST_ACTIONS,
 } from '../../shared/contracts';
+import { ConfirmActionButton } from '../components/confirm-action-button';
+import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
@@ -22,13 +24,9 @@ import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
-import { Row, RowText } from '../components/ui/row';
-import {
-  PHONE_TOUCH_CLUSTER_CLASS,
-  PHONE_TOUCH_REACH_CLASS,
-} from '../components/ui/touch-reach';
-import { cn } from '../components/ui/utils';
+import { RowText } from '../components/ui/row';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { FAST_ACTIONS_SETTINGS } from './catalog/fast-actions';
 
 /** Everything about an action except its identity. */
 export type FastActionDraft = Omit<FastAction, 'id'>;
@@ -43,22 +41,18 @@ const EMPTY_DRAFT: FastActionDraft = { name: '', description: '' };
 
 const SHOWN_LIMIT = 8;
 
-const NAME_REQUIRED = 'Give the action a name.';
+/** The list says how many of the most it may hold only from here on. */
+const COUNT_FROM = 40;
+/** A field says its length only once this much of it is used. */
+const LENGTH_FROM = 0.8;
+
+const NAME_REQUIRED = 'Give the prompt a name.';
 
 /**
- * Fast actions — the user's own buttons for writing a message.
- *
- * An action is a NAME and a DESCRIPTION and nothing else. Pressing its button
- * under the composer writes the description into the message box; it chooses no
- * folder, no agent and no model, so the same action is usable under whatever
- * setup the composer already carries.
- *
- * This is the second shape of the feature. The first bundled a whole new-chat
- * setup into each action — folder, branch, agent, model, approval mode — and
- * that was wrong twice over: it made every action usable in exactly one
- * configuration, and it gave the run's setup a second, invisible source that
- * moved chips the user had set by hand. The editor below is what is left once
- * that is taken out, and the smallness is the point rather than an omission.
+ * Saved prompts: the user's own texts for a message. Each is a name and a text
+ * and nothing else; picking it under the composer's + writes the text into the
+ * message box, so it is usable under whatever setup the composer carries. A
+ * press on a row opens its editor, which also deletes it.
  */
 export function FastActionsPane({
   actions,
@@ -84,10 +78,6 @@ export function FastActionsPane({
     opened: FastAction | null;
     conflict: 'changed' | 'deleted' | null;
   } | null>(null);
-  /** The row whose Delete has been pressed once — the second press commits. */
-  const [confirmingDelete, setConfirmingDelete] = React.useState<string | null>(
-    null,
-  );
   const [error, setError] = React.useState<string | null>(null);
   const [nameError, setNameError] = React.useState<string | null>(null);
   const { shown, expanded, setExpanded } = useShowAll(actions, SHOWN_LIMIT);
@@ -143,7 +133,7 @@ export function FastActionsPane({
       return;
     }
     if (description === '') {
-      setError('Write what pressing this action should say.');
+      setError('Write what the prompt says.');
       return;
     }
     // Refuse here what the IPC schema would refuse anyway. That boundary
@@ -152,19 +142,19 @@ export function FastActionsPane({
     // React state, and writes nothing.
     if (name.length > MAX_FAST_ACTION_NAME) {
       setError(
-        `That name is ${name.length} characters — keep it to ${MAX_FAST_ACTION_NAME}.`,
+        `That name is ${name.length} characters, the most is ${MAX_FAST_ACTION_NAME}.`,
       );
       return;
     }
     if (description.length > MAX_FAST_ACTION_TEXT) {
       setError(
-        `That description is ${description.length} characters — keep it to ${MAX_FAST_ACTION_TEXT}.`,
+        `That text is ${description.length} characters, the most is ${MAX_FAST_ACTION_TEXT}.`,
       );
       return;
     }
     if (editing.id === null && actions.length >= MAX_FAST_ACTIONS) {
       setError(
-        `You already have ${MAX_FAST_ACTIONS} actions — delete one before adding another.`,
+        `You already have ${MAX_FAST_ACTIONS} prompts. Delete one before adding another.`,
       );
       return;
     }
@@ -197,25 +187,38 @@ export function FastActionsPane({
 
   const listed = actions.length > 0;
 
+  const newButton = (variant: 'default' | 'secondary'): React.JSX.Element => (
+    <Button
+      type="button"
+      variant={variant}
+      size="sm"
+      title="Write a new prompt: its name in the + menu and the text it puts in the message field."
+      onClick={openNew}>
+      <Plus aria-hidden="true" />
+      New prompt
+    </Button>
+  );
+
   return (
-    <SettingsGroups>
+    <SettingsGroups
+      className={listed && editing === null ? CREATE_PILL_ROOM : undefined}>
       <SettingsGroup
-        title="Your actions"
-        count={
-          editing || !listed ? null : `${actions.length} of ${MAX_FAST_ACTIONS}`
+        title={
+          editing === null
+            ? FAST_ACTIONS_SETTINGS.prompts.label
+            : editing.id === null
+              ? 'New prompt'
+              : 'Edit prompt'
         }
-        help="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
+        settingId={FAST_ACTIONS_SETTINGS.prompts.id}
+        count={
+          editing !== null || actions.length < COUNT_FROM
+            ? null
+            : `${actions.length} of ${MAX_FAST_ACTIONS}`
+        }
         actions={
-          editing || !listed ? undefined : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              title="Write a new fast action: a name for its button and the text it puts in the message box."
-              onClick={openNew}>
-              <Plus className="size-4" />
-              New action
-            </Button>
+          editing !== null || !listed ? undefined : (
+            <span className="max-sm:hidden">{newButton('secondary')}</span>
           )
         }>
         {error ? <ErrorText>{error}</ErrorText> : null}
@@ -230,49 +233,51 @@ export function FastActionsPane({
               setNameError(null);
               setEditing(null);
             }}
+            onDelete={() => {
+              if (editing.id !== null) {
+                onDelete(editing.id);
+              }
+              setError(null);
+              setNameError(null);
+              setEditing(null);
+            }}
             onCommit={commit}
           />
         ) : listed ? (
-          // `overflow-hidden` so a row's hover fill clips to the card's radius.
-          // Safe here and NOT on `SettingsPanel`, whose rows can hold a `Select`
-          // whose panel would then be cut off.
+          // Clipped so a row's hover fill keeps to the card's radius.
           <SettingsList className="overflow-hidden">
             {shown.map((action) => (
-              <FastActionRow
-                key={action.id}
-                action={action}
-                confirmingDelete={confirmingDelete === action.id}
-                onEdit={() => {
-                  setConfirmingDelete(null);
-                  openAction(action);
-                }}
-                onDeletePress={() => setConfirmingDelete(action.id)}
-                onDeleteCancel={() => setConfirmingDelete(null)}
-                onDeleteConfirm={() => {
-                  setConfirmingDelete(null);
-                  onDelete(action.id);
-                }}
-              />
+              <li key={action.id}>
+                <button
+                  type="button"
+                  onClick={() => openAction(action)}
+                  aria-label={`Edit the prompt “${action.name}”`}
+                  title={action.description}
+                  className="flex min-h-[54px] w-full items-center gap-[12px] px-[14px] py-[8px] text-left transition-colors duration-fast ease-standard focus-outline -outline-offset-2 is-hover:bg-accent max-sm:min-h-[60px]">
+                  <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+                    <RowText className="w-full text-[13px] font-medium text-foreground max-sm:text-[15px]">
+                      {action.name}
+                    </RowText>
+                    <RowText className="w-full text-[12.5px] text-muted-foreground max-sm:text-[13px]">
+                      {action.description}
+                    </RowText>
+                  </span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-[16px] shrink-0 text-hint"
+                  />
+                </button>
+              </li>
             ))}
           </SettingsList>
         ) : (
           <SettingsPanel>
             <EmptyState
               icon={<Zap className="size-[18px]" />}
-              heading="No fast actions yet"
-              actions={
-                <Button
-                  type="button"
-                  variant="default"
-                  size="sm"
-                  title="Write a new fast action: a name for its button and the text it puts in the message box."
-                  onClick={openNew}>
-                  <Plus className="size-4" />
-                  New action
-                </Button>
-              }>
-              Name one and write what it should say — its button appears under
-              the composer.
+              heading="No saved prompts yet"
+              actions={newButton('default')}>
+              Save a message you send often. You find it under + in the message
+              field of a chat.
             </EmptyState>
           </SettingsPanel>
         )}
@@ -282,114 +287,25 @@ export function FastActionsPane({
             limit={SHOWN_LIMIT}
             expanded={expanded}
             onToggle={() => setExpanded(!expanded)}
-            noun="actions"
+            noun="prompts"
           />
         )}
       </SettingsGroup>
+      {listed && editing === null ? (
+        <CreatePill label="New prompt" onPress={openNew} />
+      ) : null}
     </SettingsGroups>
   );
 }
 
-/** One fast action: what it says, and the two things you can do to it. */
-function FastActionRow({
-  action,
-  confirmingDelete,
-  onEdit,
-  onDeletePress,
-  onDeleteCancel,
-  onDeleteConfirm,
-}: {
-  action: FastAction;
-  confirmingDelete: boolean;
-  onEdit: () => void;
-  onDeletePress: () => void;
-  onDeleteCancel: () => void;
-  onDeleteConfirm: () => void;
-}): React.JSX.Element {
-  return (
-    <li className="min-h-row px-[14px] py-[10px] transition-colors duration-fast is-hover:bg-accent">
-      <Row>
-        <button
-          type="button"
-          onClick={onEdit}
-          aria-label={`Edit the fast action “${action.name}”`}
-          title={action.description}
-          className="flex min-w-0 flex-1 flex-col items-start gap-[2px] text-left focus-outline">
-          <RowText className="w-full text-[13px] font-medium text-foreground">
-            {action.name}
-          </RowText>
-          {/* The first line of what it writes. Truncated at the END: a sentence
-              is identified by its opening, so the tail is the half to lose. */}
-          <RowText className="w-full text-[12.5px] text-muted-foreground">
-            {action.description}
-          </RowText>
-        </button>
-        {confirmingDelete ? (
-          // Two presses rather than a nested dialog, which would fight this one
-          // for the focus trap. Keep is not decoration: the confirm button
-          // takes the icons' place under the pointer, so a double-click would
-          // otherwise land straight on it.
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={`Keep ${action.name}`}
-              title="Keep this action and do not delete it."
-              onClick={onDeleteCancel}>
-              Keep
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              aria-label={`Confirm delete ${action.name}`}
-              title="Delete this action for good."
-              onClick={onDeleteConfirm}>
-              Delete
-            </Button>
-          </>
-        ) : (
-          <span
-            data-slot="fast-action-controls"
-            className={cn(
-              'flex shrink-0 items-center gap-[8px]',
-              PHONE_TOUCH_CLUSTER_CLASS,
-            )}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={PHONE_TOUCH_REACH_CLASS}
-              aria-label={`Edit ${action.name}`}
-              title="Change this action’s name or text."
-              onClick={onEdit}>
-              <Pencil className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={PHONE_TOUCH_REACH_CLASS}
-              aria-label={`Delete ${action.name}`}
-              title="Delete this action. You are asked once more first."
-              onClick={onDeletePress}>
-              <Trash2 className="size-4" />
-            </Button>
-          </span>
-        )}
-      </Row>
-    </li>
-  );
-}
-
-/** Two fields, because an action is two things. */
+/** Two fields, because a prompt is two things. */
 function FastActionEditor({
   draft,
   isNew,
   nameError,
   conflict,
   onCancel,
+  onDelete,
   onCommit,
 }: {
   draft: LiveValue<FastActionDraft>;
@@ -397,6 +313,7 @@ function FastActionEditor({
   nameError: string | null;
   conflict: 'changed' | 'deleted' | null;
   onCancel: () => void;
+  onDelete: () => void;
   onCommit: () => void;
 }): React.JSX.Element {
   const name = React.useMemo(() => liveField(draft, 'name'), [draft]);
@@ -422,33 +339,37 @@ function FastActionEditor({
     <SettingsPanel>
       <div className="flex min-w-0 flex-col gap-[10px] px-[14px] py-[14px]">
         <label className="flex flex-col gap-[6px]">
-          <span className="flex items-baseline justify-between gap-[8px] text-[12.5px] font-medium">
+          <span className="flex items-baseline justify-between gap-[8px] text-[12.5px] font-medium max-sm:text-[13px]">
             Name
-            <FastActionCount
-              draft={draft}
-              field="name"
-              max={MAX_FAST_ACTION_NAME}
-            />
+            {/* The refusal stands in the label's line, so the fields under it never move. */}
+            <span
+              data-slot="fast-action-name-error"
+              aria-live="polite"
+              className="text-[12px] font-normal text-destructive max-sm:text-[13px]">
+              {nameError}
+            </span>
+            {nameError === null ? (
+              <FastActionCount
+                draft={draft}
+                field="name"
+                max={MAX_FAST_ACTION_NAME}
+              />
+            ) : null}
           </span>
           <LiveInput
             text={name}
+            className="max-sm:h-touch"
             placeholder="Name"
-            aria-label="Fast action name"
+            aria-label="Prompt name"
             aria-invalid={nameError !== null}
             maxLength={MAX_FAST_ACTION_NAME}
           />
-          <span
-            data-slot="fast-action-name-error"
-            aria-live="polite"
-            className="min-h-[17px] text-[12px] leading-[17px] text-destructive">
-            {nameError}
-          </span>
         </label>
 
         {/* `ExpandableTextarea` rather than a bare one: this is a whole brief, and
             the corner ⤢ opens it in the markdown editor. */}
         <label className="flex flex-col gap-[6px]">
-          <span className="flex items-baseline justify-between gap-[8px] text-[12.5px] font-medium">
+          <span className="flex items-baseline justify-between gap-[8px] text-[12.5px] font-medium max-sm:text-[13px]">
             What it says
             <FastActionCount
               draft={draft}
@@ -467,9 +388,24 @@ function FastActionEditor({
         {/* Two text lines tall with or without the refusal, so the card never grows. */}
         <div
           data-slot="fast-action-footer"
-          className="flex min-h-[32px] items-center justify-end gap-[8px]">
+          className="flex min-h-[32px] items-center justify-end gap-[8px] max-sm:[&_[data-slot=button]]:h-touch">
+          {isNew || conflict !== null ? null : (
+            <span className="mr-auto">
+              <ConfirmActionButton
+                variant="ghost"
+                className="text-destructive"
+                title="Delete this prompt. You are asked first."
+                question="Delete this prompt?"
+                description="It goes from the + menu of the message field too. This cannot be undone."
+                confirmLabel="Delete"
+                busyLabel="Deleting…"
+                onConfirm={async () => onDelete()}>
+                Delete
+              </ConfirmActionButton>
+            </span>
+          )}
           {conflict === null ? null : (
-            <ErrorText className="min-w-0 flex-1 text-[12px] leading-[16px] text-attention">
+            <ErrorText className="min-w-0 flex-1 text-[12px] leading-[16px] text-attention max-sm:text-[13px]">
               {conflict === 'deleted'
                 ? 'Not saved: it was deleted. Save again to put it back.'
                 : 'Not saved: it was changed. Save again to replace it.'}
@@ -488,11 +424,11 @@ function FastActionEditor({
             size="sm"
             title={
               isNew
-                ? 'Add this action to your list.'
-                : 'Save your changes to this action.'
+                ? 'Add this prompt to your list.'
+                : 'Save your changes to this prompt.'
             }
             onClick={onCommit}>
-            {isNew ? 'Add action' : 'Save'}
+            {isNew ? 'Add' : 'Save'}
           </Button>
         </div>
       </div>
@@ -509,10 +445,13 @@ function FastActionCount({
   draft: LiveValue<FastActionDraft>;
   field: keyof FastActionDraft;
   max: number;
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const length = useLiveValueFact(draft, (current) => current[field].length);
+  if (length < max * LENGTH_FROM) {
+    return null;
+  }
   return (
-    <span className="text-[12px] font-normal text-hint tabular-nums">
+    <span className="text-[12px] font-normal text-hint tabular-nums max-sm:text-[13px]">
       {`${length.toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`}
     </span>
   );

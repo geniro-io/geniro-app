@@ -5,7 +5,7 @@ import type { DaemonHandle } from '../../shared/contracts';
 import { IPC } from '../../shared/contracts';
 import {
   REMOTE_EVENT_DAEMON_STARTING,
-  REMOTE_EVENT_NOTIFICATION_LOG,
+  REMOTE_EVENT_MACHINES,
   REMOTE_ROUTE_BRIDGE,
   REMOTE_ROUTE_EVENTS,
 } from '../../shared/remote';
@@ -597,35 +597,25 @@ describe('installRemoteBridge onDaemonStarting', () => {
     expect(heard).toEqual(['starting']);
   });
 
-  it('reads the notification log again when the Mac says it moved, and when a stream comes back after a drop', async () => {
+  it('reads the machines again when one of them changed on the Mac, and when a stream comes back after a drop', async () => {
     await freshBridge();
     subscriptions.push(window.geniro.onDaemonStarting(() => undefined));
-    const moved = vi.fn();
-    const stop = window.geniro.onNotificationLog(moved);
+    const changed = vi.fn();
+    const stop = window.geniro.onMachinesChanged(changed);
     expect(FakeEventSource.opened).toHaveLength(1);
     const stream = FakeEventSource.opened[0]!;
 
-    stream.send(REMOTE_EVENT_NOTIFICATION_LOG, '{}');
-    expect(moved).toHaveBeenCalledTimes(1);
+    stream.send(REMOTE_EVENT_MACHINES, '{}');
+    expect(changed).toHaveBeenCalledTimes(1);
 
     stream.fail(false);
     stream.open();
-    expect(moved).toHaveBeenCalledTimes(2);
+    expect(changed).toHaveBeenCalledTimes(2);
 
     stop();
-    stream.send(REMOTE_EVENT_NOTIFICATION_LOG, '{}');
-    expect(moved).toHaveBeenCalledTimes(2);
+    stream.send(REMOTE_EVENT_MACHINES, '{}');
+    expect(changed).toHaveBeenCalledTimes(2);
     expect(stream.closed).toBe(false);
-  });
-
-  it('reads the machines again when one of them changed on the Mac', async () => {
-    await freshBridge();
-    const changed = vi.fn();
-    const stop = window.geniro.onMachinesChanged(changed);
-    FakeEventSource.opened[0]!.send('machines', '{}');
-    expect(changed).toHaveBeenCalledTimes(1);
-    stop();
-    expect(FakeEventSource.opened[0]!.closed).toBe(true);
   });
 
   it('opens one stream for every listener and closes it with the last one', async () => {

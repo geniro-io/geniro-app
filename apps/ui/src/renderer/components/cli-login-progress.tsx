@@ -242,7 +242,7 @@ export function CliLoginProgress({
             size="sm"
             className={cn('text-muted-foreground', control)}
             onClick={over ? onDismiss : onCancel}>
-            {over ? 'Dismiss' : 'Cancel'}
+            {over ? 'Hide' : 'Cancel'}
           </Button>
         </div>
       </div>

@@ -61,7 +61,7 @@ const STATUS_CLASS: Record<TaskStatus, string> = {
  */
 const STALLED_ICON = CircleDotDashed;
 
-function TaskRow({
+export function TaskRow({
   task,
   live,
 }: {
@@ -255,6 +255,7 @@ export interface AgentTaskGroup {
 export function TaskGroupRows({
   groups,
   live,
+  bounded = true,
 }: {
   groups: readonly AgentTaskGroup[];
   /**
@@ -262,7 +263,10 @@ export function TaskGroupRows({
    * liveness, exactly as the flat list takes it.
    */
   live: boolean;
+  /** False draws each list whole, for a surface that scrolls as one. */
+  bounded?: boolean;
 }): React.JSX.Element {
+  const List = bounded ? TaskScrollRows : TaskRows;
   return (
     <div data-slot="task-groups" className="flex flex-col gap-3">
       {groups.map((group) => {
@@ -281,7 +285,7 @@ export function TaskGroupRows({
                 </span>
               </span>
             </SectionLabel>
-            <TaskScrollRows tasks={group.tasks} live={live} />
+            <List tasks={group.tasks} live={live} />
           </section>
         );
       })}

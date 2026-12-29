@@ -2,13 +2,17 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { AgentIdentityContext } from '../agent-identity';
-import { FeatureTour } from './feature-tour';
+import { FeatureTour, useTourPlace } from './feature-tour';
+
+function Tour(): React.JSX.Element {
+  return <FeatureTour {...useTourPlace()} />;
+}
 
 const meta = {
   title: 'Onboarding/FeatureTour',
-  component: FeatureTour,
+  component: Tour,
   decorators: [(story) => <div className="max-w-[760px]">{story()}</div>],
-} satisfies Meta<typeof FeatureTour>;
+} satisfies Meta<typeof Tour>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;

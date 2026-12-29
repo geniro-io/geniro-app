@@ -111,7 +111,7 @@ function mount(onJump = vi.fn(), initialSelected: number | null = null) {
 const dialog = (): HTMLElement => document.querySelector('[role="dialog"]')!;
 const notesField = (): HTMLTextAreaElement | null =>
   document.querySelector<HTMLTextAreaElement>(
-    'textarea[aria-label="Thread notes"]',
+    'textarea[aria-label="Chat notes"]',
   );
 const type = (text: string): void => {
   act(() => {

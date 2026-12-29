@@ -12,6 +12,7 @@ import type {
 import { RunDao } from '../../v1/agents/dao/run.dao';
 import { writeAnalysedRuns } from '../../v1/agents/utils/analysed-runs';
 import { writeRunStageProgress } from '../../v1/agents/utils/stage-progress';
+import { Goal } from '../../v1/runs/entity/goal.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { RunGroup } from '../../v1/runs/entity/run-group.entity';
 import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
@@ -19,8 +20,13 @@ import { Schedule } from '../../v1/schedules/entity/schedule.entity';
 import type { ScheduleRepeat } from '../../v1/schedules/schedules.types';
 import { nextFireAfter } from '../../v1/schedules/utils/next-fire';
 import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
+import { MetricLedgerDao } from '../../v1/stats/dao/metric-ledger.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
+import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
+import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
+import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
+import type { UsageEventInput } from '../../v1/stats/stats.types';
 import { AvatarStoreService } from '../../v1/teams/services/avatar-store.service';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import {
@@ -29,6 +35,7 @@ import {
   TeamSchema,
 } from '../../v1/teams/teams.types';
 import { foldStages } from '../../v1/teams/utils/stage-fold';
+import { triggerMemberId } from '../../v1/teams/utils/team-roster';
 import { teamSnapshotOf } from '../../v1/teams/utils/team-snapshot';
 import {
   patchRun,
@@ -800,7 +807,11 @@ function writeReadmeTeamRun(
     extra: {
       ...(spec.groupId === undefined ? {} : { groupId: spec.groupId }),
       ...(spec.run.end.kind === 'question'
-        ? waitingQuestionExtra(spec.run.end.requestId, spec.run.end.questions)
+        ? waitingQuestionExtra(
+            spec.run.end.requestId,
+            spec.run.end.questions,
+            triggerMemberId(spec.team.doc),
+          )
         : {}),
       ...(spec.team.doc.stages === undefined ||
       spec.team.doc.stages.length === 0
@@ -2236,6 +2247,7 @@ const RELEASE_REPORT = [
 function writeBoard(
   em: EntityManager,
   web: Parameters<typeof writeBoardCard>[1],
+  api: Parameters<typeof writeBoardCard>[1],
   offlineRunId: string,
 ): void {
   const at = new Date(Date.now() - 6 * 86_400_000);
@@ -2373,8 +2385,48 @@ function writeBoard(
       unstarted: true,
     },
   ];
+  const apiCards: Parameters<typeof writeBoardCard>[2][] = [
+    {
+      key: 'readme-api-1',
+      type: 'feature',
+      number: 1,
+      status: 'in_progress',
+      title: 'Rate limits per API key',
+      description:
+        'One noisy key no longer slows down the others: each key has its own limit.',
+      priority: 'medium',
+      labels: ['limits'],
+      unstarted: true,
+    },
+    {
+      key: 'readme-api-2',
+      type: 'bug',
+      number: 2,
+      status: 'todo',
+      title: 'Paging skips a row when items are deleted',
+      description:
+        'A page asked for after a delete starts one row late; page by id instead.',
+      priority: 'high',
+      labels: ['orders'],
+      unstarted: true,
+    },
+    {
+      key: 'readme-api-3',
+      type: 'improvement',
+      number: 3,
+      status: 'todo',
+      title: 'Describe every error code in the reference',
+      description: 'Each code says what went wrong and what to send instead.',
+      priority: 'low',
+      labels: ['docs'],
+      unstarted: true,
+    },
+  ];
   for (const card of cards) {
     writeBoardCard(em, web, card, at);
+  }
+  for (const card of apiCards) {
+    writeBoardCard(em, api, card, at);
   }
 }
 
@@ -2645,7 +2697,7 @@ export function writeReadme(
       name: 'acme-web',
       taskKey: 'WEB',
       folder: ACME_WEB,
-      taskCounter: 10,
+      taskCounter: 11,
       description: 'The customer storefront: catalog, cart and checkout.',
       autopilotEnabled: false,
     },
@@ -2658,7 +2710,7 @@ export function writeReadme(
       name: 'acme-api',
       taskKey: 'API',
       folder: ACME_API,
-      taskCounter: 0,
+      taskCounter: 3,
       description: 'The public API and the payment webhooks.',
       autopilotEnabled: false,
     },
@@ -2690,6 +2742,8 @@ export function writeReadme(
     projectId: api.id,
     groupId: group('acme-api', 'acme-api', 'teal', 1),
   };
+  web.groupId = webPlace.groupId;
+  api.groupId = apiPlace.groupId;
 
   writeReadmeChat(
     em,
@@ -2916,7 +2970,7 @@ export function writeReadme(
   });
   writeSchedules(em, web.id);
 
-  writeBoard(em, web, offline);
+  writeBoard(em, web, api, offline);
   writeSpendHistory(em);
   writeReadmeSettings(userDataDir);
   writePairedPhone(userDataDir);
@@ -2991,4 +3045,128 @@ export async function finishReadme(
       em,
     );
   }
+  await seedUsageDetails(em, activity, rows);
+}
+
+/** What the Usage page's details pages count, beside the turns and pull requests above. */
+async function seedUsageDetails(
+  em: EntityManager,
+  activity: UsageActivityDao,
+  rows: readonly Pick<UsageEvent, 'runId' | 'occurredAt'>[],
+): Promise<void> {
+  // Nothing else clears these rows of the history runs, and a second seed must not double them.
+  const runIds = rows.map((row) => row.runId);
+  await em.nativeDelete(ToolCallEvent, { runId: { $in: runIds } });
+  await em.nativeDelete(Goal, { runId: { $in: runIds } });
+  await em.nativeDelete(UsageActivity, {
+    runId: { $in: runIds },
+    kind: 'lines',
+  });
+  const ledger = new MetricLedgerDao(em);
+  const tools: [tool: string, mcpServer: string | null, calls: number][] = [
+    ['Read', null, 11],
+    ['Bash', null, 7],
+    ['Edit', null, 4],
+    ['codegraph_explore', 'codegraph', 2],
+    ['show_chart', 'geniro', 1],
+  ];
+  const ordered = [...rows].sort((a, b) => a.runId.localeCompare(b.runId));
+  for (const [index, { runId, occurredAt }] of ordered.entries()) {
+    await activity.markMetricsMeasured(runId, em);
+    await ledger.upsertThreadOutcome(
+      {
+        runId,
+        occurredAt,
+        teamSlug: null,
+        memberId: null,
+        seq: 1,
+        kind:
+          index % 23 === 0
+            ? 'abandoned'
+            : index % 9 === 0
+              ? 'failed'
+              : index % 7 === 0
+                ? 'partial'
+                : 'success',
+      },
+      em,
+    );
+    let seq = 1;
+    for (const [tool, mcpServer, calls] of tools) {
+      for (let call = 0; call < calls; call += 1) {
+        seq += 1;
+        em.create(ToolCallEvent, {
+          runId,
+          seq,
+          occurredAt,
+          agentKind: AgentKind.Claude,
+          tool,
+          mcpServer,
+          ok: call % 8 !== 7,
+          durationMs: 900 + call * 100,
+          createdAt: occurredAt,
+          updatedAt: occurredAt,
+        });
+      }
+    }
+    if (index % 3 === 0) {
+      em.create(Goal, {
+        runId,
+        number: 1,
+        text: 'Ship the change with its tests',
+        source: 'agent',
+        status: index % 4 === 0 ? 'not_achieved' : 'achieved',
+        createdAt: occurredAt,
+        updatedAt: occurredAt,
+      });
+    }
+    await activity.insertLineSnapshot(
+      {
+        runId,
+        lineKey: `usage-${index}`,
+        occurredAt,
+        linesAdded: 40 + (index % 7) * 60,
+        linesRemoved: 10 + (index % 5) * 30,
+        partial: false,
+      },
+      em,
+    );
+  }
+  const usage = new UsageEventDao(em);
+  const ownRequests = [
+    { purpose: 'lessons', costUsd: 1.84, turn: true },
+    { purpose: 'lessons_check', costUsd: 0.31, turn: true },
+    { purpose: 'suggested_reply', costUsd: 0.08, turn: false },
+    { purpose: 'thread_title', costUsd: 0.12, turn: false },
+    { purpose: 'memory_question', costUsd: 0.05, turn: false },
+    { purpose: 'plugin', costUsd: 0.09, turn: false },
+  ] as const;
+  for (const [index, { purpose, costUsd, turn }] of ownRequests.entries()) {
+    const row: Omit<UsageEventInput, 'seq'> = {
+      runId: fixtureId(`stand-readme-usage-${purpose}`),
+      memberId: null,
+      occurredAt: new Date(Date.now() - (index + 1) * 86_400_000),
+      agentKind: AgentKind.Claude,
+      model: SONNET,
+      cwd: null,
+      teamName: null,
+      purpose,
+      costUsd,
+      estimatedCostUsd: null,
+      inputTokens: 9000,
+      outputTokens: 300,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      thinkingTokens: null,
+      durationMs: 20_000,
+      apiMs: null,
+      ttftMs: null,
+      timeToRequestMs: null,
+      numTurns: 1,
+    };
+    await (turn
+      ? usage.recordOnce({ ...row, seq: 1 }, em)
+      : usage.recordSideSpend(row, em));
+  }
+  await em.flush();
 }

@@ -1,4 +1,5 @@
-import type { CatalogEntry } from '../settings-catalog';
+import { type CatalogEntry, defineSettings } from '../settings-catalog';
+import { ACCESS_KEYS_SETTINGS } from './access-keys';
 import { AGENTS_SETTINGS } from './agents';
 import { CHANGELOG_SETTINGS } from './changelog';
 import { FAST_ACTIONS_SETTINGS } from './fast-actions';
@@ -8,15 +9,33 @@ import { INSTRUCTIONS_SETTINGS } from './instructions';
 import { KNOWLEDGE_SETTINGS } from './knowledge';
 import { MACHINES_SETTINGS } from './machines';
 import { MEMORY_SETTINGS } from './memory';
+import { NOTIFICATIONS_SETTINGS } from './notifications';
 import { PLUGINS_SETTINGS } from './plugins';
 import { REMOTE_ACCESS_SETTINGS } from './remote-access';
 import { SEARCH_SETTINGS } from './search';
 import { SHARING_SETTINGS } from './sharing';
 import { STORAGE_SETTINGS } from './storage';
 import { SYSTEM_ANALYSIS_SETTINGS } from './system-analysis';
+import { USAGE_SETTINGS } from './usage';
 import { VOICE_SETTINGS } from './voice';
 
+/** What was once a section of Settings and is a page of its own now. */
+const ELSEWHERE = defineSettings('agents', {
+  connections: {
+    label: 'Connections',
+    words: 'mcp servers tools services keys sign in',
+    address: '#/mcp',
+  },
+});
+
 const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
+  GENERAL_SETTINGS,
+  NOTIFICATIONS_SETTINGS,
+  VOICE_SETTINGS,
+  USAGE_SETTINGS,
+  STORAGE_SETTINGS,
+  SYSTEM_ANALYSIS_SETTINGS,
+  CHANGELOG_SETTINGS,
   AGENTS_SETTINGS,
   INSTRUCTIONS_SETTINGS,
   FAST_ACTIONS_SETTINGS,
@@ -27,12 +46,9 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   SEARCH_SETTINGS,
   REMOTE_ACCESS_SETTINGS,
   MACHINES_SETTINGS,
+  ACCESS_KEYS_SETTINGS,
   SHARING_SETTINGS,
-  GENERAL_SETTINGS,
-  VOICE_SETTINGS,
-  SYSTEM_ANALYSIS_SETTINGS,
-  STORAGE_SETTINGS,
-  CHANGELOG_SETTINGS,
+  ELSEWHERE,
 ];
 
 /** Every searchable setting, in the order the sections are listed. */

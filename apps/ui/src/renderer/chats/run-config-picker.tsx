@@ -30,6 +30,7 @@ import {
   useLiveValueFact,
 } from '../components/live-value';
 import { LoadingState } from '../components/load-state';
+import { PageAddAction } from '../components/page-add-action';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { SettingsGroup } from '../components/settings-group';
 import {
@@ -49,7 +50,7 @@ import {
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
-import type { ProjectRef, ProjectTargetRef } from '../projects/use-projects';
+import type { ProjectTargetRef } from '../projects/use-projects';
 import { targetLabel, targetOf } from '../tasks/task-target';
 import { AgentsApiContext } from './agents-api-context';
 import { ApprovalModeSelect, PLAN_WITHHELD } from './approval-mode-select';
@@ -62,7 +63,6 @@ import {
   PROJECT_TARGET,
   savedAgentIdOf,
   targetAgentKind,
-  teamSlugOf,
 } from './composer-values';
 import { folderName, shortenPath } from './directory-select';
 import { FolderSelect } from './folder-select';
@@ -81,13 +81,6 @@ import { useAgentModels } from './use-agent-models';
 import { useGitInfo } from './use-git-info';
 import { useModelDisplayName } from './use-model-display-name';
 
-/** The team or saved agent a menu row starts, by its slug or id; else the CLI. */
-function menuHint(target: string): string {
-  return target === PROJECT_TARGET
-    ? 'as the project does'
-    : (teamSlugOf(target) ?? savedAgentIdOf(target) ?? target);
-}
-
 /** A draft for a composer with no folder yet — the folder chip asks for one. */
 const EMPTY_DRAFT: RunConfigDraft = blankRunConfigDraft();
 
@@ -103,14 +96,17 @@ const WORKERS_OWN_SETTINGS = {
   configDir: null,
 } satisfies Partial<RunConfigDraft>;
 
+/** Whom a configuration can start, to name them. */
+export interface RunConfigLibrary {
+  agents: readonly SavedAgentWire[];
+  teams: readonly TargetTeam[];
+  projects: readonly ProjectTargetRef[];
+}
+
 /** Who a configuration starts, by name: the project's worker for a `project` one. */
 function whoOfConfig(
   config: Pick<RunConfig, 'target' | 'projectId'>,
-  library: {
-    agents: readonly SavedAgentWire[];
-    teams: readonly TargetTeam[];
-    projects: readonly ProjectTargetRef[];
-  },
+  library: RunConfigLibrary,
   identities: Parameters<typeof targetLabel>[2],
 ): string {
   const own = targetOf(
@@ -122,7 +118,7 @@ function whoOfConfig(
       : targetInProject(config.target, config.projectId ?? null, library, own);
   return (
     targetLabel(target, library.teams, identities, library.agents) ??
-    'As the project does'
+    'Same as project'
   );
 }
 
@@ -180,6 +176,7 @@ export function RunConfigPicker({
   totalCount,
   showProject = true,
   emptyNote = 'A new one starts from the setup you have now — change whichever chips you like, and give it a name.',
+  addSlot = null,
 }: {
   open: boolean;
   /** The configuration whose editor an open lands on, when it is not the list or a new one. */
@@ -242,8 +239,10 @@ export function RunConfigPicker({
   totalCount?: number;
   /** False where every row belongs to one project, so naming it says nothing. */
   showProject?: boolean;
-  /** The line under "No configurations yet". */
+  /** The line under "No saved setups yet". */
   emptyNote?: string;
+  /** Where the page's header holds New setup, for the inline list, whose title is the page's own. */
+  addSlot?: HTMLElement | null;
 }): React.JSX.Element {
   /**
    * `null` is the list; anything else is the editor, carrying the id it will
@@ -386,42 +385,35 @@ export function RunConfigPicker({
 
   const newEditor = editing !== null && editing.id === null ? editing : null;
 
-  const body = (
-    <SettingsGroup
-      title="Run configurations"
-      help={asDialog ? undefined : 'Saved new-chat setups.'}
-      actions={
-        !asDialog && editing ? null : (
-          <Button type="button" variant="ghost" size="sm" onClick={startNew}>
-            <Plus className="size-[14px]" aria-hidden />
-            New configuration
-          </Button>
-        )
-      }>
+  const list = (
+    <>
       {error ? <ErrorText>{error}</ErrorText> : null}
       {onApply ? (
         <p className="text-sm text-muted-foreground">
-          A saved setup — folder, branch, who works and a prompt. Picking one
-          fills in the new-chat screen; nothing is sent until you press Send.
+          A folder, a branch, who works and a first message. Picking one fills
+          in the new chat; nothing is sent until you press Send.
         </p>
       ) : null}
       {configs.length === 0 && newEditor === null ? (
-        <SettingsPanel>
+        <SettingsPanel className={cn(!asDialog && 'shadow-panel-sm')}>
           {configsLoaded ? (
             <EmptyState className="flex-col gap-1 py-10">
-              <span className="text-foreground">No configurations yet</span>
+              <span className="text-foreground">No saved setups yet</span>
               {emptyNote === '' ? null : (
-                <span className="max-w-sm text-xs">{emptyNote}</span>
+                <span className="max-w-sm text-xs max-sm:text-[13px]">
+                  {emptyNote}
+                </span>
               )}
             </EmptyState>
           ) : (
             <LoadingState className="h-auto py-10">
-              Loading your configurations…
+              Loading your saved setups…
             </LoadingState>
           )}
         </SettingsPanel>
       ) : (
-        <SettingsList className="overflow-hidden">
+        <SettingsList
+          className={cn('overflow-hidden', !asDialog && 'shadow-panel-sm')}>
           {newEditor === null ? null : renderEditor(null, newEditor.draft)}
           {shown.map((config, index) =>
             editing?.id === config.id ? (
@@ -480,6 +472,8 @@ export function RunConfigPicker({
                             );
                           }
                         },
+                        first: index === 0,
+                        last: index === shown.length - 1,
                       }
                     : undefined
                 }
@@ -494,14 +488,23 @@ export function RunConfigPicker({
           )}
         </SettingsList>
       )}
-    </SettingsGroup>
+    </>
   );
 
   // The pane IS the component when there is no dialog to put it in — Settings
   // renders it inline, and this file stays the ONE implementation of the list
   // and the editor rather than growing a second copy over there.
   if (!asDialog) {
-    return body;
+    return (
+      <div className="flex min-w-0 flex-col gap-[8px]">
+        <PageAddAction
+          slot={editing === null ? addSlot : null}
+          label="New setup"
+          onPress={startNew}
+        />
+        {list}
+      </div>
+    );
   }
   return (
     <Dialog
@@ -513,14 +516,23 @@ export function RunConfigPicker({
       title={
         editing
           ? editing.id === null
-            ? 'New configuration'
-            : 'Edit configuration'
-          : 'Start from a configuration'
+            ? 'New setup'
+            : 'Edit setup'
+          : 'Saved setups'
       }
       // Wide enough for a row to state its folder path — a leaf name alone does
       // not identify a project among the several checkouts a machine holds.
       className="w-[min(48rem,calc(100vw-3rem))] max-w-none">
-      {body}
+      <SettingsGroup
+        title="Start from a saved setup"
+        actions={
+          <Button type="button" variant="ghost" size="sm" onClick={startNew}>
+            <Plus className="size-[14px]" aria-hidden />
+            New setup
+          </Button>
+        }>
+        {list}
+      </SettingsGroup>
     </Dialog>
   );
 }
@@ -536,8 +548,10 @@ interface RowReorder {
   onDragOver: () => void;
   /** `cancelled` — Escape, or released outside the list. */
   onDragEnd: (cancelled: boolean) => void;
-  /** Move one place up (-1) or down (1), from the grip's arrow keys. */
+  /** Move one place up (-1) or down (1), from the grip's arrow keys or the ⋯. */
   onStep: (step: -1 | 1) => void;
+  first: boolean;
+  last: boolean;
 }
 
 /** One configuration's worker, model, folder and approval, then its branch and project, on one line. */
@@ -576,11 +590,11 @@ export function RunConfigSummary({
     approval,
     config.branch,
     projectName,
-    config.prompt ? 'with a prompt' : null,
+    config.prompt ? 'with a first message' : null,
   ].filter((part): part is string => part !== null);
   return (
     <span
-      className="block w-full min-w-0 truncate text-xs text-muted-foreground"
+      className="block w-full min-w-0 truncate text-xs text-muted-foreground max-sm:line-clamp-2 max-sm:text-[13px] max-sm:leading-[18px] max-sm:whitespace-normal"
       title={config.cwd === '' ? undefined : config.cwd}>
       {parts.join(' · ')}
     </span>
@@ -646,7 +660,7 @@ function RunConfigRow({
         reorder?.onDragEnd(event.dataTransfer?.dropEffect === 'none')
       }
       className={cn(
-        'flex items-center gap-1 pr-2 hover:bg-sidebar-accent',
+        'flex items-center gap-1 pr-2 is-hover:bg-accent/50 max-sm:min-h-[60px]',
         // The row being carried, not the row it is over: the arrangement under
         // the cursor is already the answer.
         reorder?.dragging && 'opacity-40',
@@ -694,7 +708,7 @@ function RunConfigRow({
           // The grip takes the row's leading inset when there is one.
           reorder ? 'pl-1' : 'pl-4',
         )}>
-        <span className="w-full truncate text-sm text-foreground">
+        <span className="w-full truncate text-sm text-foreground max-sm:line-clamp-2 max-sm:text-[15px] max-sm:whitespace-normal">
           {config.name}
         </span>
         <RunConfigSummary
@@ -709,9 +723,23 @@ function RunConfigRow({
         label={`Actions for ${config.name}`}
         items={[
           { value: 'edit', label: 'Edit' },
+          ...(reorder === undefined
+            ? []
+            : [
+                { value: 'up', label: 'Move up', disabled: reorder.first },
+                { value: 'down', label: 'Move down', disabled: reorder.last },
+              ]),
           { value: 'delete', label: 'Delete', tone: 'destructive' },
         ]}
-        onSelect={(value) => (value === 'delete' ? onDeletePress() : onEdit())}
+        onSelect={(value) => {
+          if (value === 'delete') {
+            onDeletePress();
+          } else if (value === 'edit') {
+            onEdit();
+          } else {
+            reorder?.onStep(value === 'up' ? -1 : 1);
+          }
+        }}
       />
     </li>
   );
@@ -826,14 +854,14 @@ export function RunConfigEditor({
       }}>
       <LiveInput
         text={liveField(draftStore, 'name')}
-        placeholder="Geniro app · main"
-        aria-label="Configuration name"
+        placeholder="Name it"
+        aria-label="Setup name"
         data-tour="config-name"
         maxLength={MAX_RUN_CONFIG_NAME}
-        className="h-field border-transparent bg-accent text-[13px] font-medium"
+        className="h-field border-transparent bg-accent text-[13px] font-medium max-sm:h-touch max-sm:text-[16px]"
       />
       <SettingsPanel>
-        <SettingsPanelRow label="Starts">
+        <SettingsPanelRow label="Agent">
           <TargetSelect
             value={draft.target}
             agents={agents}
@@ -841,12 +869,12 @@ export function RunConfigEditor({
             projectId={draft.projectId ?? null}
             projectDefault={{
               target: targetOf(chosenProject ?? {}),
-              label: 'As the project does',
+              label: 'Same as project',
               value: PROJECT_TARGET,
             }}
             agentsApi={agentsApi}
             cliDetections={cliDetections}
-            aria-label="What this configuration starts"
+            aria-label="Who this setup starts"
             onChange={(target) =>
               // Leaving a CLI drops its choices rather than keeping them
               // invisibly: their rows disappear, and a value the user can
@@ -884,7 +912,7 @@ export function RunConfigEditor({
             value={draft.projectId ?? null}
             noneLabel="Choose a project"
             variant="ghost"
-            aria-label="Project this configuration binds its runs to"
+            aria-label="Project of this setup"
             onChange={(projectId) => {
               const chosen = projects.find(
                 (project) => project.id === projectId,
@@ -911,16 +939,15 @@ export function RunConfigEditor({
                 onChange={(model) => set({ model })}
               />
             </SettingsPanelRow>
-            <SettingsPanelRow label="Approvals">
+            <SettingsPanelRow label="Permissions">
               <ApprovalModeSelect
-                sentenceCase
                 capability={approvalCapabilityFor(agent.agent.agent)}
                 value={
                   isChatApprovalMode(draft.approval) ? draft.approval : null
                 }
                 withheld={PLAN_WITHHELD}
                 inherited={{
-                  label: 'As the agent does',
+                  label: 'Same as agent',
                   mode: agent.agent.approval,
                   onReset: () => set({ approval: null }),
                 }}
@@ -931,9 +958,8 @@ export function RunConfigEditor({
         )}
         {!cli ? null : (
           <>
-            <SettingsPanelRow label="Approvals">
+            <SettingsPanelRow label="Permissions">
               <ApprovalModeSelect
-                sentenceCase
                 capability={approvalCapabilityFor(kind)}
                 // Guarded against the CURRENT kind's own modes, unlike a
                 // stored value elsewhere in this app: switching the Agent
@@ -967,7 +993,9 @@ export function RunConfigEditor({
         )}
       </SettingsPanel>
       <label className="flex flex-col gap-[4px]">
-        <span className="text-[12px] font-medium">Default prompt</span>
+        <span className="text-[12px] font-medium max-sm:text-[13px]">
+          First message
+        </span>
         <LiveTextarea
           text={promptText}
           rows={3}
@@ -977,16 +1005,16 @@ export function RunConfigEditor({
         />
         <span
           id="config-prompt-note"
-          className="text-[12px] text-muted-foreground">
+          className="text-[12px] text-muted-foreground max-sm:text-[13px]">
           Lands in the message box. You can change it before you send; nothing
           is sent by itself.
         </span>
       </label>
       <div className="flex items-center gap-[8px]">
-        <p className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
+        <p className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground max-sm:text-[13px] max-sm:whitespace-normal">
           {projectName === null
             ? null
-            : `Chats it starts receive ${projectName}’s instructions.`}
+            : `Its chats read ${projectName}’s instructions.`}
         </p>
         {isNew ? null : (
           <DeleteButtons
@@ -1035,10 +1063,10 @@ function AgentModelSelect({
   return (
     <Select
       variant="ghost"
-      aria-label="Model this configuration starts the agent on"
+      aria-label="Model this setup starts the agent on"
       value={value ?? AGENTS_MODEL}
       groups={[
-        { items: [{ value: AGENTS_MODEL, label: 'As the agent does' }] },
+        { items: [{ value: AGENTS_MODEL, label: 'Same as agent' }] },
         {
           items: listed.map((model) => ({
             value: model.id,
@@ -1105,26 +1133,27 @@ function DeleteButtons({
  */
 export function runConfigMenuGroups(
   configs: readonly RunConfig[],
-  projects: readonly ProjectRef[],
+  library: RunConfigLibrary,
+  identities: Parameters<typeof targetLabel>[2],
 ): MenuGroup[] {
-  return groupRunConfigsByProject(configs, projects).map((group) => ({
+  return groupRunConfigsByProject(configs, library.projects).map((group) => ({
     label: group.project?.name ?? 'No project',
     items: group.configs.map((config) => ({
       value: config.id,
       label: config.name,
       icon: <Bookmark />,
-      hint: menuHint(config.target),
+      hint: whoOfConfig(config, library, identities),
       title: `${config.name} · ${shortenPath(config.cwd)}`,
     })),
   }));
 }
 
-/** How many saved configurations the new-chat screen draws; the rest sit behind All configurations. */
+/** How many saved configurations the new-chat screen draws; the rest sit behind All saved setups. */
 export const SAVED_CONFIGURATIONS_SHOWN = 3;
 
 /**
- * The new-chat screen's "Saved configurations": a card per setup, the first few,
- * with All configurations at the right to open the whole list. A card names the
+ * The new-chat screen's "Saved setups": a card per setup, the first few,
+ * with All saved setups at the right to open the whole list. A card names the
  * setup, the project's colour dot, and what it runs in — the agent or team, the
  * folder, the branch. Pressing one starts a chat from it.
  */
@@ -1156,21 +1185,21 @@ export function SavedConfigurations({
   }
   return (
     <section
-      aria-label="Run configurations"
+      aria-label="Saved setups"
       data-slot="saved-configurations"
       className="mt-[28px] flex flex-col gap-[8px]">
       <div className="flex items-center gap-[8px] text-[12px]/[16px] text-hint max-sm:mb-[4px]">
-        <span className="min-w-0 flex-1 truncate">Run configurations</span>
+        <span className="min-w-0 flex-1 truncate">Saved setups</span>
         <button
           type="button"
           data-slot="saved-configurations-all"
-          title="Every run configuration, grouped by project"
+          title="Every saved setup, grouped by project"
           className={cn(
             'shrink-0 rounded-sm text-[12px]/[16px] text-hint outline-none transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground',
             PHONE_TOUCH_REACH_CLASS,
           )}
           onClick={onManage}>
-          All configurations
+          All saved setups
         </button>
       </div>
       <div className="grid grid-cols-3 gap-[8px] max-sm:grid-cols-1">
@@ -1181,7 +1210,7 @@ export function SavedConfigurations({
               : colorOf?.(config.projectId);
           const sub = [
             whoOfConfig(config, { agents, teams, projects }, identities),
-            config.prompt ? 'with a prompt' : null,
+            config.prompt ? 'with a first message' : null,
             folderName(config.cwd),
             config.branch,
           ]

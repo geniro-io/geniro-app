@@ -52,7 +52,7 @@ function put(seq: number, text: string): void {
     inCall: '',
   } as Item);
   seqs.settle(RUN, seq);
-  bus.publishRunStatus({ runId: RUN, status: null } as never);
+  bus.publishRunStatus({ runId: RUN, status: null });
 }
 
 const textsOf = (frames: FollowFrame[]): unknown[] =>

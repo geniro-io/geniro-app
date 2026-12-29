@@ -158,6 +158,7 @@ export function createPreloadStub(
         isPackaged: false,
         appVersion: '0.0.0-storybook',
         standLaunch: null,
+        twelveHourClock: false,
       });
     },
     getDaemonHandle: (): Promise<DaemonHandle | null> => {
@@ -690,11 +691,11 @@ export function createPreloadStub(
       note('openNotificationSettings');
       return Promise.resolve();
     },
-    getNotificationLog: () => {
-      note('getNotificationLog');
-      return Promise.resolve({ supported: true, verdict: null, records: [] });
+    getNotificationPermission: () => {
+      note('getNotificationPermission');
+      return Promise.resolve({ supported: true, verdict: null });
     },
-    onNotificationLog: () => noSubscription('onNotificationLog'),
+    onNotificationPermission: () => noSubscription('onNotificationPermission'),
     setDockBadge: () => {
       note('setDockBadge');
       return Promise.resolve();

@@ -76,7 +76,7 @@ const KIND_META: Record<
     noun: 'a schedule change',
     label: 'Proposed schedule',
   },
-  'thread-start': { icon: ListPlus, noun: 'a new thread', label: 'New thread' },
+  'thread-start': { icon: ListPlus, noun: 'a new chat', label: 'New chat' },
   'thread-answer': { icon: Reply, noun: 'an answer', label: 'Answer' },
   script: { icon: Braces, noun: 'a script', label: 'Script' },
   resource: {

@@ -184,6 +184,15 @@ export class CommandCenterService {
     };
   }
 
+  /** A thread of the board by its id, or the manager's own chat, which no board lists. */
+  async threadOrManager(runId: string): Promise<RunWire | null> {
+    const manager = await this.chats.findCommandCenterChat();
+    if (manager?.id === runId) {
+      return manager;
+    }
+    return (await this.activeThreads([runId])).runs[0] ?? null;
+  }
+
   /** Each run's board column, by run id. */
   async columnsOf(
     runs: readonly RunWire[],
@@ -242,6 +251,10 @@ export class CommandCenterService {
               managerRunId,
               (entry) => entry.toolName === HOST_THREAD_QUESTION_CARD,
             ) ?? null),
+      managerFailed:
+        manager?.status === 'failed'
+          ? ((await this.cardsOf(managerRunId, [manager], now))[0] ?? null)
+          : null,
       pendingStarts:
         managerRunId === null ? 0 : await this.pendingStartsOf(managerRunId),
       cards: await this.cardsOf(managerRunId, runs, now),

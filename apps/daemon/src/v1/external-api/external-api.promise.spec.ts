@@ -25,10 +25,7 @@ type Node = Record<string, any>;
 
 const PROMISE = JSON.parse(
   readFileSync(
-    resolve(
-      import.meta.dirname,
-      '../../../../../packages/client/openapi.json',
-    ),
+    resolve(import.meta.dirname, '../../../../../packages/client/openapi.json'),
     'utf8',
   ),
 ) as Node;

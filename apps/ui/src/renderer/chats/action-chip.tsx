@@ -263,8 +263,8 @@ export function ActionMoreMenu({
             items: [
               {
                 value: 'dismiss',
-                label: 'Dismiss',
-                subLabel: 'Hide it; the agent is not told',
+                label: 'Hide',
+                subLabel: 'The agent is not told',
                 action: true,
               },
             ],

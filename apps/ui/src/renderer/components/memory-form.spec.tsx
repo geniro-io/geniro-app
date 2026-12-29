@@ -308,9 +308,9 @@ describe('MemoryForm', () => {
     });
   });
 
-  it('maps Global to a null project and a project to its id', () => {
+  it('maps Every chat to a null project and a project to its id', () => {
     const { el, spies } = render({ ...VALID, projectId: 'project-billing' });
-    pick(el, 0, 'Global');
+    pick(el, 0, 'Every chat');
     expect(spies.store.get().projectId).toBeNull();
     pick(el, 0, 'Website');
     expect(spies.store.get().projectId).toBe('project-website');
@@ -329,7 +329,7 @@ describe('MemoryForm', () => {
       teamSlug: null,
     });
     pick(el, 0, 'Release train');
-    pick(el, 0, 'Global');
+    pick(el, 0, 'Every chat');
     expect(spies.store.get()).toMatchObject({
       projectId: null,
       teamSlug: null,
@@ -340,9 +340,9 @@ describe('MemoryForm', () => {
     const { el, spies } = render({ ...VALID, projectId: 'gone-project' });
     const scope = el.querySelector<HTMLElement>('[id$="-scope"]')!;
     expect(scope.textContent).toContain('A removed project');
-    pick(el, 0, 'Global');
+    pick(el, 0, 'Every chat');
     expect(spies.store.get().projectId).toBeNull();
-    expect(scope.textContent).toBe('Global');
+    expect(scope.textContent).toBe('Every chat');
   });
 
   it('never calls a project removed before the projects are read', () => {

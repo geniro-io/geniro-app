@@ -17,7 +17,7 @@ stubResizeObserver();
 const FROM = '2026-09-07T12:00:00.000Z';
 const TO = '2026-09-07T13:00:00.000Z';
 /** A section heading only the FULL view draws. */
-const FULL_VIEW_HEADING = 'Who worked when, and what it cost';
+const FULL_VIEW_HEADING = 'Who worked when';
 
 function lane(over: Partial<RunWaterfallLane> = {}): RunWaterfallLane {
   return {
@@ -106,7 +106,7 @@ describe('RunWaterfallPopup', () => {
   it('says it is reading while the first read is still out', () => {
     const view = show(null, { loading: true });
 
-    expect(view.textContent).toContain('reading the run…');
+    expect(view.textContent).toContain('Reading what happened in this chat…');
     expect(view.textContent).not.toContain(FULL_VIEW_HEADING);
   });
 
@@ -117,10 +117,10 @@ describe('RunWaterfallPopup', () => {
     expect(view.textContent).not.toContain(FULL_VIEW_HEADING);
   });
 
-  it('says a thread has not run rather than opening an empty clock', () => {
+  it('says a chat has not run rather than opening an empty clock', () => {
     const view = show(dto({ lanes: [] }));
 
-    expect(view.textContent).toContain('nothing has run in this thread yet');
+    expect(view.textContent).toContain('Nothing has run in this chat yet.');
     expect(view.textContent).not.toContain(FULL_VIEW_HEADING);
   });
 

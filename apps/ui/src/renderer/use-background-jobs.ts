@@ -5,14 +5,13 @@ import { useLatestCallback } from './components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from './daemon-api';
 import type { DaemonClient } from './daemon-client';
 
-/** How many finished jobs the title bar's panel lists under the active ones. */
-export const BACKGROUND_JOBS_RECENT = 8;
-/** How many finished jobs one page of the full history reads. */
+/** The smallest finished page the daemon takes: the panel draws only the active jobs, which every answer carries whole. */
+export const BACKGROUND_JOBS_ACTIVE_LIMIT = 1;
+/** How many finished jobs one page of the finished list reads. */
 export const BACKGROUND_JOBS_HISTORY_PAGE = 20;
 
 /**
- * The title bar's background work: every active job and the newest finished
- * ones, read on mount, on every `background_jobs_changed` and after a
+ * The title bar's background work: every active job, read on mount, on every `background_jobs_changed` and after a
  * reconnect. Nothing polls: a job's every move is announced. A failed read
  * keeps the last answer and says why.
  */
@@ -31,7 +30,7 @@ export function useBackgroundJobs(
       return;
     }
     void apis.backgroundJobs
-      .listBackgroundJobs({ limit: BACKGROUND_JOBS_RECENT })
+      .listBackgroundJobs({ limit: BACKGROUND_JOBS_ACTIVE_LIMIT })
       .then((answer) => {
         setData(answer);
         setError(null);
@@ -55,7 +54,7 @@ export function useBackgroundJobs(
   return { data, error, retry: read };
 }
 
-/** The full history, page by page, while its dialog is open. */
+/** The full history, page by page, while its page is open. */
 export interface BackgroundJobHistory {
   jobs: BackgroundJob[];
   hasMore: boolean;

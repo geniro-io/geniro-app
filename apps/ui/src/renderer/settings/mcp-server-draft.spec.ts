@@ -408,7 +408,7 @@ describe('the editor of a server in Geniro', () => {
         JSON.stringify({ command: 'x', env: { A_TOKEN: { secret: true } } }),
         'gh',
       ).error,
-    ).toBe('A_TOKEN has no value in the Keychain yet: write it as a string.');
+    ).toBe('A_TOKEN has no stored value yet: write it as a string.');
     expect(inputOfJson('{"command":"x","oops":1}', 'gh').error).toBe(
       'Unknown field "oops".',
     );

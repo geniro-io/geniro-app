@@ -91,15 +91,15 @@ describe('lessonExtractionTitle', () => {
         null,
       ),
     ).toBe(
-      'After archiving, a background agent (the default model) reads the thread and saves up to 3 lessons to memory for future agents. A second model checks each lesson it finds. Progress shows in the top bar. Cost not measured yet — no extraction has finished so far.',
+      'After archiving, a background agent (the default model) reads the chat and saves up to 3 lessons to memory for future agents. A second model checks each lesson it finds. Progress shows in the top bar. Cost not measured yet — no extraction has finished so far.',
     );
   });
 });
 
 describe('segmentTitle', () => {
-  it('names an untitled thread for a missing or blank title', () => {
-    expect(segmentTitle({ sourceTitle: null })).toBe('Untitled thread');
-    expect(segmentTitle({ sourceTitle: '' })).toBe('Untitled thread');
-    expect(segmentTitle({ sourceTitle: '   ' })).toBe('Untitled thread');
+  it('names an untitled chat for a missing or blank title', () => {
+    expect(segmentTitle({ sourceTitle: null })).toBe('Untitled chat');
+    expect(segmentTitle({ sourceTitle: '' })).toBe('Untitled chat');
+    expect(segmentTitle({ sourceTitle: '   ' })).toBe('Untitled chat');
   });
 });

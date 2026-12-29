@@ -3710,6 +3710,11 @@ export interface AgentTurnInput {
    * without `followUp.consumptionReported`.
    */
   onPromptTaken?: () => void;
+  /**
+   * Runs when a driver that writes this turn's prompt itself has written it.
+   * Never on a CLI with `followUp.consumptionReported`.
+   */
+  onPromptSent?: () => void;
   /** How long the turn may be silent before it is failed; absent, the usual deadline. */
   silenceDeadlineMs?: number;
   /**
@@ -3836,10 +3841,9 @@ export interface AgentTurnInput {
    * geniro's report ask, as stored on `Run.taskInstructions`. Undefined for
    * every run no card started.
    *
-   * A peer of {@link customInstructions} rather than joined into it, for the
-   * reason the two are separate columns: the user can purge their own text,
-   * and that purge must not reach this. `turnInstructionParts` ranks it
-   * directly after the user's own text.
+   * A peer of {@link customInstructions} rather than joined into it: the two
+   * have different owners. `turnInstructionParts` ranks it directly after the
+   * user's own text.
    */
   taskInstructions?: string | null;
   /**
@@ -4848,6 +4852,14 @@ export type HandoffResult =
 export const AGENT_ICON_NAMES = ['bot', 'terminal', 'code'] as const;
 export type AgentIconName = (typeof AGENT_ICON_NAMES)[number];
 
+/** A vendor's own logo as SVG markup, drawn for a light and a dark theme. */
+export interface AgentMark {
+  readonly light: string;
+  readonly dark: string;
+  /** The file keeps its owner's clear space round the drawing, so the slot draws it larger. */
+  readonly padded: boolean;
+}
+
 /**
  * One charge as the ACCOUNT behind a CLI reports it NOW — an element of what
  * `AgentAdapter.fetchAccountSpend` answers.
@@ -5009,6 +5021,8 @@ export interface AdapterConfig {
      * maps to its own icons, so no surface keeps a per-CLI icon table.
      */
     readonly icon: AgentIconName;
+    /** Only where the vendor's brand rules let a third party show its logo. */
+    readonly mark: AgentMark | null;
   };
   /**
    * The model this CLI offers for light background work — a lessons

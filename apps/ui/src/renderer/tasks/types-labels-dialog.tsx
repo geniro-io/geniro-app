@@ -1,4 +1,4 @@
-import { NotebookPen, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, NotebookPen, Plus } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -23,11 +23,15 @@ import { SaveState } from '../components/save-state';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogTakesBackContext } from '../components/ui/dialog';
 import { SegmentedControl } from '../components/ui/segmented-control';
-import { PHONE_TOUCH_BAR_CLASS } from '../components/ui/touch-reach';
+import {
+  PHONE_TOUCH_BAR_CLASS,
+  PHONE_TOUCH_REACH_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import {
   type TrackedSaveFacts,
   useTrackedSave,
@@ -42,7 +46,7 @@ import { TASK_TYPE_META, TYPE_ORDER } from './task-types';
 const LABEL_MAX = 40;
 
 const ITEM_CLASS =
-  'flex min-h-[32px] w-full min-w-0 items-center gap-[9px] rounded-lg px-[9px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent max-sm:min-h-touch max-sm:w-auto max-sm:shrink-0';
+  'flex min-h-[32px] w-full min-w-0 items-center gap-[9px] rounded-lg px-[9px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:bg-accent max-sm:min-h-[46px] max-sm:text-[15px]';
 
 export interface InstructionSubject {
   kind: 'type' | 'label';
@@ -126,6 +130,12 @@ function OpenTypesLabelsDialog({
   const text = useOwnLiveValue('');
   const textField = useRef<HTMLTextAreaElement | null>(null);
   const narrow = useNarrowViewport();
+  /** A phone shows the list, then one text on a page of its own. */
+  const [writing, setWriting] = useState(initial !== null);
+  const paged = narrow && writing;
+  const backToList = usePhoneBackEntry('task-instructions', paged, () =>
+    setWriting(false),
+  );
   const panelId = useId();
 
   const written = (of: string | null): boolean =>
@@ -310,7 +320,7 @@ function OpenTypesLabelsDialog({
   };
 
   useUnsavedEdits({
-    name: 'the instructions of types and labels',
+    name: 'the task instructions',
     commit: () => undefined,
     unsaved: () => drafts.current.size > 0,
     flush: async () => {
@@ -321,6 +331,7 @@ function OpenTypesLabelsDialog({
 
   const pick = (next: InstructionSubject): void => {
     setSubject(next);
+    setWriting(true);
     if (next.kind === 'label') {
       setVisited((current) =>
         current.includes(next.name) ? current : [...current, next.name],
@@ -338,6 +349,7 @@ function OpenTypesLabelsDialog({
       <Dialog
         open
         flush
+        fullScreen={narrow}
         onClose={() => void close()}
         closeHeld={closing}
         draft={{
@@ -345,9 +357,26 @@ function OpenTypesLabelsDialog({
           asking: closing || asking !== null,
           drop: dropRefused,
         }}
-        title="Types and labels"
+        label="Task instructions"
+        title={
+          paged ? (
+            <span className="flex min-w-0 items-center gap-[4px]">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Back to all instructions"
+                className={cn('-ml-[8px]', PHONE_TOUCH_REACH_CLASS)}
+                onClick={backToList}>
+                <ChevronLeft className="size-[18px]" aria-hidden />
+              </Button>
+              <span className="min-w-0 truncate">{titleOf(subject)}</span>
+            </span>
+          ) : (
+            'Task instructions'
+          )
+        }
         className="max-w-[720px] sm:h-[526px]">
-        <div className="flex flex-col sm:h-full">
+        <div className="flex h-full flex-col">
           {loadError !== null && rows !== null ? (
             <ErrorBanner
               className="mx-[14px] mt-[12px]"
@@ -355,30 +384,33 @@ function OpenTypesLabelsDialog({
               onDismiss={() => setLoadError(null)}
             />
           ) : null}
-          <div className="min-h-0 flex-1 max-sm:min-h-[320px]">
+          <div className="min-h-0 flex-1 max-sm:overflow-y-auto">
             <DataState
-              what="types and labels"
+              what="the task instructions"
               data={rows}
               error={loadError}
-              loading="Loading types and labels…"
+              loading="Loading the instructions…"
               onRetry={() => void load()}>
               {(loaded) => (
                 <div className="flex h-full flex-col sm:grid sm:grid-cols-[196px_minmax(0,1fr)]">
-                  <SubjectList
-                    subject={subject}
-                    labels={labels}
-                    visited={visited}
-                    rows={loaded}
-                    panelId={panelId}
-                    textField={textField}
-                    onPick={pick}
-                  />
+                  {paged ? null : (
+                    <SubjectList
+                      subject={subject}
+                      labels={labels}
+                      visited={visited}
+                      rows={loaded}
+                      panelId={panelId}
+                      textField={textField}
+                      onPick={pick}
+                    />
+                  )}
                   <div
                     id={panelId}
+                    hidden={narrow && !writing}
                     role="tabpanel"
                     aria-label={titleOf(subject)}
-                    className="flex min-w-0 flex-col gap-[12px] px-[18px] pt-[14px] pb-[16px] max-sm:pt-[8px] sm:overflow-y-auto">
-                    <div className="flex min-h-[22px] min-w-0 items-center gap-[8px] text-[14px] font-semibold">
+                    className="flex min-w-0 flex-col gap-[12px] px-[18px] pt-[14px] pb-[16px] sm:overflow-y-auto [&[hidden]]:hidden">
+                    <div className="flex min-h-[22px] min-w-0 items-center gap-[8px] text-[14px] font-semibold max-sm:hidden">
                       {type === null ? (
                         <TaskLabel label={subject.name} />
                       ) : (
@@ -388,7 +420,7 @@ function OpenTypesLabelsDialog({
                         </>
                       )}
                     </div>
-                    <p className="m-0 text-[13px] leading-[1.5] text-muted-foreground">
+                    <p className="m-0 text-[13px] leading-[1.5] text-muted-foreground max-sm:text-[15px]">
                       {type === null
                         ? 'Any agent that takes a task with this label reads this text.'
                         : `${TASK_TYPE_META[type].meaning}. Result: ${TASK_TYPE_META[type].result}.`}
@@ -523,7 +555,6 @@ function SubjectList({
   textField: React.RefObject<HTMLTextAreaElement | null>;
   onPick: (next: InstructionSubject) => void;
 }): React.JSX.Element {
-  const narrow = useNarrowViewport();
   const [naming, setNaming] = useState(false);
   const named = useRef(false);
   const newLabel = useRef<HTMLButtonElement | null>(null);
@@ -597,7 +628,7 @@ function SubjectList({
         aria-selected={isSelected}
         aria-controls={panelId}
         tabIndex={isSelected ? 0 : -1}
-        className={cn(ITEM_CLASS, isSelected && 'bg-accent')}
+        className={cn(ITEM_CLASS, isSelected && 'sm:bg-accent')}
         onClick={() => onPick(item)}
         onKeyDown={(event) => move(event, index)}>
         <span className="flex w-[15px] shrink-0 justify-center">
@@ -613,14 +644,12 @@ function SubjectList({
             <TaskTypeIcon type={type} named />
           )}
         </span>
-        <span className="min-w-0 flex-1 truncate max-sm:max-w-[200px] max-sm:flex-none">
-          {titleOf(item)}
-        </span>
+        <span className="min-w-0 flex-1 truncate">{titleOf(item)}</span>
         {written.has(id) ? (
           <span
             data-slot="has-instructions"
             title="Has instructions"
-            className="flex shrink-0 text-hint max-sm:hidden">
+            className="flex shrink-0 text-hint">
             <NotebookPen className="size-[13px]" aria-hidden />
             <span className="sr-only">Has instructions</span>
           </span>
@@ -630,6 +659,10 @@ function SubjectList({
             {count}
           </span>
         )}
+        <ChevronRight
+          className="size-[14px] shrink-0 text-hint sm:hidden"
+          aria-hidden
+        />
       </button>
     );
   };
@@ -637,18 +670,17 @@ function SubjectList({
   const heading = (words: string): React.JSX.Element => (
     <div
       role="presentation"
-      className="px-[9px] pt-[9px] pb-[4px] type-meta text-hint max-sm:shrink-0 max-sm:self-center max-sm:py-0">
+      className="px-[9px] pt-[9px] pb-[4px] type-meta text-hint max-sm:text-[13px]">
       {words}
     </div>
   );
 
   return (
-    <div className="max-sm:flex max-sm:shrink-0 max-sm:gap-[4px] max-sm:overflow-x-auto max-sm:px-[12px] max-sm:pt-[8px] max-sm:[scrollbar-width:none] sm:overflow-y-auto sm:border-r sm:border-border sm:px-[8px] sm:pt-[4px] sm:pb-[12px]">
+    <div className="px-[8px] pt-[4px] pb-[12px] sm:overflow-y-auto sm:border-r sm:border-border">
       <div
         role="tablist"
-        aria-label="Types and labels"
-        aria-orientation={narrow ? 'horizontal' : 'vertical'}
-        className="max-sm:flex max-sm:shrink-0 max-sm:gap-[4px]">
+        aria-label="Task instructions"
+        aria-orientation="vertical">
         {heading('Types')}
         {types.map((item, index) => tab(item, index))}
         {heading('Labels')}
@@ -659,7 +691,7 @@ function SubjectList({
           value=""
           ariaLabel="New label"
           maxLength={LABEL_MAX}
-          className="h-[32px] rounded-lg px-[9px] text-[13px] max-sm:h-touch max-sm:w-[180px] max-sm:shrink-0 max-sm:text-[16px]"
+          className="h-[32px] rounded-lg px-[9px] text-[13px] max-sm:h-touch max-sm:text-[16px]"
           returnFocus={() =>
             named.current && !focusRaisesKeyboard(textField.current)
               ? textField.current

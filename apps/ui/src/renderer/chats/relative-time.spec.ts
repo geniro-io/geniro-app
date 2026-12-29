@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { setTwelveHourClock } from '../clock';
 import {
   formatAgo,
+  formatDateTime,
   formatDayAndClock,
   formatRelativeTime,
   runDatesTitle,
@@ -57,6 +59,18 @@ describe('formatDayAndClock', () => {
       'Jul 17, 23:59',
     );
     expect(formatDayAndClock('', NOW)).toBe('');
+  });
+
+  it('follows a 12-hour Mac, like every other time in a chat', () => {
+    setTwelveHourClock(true);
+    onTestFinished(() => setTwelveHourClock(false));
+
+    expect(formatDayAndClock('2026-07-17T23:59:00Z', NOW)).toBe(
+      'Jul 17, 11:59 PM',
+    );
+    expect(formatDateTime('2026-07-18T00:05:00Z')).toBe(
+      'Jul 18, 2026, 12:05 AM',
+    );
   });
 });
 

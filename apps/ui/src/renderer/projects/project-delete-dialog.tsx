@@ -6,7 +6,7 @@ import {
   ConfirmDialog,
   ConfirmLead,
 } from '../components/confirm-dialog';
-import { type FateOption, FateOptions } from '../components/fate-options';
+import { type FateOption, FateRow } from '../components/fate-options';
 import { cn } from '../components/ui/utils';
 import { useDeleteQuestion } from '../components/use-delete-question';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -27,29 +27,18 @@ import type { RunConfigSources } from './use-run-config-sources';
 
 type McpServerFate = 'delete' | 'move';
 
-const MCP_SERVER_FATES: readonly FateOption<McpServerFate>[] = [
+const connectionFatesOf = (
+  one: boolean,
+): readonly FateOption<McpServerFate>[] => [
   {
     fate: 'delete',
-    label: 'Delete them',
-    detail: 'They go with the project.',
+    label: 'Delete',
+    detail: one ? 'It goes with the project.' : 'They go with the project.',
   },
   {
     fate: 'move',
-    label: 'Move them to the global list',
-    detail: 'Every chat and member gets them from now on.',
-  },
-];
-
-const MCP_SERVER_FATES_OF_ONE: readonly FateOption<McpServerFate>[] = [
-  {
-    fate: 'delete',
-    label: 'Delete it',
-    detail: 'It goes with the project.',
-  },
-  {
-    fate: 'move',
-    label: 'Move it to the global list',
-    detail: 'Every chat and member gets it from now on.',
+    label: 'Keep for every project',
+    detail: `Every chat and agent gets ${one ? 'it' : 'them'} from now on.`,
   },
 ];
 
@@ -105,11 +94,11 @@ async function readOwnLibrary(
 
 function ownLibraryWords(names: string[] | null): string {
   if (names === null) {
-    return 'its instructions and any agents and teams that live only in it';
+    return 'its instructions, any agents and teams that live only in it';
   }
   return names.length === 0
-    ? 'and its instructions'
-    : `its instructions and the agents and teams that live only in it (${names.join(', ')})`;
+    ? 'its instructions'
+    : `its instructions, the agents and teams that live only in it (${names.join(', ')})`;
 }
 
 /** The delete question of one project, with every answer it is drawn from. */
@@ -134,7 +123,7 @@ export function useProjectDelete({
   scope,
 }: {
   apis: DaemonApis | null;
-  /** Changes when the page turns to another project or the gallery. */
+  /** Changes when the page turns to another project or the list. */
   scope: string;
 }) {
   const { ask: askFor, ...question } = useDeleteQuestion<ProjectDeleteQuestion>(
@@ -183,12 +172,10 @@ export function useProjectDelete({
  */
 function ProjectMcpServersPick({
   servers,
-  projectName,
   value,
   onChange,
 }: {
   servers: ProjectServers | null;
-  projectName: string;
   value: McpServerFate;
   onChange: (fate: McpServerFate) => void;
 }): React.JSX.Element | null {
@@ -198,21 +185,19 @@ function ProjectMcpServersPick({
   if (servers === null) {
     return (
       <p>
-        Its MCP servers could not be counted. Any it holds are deleted with the
+        Its connections could not be counted. Any it holds are deleted with the
         project.
       </p>
     );
   }
   const count = servers.names.length;
   return (
-    <div data-slot="mcp-server-fate" className="flex flex-col gap-2">
-      <p>
-        Its {count === 1 ? 'MCP server' : `${count} MCP servers`}:{' '}
-        {servers.names.join(', ')}
-      </p>
-      <FateOptions
-        label={`MCP servers of ${projectName}`}
-        fates={count === 1 ? MCP_SERVER_FATES_OF_ONE : MCP_SERVER_FATES}
+    <div data-slot="mcp-server-fate" className="flex flex-col">
+      <FateRow
+        what={count === 1 ? '1 connection' : `${count} connections`}
+        names={servers.names}
+        label="Connections"
+        fates={connectionFatesOf(count === 1)}
         value={value}
         onChange={onChange}
       />
@@ -220,9 +205,11 @@ function ProjectMcpServersPick({
         <p
           data-slot="mcp-server-name-taken"
           className={cn('text-destructive', value !== 'move' && 'invisible')}>
-          The global list already has {servers.taken.join(', ')}, so{' '}
-          {count === 1 ? 'it' : 'none of them'} can move. Rename or delete{' '}
-          {servers.taken.length === 1 ? 'that server' : 'those servers'} there
+          {servers.taken.join(', ')}{' '}
+          {servers.taken.length === 1 ? 'is a name' : 'are names'} every project
+          already has, so {count === 1 ? 'it cannot' : 'none of them can'} be
+          kept. Rename or delete{' '}
+          {servers.taken.length === 1 ? 'that one' : 'those'} in Connections
           first, or delete {count === 1 ? 'it' : 'them'} with the project.
         </p>
       ) : null}
@@ -232,7 +219,7 @@ function ProjectMcpServersPick({
 
 /**
  * The delete question for one project, asked by the screen that holds both
- * the gallery and the project page, so a delete from either asks the same thing.
+ * the list and the project page, so a delete from either asks the same thing.
  */
 export function ProjectDeleteDialog({
   question,
@@ -279,7 +266,7 @@ export function ProjectDeleteDialog({
           });
         if (skipped.length > 0) {
           setDeleteError(
-            `Not deleted — these servers could not move to the global list: ${skipped.map((item) => item.reason).join(' ')}`,
+            `Not deleted — these connections could not be kept for every project: ${skipped.map((item) => item.reason).join(' ')}`,
           );
           setDeleting(false);
           return;
@@ -323,6 +310,7 @@ export function ProjectDeleteDialog({
       open={question !== null}
       busy={deleting}
       pinActions
+      phoneSheet
       confirmDisabled={moveBlocked}
       title={`Delete ${question?.project.name ?? 'project'}?`}
       confirmLabel="Delete project"
@@ -330,33 +318,35 @@ export function ProjectDeleteDialog({
       onCancel={onClose}
       onConfirm={() => void confirmDelete()}>
       {question === null ? null : (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-[10px]">
           <ConfirmLead error={deleteError}>
-            Its board and its tasks, {ownLibraryWords(question.ownLibrary)} are
-            deleted. This cannot be undone — there is no trash, and nothing in
-            the app can bring them back. The folder and its chats stay.
+            Its tasks, {ownLibraryWords(question.ownLibrary)} and its Edit by
+            chatting chats are deleted for good: there is no trash. The folder
+            and its other chats stay.
             {linkedCount > 0
-              ? ` Its ${linkedCount} run ${linkedCount === 1 ? 'configuration stays' : 'configurations stay'} on the Projects page, waiting for another project.`
+              ? ` Its ${linkedCount === 1 ? 'saved setup stays' : `${linkedCount} saved setups stay`} on the Projects page, waiting for another project.`
               : null}
           </ConfirmLead>
           <ConfirmChoices busy={deleting}>
-            <ProjectMemoryFatePick
-              total={question.memories}
-              value={question.memoryFate}
-              onChange={(memoryFate) => onPick({ memoryFate })}
-            />
-            <ForgottenMemoriesNote total={question.forgotten} />
-            <KnowledgeFatePick
-              count={question.documents}
-              value={question.knowledgeFate}
-              onChange={(knowledgeFate) => onPick({ knowledgeFate })}
-            />
-            <ProjectMcpServersPick
-              servers={question.servers}
-              projectName={question.project.name}
-              value={question.serverFate}
-              onChange={(serverFate) => onPick({ serverFate })}
-            />
+            <div className="flex flex-col">
+              <ProjectMemoryFatePick
+                total={question.memories}
+                value={question.memoryFate}
+                onChange={(memoryFate) => onPick({ memoryFate })}
+              />
+              <KnowledgeFatePick
+                row
+                count={question.documents}
+                value={question.knowledgeFate}
+                onChange={(knowledgeFate) => onPick({ knowledgeFate })}
+              />
+              <ProjectMcpServersPick
+                servers={question.servers}
+                value={question.serverFate}
+                onChange={(serverFate) => onPick({ serverFate })}
+              />
+              <ForgottenMemoriesNote total={question.forgotten} />
+            </div>
           </ConfirmChoices>
         </div>
       )}

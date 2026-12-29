@@ -318,7 +318,7 @@ describe('changesReadingOf', () => {
     });
 
     expect(result?.summary).toBeNull();
-    expect(result?.note).toBe('Not signed in to GitHub in gh.');
+    expect(result?.note).toBe('Not signed in to GitHub on this Mac.');
   });
 });
 

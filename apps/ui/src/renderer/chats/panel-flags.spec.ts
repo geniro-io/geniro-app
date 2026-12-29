@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
-  INSPECTOR_TABS,
-  inspectorTabFlag,
-  revealInspectorTab,
+  INSPECTOR_VIEWS,
+  inspectorItemFlag,
+  inspectorViewFlag,
+  revealInspectorView,
   revealThreadPullRequests,
+  setInspectorItem,
   setInspectorOpen,
   THREAD_PULL_REQUESTS_SETTLED_FLAG,
 } from './panel-flags';
@@ -15,71 +17,71 @@ import { readThreadFlag, writeThreadFlag } from './thread-ui-memory';
 let RUN = '';
 let counter = 0;
 
-const tabFlags = (): (boolean | null)[] =>
-  INSPECTOR_TABS.map((tab) => readThreadFlag(RUN, inspectorTabFlag(tab)));
+const shown = (): string[] =>
+  INSPECTOR_VIEWS.filter(
+    (view) => readThreadFlag(RUN, inspectorViewFlag(view)) === true,
+  );
 
 beforeEach(() => {
   counter += 1;
   RUN = `run-flags-${counter}`;
 });
 
-describe('revealInspectorTab', () => {
-  it('sets exactly the asked tab true, the others false, and opens the inspector', () => {
-    writeThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG, true);
-    revealInspectorTab(RUN, 'notes');
+describe('revealInspectorView', () => {
+  it('leaves only the asked view shown, and opens the Details', () => {
+    setInspectorOpen(RUN, false);
+    revealInspectorView(RUN, 'goals');
+    revealInspectorView(RUN, 'notes');
 
-    expect(
-      INSPECTOR_TABS.filter(
-        (tab) => readThreadFlag(RUN, inspectorTabFlag(tab)) === true,
-      ),
-    ).toEqual(['notes']);
-    expect(tabFlags().filter((flag) => flag === false)).toHaveLength(
-      INSPECTOR_TABS.length - 1,
-    );
+    expect(shown()).toEqual(['notes']);
     expect(readThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
   });
 
-  it('keeps the flag of the Progress tab it replaced: Timeline reads and writes inspector:tab:progress', () => {
-    expect(inspectorTabFlag('timeline')).toBe('inspector:tab:progress');
+  it.each([
+    ['agents', 'list'],
+    ['progress', 'history'],
+    ['notes', 'notes'],
+    ['pulls', 'pulls'],
+    ['plugins', 'plugins'],
+  ])('opens a thread left on the old %s tab on the %s view', (tab, view) => {
+    writeThreadFlag(RUN, `inspector:tab:${tab}`, true);
 
-    revealInspectorTab(RUN, 'timeline');
-    expect(readThreadFlag(RUN, 'inspector:tab:progress')).toBe(true);
+    expect(shown()).toEqual([view]);
+  });
+});
 
-    writeThreadFlag(RUN, 'inspector:tab:progress', true);
-    expect(
-      INSPECTOR_TABS.filter(
-        (tab) => readThreadFlag(RUN, inspectorTabFlag(tab)) === true,
-      ),
-    ).toEqual(['timeline']);
+describe('setInspectorItem', () => {
+  it('remembers one agent of those there are, and forgets it for the list', () => {
+    const picked = (): string[] =>
+      ['ada', 'grace'].filter(
+        (id) => readThreadFlag(RUN, inspectorItemFlag('agents', id)) === true,
+      );
+    setInspectorItem(RUN, 'agents', ['ada', 'grace'], 'ada');
+    setInspectorItem(RUN, 'agents', ['ada', 'grace'], 'grace');
+    expect(picked()).toEqual(['grace']);
+
+    setInspectorItem(RUN, 'agents', ['ada', 'grace'], null);
+    expect(picked()).toEqual([]);
   });
 });
 
 describe('setInspectorOpen', () => {
-  it('writes the shut flag and leaves the tab flags as they were', () => {
-    revealInspectorTab(RUN, 'notes');
-    const before = tabFlags();
+  it('writes the shut flag and leaves the view as it was', () => {
+    revealInspectorView(RUN, 'notes');
 
     setInspectorOpen(RUN, false);
     expect(readThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG)).toBe(true);
-    expect(tabFlags()).toEqual(before);
-
-    setInspectorOpen(RUN, true);
-    expect(readThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
-    expect(tabFlags()).toEqual(before);
+    expect(shown()).toEqual(['notes']);
   });
 });
 
 describe('revealThreadPullRequests', () => {
-  it('opens the inspector on its Pull requests tab and opens the settled fold too', () => {
-    writeThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG, true);
-    revealInspectorTab(RUN, 'agents');
+  it('opens the Details on the pull requests with the settled ones unfolded', () => {
+    setInspectorOpen(RUN, false);
 
     revealThreadPullRequests(RUN);
 
-    expect(readThreadFlag(RUN, inspectorTabFlag('pulls'))).toBe(true);
-    expect(readThreadFlag(RUN, inspectorTabFlag('timeline'))).toBe(false);
-    expect(readThreadFlag(RUN, inspectorTabFlag('agents'))).toBe(false);
-    expect(readThreadFlag(RUN, inspectorTabFlag('notes'))).toBe(false);
+    expect(shown()).toEqual(['pulls']);
     expect(readThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
     expect(readThreadFlag(RUN, THREAD_PULL_REQUESTS_SETTLED_FLAG)).toBe(true);
   });

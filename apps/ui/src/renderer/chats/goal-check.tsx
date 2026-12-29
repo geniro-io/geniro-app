@@ -110,7 +110,7 @@ export function GoalCheckLine({
 }
 
 /**
- * A goal whose command waits on the user. Approve and Deny stand here only for
+ * A goal whose command waits on the user. Allow and its refusal stand here only for
  * a card that asks for this one command, shown whole; any other card is
  * answered where it stands.
  */
@@ -163,14 +163,14 @@ export function GoalCheckApproval({
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2">
         <Button type="button" disabled={sending} onClick={() => respond(true)}>
-          Approve
+          Allow
         </Button>
         <Button
           type="button"
           variant="ghost"
           disabled={sending}
           onClick={() => respond(false)}>
-          Deny
+          Don’t allow
         </Button>
       </span>
     </div>

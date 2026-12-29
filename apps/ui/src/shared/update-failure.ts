@@ -269,7 +269,7 @@ const REASON_TEXT: Record<UpdateFailureReason, string> = {
     'the downloaded archive is damaged and could not be unpacked.',
   'missing-checksums':
     'this release publishes no checksum file, so Geniro will not install it.',
-  'daemon-not-stopped': "Geniro's background service did not stop in time.",
+  'daemon-not-stopped': 'Geniro did not stop in time.',
   'migration-failed': 'its database could not be upgraded.',
   'already-running': 'another update is already in progress.',
   unknown: 'something unexpected went wrong.',

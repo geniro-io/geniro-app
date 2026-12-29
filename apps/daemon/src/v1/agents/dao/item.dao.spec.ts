@@ -485,6 +485,24 @@ describe('ItemDao (in-memory sqlite)', () => {
     expect(await dao.userMessageResending('run-a', ['d'])).toBeNull();
   });
 
+  it('knows an answer marked not sent from one that was handed over', async () => {
+    const add = (runId: string, seq: number, payload: object) =>
+      dao.create({
+        runId,
+        seq,
+        kind: 'unsentMessages' in payload ? 'system' : 'message',
+        role: 'unsentMessages' in payload ? null : 'user',
+        payload: JSON.stringify(payload),
+      });
+    await add('run-a', 0, { text: '', cardIds: ['taken'], deliveryId: 'd-1' });
+    await add('run-a', 1, { text: '', cardIds: ['lost'], deliveryId: 'd-2' });
+    await add('run-a', 2, { message: '', unsentMessages: ['d-2'] });
+
+    expect(await dao.answerNotSent('run-a', 'lost')).toBe(true);
+    expect(await dao.answerNotSent('run-a', 'taken')).toBe(false);
+    expect(await dao.answerNotSent('run-b', 'lost')).toBe(false);
+  });
+
   it('finds the user messages a turn was handed under these ids, in their own run only', async () => {
     const add = (runId: string, seq: number, deliveryId?: string) =>
       dao.create({

@@ -29,6 +29,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
         waiting: 0,
         eligible: [],
         blocked: [],
+        working: [],
       }),
     },
     tasks: {
@@ -99,7 +100,16 @@ describe('a keyboard move from a status this build does not know', () => {
     };
     ({ root, container } = openRoot());
     await act(async () => {
-      root!.render(<Tasks handle={handle} client={null} active />);
+      root!.render(
+        <Tasks
+          handle={handle}
+          client={null}
+          page="tasks"
+          active
+          chosenProjectId={null}
+          onChooseProject={() => undefined}
+        />,
+      );
     });
 
     const node = container.querySelector<HTMLButtonElement>(

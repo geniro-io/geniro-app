@@ -1,18 +1,26 @@
-import type { SettingsSection } from './settings-sections';
+import { SECTION_LABEL, type SettingsSection } from './settings-sections';
 
 /**
- * One searchable setting: the label, description and hint its row draws. A row
- * spreads {@link settingRow} into `SettingsPanelRow`, so the search index, the
- * screen and onboarding read one text.
+ * One searchable setting. A row spreads {@link settingRow} into
+ * `SettingsPanelRow`, so the search index, the screen and onboarding read one
+ * text.
  */
 export interface SettingDescriptor {
   readonly label: string;
-  /** One line under the label: what the setting does. */
+  /** The group or inner page that holds it: a search result says it where the label alone could be any setting's. */
+  readonly within?: string;
+  /** One short line under the label, only where the label alone is not enough. */
   readonly description?: string;
-  /** Paragraphs are separated by a blank line. */
-  readonly hint: string;
+  /** Behind a "?" after the label, only for what one line cannot say; paragraphs are separated by a blank line. */
+  readonly help?: string;
+  /** Onboarding's "Why?", for a setting it offers. */
+  readonly why?: string;
+  /** Other words the setting is looked for by, its former names first. */
+  readonly words?: string;
   /** Left out of a paired device's screen, so left out of its search too. */
   readonly desktopOnly?: boolean;
+  /** The address of the page that holds it, for one that lives outside Settings. */
+  readonly address?: string;
 }
 
 export interface CatalogEntry extends SettingDescriptor {
@@ -31,23 +39,32 @@ export function defineSettings<K extends string>(
   return entries;
 }
 
-/** The row's catalog line, then the line its current state adds. */
-export function rowDescription(
-  entry: CatalogEntry,
-  stateLine?: string | null,
-): string {
-  return [entry.description, stateLine].filter(Boolean).join(' ');
-}
-
 export function settingRow(entry: CatalogEntry): {
   label: string;
-  hint: string;
+  description: string | undefined;
+  hint: string | undefined;
   settingId: string;
 } {
-  return { label: entry.label, hint: entry.hint, settingId: entry.id };
+  return {
+    label: entry.label,
+    description: entry.description,
+    hint: entry.help,
+    settingId: entry.id,
+  };
 }
 
-/** Label matches first, then hint matches; each in catalog order. */
+/** The `data-setting-id` of an element several settings are found at. */
+export function settingIds(...entries: readonly CatalogEntry[]): string {
+  return entries.map((entry) => entry.id).join(' ');
+}
+
+const RANKED_TEXTS: readonly ((entry: CatalogEntry) => string | undefined)[] = [
+  (entry) => entry.label,
+  (entry) => entry.words,
+  (entry) => [entry.description, entry.help, entry.why].join(' '),
+];
+
+/** Label matches first, then other names, then explanations, then every setting of a page called so; each in catalog order. */
 export function searchSettings(
   entries: readonly CatalogEntry[],
   query: string,
@@ -58,13 +75,18 @@ export function searchSettings(
     return [];
   }
   const shown = entries.filter((entry) => !(remote && entry.desktopOnly));
-  const inLabel = shown.filter((entry) =>
-    entry.label.toLocaleLowerCase().includes(needle),
-  );
-  const inHint = shown.filter(
-    (entry) =>
-      !inLabel.includes(entry) &&
-      entry.hint.toLocaleLowerCase().includes(needle),
-  );
-  return [...inLabel, ...inHint];
+  const found = new Set<CatalogEntry>();
+  for (const textOf of RANKED_TEXTS) {
+    for (const entry of shown) {
+      if (textOf(entry)?.toLocaleLowerCase().includes(needle)) {
+        found.add(entry);
+      }
+    }
+  }
+  for (const entry of shown) {
+    if (SECTION_LABEL[entry.section].toLocaleLowerCase().startsWith(needle)) {
+      found.add(entry);
+    }
+  }
+  return [...found];
 }

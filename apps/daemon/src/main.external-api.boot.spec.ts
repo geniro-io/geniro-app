@@ -76,6 +76,9 @@ async function call(
 const start = (body: object, number: string = randomUUID()): Promise<Reply> =>
   call('POST', '/api/v1/chats', { body, number });
 
+const idsOf = (page: Reply): string[] =>
+  (page.body.chats as { id: string }[]).map(({ id }) => id);
+
 /** Reads frames until `enough` says so, then hangs up. */
 async function follow(
   id: string,
@@ -102,7 +105,7 @@ async function follow(
   let rest = '';
   const decoder = new TextDecoder();
   for await (const chunk of response.body!) {
-    rest += decoder.decode(chunk as Uint8Array, { stream: true });
+    rest += decoder.decode(chunk, { stream: true });
     const blocks = rest.split('\n\n');
     rest = blocks.pop()!;
     for (const block of blocks) {
@@ -224,7 +227,9 @@ describe('chats for programs', () => {
         key: READER,
       });
       expect(
-        read.body.events.map(({ seq, event, data }: any) => ({
+        (
+          read.body.events as { seq: number; event: string; data: unknown }[]
+        ).map(({ seq, event, data }) => ({
           id: String(seq),
           event,
           data,
@@ -431,13 +436,13 @@ describe('chats for programs', () => {
         'GET',
         `/api/v1/chats?project=shelf&limit=2${before}`,
       );
-      ids.push(...page.body.chats.map(({ id }: any) => id));
+      ids.push(...idsOf(page));
       before =
         page.body.next === null
           ? ''
           : `&before=${encodeURIComponent(page.body.next)}`;
     } while (before !== '');
-    expect(ids).toEqual(all.body.chats.map(({ id }: any) => id));
+    expect(ids).toEqual(idsOf(all));
     expect(new Set(ids).size).toBe(ids.length);
     expect((await call('GET', '/api/v1/chats?project=pantry')).body).toEqual({
       chats: [],

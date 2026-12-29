@@ -16,6 +16,7 @@ import { WallTurnDao } from '../dao/wall-turn.dao';
 import { ActionCommandRegistry } from './action-command.registry';
 import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
+import { AnswerOutbox } from './answer-outbox.service';
 import { ArtifactStoreService } from './artifact-store.service';
 import { AttachmentStoreService } from './attachment-store.service';
 import { ChatUploadStoreService } from './chat-upload-store.service';
@@ -105,6 +106,7 @@ export class RunTeardownService {
     /** The commands that prove its goals. Optional for the positional specs. */
     @Optional() private readonly goalChecks?: GoalCheckService,
     @Optional() private readonly goalCheckRows?: GoalCheckDao,
+    @Optional() private readonly answers?: AnswerOutbox,
   ) {}
 
   /**
@@ -191,6 +193,7 @@ export class RunTeardownService {
     runId: string,
     settled: Promise<void> | undefined,
   ): Promise<{ deleted: boolean }> {
+    this.answers?.drop(runId);
     this.registry.cancel(runId);
     // Cancel only SIGNALS; the caller's work keeps writing until it settles.
     // Wait for it before destroying anything, or it persists a terminal item

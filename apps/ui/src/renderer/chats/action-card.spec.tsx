@@ -189,7 +189,7 @@ describe('ActionCard', () => {
 
   it.each([
     ['removed', 'Removed by agent'],
-    ['dismissed', 'Dismissed'],
+    ['dismissed', 'Hidden'],
     ['interrupted', 'Interrupted'],
     ['failed', 'Failed 00:00 · boom'],
   ] as const)('reads %s as %s', (state, line) => {
@@ -472,7 +472,7 @@ describe('ActionCard', () => {
         />,
       ),
     );
-    expect(status(container)).toBe('Dismissed');
+    expect(status(container)).toBe('Hidden');
   });
 
   it('callee action card renders with from <agent>, linking to its call', () => {
@@ -486,7 +486,7 @@ describe('ActionCard', () => {
       container.querySelector('[data-slot="action-publisher"]')?.textContent,
     ).toBe('from Engineer');
     const link = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open Engineer\'s thread"]',
+      '[aria-label="Open Engineer\'s chat"]',
     );
     act(() => link!.click());
     expect(openCall).toHaveBeenCalledWith('call-1');
@@ -497,7 +497,7 @@ describe('ActionCard', () => {
     expect(
       named.querySelector('[data-slot="action-publisher"]')?.textContent,
     ).toBe('from Engineer');
-    expect(named.querySelector('[aria-label="Open Engineer\'s thread"]')).toBe(
+    expect(named.querySelector('[aria-label="Open Engineer\'s chat"]')).toBe(
       null,
     );
 

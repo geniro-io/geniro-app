@@ -128,10 +128,10 @@ describe('ApprovalModeSelect', () => {
       />,
     );
     expect(optionValues(el)).toEqual([
-      'ask',
-      'accept edits',
-      'plan',
-      'auto-approve',
+      'Ask first',
+      'Edit files without asking',
+      'Plan first',
+      'Don’t ask',
     ]);
     act(() => {
       el.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click();
@@ -154,7 +154,7 @@ describe('ApprovalModeSelect', () => {
         onChange={() => {}}
       />,
     );
-    expect(optionValues(el)).toContain('plan');
+    expect(optionValues(el)).toContain('Plan first');
   });
 
   it('renders nothing until the capability is known, rather than guessing', () => {
@@ -184,7 +184,7 @@ describe('ApprovalModeSelect', () => {
         onChange={() => {}}
       />,
     );
-    expect(optionValues(el)).toEqual(['ask', 'auto-approve']);
+    expect(optionValues(el)).toEqual(['Ask first', 'Don’t ask']);
   });
 
   it('withholds a mode this surface passed in `withheld`, even though the CLI honours it', () => {
@@ -203,7 +203,7 @@ describe('ApprovalModeSelect', () => {
         onChange={() => {}}
       />,
     );
-    expect(optionValues(el)).not.toContain('plan');
+    expect(optionValues(el)).not.toContain('Plan first');
   });
 
   it('stays usable while a turn is running, like every other composer chip', () => {

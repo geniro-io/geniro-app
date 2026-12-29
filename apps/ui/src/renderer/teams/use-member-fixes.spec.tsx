@@ -110,6 +110,7 @@ function mount(
   function Probe(): React.JSX.Element {
     const { fixOf, dialogs } = useMemberFixes({
       apis,
+      agentLabelOf: (agent) => agent,
       openMember,
       openAgentSettings,
       openMcpServers,
@@ -139,7 +140,7 @@ describe('useMemberFixes', () => {
     const fix = fixOf(
       problem({ kind: 'signed_out', agent: 'codex', configDir: '/p/work' }),
     );
-    expect(fix?.label).toBe('Sign in');
+    expect(fix?.label).toBe('Sign in to codex');
     await act(async () => {
       fix!.run();
     });
@@ -185,7 +186,7 @@ describe('useMemberFixes', () => {
         poolMember: 2,
       }),
     );
-    expect(fix?.label).toBe('Open MCP');
+    expect(fix?.label).toBe('Open Connections');
     act(() => fix!.run());
     await act(async () => {
       await new Promise((resolve) => {
@@ -196,7 +197,7 @@ describe('useMemberFixes', () => {
       { agent: 'cursor-agent', configDir: '/p/spare' },
       expect.anything(),
     );
-    expect(document.body.textContent).toContain('MCP servers');
+    expect(document.body.textContent).toContain('Connections');
     expect(openMemberMcp).not.toHaveBeenCalled();
   });
 
@@ -273,7 +274,7 @@ describe('useMemberFixes', () => {
     const fix = fixOf(
       problem({ kind: 'mcp_needs_auth', agent: 'claude', server: 'figma' }),
     );
-    expect(fix?.label).toBe('Sign in');
+    expect(fix?.label).toBe('Sign in to figma');
     act(() => fix!.run());
     expect(openMemberMcp).toHaveBeenCalledWith({
       memberId: 'ada',
@@ -322,18 +323,18 @@ describe('useMemberFixes', () => {
     expect(switchOf()).toBe('false');
   });
 
-  it('offers a duplicate MCP server the window that holds it and a Geniro problem the MCP servers page', () => {
+  it('offers a duplicate MCP server the window that holds it and a Geniro problem the Connections page', () => {
     const apis = { agents: {}, cliAuth: {} } as unknown as DaemonApis;
     const { fixOf, openMcpServers } = mount(apis);
     expect(
       fixOf(
         problem({ kind: 'mcp_duplicate', agent: 'claude', server: 'sentry' }),
       )?.label,
-    ).toBe('Open MCP');
+    ).toBe('Open Connections');
     const geniro = fixOf(
       problem({ kind: 'mcp_geniro_problem', server: 'linear' }),
     )!;
-    expect(geniro.label).toBe('Open MCP servers');
+    expect(geniro.label).toBe('Open Connections');
     act(() => geniro.run());
     expect(openMcpServers).toHaveBeenCalledTimes(1);
   });

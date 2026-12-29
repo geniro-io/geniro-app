@@ -56,7 +56,7 @@ it('names the plugin and how much it wrote, and is silent for a run that wrote n
     kind: 'plugin',
     runId: '',
     title: 'Day summary',
-    body: '4 items in the manager’s chat',
+    body: '4 items in the Manager’s chat',
   });
 });
 

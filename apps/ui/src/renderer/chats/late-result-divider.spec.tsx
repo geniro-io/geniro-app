@@ -11,11 +11,12 @@ import { LateResultDivider, lateResultSentence } from './late-result-divider';
 
 describe('lateResultSentence', () => {
   it('names one tool, prefixing a Geniro tool and leaving a namespace call as written', () => {
-    expect(lateResultSentence(['call_agent']).text).toBe(
-      'The agent continued with the result of geniro.call_agent',
-    );
-    expect(lateResultSentence(['sh.run']).text).toBe(
-      'The agent continued with the result of sh.run',
+    expect(lateResultSentence(['call_agent'])).toEqual({
+      text: 'The agent went on with the result',
+      title: 'The agent went on with the result of geniro.call_agent',
+    });
+    expect(lateResultSentence(['sh.run']).title).toBe(
+      'The agent went on with the result of sh.run',
     );
   });
 });
@@ -47,7 +48,7 @@ describe('LateResultDivider', () => {
     expect(line?.className).toContain('truncate');
     expect(line?.className).toContain('min-w-0');
     expect(line?.getAttribute('title')).toBe(
-      'The agent continued with the result of geniro.call_agent',
+      'The agent went on with the result of geniro.call_agent',
     );
   });
 });

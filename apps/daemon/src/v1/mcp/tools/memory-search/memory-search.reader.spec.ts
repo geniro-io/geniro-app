@@ -104,7 +104,7 @@ describe('memorySearchResultText', () => {
 
   it('ends with the note saying search by meaning left memory to words, with or without hits', () => {
     const note =
-      'Search by meaning is off for memory in Settings → Search, so only word matches are listed.';
+      'Search by meaning is off for memory in Settings → Knowledge and search, so only word matches are listed.';
 
     expect(memorySearchResultText('zzz', [], note).split('\n')).toEqual([
       'No memory matches "zzz". Try other words, or save what you learn with memory_save.',

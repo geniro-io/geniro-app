@@ -153,6 +153,10 @@ export class StageWakeService implements OnModuleInit {
     };
   }
 
+  /**
+   * With `onDropped` the prompt is never owed as a note: it is told when no turn
+   * takes it, and a pass that cannot start throws why.
+   */
   async wakeLead(
     runId: string,
     lead: string | null,
@@ -161,20 +165,32 @@ export class StageWakeService implements OnModuleInit {
     rowMessage: string,
     withdrawn?: () => boolean,
     onStarted?: () => void,
+    onDropped?: (reason?: string) => void,
   ): Promise<boolean> {
     if (lead === null) {
       onStarted?.();
       return false;
     }
     const reachable = this.executor.canWake(runId);
+    const opening = { severity: 'info', message: rowMessage };
     if (
       !reachable &&
-      (await this.executor.continueAsHost(runId, lead, prompt, {
-        severity: 'info',
-        message: rowMessage,
-      }))
+      (onDropped === undefined
+        ? await this.executor.continueAsHost(runId, lead, prompt, opening)
+        : await this.executor.continueThroughLead(
+            runId,
+            lead,
+            prompt,
+            opening,
+            {
+              onStarted: () => onStarted?.(),
+              onNotStarted: onDropped,
+            },
+          ))
     ) {
-      onStarted?.();
+      if (onDropped === undefined) {
+        onStarted?.();
+      }
       return true;
     }
     const row: HostRowWire = {
@@ -193,10 +209,11 @@ export class StageWakeService implements OnModuleInit {
       },
       prompt,
       row,
-      note: prompt,
+      note: onDropped === undefined ? prompt : null,
       onDelivered: () => undefined,
       ...(withdrawn !== undefined ? { withdrawn } : {}),
       ...(onStarted !== undefined ? { onStarted } : {}),
+      ...(onDropped !== undefined ? { onDropped } : {}),
     });
     return reachable;
   }

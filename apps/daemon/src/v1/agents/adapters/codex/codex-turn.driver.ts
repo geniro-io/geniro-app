@@ -419,7 +419,7 @@ export class CodexTurnDriver {
     );
     this.switchesPlanMode = collaborationMode !== null;
     const serviceTier = codexServiceTierOf(this.input.modelParameters);
-    this.session.request(
+    const sent = this.session.request(
       CODEX_METHODS.turnStart,
       {
         threadId,
@@ -446,6 +446,9 @@ export class CodexTurnDriver {
       'turn_start',
       events,
     );
+    if (sent) {
+      this.input.onPromptSent?.();
+    }
   }
 
   // ── Replies ───────────────────────────────────────────────────────────────
@@ -740,7 +743,7 @@ export class CodexTurnDriver {
         const events: AgentEvent[] = [
           {
             type: 'notice',
-            message: `Codex could not read its own config (${message}), so the MCP servers switched off for this member stay on for this turn.`,
+            message: `Codex could not read its own config (${message}), so the connections switched off for this agent stay on for this reply.`,
           },
         ];
         this.openThread(events);
@@ -967,7 +970,7 @@ export class CodexTurnDriver {
           {
             type: 'notice',
             message:
-              'An MCP server asked for input Geniro cannot show yet, so the request was declined.',
+              'A connection asked for input Geniro cannot show yet, so the request was declined.',
           },
         ];
       }

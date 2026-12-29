@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { BottomSheet } from './ui/bottom-sheet';
 import { Popover, POPOVER_PANEL_SELECTOR } from './ui/popover';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
+import { useNarrowViewport } from './use-narrow-viewport';
 import { usePointerGrace } from './use-pointer-grace';
 
 /**
@@ -75,6 +77,7 @@ export function HoverPopover({
   onOpenChange,
   onPress,
   openOn = 'hover',
+  sheetTitle,
   children,
 }: {
   /** What the trigger button draws — a ring, a glyph and a count, … */
@@ -133,6 +136,8 @@ export function HoverPopover({
    * одного из агентов, ничего не происходит".
    */
   openOn?: 'hover' | 'click';
+  /** Given, a phone draws the panel of a `click` trigger as a sheet from the bottom edge under this title. */
+  sheetTitle?: string;
   /**
    * The panel. A function is handed `close`, for a row whose action takes the
    * reader somewhere else — leaving a pinned panel standing over the card it
@@ -141,6 +146,7 @@ export function HoverPopover({
   children: React.ReactNode | ((close: () => void) => React.ReactNode);
 }): React.JSX.Element {
   const hoverOpens = openOn === 'hover';
+  const phone = useNarrowViewport();
   const id = useId();
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -149,6 +155,8 @@ export function HoverPopover({
   const blurClose = useRef<ReturnType<typeof setTimeout> | null>(null);
   const grace = usePointerGrace();
   const open = pinned || hovered;
+  // Set by a dismissal, so the focus it hands back to the trigger does not reopen what it closed.
+  const dismissed = useRef(false);
   // Every path OUT of the open state cancels the pending hover, including the
   // two that close an already-open panel: a timer left running fires after the
   // close and reopens the panel the user just dismissed.
@@ -182,11 +190,13 @@ export function HoverPopover({
     onOpenChange?.(open);
   }, [open, onOpenChange]);
   const close = useLatestCallback(() => {
+    dismissed.current = true;
     cancelHoverOpen();
     grace.stop();
     setPinned(false);
     setHovered(false);
   }, [cancelHoverOpen, grace.stop]);
+  const content = typeof children === 'function' ? children(close) : children;
   return (
     <span
       data-slot={slot}
@@ -240,6 +250,17 @@ export function HoverPopover({
         ) {
           setPinned(true);
         }
+      }}
+      // And so does focus moving into it, or a Tab off the trigger would unmount
+      // the row that just took it.
+      onFocusCapture={(event) => {
+        if (
+          hoverOpens &&
+          open &&
+          event.target.closest(POPOVER_PANEL_SELECTOR) !== null
+        ) {
+          setPinned(true);
+        }
       }}>
       <button
         ref={triggerRef}
@@ -252,6 +273,7 @@ export function HoverPopover({
           triggerClassName,
         )}
         onBlur={(event) => {
+          dismissed.current = false;
           // A click-opened panel is not the focus's to close: pressing a row
           // inside it moves focus off this button, and closing here unmounted
           // the row before its click arrived.
@@ -308,29 +330,37 @@ export function HoverPopover({
             clearTimeout(blurClose.current);
             blurClose.current = null;
           }
-          if (hoverOpens && lastInputWasKey && !otherPinned()) {
+          const returning = dismissed.current;
+          dismissed.current = false;
+          if (hoverOpens && !returning && lastInputWasKey && !otherPinned()) {
             setHovered(true);
           }
         }}>
         {trigger}
       </button>
-      <Popover
-        open={open}
-        onClose={close}
-        triggerRef={triggerRef}
-        side={side}
-        align={align}
-        // Callers sit inside clipping ancestors — a scrolling thread list, the
-        // composer inside the shell's `overflow-hidden` main — so an
-        // ancestor-positioned panel is CUT. It was: the meter's readout is the
-        // only place a sighted user gets the figures at all, and it rendered
-        // with its first two thirds off-surface.
-        anchor="viewport"
-        panelTabIndex={-1}
-        label={panelLabel}
-        className={cn('px-2.5 py-2', panelClassName)}>
-        {typeof children === 'function' ? children(close) : children}
-      </Popover>
+      {phone && !hoverOpens && sheetTitle !== undefined ? (
+        <BottomSheet open={open} onClose={close} title={sheetTitle}>
+          {content}
+        </BottomSheet>
+      ) : (
+        <Popover
+          open={open}
+          onClose={close}
+          triggerRef={triggerRef}
+          side={side}
+          align={align}
+          // Callers sit inside clipping ancestors — a scrolling thread list, the
+          // composer inside the shell's `overflow-hidden` main — so an
+          // ancestor-positioned panel is CUT. It was: the meter's readout is the
+          // only place a sighted user gets the figures at all, and it rendered
+          // with its first two thirds off-surface.
+          anchor="viewport"
+          panelTabIndex={-1}
+          label={panelLabel}
+          className={cn('px-2.5 py-2', panelClassName)}>
+          {content}
+        </Popover>
+      )}
     </span>
   );
 }

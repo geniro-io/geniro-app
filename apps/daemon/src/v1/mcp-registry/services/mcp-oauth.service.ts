@@ -21,6 +21,7 @@ import { BadRequestException } from '@packages/common';
 
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
 import { SECRETS_NOUN } from '../../../utils/host-noun';
+import { redactSecrets } from '../../diagnostics/utils/redact';
 import {
   MCP_SIGN_IN_OFFER_AUTHS,
   type McpOAuthClient,
@@ -30,6 +31,7 @@ import {
   type McpSignInStart,
   type McpSignInState,
 } from '../mcp-registry.types';
+import { maskOf, type TextMask } from '../utils/mask-server-secrets';
 import { mcpServerFileText } from '../utils/mcp-server-file';
 import { McpRegistryEventBus } from './mcp-registry-events.bus';
 import { McpSecretsService } from './mcp-secrets.service';
@@ -325,8 +327,16 @@ export class McpOAuthService {
         null,
       );
     }
+    const mask = maskOf([
+      query.code,
+      query.state,
+      pending.codeVerifier,
+      pending.client.clientSecret,
+    ]);
     if (query.error !== undefined || query.code === undefined) {
-      const detail = `The sign-in was not finished: ${query.error_description ?? query.error ?? 'no code came back'}`;
+      const detail = mask(
+        `The sign-in was not finished: ${query.error_description ?? query.error ?? 'no code came back'}`,
+      );
       const problem =
         query.error !== undefined && CLIENT_REFUSALS.has(query.error)
           ? 'client'
@@ -352,14 +362,23 @@ export class McpOAuthService {
       });
     } catch (error) {
       const problem = refusedTheClient(error) ? 'client' : null;
-      this.recordFailedSignIn(pending, refusedSignInDetail(error), problem);
+      this.recordFailedSignIn(
+        pending,
+        refusedSignInDetail(error, mask),
+        problem,
+      );
       return fail(
         `${pending.name} did not accept the sign-in. Return to Geniro to see why and try again.`,
-        `The server refused the sign-in: ${errorText(error)}`,
+        `The server refused the sign-in: ${errorText(error, mask)}`,
         problem,
       );
     }
     const signedIn = tokensOf(tokens, pending.resource);
+    const unsaved = maskOf([
+      signedIn.accessToken,
+      signedIn.refreshToken,
+      pending.client.clientSecret,
+    ]);
     let stored: boolean;
     try {
       stored = await this.inKeychainTurn(pending.id, async () => {
@@ -376,7 +395,7 @@ export class McpOAuthService {
       });
     } catch (error) {
       this.logger.warn(
-        `could not save the sign-in of MCP server ${pending.id}: ${errorText(error)}`,
+        `could not save the sign-in of MCP server ${pending.id}: ${errorText(error, unsaved)}`,
       );
       this.recordFailedSignIn(pending, KEYCHAIN_SAVE_FAILED, 'keychain');
       return fail(
@@ -400,7 +419,7 @@ export class McpOAuthService {
     } catch (error) {
       return fail(
         'Geniro could not finish the sign-in. Return to Geniro and sign in again.',
-        `The sign-in could not be saved: ${errorText(error)}`,
+        `The sign-in could not be saved: ${errorText(error, unsaved)}`,
         null,
       );
     }
@@ -777,9 +796,14 @@ export class McpOAuthService {
         OAuthErrorCode.InvalidClient,
         OAuthErrorCode.UnauthorizedClient,
       );
+      const mask = maskOf([
+        tokens.accessToken,
+        tokens.refreshToken,
+        client.clientSecret,
+      ]);
       this.refreshFailures.set(id, {
         accessToken: tokens.accessToken,
-        error: errorText(error),
+        error: errorText(error, mask),
         final,
         at: Date.now(),
       });
@@ -788,7 +812,7 @@ export class McpOAuthService {
         final ? 'MCP_SERVER_NOT_SIGNED_IN' : 'MCP_SIGN_IN_REFRESH_FAILED',
         final
           ? 'The sign-in expired — sign in again'
-          : `The sign-in could not be renewed: ${errorText(error)}`,
+          : `The sign-in could not be renewed: ${errorText(error, mask)}`,
       );
     }
     if (kept === renewed) {
@@ -1060,7 +1084,14 @@ export class McpOAuthService {
   ): Promise<void> {
     await this.revoke(tokens, client).catch((error: unknown) =>
       this.logger.warn(
-        `could not revoke a sign-in of MCP server ${id}: ${errorText(error)}`,
+        `could not revoke a sign-in of MCP server ${id}: ${errorText(
+          error,
+          maskOf([
+            tokens.accessToken,
+            tokens.refreshToken,
+            client.clientSecret,
+          ]),
+        )}`,
       ),
     );
   }
@@ -1216,10 +1247,10 @@ function scopeOfId(id: string): string {
 }
 
 /** The status a refused code exchange leaves: a wrong client ID or secret said as such. */
-function refusedSignInDetail(error: unknown): string {
+function refusedSignInDetail(error: unknown, mask: TextMask): string {
   return refusedTheClient(error)
     ? 'The provider refused the client ID or secret — correct them and sign in again'
-    : `The provider refused the last sign-in: ${errorText(error)}`;
+    : `The provider refused the last sign-in: ${errorText(error, mask)}`;
 }
 
 function oauthErrorIs(error: unknown, ...codes: OAuthErrorCode[]): boolean {
@@ -1263,7 +1294,8 @@ function refusedTheClient(error: unknown): boolean {
   );
 }
 
-function errorText(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
+/** What a failure says, without the secrets the provider may have repeated in it. */
+function errorText(error: unknown, mask: TextMask = redactSecrets): string {
+  const text = mask(error instanceof Error ? error.message : String(error));
   return text.length > 300 ? `${text.slice(0, 300)}…` : text;
 }

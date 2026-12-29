@@ -19,13 +19,28 @@ export const States: Story = {
         rows={[
           {
             label: 'Ready',
-            cells: [
-              <McpStatusWord key="r" tone="ok" word="Ready · 24 tools" />,
-            ],
+            cells: [<McpStatusWord key="r" tone="ok" word="24 tools" />],
           },
           {
             label: 'Needs you',
             cells: [<McpStatusWord key="w" tone="warn" word="Key missing" />],
+          },
+          {
+            label: 'Sign-in',
+            cells: [
+              <McpStatusWord key="i" tone="sign_in" word="Not signed in" />,
+            ],
+          },
+          {
+            label: 'Off',
+            cells: [
+              <McpStatusWord
+                key="o"
+                tone="unknown"
+                word="Off"
+                note="Storefront"
+              />,
+            ],
           },
           {
             label: 'Failed',

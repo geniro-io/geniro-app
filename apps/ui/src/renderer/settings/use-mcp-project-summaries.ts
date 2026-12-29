@@ -5,8 +5,8 @@ import { useCoalescedRead } from '../components/use-coalesced-read';
 import type { DaemonClient } from '../daemon-client';
 
 export interface McpProjectSummary {
-  /** The servers the project has of its own. */
-  own: number;
+  /** The servers the project has of its own, by name. */
+  own: readonly string[];
   /** The global servers the project switched off for itself, by name. */
   disabled: readonly string[];
 }
@@ -42,7 +42,7 @@ export function useMcpProjectSummaries(
             const own = servers.filter(({ scope }) => scope === 'project');
             return [
               projectId,
-              { own: own.length, disabled: projectDisabled },
+              { own: own.map(({ name }) => name), disabled: projectDisabled },
             ] as const;
           })
           .catch(() => null),

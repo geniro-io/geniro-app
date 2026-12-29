@@ -24,9 +24,11 @@ export interface LiveDaemonRead<T> {
 
 /**
  * A daemon read kept CURRENT while mounted: read whenever `key` changes (a null key
- * reads nothing), and again a beat after each turn the daemon records
- * (`usage_recorded`) — pushed, not polled. The figures are the daemon's; a caller
- * refetches rather than patching them.
+ * reads nothing), again a beat after each turn the daemon records
+ * (`usage_recorded`) — pushed, not polled — and again once a dropped connection
+ * is back, since what was announced meanwhile is lost and a read made then
+ * failed. The figures are the daemon's; a caller refetches rather than patching
+ * them.
  *
  * `keepOnKeyChange` keeps the previous key's answer on screen while the new one loads
  * (switching a period need not blank a page); without it a new key starts empty, so
@@ -109,6 +111,13 @@ export function useLiveDaemonRead<S extends object, T>(
       return;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
+    const again = (): void => {
+      if (activeRef.current) {
+        reloadRef.current();
+      } else {
+        missedRef.current = true;
+      }
+    };
     const unsubscribe = client.onUsageRecorded(() => {
       // Trailing: the LAST event of a burst is the one worth reading after.
       if (timer !== null) {
@@ -116,15 +125,13 @@ export function useLiveDaemonRead<S extends object, T>(
       }
       timer = setTimeout(() => {
         timer = null;
-        if (activeRef.current) {
-          reloadRef.current();
-        } else {
-          missedRef.current = true;
-        }
+        again();
       }, LIVE_REFRESH_DEBOUNCE_MS);
     });
+    const offReconnect = client.onReconnect(again);
     return () => {
       unsubscribe();
+      offReconnect();
       if (timer !== null) {
         clearTimeout(timer);
       }

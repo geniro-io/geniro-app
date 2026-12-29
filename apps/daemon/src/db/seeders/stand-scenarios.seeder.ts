@@ -71,6 +71,7 @@ import { Task } from '../../v1/tasks/entity/task.entity';
 import { TaskView } from '../../v1/tasks/entity/task-view.entity';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { type Team, TeamSchema } from '../../v1/teams/teams.types';
+import { triggerMemberId } from '../../v1/teams/utils/team-roster';
 import {
   readTeamSnapshot,
   teamSnapshotOf,
@@ -920,7 +921,7 @@ const BOARD_FAILED_REPORT = [
  * question held on its run, one in review with a report, one in review with an
  * open pull request and its outcome, and one failed with a report, plus cards
  * nobody has run in the other columns; the project has a description and runs
- * as the waterfall team, so its gallery card is a full one. Two more projects
+ * as the waterfall team, so its row in the list is a full one. Two more projects
  * are armed by the autopilot's own fields, so the board draws Stopped and
  * Waits; they stay bare. No run is left running, which a boot would fail.
  */
@@ -3579,7 +3580,11 @@ function writeCrowdedThreads(
       cwd: project.folder,
       ...(index % 2 === 0 ? { team: CROWDED_TEAM_RUN } : {}),
       items: waitingQuestionItems(requestId),
-      extra: waitingQuestionExtra(requestId, WAITING_QUESTIONS),
+      extra: waitingQuestionExtra(
+        requestId,
+        WAITING_QUESTIONS,
+        index % 2 === 0 ? triggerMemberId(CROWDED_TEAM) : null,
+      ),
     });
     writeBoardCard(
       em,

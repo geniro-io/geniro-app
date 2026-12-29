@@ -12,6 +12,7 @@ import {
   openFold,
   openReceipt,
   pressFold,
+  settledLineOf,
   verdictOf,
 } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
@@ -125,8 +126,8 @@ describe('ApprovalCard', () => {
     expect(el.textContent).toContain('a.txt');
 
     const buttons = [...el.querySelectorAll('button')];
-    const approve = buttons.find((b) => b.textContent === 'Approve')!;
-    const deny = buttons.find((b) => b.textContent === 'Deny')!;
+    const approve = buttons.find((b) => b.textContent === 'Allow')!;
+    const deny = buttons.find((b) => b.textContent === 'Don’t allow')!;
     act(() => {
       approve.click();
     });
@@ -140,9 +141,7 @@ describe('ApprovalCard', () => {
     expect(onRespond).toHaveBeenCalledTimes(1);
     expect(el.textContent).toContain('Sending…');
     expect(
-      [...el.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Approve',
-      ),
+      [...el.querySelectorAll('button')].find((b) => b.textContent === 'Allow'),
     ).toBeUndefined();
   });
 
@@ -162,7 +161,7 @@ describe('ApprovalCard', () => {
         />,
       );
       const approve = [...el.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Approve',
+        (b) => b.textContent === 'Allow',
       )!;
       act(() => {
         approve.click();
@@ -174,7 +173,7 @@ describe('ApprovalCard', () => {
       });
       // Buttons are back; a retry goes through.
       const retry = [...el.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Approve',
+        (b) => b.textContent === 'Allow',
       );
       expect(retry).toBeDefined();
       act(() => {
@@ -200,7 +199,7 @@ describe('ApprovalCard', () => {
       );
       await act(async () => {
         [...el.querySelectorAll('button')]
-          .find((b) => b.textContent === 'Approve')!
+          .find((b) => b.textContent === 'Allow')!
           .click();
       });
       await act(async () => {
@@ -210,7 +209,7 @@ describe('ApprovalCard', () => {
       expect(el.textContent).toContain('Sending…');
       expect(
         [...el.querySelectorAll('button')].some(
-          (b) => b.textContent === 'Approve',
+          (b) => b.textContent === 'Allow',
         ),
       ).toBe(false);
     } finally {
@@ -268,6 +267,31 @@ describe('ApprovalCard', () => {
     expect(el.textContent).not.toContain('"old_string"');
   });
 
+  it('opens who asked, the tool and the raw input behind Show details on a diff card', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="Edit"
+        input={{
+          file_path: 'src/a.ts',
+          old_string: 'const a = 1;',
+          new_string: 'const a = 2;',
+        }}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const details = (): Element | null =>
+      el.querySelector('[data-slot="permission-details"]');
+    expect(details()).toBeNull();
+
+    click(buttonNamed(el, 'Show details'));
+    expect(details()?.textContent).toContain('Asked by the agent · Edit');
+    expect(details()?.textContent).toContain('"old_string": "const a = 1;"');
+
+    click(buttonNamed(el, 'Hide details'));
+    expect(details()).toBeNull();
+  });
+
   it('shows no argument block for a call whose arguments were never disclosed', () => {
     // An ACP agent can name a call and disclose nothing about it — cursor's
     // read/search/edit calls send an EMPTY argument bag, which the daemon reads
@@ -300,7 +324,7 @@ describe('ApprovalCard', () => {
     openReceipt(el);
     expect(answerButtonsOf(el)).toHaveLength(0);
     expect(verdictOf(el).dataset.outcome).toBe('no');
-    expect(verdictOf(el).textContent).toContain('You denied');
+    expect(verdictOf(el).textContent).toContain('You didn’t allow');
   });
 
   const QUESTION_INPUT = {
@@ -620,15 +644,13 @@ describe('ApprovalCard', () => {
     // One-shot: the action row (incl. Decline) is gone until the persisted
     // verdict round-trips — no conflicting second verdict can be sent.
     expect(
-      [...el.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Decline',
-      ),
+      [...el.querySelectorAll('button')].find((b) => b.textContent === 'Skip'),
     ).toBeUndefined();
     expect(el.textContent).toContain('Sending…');
     expect(onRespond).toHaveBeenCalledTimes(1);
   });
 
-  it('question card: Decline denies while the card is still pending', () => {
+  it('question card: Skip denies while the card is still pending', () => {
     const onRespond = vi.fn();
     const el = render(
       <ApprovalCard
@@ -640,13 +662,13 @@ describe('ApprovalCard', () => {
     );
     act(() => {
       [...el.querySelectorAll('button')]
-        .find((b) => b.textContent === 'Decline')!
+        .find((b) => b.textContent === 'Skip')!
         .click();
     });
     expect(onRespond).toHaveBeenLastCalledWith(false);
   });
 
-  it('question card: Decline over a typed answer asks before dropping it', async () => {
+  it('question card: Skip over a typed answer asks before dropping it', async () => {
     const onRespond = vi.fn();
     const el = render(
       <ApprovalCard
@@ -657,20 +679,18 @@ describe('ApprovalCard', () => {
       />,
     );
     typeInto(answerFieldOf(el), 'keep the old redirect');
-    const decline = (): HTMLButtonElement =>
-      [...el.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Decline',
-      )!;
+    const skip = (): HTMLButtonElement =>
+      [...el.querySelectorAll('button')].find((b) => b.textContent === 'Skip')!;
 
-    act(() => decline().click());
+    act(() => skip().click());
     expect(onRespond).not.toHaveBeenCalled();
     act(() => confirmInDialog('Cancel').click());
     expect(onRespond).not.toHaveBeenCalled();
     expect(answerFieldOf(el).value).toBe('keep the old redirect');
 
-    act(() => decline().click());
+    act(() => skip().click());
     await act(async () => {
-      confirmInDialog('Decline').click();
+      confirmInDialog('Skip').click();
     });
     expect(onRespond).toHaveBeenLastCalledWith(false);
   });
@@ -686,7 +706,7 @@ describe('ApprovalCard', () => {
     );
     // The fold toggle is the header, not an answer control.
     expect(answerButtonsOf(settled)).toHaveLength(0);
-    expect(settled.textContent).toContain('✓ answered');
+    expect(settled.textContent).toContain('You answered');
 
     const expired = render(
       <ApprovalCard
@@ -701,7 +721,7 @@ describe('ApprovalCard', () => {
     expect(expired.textContent).toContain('expired');
   });
 
-  it('question card: a DECLINED card puts no words in the user’s mouth', () => {
+  it('question card: a SKIPPED card puts no words in the user’s mouth', () => {
     // The daemon only records an answer it actually folded into the tool input,
     // so a decline carries none — but the card must not show one even if a
     // payload somehow pairs the two, because `✗ declined` above a sentence
@@ -718,7 +738,7 @@ describe('ApprovalCard', () => {
     openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('no');
 
-    expect(verdictOf(el).textContent).toContain('You declined');
+    expect(verdictOf(el).textContent).toContain('You skipped');
     expect(el.textContent).not.toContain('the lighter one from the mock');
   });
 
@@ -830,7 +850,7 @@ describe('ApprovalCard', () => {
     expect(buttonNamed(el, 'Blue').getAttribute('aria-pressed')).toBe('false');
     expect(buttonNamed(el, 'Red').getAttribute('aria-pressed')).toBe('true');
 
-    click(buttonNamed(el, 'Submit answers'));
+    click(buttonNamed(el, 'Send answers'));
     expect(onRespond).toHaveBeenCalledWith(
       true,
       'Which color should the header be?: Red\nWhich font size?: Large',
@@ -855,13 +875,13 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    expect(buttonNamed(el, 'Next question')).toBeDefined();
-    expect(buttonTexts(el)).not.toContain('Submit answers');
+    expect(buttonNamed(el, 'Next')).toBeDefined();
+    expect(buttonTexts(el)).not.toContain('Send answers');
     typeInto(answerFieldOf(el), 'Teal');
     click(tabsOf(el)[1]!);
     typeInto(answerFieldOf(el), 'It matches the logo');
 
-    const submit = buttonNamed(el, 'Submit answers');
+    const submit = buttonNamed(el, 'Send answers');
     expect(submit.hasAttribute('disabled')).toBe(false);
     click(submit);
     expect(onRespond).toHaveBeenCalledWith(
@@ -897,7 +917,7 @@ describe('ApprovalCard', () => {
     click(tabsOf(el)[0]!);
     expect(answerFieldOf(el).value).toBe('The login page');
 
-    click(buttonNamed(el, 'Submit answers'));
+    click(buttonNamed(el, 'Send answers'));
     expect(onRespond).toHaveBeenCalledWith(
       true,
       'What is this task about?: The login page\nWhy?: It loops',
@@ -926,7 +946,7 @@ describe('ApprovalCard', () => {
     typeInto(answerFieldOf(el), 'but a lighter shade');
     click(buttonNamed(el, 'Blue'));
     click(buttonNamed(el, 'Large'));
-    click(buttonNamed(el, 'Submit answers'));
+    click(buttonNamed(el, 'Send answers'));
     expect(staged).toHaveBeenCalledWith(
       true,
       'Which color should the header be?: Blue, but a lighter shade\nWhich font size?: Large',
@@ -986,7 +1006,7 @@ describe('ApprovalCard', () => {
     click(buttonNamed(el, 'b.ts')); // toggles back off
     expect(buttonNamed(el, 'b.ts').getAttribute('aria-pressed')).toBe('false');
 
-    click(buttonNamed(el, 'Submit answers'));
+    click(buttonNamed(el, 'Send answer'));
     expect(onRespond).toHaveBeenCalledWith(true, 'a.ts, c.ts');
   });
 
@@ -1094,7 +1114,7 @@ describe('ApprovalCard', () => {
     expect(el.textContent).not.toContain('Which font size?');
   });
 
-  it('an oversized or unfinished answer SAYS why Submit is disabled', () => {
+  it('an oversized or unfinished answer SAYS why sending is disabled', () => {
     const el = render(
       <ApprovalCard
         toolName="AskUserQuestion"
@@ -1103,11 +1123,11 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    // Unfinished: the blocked tabs are named, not left to be guessed.
-    expect(el.textContent).toContain('Pick an option or type an answer');
+    expect(buttonNamed(el, 'Next').title).toBe(
+      'Pick an option or type an answer',
+    );
     click(buttonNamed(el, 'Blue'));
-    expect(el.textContent).toContain('1 of 2 answered');
-    expect(el.textContent).not.toContain('still empty: Color');
+    expect(el.textContent).toContain('2 of 2');
 
     // The budget's PURPOSE, not its arithmetic: filling every tab right up to
     // its own maxLength must still produce a submission the daemon accepts.
@@ -1130,7 +1150,7 @@ describe('ApprovalCard', () => {
     // The pick is charged: the tab holding "Blue" gets strictly less room.
     expect(colorBudget).toBeLessThan(sizeBudget);
     expect(el.textContent).not.toContain('is the most the agent can receive');
-    expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
+    expect(buttonNamed(el, 'Send answers').hasAttribute('disabled')).toBe(
       false,
     );
   });
@@ -1150,9 +1170,7 @@ describe('ApprovalCard', () => {
     click(tabsOf(el)[1]!);
     typeInto(answerFieldOf(el), 'y'.repeat(MAX_ANSWER_LENGTH));
     expect(el.textContent).toContain('is the most the agent can receive');
-    expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
-      true,
-    );
+    expect(buttonNamed(el, 'Send answers').hasAttribute('disabled')).toBe(true);
   });
 
   it('a long agent-written QUESTION cannot eat the budget its answer needs', () => {
@@ -1178,7 +1196,7 @@ describe('ApprovalCard', () => {
     typeInto(answerFieldOf(el), 'x'.repeat(budget));
     click(tabsOf(el)[1]!);
     typeInto(answerFieldOf(el), 'y'.repeat(budget));
-    expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
+    expect(buttonNamed(el, 'Send answers').hasAttribute('disabled')).toBe(
       false,
     );
   });
@@ -1203,7 +1221,7 @@ describe('ApprovalCard', () => {
     typeInto(answerFieldOf(el), 'first');
     click(tabsOf(el)[1]!);
     typeInto(answerFieldOf(el), 'second');
-    click(buttonNamed(el, 'Submit answers'));
+    click(buttonNamed(el, 'Send answers'));
     expect(onRespond).toHaveBeenCalledWith(
       true,
       `${'q'.repeat(79)}…: first\nWhy?: second`,
@@ -1519,13 +1537,13 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
       />,
     );
     // Every tab but the last leads with Next question; Submit is not drawn yet.
-    expect(buttonNamed(el, 'Next question')).toBeDefined();
-    expect(buttonTexts(el)).not.toContain('Submit answers');
+    expect(buttonNamed(el, 'Next')).toBeDefined();
+    expect(buttonTexts(el)).not.toContain('Send answers');
 
     await pasteImage(el);
 
-    expect(buttonNamed(el, 'Next question')).toBeDefined();
-    expect(buttonTexts(el)).not.toContain('Submit answers');
+    expect(buttonNamed(el, 'Next')).toBeDefined();
+    expect(buttonTexts(el)).not.toContain('Send answers');
   });
 
   it('a picture alone ANSWERS a lone question', async () => {
@@ -1608,7 +1626,7 @@ describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', 
     click(tabsOf(el)[2]!);
     typeInto(answerFieldOf(el), 'once');
 
-    click(buttonNamed(el, 'Submit answers'));
+    click(buttonNamed(el, 'Send answers'));
 
     const [, answer, , , unsentAnswer] = onRespond.mock.calls[0]!;
     const lines = String(answer).split('\n');
@@ -1639,12 +1657,11 @@ describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', 
     click(tabsOf(el)[2]!);
     typeInto(answerFieldOf(el), 'once');
     click(tabsOf(el)[1]!);
-    expect(buttonNamed(el, 'Submit answers').disabled).toBe(true);
-    expect(el.textContent).toContain('2 of 3 answered');
+    expect(buttonNamed(el, 'Send answers').disabled).toBe(true);
 
     await pasteImage(el);
 
-    expect(buttonNamed(el, 'Submit answers').disabled).toBe(false);
+    expect(buttonNamed(el, 'Send answers').disabled).toBe(false);
     expect(el.textContent).not.toContain('still empty');
   });
 });
@@ -1778,7 +1795,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
   const ZERO_WIDTH_SPACE = String.fromCodePoint(0x200b);
   const CYRILLIC_A = String.fromCodePoint(0x0430); // visually "a"
 
-  it('warns and gates Approve on a bidi override, and leaves Deny free', () => {
+  it('warns and gates Allow on a bidi override, and leaves the refusal free', () => {
     const onRespond = vi.fn();
     const el = render(
       <ApprovalCard
@@ -1796,8 +1813,8 @@ describe('ApprovalCard — hazardous-character warning', () => {
     expect(banner.textContent).toContain('U+202E');
     expect(banner.textContent).not.toContain(RIGHT_TO_LEFT_OVERRIDE);
 
-    const approve = buttonNamed(el, 'Approve');
-    const deny = buttonNamed(el, 'Deny');
+    const approve = buttonNamed(el, 'Allow');
+    const deny = buttonNamed(el, 'Don’t allow');
     expect(approve.disabled).toBe(true);
     expect(deny.disabled).toBe(false);
 
@@ -1843,7 +1860,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
 
     const banner = el.querySelector('[data-slot="hazard-warning"]');
     expect(banner?.textContent).toContain('U+202E');
-    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
+    expect(buttonNamed(el, 'Allow').disabled).toBe(true);
   });
 
   it('scans the DIFF body, which the patch arm renders RAW', () => {
@@ -1913,10 +1930,10 @@ describe('ApprovalCard — hazardous-character warning', () => {
     );
 
     expect(el.querySelector('[data-slot="hazard-warning"]')).toBeNull();
-    expect(buttonNamed(el, 'Approve').disabled).toBe(false);
+    expect(buttonNamed(el, 'Allow').disabled).toBe(false);
   });
 
-  it('unlocks Approve once the acknowledgement switch is ticked', () => {
+  it('unlocks Allow once the acknowledgement switch is ticked', () => {
     const onRespond = vi.fn();
     const el = render(
       <ApprovalCard
@@ -1926,17 +1943,17 @@ describe('ApprovalCard — hazardous-character warning', () => {
         onRespond={onRespond}
       />,
     );
-    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
+    expect(buttonNamed(el, 'Allow').disabled).toBe(true);
 
     const ack = el.querySelector<HTMLButtonElement>('[role="switch"]')!;
     click(ack);
-    expect(buttonNamed(el, 'Approve').disabled).toBe(false);
+    expect(buttonNamed(el, 'Allow').disabled).toBe(false);
 
-    click(buttonNamed(el, 'Approve'));
+    click(buttonNamed(el, 'Allow'));
     expect(onRespond).toHaveBeenLastCalledWith(true);
   });
 
-  it('does not gate Approve on a mixedScript-only hit, and offers no acknowledgement control', () => {
+  it('does not gate Allow on a mixedScript-only hit, and offers no acknowledgement control', () => {
     const el = render(
       <ApprovalCard
         toolName="Bash"
@@ -1946,7 +1963,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       />,
     );
     expect(el.textContent).toContain('U+0430');
-    expect(buttonNamed(el, 'Approve').disabled).toBe(false);
+    expect(buttonNamed(el, 'Allow').disabled).toBe(false);
     expect(el.querySelector('[role="switch"]')).toBeNull();
   });
 
@@ -1967,7 +1984,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
     );
     expect(el.textContent).toContain('U+202E');
     expect(el.querySelector('[data-slot="diff"]')).not.toBeNull();
-    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
+    expect(buttonNamed(el, 'Allow').disabled).toBe(true);
   });
 
   it('resets the acknowledgement when the same card starts describing different content', () => {
@@ -1983,7 +2000,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       />,
     );
     click(el.querySelector<HTMLButtonElement>('[role="switch"]')!);
-    expect(buttonNamed(el, 'Approve').disabled).toBe(false);
+    expect(buttonNamed(el, 'Allow').disabled).toBe(false);
 
     act(() => {
       root!.render(
@@ -1995,7 +2012,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
         />,
       );
     });
-    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
+    expect(buttonNamed(el, 'Allow').disabled).toBe(true);
   });
 
   describe('question card fold', () => {
@@ -2041,7 +2058,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
 
       click(toggleOf(el));
       expect(el.querySelector('textarea')).not.toBeNull();
-      expect(buttonNamed(el, 'Decline')).toBeDefined();
+      expect(buttonNamed(el, 'Skip')).toBeDefined();
     });
 
     it('keeps a half-typed answer across a fold — folding only hides the body', () => {
@@ -2070,11 +2087,9 @@ describe('ApprovalCard — hazardous-character warning', () => {
         />,
       );
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      expect(settledLineOf(el)).toBe('You answered · Blue');
       expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.textContent,
-      ).toBe('✓ answered · Blue');
-      expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.className,
+        el.querySelector('[data-slot="receipt-glyph"]')?.className,
       ).toContain('text-success');
       expect(answerControlsOf(el)).toHaveLength(0);
       expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
@@ -2287,7 +2302,7 @@ describe("ApprovalCard — the agent's remembering options", () => {
     expect(noRemember.textContent).not.toContain(warning);
   });
 
-  it('draws each offered option between Approve and Deny, and sends its id when pressed', () => {
+  it('draws each offered option between Allow and the refusal, and sends its id when pressed', () => {
     const onRespond = vi.fn();
     const el = render(
       <ApprovalCard
@@ -2300,11 +2315,11 @@ describe("ApprovalCard — the agent's remembering options", () => {
     );
     expect(
       [...el.querySelectorAll('button')]
-        .filter((button) => button.textContent !== 'Show raw')
+        .filter((button) => button.textContent !== 'Show details')
         .map((button) => button.textContent),
-    ).toEqual(['Approve', 'Allow for this session', 'Deny']);
+    ).toEqual(['Allow', 'Allow in this chat', 'Don’t allow']);
 
-    click(buttonNamed(el, 'Allow for this session'));
+    click(buttonNamed(el, 'Allow in this chat'));
     expect(onRespond).toHaveBeenLastCalledWith(
       true,
       undefined,
@@ -2313,10 +2328,10 @@ describe("ApprovalCard — the agent's remembering options", () => {
     );
     // One-shot, like Approve: the card freezes until the verdict round-trips.
     expect(el.textContent).toContain('Sending…');
-    expect(buttonNamed(el, 'Approve')).toBeUndefined();
+    expect(buttonNamed(el, 'Allow')).toBeUndefined();
   });
 
-  it('keeps Approve a one-time answer that names no option', () => {
+  it('keeps Allow a one-time answer that names no option', () => {
     const onRespond = vi.fn();
     const el = render(
       <ApprovalCard
@@ -2327,11 +2342,11 @@ describe("ApprovalCard — the agent's remembering options", () => {
         onRespond={onRespond}
       />,
     );
-    click(buttonNamed(el, 'Approve'));
+    click(buttonNamed(el, 'Allow'));
     expect(onRespond).toHaveBeenLastCalledWith(true);
   });
 
-  it('answers no when Deny or an option that refuses is pressed', () => {
+  it('answers no when Don’t allow or an option that refuses is pressed', () => {
     const refuse = {
       ...SESSION,
       id: 'reject-always',
@@ -2352,7 +2367,7 @@ describe("ApprovalCard — the agent's remembering options", () => {
       click(buttonNamed(el, name));
       return onRespond;
     };
-    expect(press('Deny')).toHaveBeenLastCalledWith(false);
+    expect(press('Don’t allow')).toHaveBeenLastCalledWith(false);
     expect(press('Always refuse')).toHaveBeenLastCalledWith(
       false,
       undefined,
@@ -2380,12 +2395,12 @@ describe("ApprovalCard — the agent's remembering options", () => {
     );
     expect(
       [...el.querySelectorAll('button')]
-        .filter((button) => button.textContent !== 'Show raw')
+        .filter((button) => button.textContent !== 'Show details')
         .map((button) => button.textContent),
-    ).toEqual(['Approve', 'Always allow', 'Deny']);
+    ).toEqual(['Allow', 'Always allow', 'Don’t allow']);
   });
 
-  it('gates an allowing option on the hazard tick exactly as Approve', () => {
+  it('gates an allowing option on the hazard tick exactly as Allow', () => {
     const el = render(
       <ApprovalCard
         toolName="Bash"
@@ -2395,9 +2410,9 @@ describe("ApprovalCard — the agent's remembering options", () => {
         onRespond={() => {}}
       />,
     );
-    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
-    expect(buttonNamed(el, 'Allow for this session').disabled).toBe(true);
-    expect(buttonNamed(el, 'Deny').disabled).toBe(false);
+    expect(buttonNamed(el, 'Allow').disabled).toBe(true);
+    expect(buttonNamed(el, 'Allow in this chat').disabled).toBe(true);
+    expect(buttonNamed(el, 'Don’t allow').disabled).toBe(false);
   });
 
   it('offers no options on a question card — a question is answered, not remembered', () => {
@@ -2419,7 +2434,7 @@ describe("ApprovalCard — the agent's remembering options", () => {
         onRespond={() => {}}
       />,
     );
-    expect(buttonNamed(el, 'Allow for this session')).toBeUndefined();
+    expect(buttonNamed(el, 'Allow in this chat')).toBeUndefined();
   });
 });
 
@@ -2564,43 +2579,6 @@ describe('ApprovalCard in the gallery layout', () => {
   });
 });
 
-describe('ApprovalCard docked above the composer', () => {
-  const ONE_QUESTION = {
-    questions: [
-      {
-        question: 'Which color should the header be?',
-        header: 'Color',
-        options: [{ label: 'Red' }, { label: 'Blue' }],
-        multiSelect: false,
-      },
-    ],
-  };
-  const hintOf = (el: HTMLElement): HTMLElement =>
-    [
-      ...el.querySelectorAll<HTMLElement>(
-        '[data-slot="transcript-card-footer"] span',
-      ),
-    ].find((span) => span.title === 'Pick an option or type an answer')!;
-
-  it('keeps its footer one row, the hint giving way with an ellipsis and its full text in the tooltip', () => {
-    const el = render(
-      <CardLayoutProvider value="docked">
-        <ApprovalCard
-          toolName="AskUserQuestion"
-          {...cardRow(ONE_QUESTION)}
-          verdict={null}
-          onRespond={vi.fn()}
-        />
-      </CardLayoutProvider>,
-    );
-    const hint = hintOf(el);
-    expect(hint.className).toContain('truncate');
-    expect(hint.className).toContain('min-w-0');
-    expect(hint.className).toContain('flex-1');
-    expect(hint.title).toBe('Pick an option or type an answer');
-  });
-});
-
 describe('ApprovalCard answer row and receipt', () => {
   const TWO_QUESTIONS = {
     questions: [
@@ -2619,7 +2597,7 @@ describe('ApprovalCard answer row and receipt', () => {
     ],
   };
 
-  it('keeps Next question disabled until the tab on screen has an answer', () => {
+  it('keeps Next disabled until the tab on screen has an answer', () => {
     const el = render(
       <ApprovalCard
         toolName="AskUserQuestion"
@@ -2628,28 +2606,11 @@ describe('ApprovalCard answer row and receipt', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(buttonNamed(el, 'Next question').disabled).toBe(true);
-    expect(el.textContent).toContain('Pick an option or type an answer');
+    expect(buttonNamed(el, 'Next').disabled).toBe(true);
 
     typeInto(answerFieldOf(el), 'something teal');
 
-    expect(buttonNamed(el, 'Next question').disabled).toBe(false);
-    expect(el.textContent).toContain('1 of 2 answered');
-  });
-
-  it('draws Deny in crimson text on the desk and as a toned button on a phone', () => {
-    const el = render(
-      <ApprovalCard
-        toolName="Bash"
-        input={{ command: 'pnpm db:migrate --env staging' }}
-        verdict={null}
-        onRespond={vi.fn()}
-      />,
-    );
-    const deny = buttonNamed(el, 'Deny').className;
-    expect(deny).toContain('text-destructive');
-    expect(deny).toContain('max-sm:bg-accent');
-    expect(deny).toContain('max-sm:text-foreground');
+    expect(buttonNamed(el, 'Next').disabled).toBe(false);
   });
 });
 
@@ -2667,15 +2628,9 @@ describe('ApprovalCard settles a proposed change to one line', () => {
     );
     expect(el.textContent).not.toContain('@@ -1 +1 @@');
     expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('You approved');
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).toContain('saved as revision 4');
-    expect(
-      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-    ).not.toContain('save_project_instructions');
+    expect(settledLineOf(el)).toContain('You approved');
+    expect(settledLineOf(el)).toContain('saved as revision 4');
+    expect(settledLineOf(el)).not.toContain('save_project_instructions');
     pressFold(el);
     expect(el.textContent).toContain('@@ -1 +1 @@');
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
@@ -2770,7 +2725,7 @@ describe('ApprovalCard — a move of MCP servers', () => {
 });
 
 describe("ApprovalCard — Geniro's gateway options", () => {
-  it('lets the options wrap, stack on a phone and cut a long server name, so Deny stays on the card', () => {
+  it('lets the options wrap, stack on a phone and cut a long server name, so the refusal stays on the card', () => {
     const el = render(
       <ApprovalCard
         toolName="mcp__geniro_a-very-long-registry-server-name__run"

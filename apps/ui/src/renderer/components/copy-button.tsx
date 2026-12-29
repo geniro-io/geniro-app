@@ -23,6 +23,7 @@ export function CopyButton({
   text,
   label = 'Copy',
   showLabel = false,
+  icon,
   className,
   ...rest
 }: Omit<React.ComponentProps<'button'>, 'onClick' | 'children'> & {
@@ -32,6 +33,8 @@ export function CopyButton({
   label?: string;
   /** Write the label beside the icon. */
   showLabel?: boolean;
+  /** Stands for what is copied, where two copy controls stand side by side. */
+  icon?: React.ReactNode;
 }): React.JSX.Element {
   const { flash, show } = useFlash<'copied' | 'failed'>();
   const copied = flash === 'copied';
@@ -66,7 +69,7 @@ export function CopyButton({
       ) : failed ? (
         <X className="size-3.5 text-destructive" aria-hidden />
       ) : (
-        <Copy className="size-3.5" aria-hidden />
+        (icon ?? <Copy className="size-3.5" aria-hidden />)
       )}
       {showLabel ? label : null}
     </Button>

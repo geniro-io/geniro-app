@@ -148,7 +148,7 @@ export const RequesterEdit: Story = {
   },
 };
 
-/** An MCP tool call with its arguments as field rows and Show raw. */
+/** An MCP tool call with its arguments as field rows and Show details. */
 export const RequesterMcpCall: Story = {
   args: {
     requester: 'codex',
@@ -352,7 +352,7 @@ export const ResourceSettingsChange: Story = {
           tag: 'added',
         },
         {
-          label: 'Run configuration: Nightly',
+          label: 'Saved setup: Nightly',
           was: null,
           becomes:
             'Name: Nightly\nAgent or team: claude\nFolder: /Users/sergey/code/clients/atlas-web-storefront\nBranch: —\nModel: default\nApproval: acceptEdits\nCLI profile: default\nProject: Atlas',

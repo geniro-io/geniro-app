@@ -107,7 +107,7 @@ describe('stillRunningLines', () => {
         { ...RUNNING_TEAM, work: { ...RUNNING_TEAM.work, subagents: 2 } },
         ['Tony Stark', 'Peter Parker'],
       ),
-    ).toEqual(['Working: Tony Stark, Peter Parker', '2 background sub-agents']);
+    ).toEqual(['Working: Tony Stark, Peter Parker', '2 background helpers']);
   });
 
   it('names the run itself while its members are unknown', () => {
@@ -185,7 +185,7 @@ describe('archiveProcessesOf', () => {
     };
 
     expect(archiveProcessesOf(state, null)).toEqual([
-      { kind: 'subagent', name: 'Sub-agent abcdef', owner: null },
+      { kind: 'subagent', name: 'Helper abcdef', owner: null },
     ]);
   });
 });
@@ -320,17 +320,17 @@ describe('ArchiveThreadDialog', () => {
   it('offers the lessons box only when the thread has learning signals', () => {
     renderDialog({ lessons: LESSONS });
     expect(checkbox()!.disabled).toBe(false);
-    expect(document.body.textContent).toContain('Extract lessons first');
+    expect(document.body.textContent).toContain('Save lessons first');
   });
 
   it('says there is nothing to extract in one line, with no dead box, when the thread has no signals or the read failed', () => {
     renderDialog({ lessons: { ...LESSONS, signals: 0 }, extractLessons: true });
     expect(checkbox()).toBeNull();
-    expect(lessonsLine()).toBe('No lessons to extract from this thread');
+    expect(lessonsLine()).toBe('No lessons to extract from this chat');
 
     renderDialog({ lessons: null });
     expect(checkbox()).toBeNull();
-    expect(lessonsLine()).toBe('No lessons to extract from this thread');
+    expect(lessonsLine()).toBe('No lessons to extract from this chat');
   });
 
   it('reports the lessons choice when its box is toggled', () => {
@@ -453,7 +453,7 @@ describe('useArchiveThread', () => {
 
     expect(checkbox()).toBeNull();
     expect(document.body.textContent).toContain(
-      'Checking this thread for lessons…',
+      'Checking this chat for lessons…',
     );
 
     await act(async () => {
@@ -462,7 +462,7 @@ describe('useArchiveThread', () => {
 
     expect(checkbox()).toBeNull();
     expect(document.body.textContent).toContain(
-      'No lessons to extract from this thread',
+      'No lessons to extract from this chat',
     );
   });
 
@@ -957,7 +957,7 @@ describe('useArchiveThread — linked board cards', () => {
     expect(rowBox().getAttribute('aria-checked')).toBe('true');
   });
 
-  it('draws the master tick and the card tick as 40px rows on a phone', async () => {
+  it('draws the master tick and the card tick as 44px rows on a phone', async () => {
     renderTaskFlow();
     await openDialog();
     await settle();

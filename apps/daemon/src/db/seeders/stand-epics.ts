@@ -749,7 +749,7 @@ function writeWebEpics(em: EntityManager, project: Project, at: Date): void {
     title: 'Plan: Checkout on one page',
     minutesAgo: 9,
     before: [
-      say('Plan the epic WEB-40 “Checkout on one page”.'),
+      say('Plan the initiative WEB-40 “Checkout on one page”.'),
       reply(
         'The cart saved by the old checkout has another shape, so one more task is needed.',
       ),
@@ -803,7 +803,9 @@ function writeWebEpics(em: EntityManager, project: Project, at: Date): void {
     title: 'Plan: The courier app works without a signal',
     minutesAgo: 22,
     before: [
-      say('Plan the epic WEB-47 “The courier app works without a signal”.'),
+      say(
+        'Plan the initiative WEB-47 “The courier app works without a signal”.',
+      ),
       reply('Five tasks cover it. The first one tells how much to keep.'),
       ...hostCall(
         'stand-epics-plan-47',
@@ -847,7 +849,7 @@ function writeWebEpics(em: EntityManager, project: Project, at: Date): void {
     title: 'Check: Dark theme',
     minutesAgo: 70,
     before: [
-      say('Check the epic WEB-30 “Dark theme” as a whole.'),
+      say('Check the initiative WEB-30 “Dark theme” as a whole.'),
       ...hostCall(
         'stand-epics-check-30',
         HOST_REPORT_EPIC_CHECK_TOOL,

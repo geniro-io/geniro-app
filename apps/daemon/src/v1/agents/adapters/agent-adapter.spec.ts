@@ -1738,7 +1738,7 @@ describe('AgentAdapter.listMcpServers', () => {
       new BareAdapter(null).listMcpServers({ cwd: '/tmp' }),
     ).resolves.toEqual({
       ok: false,
-      reason: expect.stringContaining('does not implement MCP listing'),
+      reason: expect.stringContaining('does not list connections'),
     });
   });
 

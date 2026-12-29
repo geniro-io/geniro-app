@@ -115,7 +115,7 @@ function MemberLine({ member }: { member: TeamMember }): React.JSX.Element {
         )}
       </span>
       <RowText className="max-w-[40%] type-meta text-hint">
-        {`${agentShortName(identities, member.agent)} · ${member.model ?? 'default model'}`}
+        {`${agentShortName(identities, member.agent)} · ${member.model ?? 'Default model'}`}
       </RowText>
     </Row>
   );
@@ -147,7 +147,7 @@ function TeamDescription({
       data-slot="team-preview-description"
       className={cn(
         INSET,
-        'line-clamp-2 type-description text-muted-foreground',
+        'type-description break-words whitespace-pre-line text-muted-foreground',
       )}>
       {description}
     </p>

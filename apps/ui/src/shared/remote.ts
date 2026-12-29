@@ -39,10 +39,7 @@ export const REMOTE_ROUTE_EVENTS = `${REMOTE_ROUTE_PREFIX}/events`;
 /** The `REMOTE_ROUTE_EVENTS` event carrying `{phase}`, what `onDaemonStarting` tells a Mac window. */
 export const REMOTE_EVENT_DAEMON_STARTING = 'daemon-starting';
 
-/** The `REMOTE_ROUTE_EVENTS` event with no payload, what `onNotificationLog` tells a Mac window. */
-export const REMOTE_EVENT_NOTIFICATION_LOG = 'notification-log';
-
-/** The same for `onMachinesChanged`. */
+/** The `REMOTE_ROUTE_EVENTS` event with no payload, what `onMachinesChanged` tells a Mac window. */
 export const REMOTE_EVENT_MACHINES = 'machines';
 
 /** One device that has paired, as the registry stores it. */

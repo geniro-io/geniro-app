@@ -1,7 +1,7 @@
 import {
-  BookOpen,
+  Bookmark,
+  Copy,
   FileText,
-  FolderGit2,
   KanbanSquare,
   MessagesSquare,
   Plug,
@@ -15,31 +15,30 @@ import { useConfigProfiles } from '../chats/settings-attention';
 import { projectChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
-import { projectColorsOf } from '../command-center/project-colors';
+import { useProjectColors } from '../command-center/project-colors';
 import {
   autopilotIntakeClosed,
   autopilotResumesAt,
 } from '../components/autopilot-mark';
+import type { WayBack } from '../components/came-from';
 import {
   CommitMarkingRow,
   ownCommitMarking,
 } from '../components/commit-marking-row';
 import { HelpHint } from '../components/help-hint';
-import { LessonsRow, ownLessonsValue } from '../components/lessons-group';
+import { LessonsRow, ownLessonsValue } from '../components/lessons-row';
+import { LIBRARY_PAGE_COLUMN } from '../components/library-header';
 import {
   type LiveValue,
   useLiveValue,
   useOwnLiveValue,
 } from '../components/live-value';
-import {
-  PAGE_BODY_SCROLL,
-  PageHeader,
-  PEOPLE_PAGE_COLUMN,
-} from '../components/page-header';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState, type SaveStateKind } from '../components/save-state';
 import { Button } from '../components/ui/button';
 import { Switch } from '../components/ui/switch';
 import { Tag } from '../components/ui/tag';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import {
   ValueRow,
@@ -68,6 +67,8 @@ import { MCP_REGISTRY_VISIBLE } from '../settings/mcp-registry-visible';
 import { useMcpProjectSummaries } from '../settings/use-mcp-project-summaries';
 import { isBreakerOpen } from '../tasks/autopilot-control';
 import { ProjectDot } from '../teams/project-mark';
+import { FolderPath } from './folder-path';
+import { ProjectAbout } from './project-about';
 import { ProjectAutopilotRows } from './project-autopilot-rows';
 import { ProjectDetailsDialog } from './project-details-dialog';
 import { ProjectInstructionSizes } from './project-instruction-sizes';
@@ -80,13 +81,14 @@ import { ProjectMoreMenu } from './project-more-menu';
 import {
   MakeProjectTeamDialog,
   ProjectAgentPeople,
-  ProjectTeamPeople,
   useProjectTeam,
 } from './project-people';
 import { ProjectRunConfigs } from './project-run-configs';
 import { projectSaveOf } from './project-saves';
 import { ProjectWorkerPicker } from './project-worker-picker';
+import { ProjectWorkers } from './project-workers';
 import { useProjectInstructionSizes } from './use-project-instruction-sizes';
+import type { ProjectQueueReading } from './use-project-queues';
 import type { RunConfigSources } from './use-run-config-sources';
 
 /** A part of a project that opens as a page of its own from its row. */
@@ -95,17 +97,49 @@ export type ProjectSection =
 
 /** One asking for a section, a new object each time; a null section is the project itself. */
 export interface SectionAsk {
-  readonly section: ProjectSection | null;
+  readonly section: ProjectPart | null;
 }
 
 const SECTION_TITLE: Record<ProjectSection, string> = {
   instructions: 'Instructions',
-  tools: 'Tools',
+  tools: 'Connections',
   autopilot: 'Autopilot',
-  'run-configurations': 'Run configurations',
+  'run-configurations': 'Saved setups',
 };
 
+/** What the page can turn to: a section, or on a phone the agents of this project alone. */
+export type ProjectPart = ProjectSection | 'own-agents';
+
 const NO_TOOLS_READ: readonly string[] = [];
+
+/** How many names a row's value spells out before it counts the rest. */
+const NAMED_IN_A_ROW = 2;
+
+/** A row's value as what it holds: the first names, then how many more. */
+function NamesValue({
+  names,
+  none,
+  after,
+}: {
+  names: readonly string[];
+  none: string;
+  /** A fact the value keeps whole after the names. */
+  after?: string;
+}): React.JSX.Element {
+  const more = names.length - NAMED_IN_A_ROW;
+  return (
+    <span className="flex min-w-0 whitespace-pre">
+      <span className="truncate">
+        {names.length === 0 ? none : names.slice(0, NAMED_IN_A_ROW).join(', ')}
+        {more > 0 ? ',' : ''}
+      </span>
+      {more > 0 ? <span className="shrink-0">{` +${more}`}</span> : null}
+      {after === undefined ? null : (
+        <span className="shrink-0">{` · ${after}`}</span>
+      )}
+    </span>
+  );
+}
 
 const INSTRUCTIONS_KEY = 'instructions';
 const INSTRUCTIONS_KEYS = [INSTRUCTIONS_KEY];
@@ -150,17 +184,20 @@ function ProjectSaveState({
       onRetry={nothingToSend ? undefined : onRetry}
       onReload={onReload}
       onOpenChat={onOpenChat}
+      fades
     />
   );
 }
 
 /**
- * One project's page: its header with the save state and actions, the people
- * who run it, then its settings as rows that say their value. A row opens its
- * section in place (Projects › name › section), its menu, or Knowledge.
+ * One project's page: its header with the save state and actions, what the
+ * project is, who does its work, then its settings as rows that say their value,
+ * all on one screen. A row opens its section in place (Projects › name ›
+ * section) or its menu; Knowledge is a link at the foot.
  */
 export function ProjectDetail({
   project,
+  queue,
   projects,
   apis,
   client,
@@ -176,13 +213,18 @@ export function ProjectDetail({
   onOpenKnowledge,
   onOpenThread,
   onBack,
+  onUp,
+  cameFrom,
   startWithDetails = false,
   sectionAsk = null,
+  onSectionShown,
   onRequestDelete,
   deleteAsking,
   onDeleteDropped,
 }: {
   project: ProjectDto;
+  /** The daemon's read of the project's queue; null until read. */
+  queue: ProjectQueueReading | null;
   projects: readonly ProjectDto[];
   apis: DaemonApis | null;
   client: DaemonClient | null;
@@ -208,22 +250,28 @@ export function ProjectDetail({
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — the project's own chat. */
   onOpenThread?: (runId: string) => void;
-  /** Back to the gallery. */
+  /** Back to the list. */
   onBack: () => void;
+  /** To the list of projects. */
+  onUp: () => void;
+  /** Where `onBack` goes, when that is not the list. */
+  cameFrom?: WayBack | null;
   /** Ask for the delete: the screen's own confirm dialog asks. */
   onRequestDelete: (project: ProjectDto) => void;
   /** Its delete question is being read: the menu stays open on it. */
   deleteAsking: boolean;
   onDeleteDropped: () => void;
-  /** Open with the details dialog up, from a gallery card's menu. */
+  /** Open with the details dialog up, from a row's menu. */
   startWithDetails?: boolean;
   /** The section a link asks for: the page opens on it, and turns to it when asked again. */
   sectionAsk?: SectionAsk | null;
+  /** The part on show, which a way back to this page asks for again. */
+  onSectionShown?: (section: ProjectPart | null) => void;
 }): React.JSX.Element {
   const appLessonsMode = useAppLessonsMode();
   const appCommitMarking = useAppCommitAttribution();
   const narrow = useNarrowViewport();
-  const [section, setSection] = useState<ProjectSection | null>(
+  const [section, setSection] = useState<ProjectPart | null>(
     sectionAsk?.section ?? null,
   );
   useEffect(() => {
@@ -231,6 +279,9 @@ export function ProjectDetail({
       setSection(sectionAsk.section);
     }
   }, [sectionAsk]);
+  useEffect(() => {
+    onSectionShown?.(section);
+  }, [section, onSectionShown]);
   const closeSectionForPhone = usePhoneBackEntry(
     'project-section',
     narrow && section !== null,
@@ -240,9 +291,7 @@ export function ProjectDetail({
   const scroller = useRef<HTMLDivElement | null>(null);
   useSectionFocus(scroller, section);
   const [addSlot, setAddSlot] = useState<HTMLElement | null>(null);
-  const projectColor =
-    projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
-    null;
+  const projectColor = useProjectColors(projects).get(project.id) ?? null;
   const sample = useContext(PracticeSampleContext).projectId === project.id;
   const failed = useLatestCallback(
     (message: string): void => onError(message, project.id),
@@ -353,11 +402,11 @@ export function ProjectDetail({
   const configProfiles = useConfigProfiles();
   const [makingTeam, setMakingTeam] = useState(false);
   const ownAgents = sources.agents.filter(
-    (agent) => agent.projectId === project.id,
+    (agent) => agent.projectId === project.id && agent.id !== project.agentId,
   );
-  const defaultAgent = sources.agents.find(
-    (agent) => agent.id === project.agentId,
-  );
+  const savedSetups = sources.runConfigs
+    .filter((config) => config.projectId === project.id)
+    .map((config) => config.name);
   const openAgent = (agentId: string): void => {
     window.location.hash = `#/agents/${encodeURIComponent(agentId)}`;
   };
@@ -456,11 +505,7 @@ export function ProjectDetail({
   };
 
   const team = projectTeam.team;
-  const baseTeamName =
-    team?.basedOn === null || team === null
-      ? null
-      : (sources.teams.find((entry) => entry.slug === team.basedOn)?.name ??
-        team.basedOn);
+  const teamCommitMarking = team?.team.commitAttribution ?? null;
   const sharedTeam =
     team !== null && team.projectId === null && team.basedOn === null
       ? { slug: team.slug, name: team.team.name }
@@ -468,208 +513,172 @@ export function ProjectDetail({
 
   const face = (): React.JSX.Element => (
     <>
-      <section
-        data-slot="project-worker"
-        aria-label="Works here by default"
-        className="flex min-w-0 flex-col gap-[10px]">
-        <h2 className="m-0 text-[13px] font-semibold text-foreground max-sm:text-[15px]">
-          Works here by default
-        </h2>
-        <ProjectWorkerPicker
-          look="card"
-          project={project}
-          agents={sources.agents}
-          teams={sources.teams}
-          agentsApi={apis?.agents ?? null}
-          teamsApi={apis?.teams ?? null}
-          aside={baseTeamName === null ? null : `Based on ${baseTeamName}`}
-          onPick={(patch) => void patchProject(patch)}
-        />
-        {teamSlug === null ? null : (
-          <ProjectTeamPeople
-            read={projectTeam}
+      <ProjectWorkers
+        project={project}
+        agents={sources.agents}
+        teams={sources.teams}
+        picker={(row) => (
+          <ProjectWorkerPicker
+            look="change"
+            row={row}
+            project={project}
+            agents={sources.agents}
+            teams={sources.teams}
             agentsApi={apis?.agents ?? null}
-            configProfiles={configProfiles}
-            onOpenTeam={onOpenTeam}
+            teamsApi={apis?.teams ?? null}
+            onPick={(patch) => void patchProject(patch)}
+            {...(sharedTeam === null || apis === null
+              ? {}
+              : { onMakeTeam: () => setMakingTeam(true) })}
           />
         )}
-        {defaultAgent === undefined ? null : (
-          <ProjectAgentPeople
-            label="Who works here"
-            agents={[defaultAgent]}
-            allAgents={sources.agents}
-            agentsApi={apis?.agents ?? null}
-            configProfiles={configProfiles}
-            onOpen={openAgent}
-          />
-        )}
-        {sharedTeam === null || apis === null ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            className="self-start text-muted-foreground max-sm:h-touch max-sm:text-[15px]"
-            onClick={() => setMakingTeam(true)}>
-            Make a team for this project…
-          </Button>
-        )}
-      </section>
-      <section
-        data-slot="project-own-agents"
-        aria-label={`Agents only in ${project.name}`}
-        className="flex min-w-0 flex-col gap-[10px]">
-        <h2 className="m-0 truncate text-[13px] font-semibold text-foreground max-sm:text-[15px]">
-          {`Agents only in ${project.name}`}
-        </h2>
-        <ProjectAgentPeople
-          label={`Agents only in ${project.name}`}
-          agents={ownAgents}
-          allAgents={sources.agents}
-          agentsApi={apis?.agents ?? null}
-          configProfiles={configProfiles}
-          onOpen={openAgent}
-          onAdd={() => onNewAgent(project.id)}
-        />
-      </section>
-      <div data-slot="project-run-configs">
-        <ProjectRunConfigs
-          project={project}
-          projects={projects}
-          agentsApi={apis?.agents ?? null}
-          sources={sources}
-          onError={failed}
-        />
-      </div>
-      <ValueRows>
-        <ValueRow
-          data-section-row="instructions"
-          icon={<FileText />}
-          label="Instructions"
-          value={
-            blocksToFix > 0 ? (
-              <span className="text-destructive">{`${blocksToFix} to fix`}</span>
-            ) : project.instructionBlocks.length === 0 ? (
-              'None'
-            ) : (
-              String(project.instructionBlocks.length)
-            )
-          }
-          onClick={() => setSection('instructions')}
-        />
-        {MCP_REGISTRY_VISIBLE && apis !== null ? (
+        onOpenTeam={onOpenTeam}
+        onOpenAgent={openAgent}
+        onOpenOwnAgents={() => setSection('own-agents')}
+        onNewAgent={() => onNewAgent(project.id)}
+      />
+      <section aria-label="What agents know and use">
+        <ValueRows>
           <ValueRow
-            data-section-row="tools"
-            icon={<Plug />}
-            label="Tools"
+            data-section-row="instructions"
+            icon={<FileText />}
+            label="Instructions"
             value={
-              mcpSummary === undefined
-                ? undefined
-                : [
-                    mcpSummary.own === 0
-                      ? 'None added'
-                      : `${mcpSummary.own} added`,
-                    ...(toolsOff.length === 0
-                      ? []
-                      : [`${toolsOff.length} off`]),
-                  ].join(' · ')
+              blocksToFix > 0 ? (
+                <span className="text-destructive">{`${blocksToFix} to fix`}</span>
+              ) : (
+                <NamesValue
+                  names={project.instructionBlocks.map((block) => block.title)}
+                  none="None"
+                />
+              )
             }
-            onClick={() => setSection('tools')}
+            onClick={() => setSection('instructions')}
           />
-        ) : null}
-        <ValueRow
-          data-slot="project-knowledge"
-          icon={<BookOpen />}
-          label="Knowledge"
-          value={
-            placedActive === null ? undefined : (
-              <>
-                <span className="truncate tabular-nums">
-                  {placedActive === 0
-                    ? 'No documents'
-                    : plural(placedActive, 'document', 'documents')}
+          {MCP_REGISTRY_VISIBLE && apis !== null ? (
+            <ValueRow
+              data-section-row="tools"
+              icon={<Plug />}
+              label="Connections"
+              value={
+                mcpSummary === undefined ? undefined : (
+                  <NamesValue
+                    names={mcpSummary.own}
+                    none="None added"
+                    {...(toolsOff.length === 0
+                      ? {}
+                      : { after: `${toolsOff.length} off` })}
+                  />
+                )
+              }
+              onClick={() => setSection('tools')}
+            />
+          ) : null}
+          <ValueRow
+            data-section-row="run-configurations"
+            icon={<Bookmark />}
+            label="Saved setups"
+            value={<NamesValue names={savedSetups} none="None" />}
+            onClick={() => setSection('run-configurations')}
+          />
+        </ValueRows>
+      </section>
+      <section aria-label="How they work">
+        <ValueRows>
+          <ValueRow
+            data-section-row="autopilot"
+            icon={<Zap />}
+            label="Autopilot"
+            value={
+              !project.autopilotEnabled ? (
+                'Off'
+              ) : autopilotIntakeClosed(project) ? (
+                <span className="truncate text-attention">Needs a list</span>
+              ) : isBreakerOpen(project) ? (
+                <span className="truncate text-attention">Stopped</span>
+              ) : autopilotResumes !== null ? (
+                <span className="truncate text-attention">
+                  {`Waits · ${autopilotResumes}`}
                 </span>
-                {placedWaiting === 0 ? null : (
-                  <span className="shrink-0 text-attention tabular-nums">
-                    {placedWaiting} waiting
-                  </span>
-                )}
-              </>
-            )
-          }
-          onClick={() => onOpenKnowledge(project.id)}
-        />
-      </ValueRows>
-      <ValueRows>
-        <ValueRow
-          data-section-row="autopilot"
-          icon={<Zap />}
-          label="Autopilot"
-          value={
-            !project.autopilotEnabled ? (
-              'Off'
-            ) : autopilotIntakeClosed(project) ? (
-              <span className="truncate text-attention">Needs a column</span>
-            ) : isBreakerOpen(project) ? (
-              <span className="truncate text-attention">Stopped</span>
-            ) : autopilotResumes !== null ? (
-              <span className="truncate text-attention">
-                {`Waits · ${autopilotResumes}`}
-              </span>
-            ) : (
-              `On · ${project.autopilotMaxConcurrent} at a time`
-            )
-          }
-          onClick={() => setSection('autopilot')}
-        />
-        <ValueRowControl
-          icon={<FolderGit2 />}
-          label="Worktree for each task"
-          htmlFor="project-worktree"
-          hint={
-            <HelpHint subject="Worktree for each task" reach="past">
-              <p>
-                On: each agent works on a branch and in a folder of its own. In
-                a folder that is not a git repository they work in the folder
-                itself, and autopilot starts one task at a time.
-              </p>
-              <p>
-                Off: agents work straight in the project folder, on the branch
-                checked out there. Autopilot then starts one task at a time,
-                once no thread works in the folder and it has no uncommitted
-                changes.
-              </p>
-            </HelpHint>
-          }>
-          <Switch
-            id="project-worktree"
-            checked={project.createWorktree}
-            aria-label="Worktree for each task"
-            onCheckedChange={(createWorktree) =>
-              void patchProject({ createWorktree })
+              ) : (
+                `On · ${project.autopilotMaxConcurrent} at a time`
+              )
+            }
+            onClick={() => setSection('autopilot')}
+          />
+          <ValueRowControl
+            icon={<Copy />}
+            label="Separate copy per task"
+            htmlFor="project-worktree"
+            hint={
+              <HelpHint subject="Separate copy per task" reach="past">
+                <p>
+                  On: each task’s agents work in a copy of the folder, on a
+                  branch of its own. In a folder that is not a git repository
+                  they work in the folder itself, and autopilot starts one task
+                  at a time.
+                </p>
+                <p>
+                  Off: agents work straight in the project folder, on the branch
+                  checked out there. Autopilot then starts one task at a time,
+                  once no chat works in the folder and it has no uncommitted
+                  changes.
+                </p>
+              </HelpHint>
+            }>
+            <Switch
+              id="project-worktree"
+              checked={project.createWorktree}
+              aria-label="Separate copy per task"
+              onCheckedChange={(createWorktree) =>
+                void patchProject({ createWorktree })
+              }
+            />
+          </ValueRowControl>
+          <LessonsRow
+            inheritsFrom="app"
+            value={project.lessons ?? 'inherit'}
+            appMode={appLessonsMode}
+            onChange={(next) =>
+              void patchProject({ lessons: ownLessonsValue(next) })
             }
           />
-        </ValueRowControl>
-        <LessonsRow
-          value={project.lessons ?? 'inherit'}
-          appMode={appLessonsMode}
-          onChange={(next) =>
-            void patchProject({ lessons: ownLessonsValue(next) })
-          }
-        />
-        <CommitMarkingRow
-          value={project.commitAttribution ?? 'inherit'}
-          inherited={
-            team?.team.commitAttribution ?? appCommitMarking?.mode ?? null
-          }
-          inheritsFrom="team"
-          onChange={(next) =>
-            void patchProject({ commitAttribution: ownCommitMarking(next) })
-          }
-        />
-      </ValueRows>
+          <CommitMarkingRow
+            value={project.commitAttribution ?? 'inherit'}
+            inherited={teamCommitMarking ?? appCommitMarking?.mode ?? null}
+            inheritsFrom="team"
+            resolvedBy={teamCommitMarking === null ? 'app' : 'team'}
+            onChange={(next) =>
+              void patchProject({ commitAttribution: ownCommitMarking(next) })
+            }
+          />
+        </ValueRows>
+      </section>
+      <p className="m-0 flex flex-wrap items-baseline gap-x-[12px] gap-y-[4px] text-[13px] max-sm:py-[4px] max-sm:text-[15px]">
+        <button
+          type="button"
+          data-slot="project-knowledge"
+          className={cn(
+            'cursor-pointer rounded-sm text-left text-[length:inherit] font-normal text-muted-foreground underline decoration-[var(--hint)] underline-offset-[3px] focus-outline is-hover:text-foreground',
+            PHONE_TOUCH_REACH_CLASS,
+          )}
+          onClick={() => onOpenKnowledge(project.id)}>
+          {placedActive === null
+            ? 'Knowledge'
+            : placedActive === 0
+              ? 'No documents in Knowledge'
+              : `${plural(placedActive, 'document', 'documents')} in Knowledge`}
+        </button>
+        {placedWaiting === 0 ? null : (
+          <span className="text-attention tabular-nums">
+            {placedWaiting} waiting for you
+          </span>
+        )}
+      </p>
     </>
   );
 
-  const sectionContent = (shown: ProjectSection): React.ReactNode => {
+  const sectionContent = (shown: ProjectPart): React.ReactNode => {
     switch (shown) {
       case 'instructions':
         return null;
@@ -699,11 +708,26 @@ export function ProjectDetail({
             projects={projects}
             agentsApi={apis?.agents ?? null}
             sources={sources}
+            addSlot={addSlot}
             onError={failed}
+          />
+        );
+      case 'own-agents':
+        return (
+          <ProjectAgentPeople
+            label="Agents only here"
+            agents={ownAgents}
+            allAgents={sources.agents}
+            agentsApi={apis?.agents ?? null}
+            configProfiles={configProfiles}
+            onOpen={openAgent}
+            onAdd={() => onNewAgent(project.id)}
           />
         );
     }
   };
+  const partTitle = (shown: ProjectPart): string =>
+    shown === 'own-agents' ? 'Agents only here' : SECTION_TITLE[shown];
 
   const content = (): React.JSX.Element => (
     <>
@@ -711,12 +735,12 @@ export function ProjectDetail({
       <div
         hidden={section !== 'instructions'}
         data-slot="project-instructions"
-        className="flex flex-col gap-[28px]">
+        className="flex flex-col gap-[12px]">
         <ProjectInstructionsForm
           project={project}
           api={apis?.projects ?? null}
           sizes={instructionSizes}
-          addSlot={addSlot}
+          addSlot={section === 'instructions' ? addSlot : null}
           flushRef={instructionsFlush}
           actionsRef={instructionsActions}
           onStatus={formStatus}
@@ -736,11 +760,40 @@ export function ProjectDetail({
     </>
   );
 
-  const phoneSave = (
-    <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-x-clip">
-      <ProjectSaveState {...saveStateProps} />
-    </span>
+  const openTasks = (
+    <>
+      <KanbanSquare className="size-[14px]" aria-hidden />
+      Open tasks
+    </>
   );
+  const editByChatting = (
+    <>
+      <MessagesSquare className="size-[14px]" aria-hidden />
+      {/* A narrow window keeps the project's name whole instead of these words. */}
+      <span className="sm:@max-[600px]/page-header:hidden">
+        Edit by chatting
+      </span>
+      {chatWaits ? (
+        <span
+          data-slot="chat-awaiting-mark"
+          aria-hidden="true"
+          className="absolute top-1 right-1 size-2 rounded-pill bg-warning"
+        />
+      ) : null}
+    </>
+  );
+  const editPress = {
+    type: 'button',
+    'aria-label': chatWaits
+      ? 'Edit by chatting — the agent is waiting for your answer'
+      : 'Edit by chatting',
+    title: chatWaits
+      ? 'The agent is waiting for your answer'
+      : 'Describe a change to this project and let an agent propose it — the chat opens in Chats',
+    busy: changeChat.opening,
+    disabled: !changeChat.ready,
+    onClick: () => void changeChat.open(),
+  } as const;
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -775,7 +828,7 @@ export function ProjectDetail({
         }}
       />
       <PageHeader
-        title={section === null ? project.name : SECTION_TITLE[section]}
+        title={section === null ? project.name : partTitle(section)}
         titleLead={
           section === null ? <ProjectDot color={projectColor} /> : null
         }
@@ -786,65 +839,53 @@ export function ProjectDetail({
         }
         parents={
           section === null
-            ? ['Projects']
+            ? [{ label: 'Projects', onPress: onUp }]
             : [
-                { label: 'Projects', onPress: onBack },
+                { label: 'Projects', onPress: onUp },
                 { label: project.name, onPress: closeSection },
               ]
         }
         onBack={section === null ? onBack : closeSection}
-        column={PEOPLE_PAGE_COLUMN}
-        saveState={phoneSave}
-        phoneSub=""
+        cameFrom={section === null ? cameFrom : null}
+        column={LIBRARY_PAGE_COLUMN}
+        saveState={<ProjectSaveState {...saveStateProps} />}
+        phoneSub={
+          section === null ? (
+            <FolderPath
+              folder={project.folder}
+              className="flex-1 text-[13px] text-muted-foreground"
+            />
+          ) : (
+            <span className="min-w-0 flex-1 wrap-anywhere whitespace-normal">
+              {project.name}
+            </span>
+          )
+        }
+        wrapTitle
         actions={
           section !== null ? (
-            section === 'instructions' ? (
-              <span ref={setAddSlot} className="relative inline-flex" />
+            section === 'instructions' || section === 'run-configurations' ? (
+              <span
+                key={section}
+                ref={setAddSlot}
+                className="relative inline-flex"
+              />
             ) : undefined
           ) : (
             <>
-              {apis === null ? null : (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="relative"
-                  aria-label={
-                    chatWaits
-                      ? 'Change with chat — the agent is waiting for your answer'
-                      : 'Change with chat'
-                  }
-                  title={
-                    chatWaits
-                      ? 'The agent is waiting for your answer'
-                      : 'Describe a change to this project and let an agent propose it — the chat opens in Chats'
-                  }
-                  busy={changeChat.opening}
-                  disabled={!changeChat.ready}
-                  onClick={() => void changeChat.open()}>
-                  <MessagesSquare className="size-[14px]" aria-hidden />
-                  <span className="@max-[768px]/page-header:sr-only">
-                    Change with chat
-                  </span>
-                  {chatWaits ? (
-                    <span
-                      data-slot="chat-awaiting-mark"
-                      aria-hidden="true"
-                      className="absolute top-1 right-1 size-2 rounded-pill bg-warning"
-                    />
-                  ) : null}
+              {narrow || apis === null ? null : (
+                <Button variant="secondary" className="relative" {...editPress}>
+                  {editByChatting}
                 </Button>
               )}
-              <Button
-                type="button"
-                variant="secondary"
-                aria-label="Open board"
-                title="Open board"
-                onClick={() => onOpenBoard(project.id)}>
-                <KanbanSquare className="size-[14px]" aria-hidden />
-                <span className="@max-[768px]/page-header:sr-only">
-                  Open board
-                </span>
-              </Button>
+              {narrow ? null : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => onOpenBoard(project.id)}>
+                  {openTasks}
+                </Button>
+              )}
               <ProjectMoreMenu
                 project={project}
                 label="More project actions"
@@ -870,9 +911,41 @@ export function ProjectDetail({
           )}>
           <div
             className={cn(
-              PEOPLE_PAGE_COLUMN,
-              'flex flex-col gap-[28px] pt-[24px] pb-[96px] max-sm:gap-[24px] max-sm:pt-[16px]',
+              LIBRARY_PAGE_COLUMN,
+              'flex flex-col gap-[20px] pt-[20px] max-sm:pt-[16px] max-sm:pb-[96px]',
+              section === null && banner === null ? 'pb-[24px]' : 'pb-[96px]',
             )}>
+            {section === null ? (
+              <ProjectAbout
+                project={project}
+                queue={queue}
+                phone={narrow}
+                onEdit={() => setDetailsOpen(true)}
+                onOpenTasks={() => onOpenBoard(project.id)}
+              />
+            ) : null}
+            {narrow && section === null ? (
+              <div
+                data-slot="project-page-actions"
+                className="grid grid-cols-2 gap-[10px]">
+                <Button
+                  type="button"
+                  size="touch"
+                  className="px-[8px]"
+                  onClick={() => onOpenBoard(project.id)}>
+                  {openTasks}
+                </Button>
+                {apis === null ? null : (
+                  <Button
+                    variant="secondary"
+                    size="touch"
+                    className="relative px-[8px]"
+                    {...editPress}>
+                    {editByChatting}
+                  </Button>
+                )}
+              </div>
+            ) : null}
             {content()}
           </div>
         </div>
@@ -880,7 +953,7 @@ export function ProjectDetail({
           <div
             data-slot="project-page-error"
             className="pointer-events-none absolute inset-x-0 bottom-4 z-30">
-            <div className={PEOPLE_PAGE_COLUMN}>
+            <div className={LIBRARY_PAGE_COLUMN}>
               <div className="pointer-events-auto animate-notice-in rounded-lg bg-background shadow-[0_0_0_1px_var(--border),0_12px_32px_rgb(0_0_0/0.3)]">
                 {banner}
               </div>

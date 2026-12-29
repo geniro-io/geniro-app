@@ -1,16 +1,21 @@
 import {
   Archive,
   Check,
-  ChevronLeft,
   Copy,
   Info,
-  List,
+  MessagesSquare,
   Plus,
   RotateCcw,
-  Search,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import type {
@@ -21,21 +26,26 @@ import type {
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { writeClipboard } from '../clipboard';
 import { useNotice } from '../components/action-notice';
+import { useWayBack } from '../components/came-from';
 import { ConfirmDialog } from '../components/confirm-dialog';
-import { EmptyState } from '../components/empty-state';
+import { CREATE_PILL_ROOM, CreatePill } from '../components/create-pill';
 import { ErrorBanner } from '../components/error-banner';
+import { LibraryHeader, LibraryNewButton } from '../components/library-header';
+import { ListPager, type ListPlace } from '../components/list-pager';
 import {
   useLiveValueFact,
   useOwnLiveValue,
   useSettledLiveValue,
 } from '../components/live-value';
-import { PageHeader } from '../components/page-header';
+import { PAGE_BODY_SCROLL } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { DialogTakesBackContext } from '../components/ui/dialog';
-import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
+import { pushEscapeLayer } from '../components/ui/escape-layers';
+import { focusOnNothing } from '../components/ui/return-focus';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { useHomeSignal } from '../components/use-home-signal';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import {
@@ -45,21 +55,22 @@ import {
   describeDaemonError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import { isRemoteRuntime } from '../remote/remote-session';
 import { failureCause } from '../strip-failure';
 import {
+  DOCUMENT_COLUMN_CLASS,
   type KnowledgeDeleteRefusal,
+  KnowledgeDocActions,
   KnowledgeDocHead,
   KnowledgeEditHead,
+  KnowledgePageHead,
 } from './knowledge-doc-head';
 import {
-  type DocumentTab,
+  type DocumentPart,
   KnowledgeDocumentLoading,
   KnowledgeDocumentView,
 } from './knowledge-document-view';
 import {
   clearErrors,
-  FormHandle,
   type KnowledgeFieldErrors,
   KnowledgeForm,
   type KnowledgeFormValue,
@@ -70,9 +81,19 @@ import {
   rewritesText,
 } from './knowledge-form';
 import { appliedRevisions } from './knowledge-history';
-import { KnowledgeList } from './knowledge-list';
-import { approvalOf, ReviewActions } from './knowledge-review-bar';
-import { currentOf, NO_PLACE, placeLabel, referenceOf } from './knowledge-text';
+import {
+  type KnowledgeBlock,
+  knowledgeBlocks,
+  KnowledgeFilter,
+  KnowledgeList,
+} from './knowledge-list';
+import { approvalOf, ReviewActions } from './knowledge-review-actions';
+import {
+  appliedAt,
+  currentOf,
+  GLOBAL_PLACE,
+  placeLabel,
+} from './knowledge-text';
 import {
   type KnowledgeStatusFilter,
   useKnowledgeList,
@@ -80,10 +101,6 @@ import {
 } from './use-knowledge';
 import { useKnowledgePlaces, usePlaceNames } from './use-knowledge-places';
 import { useProposalThread } from './use-proposal-thread';
-
-const COLUMN = 'pr-[14px] pl-[20px] max-sm:pr-[10px] max-sm:pl-[18px]';
-
-const TABLET_QUERY = '(max-width: 1023px)';
 
 /** What another screen asked this one to show. */
 export interface KnowledgeRequest {
@@ -140,6 +157,17 @@ interface PaneError {
 
 type Mode = 'read' | 'edit' | 'new';
 
+/** The documents the arrows walk, as they stood when one was opened. */
+interface PagerQueue {
+  entries: { id: string; title: string }[];
+  more: boolean;
+}
+
+const queueOf = (block: KnowledgeBlock): PagerQueue => ({
+  entries: block.documents.map(({ id, title }) => ({ id, title })),
+  more: block.more,
+});
+
 interface Leaving {
   to: 'elsewhere' | 'reload';
   go: () => void;
@@ -159,6 +187,12 @@ export interface KnowledgeDraft {
   gone: boolean;
 }
 
+export interface KnowledgeListPlace {
+  status: KnowledgeStatusFilter;
+  search: string;
+  top: number;
+}
+
 const LEAVING_WORDS = {
   elsewhere: {
     title: 'Leave without saving?',
@@ -175,25 +209,34 @@ const LEAVING_WORDS = {
 const EMPTY_FORM: KnowledgeFormValue = {
   title: '',
   whenToRead: '',
-  handle: '',
   body: '',
-  place: NO_PLACE,
+  place: GLOBAL_PLACE,
 };
+
+/** When the text agents read now was let in. */
+function changedAtOf(
+  document: KnowledgeDocumentDetailDto,
+  revisions: readonly KnowledgeRevisionHead[],
+): string {
+  const current = appliedRevisions(revisions).find(
+    (row) => row.rev === document.rev,
+  );
+  return current === undefined ? document.updatedAt : appliedAt(current);
+}
 
 function sameForm(a: KnowledgeFormValue, b: KnowledgeFormValue): boolean {
   return (
     a.title === b.title &&
     a.whenToRead === b.whenToRead &&
-    a.handle === b.handle &&
     a.body === b.body &&
     a.place === b.place
   );
 }
 
 /**
- * Documents agents read when a task calls for them: the list of every place
- * beside the open document, which holds its history, an agent's waiting write
- * and its edit form in the same pane.
+ * Documents agents read when a task calls for them: the list of every place,
+ * and in its place the open document, with its history, an agent's waiting
+ * write and its edit form.
  */
 export function Knowledge({
   handle,
@@ -203,10 +246,12 @@ export function Knowledge({
   request,
   onRequestHandled,
   onDocumentShown,
-  onBack,
+  homeSignal = 0,
   draft,
-  remote = isRemoteRuntime(),
+  listPlace,
 }: {
+  /** The list as it was left, held by the shell like `draft`. */
+  listPlace: React.RefObject<KnowledgeListPlace>;
   /** Read as the page opens and written as it closes, so leaving it loses no typed text. */
   draft: React.RefObject<KnowledgeDraft | null>;
   handle: DaemonHandle | null;
@@ -219,16 +264,14 @@ export function Knowledge({
   onRequestHandled: () => void;
   /** The document on show, for the address bar. */
   onDocumentShown: (documentId: string | null) => void;
-  /** Leaves the page on a phone, where it is a detail page of More. */
-  onBack?: () => void;
-  remote?: boolean;
+  /** Counts the presses of the tab already on show, which close the open document. */
+  homeSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
     [handle],
   );
   const phone = useNarrowViewport();
-  const tablet = useMediaQuery(TABLET_QUERY) && !phone;
   const formId = useId();
   const {
     places,
@@ -237,13 +280,13 @@ export function Knowledge({
   } = useKnowledgePlaces(apis, client);
   const inApp = useNotice();
   const totals = useKnowledgeTotals(apis, client, place);
-  const [status, setStatus] = useState<KnowledgeStatusFilter>('active');
-  const search = useOwnLiveValue('');
+  const [status, setStatus] = useState<KnowledgeStatusFilter>(
+    listPlace.current.status,
+  );
+  const search = useOwnLiveValue(listPlace.current.search);
   const q = useSettledLiveValue(search, SEARCH_DEBOUNCE_MS);
-  const typed = useLiveValueFact(search, (text) => text.length > 0);
-  const [searchOpen, setSearchOpen] = useState(false);
   const list = useKnowledgeList(apis, client, { place, status, q });
-  const { adoptRead, reload: reloadList } = list;
+  const { reload: reloadList } = list;
   const [resumed] = useState(() => draft.current);
   const [openId, setOpenId] = useState<string | null>(
     resumed?.document?.id ?? null,
@@ -263,7 +306,8 @@ export function Knowledge({
   const [revision, setRevision] = useState<KnowledgeRevisionDetailDto | null>(
     resumed?.revision ?? null,
   );
-  const [tab, setTab] = useState<DocumentTab>('document');
+  const [part, setPart] = useState<DocumentPart>('document');
+  const [asSource, setAsSource] = useState(false);
   const [mode, setMode] = useState<Mode>(resumed?.mode ?? 'read');
   /** The document as the edit form took it: what its save quotes, whatever was read since. */
   const [editing, setEditing] = useState<KnowledgeDocumentDetailDto | null>(
@@ -282,7 +326,10 @@ export function Knowledge({
   const [revisit, setRevisit] = useState(0);
   const [info, setInfo] = useState<string | null>(null);
   const [agentsOff, setAgentsOff] = useState(false);
-  const [listForced, setListForced] = useState(false);
+  const [queue, setQueue] = useState<PagerQueue | null>(null);
+  const listPane = useRef<HTMLDivElement>(null);
+  const listTop = useRef(listPlace.current.top);
+  const documentPane = useRef<HTMLElement>(null);
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const [formRound, setFormRound] = useState(0);
   const startForm = useRef<KnowledgeFormValue>(resumed?.start ?? EMPTY_FORM);
@@ -332,7 +379,6 @@ export function Knowledge({
           return null;
         }
         setDocument(read);
-        adoptRead(read);
         setRevisions(listed.revisions);
         setRevision(proposal);
         dropLost();
@@ -344,7 +390,7 @@ export function Knowledge({
         throw err;
       }
     },
-    [apis, adoptRead, dropLost],
+    [apis, dropLost],
   );
 
   const closeDocument = useLatestCallback(() => {
@@ -359,6 +405,7 @@ export function Knowledge({
     setStale(false);
     setGone(false);
     setFormErrors({});
+    setQueue(null);
   }, []);
 
   /** The open document was deleted, and not by a press here: a form keeps its text. */
@@ -437,7 +484,8 @@ export function Knowledge({
   );
 
   const openDocument = useLatestCallback(
-    async (id: string): Promise<boolean> => {
+    /** Given `onMissing`, a document that is gone is passed over without a word. */
+    async (id: string, onMissing?: () => void): Promise<boolean> => {
       setInfo(null);
       setError(null);
       wanted.current = id;
@@ -453,13 +501,16 @@ export function Knowledge({
           setStale(false);
           setGone(false);
           setFormErrors({});
-          setTab(loaded.proposal === null ? 'document' : 'change');
+          setPart('document');
+          setAsSource(false);
         }
         return true;
       } catch (err: unknown) {
         wanted.current = document?.id ?? null;
         setOpening(null);
-        if (isNotFound(err) && document?.id === id) {
+        if (onMissing !== undefined && isNotFound(err)) {
+          onMissing();
+        } else if (isNotFound(err) && document?.id === id) {
           documentGone(document);
         } else if (isNotFound(err)) {
           say('This document no longer exists.');
@@ -490,6 +541,10 @@ export function Knowledge({
         : null;
   }, []);
   useEffect(() => keepDraft, [keepDraft]);
+  const keepListPlace = useLatestCallback((): void => {
+    listPlace.current = { status, search: search.get(), top: listTop.current };
+  }, []);
+  useEffect(() => keepListPlace, [keepListPlace]);
   const formPlace = useLiveValueFact(form, (value) => value.place);
   const formPlaces = usePlaceNames(places, formPlace);
   const placeGone = useLiveValueFact(
@@ -498,23 +553,16 @@ export function Knowledge({
   );
 
   const openRow = useLatestCallback(
-    (head: { id: string }) => {
-      const go = (): void => {
-        setListForced(false);
-        void openDocument(head.id);
-      };
-      if (hasUnsavedEdits()) {
-        setLeaving({ to: 'elsewhere', go });
-      } else {
-        go();
-      }
+    (head: { id: string }, block: KnowledgeBlock) => {
+      setQueue(queueOf(block));
+      void openDocument(head.id);
     },
     [openDocument],
   );
 
   const openNewForm = useLatestCallback(
-    (at: string | null): void => {
-      const next = { ...EMPTY_FORM, place: at ?? NO_PLACE };
+    (at: string): void => {
+      const next = { ...EMPTY_FORM, place: at };
       closeDocument();
       setInfo(null);
       form.set(next);
@@ -529,6 +577,9 @@ export function Knowledge({
     (asked: KnowledgeRequest): void => {
       if (asked.place !== undefined) {
         onPlaceChange(asked.place);
+        setStatus('active');
+        search.set('');
+        listTop.current = 0;
         if (asked.create === true) {
           openNewForm(asked.place);
           return;
@@ -661,20 +712,12 @@ export function Knowledge({
     }
   }, [apis, recover]);
 
-  const startNew = (): void => {
-    const begin = (): void => openNewForm(place);
-    if (hasUnsavedEdits()) {
-      setLeaving({ to: 'elsewhere', go: begin });
-    } else {
-      begin();
-    }
-  };
+  const startNew = (): void => openNewForm(GLOBAL_PLACE);
 
   const startEdit = (open: KnowledgeDocumentDetailDto): void => {
     const next = {
       title: open.title,
       whenToRead: open.whenToRead,
-      handle: open.handle,
       body: open.body,
       place: open.place,
     };
@@ -716,18 +759,14 @@ export function Knowledge({
 
   const refuseField = (err: unknown): void => {
     const code = daemonErrorCode(err);
-    if (code === 'HANDLE_TAKEN') {
-      setFormErrors({
-        handle: `This handle is taken in ${placeLabel(form.get().place, formPlaces)}.`,
-      });
-    } else if (code === 'KNOWLEDGE_STALE') {
+    if (code === 'KNOWLEDGE_STALE') {
       setStale(true);
     } else if (placeIsGone(err)) {
       setFormErrors({ place: PLACE_GONE });
       recheck.set(recheck.get() + 1);
-    } else if (code === 'KNOWLEDGE_CHANGED') {
+    } else if (code === 'KNOWLEDGE_CHANGED' || code === 'HANDLE_TAKEN') {
       setFormErrors({
-        handle: 'This changed meanwhile: look again, then save.',
+        place: 'This changed meanwhile: look again, then save.',
       });
       recheck.set(recheck.get() + 1);
     } else {
@@ -763,7 +802,6 @@ export function Knowledge({
           title: value.title,
           whenToRead: value.whenToRead,
           body: value.body,
-          handle: value.handle.trim().length > 0 ? value.handle : undefined,
         },
       });
       if (at === generation.current) {
@@ -780,12 +818,16 @@ export function Knowledge({
   };
 
   const checkMove = useLatestCallback(
-    (to: string, handle: string) => {
+    (to: string, handle?: string) => {
       if (apis === null || document === null) {
         return Promise.reject(new Error('No document is open.'));
       }
       return apis.knowledge
-        .previewKnowledgeMove({ id: document.id, to, handle })
+        .previewKnowledgeMove({
+          id: document.id,
+          to,
+          ...(handle === undefined ? {} : { handle }),
+        })
         .catch((err: unknown) => {
           if (!isNotFound(err)) {
             throw err;
@@ -802,11 +844,10 @@ export function Knowledge({
       return;
     }
     const value = form.get();
-    const handle = value.handle.trim();
-    const refiled = value.place !== editing.place || handle !== editing.handle;
+    const refiled = value.place !== editing.place;
     const rewritten = rewritesText(value, editing);
     const sendable = refiled
-      ? moveSendable(moveState.get(), value.place, handle)
+      ? moveSendable(moveState.get(), value.place)
       : null;
     if (sendable !== null && 'held' in sendable) {
       setFormErrors(sendable.held);
@@ -823,7 +864,9 @@ export function Knowledge({
                 to: value.place,
                 rev: editing.rev,
                 consent: sendable.preview.consent,
-                ...(handle === editing.handle ? {} : { handle }),
+                ...(sendable.rename === undefined
+                  ? {}
+                  : { handle: sendable.rename }),
                 ...(rewritten
                   ? {
                       title: value.title,
@@ -992,14 +1035,14 @@ export function Knowledge({
         done(
           `Listed in new chats: ${title}`,
           'Chats already running keep their list.',
-          <List />,
+          <MessagesSquare />,
         );
       } else {
         await apis.knowledge.searchOnlyKnowledge({ id });
         done(
           `No longer listed: ${title}`,
           'Agents still find it by searching.',
-          <List />,
+          <MessagesSquare />,
         );
       }
       await reread(id);
@@ -1010,11 +1053,10 @@ export function Knowledge({
     }
   };
 
-  const copyReference = (handle: string): void => {
-    const reference = referenceOf(handle);
-    void writeClipboard(reference).then(
-      () => done('Reference copied', reference, <Copy />),
-      () => say('The reference could not be copied.'),
+  const copyShortName = (handle: string): void => {
+    void writeClipboard(handle).then(
+      () => done('Short name copied', handle, <Copy />),
+      () => say('The short name could not be copied.'),
     );
   };
 
@@ -1095,45 +1137,175 @@ export function Knowledge({
 
   const loadingDoc = opening !== null && opening !== document?.id;
   const docOpen = loadingDoc || openId !== null || mode === 'new';
+  const versionsShown = mode === 'read' && !loadingDoc && part === 'versions';
+  /** What takes the list's place: a form, or a document read or being read. */
+  const documentShown =
+    loadingDoc || mode !== 'read' || (document !== null && apis !== null);
   // While the page asks about unsaved text no entry is held, so a Back pressed
   // then closes nothing behind the question; the answer takes them again.
   const holdsBack = phone && leaving === null;
-  const pageBack = usePhoneBackEntry(
-    'knowledge-page',
-    holdsBack && onBack !== undefined,
-    () => onBack?.(),
-    { stackedOwners: ['knowledge', 'knowledge-form'] },
-  );
+  const wayBack = useWayBack('knowledge', openId);
   const phoneBack = usePhoneBackEntry(
     'knowledge',
     holdsBack && (loadingDoc || openId !== null),
-    mode === 'read' || loadingDoc ? closeDocument : leaveForm,
-    { stackedOwners: ['knowledge-form'] },
+    mode === 'read' || loadingDoc
+      ? () => {
+          closeDocument();
+          wayBack?.go();
+        }
+      : leaveForm,
+    { stackedOwners: ['knowledge-form', 'knowledge-versions'] },
+  );
+  const versionsBack = usePhoneBackEntry(
+    'knowledge-versions',
+    holdsBack && openId !== null && versionsShown,
+    () => setPart('document'),
   );
   const formBack = usePhoneBackEntry(
     'knowledge-form',
     holdsBack && mode !== 'read',
     leaveForm,
   );
-  const listVisible = phone ? !docOpen : !tablet || !docOpen || listForced;
-  const docVisible = !phone || docOpen;
-  const listWasVisible = useRef(listVisible);
-  useEffect(() => {
-    if (listVisible && !listWasVisible.current) {
-      reloadList();
+  /** Closes the open document and its form, asking first about typed text. */
+  const leaveDocument = (then?: () => void): void => {
+    const go = (): void => {
+      const goneTitle = gone && document !== null ? document.title : null;
+      closeDocument();
+      if (goneTitle !== null) {
+        setInfo(alreadyDeleted(goneTitle));
+      }
+      then?.();
+    };
+    if (hasUnsavedEdits()) {
+      setLeaving({ to: 'elsewhere', go });
+    } else {
+      go();
     }
-    listWasVisible.current = listVisible;
-  }, [listVisible, reloadList]);
-  const listToggle = tablet
-    ? { shown: listForced, onToggle: () => setListForced((on) => !on) }
-    : null;
+  };
+  const toList = (): void => leaveDocument();
+  const goBack = (): void => leaveDocument(wayBack?.go);
+  useHomeSignal(homeSignal, () => {
+    if (!docOpen) {
+      return;
+    }
+    if (!phone) {
+      toList();
+    } else if (mode === 'read') {
+      phoneBack();
+    } else {
+      formBack();
+    }
+  });
+  const escapeBack = useLatestCallback(() => {
+    if (versionsShown) {
+      setPart('document');
+    } else {
+      goBack();
+    }
+  }, [versionsShown, goBack]);
+  // A form keeps Escape to its fields.
+  const escapes = !phone && docOpen && mode === 'read';
+  useEffect(
+    () => (escapes ? pushEscapeLayer({ close: escapeBack }) : undefined),
+    [escapes, escapeBack],
+  );
+
+  const shownId = opening ?? openId;
+  const blocks = knowledgeBlocks({
+    list,
+    places,
+    placesSettled,
+    searching: q.trim().length > 0,
+    phone,
+  });
+  const queued =
+    queue !== null && queue.entries.some((entry) => entry.id === shownId);
+  const emptyCreates =
+    phone &&
+    status === 'active' &&
+    q.trim().length === 0 &&
+    blocks.documents?.length === 0;
+  // A document opened from outside the list takes its place once the list holds it.
+  useEffect(() => {
+    if (shownId === null || queued) {
+      return;
+    }
+    const block = [blocks.card, blocks.rest].find((candidate) =>
+      candidate.documents.some((row) => row.id === shownId),
+    );
+    if (block !== undefined) {
+      setQueue(queueOf(block));
+    }
+  });
+
+  const at =
+    queue === null
+      ? -1
+      : queue.entries.findIndex((entry) => entry.id === shownId);
+  const neighbour = (by: 1 | -1): PagerQueue['entries'][number] | undefined => {
+    for (let i = at + by; queue !== null && at !== -1; i += by) {
+      const entry = queue.entries[i];
+      if (entry === undefined || !deleted.current.has(entry.id)) {
+        return entry;
+      }
+    }
+    return undefined;
+  };
+  const step = (by: 1 | -1): void => {
+    const entry = neighbour(by);
+    if (entry !== undefined) {
+      void openDocument(entry.id, () => {
+        deleted.current.set(entry.id, entry.title);
+        step(by);
+      });
+    }
+  };
+  const pagerPlace: ListPlace | null =
+    queue === null
+      ? null
+      : {
+          label: 'Knowledge',
+          index: at,
+          total: queue.entries.length,
+          onPrevious: neighbour(-1) === undefined ? null : () => step(-1),
+          onNext: neighbour(1) === undefined ? null : () => step(1),
+        };
+
+  const listWasShown = useRef(!documentShown);
+  const leftRow = useRef<string | null>(null);
+  useEffect(() => {
+    if (shownId !== null) {
+      leftRow.current = shownId;
+    }
+  }, [shownId]);
+  useLayoutEffect(() => {
+    if (!documentShown && listPane.current !== null) {
+      listPane.current.scrollTop = listTop.current;
+    }
+  }, [documentShown]);
+  useEffect(() => {
+    if (documentShown) {
+      if (!phone && focusOnNothing(window.document.activeElement)) {
+        documentPane.current?.focus({ preventScroll: true });
+      }
+    } else if (!listWasShown.current) {
+      reloadList();
+      const row = [
+        ...(listPane.current?.querySelectorAll<HTMLElement>(
+          '[data-knowledge-id]',
+        ) ?? []),
+      ].find((found) => found.dataset.knowledgeId === leftRow.current);
+      row?.scrollIntoView?.({ block: 'nearest' });
+      row?.focus({ preventScroll: true });
+    }
+    listWasShown.current = !documentShown;
+  }, [documentShown, phone, reloadList]);
   const nameOf = (key: string): string => placeLabel(key, places);
-  const placeOf = (key: string) => places.find((row) => row.key === key);
 
   const failure =
     error === null ? null : (
       <ErrorBanner
-        className="mx-[24px] mt-[16px] mb-[8px] flex-none max-sm:mx-[14px]"
+        className="mx-[20px] mt-[16px] mb-[8px] flex-none max-sm:mx-[14px]"
         message={error.message}
         onDismiss={() => setError(null)}
       />
@@ -1153,26 +1325,32 @@ export function Knowledge({
       </p>
     );
 
-  let pane: React.ReactNode;
-  if (loadingDoc) {
-    pane = <KnowledgeDocumentLoading phone={phone} onBack={phoneBack} />;
-  } else if (mode !== 'read') {
+  const filter = (
+    <KnowledgeFilter
+      status={status}
+      onStatus={setStatus}
+      place={place}
+      places={places}
+      totals={totals}
+      onPlace={onPlaceChange}
+    />
+  );
+  let pane: React.ReactNode = null;
+  if (mode !== 'read' && !loadingDoc) {
     const isNew = mode === 'new';
     pane = (
       <>
         <KnowledgeEditHead
-          title={isNew ? 'New document' : (document?.title ?? '')}
-          place={formPlaces.find((row) => row.key === formPlace)}
-          placeKey={formPlace}
-          placeName={placeLabel(formPlace, formPlaces)}
+          title={document?.title ?? ''}
           phone={phone}
           stale={stale}
           gone={gone}
           busy={busy}
           formId={formId}
           isNew={isNew}
-          handle={<FormHandle draft={form} />}
-          listToggle={listToggle}
+          onList={toList}
+          onBack={goBack}
+          cameFrom={wayBack}
           onCancel={formBack}
           onReload={() => {
             const go = (): void => void reloadStale();
@@ -1185,8 +1363,12 @@ export function Knowledge({
           moveState={isNew ? undefined : moveState}
         />
         {failure}
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-          <div className="flex flex-col gap-[14px] px-[24px] pt-[16px] pb-[24px] max-sm:px-[14px]">
+        <div className={PAGE_BODY_SCROLL}>
+          <div
+            className={cn(
+              DOCUMENT_COLUMN_CLASS,
+              'flex flex-col gap-[14px] pt-[14px] pb-[24px]',
+            )}>
             {infoLine}
             <KnowledgeForm
               key={formRound}
@@ -1217,199 +1399,212 @@ export function Knowledge({
         </div>
       </>
     );
-  } else if (document !== null && apis !== null) {
+  } else if (documentShown) {
+    const read = loadingDoc ? null : document;
+    const title =
+      read?.title ??
+      queue?.entries.find((entry) => entry.id === shownId)?.title ??
+      blocks.documents?.find((row) => row.id === shownId)?.title ??
+      'Document';
+    const menu =
+      read === null
+        ? null
+        : {
+            document: read,
+            changedAt: changedAtOf(read, revisions),
+            versions: appliedRevisions(revisions).length,
+            waitingKind:
+              revision === null
+                ? null
+                : revision.baseRev === 0
+                  ? ('new' as const)
+                  : ('change' as const),
+            part,
+            asSource,
+            onVersions: () => setPart('versions'),
+            onCopyName: () => copyShortName(read.handle),
+            onAsSource: () => setAsSource((on) => !on),
+            onExport: () => void exportOne(),
+            onArchive: () => void archiveOpen(),
+            onArchiveInstead: archiveInstead,
+            onDelete: deleteForGood,
+            onEdit: () => startEdit(read),
+            onRestore: () => void restoreDocument(read),
+          };
     pane = (
       <>
-        <KnowledgeDocHead
-          document={document}
-          place={placeOf(document.place)}
-          nameOf={nameOf}
-          canExport={!remote}
-          phone={phone}
-          versions={appliedRevisions(revisions).length}
-          waitingKind={
-            revision === null ? null : revision.baseRev === 0 ? 'new' : 'change'
-          }
-          listToggle={listToggle}
-          onBack={phoneBack}
-          onEdit={() => startEdit(document)}
-          onRestore={() => void restoreDocument(document)}
-          onCopyReference={() => copyReference(document.handle)}
-          onExport={() => void exportOne()}
-          onArchive={() => void archiveOpen()}
-          onArchiveInstead={archiveInstead}
-          onDelete={deleteForGood}
-        />
-        {failure}
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-          <div className="flex max-w-[808px] flex-col gap-[14px] px-[24px] pt-[16px] pb-[24px] max-sm:px-[14px]">
-            {infoLine}
-            <KnowledgeDocumentView
-              key={document.id}
-              apis={apis}
-              document={document}
-              placeName={nameOf(document.place)}
+        {phone ? (
+          menu === null ? null : (
+            <KnowledgeDocHead
+              {...menu}
               nameOf={nameOf}
-              revisions={revisions}
-              revision={revision}
-              threadTitle={threadTitle}
-              tab={tab}
-              phone={phone}
-              listed={
-                listing?.id === document.id ? listing.listed : document.listed
-              }
-              onTab={setTab}
-              onListed={(listed) => void setListed(listed)}
-              onRestore={() => void restoreDocument(document)}
-              onApprove={() => decide('approve')}
-              onReject={() => decide('reject')}
-              onRestoreRevision={restoreRevision}
-              revisit={revisit}
+              onBack={versionsShown ? versionsBack : phoneBack}
             />
-          </div>
-        </div>
-        {phone && revision !== null ? (
-          <div
-            data-slot="knowledge-review-dock"
-            data-notice-above
-            className="flex flex-none gap-[10px] border-t border-border bg-sidebar px-[14px] pt-[10px] pb-[10px]">
-            <ReviewActions
-              revision={revision}
-              touch
-              nameOf={nameOf}
-              onRestore={
-                document.status === 'archived'
-                  ? () => void restoreDocument(document)
-                  : undefined
-              }
-              onApprove={() => decide('approve')}
-              onReject={() => decide('reject')}
-            />
-          </div>
-        ) : null}
-      </>
-    );
-  } else {
-    pane = (
-      <div className="min-h-0 flex-1">
-        {failure}
-        {infoLine === null ? null : (
-          <div className="px-[24px] pt-[16px] max-sm:px-[14px]">{infoLine}</div>
+          )
+        ) : (
+          <KnowledgePageHead
+            title={versionsShown ? 'Versions' : title}
+            within={
+              versionsShown
+                ? { label: title, onPress: () => setPart('document') }
+                : undefined
+            }
+            onList={toList}
+            onBack={versionsShown ? () => setPart('document') : goBack}
+            cameFrom={versionsShown ? null : wayBack}
+            tag={read?.status === 'archived' ? <Tag>Archived</Tag> : undefined}
+            actions={
+              <>
+                {versionsShown ? null : (
+                  <ListPager
+                    key={shownId}
+                    place={pagerPlace}
+                    what="document"
+                    more={queue?.more}
+                  />
+                )}
+                {menu === null ? null : <KnowledgeDocActions {...menu} />}
+              </>
+            }
+          />
         )}
-        <EmptyState>Pick a document to read it.</EmptyState>
-      </div>
+        {failure}
+        {read === null || apis === null ? (
+          <KnowledgeDocumentLoading phone={phone} onBack={phoneBack} />
+        ) : (
+          <>
+            <div key={read.id} className={PAGE_BODY_SCROLL}>
+              <div
+                className={cn(
+                  DOCUMENT_COLUMN_CLASS,
+                  'flex flex-col gap-[14px] pt-[18px] pb-[24px] max-sm:pt-[6px]',
+                )}>
+                {infoLine}
+                <KnowledgeDocumentView
+                  key={read.id}
+                  apis={apis}
+                  document={read}
+                  placeName={nameOf(read.place)}
+                  nameOf={nameOf}
+                  revisions={revisions}
+                  revision={revision}
+                  threadTitle={threadTitle}
+                  part={part}
+                  asSource={asSource}
+                  phone={phone}
+                  listed={
+                    listing?.id === read.id ? listing.listed : read.listed
+                  }
+                  onListed={(listed) => void setListed(listed)}
+                  onRestore={() => void restoreDocument(read)}
+                  onApprove={() => decide('approve')}
+                  onReject={() => decide('reject')}
+                  onRestoreRevision={restoreRevision}
+                  revisit={revisit}
+                />
+              </div>
+            </div>
+            {phone && revision !== null && !versionsShown ? (
+              <div
+                data-slot="knowledge-review-dock"
+                data-notice-above
+                className="flex flex-none gap-[10px] border-t border-border bg-background px-[16px] py-[10px]">
+                <ReviewActions
+                  revision={revision}
+                  touch
+                  nameOf={nameOf}
+                  onRestore={
+                    read.status === 'archived'
+                      ? () => void restoreDocument(read)
+                      : undefined
+                  }
+                  onApprove={() => decide('approve')}
+                  onReject={() => decide('reject')}
+                />
+              </div>
+            ) : null}
+          </>
+        )}
+      </>
     );
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {phone && docOpen ? null : (
-        <div className="flex items-center">
-          {phone && onBack !== undefined ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Back"
-              className={cn('ml-[10px] shrink-0', PHONE_TOUCH_TILE_CLASS)}
-              onClick={pageBack}>
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-          ) : null}
-          <div className="min-w-0 flex-1">
-            <PageHeader
-              title="Knowledge"
-              column={
-                phone && onBack !== undefined ? 'pr-[10px] pl-[2px]' : COLUMN
-              }
-              actions={
-                phone ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Search documents"
-                      aria-pressed={searchOpen}
-                      className={cn(
-                        'rounded-full text-foreground',
-                        PHONE_TOUCH_TILE_CLASS,
-                      )}
-                      onClick={() => setSearchOpen((open) => !open)}>
-                      <Search aria-hidden="true" className="size-[20px]" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      aria-label="New document"
-                      disabled={apis === null}
-                      className={cn(
-                        'rounded-full text-primary-foreground',
-                        PHONE_TOUCH_TILE_CLASS,
-                      )}
-                      onClick={startNew}>
-                      <Plus aria-hidden="true" className="size-[20px]" />
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    type="button"
-                    disabled={apis === null}
-                    onClick={startNew}>
-                    <Plus aria-hidden="true" /> New document
-                  </Button>
-                )
-              }
-            />
-          </div>
-        </div>
+    <div className="relative flex h-full min-h-0 flex-col">
+      {docOpen || emptyCreates ? null : (
+        <CreatePill
+          label="New document"
+          disabled={apis === null}
+          onPress={startNew}
+        />
       )}
-      {docVisible ? null : (
+      {documentShown ? (
+        <section
+          ref={documentPane}
+          tabIndex={-1}
+          data-slot="knowledge-pane"
+          className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+          {pane}
+        </section>
+      ) : (
         <>
+          <LibraryHeader
+            view="knowledge"
+            search={{ query: search, label: 'Search documents' }}
+            filter={filter}
+            actions={
+              phone ? null : (
+                <LibraryNewButton
+                  label="New document"
+                  disabled={apis === null}
+                  onPress={startNew}
+                />
+              )
+            }
+          />
           {failure}
           {infoLine === null ? null : (
-            <div className="px-[14px] pt-[8px]">{infoLine}</div>
+            <div className="px-[20px] pt-[8px] max-sm:px-[16px]">
+              {infoLine}
+            </div>
           )}
-        </>
-      )}
-      <div className="flex min-h-0 flex-1">
-        {listVisible ? (
-          <aside
-            className={
-              phone
-                ? 'flex min-h-0 min-w-0 flex-1 flex-col'
-                : 'flex min-h-0 w-[332px] flex-none flex-col border-r border-border'
-            }>
+          <div
+            ref={listPane}
+            data-slot="knowledge-scroll"
+            // The groups' sticky heads stay under the create pill.
+            className={cn(PAGE_BODY_SCROLL, CREATE_PILL_ROOM, 'isolate')}
+            onScroll={(event) => {
+              listTop.current = event.currentTarget.scrollTop;
+            }}>
             <KnowledgeList
               list={list}
               totals={totals}
               status={status}
               onStatus={setStatus}
               query={q}
-              search={search}
-              showSearch={!phone || searchOpen || typed}
               place={place}
               places={places}
               placesSettled={placesSettled}
               onPlace={onPlaceChange}
-              selectedId={loadingDoc ? opening : openId}
               revealId={revealId}
               onRevealed={clearReveal}
               agentsOff={agentsOff}
-              newDisabled={apis === null}
               onOpen={openRow}
-              onNew={startNew}
+              create={
+                emptyCreates ? (
+                  <Button
+                    type="button"
+                    disabled={apis === null}
+                    onClick={() => openNewForm(place ?? GLOBAL_PLACE)}>
+                    <Plus aria-hidden="true" className="size-[14px] shrink-0" />
+                    New document
+                  </Button>
+                ) : null
+              }
             />
-          </aside>
-        ) : null}
-        {docVisible ? (
-          <section
-            data-slot="knowledge-pane"
-            className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {pane}
-          </section>
-        ) : null}
-      </div>
+          </div>
+        </>
+      )}
       <DialogTakesBackContext.Provider value={false}>
         <ConfirmDialog
           open={leaving !== null}

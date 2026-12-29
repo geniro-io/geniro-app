@@ -164,8 +164,8 @@ export function McpDialogButton({
         <button
           type="button"
           aria-expanded={open}
-          aria-label="MCP servers"
-          title="MCP servers this agent loads"
+          aria-label="Connections"
+          title="Connections this agent loads"
           className={cn(
             chipVariants({ interactive: true, tone: 'active' }),
             className,
@@ -174,7 +174,7 @@ export function McpDialogButton({
           <Plug aria-hidden="true" />
           {chipNamesItself ? (
             <>
-              <span className="truncate">MCP</span>
+              <span className="truncate">Connections</span>
               {count > 0 ? (
                 <span className="text-muted-foreground">· {count}</span>
               ) : null}
@@ -194,12 +194,14 @@ export function McpDialogButton({
           variant="ghost"
           size="icon"
           aria-expanded={open}
-          aria-label="MCP servers"
-          title="MCP servers this agent loads here"
+          aria-label="Connections"
+          title="Connections this agent loads here"
           className={cn('shrink-0 text-muted-foreground', className)}
           onClick={toggle}>
           <Plug aria-hidden="true" className="size-3.5 shrink-0" />
-          {count > 0 ? <span className="sr-only">{count} servers</span> : null}
+          {count > 0 ? (
+            <span className="sr-only">{count} connections</span>
+          ) : null}
         </Button>
       )}
       <Dialog
@@ -269,13 +271,13 @@ function countWords(
   loading: boolean,
 ): string {
   if (count > 0) {
-    return `${count} server${count === 1 ? '' : 's'}`;
+    return `${count} connection${count === 1 ? '' : 's'}`;
   }
   if (listing?.unavailableReason) {
-    return 'Couldn’t list servers';
+    return 'Couldn’t list them';
   }
   if (listing?.servers === undefined) {
     return loading ? 'Checking…' : 'Not checked';
   }
-  return 'No servers';
+  return 'No connections';
 }

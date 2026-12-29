@@ -3,6 +3,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { runtime } from '../__tests__/remote-runtime';
 import { stubFocusVisible } from '../__tests__/stub-focus-visible';
 import { stubTopLayer } from '../__tests__/stub-top-layer';
@@ -29,6 +30,7 @@ const render = mountIntoDocument();
 
 afterEach(() => {
   runtime.remote = false;
+  vi.unstubAllGlobals();
 });
 
 const GROUP: RunGroupDto = {
@@ -87,7 +89,7 @@ describe('GroupHeader options menu', () => {
     expect(classes).toContain('max-sm:opacity-100');
   });
 
-  it('gives the colour dot a 40px press box, the options button a 40px tile and the row 40px on a phone, and keeps the options rows at 40px', () => {
+  it('gives the colour dot a 44px press box, the options button a 44px tile and the row 44px on a phone, and keeps the options rows at 44px', () => {
     const el = render(
       <GroupHeader
         group={GROUP}
@@ -107,10 +109,10 @@ describe('GroupHeader options menu', () => {
     expect(dot.className.split(/\s+/)).toEqual(
       expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
     );
-    expect(options.className.split(/\s+/)).toContain('max-sm:size-touch');
+    expect(options.className.split(/\s+/)).toContain('max-sm:h-touch');
     expect(
       el.querySelector('[data-slot="group-header"]')!.className.split(/\s+/),
-    ).toContain('max-sm:min-h-touch');
+    ).toContain('max-sm:h-touch');
 
     act(() => {
       options.click();
@@ -421,6 +423,43 @@ describe('GroupHeader options menu', () => {
       }
     }
     expect(onToggle).not.toHaveBeenCalled();
+  });
+});
+
+describe('GroupHeader colour on a phone', () => {
+  it('picks a colour from a bottom sheet, which the pick closes', () => {
+    stubPhoneViewport();
+    const onCommand = vi.fn();
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={onCommand}
+        teams={[]}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLElement>(
+        `[aria-label="Colour of ${GROUP.name}"]`,
+      )!.click();
+    });
+    const sheet = document.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"]',
+    )!;
+    expect(sheet.querySelector('[aria-checked="true"]')?.textContent).toBe(
+      'Blue',
+    );
+    act(() => {
+      buttonNamed(sheet, 'Purple').click();
+    });
+
+    expect(onCommand).toHaveBeenCalledWith(GROUP.id, {
+      kind: 'color',
+      color: RunGroupColor.Purple,
+    });
+    expect(sheet.getAttribute('data-state')).toBe('closed');
   });
 });
 

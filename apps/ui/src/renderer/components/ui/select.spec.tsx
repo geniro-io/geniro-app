@@ -127,4 +127,28 @@ describe('Select on a narrow viewport', () => {
     });
     expect(onValueChange).toHaveBeenCalledWith('cursor-agent');
   });
+
+  it('states a long row value on a line of its own, and beside the label on a wide window', () => {
+    const draw = (): HTMLElement =>
+      render(
+        <Select
+          variant="row"
+          rowLabel="Agent"
+          rowValueUnder
+          groups={AGENTS}
+          value="claude"
+          onValueChange={vi.fn()}
+          aria-label="Agent"
+        />,
+      );
+    const beside = (el: HTMLElement): string | undefined =>
+      el.querySelector('[data-slot="value-row-value"]')?.textContent;
+
+    expect(beside(draw())).toBe('claude');
+
+    narrow.phone = true;
+    const el = draw();
+    expect(beside(el)).toBeUndefined();
+    expect(el.textContent).toContain('claude');
+  });
 });

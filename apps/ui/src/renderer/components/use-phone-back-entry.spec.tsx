@@ -632,6 +632,26 @@ describe('usePhoneBackHold', () => {
     expect(state()).not.toHaveProperty('geniroPhonePage');
   });
 
+  it('goes back to the entry under the page and no further when its close and the end of the hold come together', async () => {
+    for (let step = 1; step <= HELD_SPARES * 2; step++) {
+      history.pushState({ step }, '');
+    }
+    const onBack = vi.fn();
+    await drawHeld(false, onBack);
+    await drawHeld(true, onBack);
+
+    await afterPopstate(() => {
+      flushSync(() => root.render(<Held hold={false} onBack={onBack} />));
+      back();
+    }, 'the page’s own Back');
+    await flushTimers();
+    await flushTimers();
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(state().step).toBe(HELD_SPARES * 2);
+    expect(state()).not.toHaveProperty('geniroPhonePage');
+  });
+
   it('returns through the Navigation API from under every spare, the page reading nothing of it', async () => {
     const onBack = vi.fn();
     await drawHeld(false, onBack);
@@ -839,6 +859,54 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
 
     expect(onPage).toHaveBeenCalledTimes(1);
     expect(onSheet).not.toHaveBeenCalled();
+  });
+
+  it('closes the page on the first Back after a pick in a sheet whose own menu was opened and picked from', async () => {
+    const onPage = vi.fn();
+    function Sheets({ open }: { open: readonly string[] }): null {
+      usePhoneBackEntry('page', true, onPage);
+      const passing = { passWhenClosed: true };
+      usePhoneBackEntry(
+        'bottom-sheet',
+        open.includes('menu'),
+        vi.fn(),
+        passing,
+      );
+      usePhoneBackEntry(
+        'bottom-sheet',
+        open.includes('range'),
+        vi.fn(),
+        passing,
+      );
+      usePhoneBackEntry(
+        'bottom-sheet',
+        open.includes('calendar'),
+        vi.fn(),
+        passing,
+      );
+      return null;
+    }
+    for (const open of [
+      [],
+      ['menu'],
+      ['range'],
+      ['range', 'calendar'],
+      ['range'],
+      ['range', 'calendar'],
+      ['range'],
+      [],
+    ]) {
+      await act(async () => {
+        root.render(<Sheets open={open} />);
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 5);
+        });
+      });
+    }
+
+    await backAndSettle();
+
+    expect(onPage).toHaveBeenCalledTimes(1);
   });
 
   it('closes the place picked in sheets, then the page, one per Back, where the address names the place', async () => {

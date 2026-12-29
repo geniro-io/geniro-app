@@ -639,13 +639,13 @@ export interface McpAgentSaveArgs extends McpAgentPlaceArgs {
   args?: string[];
   /** Settings written into the file; a value that looks like a key is refused. */
   env?: Record<string, string>;
-  /** Env names whose values the user types on the MCP servers page, kept in the Keychain. */
+  /** Env names whose values the user types on the Connections page, kept in the Keychain. */
   secretEnv?: string[];
   url?: string;
   transport?: McpTransport;
   /** Headers written into the file with their values; a value that looks like a key is refused. */
   headers?: Record<string, string>;
-  /** Header names whose values the user types on the MCP servers page, kept in the Keychain. */
+  /** Header names whose values the user types on the Connections page, kept in the Keychain. */
   secretHeaders?: string[];
   auth?: (typeof MCP_AUTH_KINDS)[number];
   enabled?: boolean;

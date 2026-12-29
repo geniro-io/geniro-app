@@ -9041,8 +9041,8 @@ export interface HostWake {
    * since what it reads is the database; the wake is then dropped unsettled.
    */
   stale?: () => Promise<boolean>;
-  /** Told when no turn could be started for a wake whose {@link note} is null. */
-  onDropped?: () => void;
+  /** Told when no turn could be started for a wake whose {@link note} is null, and why where that is known. */
+  onDropped?: (reason?: string) => void;
   /**
    * The user's own press led to this turn — it asked for it, or allowed the
    * command it reports on: a team run no pass of this launch drives is continued

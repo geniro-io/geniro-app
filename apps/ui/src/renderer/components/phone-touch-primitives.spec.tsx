@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 describe('the phone press reach of the shared primitives', () => {
-  it('gives a worded button a 40px tall press box as wide as itself on a phone, and drops it with reach off', () => {
+  it('gives a worded button a 44px tall press box as wide as itself on a phone, and drops it with reach off', () => {
     const el = render(
       <>
         <Button data-testid="worded">Run now</Button>
@@ -49,7 +49,7 @@ describe('the phone press reach of the shared primitives', () => {
     );
   });
 
-  it('draws a header action as a 28px control that is a 40px tile on a phone', () => {
+  it('draws a header action as a 28px control that is a 44px tile on a phone', () => {
     const el = render(
       <>
         <Button
@@ -97,11 +97,11 @@ describe('the phone press reach of the shared primitives', () => {
       'overflow-x-auto',
     );
     expect(names(el.querySelector('[role="tablist"]'))).toContain(
-      'max-sm:py-[4px]',
+      'max-sm:py-[6px]',
     );
   });
 
-  it('draws a list fold and a section header as rows 40px tall on a phone', () => {
+  it('draws a list fold and a section header as rows 44px tall on a phone', () => {
     const el = render(
       <>
         <ShowAllButton
@@ -132,7 +132,7 @@ describe('the phone press reach of the shared primitives', () => {
       el.querySelector('[data-slot="section-fold"] [data-slot="fold-chevron"]'),
     ).toBeTruthy();
     expect(names(el.querySelector('[data-slot="ungrouped-label"]'))).toEqual(
-      expect.arrayContaining(['max-sm:min-h-touch', 'max-sm:mb-[2px]']),
+      expect.arrayContaining(['max-sm:h-touch', 'max-sm:mb-[2px]']),
     );
   });
 });

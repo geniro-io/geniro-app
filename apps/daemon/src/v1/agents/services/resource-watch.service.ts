@@ -145,7 +145,7 @@ export class ResourceWatchService
     if (target === undefined) {
       throw new BadRequestException(
         'RESOURCE_ALERT_NOT_STOPPABLE',
-        'this command is not one geniro may stop for its thread; open the thread’s processes instead',
+        'this command is not one geniro may stop for its chat; open the chat’s processes instead',
       );
     }
     const { stopped } = await this.reaper.stopRecorded(target.runId, [

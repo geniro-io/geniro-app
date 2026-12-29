@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { NEW_SETUP_LABEL } from '../chats/new-chat-button';
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
 import { type CoachContext, coachTarget } from './practice-coach';
 
@@ -119,7 +120,7 @@ describe('coachTarget', () => {
 
   it('points at Done to save once the project is picked', () => {
     html(
-      '<input data-tour="config-name" value="Quick fix" /><button aria-label="Project this configuration binds its runs to">Shop</button><button data-tour="config-save">Done</button>',
+      '<input data-tour="config-name" value="Quick fix" /><button aria-label="Project of this setup">Shop</button><button data-tour="config-save">Done</button>',
     );
 
     const target = coachTarget('config', where({ projectName: 'Shop' }));
@@ -167,13 +168,13 @@ describe('the ways into the project and configuration steps', () => {
     expect(coachTarget(step, context)?.text).toBe(text);
   });
 
-  it('points at New configuration… in the open menu before the arrow', () => {
+  it('points at the row that makes a setup in the open menu before the arrow', () => {
     html('<button data-tour="new-chat-menu">v</button>');
-    menu('Manage configurations…', 'New configuration…');
+    menu('All saved setups…', NEW_SETUP_LABEL);
 
     const target = coachTarget('config', named);
 
-    expect(label(target)).toBe('New configuration…');
+    expect(label(target)).toBe(NEW_SETUP_LABEL);
     expect(target?.beside).toBe(true);
   });
 });
@@ -189,25 +190,25 @@ describe('the team and project rule steps', () => {
 
   it.each([
     [
-      "the sample project's card in the gallery",
+      "the sample project's row in the list",
       'team' as const,
       sample,
-      '<div data-slot="library-card"><button aria-label="Open Shop website (sample)">card</button></div><a data-tour="nav-projects">Projects</a>',
+      '<ul data-slot="project-library"><li><button aria-label="Open Shop website (sample)">row</button></li></ul><a data-tour="nav-projects">Projects</a>',
       'Open “Shop website (sample)”.',
     ],
     [
-      'Projects when no card is on screen',
+      'Projects when no row is on screen',
       'team' as const,
       sample,
       '<a data-tour="nav-projects">Projects</a>',
       'Open Projects.',
     ],
     [
-      'Works here by default on the project page',
+      'Who does the work on the project page',
       'team' as const,
       sample,
       '<div data-slot="project-page"><button data-tour="project-run-config">Nobody</button></div>',
-      'Open Works here by default and pick a team.',
+      'Under Who does the work, pick a team.',
     ],
     [
       'the Instructions row on the project page',

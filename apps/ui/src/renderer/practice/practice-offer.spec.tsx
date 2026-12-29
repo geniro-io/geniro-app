@@ -68,7 +68,7 @@ describe('PracticeOffer', () => {
     expect(notice()).toBeNull();
   });
 
-  it.each(['Not now', 'Dismiss'])(
+  it.each(['Not now', 'Hide'])(
     'answers %s by dismissing and saying where to find it later',
     async (name) => {
       const { onStart, onDismiss } = await mount();
@@ -82,7 +82,7 @@ describe('PracticeOffer', () => {
   it('holds Not now and Dismiss while the practice is starting', async () => {
     await mount({ busy: true });
     expect(button('Not now').disabled).toBe(true);
-    expect(button('Dismiss').disabled).toBe(true);
+    expect(button('Hide').disabled).toBe(true);
   });
 
   it('shows why a start failed', async () => {

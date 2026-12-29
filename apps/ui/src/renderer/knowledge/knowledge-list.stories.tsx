@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { aKnowledgeHead } from '../__fixtures__/knowledge';
-import { createLiveValue } from '../components/live-value';
 import { KnowledgeList } from './knowledge-list';
 
 const PLACES = [
@@ -13,7 +12,9 @@ const meta: Meta<typeof KnowledgeList> = {
   title: 'Knowledge/KnowledgeList',
   component: KnowledgeList,
   decorators: [
-    (story) => <div className="flex h-[560px] w-[332px]">{story()}</div>,
+    (story) => (
+      <div className="h-[560px] w-[900px] overflow-y-auto">{story()}</div>
+    ),
   ],
   args: {
     list: {
@@ -34,6 +35,13 @@ const meta: Meta<typeof KnowledgeList> = {
           approvedAt: null,
         }),
       ],
+      waiting: [
+        aKnowledgeHead({
+          id: 'a',
+          title: 'Payments: gateway client rules',
+          pending: 1,
+        }),
+      ],
       meaningNote: null,
       error: null,
       stale: false,
@@ -52,19 +60,14 @@ const meta: Meta<typeof KnowledgeList> = {
     status: 'active',
     onStatus: () => {},
     query: '',
-    search: createLiveValue(''),
-    showSearch: true,
     place: null,
     places: PLACES,
     placesSettled: true,
     onPlace: () => {},
-    selectedId: 'b',
     revealId: null,
     onRevealed: () => {},
     agentsOff: false,
-    newDisabled: false,
     onOpen: () => {},
-    onNew: () => {},
   },
 };
 
@@ -91,6 +94,7 @@ export const OnePlace: Story = {
           place: 'global',
         }),
       ],
+      waiting: [],
       meaningNote: null,
       error: null,
       stale: false,
@@ -103,6 +107,7 @@ export const OnePlace: Story = {
 
 const none = {
   documents: [],
+  waiting: [],
   meaningNote: null,
   error: null,
   stale: false,

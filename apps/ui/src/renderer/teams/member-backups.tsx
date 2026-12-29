@@ -247,7 +247,7 @@ export function MemberBackups({
   );
 }
 
-/** One backup's own settings: what it runs, its approvals and the servers it gets. */
+/** One backup's own settings: what it runs, its permissions and the connections it gets. */
 export function MemberBackup({
   index,
   backup,
@@ -337,8 +337,8 @@ export function MemberBackup({
               capability={approvals}
               withheld={PLAN_WITHHELD}
               value={approval}
-              rowLabel="Approvals"
-              ariaLabel={`Tool-approval mode for backup ${index + 1}`}
+              rowLabel="Permissions"
+              ariaLabel={`Permissions for backup ${index + 1}`}
               onChange={(next) =>
                 onChange({ ...backup, approval: next as TeamApproval })
               }
@@ -440,11 +440,11 @@ function BackupTools({
       data-slot="backup-tools"
       className="@container flex flex-col divide-y divide-border rounded-card bg-card shadow-panel-sm">
       {mcp.invalidConfigDir === null ? (
-        <ValueRowControl label="MCP servers">
+        <ValueRowControl label="Connections">
           <McpDialogButton
             variant="chip"
             chipNamesItself={false}
-            title={`MCP servers — backup ${number}`}
+            title={`Connections — backup ${number}`}
             open={mcpOpen}
             onOpenChange={setMcpOpen}
             listing={withNodeSwitches(
@@ -456,7 +456,7 @@ function BackupTools({
             loading={mcp.loading}
             hint={
               mcpFolder === null
-                ? nodeMcpHint('member', configDir !== null)
+                ? nodeMcpHint(configDir !== null)
                 : projectMemberMcpHint(configDir !== null)
             }
             onSetEnabled={(server, enabled) =>

@@ -218,7 +218,7 @@ function Item({
           <Source item={item} />
           {failure === null ? null : (
             <span className="break-words text-destructive">
-              The thread could not be started: {failure}
+              The chat could not be started: {failure}
             </span>
           )}
         </div>
@@ -232,7 +232,7 @@ function Item({
                 size="sm"
                 variant="secondary"
                 className="max-sm:h-touch"
-                aria-label={`Start a thread from item ${number}`}
+                aria-label={`Start a chat from item ${number}`}
                 disabled={offline || pressing !== null}
                 onClick={() => setStarting(true)}>
                 Start
@@ -366,7 +366,7 @@ function Answer({
       </span>
       {goToThread === null ? null : (
         <Button type="button" size="sm" variant="ghost" onClick={goToThread}>
-          Go to thread
+          Open chat
         </Button>
       )}
     </span>
@@ -374,8 +374,8 @@ function Answer({
 }
 
 const NOTICE_ACTIONS: Record<NonNullable<PluginNotice['action']>, string> = {
-  mcp: 'Open MCP servers',
-  accounts: 'Open CLI accounts',
+  mcp: 'Open Connections',
+  accounts: 'Open Agent apps',
   plugin: 'Open the plugin',
 };
 
@@ -435,7 +435,7 @@ function StartQuestion({
     <TranscriptCard data-slot="plugin-start" needsYou={waits}>
       <TranscriptCardHeader
         icon={<Puzzle aria-hidden="true" />}
-        title={`Start a thread from item ${number}?`}
+        title={`Start a chat from item ${number}?`}
         chips={<Tag>{message.name}</Tag>}
         aside={formatDayAndClock(at)}
       />

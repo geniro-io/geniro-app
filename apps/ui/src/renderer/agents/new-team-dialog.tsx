@@ -120,9 +120,9 @@ export function NewTeamDialog({
                 onChange={(event) => setName(event.target.value)}
               />
             </Field>
-            <Field label="Lives in">
+            <Field label="Available in">
               <Select
-                aria-label="Lives in"
+                aria-label="Available in"
                 value={projectId}
                 groups={[
                   {

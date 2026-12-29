@@ -31,6 +31,7 @@ import {
   NO_RUN_ID,
   type ThreadMetricsWire,
   type UsageGroupWire,
+  type UsagePurpose,
   type UsageStatsWire,
 } from '../stats.types';
 import { ActivityFold, linesIncrements } from '../utils/activity-fold';
@@ -43,6 +44,16 @@ import {
 import { foldThreadMetrics } from '../utils/thread-metrics-fold';
 import { eachLocalDay, localDateKey } from '../utils/usage-fold';
 import { UsageEventBus } from './usage-events.bus';
+
+/** The purposes the Usage page lists as Geniro's own requests. */
+const OWN_REQUEST_PURPOSES: ReadonlySet<string> = new Set<UsagePurpose>([
+  'lessons',
+  'lessons_check',
+  'suggested_reply',
+  'thread_title',
+  'memory_question',
+  'plugin',
+]);
 
 /** What a range resolves to when the caller names neither end and the ledger is empty. */
 const EMPTY_RANGE_DAYS = 30;
@@ -118,6 +129,7 @@ export class StatsService {
     const byThread = new Map<string | null, ChatTotalsWire>();
     const byTeam = new Map<string | null, ChatTotalsWire>();
     const byPurpose = new Map<string | null, ChatTotalsWire>();
+    const ownRequests = emptyTotals();
     // A thread with no team slug is in no team bucket.
     const threadRows = await this.activityDao.threadRowsByRuns(
       [...new Set(events.map((event) => event.runId))],
@@ -170,6 +182,9 @@ export class StatsService {
       }
       if (event.purpose !== null && event.purpose !== undefined) {
         addUsage(bucket(byPurpose, event.purpose), event);
+        if (OWN_REQUEST_PURPOSES.has(event.purpose)) {
+          addUsage(ownRequests, event);
+        }
       }
       tallyUnpricedTurn(unpricedTurns, event);
     }
@@ -249,6 +264,9 @@ export class StatsService {
           turns,
           estimatedCostUsd,
         );
+        if (OWN_REQUEST_PURPOSES.has(event.purpose)) {
+          addPolledSpend(ownRequests, costUsd, turns, estimatedCostUsd);
+        }
       }
     }
 
@@ -328,6 +346,7 @@ export class StatsService {
       byThread: await this.titled(rank(byThread), em),
       byTeam: rank(byTeam),
       byPurpose: rank(byPurpose),
+      ownRequests,
       metrics,
     };
   }
@@ -399,6 +418,7 @@ export class StatsService {
     return {
       ...started,
       tools: happened.tools,
+      toolCalls: happened.toolCalls,
       mcpServers: happened.mcpServers,
       stages: happened.stages,
       calls: happened.calls,

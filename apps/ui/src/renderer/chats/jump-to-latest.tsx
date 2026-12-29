@@ -1,4 +1,5 @@
 import { ArrowDown, TriangleAlert, WifiOff } from 'lucide-react';
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
@@ -17,6 +18,31 @@ const LABELS: Record<TailCatchUp['phase'], string> = {
   offline: 'Not connected',
 };
 
+/** The air the pill keeps to each edge of the transcript it hangs over. */
+const PILL_AIR_PX = 12;
+
+/** Whether the transcript is a strip too short to hold `pill`, which would then lie on the chat's header. */
+function useShortTranscript(
+  endRef: RefObject<HTMLElement | null> | undefined,
+  pillRef: RefObject<HTMLElement | null>,
+): boolean {
+  const [short, setShort] = useState(false);
+  useLayoutEffect(() => {
+    const scroller = endRef?.current?.parentElement;
+    const pill = pillRef.current;
+    if (!scroller || pill === null || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      const room = scroller.clientHeight;
+      setShort(room > 0 && room < pill.offsetHeight + 2 * PILL_AIR_PX);
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [endRef, pillRef]);
+  return short;
+}
+
 /**
  * The transcript's one floating pill: the jump to the latest message while the
  * reader is above the tail, and whether the newest rows are still being read.
@@ -24,11 +50,13 @@ const LABELS: Record<TailCatchUp['phase'], string> = {
  * It hangs over the transcript's bottom edge from a zero-height row, so
  * nothing it shows or hides resizes the transcript under the reader. Both
  * halves share one pill, centred in the column, so they can never cover each
- * other.
+ * other. Over a strip a tall docked card leaves, the jump gives way and what is
+ * said of the newest rows stands on the strip's edge.
  */
 export function JumpToLatest({
-  visible,
+  visible: offered,
   onJump,
+  endRef,
   count = 0,
   catchUp = null,
   onRetry,
@@ -36,12 +64,17 @@ export function JumpToLatest({
 }: {
   visible: boolean;
   onJump: () => void;
+  /** The sentinel at the transcript's end; its parent is the scroller. */
+  endRef?: RefObject<HTMLElement | null>;
   /** Messages that arrived while the reader was above the tail. */
   count?: number;
   catchUp?: TailCatchUp | null;
   onRetry?: () => void;
   className?: string;
 }): React.JSX.Element {
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const short = useShortTranscript(endRef, pillRef);
+  const visible = offered && !short;
   const shown = visible || catchUp !== null;
   const loadingOnly = !visible && catchUp?.phase === 'loading';
   return (
@@ -52,10 +85,12 @@ export function JumpToLatest({
         className,
       )}>
       <div
+        ref={pillRef}
         data-slot="tail-pill"
         aria-hidden={!shown}
         className={cn(
-          'absolute bottom-3 left-1/2 flex h-[28px] max-w-[calc(100%-24px)] -translate-x-1/2 items-center overflow-hidden rounded-full border border-border/60 bg-card text-[12px] whitespace-nowrap text-foreground shadow-panel-lg transition-opacity duration-fast max-sm:h-[40px]',
+          'absolute left-1/2 flex h-[28px] max-w-[calc(100%-24px)] -translate-x-1/2 items-center overflow-hidden rounded-full border border-border/60 bg-card text-[12px] whitespace-nowrap text-foreground shadow-panel-lg transition-opacity duration-fast max-sm:h-[46px]',
+          short ? 'bottom-0' : 'bottom-3',
           shown ? 'pointer-events-auto opacity-100' : 'opacity-0',
           loadingOnly && 'animate-fade-in-late',
         )}>
@@ -109,7 +144,7 @@ export function JumpToLatest({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-[22px] shrink-0 rounded-full px-[8px] text-[12px] max-sm:h-[34px]"
+                  className="h-[22px] shrink-0 rounded-full px-[8px] text-[12px] max-sm:h-touch"
                   onClick={onRetry}>
                   Retry
                 </Button>

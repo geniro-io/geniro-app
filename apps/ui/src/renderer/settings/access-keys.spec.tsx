@@ -87,10 +87,14 @@ describe('Settings → Access keys', () => {
   it('revokes a key after a question, from a paired phone too, which makes none', async () => {
     revokeAccessKey.mockResolvedValue({ ...STATE, keys: [], url: null });
     await show(true);
-    const newKey = [...host.querySelectorAll('button')].find((candidate) =>
-      candidate.textContent?.includes('New key'),
+    expect(host.textContent).toContain(
+      'New keys are made in Geniro on your Mac.',
     );
-    expect(newKey?.disabled).toBe(true);
+    expect(
+      [...host.querySelectorAll('button')].some(
+        (each) => each.textContent === 'New key',
+      ),
+    ).toBe(false);
     await press('Revoke CI');
     expect(revokeAccessKey).not.toHaveBeenCalled();
     await press('Revoke');

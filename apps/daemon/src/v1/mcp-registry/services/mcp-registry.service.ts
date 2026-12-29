@@ -752,7 +752,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     if (Object.keys(env).length + Object.keys(headers).length === 0) {
       throw new BadRequestException(
         'MCP_SECRETS_NOT_FOUND',
-        `No key for ${name} is left in your CLIs' config`,
+        `No key for ${name} is left in your agent apps’ settings`,
       );
     }
     await this.secrets.putSecrets(mcpServerId(projectId, name), {

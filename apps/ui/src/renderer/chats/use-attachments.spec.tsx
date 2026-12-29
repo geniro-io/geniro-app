@@ -342,6 +342,42 @@ describe('useAttachments — a picture heavier than a message may carry', () => 
   });
 });
 
+describe('useAttachments — several pictures at once', () => {
+  it('decodes one at a time and keeps the order they were picked in', async () => {
+    let open = 0;
+    let most = 0;
+    const codec: ImageCodec = {
+      decode: async () => {
+        open += 1;
+        most = Math.max(most, open);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+        return {
+          width: 10,
+          height: 10,
+          source: 'bitmap',
+          close: () => {
+            open -= 1;
+          },
+        };
+      },
+      encode: () => Promise.reject(new Error('unreachable: in bounds')),
+    };
+    const harness = mount(codec);
+
+    harness.paste([png('one.png'), png('two.png'), png('three.png')]);
+    await settle();
+
+    expect(most).toBe(1);
+    expect(harness.staged().map((a) => a.name)).toEqual([
+      'one.png',
+      'two.png',
+      'three.png',
+    ]);
+  });
+});
+
 describe('useAttachments — a paste still being read', () => {
   it('is READING until the image lands, so a send can refuse to go without it', async () => {
     // Enter pressed straight after a paste sent the message WITHOUT the

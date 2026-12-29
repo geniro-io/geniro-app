@@ -34,7 +34,11 @@ const triggerVariants = cva(
         /** The composer footer's flat picker chip — see `chip.tsx`. */
         ghost: '',
         /** A whole value row of a settings block (`value-row.tsx`): `rowLabel` at the left, the value at the right. */
-        row: cn(VALUE_ROW_CLASS, VALUE_ROW_PRESS_CLASS),
+        row: cn(
+          VALUE_ROW_CLASS,
+          VALUE_ROW_PRESS_CLASS,
+          'min-h-0 max-sm:min-h-0',
+        ),
       },
     },
     defaultVariants: { variant: 'default' },
@@ -75,6 +79,7 @@ export function Select({
   triggerLabel,
   rowLabel,
   rowIcon,
+  rowValueUnder = false,
   searchPlaceholder,
   leadingIcon,
   disabled = false,
@@ -110,6 +115,8 @@ export function Select({
   rowLabel?: React.ReactNode;
   /** A 16px glyph before `rowLabel`. */
   rowIcon?: React.ReactNode;
+  /** On a phone a `row` states its value on a line under its label: for values too long to stand beside it. */
+  rowValueUnder?: boolean;
   /** Provided = the menu gets a filter field. */
   searchPlaceholder?: string;
   /** Glyph on the TRIGGER itself (the folder chip's folder icon). */
@@ -147,6 +154,7 @@ export function Select({
   const row = variant === 'row';
   const phone = useNarrowViewport();
   const label = labelOf(groups, value);
+  const shown = triggerLabel ?? label ?? placeholder ?? '';
   // Handed to the menu so it can measure this trigger when it has to escape a
   // clipping container (`MenuAnchorContext`) — every Select gets that for free
   // rather than each caller wiring a ref through the chip that renders it.
@@ -156,7 +164,8 @@ export function Select({
     <span
       data-slot={ghost ? 'select-chip' : 'select'}
       className={cn(
-        'relative inline-flex',
+        'relative',
+        row ? 'flex min-h-row max-sm:min-h-[52px]' : 'inline-flex',
         ghost ? 'w-auto' : 'w-full',
         flexible && 'min-w-0 shrink',
       )}>
@@ -190,14 +199,16 @@ export function Select({
           <ValueRowBody
             label={rowLabel}
             icon={rowIcon ?? leadingIcon}
-            value={triggerLabel ?? label ?? placeholder ?? ''}
+            {...(rowValueUnder && phone && typeof shown === 'string'
+              ? { text: shown }
+              : { value: shown })}
             opens="menu"
           />
         ) : (
           <>
             {leadingIcon}
             <span className={cn('truncate', !ghost && 'flex-1 text-left')}>
-              {triggerLabel ?? label ?? placeholder ?? ''}
+              {shown}
             </span>
             <ChipChevron
               className={cn(!ghost && 'size-[14px] text-hint opacity-100')}

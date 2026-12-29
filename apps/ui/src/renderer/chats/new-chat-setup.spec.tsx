@@ -33,9 +33,9 @@ function render(props: {
       <NewChatSetup
         phone={props.phone}
         where={<span data-testid="where" />}
+        who={<span data-testid="who" />}
         composer={<div data-testid="composer" />}
-        fastActions={<span data-testid="fast" />}
-        configurations={<span data-testid="configs" />}
+        setups={<span data-testid="setups" />}
         notice={props.notice}
         unsent={props.unsent}
       />,
@@ -45,9 +45,6 @@ function render(props: {
 
 const part = (id: string): HTMLElement =>
   container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
-
-const rowsUnderComposer = (): HTMLElement =>
-  part('fast').parentElement!.parentElement!;
 
 const follows = (first: HTMLElement, second: HTMLElement): boolean =>
   Boolean(
@@ -66,40 +63,35 @@ describe('NewChatSetup notice', () => {
     ).toBe(docked);
     expect(follows(part('notice'), part('composer'))).toBe(true);
     expect(part('notice').closest('.overflow-y-auto')).toBeNull();
-    expect(part('configs').closest('.overflow-y-auto')).not.toBeNull();
+    expect(part('setups').closest('.overflow-y-auto')).not.toBeNull();
     expect(docked.firstElementChild?.getAttribute('data-slot')).toBe(
       'new-chat-notice',
     );
   });
 
-  it('is drawn over the rows under the composer on a wide screen, taking no room in the centred column', () => {
+  it('is drawn over the question on a wide screen, right above the composer, taking no room in the centred column', () => {
     render({ phone: false, notice });
 
     const slot = part('notice').closest<HTMLElement>(
       '[data-slot="new-chat-notice"]',
     )!;
-    expect(follows(part('composer'), part('notice'))).toBe(true);
-    expect(slot.previousElementSibling).toBe(part('composer'));
-    expect(slot.nextElementSibling).toBe(rowsUnderComposer());
+    expect(slot.nextElementSibling).toBe(part('composer'));
     expect(slot.classList.contains('h-0')).toBe(true);
-    expect(slot.classList.contains('relative')).toBe(true);
     expect(slot.firstElementChild!.classList.contains('absolute')).toBe(true);
-    expect(slot.contains(part('fast'))).toBe(false);
-    expect(slot.contains(part('configs'))).toBe(false);
+    expect(container.querySelector('h2')!.classList.contains('invisible')).toBe(
+      true,
+    );
   });
+});
 
-  it.each([null, undefined])(
-    'adds no slot under the composer on a wide screen when the notice is %s',
-    (empty) => {
-      render({ phone: false, notice: empty });
+describe('NewChatSetup on a phone', () => {
+  it('gives the agent pill a line of its own where both do not fit, rather than cutting both', () => {
+    render({ phone: true });
 
-      expect(
-        container.querySelector('[data-slot="new-chat-notice"]'),
-      ).toBeNull();
-      expect(part('composer').nextElementSibling).toBe(rowsUnderComposer());
-      expect(container.querySelector('.invisible')).toBeNull();
-    },
-  );
+    const row = part('where').parentElement!;
+    expect(part('who').parentElement).toBe(row);
+    expect(row.classList.contains('flex-wrap')).toBe(true);
+  });
 });
 
 describe('NewChatSetup unsent messages', () => {

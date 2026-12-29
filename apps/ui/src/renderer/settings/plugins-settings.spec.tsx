@@ -218,7 +218,7 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Delete');
+    await pressOption('Delete…');
 
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       'Delete plugin Prod deploys?',
@@ -238,7 +238,7 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Delete');
+    await pressOption('Delete…');
     const tick = document.querySelector<HTMLElement>(
       '[role="dialog"] [role="checkbox"]',
     )!;
@@ -248,7 +248,7 @@ describe('PluginsSettings', () => {
     expect(api.deletePlugin).toHaveBeenLastCalledWith({ slug: 'deploys' });
 
     await openMenu('Prod deploys');
-    await pressOption('Delete');
+    await pressOption('Delete…');
     await act(async () =>
       document
         .querySelector<HTMLElement>('[role="dialog"] [role="checkbox"]')!
@@ -261,7 +261,7 @@ describe('PluginsSettings', () => {
     });
   });
 
-  it('lists what runs first, then what is off, then what waits for approval, then an unreadable file', async () => {
+  it('lists what waits for approval first, then what runs, then what is off, then an unreadable file', async () => {
     api.listPlugins.mockResolvedValue({
       plugins: [
         aPlugin({
@@ -286,28 +286,23 @@ describe('PluginsSettings', () => {
     const order = [...el.querySelectorAll('[data-slot="plugin-row"]')].map(
       (li) => li.getAttribute('data-plugin-slug'),
     );
-    expect(order).toEqual(['on', 'off', 'changed', 'broken']);
+    expect(order).toEqual(['changed', 'on', 'off', 'broken']);
   });
 
-  it('keeps a long name and its warning on one line on a desktop, the name cut first, and lets both wrap below sm', async () => {
+  it('cuts a long name on a desktop, lets it wrap on a phone, and says under it that the plugin waits', async () => {
     const long = 'Deploy log for every staging and production cluster we run';
     api.listPlugins.mockResolvedValue({
       plugins: [aPlugin({ slug: 'long', name: long, state: 'changed' })],
     });
-    const el = await mount();
+    await mount();
 
-    const pill = el.querySelector(
-      '[data-slot="plugin-row"] [data-slot="warn-pill"]',
-    )!;
-    const line = pill.parentElement!;
-    const lineClasses = line.className.split(' ');
-    expect(lineClasses).not.toContain('flex-wrap');
-    expect(lineClasses).toContain('max-sm:flex-wrap');
-    const name = [...line.children].find((node) => node.textContent === long)!;
+    const name = row('long').querySelector(`[title="${long}"]`)!;
     const nameClasses = name.className.split(' ');
     expect(nameClasses).toContain('truncate');
     expect(nameClasses).toContain('max-sm:whitespace-normal');
-    expect(name.getAttribute('title')).toBe(long);
+    expect(
+      row('long').querySelector('[data-slot="plugin-state"]')!.textContent,
+    ).toBe('Changed since approval');
   });
 
   it('switches off a plugin that waits for review or no longer reads, whose block still stands, and holds only the switch of one it cannot write', async () => {
@@ -340,14 +335,19 @@ describe('PluginsSettings', () => {
     const toggle = (slug: string): HTMLButtonElement =>
       row(slug).querySelector<HTMLButtonElement>('[role="switch"]')!;
 
-    for (const slug of ['changed', 'broken']) {
-      expect(toggle(slug).getAttribute('aria-checked')).toBe('true');
-      await act(async () => toggle(slug).click());
-      expect(api.updatePlugin.mock.lastCall?.[0]).toMatchObject({
-        slug,
-        pluginPatchRequestDto: { enabled: false },
-      });
-    }
+    expect(row('changed').querySelector('[role="switch"]')).toBeNull();
+    await openMenu('Changed');
+    await pressOption('Turn off');
+    expect(api.updatePlugin.mock.lastCall?.[0]).toMatchObject({
+      slug: 'changed',
+      pluginPatchRequestDto: { enabled: false },
+    });
+    expect(toggle('broken').getAttribute('aria-checked')).toBe('true');
+    await act(async () => toggle('broken').click());
+    expect(api.updatePlugin.mock.lastCall?.[0]).toMatchObject({
+      slug: 'broken',
+      pluginPatchRequestDto: { enabled: false },
+    });
     expect(toggle('unwritable').getAttribute('aria-checked')).toBe('false');
     expect(toggle('unwritable').disabled).toBe(true);
   });
@@ -389,7 +389,7 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Edit folders');
+    await pressOption('Where it shows…');
     await act(async () => {
       document
         .querySelector<HTMLButtonElement>(
@@ -412,7 +412,7 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Edit folders');
+    await pressOption('Where it shows…');
     await act(async () => {
       document
         .querySelector<HTMLButtonElement>(
@@ -443,7 +443,7 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Edit folders');
+    await pressOption('Where it shows…');
     await pressDialogButton('Save');
     await pressDialogButton('Save');
 
@@ -478,7 +478,7 @@ describe('PluginsSettings', () => {
       api.updatePlugin.mockResolvedValue(aPlugin({ hash: 'h3' }));
       await mount();
       await openMenu('Prod deploys');
-      await pressOption('Edit folders');
+      await pressOption('Where it shows…');
     };
 
     const removeFolder = async (folder: string): Promise<void> => {
@@ -585,7 +585,7 @@ describe('PluginsSettings', () => {
       )!;
 
     await openMenu('Prod deploys');
-    await pressOption('Edit folders');
+    await pressOption('Where it shows…');
     await pressDialogButton('Save');
 
     expect(close().getAttribute('aria-disabled')).toBe('true');
@@ -630,9 +630,9 @@ describe('PluginsSettings', () => {
     await openMenu('Prod deploys');
 
     expect(optionLabels()).toEqual([
-      'Edit plugin.yaml',
-      'Edit folders',
-      'Delete',
+      'Edit its file…',
+      'Where it shows…',
+      'Delete…',
     ]);
   });
 
@@ -657,22 +657,23 @@ describe('PluginsSettings', () => {
     await openMenu('Changed');
     expect(optionLabels()).toEqual([
       'Review…',
+      'Turn off',
       'Show in Finder',
-      'Edit plugin.yaml',
-      'Edit folders',
-      'Delete',
+      'Edit its file…',
+      'Where it shows…',
+      'Delete…',
     ]);
     await openMenu('Changed');
     await openMenu('Fine');
     expect(optionLabels()).toEqual([
       'Show in Finder',
-      'Edit plugin.yaml',
-      'Edit folders',
-      'Delete',
+      'Edit its file…',
+      'Where it shows…',
+      'Delete…',
     ]);
   });
 
-  it('edits the file from Edit plugin.yaml, never approves it, and opens the review once it is saved changed', async () => {
+  it('edits the file from Edit its file…, never approves it, and opens the review once it is saved changed', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     api.readPlugin.mockResolvedValue({
       slug: 'deploys',
@@ -698,7 +699,7 @@ describe('PluginsSettings', () => {
     await mount();
 
     await openMenu('Prod deploys');
-    await pressOption('Edit plugin.yaml');
+    await pressOption('Edit its file…');
     await settle();
     const field = document.querySelector<HTMLTextAreaElement>(
       'textarea[aria-label="plugin.yaml of deploys"]',
@@ -753,7 +754,7 @@ describe('PluginsSettings', () => {
 
     await act(async () => {
       [...row('deploys').querySelectorAll('button')]
-        .find((node) => node.textContent === 'Review…')
+        .find((node) => node.textContent === 'Review')
         ?.click();
     });
     await settle();
@@ -800,7 +801,7 @@ describe('PluginsSettings', () => {
 
     await act(async () => {
       [...row('deploys').querySelectorAll('button')]
-        .find((node) => node.textContent === 'Review…')
+        .find((node) => node.textContent === 'Review')
         ?.click();
     });
     await settle();

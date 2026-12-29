@@ -94,6 +94,24 @@ describe('InstructionBlockCard', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('shows the first line of the text under the title of a shut row, once', () => {
+    draw(card({ preview: true }));
+    expect(container.textContent).toBe('BuildUse pnpm only.');
+
+    draw(card({ preview: true, title: '' }));
+    expect(container.textContent).toBe('Use pnpm only.');
+  });
+
+  it('says what is wrong in place of the first line', () => {
+    draw(
+      card({
+        preview: true,
+        issues: [{ field: 'title', message: 'Too long.' }],
+      }),
+    );
+    expect(container.textContent).toBe('BuildToo long.');
+  });
+
   it('opens by itself when the block is still empty', () => {
     draw(card({ title: '', text: '' }));
     expect(container.querySelector('[data-open="true"]')).not.toBeNull();

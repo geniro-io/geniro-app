@@ -31,6 +31,8 @@ export interface RunConfigSources {
   ) => Promise<void>;
   /** The saved agents a configuration or a project can name. */
   agents: readonly SavedAgentWire[];
+  /** Whether the saved agents were read, or could not be. */
+  agentsRead: boolean;
   /** The library's teams, each with its portrait for the cards that draw it. */
   teams: readonly TargetTeam[];
   cliDetections: readonly CliDetection[] | null;
@@ -91,7 +93,7 @@ export function useRunConfigSources(apis: DaemonApis | null): RunConfigSources {
   }, []);
 
   const { teams } = useTeamLibrary(apis?.teams ?? null, { onFocus: true });
-  const { agents } = useSavedAgents(apis?.agentLibrary ?? null);
+  const { agents, loaded, failed } = useSavedAgents(apis?.agentLibrary ?? null);
 
   const writeRunConfigs = useLatestCallback(
     async (
@@ -120,6 +122,7 @@ export function useRunConfigSources(apis: DaemonApis | null): RunConfigSources {
     runConfigs,
     writeRunConfigs,
     agents,
+    agentsRead: loaded || failed,
     teams,
     cliDetections,
     recentFolders,

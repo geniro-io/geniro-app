@@ -2,7 +2,6 @@ import type { DaemonStartPhase } from '../../shared/contracts';
 import {
   REMOTE_EVENT_DAEMON_STARTING,
   REMOTE_EVENT_MACHINES,
-  REMOTE_EVENT_NOTIFICATION_LOG,
 } from '../../shared/remote';
 
 /** What an open `REMOTE_ROUTE_EVENTS` stream needs: a frame written, or the stream ended. */
@@ -30,11 +29,7 @@ export class RemoteEvents {
     this.tellAll(sseFrame(REMOTE_EVENT_DAEMON_STARTING, { phase }));
   }
 
-  /** The notification log moved; a device reads it again over the bridge. */
-  notificationLogChanged(): void {
-    this.tellAll(sseFrame(REMOTE_EVENT_NOTIFICATION_LOG, {}));
-  }
-
+  /** A machine, or how one stands, changed; a device reads the list again over the bridge. */
   machinesChanged(): void {
     this.tellAll(sseFrame(REMOTE_EVENT_MACHINES, {}));
   }

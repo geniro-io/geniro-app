@@ -38,7 +38,7 @@ export const TASK_TYPE_FACTS: Record<TaskType, TaskTypeFacts> = {
     result: 'a report, a specification or a prototype, and no product code',
   },
   epic: {
-    name: 'Epic',
+    name: 'Initiative',
     meaning: 'a large goal made of several tasks',
     result: 'every task closed and the whole checked',
   },

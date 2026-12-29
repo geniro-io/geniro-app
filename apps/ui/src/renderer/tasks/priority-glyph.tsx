@@ -42,10 +42,25 @@ export function PriorityGlyph({
           className={cn(
             'w-[3px] rounded-[1px]',
             height,
-            index < lit ? 'bg-muted-foreground' : 'bg-accent',
+            index < lit
+              ? 'bg-muted-foreground'
+              : lit === 0
+                ? 'bg-muted-foreground/35'
+                : 'bg-accent',
           )}
         />
       ))}
     </span>
   );
+}
+
+/** The priority on a row: only one that asks to be taken first is worth a mark there. */
+export function LoudPriority({
+  priority,
+}: {
+  priority: TaskPriority;
+}): React.JSX.Element | null {
+  return priority === TaskPriority.Urgent || priority === TaskPriority.High ? (
+    <PriorityGlyph priority={priority} />
+  ) : null;
 }

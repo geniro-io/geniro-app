@@ -53,7 +53,7 @@ export function readThreadAnswer(pair: ToolPair): ThreadAnswer {
             ? null
             : refusalReason(text)
           : answer.status === 'unresolved'
-            ? 'No such thread'
+            ? 'No such chat'
             : textArg(answer, 'reason'),
     };
   }

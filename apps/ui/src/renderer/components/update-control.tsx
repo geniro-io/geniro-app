@@ -1,6 +1,8 @@
 import { ArrowDownToLine, RotateCw, TriangleAlert } from 'lucide-react';
+import { useRef, useState } from 'react';
 
 import type { FooterUpdate } from '../updates/update-status';
+import { RestartPopover } from './restart-popover';
 import { ProgressBar } from './ui/progress-bar';
 import { cn } from './ui/utils';
 
@@ -13,8 +15,8 @@ import { cn } from './ui/utils';
  *
  * Words in neutral ink, on the chips tone, so the control reads as a status of
  * the window rather than a call to action. Only the restart is filled (the
- * primary ink), because it is the one press that leaves the app. A failed
- * install keeps its words neutral and marks itself with a crimson glyph alone.
+ * primary ink): the card it opens leaves the app. A failed install keeps its
+ * words neutral and marks itself with a crimson glyph alone.
  */
 const CHIP =
   'app-no-drag focus-outline inline-flex h-[22px] shrink-0 items-center gap-[6px] whitespace-nowrap rounded-md px-[8px] text-[12px] font-medium tabular-nums';
@@ -31,6 +33,7 @@ const TONE: Record<
 
 export function UpdateControl({
   update,
+  countWorking,
   onInstall,
   onRelaunch,
   onShowDetails,
@@ -42,6 +45,8 @@ export function UpdateControl({
    * itself: this RENDERS the offer, it does not decide there is one.
    */
   update: FooterUpdate;
+  /** How many threads work right now, for the card a `restart` opens. */
+  countWorking?: () => Promise<number | null>;
   /** Start the download for an `install`. */
   onInstall?: () => void;
   /** Restart into a bundle that has finished installing (`restart`). */
@@ -49,6 +54,9 @@ export function UpdateControl({
   /** Show why an `error` happened and what to do about it. */
   onShowDetails?: () => void;
 }): React.JSX.Element | null {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [cardOpen, setCardOpen] = useState(false);
+
   if (update.kind === 'none') {
     return null;
   }
@@ -69,10 +77,12 @@ export function UpdateControl({
     );
   }
 
-  return (
+  const chip = (
     <button
+      ref={triggerRef}
       type="button"
       data-slot="update-control"
+      aria-expanded={update.kind === 'restart' ? cardOpen : undefined}
       aria-label={update.title}
       title={update.title}
       // `progress` is a state, not a control: the download is already running
@@ -80,7 +90,7 @@ export function UpdateControl({
       disabled={update.kind === 'progress'}
       onClick={
         update.kind === 'restart'
-          ? onRelaunch
+          ? () => setCardOpen(!cardOpen)
           : update.kind === 'error'
             ? onShowDetails
             : onInstall
@@ -108,5 +118,21 @@ export function UpdateControl({
         />
       ) : null}
     </button>
+  );
+  if (update.kind !== 'restart') {
+    return chip;
+  }
+  return (
+    <>
+      {chip}
+      <RestartPopover
+        open={cardOpen}
+        onClose={() => setCardOpen(false)}
+        triggerRef={triggerRef}
+        version={update.version}
+        countWorking={countWorking}
+        onRelaunch={onRelaunch}
+      />
+    </>
   );
 }

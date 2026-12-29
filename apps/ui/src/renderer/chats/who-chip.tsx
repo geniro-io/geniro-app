@@ -21,12 +21,14 @@ import { plural } from '../plural';
 import { AgentsApiContext } from './agents-api-context';
 import {
   ComposerPanel,
+  PANEL_HEADING_CLASS,
   type PanelPane,
   type PanelSection,
 } from './composer-panel';
 import { savedAgentIdOf, targetAgentKind, teamSlugOf } from './composer-values';
 import { effortWords } from './effort-words';
-import { LOADING_MODELS_TEXT } from './model-options';
+import { FollowedDetails, useHoverPreview } from './hover-preview';
+import { LOADING_MODELS_TEXT, modelDisplayName } from './model-options';
 import {
   modelSettingsPick,
   modelSettingsRows,
@@ -46,10 +48,11 @@ import {
   AgentPreviewFacts,
   AgentPreviewHead,
   CLI_PREVIEW_NOTE,
+  LoadedTeamPane,
+  PREVIEW_PANE_WIDTH,
   PreviewNote,
   useTeamLoads,
 } from './target-preview';
-import { TeamPreviewPane } from './team-preview-pane';
 
 const NO_AGENTS: readonly SavedAgentWire[] = [];
 
@@ -87,6 +90,7 @@ export function WhoChip({
   firstMessageOf = null,
   settings,
   who,
+  face,
   model,
   loadTeam,
   className,
@@ -119,6 +123,8 @@ export function WhoChip({
   settings?: ModelSettingsSelectProps;
   /** The trigger's first word: in a thread the member who answers, in a new chat the name of a team no longer listed. */
   who?: string;
+  /** The face beside `who`, for a thread whose agent has one of its own. */
+  face?: React.ReactNode;
   /** The trigger's model in a thread, as its own label. */
   model?: string;
   /** Reads a team's members, stages and trigger for the right pane; absent, the pane shows only the team's summary. */
@@ -151,38 +157,18 @@ export function WhoChip({
     }
   }, [openRequest]);
   const [query, setQuery] = React.useState('');
-  const [hovered, setHovered] = React.useState<string | null>(null);
+  const preview = useHoverPreview(open);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
-  const { loadOf, request } = useTeamLoads(loadTeam, open);
+  const teamLoads = useTeamLoads(loadTeam, open);
   const phone = useNarrowViewport();
   const contextApi = React.useContext(AgentsApiContext);
   const api = agentsApi ?? contextApi;
-
-  React.useEffect(() => {
-    if (!open) {
-      setHovered(null);
-    }
-  }, [open]);
 
   const chosenTeamSlug = target === undefined ? null : teamSlugOf(target);
   const chosenAgentId = target === undefined ? null : savedAgentIdOf(target);
   const isTeam = chosenTeamSlug !== null;
   const chosenAgent =
     agents.find((entry) => entry.id === chosenAgentId) ?? null;
-  const shown =
-    hovered ??
-    (chosenTeamSlug !== null || chosenAgentId !== null ? target! : null);
-  const shownTeamSlug = shown === null ? null : teamSlugOf(shown);
-  const shownAgent =
-    shown === null
-      ? null
-      : (agents.find((entry) => `agent:${entry.id}` === shown) ?? null);
-
-  React.useEffect(() => {
-    if (open && shownTeamSlug !== null) {
-      request(shownTeamSlug);
-    }
-  }, [open, shownTeamSlug, request]);
 
   const loadingModels =
     settings?.loading === true && settings.models.length === 0;
@@ -246,11 +232,11 @@ export function WhoChip({
     (settings === undefined
       ? null
       : settings.model !== null
-        ? optionLabel(settings.models, settings.model)
+        ? modelDisplayName(settings.models, settings.model)
         : // A saved agent's file may name its model; only then is it not the CLI's.
           settings.inherited?.model
-          ? optionLabel(settings.models, settings.inherited.model)
-          : 'default model');
+          ? modelDisplayName(settings.models, settings.inherited.model)
+          : 'Default model');
   const effortRefused =
     settings !== undefined &&
     settings.model !== null &&
@@ -270,7 +256,9 @@ export function WhoChip({
     chosenAgentId ??
     (agentKind === null ? '' : agentShortName(identities, agentKind));
   const chosenTeam = teams.find((team) => team.slug === chosenTeamSlug);
-  const glyph = isTeam ? (
+  const glyph = face ? (
+    face
+  ) : isTeam ? (
     ((chosenTeam === undefined ? null : teamFaces(chosenTeam)) ?? (
       <UsersRound />
     ))
@@ -294,8 +282,7 @@ export function WhoChip({
           identities,
           query,
           onPick: onTargetChange,
-          onHover: (next, left) =>
-            setHovered((held) => next ?? (held === left ? null : held)),
+          onHover: preview.hover,
         });
 
   const leftPane: PanelPane | null =
@@ -304,8 +291,10 @@ export function WhoChip({
       : {
           width: searchable ? 320 : 216,
           search: {
-            label: searchable ? 'Search agents and teams' : 'Search CLIs',
-            placeholder: searchable ? 'Search agents, teams…' : 'Search CLIs…',
+            label: searchable ? 'Search agents and teams' : 'Search agent apps',
+            placeholder: searchable
+              ? 'Search agents, teams…'
+              : 'Search agent apps…',
             value: query,
             onValueChange: setQuery,
           },
@@ -338,37 +327,62 @@ export function WhoChip({
                 },
               ]),
         ];
-  if (shownTeamSlug !== null) {
-    const summary: TargetTeam = teams.find(
-      (team) => team.slug === shownTeamSlug,
-    ) ?? { slug: shownTeamSlug, name: shownTeamSlug };
-    rightSections.push({
+  const teamSection = (slug: string): PanelSection => {
+    const summary: TargetTeam = teams.find((team) => team.slug === slug) ?? {
+      slug,
+      name: slug,
+    };
+    return {
       ...(settingsFirst ? {} : { label: summary.name }),
       items: [],
       content: (
-        <TeamPreviewPane
+        <LoadedTeamPane
+          key={slug}
+          loads={teamLoads}
           summary={summary}
-          load={loadOf(shownTeamSlug)}
-          firstMessageOf={
-            shownTeamSlug === chosenTeamSlug ? firstMessageOf : null
-          }
+          firstMessageOf={slug === chosenTeamSlug ? firstMessageOf : null}
         />
       ),
-    });
-  } else if (shownAgent !== null) {
-    const chosen = shownAgent.id === chosenAgentId && settings !== undefined;
+    };
+  };
+  const detailsOf = (hovered: string): React.ReactNode => {
+    const slug = teamSlugOf(hovered);
+    if (slug !== null) {
+      const section = teamSection(slug);
+      return (
+        <>
+          <div className={PANEL_HEADING_CLASS}>{section.label}</div>
+          {section.content}
+        </>
+      );
+    }
+    const agent = agents.find((entry) => `agent:${entry.id}` === hovered);
+    return agent === undefined ? null : (
+      <>
+        <AgentPreviewHead agent={agent} library={agents} />
+        <AgentPreviewFacts
+          agent={agent}
+          agentsApi={api}
+          configProfiles={settings?.configProfiles}
+        />
+      </>
+    );
+  };
+  if (chosenTeamSlug !== null) {
+    rightSections.push(teamSection(chosenTeamSlug));
+  } else if (chosenAgent !== null) {
     rightSections.push({
       items: [],
       content: (
         <>
-          <AgentPreviewHead agent={shownAgent} library={agents} />
-          {chosen ? null : (
-            <AgentPreviewFacts agent={shownAgent} agentsApi={api} />
-          )}
+          <AgentPreviewHead agent={chosenAgent} library={agents} />
+          {settings === undefined ? (
+            <AgentPreviewFacts agent={chosenAgent} agentsApi={api} />
+          ) : null}
         </>
       ),
     });
-    if (chosen) {
+    if (settings !== undefined) {
       rightSections.push(...settingsSections(), {
         items: [],
         content: (
@@ -389,6 +403,20 @@ export function WhoChip({
           ]),
     );
   }
+  const chosenTarget =
+    chosenTeamSlug !== null || chosenAgentId !== null ? target! : null;
+  const detailsPane: PanelPane = {
+    width: PREVIEW_PANE_WIDTH,
+    sections: rightSections,
+    follow: (own) => (
+      <FollowedDetails
+        preview={preview}
+        chosen={chosenTarget}
+        detailsOf={detailsOf}>
+        {own}
+      </FollowedDetails>
+    ),
+  };
   const panes: PanelPane[] =
     settingsFirst && leftPane !== null
       ? [
@@ -403,7 +431,7 @@ export function WhoChip({
                       ? 'Team'
                       : chosenAgentId !== null
                         ? 'Agent'
-                        : 'CLI',
+                        : 'Agent app',
                     ...(glyph === null
                       ? {}
                       : chosenAgent !== null || chosenTeam !== undefined
@@ -418,7 +446,7 @@ export function WhoChip({
                         ? whoText
                         : agentDisplayName(identities, agentKind)),
                     level: {
-                      title: searchable ? 'Who works' : 'CLI',
+                      title: searchable ? 'Who works' : 'Agent app',
                       ...(leftPane.search === undefined
                         ? {}
                         : { search: leftPane.search }),
@@ -435,9 +463,9 @@ export function WhoChip({
         ]
       : [
           ...(leftPane === null ? [] : [leftPane]),
-          ...(rightSections.length === 0
+          ...(rightSections.length === 0 && !(leftPane !== null && searchable)
             ? []
-            : [{ width: 248, sections: rightSections }]),
+            : [detailsPane]),
         ];
 
   const label = (

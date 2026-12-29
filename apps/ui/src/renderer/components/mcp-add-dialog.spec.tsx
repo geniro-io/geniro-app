@@ -84,14 +84,14 @@ describe('McpAddDialog — Add a server', () => {
         onChanged={() => undefined}
       />,
     );
-    expect(button('Add server').disabled).toBe(true);
+    expect(button('Add').disabled).toBe(true);
     type(byLabel<HTMLInputElement>('Name'), 'acme');
-    expect(button('Add server').disabled).toBe(true);
+    expect(button('Add').disabled).toBe(true);
     expect(
       document.querySelector('[data-slot="mcp-add-hint"]')?.textContent,
     ).toMatch(/command/);
     type(byLabel<HTMLInputElement>('Command'), 'npx');
-    expect(button('Add server').disabled).toBe(false);
+    expect(button('Add').disabled).toBe(false);
   });
 
   it('sends the server the form states, one argument per line and env as KEY=value', async () => {
@@ -111,7 +111,7 @@ describe('McpAddDialog — Add a server', () => {
     type(byLabel<HTMLInputElement>('Command'), 'npx');
     type(byLabel<HTMLTextAreaElement>('Arguments'), '-y\n@acme/mcp server');
     type(byLabel<HTMLTextAreaElement>('Environment'), 'ACME_TOKEN=t=1');
-    click(button('Add server'));
+    click(button('Add'));
     await settle();
     expect(act$.add).toHaveBeenCalledWith({
       name: 'acme',
@@ -141,7 +141,7 @@ describe('McpAddDialog — Add a server', () => {
     );
     type(byLabel<HTMLInputElement>('Name'), 'acme');
     type(byLabel<HTMLInputElement>('Command'), 'npx');
-    click(button('Add server'));
+    click(button('Add'));
     await settle();
     expect(
       document.querySelector('[data-slot="mcp-add-error"]')?.textContent,
@@ -160,11 +160,11 @@ describe('McpAddDialog — Add a server', () => {
         onChanged={() => undefined}
       />,
     );
-    click(button('URL (http)'));
+    click(button('Web address'));
     type(byLabel<HTMLInputElement>('Name'), 'acme');
-    type(byLabel<HTMLInputElement>('URL'), 'https://acme.example/mcp');
+    type(byLabel<HTMLInputElement>('Address'), 'https://acme.example/mcp');
     type(byLabel<HTMLTextAreaElement>('Headers'), 'X-Api-Key: k:1');
-    click(button('Add server'));
+    click(button('Add'));
     await settle();
     expect(act$.add).toHaveBeenCalledWith({
       name: 'acme',
@@ -190,7 +190,7 @@ describe('McpAddDialog — Edit JSON', () => {
       />,
     );
     await settle();
-    const editor = byLabel<HTMLTextAreaElement>('MCP servers');
+    const editor = byLabel<HTMLTextAreaElement>('Connections');
     expect(JSON.parse(editor.value)).toEqual(DOC.servers);
     expect(document.body.textContent).toContain('/Users/me/.claude.json');
     // Unchanged: nothing to save.
@@ -262,7 +262,7 @@ describe('McpAddDialog — Edit JSON', () => {
       />,
     );
     await settle();
-    const editor = byLabel<HTMLTextAreaElement>('MCP servers');
+    const editor = byLabel<HTMLTextAreaElement>('Connections');
     type(editor, '{ "other": { "url": "https://x" } }');
     click(button('Save'));
     await settle();
@@ -287,13 +287,13 @@ describe('McpAddDialog — Edit JSON', () => {
     );
     render(element());
     await settle();
-    const editor = byLabel<HTMLTextAreaElement>('MCP servers');
+    const editor = byLabel<HTMLTextAreaElement>('Connections');
     type(editor, '{}');
     act(() => {
       root!.render(element());
     });
     await settle();
     expect(read).toHaveBeenCalledTimes(1);
-    expect(byLabel<HTMLTextAreaElement>('MCP servers').value).toBe('{}');
+    expect(byLabel<HTMLTextAreaElement>('Connections').value).toBe('{}');
   });
 });

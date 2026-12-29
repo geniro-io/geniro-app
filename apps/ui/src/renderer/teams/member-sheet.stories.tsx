@@ -23,16 +23,16 @@ const ADA: TeamMember = {
 };
 
 const rows = (open: (view: MemberView) => void): React.JSX.Element => (
-  <ValueRows>
-    <ValueRow label="Model" value="Opus 5.6 · high" ink opens="menu" />
+  <ValueRows title="Runs on">
+    <ValueRow label="Model" value="Claude · Opus 5.6 · High" opens="menu" />
     <ValueRow
-      label="Backup accounts"
+      label="Backups"
       value="2"
       onClick={() => open({ name: 'backups' })}
     />
-    <ValueRow label="Approvals" value="Auto-approve" opens="menu" />
+    <ValueRow label="Permissions" value="Don't ask" opens="menu" />
     <ValueRow
-      label="Tools"
+      label="Connections"
       value="3 servers"
       onClick={() => open({ name: 'tools' })}
     />
@@ -48,6 +48,7 @@ const backups = (): React.JSX.Element => (
 
 const RESULTS = (
   <MemberPerformance
+    teamCostUsd={41.2}
     row={REVIEWER}
     answered
     error={null}
@@ -64,6 +65,7 @@ const IN_TEAM: MemberSheetInTeam = {
   onReset: () => {},
   asleep: null,
   results: { value: '4.6 of 5', body: RESULTS, onShown: () => {} },
+  agentName: 'Grace',
   onOpenAgent: () => {},
 };
 
@@ -99,7 +101,12 @@ function Stateful({
     <div className="flex h-[720px] justify-end bg-background">
       <MemberSheet
         member={member}
-        person={{ name: member.name, job: 'Lead' }}
+        person={{
+          name: member.name,
+          title: 'Lead',
+          job: member.role ?? '',
+        }}
+        onChat={() => {}}
         issuesFor={(field) =>
           field === 'name' && member.name.trim() === ''
             ? ['A member needs a name']
@@ -111,7 +118,7 @@ function Stateful({
         runsOn={rows}
         backups={backups}
         backup={() => null}
-        tools={<p className="text-[13px]">MCP: 3 servers</p>}
+        tools={<p className="text-[13px]">3 servers</p>}
         commitPlaceholder="ada@agents.geniro.invalid"
         base={base}
         inTeam={inTeam}
@@ -200,7 +207,7 @@ export const WithFixes: Story = {
           key: 'mcp',
           level: 'warning',
           message: 'The “github” server did not connect',
-          fix: { label: 'Open MCP', run: () => {} },
+          fix: { label: 'Open connections', run: () => {} },
         },
       ]}
     />

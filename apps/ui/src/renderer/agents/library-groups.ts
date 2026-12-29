@@ -2,7 +2,8 @@ import type { ProfileColor } from '../../shared/contracts';
 import { projectColorsOf } from '../command-center/project-colors';
 
 export interface LibraryGroupProject {
-  name: string;
+  /** What the group is headed: "Only in Atlas". */
+  heading: string;
   color: ProfileColor | null;
 }
 
@@ -21,6 +22,7 @@ export function libraryGroups<T>(
   entries: readonly T[],
   projectOf: (entry: T) => string | null,
   projects: readonly { id: string; name: string }[] | null,
+  colors: ReadonlyMap<string, ProfileColor>,
 ): LibraryEntryGroup<T>[] {
   const inGroup = new Map<string | null, T[]>();
   for (const entry of entries) {
@@ -35,7 +37,14 @@ export function libraryGroups<T>(
   for (const { id, name, color } of projectColorsOf(projects ?? [])) {
     const found = inGroup.get(id);
     if (found !== undefined) {
-      groups.push({ key: id, project: { name, color }, entries: found });
+      groups.push({
+        key: id,
+        project: {
+          heading: `Only in ${name}`,
+          color: colors.get(id) ?? color,
+        },
+        entries: found,
+      });
       inGroup.delete(id);
     }
   }
@@ -44,7 +53,10 @@ export function libraryGroups<T>(
     groups.push({
       key: id ?? '',
       project: {
-        name: projects === null ? 'Loading project…' : 'Unknown project',
+        heading:
+          projects === null
+            ? 'Loading project…'
+            : 'Only in a project that is gone',
         color: null,
       },
       entries: found,

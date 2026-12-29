@@ -27,9 +27,9 @@ import { Label } from '../components/ui/label';
 import { Row, RowText } from '../components/ui/row';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
-import { ON_YOUR_MAC } from '../remote/on-your-mac';
 import { isRemoteRuntime } from '../remote/remote-session';
-import { MACHINES_SETTINGS } from './catalog/machines';
+import { MACHINES_HELP, MACHINES_SETTINGS } from './catalog/machines';
+import { PageBanner } from './page-banner';
 
 const STATUS: Record<MachineStatus, { tone: StatusTone; word: string }> = {
   unchecked: { tone: 'unknown', word: 'Not checked yet' },
@@ -89,8 +89,6 @@ export function Machines({
       type="button"
       size="sm"
       variant="outline"
-      disabled={remote}
-      caption={remote ? ON_YOUR_MAC : undefined}
       onClick={() => setAdding(true)}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />
       Add machine
@@ -99,55 +97,63 @@ export function Machines({
 
   return (
     <SettingsGroups>
-      {error === null ? null : (
-        <ErrorBanner message={error} onDismiss={() => setError(null)} />
-      )}
-      <div data-setting-id={MACHINES_SETTINGS.machines.id}>
-        <SettingsGroup
-          title={MACHINES_SETTINGS.machines.label}
-          count={machines === null ? null : machines.length}
-          help={MACHINES_SETTINGS.machines.hint}
-          actions={
-            machines !== null &&
-            machines.length > 0 &&
-            machines.length < MAX_MACHINES
-              ? addButton
-              : undefined
+      <PageBanner>
+        {error === null ? null : (
+          <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        )}
+      </PageBanner>
+      <SettingsGroup
+        title={MACHINES_SETTINGS.machines.label}
+        settingId={MACHINES_SETTINGS.machines.id}
+        help={MACHINES_HELP.map((paragraph) => (
+          <p key={paragraph}>{paragraph}</p>
+        ))}
+        actions={
+          !remote &&
+          machines !== null &&
+          machines.length > 0 &&
+          machines.length < MAX_MACHINES
+            ? addButton
+            : undefined
+        }>
+        <DataState
+          what="machines"
+          data={machines}
+          error={readError}
+          loading="Loading machines…"
+          onRetry={read}
+          empty={
+            <SettingsPanel>
+              <EmptyState
+                icon={<Server className="size-[18px]" />}
+                heading="No machines yet"
+                actions={remote ? undefined : addButton}>
+                Run Geniro on a Linux machine you own, so agents keep working
+                while this Mac is closed.
+              </EmptyState>
+            </SettingsPanel>
           }>
-          <DataState
-            what="machines"
-            data={machines}
-            error={readError}
-            loading="Loading machines…"
-            onRetry={read}
-            empty={
-              <SettingsPanel>
-                <EmptyState
-                  icon={<Server className="size-[18px]" />}
-                  heading="No machines yet"
-                  actions={addButton}>
-                  Run Geniro on a Linux machine you own, so agents keep working
-                  while this Mac is closed.
-                </EmptyState>
-              </SettingsPanel>
-            }>
-            {(list) => (
-              <SettingsList aria-label="Machines">
-                {list.map((machine) => (
-                  <MachineRow
-                    key={machine.id}
-                    machine={machine}
-                    remote={remote}
-                    opening={opening === machine.id}
-                    onOpen={() => void open(machine)}
-                    onRemove={() => setRemoving(machine)}
-                  />
-                ))}
-              </SettingsList>
-            )}
-          </DataState>
-        </SettingsGroup>
-      </div>
+          {(list) => (
+            <SettingsList aria-label="Machines">
+              {list.map((machine) => (
+                <MachineRow
+                  key={machine.id}
+                  machine={machine}
+                  remote={remote}
+                  opening={opening === machine.id}
+                  onOpen={() => void open(machine)}
+                  onRemove={() => setRemoving(machine)}
+                />
+              ))}
+            </SettingsList>
+          )}
+        </DataState>
+        {remote && machines !== null ? (
+          <p className="m-0 px-[14px] text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13px]">
+            Add and open them in Geniro on your Mac.
+          </p>
+        ) : null}
+      </SettingsGroup>
 
       <AddMachineDialog
         open={adding}
@@ -187,22 +193,24 @@ function MachineRow({
   const silent = machine.status === 'no-answer';
   return (
     <li data-slot="machine-row" data-status={machine.status}>
-      <Row gap={3} className="min-h-row px-[14px] py-[10px]">
+      <Row
+        gap={3}
+        className="min-h-[54px] px-[14px] py-[8px] max-sm:min-h-[60px]">
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <RowText
             wrapOnPhone
             title={machine.name}
-            className="text-[13px] font-medium">
+            className="text-[13px] font-medium max-sm:text-[15px]">
             {machine.name}
           </RowText>
           <RowText
             wrapOnPhone
             title={machine.address}
-            className="type-mono text-hint max-sm:break-all">
+            className="type-mono text-muted-foreground max-sm:text-[13px] max-sm:break-all">
             {machine.address}
           </RowText>
         </span>
-        <span className="flex shrink-0 flex-col items-end text-[12px]/[16px] text-muted-foreground sm:flex-row sm:gap-[4px]">
+        <span className="flex shrink-0 flex-col items-end text-[12.5px]/[17px] text-muted-foreground max-sm:text-[13px]/[18px] sm:flex-row sm:gap-[4px]">
           <StatusDot tone={tone} word={word} />
           {machine.silentSince === null || opening ? null : (
             <span className="whitespace-nowrap">
@@ -216,7 +224,7 @@ function MachineRow({
               type="button"
               variant="outline"
               size="sm"
-              className="min-w-[76px] shrink-0"
+              className="min-w-[76px] shrink-0 max-sm:h-touch"
               busy={opening}
               title={
                 silent
@@ -229,21 +237,14 @@ function MachineRow({
             <RowActionsMenu
               label={`Actions for ${machine.name}`}
               items={[
-                {
-                  value: 'version',
-                  label:
-                    machine.version === null
-                      ? 'Version not known yet'
-                      : `Geniro ${machine.version}`,
-                  disabled: true,
-                },
                 { value: 'remove', label: 'Remove…', tone: 'destructive' },
               ]}
-              onSelect={(value) => {
-                if (value === 'remove') {
-                  onRemove();
-                }
-              }}
+              note={
+                machine.version === null
+                  ? 'Version not known yet'
+                  : `Geniro ${machine.version}`
+              }
+              onSelect={onRemove}
             />
           </>
         )}

@@ -26,6 +26,15 @@ interface WaitingAnswer {
   memberId?: string;
 }
 
+/** An answer no agent will get: shown in its chat as not sent, or gone with the deleted chat. */
+export type LostAnswer = 'not-sent' | 'not-delivered';
+
+type LostAnswerListener = (
+  runId: string,
+  cardId: string,
+  lost: LostAnswer,
+) => void;
+
 interface HeldPictures {
   images: SendMessageImage[];
   /** The answer as the user's one message with them reads; absent, as it was sent. */
@@ -45,6 +54,7 @@ export class AnswerOutbox {
   private readonly logger = new Logger(AnswerOutbox.name);
   /** Each run's waiting answers, by card id. */
   private readonly waiting = new Map<string, Map<string, WaitingAnswer>>();
+  private readonly lostListeners = new Set<LostAnswerListener>();
   /** Pictures of answers whose words no agent has yet, by run and card; in memory only. */
   private readonly pictures = new Map<string, HeldPictures>();
 
@@ -102,6 +112,32 @@ export class AnswerOutbox {
     return true;
   }
 
+  /** Be told of each answer given up on, before its card's `handedOver` settles; returns the unsubscribe. */
+  onLost(listener: LostAnswerListener): () => void {
+    this.lostListeners.add(listener);
+    return () => {
+      this.lostListeners.delete(listener);
+    };
+  }
+
+  /** The chat is being deleted: no agent gets its answers, and no row is written for them. */
+  drop(runId: string): void {
+    const waiting = [...(this.waiting.get(runId)?.keys() ?? [])];
+    for (const { cardId } of this.take(runId, waiting)) {
+      this.tellLost(runId, cardId, 'not-delivered');
+    }
+  }
+
+  /** Whether the stored record still holds this answer; null once its chat is gone. */
+  async stillHolds(runId: string, cardId: string): Promise<boolean | null> {
+    const run = await this.runDao.getById(runId, this.em.fork());
+    return run === null
+      ? null
+      : answersIn(run.undeliveredAnswers).some(
+          (entry) => entry.cardId === cardId,
+        );
+  }
+
   /** Give up on these answers: each is shown as the user's message, marked not sent. */
   async notSent(
     runId: string,
@@ -113,6 +149,7 @@ export class AnswerOutbox {
       answer: this.withPictures(runId, cardId, answer),
     }));
     for (const { cardId, answer } of given) {
+      this.tellLost(runId, cardId, 'not-sent');
       await this.show(runId, cardId, answer, reason);
     }
     if (given.length > 0) {
@@ -137,6 +174,12 @@ export class AnswerOutbox {
       this.logger.error(
         `answers left undelivered could not be shown: ${err instanceof Error ? err.message : String(err)}`,
       );
+    }
+  }
+
+  private tellLost(runId: string, cardId: string, lost: LostAnswer): void {
+    for (const listener of this.lostListeners) {
+      listener(runId, cardId, lost);
     }
   }
 

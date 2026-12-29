@@ -45,10 +45,10 @@ const meta: Meta<typeof KnowledgeDocumentView> = {
     revisions: [applied(2), applied(1)].map(({ document: _, ...head }) => head),
     revision: null,
     threadTitle: null,
-    tab: 'document',
+    part: 'document',
+    asSource: false,
     phone: false,
     listed: true,
-    onTab: () => {},
     onListed: () => {},
     onRestore: () => {},
     onApprove: async () => {},
@@ -78,21 +78,20 @@ export const Archived: Story = {
   args: { document: aKnowledgeDocument({ status: 'archived' }) },
 };
 
-export const History: Story = { args: { tab: 'history' } };
+export const Versions: Story = { args: { part: 'versions' } };
 
 export const ReviewChange: Story = {
   args: {
     document: aKnowledgeDocument({ pending: 1 }),
     revision: aKnowledgeRevision(),
     threadTitle: 'Refund flow fix',
-    tab: 'change',
   },
 };
 
-export const ArchivedHistory: Story = {
+export const ArchivedVersions: Story = {
   args: {
     document: aKnowledgeDocument({ status: 'archived', rev: 3 }),
-    tab: 'history',
+    part: 'versions',
   },
 };
 
@@ -100,7 +99,6 @@ export const ArchivedChange: Story = {
   args: {
     document: aKnowledgeDocument({ status: 'archived', pending: 1 }),
     revision: aKnowledgeRevision(),
-    tab: 'change',
   },
 };
 
@@ -113,7 +111,6 @@ export const ReviewNewDocument: Story = {
     document: aKnowledgeDocument({ status: 'proposed', rev: 0 }),
     revision: aKnowledgeRevision({ baseRev: 0, diff: '' }),
     threadTitle: 'Flaky e2e on Safari',
-    tab: 'change',
   },
 };
 
@@ -121,6 +118,5 @@ export const ReviewStale: Story = {
   args: {
     document: aKnowledgeDocument({ pending: 1 }),
     revision: aKnowledgeRevision({ stale: true }),
-    tab: 'change',
   },
 };

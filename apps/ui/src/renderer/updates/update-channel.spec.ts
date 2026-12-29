@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { UpdateState } from '../../shared/contracts';
-import { updateChannelNote } from './update-channel';
+import { heldBetaNote } from './update-channel';
 
 function state(heldBeta: UpdateState['heldBeta']): UpdateState {
   return {
@@ -19,10 +19,10 @@ function state(heldBeta: UpdateState['heldBeta']): UpdateState {
   };
 }
 
-describe('updateChannelNote', () => {
+describe('heldBetaNote', () => {
   it('says a beta on Stable stays until a stable release includes it', () => {
     expect(
-      updateChannelNote(
+      heldBetaNote(
         'stable',
         '1.449.1-beta.2',
         state({ latestStable: '1.449.0' }),
@@ -34,11 +34,11 @@ describe('updateChannelNote', () => {
 
   it('draws no held sentence on Beta, where the app keeps taking betas', () => {
     expect(
-      updateChannelNote(
+      heldBetaNote(
         'beta',
         '1.449.1-beta.2',
         state({ latestStable: '1.449.0' }),
       ),
-    ).toBe('This app: 1.449.1-beta.2 (beta build) · Beta channel');
+    ).toBeNull();
   });
 });

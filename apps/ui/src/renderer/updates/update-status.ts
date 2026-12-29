@@ -24,8 +24,8 @@ export type FooterUpdate =
   | { kind: 'install'; label: string; title: string }
   /** A download or swap already running. Not pressable: it is already happening. `fraction` is null until the first chunk lands. */
   | { kind: 'progress'; label: string; title: string; fraction: number | null }
-  /** Installed and waiting — pressing it restarts into the new bundle. */
-  | { kind: 'restart'; label: string; title: string }
+  /** Installed and waiting — pressing it opens the card with Restart now. */
+  | { kind: 'restart'; label: string; title: string; version: string }
   /** An update the user STARTED and which failed; pressing it opens Settings → General, where the reason and Retry are. */
   | { kind: 'error'; label: string; title: string }
   /**
@@ -99,6 +99,7 @@ export function footerUpdate(
         kind: 'restart',
         label: 'Restart to update',
         title: updateStatusLine(state),
+        version: state.currentVersion,
       };
     case 'error':
       return engaged
@@ -139,7 +140,7 @@ export function updateStatusLine(state: UpdateState): string {
       // restart takes the daemon and every running turn with it — so this is a
       // standing state waiting on the Restart button, and an ellipsis would
       // promise something that is never going to happen on its own.
-      return `Geniro ${state.currentVersion} is ready — restart to use it.`;
+      return `Geniro ${state.currentVersion} is ready. Chats at work stop for the restart and go on by themselves.`;
     case 'error':
       // WHICH phase failed, from the state rather than assumed. Every failure
       // used to read "The update could not be installed.", which was REPORTED

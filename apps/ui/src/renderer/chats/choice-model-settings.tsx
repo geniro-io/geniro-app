@@ -6,6 +6,7 @@ import type { PendingTexts } from '../components/committed-text';
 import type { DaemonApis } from '../daemon-api';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { CustomModelField } from './custom-model-field';
+import { listedModel } from './model-options';
 import { withModelParameter } from './model-parameters';
 import {
   type InheritedModelSettings,
@@ -130,14 +131,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     runModel,
     configDir,
   );
-  const listedAs =
-    model === null
-      ? null
-      : (models.models.find((entry) => entry.id === model) ??
-        models.models.find(
-          (entry) => entry.id !== 'default' && entry.resolvedModel === model,
-        ) ??
-        null);
+  const listedAs = model === null ? null : listedModel(models.models, model);
   const [custom, setCustom] = useState<boolean | null>(null);
   const [customPicked, setCustomPicked] = useState(false);
   useEffect(() => {
@@ -148,6 +142,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     }
   }, [allowCustom, custom, models.models, model, listedAs]);
   const customMode = allowCustom && (custom ?? false);
+  // A row already names the model, so its field shows only once it is asked for.
+  const customShown = look === 'row' ? customPicked : customMode;
   const ownParameters = Object.keys(value.modelParameters).length > 0;
   const parameterBase = ownParameters
     ? value.modelParameters
@@ -189,7 +185,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       }
       namedModelOnly={modelOnly}
       modelName={modelName}
-      model={customMode ? model : (listedAs?.id ?? model)}
+      model={model}
       onModelChange={(next) => {
         setCustom(false);
         setCustomPicked(false);
@@ -261,13 +257,13 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       {control('model')}
       <div
         className={
-          look === 'row' && customMode
+          look === 'row' && customShown
             ? 'px-[14px] py-[9px] max-sm:pb-[15px]'
             : 'contents'
         }>
         <CustomModelField
           value={model}
-          hidden={!customMode}
+          hidden={!customShown}
           focusOnShow={customPicked}
           pending={pending}
           onChange={changeModel}

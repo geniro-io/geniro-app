@@ -24,12 +24,12 @@ export const CARD_FIELD_LABELS: Readonly<Record<CardField, string>> = {
   name: 'Name',
   folder: 'Default folder',
   groupId: 'Group',
-  teamSlug: 'Works here by default (team)',
-  agentId: 'Works here by default (agent)',
-  createWorktree: 'A worktree for each task',
+  teamSlug: 'Who does the work (team)',
+  agentId: 'Who does the work (agent)',
+  createWorktree: 'Separate copy per task',
   autopilotEnabled: 'Autopilot',
-  autopilotIntakeStatus: 'Autopilot intake',
-  autopilotMaxConcurrent: 'Autopilot runs at once',
+  autopilotIntakeStatus: 'Autopilot takes tasks from',
+  autopilotMaxConcurrent: 'Autopilot tasks at the same time',
 };
 
 /** The fields a create card lists after its eight rows, each only once it is set. */
@@ -95,7 +95,7 @@ export function createRows(
       ...markOf('folder'),
     },
     {
-      label: 'Works here by default',
+      label: 'Who does the work',
       value: shown('teamSlug') ?? shown('agentId') ?? RESOURCE_CARD_UNSET,
     },
     {
@@ -154,12 +154,12 @@ export function noticesOf(
   if (next.autopilotEnabled && autopilotMoved) {
     notices.push(
       takesCardsFrom(next.autopilotIntakeStatus)
-        ? 'Autopilot starts agents on the cards in ' +
+        ? 'Autopilot starts the tasks in ' +
             next.autopilotIntakeStatus +
             ' by itself, ' +
             String(next.autopilotMaxConcurrent) +
             ' at a time.'
-        : 'Autopilot starts nothing: it takes no cards from done. Pick another intake column.',
+        : 'Autopilot starts nothing: it takes no tasks from done. Pick another list.',
     );
   }
   return notices;

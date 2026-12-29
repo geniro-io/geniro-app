@@ -2,13 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aSavedAgent } from '../__fixtures__/saved-agents';
-import {
-  inheritsProjectRunConfig,
-  runConfigSource,
-  targetLabel,
-  targetOf,
-  targetPatch,
-} from './task-target';
+import { targetLabel, targetOf, targetPatch } from './task-target';
 
 describe('targetOf', () => {
   it('reads an agent row as its CLI kind', () => {
@@ -95,53 +89,6 @@ describe('targetLabel', () => {
   it('names an agent by the short name the daemon published, never its wire id', () => {
     expect(targetLabel('cursor-agent', library, PUBLISHED_IDENTITIES)).toBe(
       'Cursor',
-    );
-  });
-});
-
-/**
- * Which of the project's run settings reach a card.
- *
- * The daemon decides this for real (`resolveRunTarget`); the panel restates it
- * so it can show what a card would actually run with, and the two must agree —
- * a `PROJECT` tag beside a value that will never be sent is worse than no tag.
- */
-describe('inheritsProjectRunConfig', () => {
-  it('inherits everything when the card names no agent of its own', () => {
-    expect(inheritsProjectRunConfig(null, 'claude')).toBe(true);
-  });
-
-  it('inherits NOTHING when the card names a different agent', () => {
-    // The defect this exists to prevent, from the daemon's own doc: handing a
-    // claude model to a cursor run. A card that overrides the agent overrides
-    // everything that belongs to it.
-    expect(inheritsProjectRunConfig('cursor-agent', 'claude')).toBe(false);
-    expect(inheritsProjectRunConfig('team:review', 'claude')).toBe(false);
-  });
-});
-
-describe('runConfigSource', () => {
-  const blank = {
-    agentKind: null,
-    teamSlug: null,
-    model: null,
-    effort: null,
-    approval: null,
-    configDir: null,
-    folder: null,
-    modelParameters: {},
-  };
-
-  it('is the project when the card sets nothing of its own', () => {
-    expect(runConfigSource(blank, 'claude')).toBe('project');
-  });
-
-  it('is the card when it names another agent or a team', () => {
-    expect(
-      runConfigSource({ ...blank, agentKind: 'cursor-agent' }, 'claude'),
-    ).toBe('task');
-    expect(runConfigSource({ ...blank, teamSlug: 'review' }, 'claude')).toBe(
-      'task',
     );
   });
 });

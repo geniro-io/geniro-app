@@ -453,6 +453,29 @@ describe('useMessageQueue drain', () => {
     },
   );
 
+  it.each(['INVALID_CWD', 'FOLDER_GONE'])(
+    'keeps a message of its own in the queue when the folder is missing (%s)',
+    async (code) => {
+      const queue = mount();
+      queue.current.handlersRef.current = handlersSending(() =>
+        Promise.reject(
+          new Error(
+            `daemon POST /v1/chats/run-1/messages failed (400): ${JSON.stringify({ code, message: 'gone' })}`,
+          ),
+        ),
+      );
+      act(() => {
+        queue.current.enqueue('run-1', { text: 'one', images: [] });
+      });
+
+      await act(() => queue.current.drain('run-1'));
+
+      expect(queue.current.queues['run-1']!.map((entry) => entry.text)).toEqual(
+        ['one'],
+      );
+    },
+  );
+
   it('reports a send whose answer stays lost, keeping the message queued', async () => {
     const queue = mount();
     const send = vi.fn(() => Promise.reject(timedOut()));

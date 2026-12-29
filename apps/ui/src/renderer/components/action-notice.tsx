@@ -142,8 +142,8 @@ export function ActionNotice({
         variant="ghost"
         size="icon"
         className={cn('shrink-0', PHONE_TOUCH_REACH_CLASS)}
-        aria-label="Dismiss"
-        title="Dismiss"
+        aria-label="Hide"
+        title="Hide"
         onClick={onDismiss}>
         <X className="size-[14px]" />
       </Button>

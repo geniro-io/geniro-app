@@ -31,10 +31,11 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 | How far a thread was read | `chats/use-new-messages-line.ts`, `chats/read-marks.ts`, `chats/read-reports.ts`, `chats/reading-surface.ts` | `ui-chats-transcript.md` | daemon `agents/services/chat.service.ts` (`markRead`), `agents/dao/run.dao.ts` |
 | Calls, sub-agents, system chats, the waterfall | `chats/call-block.tsx`, `chats/agent-standing.ts`, `chats/subagent-block.tsx`, `chats/run-waterfall.tsx` | `ui-chats-calls.md` | daemon `teams/services/call-broker.service.ts` |
 | Cards: approvals, questions, show_ui, artifacts, shells | `chats/approval-card.tsx`, `chats/artifact-frame.tsx`, `chats/a2ui-surface.tsx` | `ui-chats-cards.md` | daemon `mcp/tools/` |
-| Composer chips, model settings, run configurations | `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |
+| Composer chips, model settings, saved setups | `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |
 | Pull requests, the Changes review, stage progress | `chats/use-thread-pull-requests.ts`, `chats/changes-review-dialog.tsx` | `ui-chats-pull-requests.md` | main `git-changes.ts`, `pull-requests.ts` |
 | Inspector, shelf, browser pane, the manager, the Inbox | `chats/thread-inspector.tsx`, `chats/composer-shelf.tsx`, `command-center/inbox-host.tsx`, `command-center/manager-pane.tsx` | `ui-chats-layout.md` | daemon `command-center/` |
-| Chat list, unread, notifications, title bar, phone shell | `chats/chat-list-item.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts`, `App.tsx` | `apps/ui/AGENTS.md` | main `notifications/` |
+| Sections, their menus, phone tabs, addresses | `components/nav-rail.tsx`, `components/section-column.tsx`, `components/section-tabs.tsx`, `routing.ts`, `App.tsx` | `apps/ui/AGENTS.md` → _Renderer shell_ | |
+| Chat list, unread, notifications, title bar, phone shell | `chats/chat-list-item.tsx`, `chats/chat-list-menu.tsx`, `chats/waiting.ts`, `notifications/run-notifications.ts`, `App.tsx` | `apps/ui/AGENTS.md` | main `notifications/` |
 | Agents page, import and export | `agents/agents-page.tsx` | `ui-teams.md`, `agents-library.md` | daemon `agent-library/` |
 | Teams page | `teams/Teams.tsx`, `teams/team-page.tsx`, `teams/team-file.ts` | `ui-teams.md` | daemon `teams/` |
 | Settings pages, Knowledge | `settings/Settings.tsx`, `knowledge/Knowledge.tsx` | `ui-settings.md` | main `settings.ts` |
@@ -80,12 +81,12 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 | A merge pressed in Geniro, written into its thread | `pull-requests/services/pull-request-follow.service.ts` (`merged`) | `daemon-pull-requests.md` → _Following_ | main `pull-request-merge.ts`; ui `chats/use-pull-request-merge.tsx`, `chats/merge-pull-request-dialog.tsx` |
 | Projects, the board, the autopilot | `projects/services/projects.service.ts`, `projects/services/project-queue.service.ts`, `tasks/services/` | `daemon-projects-tasks.md` | main `autopilot-conductor.ts` |
 | Epics: a plan, its approval, the check of the whole | `tasks/services/epics.service.ts`, `tasks/utils/epic-phase.ts`, `tasks/utils/epic-brief.ts` | `daemon-projects-tasks.md` → _Epics_ | daemon `mcp/tools/plan-epic/`, `mcp/tools/report-epic-check/`; main `task-run-start.ts` |
-| Scheduled tasks | `schedules/` | `daemon-schedules.md` | main `schedule-conductor.ts` |
+| Scheduled tasks | `schedules/` | `daemon-schedules.md` | ui `scheduled/`, a tab of `tasks/Tasks.tsx`; main `schedule-conductor.ts` |
 | Dictation | `speech/` | `daemon-speech.md` | ui `dictation/`, `chats/message-composer.tsx`, `settings/voice.tsx`; main `speech-model/`, `microphone-access.ts` |
 | Memory, knowledge, lessons, search by meaning | `memory/`, `knowledge/`, `lessons/`, `embeddings/` | `daemon-memory.md`, `daemon-knowledge.md`, `daemon-lessons.md`, `daemon-embeddings.md` | ui `settings/` |
-| Suggested replies: the user's likely next message | `suggested-replies/`, `agents/services/thread-excerpt.service.ts` | `daemon-suggested-replies.md` | ui `chats/use-suggested-reply.ts`, `chats/suggested-reply.tsx`, `settings/suggested-replies-settings.tsx`, `settings/suggested-replies-rows.tsx` (Settings and onboarding), `onboarding/tour-scenes/chats.tsx`; main `suggested-replies-config-push.ts` |
+| Suggested replies: the user's likely next message | `suggested-replies/`, `agents/services/thread-excerpt.service.ts` | `daemon-suggested-replies.md` | ui `chats/use-suggested-reply.ts`, `chats/suggested-reply.tsx`, `settings/suggested-replies-settings.tsx`, `settings/suggested-replies-rows.tsx`, `onboarding/tour-scenes/chats.tsx`; main `suggested-replies-config-push.ts` |
 | Thread, team and system analysis | `system-analysis/`, `mcp/tools/read-analyzed-thread/` | `daemon-thread-analysis.md` | ui `components/recommendations-card.tsx` |
-| Stats and usage figures | `stats/` | `daemon-stats.md` | ui `stats/` |
+| Usage (Settings → Usage) and its figures | `stats/` | `daemon-stats.md` | ui `stats/` |
 | Geniro's MCP registry, its gateway and sign-in | `mcp-registry/` | `mcp-registry.md` | ui `mcp/` (the page), `settings/mcp-*`, `settings/use-*mcp*` |
 | Share links | `shares/` | `shares.md` | |
 | Plugins that run by themselves: schedule, agent step, message to the manager, saved values | `plugins/services/plugin-schedule.service.ts`, `plugin-button-run.service.ts`, `plugin-steps.service.ts`, `plugin-messages.service.ts`, `plugin-items.service.ts` | `plugins.md`, `network-constraints.md` items 9 and 10 | `agents/adapters/` (`runStep`), `mcp-registry/services/mcp-gateway.service.ts`; ui `chats/plugin-message-card.tsx`, `chats/plugin-schedule.tsx`, `chats/plugin-steps.tsx`, `notifications/use-plugin-notifications.ts`; main `schedule-conductor.ts` |

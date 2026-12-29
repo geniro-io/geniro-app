@@ -29,6 +29,11 @@ const ROWS: readonly (ManagerRowView | null)[] = [
   null,
   { run: managerRun({}), agentLabel: 'Claude', need: null },
   {
+    run: managerRun({ agentId: 'ada', workerName: 'Ada · Planner' }),
+    agentLabel: 'Ada · Planner',
+    need: null,
+  },
+  {
     run: managerRun({ status: 'running' }),
     agentLabel: 'Claude',
     need: null,

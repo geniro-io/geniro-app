@@ -123,19 +123,19 @@ describe('a replacement’s change entries', () => {
     )!;
     expect(head.getAttribute('aria-expanded')).toBe('true');
     expect(reviewer.textContent).toContain(
-      'Approval: Runs without asking → Asks first',
+      'Permissions: Runs without asking → Asks first',
     );
 
     click(head);
     expect(head.getAttribute('aria-expanded')).toBe('false');
     expect(reviewer.textContent).not.toContain(
-      'Approval: Runs without asking → Asks first',
+      'Permissions: Runs without asking → Asks first',
     );
 
     click(head);
     expect(head.getAttribute('aria-expanded')).toBe('true');
     expect(reviewer.textContent).toContain(
-      'Approval: Runs without asking → Asks first',
+      'Permissions: Runs without asking → Asks first',
     );
   });
 

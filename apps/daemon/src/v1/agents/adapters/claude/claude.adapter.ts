@@ -219,6 +219,7 @@ import {
   CLAUDE_USER_DATA_TMP_DIR_NAME,
   claudeMcpOutputLimitChars,
 } from './claude.const';
+import { CLAUDE_MARK } from './claude.mark';
 import type { ClaudeAdapterOptions, ClaudeModeProbe } from './claude.types';
 import {
   CLAUDE_UNPROBED_VERDICT,
@@ -443,6 +444,7 @@ export class ClaudeAdapter extends AgentAdapter {
           'Model is configurable per member (empty = the CLI default).',
         ],
         icon: 'bot',
+        mark: CLAUDE_MARK,
       },
       lightModel: CLAUDE_LIGHT_MODEL,
       /**
@@ -2374,7 +2376,7 @@ export class ClaudeAdapter extends AgentAdapter {
         ...failed(
           'failed',
           dialogue.servers === null
-            ? 'Claude did not say which MCP servers it has'
+            ? 'Claude did not say which connections it has'
             : stdout === null
               ? 'Claude gave no answer in time'
               : 'Claude stopped before it answered',
@@ -2742,7 +2744,7 @@ export class ClaudeAdapter extends AgentAdapter {
     let refusal: string | null = null;
     const changed = await this.rewriteHomeConfig(
       file,
-      'editing its MCP servers',
+      'editing its connections',
       (config) => {
         const section = readMcpServersKey(config, CLAUDE_MCP_SERVERS_KEY, file);
         if (!section.ok) {

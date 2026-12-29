@@ -12,12 +12,11 @@ import { formatRelativeTime } from '../chats/relative-time';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { CopyButton } from '../components/copy-button';
 import { EmptyState } from '../components/empty-state';
-import { ErrorText } from '../components/error-text';
 import { FormErrorSlot } from '../components/form-error-slot';
 import { LiveInput } from '../components/live-text-fields';
 import { useLiveValueFact, useOwnLiveValue } from '../components/live-value';
 import { DataState } from '../components/load-state';
-import { SettingsGroup } from '../components/settings-group';
+import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import {
   SettingsList,
   SettingsPanel,
@@ -30,9 +29,9 @@ import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
-import { ON_YOUR_MAC } from '../remote/on-your-mac';
 import { isGuestDevice } from '../remote/remote-session';
-import { REMOTE_ACCESS_SETTINGS } from './catalog/remote-access';
+import { ACCESS_KEYS_HELP, ACCESS_KEYS_SETTINGS } from './catalog/access-keys';
+import { settingRow } from './settings-catalog';
 
 const RIGHT_WORDS: Record<AccessKeyRight, string> = {
   read: 'Read',
@@ -48,7 +47,7 @@ const RIGHT_NOTES: Record<AccessKeyRight, string> = {
 };
 
 /**
- * Settings → Remote access → Access keys: what programs of the user's own hold
+ * Settings → Access keys: what programs of the user's own hold
  * to use chats here. A paired phone lists and revokes, and makes none.
  */
 export function AccessKeys({
@@ -82,8 +81,6 @@ export function AccessKeys({
       type="button"
       size="sm"
       variant="outline"
-      disabled={guest}
-      caption={guest ? ON_YOUR_MAC : undefined}
       onClick={() => setCreating(true)}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />
       New key
@@ -91,64 +88,54 @@ export function AccessKeys({
   );
 
   return (
-    <div data-setting-id={REMOTE_ACCESS_SETTINGS.accessKeys.id}>
+    <SettingsGroups>
       <SettingsGroup
-        title={REMOTE_ACCESS_SETTINGS.accessKeys.label}
-        count={
-          state === null || state.keys.length === 0 ? null : state.keys.length
-        }
-        help={REMOTE_ACCESS_SETTINGS.accessKeys.hint}
-        actions={state !== null && state.keys.length > 0 ? newKey : undefined}>
+        title={ACCESS_KEYS_SETTINGS.keys.label}
+        settingId={ACCESS_KEYS_SETTINGS.keys.id}
+        help={ACCESS_KEYS_HELP.map((paragraph) => (
+          <p key={paragraph}>{paragraph}</p>
+        ))}
+        actions={
+          !guest && state !== null && state.keys.length > 0 ? newKey : undefined
+        }>
         <DataState
           what="access keys"
           data={state}
           error={readError}
           loading="Loading access keys…"
           onRetry={read}>
-          {({ keys, url, problem, commandFolder }) =>
+          {({ keys }) =>
             keys.length === 0 ? (
               <SettingsPanel>
                 <EmptyState
                   icon={<KeyRound className="size-[18px]" />}
                   heading="No access keys yet"
-                  actions={newKey}>
+                  actions={guest ? undefined : newKey}>
                   Your own programs and scripts use chats here with a key.
                 </EmptyState>
               </SettingsPanel>
             ) : (
-              <div className="flex flex-col gap-[10px]">
-                <SettingsList aria-label="Access keys">
-                  {keys.map((key) => (
-                    <KeyRow
-                      key={key.id}
-                      accessKey={key}
-                      onRevoke={() => setRevoking(key)}
-                    />
-                  ))}
-                </SettingsList>
-                {problem === null && url === null ? null : (
-                  <SettingsPanel>
-                    {problem === null ? null : (
-                      <SettingsPanelRow layout="block">
-                        <ErrorText>{problem}</ErrorText>
-                      </SettingsPanelRow>
-                    )}
-                    {url === null ? null : (
-                      <CopyLine label="Address on this Mac" text={url} />
-                    )}
-                    {commandFolder === null ? null : (
-                      <CopyLine
-                        label="For the geniro command, add to ~/.zshrc"
-                        text={`export PATH="$PATH:${commandFolder}"`}
-                      />
-                    )}
-                  </SettingsPanel>
-                )}
-              </div>
+              <SettingsList aria-label="Access keys">
+                {keys.map((key) => (
+                  <KeyRow
+                    key={key.id}
+                    accessKey={key}
+                    onRevoke={() => setRevoking(key)}
+                  />
+                ))}
+              </SettingsList>
             )
           }
         </DataState>
+        {guest && state !== null ? (
+          <p className="m-0 px-[14px] text-[12.5px] leading-[1.45] text-muted-foreground max-sm:text-[13px]">
+            New keys are made in Geniro on your Mac.
+          </p>
+        ) : null}
       </SettingsGroup>
+      {guest || state === null || state.keys.length === 0 ? null : (
+        <ForPrograms state={state} />
+      )}
       {creating ? (
         <NewKeyDialog onCreated={setState} onClose={() => setCreating(false)} />
       ) : null}
@@ -162,7 +149,40 @@ export function AccessKeys({
           onClose={() => setRevoking(null)}
         />
       )}
-    </div>
+    </SettingsGroups>
+  );
+}
+
+/** Where a program finds this Geniro, and the line that puts the command in a terminal. */
+function ForPrograms({
+  state: { url, problem, commandFolder },
+}: {
+  state: AccessKeysState;
+}): React.JSX.Element | null {
+  if (url === null && problem === null) {
+    return null;
+  }
+  return (
+    <SettingsGroup title="For your programs">
+      <SettingsPanel>
+        <SettingsPanelRow
+          {...settingRow(ACCESS_KEYS_SETTINGS.address)}
+          layout="block"
+          error={problem ?? undefined}>
+          {url === null ? null : <Code text={url} label="Copy the address" />}
+        </SettingsPanelRow>
+        {commandFolder === null ? null : (
+          <SettingsPanelRow
+            {...settingRow(ACCESS_KEYS_SETTINGS.command)}
+            layout="block">
+            <Code
+              text={`export PATH="$PATH:${commandFolder}"`}
+              label="Copy the line"
+            />
+          </SettingsPanelRow>
+        )}
+      </SettingsPanel>
+    </SettingsGroup>
   );
 }
 
@@ -174,21 +194,18 @@ function KeyRow({
   onRevoke: () => void;
 }): React.JSX.Element {
   return (
-    <li data-slot="access-key-row" className="min-h-row px-[14px] py-[9px]">
-      <Row gap={2.5}>
-        <span
-          aria-hidden="true"
-          className="flex size-[28px] shrink-0 items-center justify-center rounded-[7px] bg-accent text-muted-foreground">
-          <KeyRound className="size-[14px]" />
-        </span>
+    <li data-slot="access-key-row">
+      <Row
+        gap={3}
+        className="min-h-[54px] px-[14px] py-[8px] max-sm:min-h-[60px]">
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <RowText
             wrapOnPhone
             title={name}
-            className="block text-[13px] font-medium">
+            className="block text-[13px] font-medium max-sm:text-[15px]">
             {name}
           </RowText>
-          <RowText className="block text-[12px] text-muted-foreground">
+          <RowText className="block text-[12.5px] text-muted-foreground max-sm:text-[13px]">
             {RIGHT_WORDS[right]} ·{' '}
             {lastUsedAt === null
               ? 'never used'
@@ -197,32 +214,15 @@ function KeyRow({
         </div>
         <Button
           type="button"
-          variant="ghost"
+          variant="secondary"
           size="sm"
+          className="shrink-0 max-sm:h-touch"
           aria-label={`Revoke ${name}`}
           onClick={onRevoke}>
           Revoke
         </Button>
       </Row>
     </li>
-  );
-}
-
-/** A line for a terminal or a program's settings, with its copy button. */
-function CopyLine({
-  label,
-  text,
-}: {
-  label: string;
-  text: string;
-}): React.JSX.Element {
-  return (
-    <SettingsPanelRow layout="block">
-      <div className="flex min-w-0 flex-col gap-[6px]">
-        <span className="text-[12.5px] text-muted-foreground">{label}</span>
-        <Code text={text} label={`Copy: ${label}`} />
-      </div>
-    </SettingsPanelRow>
   );
 }
 
@@ -234,7 +234,7 @@ function Code({
   label: string;
 }): React.JSX.Element {
   return (
-    <span className="flex min-w-0 items-center gap-[6px] rounded-md bg-accent py-[4px] pr-[4px] pl-[10px]">
+    <span className="flex w-full min-w-0 items-center gap-[6px] rounded-md bg-accent py-[4px] pr-[4px] pl-[10px]">
       <code title={text} className="type-mono min-w-0 flex-1 truncate">
         {text}
       </code>

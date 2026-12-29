@@ -10,7 +10,6 @@ import {
 import { SaveState } from '../components/save-state';
 import { Button } from '../components/ui/button';
 import { ValueRow, ValueRows } from '../components/ui/value-row';
-import { StageJourney } from './stage-journey';
 import { TeamPage } from './team-page';
 
 const MEMBERS = [
@@ -62,33 +61,6 @@ function Rows(): React.JSX.Element {
   );
 }
 
-function Stages(): React.JSX.Element {
-  return (
-    <StageJourney
-      stages={[
-        {
-          id: 'build',
-          title: 'Build',
-          goal: 'Green',
-          responsible: ['linus'],
-          next: ['ship'],
-        },
-        {
-          id: 'ship',
-          title: 'Ship',
-          goal: 'Merged',
-          responsible: ['ada'],
-        },
-      ]}
-      members={MEMBERS}
-      triggerMemberId="ada"
-      onPickTrigger={() => {}}
-      onOpenStage={() => {}}
-      onAddStage={() => {}}
-    />
-  );
-}
-
 const ACTIONS = (
   <>
     <Button
@@ -111,6 +83,7 @@ const meta = {
     title: 'Dev Team',
     saveState: <SaveState state="saved" />,
     onBack: () => {},
+    onUp: () => {},
     onCloseSection: () => {},
     headerActions: ACTIONS,
     children: null,
@@ -128,5 +101,13 @@ export const Default: Story = { args: { children: <Rows /> } };
 
 /** One section of the team, a page of its own under the team's name. */
 export const Section: Story = {
-  args: { section: 'stages', children: <Stages /> },
+  args: {
+    section: 'instructions',
+    children: (
+      <ValueRows>
+        <ValueRow label="Code style" value="Every agent" />
+        <ValueRow label="Pull requests" value="Ada" />
+      </ValueRows>
+    ),
+  },
 };

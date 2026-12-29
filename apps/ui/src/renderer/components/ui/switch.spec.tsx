@@ -96,7 +96,7 @@ describe('Switch geometry', () => {
     });
   });
 
-  it('gives every switch a 40px press box on a phone, its track drawn at its own size', () => {
+  it('gives every switch a 44px press box on a phone, its track drawn at its own size', () => {
     const { root, container: host } = openRoot();
     act(() => {
       root.render(

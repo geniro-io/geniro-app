@@ -1,10 +1,9 @@
 import {
   NOTIFICATION_EVENTS,
   type NotificationActivation,
-  type NotificationLogState,
-  type NotificationRecord,
-  type NotificationWithheldReason,
+  type NotificationPermissionState,
   type RunNotification,
+  type RunNotificationKind,
   type Settings,
 } from '../../shared/contracts';
 import {
@@ -14,7 +13,10 @@ import {
 } from '../../shared/search-model';
 import type { BrowserDownload } from '../browser/browser-sessions';
 import { type PresentedWindow, raiseWindow } from '../headless';
-import { appNotificationLog, type NotificationLog } from './notification-log';
+import {
+  appPermissionAnswer,
+  type PermissionAnswer,
+} from './notification-permission';
 import { electronNotifier, type Notifier, type PostedBanner } from './notifier';
 
 /**
@@ -58,7 +60,7 @@ export interface NotificationTarget {
 
 const SEARCH_MODEL_ACTIVATION: NotificationActivation = {
   kind: 'settings',
-  section: 'search',
+  section: 'knowledge',
 };
 
 type NotificationSwitches = Pick<
@@ -68,18 +70,14 @@ type NotificationSwitches = Pick<
 
 /** One banner a caller wants on screen. */
 interface Banner {
-  kind: NotificationRecord['kind'];
-  runId: string | null;
+  kind: RunNotificationKind | 'search-model' | 'download' | 'test';
   title: string;
   body: string;
   watched?: true;
 }
 
-/** A banner that went out: it can be taken back, and the log told so. */
-interface SentBanner {
-  banner: PostedBanner;
-  recordId: number;
-}
+/** Why Geniro posted nothing: the main switch, the event's own switch, the thread on screen, or no notification service. */
+type WithheldReason = 'off' | 'event-off' | 'watching' | 'unsupported';
 
 function eventSwitchedOff(
   kind: Banner['kind'],
@@ -106,17 +104,20 @@ export class NotificationService {
    * run: the renderer withdraws a run's banner as soon as the run goes back to
    * work, so a second one is only ever posted after the first is gone.
    */
-  private readonly retractable = new Map<string, SentBanner>();
+  private readonly retractable = new Map<string, PostedBanner>();
 
   constructor(
     private readonly readSettings: () => NotificationSwitches,
     private readonly notifier: Notifier = electronNotifier,
-    private readonly log: NotificationLog = appNotificationLog,
+    private readonly permission: PermissionAnswer = appPermissionAnswer,
   ) {}
 
-  /** What Settings → General → Notifications says about the recent ones. */
-  readLog(): NotificationLogState {
-    return { supported: this.notifier.isSupported(), ...this.log.read() };
+  /** What Settings → Notifications says of the macOS permission. */
+  readPermission(): NotificationPermissionState {
+    return {
+      supported: this.notifier.isSupported(),
+      verdict: this.permission.read(),
+    };
   }
 
   /**
@@ -139,7 +140,6 @@ export class NotificationService {
       this.show(
         {
           kind: notification.kind,
-          runId: notification.runId === '' ? null : notification.runId,
           title: notification.title,
           body: notification.body,
           watched: notification.watched,
@@ -151,22 +151,19 @@ export class NotificationService {
   }
 
   announceDownload(download: BrowserDownload, onReveal: () => void): void {
-    const show = (title: string): SentBanner | null =>
+    const show = (title: string): PostedBanner | null =>
       this.show(
-        { kind: 'download', runId: null, title, body: download.name },
+        { kind: 'download', title, body: download.name },
         onReveal,
         null,
       );
-    let running: SentBanner | null = null;
+    let running: PostedBanner | null = null;
     const slow = setTimeout(() => {
       running = show('Downloading');
     }, DOWNLOAD_NOTICE_MS);
     void download.done.then((state) => {
       clearTimeout(slow);
-      if (running !== null) {
-        running.banner.close();
-        this.log.withdrawn(running.recordId);
-      }
+      running?.close();
       if (state !== 'cancelled') {
         show(state === 'completed' ? 'Downloaded' : 'Download failed');
       }
@@ -174,7 +171,7 @@ export class NotificationService {
   }
 
   /**
-   * The banner for a download that failed while Settings → Search was not on
+   * The banner for a download that failed while Settings → Knowledge and search was not on
    * screen. A click opens that page, not a chat. Gated by the same switch as
    * every other banner.
    */
@@ -186,7 +183,6 @@ export class NotificationService {
       this.show(
         {
           kind: 'search-model',
-          runId: null,
           title: SEARCH_MODEL_FAILED_TITLE,
           body: SEARCH_MODEL_FAILURE_SENTENCES[reason],
         },
@@ -196,7 +192,7 @@ export class NotificationService {
     );
   }
 
-  private withheldReason(asked: Banner): NotificationWithheldReason | null {
+  private withheldReason(asked: Banner): WithheldReason | null {
     const settings = this.readSettings();
     if (!settings.notificationsEnabled) {
       return 'off';
@@ -210,32 +206,24 @@ export class NotificationService {
     return this.notifier.isSupported() ? null : 'unsupported';
   }
 
-  /** The one path every banner takes: the switches, the platform gate, the post, the log and the withdrawable bookkeeping. */
+  /** The one path every banner takes: the switches, the platform gate, the post and the withdrawable bookkeeping. */
   private show(
     asked: Banner,
     onClick: () => void,
     retractKey: string | null,
-  ): SentBanner | null {
-    const { kind, runId, title, body } = asked;
-    const reason = this.withheldReason(asked);
-    const recordId = this.log.add({
-      kind,
-      runId,
-      title,
-      outcome: reason === null ? 'posted' : 'withheld',
-      reason,
-    });
-    if (reason !== null) {
+  ): PostedBanner | null {
+    const { title, body } = asked;
+    if (this.withheldReason(asked) !== null) {
       return null;
     }
     try {
-      const banner = this.notifier.post(
+      const banner: PostedBanner = this.notifier.post(
         { title, body },
         () => {
           // A clicked banner has left the screen: nothing is left to withdraw.
           if (
             retractKey !== null &&
-            this.retractable.get(retractKey)?.recordId === recordId
+            this.retractable.get(retractKey) === banner
           ) {
             this.retractable.delete(retractKey);
           }
@@ -243,7 +231,7 @@ export class NotificationService {
         },
         (outcome) => {
           this.lastOutcome = outcome;
-          this.log.answered(recordId, outcome);
+          this.permission.answered(outcome);
           if (!outcome.shown) {
             // The one failure mode this app could not previously see. Logged
             // AND kept: the log is gone in a packaged Finder launch, and the
@@ -255,13 +243,12 @@ export class NotificationService {
           }
         },
       );
-      const sent = { banner, recordId };
       if (retractKey !== null) {
-        this.retractable.set(retractKey, sent);
+        this.retractable.set(retractKey, banner);
       }
-      return sent;
+      return banner;
     } catch (err) {
-      this.log.answered(recordId, {
+      this.permission.answered({
         shown: false,
         error: err instanceof Error ? err.message : String(err),
       });
@@ -279,14 +266,13 @@ export class NotificationService {
    * posted, already clicked, already withdrawn, or posted as final.
    */
   retract(runId: string): void {
-    const sent = this.retractable.get(runId);
-    if (sent === undefined) {
+    const banner = this.retractable.get(runId);
+    if (banner === undefined) {
       return;
     }
     this.retractable.delete(runId);
-    this.log.withdrawn(sent.recordId);
     try {
-      sent.banner.close();
+      banner.close();
     } catch (err) {
       // Same reason as `post`: the renderer awaits the IPC call behind this.
       console.error('[ui] withdrawing a notification failed:', err);
@@ -318,7 +304,6 @@ export class NotificationService {
   }> {
     const test: Banner = {
       kind: 'test',
-      runId: null,
       title: 'Geniro',
       body: 'Notifications are working — this is what a finished turn looks like.',
     };

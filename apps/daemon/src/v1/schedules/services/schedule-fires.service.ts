@@ -433,7 +433,7 @@ export class ScheduleFiresService {
     if (!stillApproved(fire, schedule)) {
       throw await this.refuseLapsed(fire);
     }
-    const at = scheduleTimeLabel(fire.dueAt);
+    const at = scheduleTimeLabel(fire.dueAt, input.twelveHourClock ?? false);
     const place =
       input.branch === null ? 'project folder' : `branch ${input.branch}`;
     let runId: string;

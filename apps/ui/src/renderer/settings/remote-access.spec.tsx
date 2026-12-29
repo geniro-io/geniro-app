@@ -169,20 +169,20 @@ describe('RemoteAccess', () => {
       'Port 47616 is already in use and no fallback was free.',
     );
     // Still nothing to copy or scan — there is no link to show.
-    expect(container.textContent).not.toContain('Pairing code');
+    expect(container.textContent).not.toContain('Pair a phone');
   });
 
   it('shows both links, the QR for the primary one, the code and its devices once listening', async () => {
     geniro.getRemoteAccess.mockResolvedValue(LISTENING);
     await mount();
-    expect(container.textContent).toContain('http://geniro-mac.local:47616');
-    expect(container.textContent).toContain('http://192.168.1.42:47616');
+    expect(container.textContent).toContain('geniro-mac.local:47616');
+    expect(container.textContent).toContain('192.168.1.42:47616');
     // The QR is labelled with a fixed instruction rather than the URL, so the
     // encoded VALUE is what pins which link it is — the primary (.local) one,
     // never the fallback.
     const qr = container.querySelector('svg[role="img"]')!;
     expect(qr.getAttribute('aria-label')).toBe(
-      'Scan to open this device’s link on your phone',
+      'Scan to open Geniro on your phone',
     );
     const primaryPath = qrPathFor('http://geniro-mac.local:47616');
     const fallbackPath = qrPathFor('http://192.168.1.42:47616');
@@ -190,6 +190,7 @@ describe('RemoteAccess', () => {
     expect(qr.querySelector('path')!.getAttribute('d')).not.toBe(fallbackPath);
     expect(container.textContent).toContain('482 917');
     expect(container.textContent).toContain('iPhone — Safari');
+    expect(container.textContent).toContain('Pair a phone');
   });
 
   it('lists the first five paired devices and the rest behind Show all', async () => {
@@ -263,7 +264,7 @@ describe('RemoteAccess', () => {
     });
     await mount();
     const regenerate = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('New code'),
+      b.textContent?.includes('New number'),
     )!;
     await act(async () => {
       regenerate.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -277,7 +278,7 @@ describe('RemoteAccess', () => {
   // A paired device is never sent the code (`redactRemoteAccessForRemote`),
   // so its reply to Regenerate is indistinguishable from the state before the
   // press. Reported from a phone as "nothing happens".
-  it('on a paired device, says where the code is instead of "No code yet"', async () => {
+  it('on a paired device, says where the number is instead of "No number yet"', async () => {
     const REDACTED = {
       ...LISTENING,
       pairingCode: null,
@@ -286,17 +287,14 @@ describe('RemoteAccess', () => {
     geniro.getRemoteAccess.mockResolvedValue(REDACTED);
     geniro.regenerateRemotePairingCode.mockResolvedValue(REDACTED);
     await mount({ remote: true });
-    expect(container.textContent).not.toContain('No code yet');
+    expect(container.textContent).not.toContain('No number yet');
     expect(
       container.querySelector('[data-slot="pairing-code-elsewhere"]')
         ?.textContent,
-    ).toBe('Shown on your computer');
-    expect(container.textContent).toContain(
-      'A paired device is never sent the code.',
-    );
+    ).toBe('Its number is in Geniro on your Mac.');
 
     const regenerate = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('New code'),
+      b.textContent?.includes('New number'),
     )!;
     await act(async () => {
       regenerate.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -306,7 +304,7 @@ describe('RemoteAccess', () => {
     expect(
       container.querySelector('[data-slot="pairing-code-elsewhere"]')
         ?.textContent,
-    ).toBe('New code is on your computer’s screen');
+    ).toBe('The new number is on your Mac’s screen.');
   });
 
   it('shows a server’s owner the code to type on a phone', async () => {
@@ -318,7 +316,6 @@ describe('RemoteAccess', () => {
     await mount({ remote: true });
 
     expect(container.textContent).toContain('482 917');
-    expect(container.textContent).toContain('A new device types this.');
     expect(container.textContent).not.toContain('Run geniro pair');
   });
 
@@ -338,38 +335,158 @@ describe('RemoteAccess', () => {
 
     expect(container.textContent).toContain('Ann’s Mac');
     expect(
-      [...container.querySelectorAll('button[aria-label^="Revoke"]')].map(
+      [...container.querySelectorAll('button[aria-label^="Remove"]')].map(
         (button) => button.getAttribute('aria-label'),
       ),
-    ).toEqual(['Revoke iPhone — Safari']);
+    ).toHaveLength(1);
   });
 
-  it('on the desktop, an absent code still reads "No code yet"', async () => {
+  it('on the desktop, an absent number still reads "No number yet"', async () => {
     geniro.getRemoteAccess.mockResolvedValue({
       ...LISTENING,
       pairingCode: null,
       pairingCodeExpiresAt: null,
     });
     await mount();
-    expect(container.textContent).toContain('No code yet');
+    expect(container.textContent).toContain('No number yet');
     expect(
       container.querySelector('[data-slot="pairing-code-elsewhere"]'),
     ).toBeNull();
   });
 
-  it('revokes the pressed device by its id and redraws the device list', async () => {
+  it('asks before removing a device, then revokes the pressed one by its id and redraws the list', async () => {
     geniro.getRemoteAccess.mockResolvedValue(LISTENING);
     geniro.revokeRemoteDevice.mockResolvedValue({ ...LISTENING, devices: [] });
     await mount();
-    const revoke = container.querySelector(
-      'button[aria-label="Revoke iPhone — Safari"]',
+    const remove = container.querySelector(
+      'button[aria-label="Remove iPhone — Safari"]',
     ) as HTMLButtonElement;
-    await act(async () => {
-      revoke.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
+    await act(async () => remove.click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Remove iPhone — Safari?',
+    );
+    expect(geniro.revokeRemoteDevice).not.toHaveBeenCalled();
+    await act(async () =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ]
+        .find((button) => button.textContent?.trim() === 'Remove')!
+        .click(),
+    );
     expect(geniro.revokeRemoteDevice).toHaveBeenCalledWith('device-1');
     expect(container.textContent).toContain('No device has paired yet');
+  });
+
+  it('keeps the device when the question to remove it is cancelled', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    await mount();
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Remove iPhone — Safari"]',
+        )!
+        .click(),
+    );
+    await act(async () =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ]
+        .find((button) => button.textContent?.trim() === 'Cancel')!
+        .click(),
+    );
+
+    expect(geniro.revokeRemoteDevice).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('iPhone — Safari');
+  });
+});
+
+describe('RemoteAccess — the paired devices', () => {
+  // The gateway keeps the first 120 characters of what the browser calls itself.
+  const BROWSERS: readonly (readonly [string, string])[] = [
+    [
+      'iPhone',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    ],
+    [
+      'iPad',
+      'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    ],
+    [
+      'Android phone',
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+    ],
+    [
+      'Android tablet',
+      'Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    ],
+    [
+      'Mac',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+    ],
+    [
+      'Windows PC',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    ],
+    [
+      'Device',
+      'Mozilla/5.0 (PlayStation; PlayStation 5/2.26) AppleWebKit/605.1.15',
+    ],
+    ['Living room tablet', 'Living room tablet'],
+  ];
+  const devicesOf = (labels: readonly string[]): RemoteAccessState => ({
+    ...LISTENING,
+    devices: labels.map((label, index) => ({
+      ...LISTENING.devices[0]!,
+      id: `device-${index}`,
+      label: label.slice(0, 120),
+    })),
+  });
+  const rows = (): HTMLElement[] => [
+    ...container.querySelectorAll<HTMLElement>(
+      '[data-slot="remote-device-row"]',
+    ),
+  ];
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(BROWSERS)('names a device in words: %s', async (word, label) => {
+    geniro.getRemoteAccess.mockResolvedValue(devicesOf([label]));
+    await mount();
+
+    const [row] = rows();
+    expect(row!.querySelector('button')!.getAttribute('aria-label')).toBe(
+      `Remove ${word}`,
+    );
+    expect(row!.textContent).not.toContain('Mozilla');
+  });
+
+  it('marks the device the page is open on as This device, and never shows it the number', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ paired: true, deviceId: 'device-1' }),
+        }),
+      ),
+    );
+    geniro.getRemoteAccess.mockResolvedValue(
+      devicesOf(['Living room tablet', 'Kitchen phone']),
+    );
+    await mount({ remote: true });
+    await act(async () => undefined);
+
+    expect(rows()[1]!.textContent).toContain('This device');
+    expect(rows()[0]!.textContent).not.toContain('This device');
+    expect(container.textContent).not.toContain('482 917');
+    expect(container.textContent).not.toContain('482917');
+    expect(container.querySelector('svg[role="img"]')).toBeNull();
   });
 });
 
@@ -388,7 +505,7 @@ describe('RemoteAccess — turning it off', () => {
   const error = (): string | null | undefined =>
     container.querySelector('[data-slot="remote-access-error"]')?.textContent;
   const UNCONFIRMED =
-    'Your Mac isn’t answering, so remote access may still be on. Geniro checks again when it answers.';
+    'Your Mac isn’t answering, so phone access may still be on. Geniro checks again when it answers.';
 
   beforeEach(() => {
     geniro.getRemoteAccess.mockResolvedValue(LISTENING);
@@ -477,7 +594,7 @@ describe('RemoteAccess — turning it off', () => {
       window.dispatchEvent(new Event('online'));
     });
     expect(toggle().getAttribute('aria-checked')).toBe('true');
-    expect(error()).toBe('Your Mac answers again: remote access is on.');
+    expect(error()).toBe('Your Mac answers again: phone access is on.');
   });
 
   it('stops waiting for a Mac that never answers, and keeps asking past the ordinary poll', async () => {
@@ -502,7 +619,7 @@ describe('RemoteAccess — turning it off', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
       });
-      expect(error()).toBe('Your Mac answers again: remote access is on.');
+      expect(error()).toBe('Your Mac answers again: phone access is on.');
     } finally {
       vi.useRealTimers();
     }
@@ -519,10 +636,13 @@ describe('RemoteAccess — turning it off', () => {
     expect(toggle().getAttribute('aria-checked')).toBe('true');
     expect(toggle().disabled).toBe(false);
     expect(error()).toBe('refused');
-    const place = container.querySelector('[data-slot="remote-access-error"]');
-    expect(place?.className).toContain('absolute');
-    expect(place?.previousElementSibling?.textContent).toContain(
-      'This Mac listens for devices on your network.',
+    // The reason stands where the row's description was, so nothing below moves.
+    const line = container
+      .querySelector('[data-slot="remote-access-error"]')!
+      .closest('[data-slot="settings-panel-error"]');
+    expect(line).not.toBeNull();
+    expect(container.textContent).not.toContain(
+      'Turning it off disconnects this device.',
     );
     expect(onTurnedOff).not.toHaveBeenCalled();
   });
@@ -556,7 +676,7 @@ describe('RemoteAccess — the public address', () => {
   /** The panel's one button, whichever of its states it is in. */
   function tunnelButton(): HTMLButtonElement {
     const button = [...container.querySelectorAll('button')].find((el) =>
-      /Get an address|Close address|Cancel/.test(el.textContent ?? ''),
+      /Get a link|Close the link|Cancel/.test(el.textContent ?? ''),
     );
     if (!button) {
       throw new Error('expected the tunnel button to be rendered');
@@ -568,7 +688,7 @@ describe('RemoteAccess — the public address', () => {
     geniro.getRemoteAccess.mockResolvedValue(NOT_LISTENING);
     await mount();
     // A tunnel forwards to this listener, so there is nothing to publish.
-    expect(container.textContent).not.toContain('Get an address');
+    expect(container.textContent).not.toContain('Get a link');
   });
 
   it('opens an address on the press, and redraws from the one reply', async () => {
@@ -580,7 +700,7 @@ describe('RemoteAccess — the public address', () => {
 
     expect(geniro.startRemoteTunnel).toHaveBeenCalledOnce();
     expect(container.textContent).toContain(
-      'https://keyword-portsmouth.trycloudflare.com',
+      'keyword-portsmouth.trycloudflare.com',
     );
   });
 
@@ -591,12 +711,11 @@ describe('RemoteAccess — the public address', () => {
     const labels = [...container.querySelectorAll('svg[role="img"]')].map(
       (qr) => qr.getAttribute('aria-label'),
     );
-    expect(labels).toContain('Scan to open the public link on your phone');
+    expect(labels).toContain('Scan to open the link on your phone');
 
     const publicQr = [...container.querySelectorAll('svg[role="img"]')].find(
       (qr) =>
-        qr.getAttribute('aria-label') ===
-        'Scan to open the public link on your phone',
+        qr.getAttribute('aria-label') === 'Scan to open the link on your phone',
     )!;
     // Pins WHICH url is encoded — the tunnel's, never the `.local` one.
     expect(publicQr.querySelector('path')!.getAttribute('d')).toBe(
@@ -613,10 +732,10 @@ describe('RemoteAccess — the public address', () => {
 
     const warning = container.querySelector('[data-slot="tunnel-unchecked"]');
     expect(warning?.textContent).toContain(
-      'could not be verified from this Mac',
+      'This Mac could not check the link.',
     );
     expect(container.textContent).toContain(
-      'https://keyword-portsmouth.trycloudflare.com',
+      'keyword-portsmouth.trycloudflare.com',
     );
   });
 
@@ -630,7 +749,7 @@ describe('RemoteAccess — the public address', () => {
     expect(geniro.stopRemoteTunnel).toHaveBeenCalledOnce();
     expect(geniro.startRemoteTunnel).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain(
-      'https://keyword-portsmouth.trycloudflare.com',
+      'keyword-portsmouth.trycloudflare.com',
     );
   });
 
@@ -663,7 +782,7 @@ describe('RemoteAccess — the public address', () => {
 
     expect(geniro.stopRemoteTunnel).toHaveBeenCalledOnce();
     expect(geniro.startRemoteTunnel).not.toHaveBeenCalled();
-    expect(container.textContent).not.toContain('Starting a tunnel…');
+    expect(container.querySelector('[data-slot="tunnel-detail"]')).toBeNull();
   });
 
   it('keeps reading through a wait that outlasts the polling window', async () => {
@@ -680,7 +799,9 @@ describe('RemoteAccess — the public address', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
       });
-      expect(container.textContent).toContain('Starting a tunnel…');
+      expect(
+        container.querySelector('[data-slot="tunnel-detail"]')?.textContent,
+      ).toContain('cloudflared: lookup argotunnel.com');
 
       const before = geniro.getRemoteAccess.mock.calls.length;
       await act(async () => {
@@ -837,7 +958,7 @@ describe('RemoteAccess — staying current without a press', () => {
     });
 
     const regenerate = [...container.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('New code'),
+      b.textContent?.includes('New number'),
     )!;
     await act(async () => {
       regenerate.dispatchEvent(new MouseEvent('click', { bubbles: true }));

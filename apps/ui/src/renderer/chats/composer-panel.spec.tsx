@@ -5,6 +5,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { POINTER_GRACE_MS } from '../components/use-pointer-grace';
 import { ComposerPanel, type PanelPane } from './composer-panel';
 
@@ -58,6 +59,7 @@ function renderPanel(): HTMLDivElement {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -567,5 +569,39 @@ describe('ComposerPanel — a phone level that closes on a pick', () => {
     } finally {
       Reflect.deleteProperty(window, 'matchMedia');
     }
+  });
+});
+
+describe('ComposerPanel — a level on a phone', () => {
+  it('opens on a press alone, and the next opening starts at the first level whatever was touched as the sheet left', () => {
+    stubPhoneViewport();
+    ({ root, container } = openRoot());
+    const show = (open: boolean): void =>
+      act(() => {
+        root!.render(
+          <ComposerPanel
+            open={open}
+            onClose={() => undefined}
+            triggerRef={{ current: null }}
+            label="Composer"
+            panes={PANES}
+          />,
+        );
+      });
+    const title = (): string | null | undefined =>
+      document.querySelector('[data-slot="bottom-sheet-title"]')?.textContent;
+    const press = (): void => act(() => rowOf(document.body, 'effort').click());
+
+    show(true);
+    enter(rowOf(document.body, 'effort'), { x: 20, y: 20 });
+    expect(title()).toBe('Composer');
+    press();
+    expect(title()).toBe('Effort');
+
+    show(false);
+    enter(rowOf(document.body, 'effort'), { x: 30, y: 30 });
+    press();
+    show(true);
+    expect(title()).toBe('Composer');
   });
 });

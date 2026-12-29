@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ThemePair } from '../__stories__/sheet';
 import { LibraryGroup } from './library-group';
 
-const atlas = { name: 'Atlas', color: 'blue' as const };
+const atlas = { heading: 'Only in Atlas', color: 'blue' as const };
 
 const placeholder = (
   <div className="rounded-card border border-border p-4 text-[13px]">Cards</div>
@@ -35,7 +35,8 @@ export const Sheet: Story = {
         <LibraryGroup
           project={{
             ...atlas,
-            name: 'A project whose name is far longer than the column it sits in',
+            heading:
+              'Only in a project whose name is far longer than the column it sits in',
           }}>
           {placeholder}
         </LibraryGroup>

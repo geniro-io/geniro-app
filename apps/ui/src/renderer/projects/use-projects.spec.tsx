@@ -73,6 +73,22 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('useProjects', () => {
+  it('opens the next visit on what the last one read, then on what changed since', async () => {
+    listProjects.mockResolvedValue([aProject({ id: 'p1' })]);
+    mount(false);
+    await settle();
+    act(() => root?.unmount());
+
+    listProjects.mockResolvedValue([
+      aProject({ id: 'p1' }),
+      aProject({ id: 'p2' }),
+    ]);
+    mount(false);
+    expect(latest!.projects?.map(({ id }) => id)).toEqual(['p1']);
+    await settle();
+    expect(latest!.projects?.map(({ id }) => id)).toEqual(['p1', 'p2']);
+  });
+
   it('takes in its own write without a redraw, and the re-read it announces finds nothing new', async () => {
     const held = aProject({ id: 'p1', description: 'Old' });
     const written = aProject({

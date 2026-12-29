@@ -9,6 +9,8 @@ import { cn } from './ui/utils';
  * One primary action whose label names what it does, with a menu beside it
  * that picks what the button does next. Picking an item never runs it: it
  * changes the button, so the press that acts is always the visible label.
+ * Without a `value` the items are further actions of their own, and picking one
+ * runs it.
  */
 export function SplitButton({
   children,
@@ -26,11 +28,12 @@ export function SplitButton({
   label,
   title,
   className,
+  menuClassName,
 }: {
   children: React.ReactNode;
   groups: MenuGroup[];
   /** The item the button currently runs — gets the checkmark. */
-  value: string;
+  value?: string;
   /** Names the menu trigger for assistive technology and tests. */
   menuLabel: string;
   disabled?: boolean;
@@ -50,6 +53,7 @@ export function SplitButton({
   /** The labelled half's hover sentence. */
   title?: string;
   className?: string;
+  menuClassName?: string;
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
@@ -86,6 +90,7 @@ export function SplitButton({
           variant === 'secondary'
             ? 'before:bg-foreground/8'
             : 'before:bg-primary-foreground/25',
+          menuClassName,
         )}
         disabled={menuHeld}
         aria-disabled={held || undefined}

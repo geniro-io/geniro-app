@@ -146,12 +146,12 @@ describe('a thread and an agent in the same state say the same words', () => {
       agentStanding({ status: 'held', waits: [wait('commands', '', 3)] }),
     ],
     [
-      'Waiting on 2 sub-agents',
+      'Waiting on 2 helpers',
       { subagentsOut: 2 },
       agentStanding({ status: 'held', waits: [wait('sub-agents', '', 2)] }),
     ],
     [
-      'Waiting on 2 sub-agents',
+      'Waiting on 2 helpers',
       { status: 'running', callsWaiting: 'sub-agents', subagentsOut: 2 },
       agentStanding({ status: 'held', waits: [wait('sub-agents', '', 2)] }),
     ],

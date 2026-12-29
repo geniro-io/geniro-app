@@ -182,11 +182,11 @@ export function ErrorBanner({
                   )
                 : cn('size-6', PHONE_TOUCH_REACH_CLASS)
             }
-            // The accessible name follows the tone: "Dismiss error" on a strip that
+            // The accessible name follows the tone: "Hide error" on a strip that
             // reports no error is the kind of small lie a screen-reader user has no
             // way to check.
-            aria-label={warning ? 'Dismiss warning' : 'Dismiss error'}
-            title="Dismiss"
+            aria-label={warning ? 'Hide warning' : 'Hide error'}
+            title="Hide"
             onClick={onDismiss}>
             <X className={sm ? 'size-3' : 'size-3.5'} />
           </Button>

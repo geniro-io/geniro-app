@@ -103,6 +103,7 @@ export function foldThreadMetrics(
 /** Per tool and per MCP server, most called first. */
 export function toolFigures(rows: readonly ToolCallTally[]): {
   tools: ToolUseWire[];
+  toolCalls: number;
   mcpServers: McpServerUseWire[];
 } {
   const tools = new Map<
@@ -150,6 +151,7 @@ export function toolFigures(rows: readonly ToolCallTally[]): {
     }
   }
   return {
+    toolCalls: rows.reduce((sum, row) => sum + row.calls, 0),
     tools: [...tools.values()]
       .map(({ timed, timedMs, ...tool }) => ({
         ...tool,

@@ -64,7 +64,7 @@ export function SettingsList({
 }: {
   children: React.ReactNode;
   className?: string;
-} & React.HTMLAttributes<HTMLUListElement>): React.JSX.Element {
+} & React.ComponentProps<'ul'>): React.JSX.Element {
   return (
     <ul
       data-slot="settings-list"
@@ -79,7 +79,7 @@ export function SettingsList({
  * The sheet's setting row: at least 44px, padding 10/14, gap 16; the label
  * 13/500 with its "?", the description 12.5 in the secondary text up to
  * 470px, the controls at the right 8 apart. On a phone at least 52px with a
- * 15px label.
+ * 15px label and a 13px description.
  */
 const settingsPanelRow = cva(
   'flex min-h-row px-[14px] py-[10px] transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-info-soft max-sm:min-h-[52px]',
@@ -89,15 +89,22 @@ const settingsPanelRow = cva(
        * `inline` is the ordinary setting — a name on the left, the thing that
        * changes it on the right, on a phone as on a desktop: a description
        * wraps beside the control. `choice` is a segmented control: beside its
-       * label on a desktop, under it on a phone. `block` is for content that IS
+       * label on a desktop, under it on a phone. `fit` is a control as wide as
+       * its value: on a phone it stands on its label's line while both fit
+       * whole, and on a line of its own under the words when they do not. `block` is for content that IS
        * the width — a textarea, a run of swatches — where the label sits above
-       * it and nothing is right-aligned.
+       * it and nothing is right-aligned. `cards` is a choice drawn as cards: at
+       * the right while the panel is wide, across it under the words once the
+       * panel is narrow, whatever the window.
        */
       layout: {
         inline: 'items-center gap-[16px]',
         choice:
           'items-center gap-[16px] max-sm:flex-col max-sm:items-stretch max-sm:gap-[8px]',
-        block: 'flex-col gap-[8px]',
+        fit: 'items-center gap-[16px] max-sm:flex-wrap max-sm:content-center max-sm:items-start max-sm:gap-x-[4px] max-sm:gap-y-[8px]',
+        block: 'flex-col justify-center gap-[8px]',
+        cards:
+          'items-center gap-[16px] @max-[520px]:flex-col @max-[520px]:items-stretch @max-[520px]:gap-[8px] @max-[520px]:pb-[14px]',
       },
     },
     defaultVariants: { layout: 'inline' },
@@ -106,24 +113,39 @@ const settingsPanelRow = cva(
 
 const settingsPanelHeading = cva('flex min-w-min flex-col gap-[2px]', {
   variants: {
-    layout: { inline: 'flex-1', choice: 'flex-1 max-sm:flex-none', block: '' },
+    layout: {
+      inline: 'flex-1',
+      choice: 'flex-1 max-sm:flex-none',
+      fit: 'flex-1 max-sm:flex-auto max-sm:[&>*:not(:first-child)]:w-0 max-sm:[&>*:not(:first-child)]:min-w-full',
+      block: '',
+      cards: 'flex-1 @max-[520px]:flex-none',
+    },
   },
   defaultVariants: { layout: 'inline' },
 });
 
 const settingsPanelControl = cva(
-  'flex min-w-0 items-center gap-[8px] max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch',
+  [
+    'flex min-w-0 items-center gap-[8px] max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=input]]:h-touch max-sm:[&_[data-slot=button]]:text-[13px]',
+    'max-sm:[&_[role=combobox]]:relative max-sm:[&_[role=combobox]]:after:absolute max-sm:[&_[role=combobox]]:after:top-1/2 max-sm:[&_[role=combobox]]:after:left-0 max-sm:[&_[role=combobox]]:after:h-touch max-sm:[&_[role=combobox]]:after:w-full max-sm:[&_[role=combobox]]:after:-translate-y-1/2',
+  ],
   {
     variants: {
       layout: {
         inline: 'min-w-0 justify-end',
         choice: 'shrink-0 justify-end max-sm:justify-start',
+        fit: 'justify-end',
         block: 'w-full flex-col items-stretch',
+        cards: 'shrink-0 justify-end @max-[520px]:w-full',
       },
     },
     defaultVariants: { layout: 'inline' },
   },
 );
+
+/** The one line under a row's label. */
+const ROW_LINE_CLASS =
+  'max-w-[470px] text-[12.5px] leading-[1.45] wrap-anywhere max-sm:text-[13px]';
 
 /**
  * One setting inside a {@link SettingsPanel}.
@@ -139,6 +161,8 @@ export function SettingsPanelRow({
   htmlFor,
   description,
   hint,
+  hintReach,
+  hintPicture,
   error,
   layout,
   settingId,
@@ -154,11 +178,11 @@ export function SettingsPanelRow({
   description?: React.ReactNode;
   /** A longer explanation behind a "?" after the label, shown on hover or keyboard focus. */
   hint?: React.ReactNode;
-  /**
-   * The row's error line, 12px crimson under the description. Passing the
-   * prop at all (null while fine) reserves the line, so an error never moves
-   * the rows below.
-   */
+  /** `past`: on a touch screen the "?" presses a full 44px, in room kept free after it. */
+  hintReach?: 'past';
+  /** A drawing above the words behind the "?", for the eye only. */
+  hintPicture?: React.ReactNode;
+  /** What is wrong with the value, in the description's place while it stands. */
   error?: React.ReactNode;
   /**
    * The row's control is an action — a button that does something, not a
@@ -177,7 +201,11 @@ export function SettingsPanelRow({
       {attention ? <AttentionBar /> : null}
       {label === undefined ? null : (
         <div className={cn(settingsPanelHeading({ layout }))}>
-          <span className="flex items-center gap-[6px]">
+          <span
+            className={cn(
+              'flex items-center gap-[6px]',
+              hintReach === 'past' && 'pointer-coarse:pr-[20px]',
+            )}>
             <Label
               htmlFor={htmlFor}
               className={cn(
@@ -190,7 +218,12 @@ export function SettingsPanelRow({
               <HelpHint
                 subject={label}
                 slot="settings-panel-hint"
-                reach={htmlFor === undefined ? 'words' : 'tight'}>
+                reach={
+                  hintReach ?? (htmlFor === undefined ? 'words' : 'tight')
+                }>
+                {hintPicture === undefined ? null : (
+                  <div className="mb-[2px]">{hintPicture}</div>
+                )}
                 {typeof hint === 'string' ? (
                   hint
                     .split('\n\n')
@@ -201,21 +234,21 @@ export function SettingsPanelRow({
               </HelpHint>
             )}
           </span>
-          {description === undefined ? null : (
-            <span
-              className={cn(
-                'max-w-[470px] text-[12.5px] leading-[1.45]',
-                attention ? 'text-attention' : 'text-muted-foreground',
-              )}>
-              {description}
-            </span>
-          )}
           {error === undefined ? null : (
             <span
               data-slot="settings-panel-error"
               aria-live="polite"
-              className="min-h-[17px] text-[12px] leading-[17px] text-destructive">
+              className={cn(ROW_LINE_CLASS, 'text-destructive empty:hidden')}>
               {error}
+            </span>
+          )}
+          {description === undefined || (error ?? null) !== null ? null : (
+            <span
+              className={cn(
+                ROW_LINE_CLASS,
+                attention ? 'text-attention' : 'text-muted-foreground',
+              )}>
+              {description}
             </span>
           )}
         </div>

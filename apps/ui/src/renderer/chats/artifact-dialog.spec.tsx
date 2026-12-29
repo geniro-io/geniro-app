@@ -4,11 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
-import {
-  isBusyButton,
-  isHeldButton,
-  unsettled,
-} from '../__tests__/busy-button';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
+import { pressRowMenuItem } from '../__tests__/row-menu';
 import { sharePanelsStub } from '../__tests__/share-panels';
 import { downloadInBrowser } from '../browser-download';
 import { ArtifactDialog } from './artifact-dialog';
@@ -335,13 +332,10 @@ describe('ArtifactDialog — the header', () => {
       [...document.body.querySelectorAll('button')].find(
         (button) => button.textContent === name,
       );
-    await act(async () =>
-      document.body
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Save Migration plan as an HTML file"]',
-        )!
-        .click(),
-    );
+    const more = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="More for Migration plan"]',
+    )!;
+    await pressRowMenuItem(more, 'Save as an HTML file');
     const retry = named('Try again')!;
     expect(retry).toBeDefined();
     retry.focus();
@@ -353,11 +347,8 @@ describe('ArtifactDialog — the header', () => {
     expect(retry.textContent).toBe('Try again');
     expect(document.activeElement).toBe(retry);
     expect(buildArtifactFile).toHaveBeenCalledTimes(2);
-    const headerSave = document.body.querySelector<HTMLButtonElement>(
-      'button[aria-label="Save Migration plan as an HTML file"]',
-    )!;
-    expect(headerSave.hasAttribute('aria-busy')).toBe(false);
-    expect(isHeldButton(headerSave)).toBe(true);
+    await pressRowMenuItem(more, 'Save as an HTML file');
+    expect(buildArtifactFile).toHaveBeenCalledTimes(2);
 
     await act(async () => read.settle('<html></html>'));
     expect(downloadInBrowser).toHaveBeenCalledTimes(1);

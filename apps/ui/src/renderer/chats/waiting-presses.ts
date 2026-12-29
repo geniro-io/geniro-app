@@ -21,9 +21,9 @@ import { isSettledRunStatus } from './run-status';
 export const ACTION_RETRY_MS = 2000;
 
 const NOT_SENT_HIDDEN =
-  'Not sent: the page reloaded before the thread took it. Hidden values are not kept. Enter them and press again.';
+  'Not sent: the page reloaded before the chat took it. Hidden values are not kept. Enter them and press again.';
 const UNCONFIRMED =
-  'Not confirmed as sent: check the thread before you press again.';
+  'Not confirmed as sent: check the chat before you press again.';
 const UNCONFIRMED_HIDDEN = `${UNCONFIRMED} Hidden values are not kept.`;
 
 /** How a press stands on this device. */

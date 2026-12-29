@@ -138,9 +138,9 @@ describe('planSettingsChange', () => {
 
     expect(input.changes).toEqual([
       {
-        label: 'Run configuration: Atlas',
-        was: 'CLI profile: Work',
-        becomes: 'CLI profile: Home',
+        label: 'Saved setup: Atlas',
+        was: 'Account: Work',
+        becomes: 'Account: Home',
         tag: 'changed',
         lineVocabulary: { Approval: 'approval' },
       },
@@ -239,7 +239,7 @@ describe('planSettingsChange', () => {
         .changes,
     ).toEqual([
       {
-        label: 'Fast action: Review',
+        label: 'Saved prompt: Review',
         was: 'Description: Review the diff',
         becomes: `Description: ${long}`,
         tag: 'changed',
@@ -254,7 +254,7 @@ describe('planSettingsChange', () => {
       }).changes,
     ).toEqual([
       {
-        label: 'Fast action: Ship',
+        label: 'Saved prompt: Ship',
         was: null,
         becomes: 'Name: Ship\nDescription: Open the PR',
         tag: 'added',
@@ -268,7 +268,7 @@ describe('planSettingsChange', () => {
   it('names a removed run configuration as removed', () => {
     expect(cardOf({ runConfigs: { remove: ['run-1'] } }).changes).toEqual([
       {
-        label: 'Run configuration: Atlas',
+        label: 'Saved setup: Atlas',
         was: 'Atlas',
         becomes: null,
         tag: 'removed',
@@ -282,7 +282,7 @@ describe('planSettingsChange', () => {
         .changes,
     ).toEqual([
       {
-        label: 'Run configuration: Atlas',
+        label: 'Saved setup: Atlas',
         was: 'Model: default',
         becomes: 'Model: sonnet-x',
         tag: 'changed',
@@ -342,15 +342,15 @@ describe('planSettingsChange', () => {
     });
 
     expect(input.changes?.[0]).toMatchObject({
-      label: 'Run configuration: Nightly',
+      label: 'Saved setup: Nightly',
       was: null,
       tag: 'added',
     });
     expect(input.changes?.[0]?.becomes).toContain('Approval: auto');
-    expect(input.changes?.[0]?.becomes).toContain('CLI profile: Home');
+    expect(input.changes?.[0]?.becomes).toContain('Account: Home');
     expect(input.notices).toEqual([
       'Nightly runs without asking',
-      'Nightly runs under another CLI profile, which may be another account',
+      'Nightly runs under another account',
     ]);
   });
 
@@ -419,7 +419,7 @@ describe('CLI profiles on the card', () => {
       }).changes,
     ).toEqual([
       {
-        label: 'CLI profile: Scratch',
+        label: 'Account: Scratch',
         was: null,
         becomes:
           'Name: Scratch\nAgent: claude\nColour: teal\nFolder: /profiles/scratch',
@@ -435,7 +435,7 @@ describe('CLI profiles on the card', () => {
       }).changes,
     ).toEqual([
       {
-        label: 'CLI profile: Household',
+        label: 'Account: Household',
         was: 'Name: Home',
         becomes: 'Name: Household',
         tag: 'changed',
@@ -446,7 +446,7 @@ describe('CLI profiles on the card', () => {
   it('names a removed profile by its name alone', () => {
     expect(cardOf({ configProfiles: { remove: ['cp-2'] } }).changes).toEqual([
       {
-        label: 'CLI profile: Home',
+        label: 'Account: Home',
         was: 'Home',
         becomes: null,
         tag: 'removed',
@@ -461,7 +461,7 @@ describe('CLI profiles on the card', () => {
 
     expect(input.changes).toEqual([
       {
-        label: 'CLI profile: Home',
+        label: 'Account: Home',
         was: 'Folder: /profiles/home',
         becomes: 'Folder: /profiles/elsewhere',
         tag: 'changed',
@@ -494,9 +494,9 @@ describe('CLI profiles on the card', () => {
 
     expect(settingsCardOf('rev-1', shared, planned).input.changes).toEqual([
       {
-        label: 'Run configuration: Atlas',
-        was: 'CLI profile: Work (/profiles/work)',
-        becomes: 'CLI profile: Work (/profiles/home)',
+        label: 'Saved setup: Atlas',
+        was: 'Account: Work (/profiles/work)',
+        becomes: 'Account: Work (/profiles/home)',
         tag: 'changed',
         lineVocabulary: { Approval: 'approval' },
       },

@@ -55,7 +55,7 @@ export function StoppedMonitorStrip({
           className="min-w-0 flex-1 leading-[16px] text-muted-foreground max-sm:basis-full">
           {owed.telling
             ? 'The agent is told as soon as it is free.'
-            : 'The agent was not woken. It hears about this on its next turn.'}
+            : 'The agent has not been told yet. It hears about this in its next reply.'}
         </p>
         {owed.telling ? null : (
           <Button

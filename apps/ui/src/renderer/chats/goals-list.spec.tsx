@@ -503,7 +503,7 @@ describe('GoalsList — goals with a check', () => {
     ).toBe('Achieved·on the agent’s word');
   });
 
-  it('approves a command from the row only when the card asks for that one command', async () => {
+  it('allows a command from the row only when the card asks for that one command', async () => {
     const waiting = goal({
       check: check({
         activity: 'waiting_approval',
@@ -528,7 +528,7 @@ describe('GoalsList — goals with a check', () => {
       actions: actions(),
       context: checksContext(new Map([['req-1', alone]])),
     });
-    await act(async () => byText('Approve')!.click());
+    await act(async () => byText('Allow')!.click());
     expect(alone.respond).toHaveBeenCalledWith(true);
 
     for (const other of [
@@ -543,8 +543,8 @@ describe('GoalsList — goals with a check', () => {
         actions: actions(),
         context: checksContext(new Map([['req-1', shared]])),
       });
-      expect(byText('Approve')).toBeUndefined();
-      expect(byText('Deny')).toBeUndefined();
+      expect(byText('Allow')).toBeUndefined();
+      expect(byText('Don’t allow')).toBeUndefined();
       act(() => byText('Show the request')!.click());
       expect(shared.reveal).toHaveBeenCalled();
       expect(shared.respond).not.toHaveBeenCalled();

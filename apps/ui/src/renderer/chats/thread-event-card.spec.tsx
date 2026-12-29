@@ -98,7 +98,7 @@ describe('ThreadEventCard', () => {
       });
     };
 
-    it('offers Go to thread, which calls the open of the view', () => {
+    it('offers Open chat, which calls the open of the view', () => {
       const opened: string[] = [];
       const el = render(
         <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
@@ -108,7 +108,7 @@ describe('ThreadEventCard', () => {
       expect(el.querySelector('[data-slot="thread-event-more"]')).toBeNull();
       expect(
         el.querySelector('[data-slot="thread-event-go"]')?.textContent,
-      ).toBe('Go to thread');
+      ).toBe('Open chat');
 
       press(el, 'thread-event-go');
       expect(opened).toEqual(['r-otter']);
@@ -337,14 +337,14 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
       vi.unstubAllGlobals();
     });
 
-    it('keeps the way in on the row and moves Dismiss and Archive into ⋯', async () => {
+    it('keeps the way in on the row and moves Hide and Archive into ⋯', async () => {
       stubPhoneViewport();
       const el = drawDone(null);
       expect(actionSlots(el)).toEqual(['thread-event-go', 'thread-event-more']);
       const labels = await rowMenuLabels(
         el.querySelector<HTMLElement>('[data-slot="thread-event-more"]')!,
       );
-      expect(labels).toEqual(['Dismiss', 'Archive']);
+      expect(labels).toEqual(['Hide', 'Archive']);
     });
   });
 });
@@ -677,7 +677,7 @@ describe('ThreadEventCard — archive', () => {
       expect(card(row('fk-2')).dataset.run).toBe('r-otter');
     });
 
-    it('removes the card on Dismiss, handing the daemon its thread and row, with no fold left behind', () => {
+    it('removes the card on Hide, handing the daemon its thread and row, with no fold left behind', () => {
       const dismissed: [string, number | null][] = [];
       const el = render(
         <Dismissable
@@ -691,7 +691,7 @@ describe('ThreadEventCard — archive', () => {
           .querySelector('[data-slot="thread-event-dismiss"]')
           ?.getAttribute('title'),
       ).toBe(
-        "Remove this card on every device; the thread's next finish brings a new one",
+        'Remove this card on every device and keep the chat; its next finish brings a new one',
       );
 
       press(el, 'thread-event-dismiss');

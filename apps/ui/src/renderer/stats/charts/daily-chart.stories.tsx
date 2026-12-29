@@ -47,7 +47,12 @@ const DAYS = toDayPoints(
 const meta = {
   title: 'Stats/DailyChartCard',
   component: DailyChartCard,
-  args: { days: DAYS, metric: 'cost', range: 'Oct 31 – Nov 29', phone: false },
+  args: {
+    days: DAYS,
+    metric: 'cost',
+    onMetric: () => {},
+    linesMeasured: true,
+  },
   render: (args) => (
     <ThemePair surface="page">
       <div className="w-[1072px]">
@@ -60,12 +65,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Spend: Story = {};
+export const Spent: Story = {};
 
-export const RunningTotal: Story = {
+export const Total: Story = {
   play: async ({ canvasElement }) => {
     for (const button of within(canvasElement).getAllByRole('button', {
-      name: 'Running total',
+      name: 'Total',
     })) {
       await userEvent.click(button);
     }
@@ -84,10 +89,11 @@ export const AsTable: Story = {
 
 export const Lines: Story = { args: { metric: 'lines' } };
 
-export const Threads: Story = { args: { metric: 'threads' } };
+export const PullRequests: Story = { args: { metric: 'pullRequests' } };
+
+export const Chats: Story = { args: { metric: 'threads' } };
 
 export const Phone: Story = {
-  args: { phone: true },
   render: (args) => (
     <ThemePair surface="page">
       <div className="w-[358px]">

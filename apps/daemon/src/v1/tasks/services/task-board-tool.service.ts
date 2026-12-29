@@ -621,7 +621,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     notes.push(...labelNotes);
     if (created.type === 'epic') {
       notes.push(
-        `It is an epic: a goal with no tasks yet. Propose them with \`${HOST_PLAN_EPIC_TOOL}\`; the user approves the plan.`,
+        `It is an initiative: a goal with no tasks yet. Propose them with \`${HOST_PLAN_EPIC_TOOL}\`; the user approves the plan.`,
       );
     } else {
       notes.push(runTargetNote(created, project));
@@ -1386,7 +1386,7 @@ function refuseIntoEpic(args: Record<string, unknown>): void {
     return;
   }
   throw new BoardAnswer(
-    `EPIC_NEEDS_PLAN: an agent does not put a card into an epic or take one out. Nothing was saved. Propose the change with \`${HOST_PLAN_EPIC_TOOL}\`, naming every task the epic should hold; the cards change once the user approves it. get_task on the epic gives its tasks and \`base_revision\`.`,
+    `EPIC_NEEDS_PLAN: an agent does not put a card into an initiative or take one out. Nothing was saved. Propose the change with \`${HOST_PLAN_EPIC_TOOL}\`, naming every task the initiative should hold; the cards change once the user approves it. get_task on the initiative gives its tasks and \`base_revision\`.`,
     true,
   );
 }
@@ -1396,7 +1396,7 @@ function refuseEpicMove(task: Task, label: string): void {
     return;
   }
   throw new BoardAnswer(
-    `EPIC_USER_CLOSES: ${label} is an epic. Its column follows its tasks and only the user closes it. Nothing was changed.`,
+    `EPIC_USER_CLOSES: ${label} is an initiative. Its column follows its tasks and only the user closes it. Nothing was changed.`,
     true,
   );
 }
@@ -1416,7 +1416,7 @@ function refuseWithoutNote(
     return;
   }
   throw new BoardAnswer(
-    `HANDOFF_REQUIRED: ${label} is a task of an epic, and the tasks after it start from its note. Nothing was saved. Send it whole: \`${EPIC_TASK_FINISH_EXAMPLE}\`.`,
+    `HANDOFF_REQUIRED: ${label} is a task of an initiative, and the tasks after it start from its note. Nothing was saved. Send it whole: \`${EPIC_TASK_FINISH_EXAMPLE}\`.`,
     true,
   );
 }

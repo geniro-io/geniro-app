@@ -44,75 +44,50 @@ function allow(
   return { ...ALL, ...changes };
 }
 
-describe('inboxActionsOf — the main action of a gallery thread card', () => {
+describe('inboxActionsOf', () => {
   it.each<ActionCase>([
     {
-      name: 'an archived decision: unarchive first, dismiss apart',
-      state: card('decision', { archived: true }),
-      expected: {
-        primary: 'unarchive',
-        row: ['reply', 'go-to-thread'],
-        apart: 'dismiss',
-        more: [],
-      },
-    },
-    {
-      name: 'an archived finished thread: unarchive first, dismiss apart',
+      name: 'an archived chat: Unarchive leads',
       state: card('finished', { archived: true }),
       expected: {
         primary: 'unarchive',
-        row: ['reply', 'go-to-thread'],
-        apart: 'dismiss',
+        row: ['reply', 'dismiss', 'go-to-thread'],
         more: [],
       },
     },
     {
-      name: 'an archived failed card: unarchive first, dismiss apart',
-      state: card('failed', { archived: true }),
-      expected: {
-        primary: 'unarchive',
-        row: ['reply', 'go-to-thread'],
-        apart: 'dismiss',
-        more: [],
-      },
-    },
-    {
-      name: 'a decision: reply first, archive in the row, dismiss apart',
+      name: 'a decision: Reply leads, Archive and Hide are two presses',
       state: card('decision'),
       expected: {
         primary: 'reply',
-        row: ['archive', 'go-to-thread'],
-        apart: 'dismiss',
+        row: ['archive', 'dismiss', 'go-to-thread'],
         more: [],
       },
     },
     {
-      name: 'a finished thread: archive first, dismiss apart',
+      name: 'a finished chat: Reply leads, Archive and Hide are two presses',
       state: card('finished'),
       expected: {
-        primary: 'archive',
-        row: ['reply', 'go-to-thread'],
-        apart: 'dismiss',
+        primary: 'reply',
+        row: ['archive', 'dismiss', 'go-to-thread'],
         more: [],
       },
     },
     {
-      name: 'a reply that did not go out: reply first, the way in, dismiss apart',
+      name: 'a reply that did not go out: Reply leads, no Archive',
       state: card('unsent'),
       expected: {
         primary: 'reply',
-        row: ['go-to-thread'],
-        apart: 'dismiss',
+        row: ['dismiss', 'go-to-thread'],
         more: [],
       },
     },
     {
-      name: 'a failed solo chat: retry first, archive in the row, dismiss apart',
+      name: 'a failed chat: Try again leads',
       state: card('failed'),
       expected: {
         primary: 'retry',
-        row: ['reply', 'archive', 'go-to-thread'],
-        apart: 'dismiss',
+        row: ['reply', 'archive', 'dismiss', 'go-to-thread'],
         more: [],
       },
     },
@@ -120,117 +95,51 @@ describe('inboxActionsOf — the main action of a gallery thread card', () => {
     expect(inboxActionsOf(state, ALL)).toEqual(expected);
   });
 
-  it('gives a failed team run no retry: reply first, archive in the row, dismiss apart', () => {
+  it('gives the next press the lead when the first is not offered', () => {
     expect(inboxActionsOf(card('failed'), allow({ retry: false }))).toEqual({
       primary: 'reply',
-      row: ['archive', 'go-to-thread'],
-      apart: 'dismiss',
+      row: ['archive', 'dismiss', 'go-to-thread'],
       more: [],
     });
   });
 
-  it('keeps at most three labelled actions in the row, whatever the card', () => {
-    for (const kind of ['decision', 'finished', 'failed'] as const) {
-      for (const archived of [false, true]) {
-        expect(
-          inboxActionsOf({ kind, archived }, ALL).row.length,
-        ).toBeLessThanOrEqual(3);
-      }
-    }
-  });
-
-  it('promotes the first row action when reply is unavailable on a decision card', () => {
-    expect(inboxActionsOf(card('decision'), allow({ reply: false }))).toEqual({
-      primary: 'archive',
-      row: ['go-to-thread'],
-      apart: 'dismiss',
-      more: [],
-    });
-  });
-
-  it.each(['decision', 'finished'] as const)(
-    'drops the apart action of a %s card when dismiss is unavailable',
-    (kind) => {
-      expect(
-        inboxActionsOf(card(kind), allow({ dismiss: false })).apart,
-      ).toBeNull();
-    },
-  );
-
-  it('has no primary action and an empty row when nothing is allowed', () => {
-    expect(inboxActionsOf(card('finished'), NONE)).toEqual({
-      primary: null,
-      row: [],
-      apart: null,
-      more: [],
-    });
+  it('never makes the way into the chat the main press', () => {
+    expect(
+      inboxActionsOf(card('finished'), { ...NONE, 'go-to-thread': true }),
+    ).toEqual({ primary: null, row: ['go-to-thread'], more: [] });
   });
 });
 
-describe('inboxActionsOf on a phone — Reply, the way in, the rest behind ⋯', () => {
+describe('inboxActionsOf on a phone', () => {
   it.each<ActionCase>([
     {
-      name: 'a decision: Dismiss and Archive move into ⋯',
-      state: card('decision'),
-      expected: {
-        primary: 'reply',
-        row: ['go-to-thread'],
-        apart: null,
-        more: ['dismiss', 'archive'],
-      },
-    },
-    {
-      name: 'a finished thread: Reply leads, Archive and Dismiss move into ⋯',
+      name: 'a finished chat: Archive and Hide wait in ⋯',
       state: card('finished'),
       expected: {
         primary: 'reply',
         row: ['go-to-thread'],
-        apart: null,
-        more: ['dismiss', 'archive'],
+        more: ['archive', 'dismiss'],
       },
     },
     {
-      name: 'a reply that did not go out: Reply leads, Dismiss moves into ⋯',
-      state: card('unsent'),
-      expected: {
-        primary: 'reply',
-        row: ['go-to-thread'],
-        apart: null,
-        more: ['dismiss'],
-      },
-    },
-    {
-      name: 'a failed solo chat: Reply leads, Retry, Dismiss and Archive move into ⋯',
+      name: 'a failed chat: Try again leads and Reply stays on the row',
       state: card('failed'),
       expected: {
-        primary: 'reply',
-        row: ['go-to-thread'],
-        apart: null,
-        more: ['retry', 'dismiss', 'archive'],
+        primary: 'retry',
+        row: ['reply', 'go-to-thread'],
+        more: ['archive', 'dismiss'],
       },
     },
     {
-      name: 'an archived finished thread: Reply leads, Unarchive and Dismiss move into ⋯',
+      name: 'an archived chat: Reply leads, Unarchive waits in ⋯',
       state: card('finished', { archived: true }),
       expected: {
         primary: 'reply',
         row: ['go-to-thread'],
-        apart: null,
         more: ['unarchive', 'dismiss'],
       },
     },
   ])('$name', ({ state, expected }) => {
     expect(inboxActionsOf(state, ALL, true)).toEqual(expected);
-  });
-
-  it('keeps the card main press where Reply is not offered, and leaves it out of ⋯', () => {
-    expect(
-      inboxActionsOf(card('finished'), allow({ reply: false }), true),
-    ).toEqual({
-      primary: 'archive',
-      row: ['go-to-thread'],
-      apart: null,
-      more: ['dismiss'],
-    });
   });
 });

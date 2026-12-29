@@ -1,8 +1,9 @@
 import { MoreHorizontal } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { ActionMenu } from './action-menu';
 import { Button } from './ui/button';
-import { Menu, type MenuItem } from './ui/menu';
+import type { MenuItem } from './ui/menu';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
@@ -17,16 +18,20 @@ export function RowActionsMenu({
   slot,
   label,
   items,
+  note,
   onSelect,
   held = false,
   onHeldClose,
   disabled = false,
   variant = 'ghost',
   className,
+  menuClassName = 'w-56',
 }: {
   /** The trigger's accessible name and tooltip, naming the row it belongs to. */
   label: string;
   items: MenuItem[];
+  /** A quiet line over the items: a fact about the row that needs no place on it. */
+  note?: string;
   onSelect: (value: string) => void;
   /** Keeps the menu open after a pick while the screen reads what the pick needs. */
   held?: boolean;
@@ -38,6 +43,8 @@ export function RowActionsMenu({
   /** `secondary` draws the trigger as a filled tile, for a row of filled buttons. */
   variant?: 'ghost' | 'secondary';
   className?: string;
+  /** The open menu's width, for a list whose words need more than the usual. */
+  menuClassName?: string;
 }): React.JSX.Element | null {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -76,14 +83,12 @@ export function RowActionsMenu({
         }}>
         <MoreHorizontal aria-hidden="true" />
       </Button>
-      <Menu
+      <ActionMenu
         open={open || held}
-        align="end"
-        side="bottom"
-        anchor="viewport"
+        title={label}
         triggerRef={triggerRef}
-        className="w-56 min-w-0"
-        groups={[{ items }]}
+        className={cn('min-w-0', menuClassName)}
+        groups={[{ items, note }]}
         onSelect={(value) => {
           setOpen(false);
           onSelect(value);

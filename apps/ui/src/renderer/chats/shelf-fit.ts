@@ -76,27 +76,15 @@ function focusedChip(shelf: HTMLElement): FocusedChip | null {
 
 /**
  * Focuses the chip's other form, when folding or unfolding took the focused one
- * off the page, or its stand-in, when folding only hides it. A wide reading has
- * nothing to press, so it takes focus itself until focus moves on: a neighbour
- * would act on the next Enter.
+ * off the page. A wide reading has nothing to press, so it takes focus itself
+ * until focus moves on: a neighbour would act on the next Enter.
  */
 function refocus(shelf: HTMLElement, chip: FocusedChip): void {
   const active = document.activeElement;
-  const standIn =
-    chip.node.isConnected && shelf.hasAttribute(SHELF_COMPACT_ATTR)
-      ? (chip.node as HTMLElement).dataset.shelfStandIn
-      : undefined;
-  const lost =
-    standIn === undefined
-      ? !chip.node.isConnected && focusOnNothing(active)
-      : active === chip.node || focusOnNothing(active);
-  if (!lost) {
+  if (chip.node.isConnected || !focusOnNothing(active)) {
     return;
   }
-  const next =
-    standIn === undefined
-      ? slotted(shelf, chip.slot)[chip.index]
-      : slotted(shelf, standIn)[0];
+  const next = slotted(shelf, chip.slot)[chip.index];
   if (next === undefined) {
     return;
   }

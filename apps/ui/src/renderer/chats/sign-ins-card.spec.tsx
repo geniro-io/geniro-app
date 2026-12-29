@@ -235,7 +235,7 @@ describe('SignInsCard', () => {
           },
         });
 
-      it('names the Keychain with Re-check, and neither the old reason nor Log in, once macOS refuses the saved login', () => {
+      it('names the Keychain with Check again, and neither the old reason nor Log in, once macOS refuses the saved login', () => {
         draw(
           [{ ...account, loginUnreadable: true }],
           failedWith({ overtakenBy: 'keychain' }),

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   applySettingsDeepPatch,
@@ -7,9 +7,8 @@ import {
   type SettingsDeepPatch,
 } from '../../shared/contracts';
 import { SEARCH_MODEL_FAILURE_SENTENCES } from '../../shared/search-model';
+import { OnYourMacValue } from '../components/on-your-mac-value';
 import { SettingsPanelRow } from '../components/settings-panel';
-import { Button } from '../components/ui/button';
-import { Expand } from '../components/ui/expand';
 import { ProgressBar } from '../components/ui/progress-bar';
 import { formatBytes } from '../format-bytes';
 import { isRemoteRuntime } from '../remote/remote-session';
@@ -21,91 +20,48 @@ export type SettingsWriteQueue = (
   write: () => Promise<Settings>,
 ) => Promise<Settings>;
 
-/** A setting's row: its catalog label and line, and "Why?" opening the catalog hint. */
+/** A setting's row, worded by its catalog entry, its longer explanation behind a "?". */
 export function StepRow({
   entry,
-  label,
   htmlFor,
   note,
   error,
   layout,
   disabled = false,
   macOnly = false,
-  selfLocked = false,
-  attention,
+  macValue,
   children,
 }: {
   entry: CatalogEntry;
-  /** In place of the catalog label, where the step needs plainer words. */
-  label?: string;
   htmlFor?: string;
-  /** A second line under the description: a download, a default, a warning. */
+  /** In place of the entry's line: a download, an import's result. */
   note?: React.ReactNode;
   error?: React.ReactNode;
-  layout?: 'inline' | 'choice' | 'block';
+  layout?: 'inline' | 'choice';
   disabled?: boolean;
   /** A setting a paired phone may not change; a catalog `desktopOnly` entry is one already. */
   macOnly?: boolean;
-  /** The control locks and dims itself, so a locked row's text stays readable. */
-  selfLocked?: boolean;
-  /** See `SettingsPanelRow`. */
-  attention?: boolean;
+  /** What a locked row says it stands at, beside "On your Mac". */
+  macValue?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const [why, setWhy] = useState(false);
-  const whyId = useId();
   const locked = (macOnly || entry.desktopOnly === true) && isRemoteRuntime();
   return (
     <div
       data-slot="onboarding-setting"
       data-setting-id={entry.id}
       data-locked={locked ? 'true' : undefined}
-      className={
-        disabled || (locked && !selfLocked) ? 'opacity-45' : undefined
-      }>
+      className={disabled ? 'opacity-45' : undefined}>
       <SettingsPanelRow
-        label={label ?? entry.label}
-        htmlFor={htmlFor}
-        layout={layout}
-        attention={attention}
+        label={entry.label}
+        htmlFor={locked ? undefined : htmlFor}
+        layout={locked ? 'inline' : layout}
+        hint={entry.why ?? entry.help}
+        hintReach={locked || htmlFor === undefined ? undefined : 'past'}
         error={error}
-        description={
-          <>
-            {entry.description}
-            {note === undefined || note === null ? null : (
-              <span className="block">{note}</span>
-            )}
-            {locked ? (
-              <span className="block">Change this on your Mac.</span>
-            ) : null}
-            <span className="block">
-              <Button
-                variant="link"
-                size="sm"
-                aria-expanded={why}
-                aria-controls={whyId}
-                className="h-auto w-fit p-0 text-[12px] font-normal text-hint underline decoration-dotted underline-offset-2"
-                onClick={() => setWhy((open) => !open)}>
-                Why?
-              </Button>
-            </span>
-          </>
-        }>
-        {locked && !selfLocked ? (
-          <fieldset disabled className="contents">
-            {children}
-          </fieldset>
-        ) : (
-          children
-        )}
+        description={note ?? entry.description}>
+        {locked ? <OnYourMacValue value={macValue} /> : children}
       </SettingsPanelRow>
-      <Expand open={why} id={whyId}>
-        <div className="flex flex-col gap-[6px] px-[14px] pb-[10px] text-[12.5px] leading-[1.45] text-muted-foreground">
-          {entry.hint.split('\n\n').map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
-        </div>
-      </Expand>
     </div>
   );
 }

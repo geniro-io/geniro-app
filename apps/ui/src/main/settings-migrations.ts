@@ -130,12 +130,34 @@ const codeModeEditsOn: SettingsMigration = {
   },
 };
 
+const REMOVED_ONBOARDING_STEPS: ReadonlySet<unknown> = new Set([
+  'intro',
+  'tour',
+  'profiles',
+]);
+
+/** Setup has three steps: one saved on a step that is gone opens on the first, with what was chosen. */
+const threeOnboardingSteps: SettingsMigration = {
+  version: 5,
+  id: 'settings-0005-three-onboarding-steps',
+  migrate(raw) {
+    const progress = raw.onboardingProgress;
+    return typeof progress === 'object' &&
+      progress !== null &&
+      !Array.isArray(progress) &&
+      REMOVED_ONBOARDING_STEPS.has((progress as { step?: unknown }).step)
+      ? { ...raw, onboardingProgress: { ...progress, step: 'agents' } }
+      : raw;
+  },
+};
+
 /** Every settings migration, in order. Append only. */
 export const SETTINGS_MIGRATIONS: readonly SettingsMigration[] = [
   teamTargets,
   onboardingStepIds,
   codeModeBridgesOn,
   codeModeEditsOn,
+  threeOnboardingSteps,
 ];
 
 /** The `settingsVersion` this build writes. */

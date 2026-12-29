@@ -127,10 +127,12 @@ const memoryTriageFields = z.strictObject({
 
 const memoryTriageConfig = memoryTriageFields.nullable().optional();
 
-// The approval and auto-compact a manager starts with are optional in what is
-// stored, so a choice saved before they existed still reads, as null.
+// The saved agent, the approval and the auto-compact a manager starts with are
+// optional in what is stored, so a choice saved before they existed still reads,
+// as null.
 const managerConfig = memoryTriageFields
   .extend({
+    savedAgentId: z.string().min(1).max(200).nullable().default(null),
     approval: z.string().min(1).max(32).nullable().default(null),
     autoCompactPercent: z
       .number()

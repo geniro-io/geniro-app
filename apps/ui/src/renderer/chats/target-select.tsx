@@ -24,10 +24,13 @@ import type { DaemonApis } from '../daemon-api';
 import { AgentsApiContext } from './agents-api-context';
 import {
   ComposerPanel,
+  PANEL_HEADING_CLASS,
+  type PanelItem,
   type PanelPane,
   type PanelSection,
 } from './composer-panel';
 import { savedAgentIdOf, teamSlugOf } from './composer-values';
+import { FollowedDetails, useHoverPreview } from './hover-preview';
 import {
   inheritsFromProject,
   isTargetRefused,
@@ -41,16 +44,25 @@ import {
   AgentPreviewFacts,
   AgentPreviewHead,
   CLI_PREVIEW_NOTE,
+  LoadedTeamPane,
+  PREVIEW_PANE_WIDTH,
   PreviewNote,
   useTeamLoads,
 } from './target-preview';
-import { TeamPreviewPane } from './team-preview-pane';
 
 export { isTargetRefused, type ProjectDefaultChoice, type TargetTeam };
 
 const NO_AGENTS: readonly SavedAgentWire[] = [];
+interface TargetNotes {
+  agent: string;
+  cli: string;
+}
+
+const CHAT_NOTES: TargetNotes = {
+  agent: 'Model and permissions come from the agent.',
+  cli: CLI_PREVIEW_NOTE,
+};
 const LIST_WIDTH = 320;
-const PREVIEW_WIDTH = 260;
 
 interface TargetSelectProps {
   value: string;
@@ -90,6 +102,8 @@ export function TargetSelect({
   agentsApi?: DaemonApis['agents'] | null;
   /** Muted words after the name, such as "as the project does". */
   suffix?: string;
+  /** What an agent and a CLI bring to this setting, under their previews. */
+  notes?: TargetNotes;
 } & LibraryOptions): React.JSX.Element {
   const {
     projectId,
@@ -97,13 +111,17 @@ export function TargetSelect({
     loadTeam,
     agentsApi,
     suffix,
+    notes,
     clis,
     teamsFirst,
     nobody,
+    commands,
+    align,
     open,
     onOpenChange,
     defaultOpen,
     renderTrigger,
+    wrapperClassName,
     ...select
   } = props;
   return agents === undefined ? (
@@ -117,13 +135,17 @@ export function TargetSelect({
       loadTeam={loadTeam}
       agentsApi={agentsApi}
       suffix={suffix}
+      notes={notes}
       clis={clis}
       teamsFirst={teamsFirst}
       nobody={nobody}
+      commands={commands}
+      align={align}
       open={open}
       onOpenChange={onOpenChange}
       defaultOpen={defaultOpen}
       renderTrigger={renderTrigger}
+      wrapperClassName={wrapperClassName}
     />
   );
 }
@@ -147,6 +169,10 @@ interface LibraryOptions {
   clis?: boolean;
   teamsFirst?: boolean;
   nobody?: { label: string; note: string };
+  /** Closing rows that do something instead of naming who works. */
+  commands?: readonly PanelItem[];
+  /** The edge of the closed control the list lines up with. */
+  align?: 'start' | 'end';
   /** Controlled opening, for a list something else opens too. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -157,6 +183,8 @@ interface LibraryOptions {
     props: TargetTriggerProps,
     chosen: TargetParts,
   ) => React.ReactNode;
+  /** Classes of the box around a drawn control, for one that fills a row. */
+  wrapperClassName?: string;
 }
 
 function CliSelect({
@@ -181,7 +209,7 @@ function CliSelect({
     const cli = CLI_KINDS.find((kind) => kind === value);
     return cli === undefined
       ? undefined
-      : `CLI · ${agentShortName(identities, cli)}`;
+      : `Agent app · ${agentShortName(identities, cli)}`;
   }
   return (
     <Select
@@ -192,11 +220,11 @@ function CliSelect({
       {...(label === undefined ? {} : { triggerLabel: label })}
       aria-label={ariaLabel}
       searchPlaceholder={
-        teams.length === 0 ? 'Search CLIs…' : 'Search CLIs, teams…'
+        teams.length === 0 ? 'Search agent apps…' : 'Search agent apps, teams…'
       }
       groups={[
         {
-          label: 'CLIs',
+          label: 'Agent apps',
           items: CLI_KINDS.map((kind) => {
             const missing = isTargetRefused(cliDetections, kind, value);
             return {
@@ -238,14 +266,18 @@ function LibrarySelect({
   loadTeam,
   agentsApi,
   suffix,
+  notes = CHAT_NOTES,
   fullName = false,
   clis = true,
   teamsFirst,
   nobody,
+  commands = [],
+  align,
   open: openProp,
   onOpenChange,
   defaultOpen = false,
   renderTrigger,
+  wrapperClassName,
   'aria-label': ariaLabel = 'Who works',
 }: TargetSelectProps &
   LibraryOptions & {
@@ -255,6 +287,7 @@ function LibrarySelect({
     loadTeam?: (slug: string) => Promise<Team>;
     agentsApi?: DaemonApis['agents'] | null;
     suffix?: string;
+    notes?: TargetNotes;
   }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const contextApi = React.useContext(AgentsApiContext);
@@ -269,10 +302,10 @@ function LibrarySelect({
     [onOpenChange],
   );
   const [query, setQuery] = React.useState('');
-  const [hovered, setHovered] = React.useState<string | null>(null);
+  const hoverPreview = useHoverPreview(open);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
   const phone = useNarrowViewport();
-  const { loadOf, request } = useTeamLoads(loadTeam, open);
+  const teamLoads = useTeamLoads(loadTeam, open);
   const library = { agents, teams };
   const offered = offeredIn(library, projectId);
   const own = projectDefault?.target ?? null;
@@ -281,20 +314,12 @@ function LibrarySelect({
   const inheriting =
     inheritsFromProject(projectDefault) && value === projectDefault?.value;
   const current = resolve(inheriting ? own : value || null);
-  const shown = hovered ?? current;
-  const shownSlug = shown === null ? null : teamSlugOf(shown);
 
   React.useEffect(() => {
     if (!open) {
-      setHovered(null);
       setQuery('');
     }
   }, [open]);
-  React.useEffect(() => {
-    if (open && shownSlug !== null) {
-      request(shownSlug);
-    }
-  }, [open, shownSlug, request]);
 
   const pick = useLatestCallback(
     (next: string): void => {
@@ -316,14 +341,14 @@ function LibrarySelect({
     identities,
     query,
     onPick: pick,
-    onHover: (next, left) =>
-      setHovered((held) => next ?? (held === left ? null : held)),
+    onHover: hoverPreview.hover,
     clis,
     teamsFirst,
     nobody,
+    teamLibrary: teams,
   });
 
-  const preview = previewOf(shown);
+  const preview = previewOf(current);
   function previewOf(target: string | null): PanelSection[] {
     if (target === null) {
       return [];
@@ -338,7 +363,9 @@ function LibrarySelect({
         {
           label: summary.name,
           items: [],
-          content: <TeamPreviewPane summary={summary} load={loadOf(slug)} />,
+          content: (
+            <LoadedTeamPane key={slug} loads={teamLoads} summary={summary} />
+          ),
         },
       ];
     }
@@ -354,9 +381,7 @@ function LibrarySelect({
                 <>
                   <AgentPreviewHead agent={agent} library={agents} />
                   <AgentPreviewFacts agent={agent} agentsApi={api} />
-                  <PreviewNote>
-                    Model and approvals come from the agent.
-                  </PreviewNote>
+                  <PreviewNote>{notes.agent}</PreviewNote>
                 </>
               ),
             },
@@ -369,7 +394,7 @@ function LibrarySelect({
           {
             label: agentDisplayName(identities, cli),
             items: [],
-            content: <PreviewNote>{CLI_PREVIEW_NOTE}</PreviewNote>,
+            content: <PreviewNote>{notes.cli}</PreviewNote>,
           },
         ];
   }
@@ -377,17 +402,49 @@ function LibrarySelect({
   const listPane: PanelPane = {
     width: LIST_WIDTH,
     search: {
-      label: 'Search agents and teams',
-      placeholder: 'Search agents, teams…',
+      label: teams.length === 0 ? 'Search agents' : 'Search agents and teams',
+      placeholder:
+        teams.length === 0 ? 'Search agents…' : 'Search agents, teams…',
       value: query,
       onValueChange: setQuery,
     },
-    sections: listSections,
+    sections:
+      commands.length === 0
+        ? listSections
+        : [...listSections, { divider: true, items: [...commands] }],
   };
-  const panes: PanelPane[] =
-    phone || preview.length === 0
-      ? [listPane]
-      : [listPane, { width: PREVIEW_WIDTH, sections: preview }];
+  const detailsOf = (hovered: string): React.ReactNode => {
+    const sections = previewOf(hovered);
+    return sections.length === 0 ? null : (
+      <>
+        {sections.map((section, index) => (
+          <React.Fragment key={index}>
+            {section.label === undefined ? null : (
+              <div className={PANEL_HEADING_CLASS}>{section.label}</div>
+            )}
+            {section.content}
+          </React.Fragment>
+        ))}
+      </>
+    );
+  };
+  const panes: PanelPane[] = phone
+    ? [listPane]
+    : [
+        listPane,
+        {
+          width: PREVIEW_PANE_WIDTH,
+          sections: preview,
+          follow: (own) => (
+            <FollowedDetails
+              preview={hoverPreview}
+              chosen={current}
+              detailsOf={detailsOf}>
+              {own}
+            </FollowedDetails>
+          ),
+        },
+      ];
 
   const chosen = targetParts(current, library, identities, fullName);
   const triggerProps: TargetTriggerProps = {
@@ -405,6 +462,7 @@ function LibrarySelect({
       className={cn(
         'relative min-w-0 max-w-full',
         renderTrigger === undefined ? 'inline-flex' : 'block',
+        wrapperClassName,
       )}>
       {renderTrigger === undefined ? (
         <button
@@ -440,13 +498,14 @@ function LibrarySelect({
         triggerRef={triggerRef}
         label={ariaLabel}
         panes={panes}
+        align={align}
       />
     </span>
   );
 }
 
 /** How a target reads on a closed chip: its face and its name. */
-function targetParts(
+export function targetParts(
   target: string | null,
   {
     agents,

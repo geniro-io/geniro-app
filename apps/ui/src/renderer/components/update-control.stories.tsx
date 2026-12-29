@@ -59,14 +59,16 @@ export const Installing: Story = {
   },
 };
 
-/** Installed and waiting: the one filled control, which relaunches the app. */
+/** Installed and waiting: the one filled control; its card says what the restart does and has Restart now. */
 export const Restart: Story = {
   args: {
     update: {
       kind: 'restart',
       label: 'Restart to update',
-      title: 'Geniro 1.48.5 is ready — restart to use it.',
+      title: 'Geniro 1.49.0 is ready.',
+      version: '1.49.0',
     },
+    countWorking: () => Promise.resolve(2),
   },
 };
 

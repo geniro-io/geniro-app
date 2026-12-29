@@ -506,7 +506,7 @@ describe('SurfaceCard', () => {
 
     await vi.waitFor(() =>
       expect(container.textContent).toContain(
-        'Waiting — sent when the turn ends',
+        'Waiting — sent when the reply ends',
       ),
     );
     expect(api.pressChatSurface).toHaveBeenCalledTimes(1);
@@ -620,7 +620,7 @@ describe('SurfaceCard', () => {
 
     expect(pressed(api)).toHaveLength(1);
     expect(container.textContent).toContain(
-      'Waiting — sent when the turn ends',
+      'Waiting — sent when the reply ends',
     );
   });
 
@@ -655,7 +655,7 @@ describe('SurfaceCard', () => {
     typeInto(fieldInput('Password'), 'hunter2');
     await act(async () => buttonNamed('Save').click());
     expect(container.textContent).toContain(
-      'Waiting — sent when the turn ends',
+      'Waiting — sent when the reply ends',
     );
     expect(everythingStored()).not.toContain('hunter2');
 
@@ -663,7 +663,7 @@ describe('SurfaceCard', () => {
     await renderCard(hostOf(surface, api, { turnOpen: true }));
 
     expect(container.textContent).toContain(
-      'Save · Not sent: the page reloaded before the thread took it. Hidden values are not kept. Enter them and press again.',
+      'Save · Not sent: the page reloaded before the chat took it. Hidden values are not kept. Enter them and press again.',
     );
     expect(pressed(api)).toHaveLength(1);
     expect(everythingStored()).not.toContain('hunter2');
@@ -750,7 +750,7 @@ describe('SurfaceCard', () => {
     expect(status()?.className).toContain('min-h-4');
 
     await act(async () => buttonNamed('Save').click());
-    expect(status()?.textContent).toBe('Waiting — sent when the turn ends');
+    expect(status()?.textContent).toBe('Waiting — sent when the reply ends');
     expect(boxes()).toEqual(atRest);
 
     await renderCard(hostOf(surface, api, { turnOpen: false }));
@@ -1162,7 +1162,7 @@ describe('SurfaceCard — the other input kinds', () => {
     );
   });
 
-  it('draws the box as a 40px row on a phone, not as a small control in a line', async () => {
+  it('draws the box as a 44px row on a phone, not as a small control in a line', async () => {
     const surface = surfaceOf({ components: AGREE });
     await renderCard(hostOf(surface, fakeApi(surface)));
 

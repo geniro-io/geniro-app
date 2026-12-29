@@ -40,18 +40,15 @@ export function CheckoutNotes({
               <div className="flex min-w-0 flex-col">
                 <p>
                   {workingThreads.length === 1
-                    ? 'Another thread is working in this folder. The two can overwrite each other’s changes.'
-                    : `${workingThreads.length} other threads are working in this folder. They can overwrite each other’s changes.`}
+                    ? 'Another chat is working in this folder. The two can overwrite each other’s changes.'
+                    : `${workingThreads.length} other chats are working in this folder. They can overwrite each other’s changes.`}
                 </p>
                 <ul className="m-0 flex min-w-0 list-none flex-col p-0 text-muted-foreground">
                   {named.map((thread) => (
                     <li
                       key={thread.runId}
                       className="line-clamp-2 [overflow-wrap:anywhere]">
-                      {[
-                        thread.taskIdentifier,
-                        thread.title ?? 'Untitled thread',
-                      ]
+                      {[thread.taskIdentifier, thread.title ?? 'Untitled chat']
                         .filter((part) => part !== null)
                         .join(' · ')}
                     </li>

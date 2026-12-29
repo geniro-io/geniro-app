@@ -1,4 +1,4 @@
-import { Bot, Check, Flag, Reply, Users } from 'lucide-react';
+import { Check, Flag, Reply } from 'lucide-react';
 import { useContext } from 'react';
 
 import { ClampedMarkdown } from '../chats/clamped-markdown';
@@ -7,142 +7,111 @@ import { CompactPageList } from '../chats/question-attachments';
 import { formatRelativeTime } from '../chats/relative-time';
 import { ThreadContextReaderContext } from '../chats/thread-question-context';
 import { AttentionBar } from '../components/attention-bar';
+import { ThreadFace } from '../components/thread-face';
 import type { ThreadIdentity } from '../components/thread-head';
 import { PullRequestLabel } from '../components/thread-labels';
 import { PaletteDot } from '../components/ui/palette-dot';
-import { Tag } from '../components/ui/tag';
-import { ATTENTION_GROUP_LOOK } from './attention-kinds';
-import type { AttentionGroup } from './use-attention-cards';
+import { CARD_VERB } from './inbox-words';
+import type { AttentionKind } from './use-attention-cards';
 
-/** What an Inbox card is about, which its status line names. */
-export type InboxStatusKind =
-  | 'decision'
-  | 'finished'
-  | 'failed'
-  | 'question'
-  | 'approval'
-  | 'unsent'
-  | 'item';
+const LINE_CLASS =
+  'flex min-w-0 items-center gap-[6px] text-[13px] leading-5 text-muted-foreground';
 
-const STATUS: Record<InboxStatusKind, { word: string; group: AttentionGroup }> =
-  {
-    decision: { word: 'Needs decision', group: 'decisions' },
-    finished: { word: 'Finished', group: 'finished' },
-    failed: { word: 'Failed', group: 'failed' },
-    question: { word: 'Question', group: 'questions' },
-    approval: { word: 'Approval', group: 'approvals' },
-    unsent: { word: 'Not sent', group: 'unsent' },
-    item: { word: 'Yours', group: 'yours' },
-  };
-
-const STATUS_LINE_CLASS =
-  'flex min-w-0 items-center gap-[8px] pr-[34px] text-[12px] leading-5 text-muted-foreground max-sm:pr-[42px]';
-
-function StatusTag({ kind }: { kind: InboxStatusKind }): React.JSX.Element {
-  const { word, group } = STATUS[kind];
-  const { icon: Icon, hue } = ATTENTION_GROUP_LOOK[group];
-  return (
-    <Tag variant="kind" hue={hue} icon={<Icon />}>
-      {word}
-    </Tag>
-  );
-}
-
-function StatusAge({ at }: { at: string }): React.JSX.Element {
+function LineAge({ at }: { at: string }): React.JSX.Element {
   return (
     <time
       dateTime={at}
       data-slot="inbox-card-age"
-      className="ml-auto shrink-0 pl-1 text-hint tabular-nums">
-      {formatRelativeTime(at)}
+      className="-ml-[2px] shrink-0 tabular-nums">
+      · {formatRelativeTime(at)}
     </time>
   );
 }
 
-/** The status line of a card no thread stands behind: its kind, a few words and its age. */
+/** The line of a card no chat stands behind: whose it is, a few words and its age. */
 export function InboxCardStatus({
   kind,
   text,
   at,
 }: {
-  kind: InboxStatusKind;
+  kind: AttentionKind;
   text: string;
   at: string;
 }): React.JSX.Element {
   return (
-    <div
-      data-slot="inbox-card-status"
-      data-kind={kind}
-      className={STATUS_LINE_CLASS}>
-      <StatusTag kind={kind} />
+    <div data-slot="inbox-card-status" data-kind={kind} className={LINE_CLASS}>
       <span className="min-w-0 truncate">{text}</span>
-      <StatusAge at={at} />
+      <LineAge at={at} />
     </div>
   );
 }
 
 /**
- * An Inbox card's top: one status line — the kind's glyph and word in its hue,
- * the agent or team, the project with its dot, the age — then the thread's
- * title on up to two lines and its pull request.
+ * A card's top: who works the chat, its title on up to two lines, and one line
+ * under it — "Claude asks · acme-api · 9m", its pull request at the end.
  */
 export function InboxCardTop({
   kind,
   identity,
   at,
 }: {
-  kind: InboxStatusKind;
+  kind: AttentionKind;
   identity: ThreadIdentity;
   at: string | null;
 }): React.JSX.Element {
-  const Face = identity.isTeam ? Users : Bot;
+  const who =
+    identity.agentLabel ??
+    (identity.face.kind === 'manager' ? 'Manager' : 'Agent');
   return (
-    <div data-slot="inbox-card-top" className="flex min-w-0 flex-col gap-[6px]">
-      <div
-        data-slot="inbox-card-status"
-        data-kind={kind}
-        className={STATUS_LINE_CLASS}>
-        <StatusTag kind={kind} />
-        {identity.agentLabel === null ? null : (
-          <span
-            data-slot="inbox-card-agent"
-            className="flex min-w-0 shrink items-center gap-1">
-            <Face aria-hidden="true" className="size-3 shrink-0" />
-            <span className="truncate">{identity.agentLabel}</span>
+    <div
+      data-slot="inbox-card-top"
+      className="flex min-w-0 items-start gap-[10px]">
+      <ThreadFace look={identity.face} slot="inbox-card-face" />
+      <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
+        <h3
+          data-slot="inbox-card-title"
+          title={identity.title}
+          className="line-clamp-2 text-[15px] leading-snug font-semibold text-foreground">
+          {identity.title}
+        </h3>
+        <div
+          data-slot="inbox-card-status"
+          data-kind={kind}
+          className={LINE_CLASS}>
+          <span className="min-w-0 truncate">
+            {who}{' '}
+            <span
+              className={kind === 'failed' ? 'text-destructive' : undefined}>
+              {CARD_VERB[kind]}
+            </span>
           </span>
-        )}
-        {identity.project === null ? null : (
-          <span
-            data-slot="inbox-card-project"
-            className="flex min-w-0 shrink-[2] items-center gap-1">
-            {identity.projectColor === null ? null : (
-              <PaletteDot color={identity.projectColor} size="sm" />
-            )}
-            <span className="truncate">{identity.project}</span>
-          </span>
-        )}
-        {at === null ? null : <StatusAge at={at} />}
-      </div>
-      <h3
-        data-slot="inbox-card-title"
-        title={identity.title}
-        className="line-clamp-2 text-[16.5px] leading-snug font-semibold text-foreground">
-        {identity.title}
-      </h3>
-      {identity.pullRequest === null ? null : (
-        <div className="flex min-w-0">
-          <PullRequestLabel
-            pullRequest={identity.pullRequest}
-            slot="inbox-card-pull-request"
-          />
+          {identity.project === null ? null : (
+            <span className="flex min-w-0 shrink-[2] items-center gap-[6px]">
+              {identity.projectColor === null ? (
+                '·'
+              ) : (
+                <PaletteDot color={identity.projectColor} size="sm" />
+              )}
+              <span className="truncate">{identity.project}</span>
+            </span>
+          )}
+          {at === null ? null : <LineAge at={at} />}
+          {identity.pullRequest === null ? null : (
+            <span className="ml-auto flex shrink-0 pl-[4px]">
+              <PullRequestLabel
+                pullRequest={identity.pullRequest}
+                slot="inbox-card-pull-request"
+              />
+            </span>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
 
-const SECTION_LABEL_CLASS =
-  'flex items-center gap-[5px] text-[11.5px] font-semibold tracking-[.02em] text-muted-foreground';
+export const SECTION_LABEL_CLASS =
+  'flex items-center gap-[5px] text-[12px] font-medium text-muted-foreground max-sm:text-[13px]';
 
 /** How much of a marked answer a card shows before Show full answer. */
 const ANSWER_LINES = 6;
@@ -220,7 +189,7 @@ export function InboxCardOutcome({
               slot="inbox-card-summary"
               more={summary.answered === true ? 'Show full answer' : undefined}
               className="text-[15.5px] leading-[1.45] text-foreground"
-              toggleClassName="text-[12px]"
+              toggleClassName="text-[12px] max-sm:text-[13px]"
               memoryKey={memoryKey}
             />
           ) : (
@@ -268,7 +237,7 @@ export function InboxCardOutcome({
           <AttentionBar inset="card" />
           <h4 className={SECTION_LABEL_CLASS}>
             <Flag aria-hidden="true" className="size-[13px] text-attention" />
-            Needs your decision
+            Your decision
           </h4>
           <p className="text-[16px] leading-[1.4] font-semibold wrap-anywhere text-foreground">
             {asked}
@@ -313,7 +282,7 @@ export function InboxCardPages({
       data-slot="inbox-card-pages"
       className="flex min-w-0 flex-col gap-[6px]">
       <h4 className={SECTION_LABEL_CLASS}>
-        Pages from this thread · open full screen
+        Pages from this chat · open full screen
       </h4>
       <CompactPageList
         threadRunId={runId}

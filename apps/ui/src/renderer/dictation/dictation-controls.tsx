@@ -15,6 +15,7 @@ import { swallowHeldKey } from '../components/ui/held-key';
 import { Popover } from '../components/ui/popover';
 import { ProgressBar } from '../components/ui/progress-bar';
 import { Spinner } from '../components/ui/spinner';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { usePrefersReducedMotion } from '../components/use-prefers-reduced-motion';
 import { describeDaemonError } from '../daemon-api';
@@ -188,7 +189,10 @@ export function DictationButton({
         variant="ghost"
         size="icon"
         data-slot="dictation-button"
-        className={cn(ROUND_CLASS, !atInsert && '-mr-[4px]')}
+        className={cn(
+          ROUND_CLASS,
+          atInsert ? PHONE_TOUCH_REACH_CLASS : '-mr-[4px]',
+        )}
         aria-label={title}
         title={title}
         disabled={disabled || elsewhere || notice === 'failed'}

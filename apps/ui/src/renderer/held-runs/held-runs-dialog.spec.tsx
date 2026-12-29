@@ -85,70 +85,56 @@ describe('HeldRunsDialog', () => {
     expect(document.querySelector('[aria-label="Close"]')).toBeNull();
   });
 
-  it('opens with Continue all focused, so Enter never declines', () => {
-    renderDialog();
-
-    expect(document.activeElement).toBe(button('Continue all'));
-  });
-
-  it('Continue all answers every run as continued', () => {
+  it('opens with every chat ticked and Continue focused, so Enter never declines', () => {
     const onAnswer = vi.fn();
     renderDialog({ onAnswer });
 
-    act(() => button('Continue all')!.click());
-
-    expect(onAnswer).toHaveBeenCalledWith(['run-a', 'run-b', 'run-c'], []);
-  });
-
-  it("Don't continue answers every run as declined", () => {
-    const onAnswer = vi.fn();
-    renderDialog({ onAnswer });
-
-    act(() => button("Don't continue")!.click());
-
-    expect(onAnswer).toHaveBeenCalledWith([], ['run-a', 'run-b', 'run-c']);
-  });
-
-  it('Choose… ticks every run first, and continues only the ticked ones', () => {
-    const onAnswer = vi.fn();
-    renderDialog({ onAnswer });
-
-    act(() => button('Choose…')!.click());
     expect(checkboxes().map((box) => box.getAttribute('aria-checked'))).toEqual(
       ['true', 'true', 'true'],
     );
+    expect(document.activeElement).toBe(button('Continue 3 chats'));
+
+    act(() => button('Continue 3 chats')!.click());
+    expect(onAnswer).toHaveBeenCalledWith(['run-a', 'run-b', 'run-c'], []);
+  });
+
+  it('continues only the ticked chats', () => {
+    const onAnswer = vi.fn();
+    renderDialog({ onAnswer });
 
     act(() => checkboxes()[0]!.click());
     act(() => checkboxes()[1]!.click());
-    act(() => button('Continue selected (1)')!.click());
+    act(() => button('Continue 1 chat')!.click());
 
     expect(onAnswer).toHaveBeenCalledWith(['run-c'], ['run-a', 'run-b']);
   });
 
-  it('puts the focus back on Continue all after Back, so Enter never declines', () => {
+  it('continues nothing once every chat is unticked', () => {
     renderDialog();
-
-    act(() => button('Choose…')!.click());
-    act(() => button('Back')!.click());
-
-    expect(document.activeElement).toBe(button('Continue all'));
-  });
-
-  it('disables Continue selected while no run is ticked', () => {
-    renderDialog();
-
-    act(() => button('Choose…')!.click());
     checkboxes().forEach((box) => act(() => box.click()));
 
-    expect(button('Continue selected (0)')!.disabled).toBe(true);
+    expect(button('Continue 0 chats')!.disabled).toBe(true);
   });
 
-  it('disables every button while an answer is being sent', () => {
-    renderDialog({ answering: true });
+  it('Don’t continue answers every chat as declined', () => {
+    const onAnswer = vi.fn();
+    renderDialog({ onAnswer });
 
-    for (const label of ["Don't continue", 'Choose…', 'Continue all']) {
-      expect(button(label)!.disabled).toBe(true);
+    act(() => button('Don’t continue')!.click());
+
+    expect(onAnswer).toHaveBeenCalledWith([], ['run-a', 'run-b', 'run-c']);
+  });
+
+  it('sends an answer once: neither button takes a second press while it is being sent', () => {
+    const onAnswer = vi.fn();
+    renderDialog({ onAnswer });
+    act(() => button('Continue 3 chats')!.click());
+    renderDialog({ onAnswer, answering: true });
+
+    for (const label of ['Don’t continue', 'Continue 3 chats']) {
+      act(() => button(label)!.click());
     }
+    expect(onAnswer).toHaveBeenCalledTimes(1);
   });
 
   it('shows the error under the list', () => {

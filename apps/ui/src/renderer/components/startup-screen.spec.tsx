@@ -41,31 +41,37 @@ describe('StartupScreen', () => {
       migrating: { id: '0002-rename', step: 1, of: 2 },
     });
 
-    expect(text).toContain('Updating your data…');
+    expect(text).toContain('Updating your data');
     expect(text).toContain('Step 1 of 2');
-    expect(text).not.toContain('Starting Geniro');
+    expect(text).not.toContain('Opening your chats');
   });
 
-  it('shows the reason in its box beside Retry, and Copy details copies that reason', async () => {
+  it('says the chats are safe, keeps the reason behind Details, and copies it with no key in it', async () => {
+    const reason =
+      'daemon exited during startup (code 1), token=9f8e7d6c5b4a3210';
+    const onRetry = vi.fn();
     render({
       since: Date.now(),
-      reason: 'daemon exited during startup (code 1)',
-      onRetry: () => undefined,
+      reason,
+      onRetry,
     });
+    const button = (label: string): HTMLButtonElement =>
+      [...container!.querySelectorAll('button')].find(
+        (node) => node.textContent === label,
+      )!;
 
-    expect(
-      container?.querySelector('[data-slot="error-details"]')?.textContent,
-    ).toBe('daemon exited during startup (code 1)');
-    const buttons = [...(container?.querySelectorAll('button') ?? [])];
-    const retry = buttons.find((node) => node.textContent === 'Retry');
-    const copy = buttons.find((node) => node.textContent === 'Copy details');
-    expect(copy?.parentElement).toBe(retry?.parentElement);
-    await act(async () => {
-      copy?.click();
-    });
-    expect(writeClipboardMock).toHaveBeenCalledWith(
-      'daemon exited during startup (code 1)',
-    );
+    expect(container?.textContent).toContain('Your chats are safe.');
+    expect(container?.textContent).not.toContain('daemon exited');
+    act(() => button('Details').click());
+    const shown = container?.querySelector(
+      '[data-slot="error-details"]',
+    )?.textContent;
+    expect(shown).toContain('daemon exited during startup (code 1)');
+    expect(shown).not.toContain('9f8e7d6c5b4a3210');
+    await act(async () => button('Copy details').click());
+    expect(writeClipboardMock).toHaveBeenCalledWith(shown);
+    act(() => button('Retry').click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('shows the failure, not the migration, once the start failed', () => {
@@ -75,7 +81,7 @@ describe('StartupScreen', () => {
       reason: 'updating your data failed at 0002-rename',
     });
 
-    expect(text).toContain('The local engine didn’t start');
-    expect(text).not.toContain('Updating your data…');
+    expect(text).toContain('Geniro couldn’t start');
+    expect(text).not.toContain('Updating your data');
   });
 });

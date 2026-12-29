@@ -7,21 +7,22 @@ import {
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { AnswerRefusalNote, ExpiredFoot } from './answer-refusal';
+import { DockMessageButton } from './dock-message';
 import { formatClockTime } from './relative-time';
 import { HazardAck, type useHazardGate } from './text-hazard-gate';
 import { useThreadOverride } from './thread-ui-memory';
 import { VerdictNoteEcho } from './verdict-note';
 
-/** The phone's full-width 40px press; a no-op above the phone breakpoint. */
+/** The phone's full-width 44px press; a no-op above the phone breakpoint. */
 export const PHONE_BUTTON_CLASS =
   'max-sm:h-touch max-sm:flex-1 max-sm:rounded-[11px] max-sm:px-[16px] max-sm:text-[15px]';
 
 /**
- * The verdict footer of an approval card: the hazard tick, Approve, the
- * agent's own options and Deny, and the verdict line once the call is answered.
- * A permission card and a thread message share it, so Approve is gated the same
- * way on both. Approve is the one filled button; the options are tonal; the
- * refusal is quiet danger text at the far end of the row.
+ * The verdict footer of a card that waits: the hazard tick, the one filled
+ * button, what the agent would remember, the quiet refusal beside them, and at
+ * the row's far end what is no answer — the details and a message instead —
+ * then the verdict line once it is answered. A permission card and a thread
+ * message share it, so Allow is gated the same way on both.
  */
 export function VerdictFooter({
   verdict,
@@ -33,12 +34,11 @@ export function VerdictFooter({
   detailsButton,
   notes,
   verdictLine,
-  primaryLabel = 'Approve',
+  primaryLabel = 'Allow',
   primaryDestructive = false,
-  denyLabel = 'Deny',
+  denyLabel = 'Don’t allow',
   primaryUnavailable,
   keepFirst = false,
-  denyInDangerInk = false,
   consequence,
 }: {
   verdict: boolean | null;
@@ -47,19 +47,19 @@ export function VerdictFooter({
   gate: ReturnType<typeof useHazardGate>;
   respond: (allow: boolean) => void;
   /**
-   * The options the agent offers beside a one-time Approve. Approve and Deny
+   * The options the agent offers beside a one-time Allow. Allow and the refusal
    * stay first and last: a one-time answer is the default, and what the agent
-   * would remember sits between them, in its own words. An option that lets
-   * the call run is gated on the hazard tick exactly as Approve is.
+   * would remember sits between them. An option that lets the call run is gated
+   * on the hazard tick exactly as Allow is.
    */
   optionButtons?: React.ReactNode;
-  /** A control about the card's own content (Show raw), drawn in the answer row beside Deny. */
+  /** A control about the card's own content (Show details), drawn at the answer row's far end. */
   detailsButton?: React.ReactNode;
   /** Remarks drawn under the answer row. */
   notes?: React.ReactNode;
   /** The card's verdict, drawn once the call is answered: a {@link CardVerdict}. */
   verdictLine: React.ReactNode;
-  /** The filled button's label: "Approve", or a card's own action ("Create project"). */
+  /** The filled button's label: "Allow", or a card's own action ("Create project"). */
   primaryLabel?: string;
   /** Draws the filled button in the destructive kind ("Delete project"), and the refusal that keeps things quiet. */
   primaryDestructive?: boolean;
@@ -69,8 +69,6 @@ export function VerdictFooter({
   primaryUnavailable?: string;
   /** For a change the user guards: keeping what is there is the filled button, accepting stands beside it. */
   keepFirst?: boolean;
-  /** Keeps the refusal's danger ink on a phone too, where the other cards draw it plain. */
-  denyInDangerInk?: boolean;
   /** What the filled button does, and what opens the card's long text, over the answer row: they stay on screen with the buttons while the card scrolls. */
   consequence?: React.ReactNode;
 }): React.JSX.Element {
@@ -95,7 +93,7 @@ export function VerdictFooter({
   return (
     <TranscriptCardFooter className="flex-col items-stretch">
       <AnswerRefusalNote />
-      {/* Deny is never gated here — refusing a suspicious call must stay
+      {/* The refusal is never gated here — refusing a suspicious call must stay
           one click, on the same rule the question card's arity warning
           follows: only the button that COMMITS needs a second thought. */}
       {gate.hazards.gates ? (
@@ -157,21 +155,25 @@ export function VerdictFooter({
             {optionButtons}
           </div>
         )}
-        {detailsButton}
         {keepFirst ? null : (
           <Button
             type="button"
-            variant={primaryDestructive ? 'ghost' : 'destructive'}
+            variant="ghost"
             className={cn(
               PHONE_BUTTON_CLASS,
               gallery && GALLERY_ACTION_CLASS,
-              'ml-auto max-sm:order-1 max-sm:bg-accent',
-              denyInDangerInk || 'max-sm:text-foreground',
+              'max-sm:order-1 max-sm:bg-accent',
             )}
             onClick={() => respond(false)}>
             {denyLabel}
           </Button>
         )}
+        <div
+          data-slot="verdict-asides"
+          className="ml-auto flex flex-wrap items-center gap-[8px] empty:hidden max-sm:order-3 max-sm:ml-0 max-sm:basis-full max-sm:[&>*]:flex-1">
+          {detailsButton}
+          <DockMessageButton />
+        </div>
       </div>
       {notes}
     </TranscriptCardFooter>
@@ -180,7 +182,7 @@ export function VerdictFooter({
 
 /**
  * The foot of a card the user answered, which stays drawn whole: who did what
- * and when ("You approved · Saved as release-crew · 15:31"), the note they
+ * and when ("You allowed · Saved as release-crew · 15:31"), the note they
  * typed, and whatever the card offers after the answer (Open team, why it was
  * not saved).
  */
@@ -194,7 +196,7 @@ export function CardVerdict({
 }: {
   /** Whether it went through: the glyph and its colour. */
   outcome: boolean;
-  /** "You approved", "You declined", "You answered", "You pressed". */
+  /** "You allowed", "You skipped", "You answered", "You pressed". */
   verb: string;
   /** What came of it: "Saved as …", "Not saved — …", the option picked. */
   detail?: string | null;
@@ -226,7 +228,7 @@ export function CardVerdict({
 
 /**
  * A plain tool permission the user answered, drawn as its receipt: one line —
- * "You approved · pnpm db:migrate" — that opens onto the card as it was. The
+ * "You allowed · pnpm db:migrate" — that opens onto the card as it was. The
  * tool row under it already shows the same call, so nothing is lost closed.
  */
 export function AnsweredReceipt({
@@ -238,7 +240,7 @@ export function AnsweredReceipt({
   children,
 }: {
   outcome: boolean;
-  /** "You approved", "You answered", "You declined", "You denied". */
+  /** "You allowed", "You answered", "You didn’t allow". */
   verb: string;
   detail: string | null;
   /** The verdict's time (ISO), drawn at the receipt's right end. */

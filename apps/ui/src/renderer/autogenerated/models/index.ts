@@ -891,6 +891,12 @@ export interface AgentIdentityCapability {
     icon: AgentIconName;
     /**
      * 
+     * @type {AgentMark}
+     * @memberof AgentIdentityCapability
+     */
+    mark: AgentMark | null;
+    /**
+     * 
      * @type {boolean}
      * @memberof AgentIdentityCapability
      */
@@ -1154,6 +1160,31 @@ export interface AgentLibraryMigrationReportTeamsInner {
      * @memberof AgentLibraryMigrationReportTeamsInner
      */
     name: string;
+}
+/**
+ * 
+ * @export
+ * @interface AgentMark
+ */
+export interface AgentMark {
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMark
+     */
+    light: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentMark
+     */
+    dark: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AgentMark
+     */
+    padded: boolean;
 }
 /**
  * 
@@ -5186,6 +5217,12 @@ export interface CommandCenterBoardDto {
      * @memberof CommandCenterBoardDto
      */
     managerAwaiting: RunAwaiting | null;
+    /**
+     * 
+     * @type {CommandCenterCard}
+     * @memberof CommandCenterBoardDto
+     */
+    managerFailed: CommandCenterCard | null;
     /**
      * Threads the manager asked to start that wait on the user's Start
      * @type {number}
@@ -9419,19 +9456,6 @@ export interface ForgetMemoryBatchDto {
      * @memberof ForgetMemoryBatchDto
      */
     includeKept?: boolean;
-}
-/**
- * 
- * @export
- * @interface ForgottenInstructionsDto
- */
-export interface ForgottenInstructionsDto {
-    /**
-     * Runs whose snapshotted custom instructions were cleared
-     * @type {number}
-     * @memberof ForgottenInstructionsDto
-     */
-    cleared: number;
 }
 /**
  * 
@@ -29354,6 +29378,12 @@ export interface StartCommandCenterChatDto {
      * @memberof StartCommandCenterChatDto
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * The saved agent the manager works as: its CLI, model, account and compaction are used instead of the ones sent here, and its approvals wherever they are stricter. One that lives in a single project is refused, since the manager works for all of them
+     * @type {string}
+     * @memberof StartCommandCenterChatDto
+     */
+    agentId?: string;
 }
 
 
@@ -29622,6 +29652,12 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     branch: string | null;
+    /**
+     * Whether the Mac shows a 12-hour clock, which the chat's title and first row name the run's time in
+     * @type {boolean}
+     * @memberof StartScheduleFireDto
+     */
+    twelveHourClock?: boolean;
 }
 /**
  * 
@@ -33826,6 +33862,12 @@ export interface ThreadMetrics {
      */
     tools: Array<ToolUse>;
     /**
+     * finished calls of every tool
+     * @type {number}
+     * @memberof ThreadMetrics
+     */
+    toolCalls: number;
+    /**
      * most called first
      * @type {Array<McpServerUse>}
      * @memberof ThreadMetrics
@@ -36289,6 +36331,12 @@ export interface UsageStatsDto {
      * @memberof UsageStatsDto
      */
     byPurpose: Array<UsageGroup>;
+    /**
+     * the rows of `byPurpose` added up, the prompt-cache warm-ups left out: what Geniro asked the agents for on its own
+     * @type {ChatTotals}
+     * @memberof UsageStatsDto
+     */
+    ownRequests: ChatTotals;
     /**
      * the threads started in the period: goals, outcomes, and every tool and MCP server called in it
      * @type {ThreadMetrics}

@@ -141,6 +141,8 @@ function registerBundle(bundle: McpSecretBundle): void {
   ]) {
     if (typeof value === 'string') {
       registerSecret(value, 'MCP server secret');
+      // A server may repeat the key without its scheme.
+      registerSecret(/^\w+ (.+)$/.exec(value)?.[1], 'MCP server secret');
     }
   }
 }

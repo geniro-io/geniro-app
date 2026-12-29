@@ -790,6 +790,42 @@ describe('a chat of this Mac on the user’s server', () => {
     await program('run', 'POST', `${locked}/stop`);
   });
 
+  it('delivers what a thread of this Mac says where the chat runs', async () => {
+    const runId = await start('Hello');
+    await settled(runId);
+    const from = await ask(mac, 'POST', '/v1/chats', {
+      runId: randomUUID(),
+      agentKind: 'claude',
+      cwd: join(root, 'shelf'),
+      approvalMode: 'ask',
+    });
+    const told = await ask(
+      mac,
+      'POST',
+      `/v1/mcp/${from.body.id}/agent`,
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'message_thread',
+          arguments: { thread: runId, message: 'The port is 4100 now' },
+        },
+      },
+      { accept: 'application/json, text/event-stream' },
+    );
+    expect(JSON.stringify(told.body)).toContain('woken');
+
+    await vi.waitFor(() =>
+      expect(readFileSync(join(root, 'prompts.log'), 'utf8')).toContain(
+        'The port is 4100 now',
+      ),
+    );
+    await settled(runId);
+    await same(runId);
+    expect(rowsOf('mac', 'thread_messages', runId)).toEqual([]);
+  });
+
   it('goes on in the thread a card’s lost start made there, and makes no second one', async () => {
     const card = await ask(mac, 'POST', '/v1/tasks', {
       projectId: await projectAt('lost'),

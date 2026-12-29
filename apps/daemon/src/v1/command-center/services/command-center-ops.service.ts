@@ -189,8 +189,15 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       seen.add(thread.runId);
       const newsSince = new Date();
       await this.roster.clearAnnounced(managerRunId, [thread.runId], newsSince);
-      if (watch !== undefined) {
-        await this.roster.setWatch(managerRunId, [thread.runId], watch);
+      // No message of a thread on another machine reaches this one, so what it
+      // answers is heard at its next finish.
+      const watched =
+        watch ??
+        (input.expect_reply && this.machineActs.isElsewhere(thread.runId)
+          ? true
+          : undefined);
+      if (watched !== undefined) {
+        await this.roster.setWatch(managerRunId, [thread.runId], watched);
       }
       const row = await this.sendOne(
         managerRunId,
@@ -207,7 +214,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
           thread.runId,
           {
             announcedFinish: null,
-            watch: watch ?? before.watch,
+            watch: watched ?? before.watch,
             finishNewsSince: newsSince,
           },
           before,

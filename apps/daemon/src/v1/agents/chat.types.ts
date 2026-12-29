@@ -8776,6 +8776,8 @@ export interface ThreadMessageRowEntry {
   fromRunId: string;
   fromTitle: string;
   fromMember: string | null;
+  /** The sender runs in another Geniro of the user's and cannot be written to from here. */
+  fromElsewhere?: boolean;
   text: string;
   inReplyTo?: ThreadMessageReply | null;
 }

@@ -47,6 +47,8 @@ const TAKEN_HOLD_MS = 2 * MINUTE_MS;
 export interface ThreadMessageDraft {
   from: HostWakeOwner;
   fromMember: string | null;
+  /** Its title, for a sender another Geniro runs. */
+  fromTitle?: string;
   toRunId: string;
   text: string;
   /** Until when the first reply from the receiver may wake the sender past its budgets. */
@@ -161,7 +163,8 @@ export class ThreadInboxService {
         fromRunId,
         fromTitle: sender?.commandCenter
           ? MANAGER_TITLE
-          : redactSecrets(sender?.title ?? UNTITLED_THREAD),
+          : redactSecrets(sender?.title ?? draft.fromTitle ?? UNTITLED_THREAD),
+        fromElsewhere: sender === null,
         fromMember: draft.fromMember,
         fromSessionKey: hostWakeSessionKey(draft.from),
         toRunId: draft.toRunId,
@@ -454,5 +457,6 @@ function rowEntryOf(row: ThreadMessage): ThreadMessageRowEntry {
     fromTitle: row.fromTitle,
     fromMember: row.fromMember,
     text: row.text,
+    ...(row.fromElsewhere ? { fromElsewhere: true } : {}),
   };
 }

@@ -49,6 +49,7 @@ import {
   encodeThreadListCursor,
 } from '../../agents/utils/thread-list-cursor';
 import {
+  MANAGER_TITLE,
   THREAD_JOINS_PER_HOUR,
   THREAD_WAKE_PROMPT,
   THREAD_WAKES_PER_HOUR,
@@ -61,6 +62,8 @@ import {
 } from '../../agents/utils/thread-message-text';
 import { isMessageableThread } from '../../agents/utils/thread-runs';
 import { redactSecrets } from '../../diagnostics/utils/redact';
+import type { ChatAskOf } from '../../machines/machines.types';
+import { MachineActs } from '../../machines/services/machine-acts.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Run } from '../../runs/entity/run.entity';
 import { isColdAndLarge } from '../utils/prompt-cache-standing';
@@ -125,10 +128,15 @@ export class ThreadDeliveryService implements OnModuleInit {
     private readonly itemDao: ItemDao,
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
+    private readonly acts: MachineActs,
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
-  ) {}
+  ) {
+    this.acts.answers('threadMessage', (toRunId, ask) =>
+      this.deliver(toRunId, ask),
+    );
+  }
 
   onModuleInit(): void {
     // A status event, not a settled turn: a thread working off-turn settles
@@ -276,24 +284,21 @@ export class ThreadDeliveryService implements OnModuleInit {
             draft.from.memberId,
           )
         : null;
-    const { origin, ...message } = draft;
-    const accepted = await this.inbox.accept({ ...message, fromMember });
     const sender = await this.runDao.getById(draft.from.runId, this.em.fork());
-    const forUser = sender !== null && speaksForUser(sender);
-    const routed = await this.routing.run(draft.toRunId, () =>
-      this.route(draft.toRunId, [accepted], {
-        mayJoin: true,
-        resending: false,
-        forUser,
-      }),
-    );
-    const target = await this.runDao.getById(draft.toRunId, this.em.fork());
-    const title = target === null ? UNTITLED_THREAD : titleOf(target);
-    const answer: ThreadMessageAnswer = {
-      outcome: routed.outcome,
-      ...(routed.reason === null ? {} : { reason: routed.reason }),
-      title,
-    };
+    const answer = await this.acts.ask(draft.toRunId, {
+      kind: 'threadMessage',
+      text: draft.text,
+      sender: {
+        ...draft.from,
+        member: fromMember,
+        title:
+          sender?.commandCenter === true
+            ? MANAGER_TITLE
+            : redactSecrets(sender?.title ?? UNTITLED_THREAD),
+        forUser: sender !== null && speaksForUser(sender),
+      },
+      replyCreditUntil: draft.replyCreditUntil?.toISOString() ?? null,
+    });
     await this.writeRow(
       draft.from.runId,
       draft.from.target === 'chat' ? null : draft.from.memberId,
@@ -301,17 +306,47 @@ export class ThreadDeliveryService implements OnModuleInit {
         ...threadMessageSentRow(
           {
             toRunId: draft.toRunId,
-            title,
-            outcome: routed.outcome,
-            reason: routed.reason,
+            title: answer.title,
+            outcome: answer.outcome,
+            reason: answer.reason ?? null,
             text: draft.text,
           },
           draft.from.conversationId,
         ),
-        ...originFields(origin),
+        ...originFields(draft.origin),
       },
     );
     return answer;
+  }
+
+  /** Into the mailbox of a thread this Geniro runs, and on its way from there. */
+  private async deliver(
+    toRunId: string,
+    { text, sender, replyCreditUntil }: ChatAskOf<'threadMessage'>,
+  ): Promise<ThreadMessageAnswer> {
+    const { member, title: fromTitle, forUser, ...from } = sender;
+    const accepted = await this.inbox.accept({
+      from,
+      fromMember: member,
+      fromTitle,
+      toRunId,
+      text,
+      replyCreditUntil:
+        replyCreditUntil === null ? null : new Date(replyCreditUntil),
+    });
+    const { outcome, reason } = await this.routing.run(toRunId, () =>
+      this.route(toRunId, [accepted], {
+        mayJoin: true,
+        resending: false,
+        forUser,
+      }),
+    );
+    const target = await this.runDao.getById(toRunId, this.em.fork());
+    return {
+      outcome,
+      ...(reason === null ? {} : { reason }),
+      title: target === null ? UNTITLED_THREAD : titleOf(target),
+    };
   }
 
   /**

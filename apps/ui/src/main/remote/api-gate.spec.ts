@@ -369,11 +369,11 @@ describe('a program with an access key', () => {
       [await serverPort(), Number(new URL(api.url()!).port)].map((port) =>
         Promise.all(
           [
-            { host: 'evil.example.net' },
-            { origin: 'http://evil.example.net' },
-          ].map(async (headers) => {
+            ['host', 'evil.example.net'],
+            ['origin', 'http://evil.example.net'],
+          ].map(async (header) => {
             const { status, type, body } = await ask(port, '/api/v1/chats', {
-              headers,
+              headers: Object.fromEntries([header]),
             });
             return [status, type, JSON.parse(body).error.code];
           }),

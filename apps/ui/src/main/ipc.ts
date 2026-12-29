@@ -16,6 +16,7 @@ import {
   type DaemonHandle,
   type DaemonStartPhase,
   IPC,
+  MACHINE_IPC,
   type MicrophoneAccess,
   type Settings,
   type SettingsChangeResult,
@@ -44,8 +45,7 @@ import { createCliUpdateService } from './cli-update-service';
 import { createConfigProfileDir } from './config-profile-dir';
 import { notifyDaemonStarting } from './daemon-ready-notify';
 import type { DaemonSupervisor } from './daemon-supervisor';
-import { readFinishedScheduleFires } from './finished-schedule-fires';
-import { readFinishedTasks } from './finished-tasks';
+import { finishedOracles } from './finished-oracles';
 import {
   readChangesSince,
   readChangesTotals,
@@ -100,6 +100,8 @@ import {
   epochMsSchema,
   fileLinesRequestSchema,
   finderPathSchema,
+  folderArgsSchema,
+  folderMethodSchema,
   gitDirSchema,
   knowledgeExportSaveSchema,
   lineFlushRequestIdSchema,
@@ -139,6 +141,11 @@ import {
   LINE_FLUSH_RESTART_TIMEOUT_MS,
   lineMeasurementFlush,
 } from './line-measurement-flush';
+import {
+  chatPlaceSchema,
+  placeChat,
+  releaseChat,
+} from './machine-chats/chat-place';
 import type { MachinesService } from './machines/machines.service';
 import { ownWindows } from './machines/own-windows';
 import { applyTheme } from './native-appearance';
@@ -166,6 +173,8 @@ import { readFileLines } from './read-file-lines';
 import type { AccessKeysService } from './remote/access-keys.service';
 import { afterRemoteAnswer } from './remote/after-answer';
 import type { RemoteAccess } from './remote/remote-access';
+import { isGuestAsking } from './remote/remote-caller';
+import { readRepositorySource } from './repository-source';
 import { isExecutable } from './resolve-binary';
 import { resolveFolder } from './resolve-folder';
 import { revealPath } from './reveal-path';
@@ -1224,23 +1233,8 @@ export function registerIpc(
     },
   );
 
-  // Which cards' work the daemon calls finished, asked right before a removal.
-  const finishedCards = (
-    taskIds: string[],
-  ): Promise<ReadonlySet<string> | null> => {
-    const daemon = supervisor.getHandle();
-    return daemon === null
-      ? Promise.resolve(null)
-      : readFinishedTasks(daemon, taskIds);
-  };
-  const finishedFires = (
-    fireIds: string[],
-  ): Promise<ReadonlySet<string> | null> => {
-    const daemon = supervisor.getHandle();
-    return daemon === null
-      ? Promise.resolve(null)
-      : readFinishedScheduleFires(daemon, fireIds);
-  };
+  // Whose work the daemon calls finished, asked right before a removal.
+  const finished = finishedOracles(() => supervisor.getHandle());
   handle(IPC.nudgeSchedules, ALLOW_REMOTELY, () => {
     nudgeSchedules?.();
   });
@@ -1252,11 +1246,11 @@ export function registerIpc(
     },
   );
   handle(IPC.pruneTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
-    pruneDeletedCardWorktree(taskIdSchema.parse(taskId), finishedCards),
+    pruneDeletedCardWorktree(taskIdSchema.parse(taskId), finished.task),
   );
 
   handle(IPC.settleTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
-    settleFinishedWorktree(taskIdSchema.parse(taskId), finishedCards),
+    settleFinishedWorktree(taskIdSchema.parse(taskId), finished.task),
   );
   handle(IPC.readKeptWorktrees, ALLOW_REMOTELY, () => readKeptReasons());
 
@@ -1325,18 +1319,14 @@ export function registerIpc(
       readAppStorage(
         app.getPath('userData'),
         storageEntryNamesSchema.parse(unclaimed),
-        finishedCards,
+        finished.task,
       ),
   );
   handle(
     IPC.removeStorageWorktree,
     denyGuests('deletes files on the computer running geniro'),
     (_event, name: unknown) =>
-      removeWorktreeOnRequest(
-        storageEntryNameSchema.parse(name),
-        finishedCards,
-        finishedFires,
-      ),
+      removeWorktreeOnRequest(storageEntryNameSchema.parse(name), finished),
   );
   handle(
     IPC.clearBrowserCache,
@@ -1523,6 +1513,38 @@ export function registerIpc(
     IPC.openMachine,
     denyRemotely('opens a window on the computer running geniro'),
     (_event, id: unknown) => getMachines().open(machineIdSchema.parse(id)),
+  );
+  // The machine checks the arguments and, for a paired device, its rights.
+  handle(
+    IPC.callMachine,
+    ALLOW_REMOTELY,
+    (_event, id: unknown, method: unknown, args: unknown) =>
+      getMachines().call(
+        machineIdSchema.parse(id),
+        folderMethodSchema.parse(method),
+        folderArgsSchema.parse(args),
+        isGuestAsking(),
+      ),
+  );
+  handle(IPC.getRepositorySource, ALLOW_REMOTELY, (_event, dir: unknown) =>
+    readRepositorySource(gitDirSchema.parse(dir)),
+  );
+  const forAnotherGeniro = denyGuests(
+    'prepares a folder for a chat of the owner’s other Geniro',
+  );
+  handle(
+    MACHINE_IPC.placeChat,
+    forAnotherGeniro,
+    async (_event, input: unknown) =>
+      placeChat(
+        chatPlaceSchema.parse(input),
+        supervisor.getHandle() ?? (await supervisor.start()),
+      ),
+  );
+  handle(MACHINE_IPC.releaseChat, forAnotherGeniro, (_event, runId: unknown) =>
+    releaseChat(chatPlaceSchema.shape.runId.parse(runId), () =>
+      supervisor.getHandle(),
+    ),
   );
 
   const getAccessKeys = (): AccessKeysService => {

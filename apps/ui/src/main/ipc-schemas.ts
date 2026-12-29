@@ -56,6 +56,7 @@ import {
   VOICE_INPUT_MODES,
 } from '../shared/dictation';
 import {
+  FOLDER_METHODS,
   MACHINE_ADDRESS_MAX,
   MACHINE_NAME_MAX,
   MAX_MACHINES,
@@ -279,6 +280,9 @@ export const accessKeyRightSchema = z.enum(ACCESS_KEY_RIGHTS);
 export const accessKeyIdSchema = z.uuid();
 
 /** The address is judged by the service, which has a sentence for a wrong one. */
+export const folderMethodSchema = z.enum(FOLDER_METHODS);
+export const folderArgsSchema = z.array(z.unknown()).max(6);
+
 export const addMachineSchema = z.strictObject({
   name: z.string().trim().min(1).max(MACHINE_NAME_MAX),
   address: z.string().trim().min(1).max(MACHINE_ADDRESS_MAX),

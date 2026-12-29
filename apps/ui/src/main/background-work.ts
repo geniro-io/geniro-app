@@ -1,13 +1,14 @@
 import type { DaemonHandle } from '../shared/contracts';
 import { AutopilotConductor } from './autopilot-conductor';
 import { DaemonKeepAlive, type TaskChange } from './daemon-keepalive';
+import { finishedOracles } from './finished-oracles';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
-import { readFinishedTasks } from './finished-tasks';
 import { countChangedFiles, readGitStamp } from './git-info';
 import { PullRequestFollowWatcher } from './pull-request-follow-watcher';
 import { PullRequestMerger } from './pull-request-merge';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
 import { PullRequestStateWatcher } from './pull-request-state-watcher';
+import { readRepositoryBase } from './repository-source';
 import { ScheduleConductor } from './schedule-conductor';
 import { readSettings, rememberMergeMethod } from './settings';
 import { currentTwelveHourClock } from './system-clock';
@@ -79,6 +80,8 @@ export class BackgroundWork {
       prepareWorktree: (input) => prepareWorktree(input, worktreeLog),
       discardWorktree: pruneWorktreeForTask,
       gitStamp: readGitStamp,
+      repositoryBase: async (folder) =>
+        readSettings().machines.length > 0 ? readRepositoryBase(folder) : null,
       changedFiles: countChangedFiles,
       agentOptions: () => readSettings().agentOptions,
       customInstructions: () => readSettings().customInstructions,
@@ -146,12 +149,10 @@ export class BackgroundWork {
     this.stateWatcher.start();
     this.followWatcher.start();
     if (this.deps.windowless) {
-      this.collectTimer = setInterval(() => {
-        const handle = this.deps.handle();
-        if (handle !== null) {
-          this.collectWorktrees(handle);
-        }
-      }, COLLECT_EVERY_MS);
+      this.collectTimer = setInterval(
+        () => this.collectWorktrees(),
+        COLLECT_EVERY_MS,
+      );
       this.collectTimer.unref();
     }
   }
@@ -162,7 +163,7 @@ export class BackgroundWork {
       this.keepAlive.useDaemon(handle);
       this.keepAlive.hold('windowless', true);
     }
-    this.collectWorktrees(handle);
+    this.collectWorktrees();
     void this.schedules.tick();
     void this.stateWatcher.tick();
     void this.followWatcher.tick();
@@ -236,12 +237,7 @@ export class BackgroundWork {
    * board asks by (`use-board.ts`). Only where no window may ever ask.
    */
   private collectAfter({ taskId, reason }: TaskChange): void {
-    const finished = async (
-      taskIds: string[],
-    ): Promise<ReadonlySet<string> | null> => {
-      const handle = this.deps.handle();
-      return handle === null ? null : readFinishedTasks(handle, taskIds);
-    };
+    const { task: finished } = finishedOracles(this.deps.handle);
     const collected =
       reason === 'work-finished'
         ? settleFinishedWorktree(taskId, finished)
@@ -262,20 +258,17 @@ export class BackgroundWork {
    * under a Done card with nobody watching, a deleted card whose copy held
    * unsaved work, a copy kept for a reason that is gone. One pass at a time.
    */
-  private collectWorktrees(handle: DaemonHandle): void {
+  private collectWorktrees(): void {
     if (this.collecting) {
       return;
     }
     this.collecting = true;
-    void reapFinishedWorktrees(
-      (taskIds) => readFinishedTasks(handle, taskIds),
-      (fireIds) => readFinishedScheduleFires(handle, fireIds),
-    )
+    void reapFinishedWorktrees(finishedOracles(this.deps.handle))
       .then(({ removed }) => {
         if (removed.length > 0) {
           this.deps.report(
             'info',
-            `worktree reaper cleared ${removed.length} finished or vanished task worktree(s)`,
+            `worktree reaper cleared ${removed.length} finished or vanished worktree(s)`,
             'worktrees',
           );
         }

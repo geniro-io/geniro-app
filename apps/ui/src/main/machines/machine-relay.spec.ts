@@ -9,7 +9,7 @@ import { type AddressInfo, connect, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { MACHINE_ROUTE_IDENTITY } from '../../shared/machines';
-import { type MachineRelay, openRelay } from './machine-relay';
+import { type MachineRelay, openRelay, RELAY_HEADER } from './machine-relay';
 import type { Tunnel } from './ssh';
 
 const stops: (() => void)[] = [];
@@ -67,7 +67,8 @@ function opened(
   { port }: MachineRelay,
   path: string,
   accept = 'text/html,*/*',
-): Promise<{ status: number | undefined; text: string }> {
+  headers: Record<string, string> = {},
+): Promise<{ status: number | undefined; text: string; notSent: boolean }> {
   return new Promise((resolve, reject) => {
     const req = request(
       {
@@ -75,14 +76,20 @@ function opened(
         port,
         path,
         agent: false,
-        headers: { cookie: 'session=owner', accept },
+        headers: { cookie: 'session=owner', accept, ...headers },
       },
       (res: IncomingMessage) => {
         let text = '';
         res.on('data', (chunk: Buffer) => {
           text += chunk.toString();
         });
-        res.on('end', () => resolve({ status: res.statusCode, text }));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode,
+            text,
+            notSent: res.headers[RELAY_HEADER] !== undefined,
+          }),
+        );
       },
     );
     req.on('error', reject);
@@ -95,7 +102,7 @@ describe('openRelay', () => {
     const mine = await geniro('mine');
     const { relay } = await relayTo(mine.tunnel);
 
-    await expect(opened(relay, '/')).resolves.toEqual({
+    await expect(opened(relay, '/')).resolves.toMatchObject({
       status: 200,
       text: 'page of mine',
     });
@@ -126,6 +133,27 @@ describe('openRelay', () => {
 
     way.tunnel = mine.tunnel;
     expect((await opened(relay, '/')).text).toBe('page of mine');
+  });
+
+  it('tells who asks for it that the request did not leave this Mac', async () => {
+    const other = await geniro('other');
+    const { way, relay } = await relayTo(other.tunnel);
+    const asked = () =>
+      opened(relay, '/v1/chats', 'application/json', { [RELAY_HEADER]: '1' });
+
+    await expect(asked()).resolves.toMatchObject({
+      status: 503,
+      notSent: true,
+    });
+    way.tunnel = null;
+    await expect(asked()).resolves.toMatchObject({ notSent: true });
+    expect(other.got).toEqual([]);
+
+    way.tunnel = (await geniro('mine')).tunnel;
+    await expect(asked()).resolves.toMatchObject({
+      status: 200,
+      notSent: false,
+    });
   });
 
   it('cuts what is under way when it is closed', async () => {

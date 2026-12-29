@@ -60,6 +60,7 @@ import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
 import { flushWindowsThen } from './line-measurement-flush';
+import { MachineLinksPush } from './machine-links-push';
 import { machineIdentity, openRelay } from './machines/machine-relay';
 import { MachineWindows } from './machines/machine-windows';
 import { MachinesService } from './machines/machines.service';
@@ -264,6 +265,11 @@ const machineWindows = new MachineWindows({
   },
 });
 
+const machineLinksPush = new MachineLinksPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'machines',
+  });
+});
 const machines = new MachinesService({
   machines: () => readSettings().machines,
   save: (list) => {
@@ -281,6 +287,11 @@ const machines = new MachinesService({
       win.webContents.send(IPC.onMachinesChanged);
     }
     remoteAccess?.machinesChanged();
+  },
+  linked: () => {
+    void machineLinksPush.pushIfChanged(supervisor.getHandle(), {
+      machines: machines.links(),
+    });
   },
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'warn', message, {
@@ -876,6 +887,7 @@ function speechConfigNow(): SpeechConfig {
 function pushDaemonConfig(handle: DaemonHandle): void {
   const settings = readSettings();
   settingsPushes.pushAll(handle, settings);
+  void machineLinksPush.push(handle, { machines: machines.links() });
   void pushFirstAccountReading(handle, settings);
 }
 

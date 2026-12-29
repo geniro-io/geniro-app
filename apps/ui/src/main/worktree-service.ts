@@ -68,10 +68,61 @@ export interface FireWorktreeRecord {
   createdAt: string;
 }
 
-export type WorktreeRecord = TaskWorktreeRecord | FireWorktreeRecord;
+/** The folder of a chat another Geniro of the user's started here. */
+export interface ChatWorktreeRecord {
+  owner: 'chat';
+  runId: string;
+  path: string;
+  branch: string;
+  folder: string;
+  createdAt: string;
+}
+
+export type WorktreeRecord =
+  TaskWorktreeRecord | FireWorktreeRecord | ChatWorktreeRecord;
+
+/** Which of these the daemon says are over; null when it could not say, and then nothing is collected. */
+export type FinishedOracle = (
+  ids: string[],
+) => Promise<ReadonlySet<string> | null>;
+
+type OwnerKind = 'task' | 'schedule-fire' | 'chat';
+
+/** Who says, for each kind of owner, that its work is over. A kind without one is kept. */
+export type FinishedOracles = Partial<Record<OwnerKind, FinishedOracle>>;
+
+const OWNER_WORDS: Record<
+  OwnerKind,
+  { unasked: string; open: string; rescue: string }
+> = {
+  task: {
+    unasked: 'the app could not ask whether its card is finished',
+    open: 'its card is still open — finish or delete the card first',
+    rescue: 'task',
+  },
+  'schedule-fire': {
+    unasked: 'the app could not ask whether its scheduled run is finished',
+    open: 'its scheduled run is still working',
+    rescue: 'scheduled run',
+  },
+  chat: {
+    unasked: 'the app could not ask whether its chat is over',
+    open: 'its chat is still open — archive or delete the chat first',
+    rescue: 'chat',
+  },
+};
+
+function ownerOf(record: WorktreeRecord): { kind: OwnerKind; id: string } {
+  if (!('owner' in record)) {
+    return { kind: 'task', id: record.taskId };
+  }
+  return record.owner === 'chat'
+    ? { kind: 'chat', id: record.runId }
+    : { kind: 'schedule-fire', id: record.fireId };
+}
 
 function isFireRecord(record: WorktreeRecord): record is FireWorktreeRecord {
-  return 'owner' in record;
+  return ownerOf(record).kind === 'schedule-fire';
 }
 
 export interface PreparedWorktree {
@@ -142,10 +193,19 @@ function readAllRows(): WorktreeRecord[] {
       ) {
         return false;
       }
-      return record.owner === 'schedule-fire'
-        ? typeof record.fireId === 'string' &&
+      switch (record.owner) {
+        case 'schedule-fire':
+          return (
+            typeof record.fireId === 'string' &&
             typeof record.scheduleId === 'string'
-        : record.owner === undefined && typeof record.taskId === 'string';
+          );
+        case 'chat':
+          return typeof record.runId === 'string';
+        default:
+          return (
+            record.owner === undefined && typeof record.taskId === 'string'
+          );
+      }
     });
   } catch {
     return [];
@@ -155,7 +215,7 @@ function readAllRows(): WorktreeRecord[] {
 /** The task worktrees; a fire's row is never among them. */
 export function readRegistry(): TaskWorktreeRecord[] {
   return readAllRows().filter(
-    (row): row is TaskWorktreeRecord => !isFireRecord(row),
+    (row): row is TaskWorktreeRecord => ownerOf(row).kind === 'task',
   );
 }
 
@@ -828,6 +888,91 @@ export async function prepareFireWorktree(
   return { path, branch, reused: false };
 }
 
+function chatWorktreePath(runId: string): string {
+  return join(worktreesRoot(), `chat-${runId}`);
+}
+
+function chatRecordOf(runId: string): ChatWorktreeRecord | undefined {
+  return readAllRows().find(
+    (row): row is ChatWorktreeRecord =>
+      'owner' in row && row.owner === 'chat' && row.runId === runId,
+  );
+}
+
+/**
+ * The folder a chat another Geniro of the user's starts here works in, cut from
+ * the branch as `origin` has it, fetched just now. The project's own checkout
+ * is not touched. The same chat gets the same folder, and after an archive took
+ * it, the same branch with what was left on it.
+ */
+export async function prepareChatWorktree(
+  input: { runId: string; folder: string; ref: string },
+  options: PrepareWorktreeOptions = {},
+): Promise<PreparedWorktree> {
+  const path = chatWorktreePath(input.runId);
+  return inWorktreeTurn(path, async () => {
+    const branch = `geniro/chat-${input.runId}`;
+    const standing = existsSync(path)
+      ? await branchCheckedOutAt(input.folder, path)
+      : null;
+    if (standing !== null && chatRecordOf(input.runId) !== undefined) {
+      return { path, branch: standing, reused: true };
+    }
+    if (existsSync(path) && readdirSync(path).length > 0) {
+      throw new Error(
+        `a directory already exists at ${path} and is not this chat's — clear it, then start again`,
+      );
+    }
+    mkdirSync(worktreesRoot(), { recursive: true });
+    if (await branchExists(input.folder, branch)) {
+      await releaseBranchFromMissingWorktree(input.folder, branch);
+      await git(input.folder, ['worktree', 'add', path, branch]);
+    } else {
+      const tracking = `refs/remotes/origin/${input.ref}`;
+      await git(input.folder, [
+        'fetch',
+        '--no-tags',
+        'origin',
+        `+refs/heads/${input.ref}:${tracking}`,
+      ]);
+      await git(input.folder, [
+        'worktree',
+        'add',
+        '--no-track',
+        '-b',
+        branch,
+        path,
+        tracking,
+      ]);
+    }
+    remember({
+      owner: 'chat',
+      runId: input.runId,
+      path,
+      branch,
+      folder: input.folder,
+      createdAt: new Date().toISOString(),
+    });
+    await copyWorktreeIncludeFiles({
+      folder: input.folder,
+      worktree: path,
+      log: options.log ?? logToConsole,
+    });
+    return { path, branch, reused: false };
+  });
+}
+
+/** When each standing chat folder was made: a chat its daemon has not heard of yet may be about to start in one. */
+export function readChatWorktrees(): ReadonlyMap<string, string> {
+  return new Map(
+    readAllRows().flatMap((row): [string, string][] =>
+      'owner' in row && row.owner === 'chat'
+        ? [[row.runId, row.createdAt]]
+        : [],
+    ),
+  );
+}
+
 /**
  * Judged on the filesystem: git's refusal is translated prose, and its exit
  * code does not tell "not a repository" from its other failures.
@@ -920,8 +1065,7 @@ async function inspect(
  * registry does not name is never touched.
  */
 export async function reapFinishedWorktrees(
-  isFinishedTasks: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
-  isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+  oracles: FinishedOracles,
 ): Promise<{ removed: string[]; kept: string[] }> {
   const removed: string[] = [];
   const kept: string[] = [];
@@ -945,25 +1089,21 @@ export async function reapFinishedWorktrees(
   if (standing.length === 0) {
     return { removed, kept };
   }
-  const taskIds = standing.flatMap((record) =>
-    isFireRecord(record) ? [] : [record.taskId],
-  );
-  const fireIds = standing.flatMap((record) =>
-    isFireRecord(record) ? [record.fireId] : [],
-  );
-  const finishedTasks =
-    taskIds.length === 0
-      ? null
-      : await isFinishedTasks(taskIds).catch(() => null);
-  // A fire row with no fire oracle is kept: nothing can say its run is over.
-  const finishedFires =
-    fireIds.length === 0 || isFinishedFires === undefined
-      ? null
-      : await isFinishedFires(fireIds).catch(() => null);
+  const finished = new Map<OwnerKind, ReadonlySet<string>>();
+  for (const [kind, ids] of Map.groupBy(
+    standing.map(ownerOf),
+    (owner) => owner.kind,
+  )) {
+    const over = await oracles[kind]?.(ids.map(({ id }) => id)).catch(
+      () => null,
+    );
+    if (over !== undefined && over !== null) {
+      finished.set(kind, over);
+    }
+  }
   for (const record of standing) {
-    const finished = isFireRecord(record) ? finishedFires : finishedTasks;
-    const id = isFireRecord(record) ? record.fireId : record.taskId;
-    if (finished === null || !finished.has(id)) {
+    const { kind, id } = ownerOf(record);
+    if (finished.get(kind)?.has(id) !== true) {
       kept.push(record.path);
       continue;
     }
@@ -975,12 +1115,10 @@ export async function reapFinishedWorktrees(
       kept.push(record.path);
       continue;
     }
-    const outcome = isFireRecord(record)
-      ? await settleFinishedFireWorktree(
-          record.fireId,
-          isFinishedFires ?? (async () => null),
-        )
-      : await settleFinishedWorktree(record.taskId, isFinishedTasks);
+    const outcome = await SETTLE_FINISHED[kind](
+      id,
+      oracles[kind] ?? (async () => null),
+    );
     (outcome.removed ? removed : kept).push(record.path);
   }
   return { removed, kept };
@@ -1064,9 +1202,8 @@ async function pruneRecord(record: WorktreeRecord): Promise<boolean> {
  * rescued.
  */
 function rescueCommitMessage(record: WorktreeRecord): string {
-  return isFireRecord(record)
-    ? `chore(geniro): unfinished work from scheduled run ${record.fireId}`
-    : `chore(geniro): unfinished work from task ${record.taskId}`;
+  const { kind, id } = ownerOf(record);
+  return `chore(geniro): unfinished work from ${OWNER_WORDS[kind].rescue} ${id}`;
 }
 
 /**
@@ -1262,33 +1399,54 @@ async function settleRecord(
  */
 export async function settleFinishedWorktree(
   taskId: string,
-  isFinished: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
+  isFinished: FinishedOracle,
 ): Promise<TaskWorktreeSettleResult> {
-  return inWorktreeTurn(taskWorktreePath(taskId), async () => {
-    const finished = await isFinished([taskId]).catch(() => null);
-    if (finished === null || !finished.has(taskId)) {
-      return NOTHING_SETTLED;
-    }
-    return settleTaskRecord(taskId);
+  return onceFinished(taskWorktreePath(taskId), taskId, isFinished, () =>
+    settleTaskRecord(taskId),
+  );
+}
+
+/** {@link settleFinishedWorktree} for a scheduled fire. */
+export async function settleFinishedFireWorktree(
+  fireId: string,
+  isFinished: FinishedOracle,
+): Promise<TaskWorktreeSettleResult> {
+  return onceFinished(fireWorktreePath(fireId), fireId, isFinished, () =>
+    settleFireRecord(fireId),
+  );
+}
+
+/** {@link settleFinishedWorktree} for a chat another Geniro started here. */
+export async function settleFinishedChatWorktree(
+  runId: string,
+  isFinished: FinishedOracle,
+): Promise<TaskWorktreeSettleResult> {
+  return onceFinished(chatWorktreePath(runId), runId, isFinished, async () => {
+    const record = chatRecordOf(runId);
+    return record === undefined ? NOTHING_SETTLED : settleRecord(record);
   });
 }
 
-/**
- * {@link settleFireWorktree}, once the daemon says, right before it, that the
- * fire's run is finished. An answer that could not be had collects nothing.
- */
-export async function settleFinishedFireWorktree(
-  fireId: string,
-  isFinished: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+async function onceFinished(
+  path: string,
+  id: string,
+  isFinished: FinishedOracle,
+  settle: () => Promise<TaskWorktreeSettleResult>,
 ): Promise<TaskWorktreeSettleResult> {
-  return inWorktreeTurn(fireWorktreePath(fireId), async () => {
-    const finished = await isFinished([fireId]).catch(() => null);
-    if (finished === null || !finished.has(fireId)) {
-      return NOTHING_SETTLED;
-    }
-    return settleFireRecord(fireId);
+  return inWorktreeTurn(path, async () => {
+    const finished = await isFinished([id]).catch(() => null);
+    return finished?.has(id) === true ? settle() : NOTHING_SETTLED;
   });
 }
+
+const SETTLE_FINISHED: Record<
+  OwnerKind,
+  (id: string, isFinished: FinishedOracle) => Promise<TaskWorktreeSettleResult>
+> = {
+  task: settleFinishedWorktree,
+  'schedule-fire': settleFinishedFireWorktree,
+  chat: settleFinishedChatWorktree,
+};
 
 /**
  * Remove one entry of the worktrees directory because the user pressed
@@ -1307,44 +1465,28 @@ export async function settleFinishedFireWorktree(
  */
 export async function removeWorktreeOnRequest(
   name: string,
-  isFinishedTasks: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
-  isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+  oracles: FinishedOracles,
 ): Promise<WorktreeRemoval> {
   const path = join(worktreesRoot(), name);
-  return inWorktreeTurn(path, () =>
-    removeStandingWorktree(path, isFinishedTasks, isFinishedFires),
-  );
+  return inWorktreeTurn(path, () => removeStandingWorktree(path, oracles));
 }
 
 async function removeStandingWorktree(
   path: string,
-  isFinishedTasks: (taskIds: string[]) => Promise<ReadonlySet<string> | null>,
-  isFinishedFires?: (fireIds: string[]) => Promise<ReadonlySet<string> | null>,
+  oracles: FinishedOracles,
 ): Promise<WorktreeRemoval> {
   if (!isInsideWorktreesRoot(path) || !existsSync(path)) {
     return { removed: false, reason: 'it is no longer there' };
   }
   const record = readAllRows().find((row) => resolve(row.path) === path);
   if (record !== undefined) {
-    const fire = isFireRecord(record);
-    const id = fire ? record.fireId : record.taskId;
-    const oracle = fire ? isFinishedFires : isFinishedTasks;
-    const finished = await oracle?.([id]).catch(() => null);
+    const { kind, id } = ownerOf(record);
+    const finished = await oracles[kind]?.([id]).catch(() => null);
     if (finished === undefined || finished === null) {
-      return {
-        removed: false,
-        reason: fire
-          ? 'the app could not ask whether its scheduled run is finished'
-          : 'the app could not ask whether its card is finished',
-      };
+      return { removed: false, reason: OWNER_WORDS[kind].unasked };
     }
     if (!finished.has(id)) {
-      return {
-        removed: false,
-        reason: fire
-          ? 'its scheduled run is still working'
-          : 'its card is still open — finish or delete the card first',
-      };
+      return { removed: false, reason: OWNER_WORDS[kind].open };
     }
   }
   if (record !== undefined && !existsSync(record.folder)) {

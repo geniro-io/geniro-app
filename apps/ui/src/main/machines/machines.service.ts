@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
+import { IPC } from '../../shared/contracts';
 import {
   type AddMachineInput,
   type AddMachineResult,
+  type FolderMethod,
   type Machine,
   MACHINE_PROTOCOL,
   type MachineArchive,
   type MachineIdentity,
+  type MachineLink,
   type MachineStatus,
   type MachineView,
   MAX_MACHINES,
@@ -17,6 +20,7 @@ import {
   readPairing,
   readStatus,
 } from './machine-answers';
+import { callBridge } from './machine-bridge';
 import type { MachineRelay, MachineRelayDeps } from './machine-relay';
 import {
   type MachineSsh,
@@ -36,6 +40,8 @@ const TICK_MS = 5_000;
 
 const CLOSING = 'Geniro is closing.';
 const REMOVED = 'This machine is not in the list any more.';
+const SIGNED_OUT =
+  'This Mac was signed out there. Open this machine to sign in again.';
 const NO_GIT_IDENTITY =
   'Set your git name and email on this machine. Until then Geniro cannot commit unfinished work there, and keeps the copy that holds it.';
 /** Asks for both, so the command is pasted as it stands. */
@@ -51,8 +57,8 @@ export interface MachinesDeps {
   /** Which Geniro answers behind the tunnel; sends nothing of the user's. */
   identity: (tunnel: Tunnel) => Promise<MachineIdentity>;
   session: {
-    /** Whether the window of this machine is already let in. */
-    holds: (machineId: string, localPort: number) => Promise<boolean>;
+    /** The session kept for this machine and whether the machine still takes it; null when none is kept. */
+    held: (machineId: string, localPort: number) => Promise<HeldSession | null>;
     keep: (
       machineId: string,
       localPort: number,
@@ -72,8 +78,15 @@ export interface MachinesDeps {
   deviceLabel: string;
   appVersion: string;
   changed: () => void;
+  /** Something the daemon starts and follows chats by changed. */
+  linked: () => void;
   log: (message: string) => void;
   now?: () => number;
+}
+
+export interface HeldSession {
+  token: string;
+  accepted: boolean;
 }
 
 interface Live {
@@ -85,10 +98,15 @@ interface Live {
   arch: MachineArchive | null;
   tunnel: Tunnel | null;
   relay: MachineRelay | null;
+  /** The session the machine takes, once it was asked. */
+  session: string | null;
+  /** The machine refused the session it once gave: only the user's press asks for another. */
+  signedOut: boolean;
   lastAnswerAt: number | null;
   failures: number;
   nextTryAt: number;
   connecting: Promise<void> | null;
+  entering: Promise<void> | null;
   opening: Promise<void> | null;
   /** Ends every step still under way when the machine is removed or the app closes. */
   readonly work: AbortController;
@@ -136,6 +154,48 @@ export class MachinesService {
     return this.deps.machines().map((machine) => this.view(machine));
   }
 
+  /** What the daemon starts and follows chats there by. */
+  links(): MachineLink[] {
+    return this.deps.machines().map(({ id, name, geniroId }) => {
+      const live = this.liveOf(id);
+      const state = linkStateOf(live);
+      const open = state === 'ready';
+      return {
+        id,
+        name,
+        geniroId,
+        state,
+        silentSince: live.silentSince,
+        port: open ? (live.relay?.port ?? null) : null,
+        session: open ? live.session : null,
+      };
+    });
+  }
+
+  /** Asks the machine about a folder it holds; `guest` when a device paired with this Mac asked. */
+  async call(
+    id: string,
+    method: FolderMethod,
+    args: readonly unknown[],
+    guest: boolean,
+  ): Promise<unknown> {
+    const machine = this.links().find((known) => known.id === id);
+    if (machine === undefined) {
+      throw new Error(REMOVED);
+    }
+    const { name, port, session } = machine;
+    if (port === null || session === null) {
+      throw new Error(`${name} does not answer.`);
+    }
+    return callBridge({ port, session }, IPC[method], args, guest).catch(
+      (error: unknown) => {
+        throw new Error(`${name}: ${failureOf(error).message}`, {
+          cause: error,
+        });
+      },
+    );
+  }
+
   async add(input: AddMachineInput): Promise<AddMachineResult> {
     const { signal } = this.closing;
     const refuse = (problem: string, fix: string | null = null) =>
@@ -176,16 +236,18 @@ export class MachinesService {
       geniroId,
     };
     this.deps.save([...this.deps.machines(), machine]);
+    this.deps.linked();
     void this.connect(machine).catch(() => undefined);
     return { ok: true, machine: this.view(machine) };
   }
 
   async remove(id: string): Promise<void> {
-    const opening = this.live.get(id)?.opening;
+    const { opening, entering } = this.live.get(id) ?? {};
     this.drop(id, REMOVED);
     this.deps.save(this.deps.machines().filter((machine) => machine.id !== id));
+    this.deps.linked();
     // A session it was about to store must be forgotten too.
-    await opening?.catch(() => undefined);
+    await Promise.allSettled([opening, entering]);
     await this.deps.session.forget(id);
     this.deps.changed();
   }
@@ -214,12 +276,44 @@ export class MachinesService {
       await this.connect(machine);
     }
     this.requireReady(live);
+    await this.enter(machine, live, true);
     const relay = await this.relayOf(machine, live);
     this.requireReady(live);
-    const paired = await this.deps.session.holds(machine.id, relay.port);
+    await this.deps.windows.open(machine, relay.port, signal);
+  }
+
+  /** The machine lets this Mac in: with the session kept for it, or with a new one asked for over SSH. One at a time. */
+  private async enter(
+    machine: Machine,
+    live: Live,
+    pressed: boolean,
+  ): Promise<void> {
+    await live.entering?.catch(() => undefined);
+    if (live.entering !== null) {
+      return live.entering;
+    }
+    live.entering = this.enterOnce(machine, live, pressed).finally(() => {
+      live.entering = null;
+    });
+    return live.entering;
+  }
+
+  private async enterOnce(
+    machine: Machine,
+    live: Live,
+    pressed: boolean,
+  ): Promise<void> {
+    const { signal } = live.work;
+    const relay = await this.relayOf(machine, live);
     this.requireReady(live);
-    if (paired) {
-      await this.deps.windows.open(machine, relay.port, signal);
+    const held = await this.deps.session.held(machine.id, relay.port);
+    this.requireReady(live);
+    if (held?.accepted === true) {
+      this.setSession(live, held.token, false);
+      return;
+    }
+    if (held !== null && !pressed) {
+      this.setSession(live, null, true);
       return;
     }
     const pairing = readPairing(
@@ -233,7 +327,29 @@ export class MachinesService {
     this.requireReady(live);
     await this.deps.session.keep(machine.id, relay.port, pairing.sessionToken);
     this.requireReady(live);
-    await this.deps.windows.open(machine, relay.port, signal);
+    this.setSession(live, pairing.sessionToken, false);
+  }
+
+  private setSession(
+    live: Live,
+    session: string | null,
+    signedOut: boolean,
+  ): void {
+    this.set(live, {
+      session,
+      signedOut,
+      ...(signedOut ? { problem: SIGNED_OUT, fix: null } : {}),
+      ...(live.signedOut && !signedOut ? { problem: null } : {}),
+    });
+  }
+
+  /** Without a press: chats there go on, and can be started, with the machine's window never opened. */
+  private enterQuietly(machine: Machine, live: Live): void {
+    void this.enter(machine, live, false).catch((error: unknown) => {
+      if (!live.work.signal.aborted) {
+        this.deps.log(`machine ${machine.id}: ${failureOf(error).message}`);
+      }
+    });
   }
 
   private async relayOf(machine: Machine, live: Live): Promise<MachineRelay> {
@@ -311,8 +427,8 @@ export class MachinesService {
       // One lost answer is not silence: the tick judges it by the clock.
       return;
     }
-    if (live.tunnel === tunnel) {
-      this.accept(machine, live, identity);
+    if (live.tunnel === tunnel && this.accept(machine, live, identity)) {
+      this.enterQuietly(machine, live);
     }
   }
 
@@ -367,6 +483,7 @@ export class MachinesService {
       live.tunnel = tunnel;
       live.failures = 0;
       live.nextTryAt = this.now() + CHECK_EVERY_MS;
+      this.enterQuietly(machine, live);
     } catch (error) {
       signal.throwIfAborted();
       const failure = failureOf(error);
@@ -418,11 +535,15 @@ export class MachinesService {
     }
     if (answered) {
       live.lastAnswerAt = this.now();
-      const unsigned = identity.needsGitIdentity === true;
+      const unsigned = !live.signedOut && identity.needsGitIdentity === true;
       this.set(live, {
         status: 'ready',
         version: identity.version,
-        problem: unsigned ? NO_GIT_IDENTITY : null,
+        problem: live.signedOut
+          ? SIGNED_OUT
+          : unsigned
+            ? NO_GIT_IDENTITY
+            : null,
         fix: unsigned
           ? `ssh -t ${sshWords(machine.address)} '${SET_GIT_IDENTITY}'`
           : null,
@@ -497,10 +618,14 @@ export class MachinesService {
   }
 
   private set(live: Live, change: Partial<Live>): void {
-    const before = JSON.stringify(publicPart(live));
+    const shown = JSON.stringify(publicPart(live));
+    const linked = JSON.stringify(linkPart(live));
     Object.assign(live, change);
-    if (JSON.stringify(publicPart(live)) !== before) {
+    if (JSON.stringify(publicPart(live)) !== shown) {
       this.deps.changed();
+    }
+    if (JSON.stringify(linkPart(live)) !== linked) {
+      this.deps.linked();
     }
   }
 
@@ -518,10 +643,13 @@ export class MachinesService {
       arch: null,
       tunnel: null,
       relay: null,
+      session: null,
+      signedOut: false,
       lastAnswerAt: null,
       failures: 0,
       nextTryAt: 0,
       connecting: null,
+      entering: null,
       opening: null,
       work: new AbortController(),
     };
@@ -536,6 +664,30 @@ export class MachinesService {
 
 function publicPart({ status, version, problem, fix, silentSince }: Live) {
   return { status, version, problem, fix, silentSince };
+}
+
+function linkPart(live: Live) {
+  const { session, silentSince } = live;
+  return { state: linkStateOf(live), session, silentSince };
+}
+
+function linkStateOf(live: Live): MachineLink['state'] {
+  switch (live.status) {
+    case 'unchecked':
+    case 'connecting':
+      return 'connecting';
+    case 'no-answer':
+    case 'other-geniro':
+      return 'no-answer';
+    case 'needs-update':
+    case 'app-needs-update':
+      return 'needs-update';
+    case 'ready':
+      if (live.signedOut) {
+        return 'no-answer';
+      }
+      return live.session === null ? 'connecting' : 'ready';
+  }
 }
 
 function failureOf(error: unknown): SshError {

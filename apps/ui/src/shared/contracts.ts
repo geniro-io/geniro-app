@@ -25,8 +25,10 @@ import type { VoiceInputLanguage, VoiceInputMode } from './dictation';
 import type {
   AddMachineInput,
   AddMachineResult,
+  FolderMethod,
   Machine,
   MachineView,
+  RepositorySource,
 } from './machines';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
@@ -2198,7 +2200,7 @@ export type TaskRunStartResult =
  */
 export interface TaskStartPlace {
   /** A worktree of its own, its folder's current checkout, or the thread the card is attached to. */
-  place: 'worktree' | 'checkout' | 'thread';
+  place: 'worktree' | 'checkout' | 'thread' | 'machine';
   folder: string;
   repository: boolean;
   branch: string | null;
@@ -3349,6 +3351,14 @@ export interface GeniroApi {
   removeMachine(id: string): Promise<void>;
   /** Open its window; rejects with the sentence that says why it cannot. */
   openMachine(id: string): Promise<void>;
+  /** One of {@link FOLDER_METHODS}, asked of the machine that holds the folder; rejects with its words, or because it does not answer. */
+  callMachine<Method extends FolderMethod>(
+    id: string,
+    method: Method,
+    args: Parameters<GeniroApi[Method]>,
+  ): ReturnType<GeniroApi[Method]>;
+  /** Where another machine would get this folder's code: its branch and where that is published. */
+  getRepositorySource(dir: string): Promise<RepositorySource>;
   /** The keys programs reach this Geniro's chats with, and where. */
   getAccessKeys(): Promise<AccessKeysState>;
   /** Make a key; its secret is in this answer and nowhere else. Refused to a paired device. */
@@ -3525,6 +3535,17 @@ export interface WorktreeRemoval {
 }
 
 /** IPC channel names — single source of truth for main ⇄ preload wiring. */
+/**
+ * What the daemon of the owner's other Geniro asks this one's main process
+ * for, over the gateway. No window calls them.
+ *
+ * TWIN: `apps/daemon/src/v1/machine-chats/services/machine-placement.service.ts`.
+ */
+export const MACHINE_IPC = {
+  placeChat: 'geniro:placeMachineChat',
+  releaseChat: 'geniro:releaseMachineChat',
+} as const;
+
 export const IPC = {
   getStatus: 'geniro:getStatus',
   getDaemonHandle: 'geniro:getDaemonHandle',
@@ -3646,6 +3667,8 @@ export const IPC = {
   addMachine: 'geniro:addMachine',
   removeMachine: 'geniro:removeMachine',
   openMachine: 'geniro:openMachine',
+  callMachine: 'geniro:callMachine',
+  getRepositorySource: 'geniro:getRepositorySource',
   getAccessKeys: 'geniro:getAccessKeys',
   createAccessKey: 'geniro:createAccessKey',
   revokeAccessKey: 'geniro:revokeAccessKey',

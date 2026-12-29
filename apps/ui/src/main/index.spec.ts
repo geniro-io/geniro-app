@@ -193,6 +193,9 @@ vi.mock('./line-measurement-flush', () => ({
     return then();
   },
 }));
+vi.mock('./machine-links-push', () => ({
+  MachineLinksPush: seen.classOf('machine links', { push: undefined }),
+}));
 vi.mock('./machines/machine-windows', () => ({
   MachineWindows: seen.classOf('machineWindows', {
     shutdown: async () => undefined,
@@ -203,6 +206,7 @@ vi.mock('./machines/machines.service', () => ({
     start: undefined,
     stop: undefined,
     checkNow: undefined,
+    links: [],
   }),
 }));
 vi.mock('./microphone-access', () => ({
@@ -484,6 +488,8 @@ describe('a daemon that came up', () => {
       'window told of the daemon',
       'browser jars swept',
       'settings pushed',
+      'machines.links',
+      'machine links.push',
       'accounts pushed',
       'log flushed',
       'worktrees reaped',

@@ -15,6 +15,13 @@ const FIRST_PORT = 48_200;
 const PORTS = 800;
 const HEAD_END = '\r\n\r\n';
 
+/**
+ * A request that carries it is told when it did not leave this Mac, by an
+ * answer that carries it too. TWIN: `RELAY_HEADER` in
+ * `apps/daemon/src/v1/machines/services/machine-client.service.ts`.
+ */
+export const RELAY_HEADER = 'x-geniro-relay';
+
 /** The port of this Mac a machine's window asks; held by the app itself for as long as the machine may be opened. */
 export interface MachineRelay {
   readonly port: number;
@@ -163,7 +170,7 @@ function askIdentity(socket: Socket): Promise<MachineIdentity> {
   });
 }
 
-/** A page being opened is told to wait; anything else fails as it does when a server is down, and is asked again. */
+/** A page being opened is told to wait, the daemon that nothing was sent; anything else fails as it does when a server is down, and is asked again. */
 function answerWaiting(client: Socket): void {
   let asked = '';
   client.setTimeout(ANSWER_TIMEOUT_MS, () => client.destroy());
@@ -176,7 +183,12 @@ function answerWaiting(client: Socket): void {
       }
       return;
     }
-    if (asked.startsWith('GET ') && /\r\naccept: *text\/html/i.test(asked)) {
+    if (NAMES_RELAY.test(asked)) {
+      client.end(NOT_SENT);
+    } else if (
+      asked.startsWith('GET ') &&
+      /\r\naccept: *text\/html/i.test(asked)
+    ) {
       client.end(WAITING_PAGE);
     } else {
       client.destroy();
@@ -184,6 +196,14 @@ function answerWaiting(client: Socket): void {
   });
   client.resume();
 }
+
+const NAMES_RELAY = new RegExp(`\\r\\n${RELAY_HEADER}:`, 'iu');
+const NOT_SENT = `${[
+  'HTTP/1.1 503 Service Unavailable',
+  `${RELAY_HEADER}: not-sent`,
+  'Content-Length: 0',
+  'Connection: close',
+].join('\r\n')}${HEAD_END}`;
 
 const WAITING_BODY = `<!doctype html>
 <meta charset="utf-8">

@@ -38,6 +38,7 @@ import {
   negotiateEncoding,
 } from './compression';
 import {
+  asksAsOwner,
   type DaemonResponseTimeouts,
   type ProxiedUpgrade,
   proxyHttp,
@@ -522,7 +523,7 @@ export class RemoteGateway {
       return;
     }
     const upgrade = proxyUpgrade(req, socket, head, handle, {
-      owner: device.owner === true,
+      owner: asksAsOwner(device, req.headers),
     });
     // Tagged with the DEVICE rather than the cookie, because a revoke names a
     // device id. The pair's own teardown destroys this socket on every path,
@@ -679,7 +680,7 @@ export class RemoteGateway {
       }
       proxyHttp(req, res, handle, {
         withToken: paired,
-        owner: device?.owner === true,
+        owner: asksAsOwner(device, req.headers),
         responseTimeoutMs: responseTimeoutFor(
           req.method,
           url.pathname,

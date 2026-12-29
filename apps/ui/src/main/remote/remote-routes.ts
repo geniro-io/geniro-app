@@ -12,8 +12,10 @@ import {
   type RemoteSessionState,
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
+import { asksAsOwner } from './daemon-proxy';
 import type { DeviceRegistry } from './device-registry';
 import type { Pairing } from './pairing';
+import { asRemoteCaller } from './remote-caller';
 import type { RemoteEvents } from './remote-events';
 
 /** How long the session cookie is kept — a device that paired once stays paired. */
@@ -268,7 +270,7 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
           body: { error: `no such channel: ${parsed.channel}` },
         };
       }
-      const owner = device.owner === true;
+      const owner = asksAsOwner(device, req.headers);
       if (
         entry.policy.remote === 'deny' &&
         !(owner && entry.policy.ownerMay === true)
@@ -300,9 +302,8 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       }
       deps.deviceRegistry.touch(device.id);
       try {
-        const value = await entry.handler(
-          createInertIpcEvent(),
-          ...parsed.args,
+        const value = await asRemoteCaller({ owner }, () =>
+          entry.handler(createInertIpcEvent(), ...parsed.args),
         );
         // Applied HERE rather than by the handler, because the handler is the
         // same one the desktop calls and the desktop is entitled to the whole

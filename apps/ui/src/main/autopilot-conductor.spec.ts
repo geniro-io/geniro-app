@@ -27,6 +27,7 @@ interface QueueBody {
     folder?: string;
     runAttached?: boolean;
     checkout?: boolean;
+    elsewhere?: boolean;
   }[];
   /**
    * The free slots, when a test needs the daemon's narrowing: the handout is
@@ -160,6 +161,7 @@ function deps(over: Partial<ConductorDeps> = {}): ConductorDeps {
       reused: false,
     })),
     discardWorktree: vi.fn(async () => true),
+    repositoryBase: vi.fn(async () => null),
     gitStamp: vi.fn(async () => ({ sha: START_SHA, dirty: false })),
     changedFiles: vi.fn(async () => 0),
     agentOptions: () => ({ claude: { browserTools: true } }),
@@ -338,6 +340,29 @@ describe('AutopilotConductor', () => {
       startSha: START_SHA,
       startDirty: true,
     });
+  });
+
+  it('starts a card of an agent on another machine with the repository it starts from, and no worktree', async () => {
+    const { fetchMock, starts } = daemon({
+      p1: {
+        projectId: 'p1',
+        eligible: [{ id: 't1', title: 'x', status: 'todo', elsewhere: true }],
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const repositorySource = {
+      repositoryUrl: 'https://github.com/acme/shelf',
+      ref: 'main',
+      pushed: true,
+      folder: '',
+    };
+    const d = deps({ repositoryBase: vi.fn(async () => repositorySource) });
+
+    await new AutopilotConductor(d).tick();
+
+    expect(d.prepareWorktree).not.toHaveBeenCalled();
+    expect(starts[0]?.body).toMatchObject({ repositorySource });
+    expect(starts[0]?.body).not.toHaveProperty('branch');
   });
 
   // `readGitStamp` answers nulls rather than rejecting, and the daemon refuses

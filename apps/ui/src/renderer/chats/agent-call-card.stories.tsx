@@ -25,6 +25,7 @@ const GRACE = {
   },
   changes: null,
   settingsAsleep: false,
+  location: null,
 } satisfies SavedAgentWire;
 
 const LEAD: TeamMember = {

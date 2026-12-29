@@ -18,6 +18,7 @@ const saved = (name: string, basedOn: string | null): SavedAgentWire => ({
   },
   changes: null,
   settingsAsleep: false,
+  location: null,
 });
 
 const GRACE = saved('Grace · Reviewer', null);

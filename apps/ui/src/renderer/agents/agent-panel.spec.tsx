@@ -27,6 +27,7 @@ const wire = (hash: string, instructions?: string): SavedAgentWire => ({
   },
   changes: null,
   settingsAsleep: false,
+  location: null,
 });
 
 /** Every daemon call the panel does not assert on stays unanswered. */

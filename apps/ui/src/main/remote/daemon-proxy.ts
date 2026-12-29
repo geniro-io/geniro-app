@@ -95,6 +95,25 @@ const DAEMON_CONNECT_TIMEOUT_MS = 10_000;
 export const REMOTE_VIA_HEADER = 'x-geniro-via';
 const REMOTE_VIA_VALUE = 'remote';
 
+/** Marks a request to another Geniro of the owner's as a paired device's. */
+export function asksForGuest(): Record<string, string> {
+  return { [REMOTE_VIA_HEADER]: REMOTE_VIA_VALUE };
+}
+
+/**
+ * Whether a paired request has its owner's rights. The owner's other Geniro
+ * marks what a device paired with it asks for, and that gets a device's rights
+ * here too; the mark can only take rights away.
+ */
+export function asksAsOwner(
+  device: { owner?: boolean } | null,
+  headers: IncomingMessage['headers'],
+): boolean {
+  return (
+    device?.owner === true && headers[REMOTE_VIA_HEADER] !== REMOTE_VIA_VALUE
+  );
+}
+
 /**
  * Names the access key of a request `api-gate.ts` let in.
  *

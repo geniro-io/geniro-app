@@ -4247,6 +4247,12 @@ export interface ChatExportRun {
      * @type {string}
      * @memberof ChatExportRun
      */
+    location: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatExportRun
+     */
     cwd: string | null;
     /**
      * 
@@ -5665,6 +5671,18 @@ export interface CommandCenterCardRun {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    location: string | null;
+    /**
+     * 
+     * @type {RunMachine}
+     * @memberof CommandCenterCardRun
+     */
+    machine: RunMachine | null;
+    /**
+     * 
      * @type {TaskRunPlace}
      * @memberof CommandCenterCardRun
      */
@@ -6018,6 +6036,12 @@ export interface CommandCenterStartOneOf {
      * @memberof CommandCenterStartOneOf
      */
     checkout: boolean;
+    /**
+     * Whether its agent works on another machine, so no worktree is cut here
+     * @type {boolean}
+     * @memberof CommandCenterStartOneOf
+     */
+    elsewhere: boolean;
     /**
      * Who the run is started for: the command center's manager, or the user's own press of a system analysis's Implement right away
      * @type {string}
@@ -6422,6 +6446,143 @@ export interface ContextServer {
 /**
  * 
  * @export
+ * @interface CopyPageDto
+ */
+export interface CopyPageDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyPageDto
+     */
+    format: number;
+    /**
+     * 
+     * @type {Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>}
+     * @memberof CopyPageDto
+     */
+    items: Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>;
+    /**
+     * Rows after these are written already
+     * @type {boolean}
+     * @memberof CopyPageDto
+     */
+    more: boolean;
+    /**
+     * The rows asked for again
+     * @type {Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>}
+     * @memberof CopyPageDto
+     */
+    rewritten: Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>;
+    /**
+     * 
+     * @type {Array<CopyPageDtoMessagesInner>}
+     * @memberof CopyPageDto
+     */
+    messages: Array<CopyPageDtoMessagesInner> | null;
+    /**
+     * 
+     * @type {{ [key: string]: CopyPageDtoItemsInnerValue; }}
+     * @memberof CopyPageDto
+     */
+    run: { [key: string]: CopyPageDtoItemsInnerValue; };
+    /**
+     * The chat’s row as listed
+     * @type {{ [key: string]: any; }}
+     * @memberof CopyPageDto
+     */
+    wire: { [key: string]: any; };
+    /**
+     * 
+     * @type {Array<CopyPageDtoTablesInner>}
+     * @memberof CopyPageDto
+     */
+    tables: Array<CopyPageDtoTablesInner> | null;
+    /**
+     * 
+     * @type {Array<CopyPageDtoFilesInner>}
+     * @memberof CopyPageDto
+     */
+    files: Array<CopyPageDtoFilesInner> | null;
+}
+/**
+ * 
+ * @export
+ * @interface CopyPageDtoFilesInner
+ */
+export interface CopyPageDtoFilesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoFilesInner
+     */
+    path: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyPageDtoFilesInner
+     */
+    size: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoFilesInner
+     */
+    stamp: string;
+}
+/**
+ * 
+ * @export
+ * @interface CopyPageDtoItemsInnerValue
+ */
+export interface CopyPageDtoItemsInnerValue {
+}
+/**
+ * 
+ * @export
+ * @interface CopyPageDtoMessagesInner
+ */
+export interface CopyPageDtoMessagesInner {
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyPageDtoMessagesInner
+     */
+    seq: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoMessagesInner
+     */
+    digest: string;
+}
+/**
+ * 
+ * @export
+ * @interface CopyPageDtoTablesInner
+ */
+export interface CopyPageDtoTablesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoTablesInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CopyPageDtoTablesInner
+     */
+    digest: string;
+    /**
+     * 
+     * @type {Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>}
+     * @memberof CopyPageDtoTablesInner
+     */
+    rows: Array<{ [key: string]: CopyPageDtoItemsInnerValue; }>;
+}
+/**
+ * 
+ * @export
  * @interface CopyPluginMcpServerDto
  */
 export interface CopyPluginMcpServerDto {
@@ -6464,6 +6625,43 @@ export interface CopyPluginMcpServerDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface CopyRequestDto
+ */
+export interface CopyRequestDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyRequestDto
+     */
+    format: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof CopyRequestDto
+     */
+    afterSeq: number;
+    /**
+     * Digest of the user’s messages up to afterSeq, as the copy holds them
+     * @type {string}
+     * @memberof CopyRequestDto
+     */
+    messages: string;
+    /**
+     * Rows asked for again, by number
+     * @type {Array<number>}
+     * @memberof CopyRequestDto
+     */
+    rows?: Array<number>;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof CopyRequestDto
+     */
+    tables: { [key: string]: string; } | null;
+}
 /**
  * 
  * @export
@@ -6586,6 +6784,18 @@ export interface CreateChatDto {
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
     /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof CreateChatDto
+     */
+    location?: string | null;
+    /**
+     * 
+     * @type {CreateChatDtoRepositorySource}
+     * @memberof CreateChatDto
+     */
+    repositorySource?: CreateChatDtoRepositorySource | null;
+    /**
      * 
      * @type {string}
      * @memberof CreateChatDto
@@ -6606,6 +6816,37 @@ export interface CreateChatDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface CreateChatDtoRepositorySource
+ */
+export interface CreateChatDtoRepositorySource {
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateChatDtoRepositorySource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateChatDtoRepositorySource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch with every commit made here
+     * @type {boolean}
+     * @memberof CreateChatDtoRepositorySource
+     */
+    pushed: boolean;
+    /**
+     * Where in the repository the chat works; empty for its root
+     * @type {string}
+     * @memberof CreateChatDtoRepositorySource
+     */
+    folder?: string;
+}
 /**
  * 
  * @export
@@ -7011,6 +7252,12 @@ export interface CreateSavedAgentDto {
      * @memberof CreateSavedAgentDto
      */
     callable?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CreateSavedAgentDto
+     */
+    location?: string | null;
 }
 /**
  * 
@@ -8348,6 +8595,12 @@ export interface DueScheduleFire {
      * @memberof DueScheduleFire
      */
     branch: string;
+    /**
+     * Whether its agent works on another machine, so no worktree is cut here
+     * @type {boolean}
+     * @memberof DueScheduleFire
+     */
+    elsewhere: boolean;
 }
 /**
  * 
@@ -9385,6 +9638,38 @@ export interface FindFinishedTasksDto {
      * @memberof FindFinishedTasksDto
      */
     taskIds: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface FinishedChatsDto
+ */
+export interface FinishedChatsDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedChatsDto
+     */
+    archived: Array<string>;
+    /**
+     * No chat here has this number
+     * @type {Array<string>}
+     * @memberof FinishedChatsDto
+     */
+    unknown: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface FinishedChatsQueryDto
+ */
+export interface FinishedChatsQueryDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof FinishedChatsQueryDto
+     */
+    runIds: Array<string>;
 }
 /**
  * 
@@ -14406,6 +14691,484 @@ export interface LogoutResultDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface MachineFactsDto
+ */
+export interface MachineFactsDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineFactsDto
+     */
+    format: number;
+    /**
+     * CLIs installed on this machine
+     * @type {Array<AgentKind>}
+     * @memberof MachineFactsDto
+     */
+    agents: Array<AgentKind>;
+}
+
+/**
+ * 
+ * @export
+ */
+export const MachineLinkState = {
+    Ready: 'ready',
+    Connecting: 'connecting',
+    NoAnswer: 'no-answer',
+    NeedsUpdate: 'needs-update'
+} as const;
+export type MachineLinkState = typeof MachineLinkState[keyof typeof MachineLinkState];
+
+/**
+ * 
+ * @export
+ * @interface MachineLinksConfigDto
+ */
+export interface MachineLinksConfigDto {
+    /**
+     * 
+     * @type {Array<MachineLinksConfigDtoMachinesInner>}
+     * @memberof MachineLinksConfigDto
+     */
+    machines: Array<MachineLinksConfigDtoMachinesInner>;
+}
+/**
+ * 
+ * @export
+ * @interface MachineLinksConfigDtoMachinesInner
+ */
+export interface MachineLinksConfigDtoMachinesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    geniroId: string;
+    /**
+     * 
+     * @type {MachineLinkState}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    state: MachineLinkState;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    silentSince: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    port: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineLinksConfigDtoMachinesInner
+     */
+    session: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface MachinePlace
+ */
+export interface MachinePlace {
+    /**
+     * What a start is given to run there: `machine:<id>`
+     * @type {string}
+     * @memberof MachinePlace
+     */
+    location: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachinePlace
+     */
+    name: string;
+    /**
+     * 
+     * @type {MachineLinkState}
+     * @memberof MachinePlace
+     */
+    state: MachineLinkState;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachinePlace
+     */
+    silentSince: string | null;
+    /**
+     * CLIs installed there, as last read
+     * @type {Array<AgentKind>}
+     * @memberof MachinePlace
+     */
+    agents: Array<AgentKind>;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface MachinePlacesDto
+ */
+export interface MachinePlacesDto {
+    /**
+     * 
+     * @type {Array<MachinePlace>}
+     * @memberof MachinePlacesDto
+     */
+    machines: Array<MachinePlace>;
+}
+/**
+ * 
+ * @export
+ * @interface MachineStartDto
+ */
+export interface MachineStartDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineStartDto
+     */
+    format: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDto
+     */
+    projectInstructions: string | null;
+    /**
+     * 
+     * @type {MachineStartDtoChat}
+     * @memberof MachineStartDto
+     */
+    chat?: MachineStartDtoChat;
+    /**
+     * 
+     * @type {MachineStartDtoTeam}
+     * @memberof MachineStartDto
+     */
+    team?: MachineStartDtoTeam;
+}
+/**
+ * 
+ * @export
+ * @interface MachineStartDtoChat
+ */
+export interface MachineStartDtoChat {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    runId?: string;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof MachineStartDtoChat
+     */
+    agentKind: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    cwd: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineStartDtoChat
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    model?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    title?: string;
+    /**
+     * 
+     * @type {ChatApprovalMode}
+     * @memberof MachineStartDtoChat
+     */
+    approval?: ChatApprovalMode;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    effort?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    contextWindow?: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof MachineStartDtoChat
+     */
+    autoCompactPercent?: number;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof MachineStartDtoChat
+     */
+    modelParameters?: { [key: string]: string; };
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    configDir?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof MachineStartDtoChat
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    location?: string | null;
+    /**
+     * 
+     * @type {MachineStartDtoRepositorySource}
+     * @memberof MachineStartDtoChat
+     */
+    repositorySource?: MachineStartDtoRepositorySource | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    resumeSessionId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    projectId?: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    firstMessage?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoChat
+     */
+    taskInstructions?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineStartDtoChat
+     */
+    startedUnattended?: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface MachineStartDtoRepositorySource
+ */
+export interface MachineStartDtoRepositorySource {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoRepositorySource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoRepositorySource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch with every commit made here
+     * @type {boolean}
+     * @memberof MachineStartDtoRepositorySource
+     */
+    pushed: boolean;
+    /**
+     * Where in the repository the chat works; empty for its root
+     * @type {string}
+     * @memberof MachineStartDtoRepositorySource
+     */
+    folder?: string;
+}
+/**
+ * 
+ * @export
+ * @interface MachineStartDtoTeam
+ */
+export interface MachineStartDtoTeam {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    runId?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    cwd: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    prompt: string;
+    /**
+     * 
+     * @type {Array<SendMessageDtoImagesInner>}
+     * @memberof MachineStartDtoTeam
+     */
+    images?: Array<SendMessageDtoImagesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    customInstructions?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    replyLanguage?: string;
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof MachineStartDtoTeam
+     */
+    agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    startSha?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineStartDtoTeam
+     */
+    startDirty?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    projectId?: string | null;
+    /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    location?: string | null;
+    /**
+     * 
+     * @type {MachineStartDtoRepositorySource}
+     * @memberof MachineStartDtoTeam
+     */
+    repositorySource?: MachineStartDtoRepositorySource | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    title?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    taskInstructions?: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof MachineStartDtoTeam
+     */
+    startedUnattended?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    agentId: string | null;
+    /**
+     * 
+     * @type {Team}
+     * @memberof MachineStartDtoTeam
+     */
+    team: Team;
+}
 /**
  * 
  * @export
@@ -22095,6 +22858,12 @@ export interface QueuedTask {
      * @memberof QueuedTask
      */
     checkout: boolean;
+    /**
+     * Whether its agent works on another machine, so no worktree is cut here
+     * @type {boolean}
+     * @memberof QueuedTask
+     */
+    elsewhere: boolean;
 }
 
 
@@ -24051,6 +24820,18 @@ export interface RunDto {
     taskIdentifier: string | null;
     /**
      * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    location: string | null;
+    /**
+     * 
+     * @type {RunMachine}
+     * @memberof RunDto
+     */
+    machine: RunMachine | null;
+    /**
+     * 
      * @type {TaskRunPlace}
      * @memberof RunDto
      */
@@ -24773,6 +25554,37 @@ export interface RunGroupReleaseDto {
      * @memberof RunGroupReleaseDto
      */
     runs: number;
+}
+/**
+ * 
+ * @export
+ * @interface RunMachine
+ */
+export interface RunMachine {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunMachine
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunMachine
+     */
+    name: string;
+    /**
+     * When the machine last said how this chat stands
+     * @type {string}
+     * @memberof RunMachine
+     */
+    heardAt: string;
+    /**
+     * The chat was deleted there; this copy can only be read
+     * @type {boolean}
+     * @memberof RunMachine
+     */
+    gone: boolean;
 }
 /**
  * 
@@ -25687,6 +26499,49 @@ export interface RunTeamDto {
      * @memberof RunTeamDto
      */
     projectId?: string | null;
+    /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof RunTeamDto
+     */
+    location?: string | null;
+    /**
+     * 
+     * @type {RunTeamDtoRepositorySource}
+     * @memberof RunTeamDto
+     */
+    repositorySource?: RunTeamDtoRepositorySource | null;
+}
+/**
+ * 
+ * @export
+ * @interface RunTeamDtoRepositorySource
+ */
+export interface RunTeamDtoRepositorySource {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunTeamDtoRepositorySource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunTeamDtoRepositorySource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch with every commit made here
+     * @type {boolean}
+     * @memberof RunTeamDtoRepositorySource
+     */
+    pushed: boolean;
+    /**
+     * Where in the repository the chat works; empty for its root
+     * @type {string}
+     * @memberof RunTeamDtoRepositorySource
+     */
+    folder?: string;
 }
 /**
  * 
@@ -26421,6 +27276,12 @@ export interface SaveSavedAgentDto {
      */
     callable?: boolean;
     /**
+     * 
+     * @type {string}
+     * @memberof SaveSavedAgentDto
+     */
+    location?: string | null;
+    /**
      * All of its own differences, for one based on another
      * @type {SavedAgentChanges}
      * @memberof SaveSavedAgentDto
@@ -26804,6 +27665,12 @@ export interface SavedAgentChanges {
      * @memberof SavedAgentChanges
      */
     callable?: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SavedAgentChanges
+     */
+    location?: string | null;
 }
 
 
@@ -26881,6 +27748,12 @@ export interface SavedAgentWire {
      * @memberof SavedAgentWire
      */
     callable: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof SavedAgentWire
+     */
+    location: string | null;
     /**
      * As it runs, with its base applied
      * @type {SavedAgent}
@@ -29604,11 +30477,54 @@ export interface StartSavedAgentRunDto {
      */
     projectId?: string | null;
     /**
+     * `machine:<id>`: a machine of Settings → Machines. Absent: this Mac
+     * @type {string}
+     * @memberof StartSavedAgentRunDto
+     */
+    location?: string | null;
+    /**
+     * 
+     * @type {StartSavedAgentRunDtoRepositorySource}
+     * @memberof StartSavedAgentRunDto
+     */
+    repositorySource?: StartSavedAgentRunDtoRepositorySource | null;
+    /**
      * 
      * @type {TeamOverlayMemberSettings}
      * @memberof StartSavedAgentRunDto
      */
     settings?: TeamOverlayMemberSettings;
+}
+/**
+ * 
+ * @export
+ * @interface StartSavedAgentRunDtoRepositorySource
+ */
+export interface StartSavedAgentRunDtoRepositorySource {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDtoRepositorySource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartSavedAgentRunDtoRepositorySource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch with every commit made here
+     * @type {boolean}
+     * @memberof StartSavedAgentRunDtoRepositorySource
+     */
+    pushed: boolean;
+    /**
+     * Where in the repository the chat works; empty for its root
+     * @type {string}
+     * @memberof StartSavedAgentRunDtoRepositorySource
+     */
+    folder?: string;
 }
 /**
  * 
@@ -29628,6 +30544,12 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     startDirty?: boolean;
+    /**
+     * 
+     * @type {StartScheduleFireDtoRepositorySource}
+     * @memberof StartScheduleFireDto
+     */
+    repositorySource?: StartScheduleFireDtoRepositorySource | null;
     /**
      * 
      * @type {string}
@@ -29658,6 +30580,37 @@ export interface StartScheduleFireDto {
      * @memberof StartScheduleFireDto
      */
     twelveHourClock?: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface StartScheduleFireDtoRepositorySource
+ */
+export interface StartScheduleFireDtoRepositorySource {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartScheduleFireDtoRepositorySource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartScheduleFireDtoRepositorySource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch with every commit made here
+     * @type {boolean}
+     * @memberof StartScheduleFireDtoRepositorySource
+     */
+    pushed: boolean;
+    /**
+     * Where in the repository the chat works; empty for its root
+     * @type {string}
+     * @memberof StartScheduleFireDtoRepositorySource
+     */
+    folder?: string;
 }
 /**
  * 
@@ -29808,6 +30761,12 @@ export interface StartTaskRunDto {
      */
     startDirty?: boolean;
     /**
+     * 
+     * @type {StartTaskRunDtoRepositorySource}
+     * @memberof StartTaskRunDto
+     */
+    repositorySource?: StartTaskRunDtoRepositorySource | null;
+    /**
      * Extra instructions for this one press, on top of the card
      * @type {string}
      * @memberof StartTaskRunDto
@@ -29892,6 +30851,37 @@ export const StartTaskRunDtoStartedByEnum = {
 } as const;
 export type StartTaskRunDtoStartedByEnum = typeof StartTaskRunDtoStartedByEnum[keyof typeof StartTaskRunDtoStartedByEnum];
 
+/**
+ * 
+ * @export
+ * @interface StartTaskRunDtoRepositorySource
+ */
+export interface StartTaskRunDtoRepositorySource {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTaskRunDtoRepositorySource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartTaskRunDtoRepositorySource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch with every commit made here
+     * @type {boolean}
+     * @memberof StartTaskRunDtoRepositorySource
+     */
+    pushed: boolean;
+    /**
+     * Where in the repository the chat works; empty for its root
+     * @type {string}
+     * @memberof StartTaskRunDtoRepositorySource
+     */
+    folder?: string;
+}
 /**
  * 
  * @export
@@ -29987,6 +30977,12 @@ export interface StartThreadRunDto {
     startDirty?: boolean;
     /**
      * 
+     * @type {StartThreadRunDtoRepositorySource}
+     * @memberof StartThreadRunDto
+     */
+    repositorySource?: StartThreadRunDtoRepositorySource | null;
+    /**
+     * 
      * @type {string}
      * @memberof StartThreadRunDto
      */
@@ -30003,6 +30999,37 @@ export interface StartThreadRunDto {
      * @memberof StartThreadRunDto
      */
     agentOptions?: { [key: string]: { [key: string]: boolean; }; };
+}
+/**
+ * 
+ * @export
+ * @interface StartThreadRunDtoRepositorySource
+ */
+export interface StartThreadRunDtoRepositorySource {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartThreadRunDtoRepositorySource
+     */
+    repositoryUrl: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartThreadRunDtoRepositorySource
+     */
+    ref: string | null;
+    /**
+     * `origin` has that branch with every commit made here
+     * @type {boolean}
+     * @memberof StartThreadRunDtoRepositorySource
+     */
+    pushed: boolean;
+    /**
+     * Where in the repository the chat works; empty for its root
+     * @type {string}
+     * @memberof StartThreadRunDtoRepositorySource
+     */
+    folder?: string;
 }
 /**
  * 
@@ -31771,7 +32798,8 @@ export type TaskPriority = typeof TaskPriority[keyof typeof TaskPriority];
 export const TaskRunPlace = {
     Worktree: 'worktree',
     Checkout: 'checkout',
-    Folder: 'folder'
+    Folder: 'folder',
+    Machine: 'machine'
 } as const;
 export type TaskRunPlace = typeof TaskRunPlace[keyof typeof TaskRunPlace];
 
@@ -31918,7 +32946,7 @@ export interface TaskViewFilter {
  */
 export interface TaskWorkplaceDto {
     /**
-     * A git worktree of the card's own; the checkout its folder already is; or, for an attached card, the folder of its thread
+     * A git worktree of the card's own; the checkout its folder already is; for an attached card, the folder of its thread; or another machine, which cuts one there
      * @type {TaskWorkplaceKind}
      * @memberof TaskWorkplaceDto
      */
@@ -31970,7 +32998,8 @@ export interface TaskWorkplaceDto {
 export const TaskWorkplaceKind = {
     Worktree: 'worktree',
     Checkout: 'checkout',
-    Thread: 'thread'
+    Thread: 'thread',
+    Machine: 'machine'
 } as const;
 export type TaskWorkplaceKind = typeof TaskWorkplaceKind[keyof typeof TaskWorkplaceKind];
 
@@ -34352,6 +35381,18 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     taskIdentifier: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    location: string | null;
+    /**
+     * 
+     * @type {RunMachine}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    machine: RunMachine | null;
     /**
      * 
      * @type {TaskRunPlace}

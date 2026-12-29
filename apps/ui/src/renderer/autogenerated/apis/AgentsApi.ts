@@ -57,6 +57,7 @@ export interface AgentsApiGetModelPriceRequest {
 export interface AgentsApiListAgentMcpServersRequest {
     agent: AgentKind;
     cwd?: string;
+    location?: string;
     configDir?: string;
     refresh?: string;
 }
@@ -71,12 +72,14 @@ export interface AgentsApiListAgentSessionsRequest {
 export interface AgentsApiListAgentSkillsRequest {
     agent: AgentKind;
     cwd: string;
+    location?: string;
     configDir?: string;
 }
 
 export interface AgentsApiListAgentVocabularyRequest {
     agent: AgentKind;
     model?: string;
+    location?: string;
     configDir?: string;
 }
 
@@ -444,6 +447,10 @@ export class AgentsApi extends runtime.BaseAPI {
             queryParameters['cwd'] = requestParameters['cwd'];
         }
 
+        if (requestParameters['location'] != null) {
+            queryParameters['location'] = requestParameters['location'];
+        }
+
         if (requestParameters['configDir'] != null) {
             queryParameters['configDir'] = requestParameters['configDir'];
         }
@@ -571,6 +578,10 @@ export class AgentsApi extends runtime.BaseAPI {
             queryParameters['cwd'] = requestParameters['cwd'];
         }
 
+        if (requestParameters['location'] != null) {
+            queryParameters['location'] = requestParameters['location'];
+        }
+
         if (requestParameters['configDir'] != null) {
             queryParameters['configDir'] = requestParameters['configDir'];
         }
@@ -625,6 +636,10 @@ export class AgentsApi extends runtime.BaseAPI {
 
         if (requestParameters['model'] != null) {
             queryParameters['model'] = requestParameters['model'];
+        }
+
+        if (requestParameters['location'] != null) {
+            queryParameters['location'] = requestParameters['location'];
         }
 
         if (requestParameters['configDir'] != null) {

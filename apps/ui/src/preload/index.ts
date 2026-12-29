@@ -548,6 +548,14 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.openMachine, id) as ReturnType<
       GeniroApi['openMachine']
     >,
+  callMachine: (id, method, args) =>
+    ipcRenderer.invoke(IPC.callMachine, id, method, args) as ReturnType<
+      GeniroApi[typeof method]
+    >,
+  getRepositorySource: (dir) =>
+    ipcRenderer.invoke(IPC.getRepositorySource, dir) as ReturnType<
+      GeniroApi['getRepositorySource']
+    >,
   getAccessKeys: () =>
     ipcRenderer.invoke(IPC.getAccessKeys) as ReturnType<
       GeniroApi['getAccessKeys']

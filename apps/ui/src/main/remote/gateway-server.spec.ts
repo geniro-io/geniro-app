@@ -16,6 +16,7 @@ import {
   REMOTE_SESSION_COOKIE,
 } from '../../shared/remote';
 import {
+  ALLOW_REMOTELY,
   allowRemotelyExceptFields,
   allowRemotelyRedacted,
   denyGuests,
@@ -27,6 +28,7 @@ import type { Tunnel } from '../machines/ssh';
 import { DeviceRegistry } from './device-registry';
 import { RemoteGateway, type ServerGateway } from './gateway';
 import { Pairing } from './pairing';
+import { isGuestAsking } from './remote-caller';
 
 interface Answer {
   status: number;
@@ -273,11 +275,11 @@ describe('a server gateway', () => {
     const { port, deviceRegistry } = await serverGateway();
     deviceRegistry.add({ token: 'mac', label: 'Mac', owner: true });
     deviceRegistry.add({ token: 'phone', label: 'Phone' });
-    const seen = async (token: string) => {
+    const seen = async (token: string, via = 'desktop') => {
       const headers = {
         host: 'localhost',
         cookie: cookie(token),
-        'x-geniro-via': 'desktop',
+        'x-geniro-via': via,
       };
       return {
         daemon: JSON.parse(
@@ -293,6 +295,43 @@ describe('a server gateway', () => {
     const phone = await seen('phone');
     expect(phone.daemon['x-geniro-via']).toBe('remote');
     expect(phone.page).not.toContain('geniro-owner');
+    // The owner's other Geniro passes on what a phone paired with it asks for.
+    const passedOn = await seen('mac', 'remote');
+    expect(passedOn.daemon['x-geniro-via']).toBe('remote');
+  });
+
+  it('gives what the owner’s other Geniro passes on for a phone the rights of a phone', async () => {
+    const { port, deviceRegistry, ipcRegistry } = await serverGateway();
+    deviceRegistry.add({ token: 'mac', label: 'Mac', owner: true });
+    const guests: boolean[] = [];
+    ipcRegistry.register('mine', denyGuests('for the owner'), () => 'done');
+    ipcRegistry.register('all', ALLOW_REMOTELY, () => {
+      guests.push(isGuestAsking());
+    });
+    const call = async (channel: string, headers: Record<string, string>) =>
+      JSON.parse(
+        (
+          await ask(port, REMOTE_ROUTE_BRIDGE, {
+            method: 'POST',
+            headers: {
+              host: 'localhost',
+              cookie: cookie('mac'),
+              'content-type': 'application/json',
+              [REMOTE_CSRF_HEADER]: '1',
+              ...headers,
+            },
+            body: JSON.stringify({ channel, args: [] }),
+          })
+        ).body,
+      ) as { value?: unknown; refusal?: unknown };
+
+    expect(await call('mine', {})).toEqual({ value: 'done' });
+    await call('all', {});
+    expect(await call('mine', { 'x-geniro-via': 'remote' })).toMatchObject({
+      refusal: { reason: 'for the owner' },
+    });
+    await call('all', { 'x-geniro-via': 'remote' });
+    expect(guests).toEqual([false, true]);
   });
 
   it('withholds from a paired phone what it shows the owner', async () => {

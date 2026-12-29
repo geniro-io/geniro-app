@@ -20,7 +20,7 @@ const STEPS = [
   'tunnel',
   'identity',
   'relay',
-  'holds',
+  'held',
   'pair',
   'keep',
   'window',
@@ -47,6 +47,9 @@ function world(machines: Machine[] = [BOX]) {
     behindTunnel: null as MachineIdentity | null,
     /** The session kept for each machine. */
     paired: new Map<string, string>(),
+    /** The machine was told to forget this Mac's session. */
+    signedOut: false,
+    linked: 0,
     opened: [] as string[],
     closed: [] as string[],
     commands: [] as string[],
@@ -140,12 +143,16 @@ function world(machines: Machine[] = [BOX]) {
       return state.behindTunnel ?? answer();
     },
     session: {
-      holds: async (id) => {
-        await at('holds');
-        return state.paired.has(id);
+      held: async (id) => {
+        await at('held');
+        const token = state.paired.get(id);
+        return token === undefined
+          ? null
+          : { token, accepted: !state.signedOut };
       },
       keep: async (id, _port, token) => {
         await at('keep');
+        state.signedOut = false;
         state.paired.set(id, token);
       },
       forget: async (id) => {
@@ -165,6 +172,9 @@ function world(machines: Machine[] = [BOX]) {
     deviceLabel: "Geniro on Ann's Mac",
     appVersion: '2.0.0',
     changed: () => undefined,
+    linked: () => {
+      state.linked += 1;
+    },
     log: () => undefined,
   };
   return { state, service: new MachinesService(deps) };
@@ -206,6 +216,64 @@ describe('MachinesService', () => {
       `geniro pair --json --device 'Geniro on Ann'\\''s Mac'`,
     ]);
     expect(service.list()[0]).toMatchObject({ status: 'ready', problem: null });
+  });
+
+  it('lets chats start there with its window never opened, and says when they cannot', async () => {
+    const { state, service } = world();
+    service.start();
+    expect(service.links()).toMatchObject([
+      { id: BOX.id, state: 'connecting', port: null, session: null },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(0);
+    const open = {
+      id: BOX.id,
+      name: 'Box',
+      geniroId: 'geniro-box',
+      state: 'ready',
+      silentSince: null,
+      port: 48_300,
+      session: 'a-session-token-of-its-own',
+    };
+    expect(service.links()).toEqual([open]);
+    expect(state.opened).toEqual([]);
+
+    state.there = null;
+    state.dropTunnel();
+    const told = state.linked;
+    await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS + SILENCE_MS);
+    expect(service.links()).toMatchObject([
+      {
+        state: 'no-answer',
+        silentSince: expect.any(String),
+        port: null,
+        session: null,
+      },
+    ]);
+    expect(state.linked).toBeGreaterThan(told);
+    service.stop();
+  });
+
+  it('asks for no other session by itself once the machine refused the one it gave', async () => {
+    const { state, service } = world();
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const paired = () =>
+      state.commands.filter((c) => c.startsWith('geniro pair')).length;
+
+    state.signedOut = true;
+    await vi.advanceTimersByTimeAsync(3 * CHECK_EVERY_MS);
+    expect(paired()).toBe(1);
+    expect(service.links()).toMatchObject([
+      { state: 'no-answer', session: null },
+    ]);
+    expect(service.list()[0]?.problem).toContain('signed out there');
+
+    await service.open(BOX.id);
+    expect(paired()).toBe(2);
+    expect(service.links()).toMatchObject([{ state: 'ready' }]);
+    expect(service.list()[0]?.problem).toBeNull();
+    service.stop();
   });
 
   it.each(['there', 'behindTunnel'] as const)(

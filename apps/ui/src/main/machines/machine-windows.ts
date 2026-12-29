@@ -10,6 +10,7 @@ import { raiseWindow, showWindow } from '../headless';
 import { installSessionProxy } from '../network-lockdown';
 import { siteAdmitted } from '../plugin-site-admission';
 import { readSession } from './machine-answers';
+import type { HeldSession } from './machines.service';
 import { markMachineContents } from './own-windows';
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -133,15 +134,18 @@ export class MachineWindows {
     await Promise.all(proxies.map((proxy) => proxy?.close()));
   }
 
-  async holds(machineId: string, localPort: number): Promise<boolean> {
-    const cookie = await cookieOf(sessionOf(machineId));
-    if (cookie === null) {
-      return false;
+  async held(
+    machineId: string,
+    localPort: number,
+  ): Promise<HeldSession | null> {
+    const token = await tokenOf(sessionOf(machineId));
+    if (token === null) {
+      return null;
     }
     const response = await fetch(
       `${originOf(localPort)}${REMOTE_ROUTE_SESSION}`,
       {
-        headers: { cookie },
+        headers: { cookie: cookieWith(token) },
         redirect: 'error',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
@@ -150,7 +154,10 @@ export class MachineWindows {
         cause: error,
       });
     });
-    return response.ok && readSession(await response.text()).paired;
+    if (!response.ok) {
+      throw new Error('This machine stopped answering. Try again.');
+    }
+    return { token, accepted: readSession(await response.text()).paired };
   }
 
   async keep(
@@ -189,11 +196,17 @@ export class MachineWindows {
         installSessionProxy(own, {
           admitsSite: async (host, port, signal) => {
             const origin = this.windows.get(machineId)?.origin;
-            const cookie = await cookieOf(own);
+            const token = await tokenOf(own);
             return (
               origin !== undefined &&
-              cookie !== null &&
-              siteAdmitted(origin, { cookie }, host, port, signal)
+              token !== null &&
+              siteAdmitted(
+                origin,
+                { cookie: cookieWith(token) },
+                host,
+                port,
+                signal,
+              )
             );
           },
           onFallback: this.deps.onProxyFailed,
@@ -212,11 +225,12 @@ const originOf = (port: number): string => `http://127.0.0.1:${port}`;
 const sessionOf = (machineId: string): Session =>
   session.fromPartition(`persist:machine-${machineId}`);
 
-async function cookieOf(own: Session): Promise<string | null> {
+const cookieWith = (token: string): string =>
+  `${REMOTE_SESSION_COOKIE}=${token}`;
+
+async function tokenOf(own: Session): Promise<string | null> {
   const [cookie] = await own.cookies.get({ name: REMOTE_SESSION_COOKIE });
-  return cookie === undefined
-    ? null
-    : `${REMOTE_SESSION_COOKIE}=${cookie.value}`;
+  return cookie?.value ?? null;
 }
 
 function mayDiscard(win: BrowserWindow): boolean {

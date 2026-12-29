@@ -89,6 +89,52 @@ export interface MachineView extends Machine {
   fix: string | null;
 }
 
+/**
+ * A machine as the daemon starts and follows chats there by.
+ *
+ * TWIN: `MachineLinkSchema` in `apps/daemon/src/v1/machines/machines.types.ts`.
+ */
+export interface MachineLink {
+  id: string;
+  name: string;
+  geniroId: string;
+  state: 'ready' | 'connecting' | 'no-answer' | 'needs-update';
+  silentSince: string | null;
+  /** The port of this Mac its window asks. */
+  port: number | null;
+  /** The session of its window. In memory only. */
+  session: string | null;
+}
+
+/**
+ * Where another machine gets a folder's code.
+ *
+ * TWIN: `RepositorySourceSchema` in `apps/daemon/src/v1/agents/chat.types.ts`.
+ */
+export interface RepositorySource {
+  /** The folder's `origin`, with no login in it. */
+  repositoryUrl: string | null;
+  ref: string | null;
+  /** `origin` has that branch with every commit made here. */
+  pushed: boolean;
+  /** Where in the repository the folder is; empty for its root. */
+  folder: string;
+}
+
+/** What is asked about the folder of a chat, each by the machine the chat runs on: it holds that folder. */
+export const FOLDER_METHODS = [
+  'getGitInfo',
+  'getGitStamp',
+  'getGitHead',
+  'getChangesSince',
+  'getChangesTotals',
+  'listCommits',
+  'readFileLines',
+  'switchBranch',
+  'pullBranch',
+] as const;
+export type FolderMethod = (typeof FOLDER_METHODS)[number];
+
 export interface AddMachineInput {
   name: string;
   address: string;

@@ -10,6 +10,7 @@ import {
   type TaskStartPlace,
 } from '../shared/contracts';
 import { detailOfFields } from '../shared/error-detail';
+import type { RepositorySource } from '../shared/machines';
 import {
   SERVICE_SLOW,
   SERVICE_SLOW_AFTER_WRITE,
@@ -75,6 +76,8 @@ export interface RunTask {
    * on the branch that is out there. The daemon decides it.
    */
   checkout: boolean;
+  /** Its agent works on another machine: nothing is cut here. The daemon decides it. */
+  elsewhere?: boolean;
   /** The card's own worktree folder, when it has one. */
   worktreePath: string | null;
 }
@@ -104,6 +107,8 @@ export interface RunStartDeps {
    * changes nobody watched being made.
    */
   gitStamp: (dir: string) => Promise<GitStamp>;
+  /** What an agent on another machine would start from in a project's folder; null while there is no other machine. */
+  repositoryBase: (folder: string) => Promise<RepositorySource | null>;
   /** How many files of a checkout hold uncommitted changes, untracked ones included; null when git could not say. */
   changedFiles: (dir: string) => Promise<number | null>;
   /**
@@ -158,12 +163,18 @@ export async function prepareRunWorktree(
 export interface RunSnapshot extends RunSettings {
   startSha?: string;
   startDirty?: boolean;
+  /** Sent with every start: only the daemon knows whose agent it wakes. */
+  repositorySource?: RepositorySource | null;
 }
 
 export async function runSnapshotOf(
   deps: Pick<
     RunStartDeps,
-    'customInstructions' | 'replyLanguage' | 'agentOptions' | 'gitStamp'
+    | 'customInstructions'
+    | 'replyLanguage'
+    | 'agentOptions'
+    | 'gitStamp'
+    | 'repositoryBase'
   >,
   dir: string,
 ): Promise<RunSnapshot> {
@@ -172,9 +183,13 @@ export async function runSnapshotOf(
     replyLanguage: deps.replyLanguage(),
     agentOptions: deps.agentOptions(),
   });
-  const stamp = await deps.gitStamp(dir).catch(() => null);
+  const [stamp, repositorySource] = await Promise.all([
+    deps.gitStamp(dir).catch(() => null),
+    deps.repositoryBase(dir).catch(() => null),
+  ]);
   return {
     ...runSettings,
+    ...(repositorySource === null ? {} : { repositorySource }),
     startSha: stamp?.sha ?? undefined,
     startDirty: stamp?.dirty ?? undefined,
   };
@@ -317,7 +332,7 @@ export async function startCardPress(
     return refusedPress(error);
   }
   let worktree: Worktree | null = null;
-  if (!task.attached && !task.checkout) {
+  if (!task.attached && !task.checkout && task.elsewhere !== true) {
     const prepared = await prepareRunWorktree(deps, task);
     if (!prepared.ok) {
       return { ok: false, error: prepared.gitLine };
@@ -519,6 +534,7 @@ async function cardToRun(
     folder,
     attached: place === 'thread',
     checkout: place === 'checkout',
+    elsewhere: place === 'machine',
     worktreePath:
       typeof card.worktreePath === 'string' && card.worktreePath.trim() !== ''
         ? card.worktreePath

@@ -6,6 +6,7 @@ import type {
 import type { DaemonHandle, Settings } from '../../shared/contracts';
 import { runSettingsOf } from '../../shared/contracts';
 import { readGitStamp } from '../git-info';
+import { readRepositoryBase } from '../repository-source';
 import { runSnapshotOf, type RunStartDeps } from '../task-run-start';
 import type { AccessKeys } from './access-keys';
 import { ApiGate } from './api-gate';
@@ -65,6 +66,8 @@ export function apiGateOf(
     replyLanguage: () => settings().replyLanguage,
     agentOptions: () => settings().agentOptions,
     gitStamp: readGitStamp,
+    repositoryBase: async (folder) =>
+      settings().machines.length > 0 ? readRepositoryBase(folder) : null,
   } satisfies Partial<RunStartDeps>;
   return new ApiGate({
     keys,

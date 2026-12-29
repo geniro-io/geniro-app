@@ -60,6 +60,8 @@ const run1: ChatRun = {
   status: 'running',
   taskIdentifier: null,
   workplace: null,
+  location: null,
+  machine: null,
   scheduleId: null,
   project: null,
   analysisSourceRunId: null,

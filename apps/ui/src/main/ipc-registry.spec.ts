@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IPC, type Settings } from '../shared/contracts';
+import { IPC, MACHINE_IPC, type Settings } from '../shared/contracts';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import type { SearchModelService } from './search-model/search-model.service';
 import type { UpdateService } from './update-service';
@@ -348,8 +348,20 @@ describe('the registry registerIpc builds', () => {
     }
     // Bounds the registry to exactly that set — a handler recorded under a
     // misspelled or stray channel string would still pass the loop above.
-    expect(names).toHaveLength(invokeChannelKeys.length);
+    expect(names).toHaveLength(
+      invokeChannelKeys.length + Object.keys(MACHINE_IPC).length,
+    );
   });
+
+  it.each(Object.values(MACHINE_IPC))(
+    'prepares a folder for a chat of another Geniro for its owner alone (%s)',
+    (channel) => {
+      expect(registry.get(channel)?.policy).toMatchObject({
+        remote: 'deny',
+        ownerMay: true,
+      });
+    },
+  );
 
   it('answers the owner of a server exactly the denied channels that need no window', () => {
     const answered = invokeChannelKeys.filter((key) => {

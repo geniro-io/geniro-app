@@ -1,3 +1,3 @@
 ### Fixed
 
-- **Phone:** a large screenshot or photo you pick with the paperclip is attached as a picture, not written into the message as a file path
+- **Phone:** a large screenshot or photo you add to a message is made smaller and attached as a picture, not written into the message as a file path; one the phone cannot open still goes as a file

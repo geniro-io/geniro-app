@@ -1,5 +1,5 @@
 ### New
 
-- **Notifications you choose:** a switch for each event, a list of the last 20 and a count on the Dock icon
+- **Notifications you choose:** a switch for each event and a count on the Dock icon
 
-  Settings → General lets you pick what posts a macOS banner: questions, approvals, decisions, finished threads, failed threads and monitor reports. It also says what macOS answered to the last banner, and lists the last 20 with the reason when one was not sent, on a paired phone too. The Dock icon counts the cards waiting in your Inbox and clears when nothing waits.
+  Settings → Notifications lets you pick what posts a macOS banner: questions, permissions, decisions, finished chats, failed chats, what an agent is watching and plugin messages, from a paired phone too. On the Mac it also says what macOS answered to the last banner. The Dock icon counts what needs you and clears when nothing does.

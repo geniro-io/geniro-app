@@ -10,5 +10,4 @@
 - **Plugins:** a page whose script imports a file by its name is refused with a reason instead of staying empty
 - **Plugins:** a card whose files were swapped after it was raised says so instead of showing the new ones, and after Approve it reads Not saved with the reason, not You approved
 - **Plugins:** text typed in a plugin's page stays when the side panel is closed and opened again, and at the manager when the order of plugins changes
-- **Command center:** a project has the colour of its chat group in the manager's chat and in the Inbox
-- **Phone:** the Agents, Timeline and Notes tabs of the thread panel are easier to press
+- **Manager:** a project has the colour of its chat group in the Manager's chat and in Needs you

@@ -117,6 +117,13 @@ export type CodexPendingKind =
 interface PendingSteer {
   deliveryId: string | null;
   text: string;
+  fromUser: boolean;
+}
+
+function steerTaken({ deliveryId, fromUser }: PendingSteer): AgentEvent[] {
+  return deliveryId === null
+    ? []
+    : [{ type: 'follow_up_taken', deliveryId, fromUser }];
 }
 
 /** Everything about ONE turn, derived from that turn's own input. */
@@ -618,6 +625,7 @@ export class CodexTurnDriver {
     deliveryId: string | null,
     accepted: boolean,
   ): AgentEvent[] {
+    const taken: AgentEvent[] = [];
     const index = this.steersOut.findIndex(
       (steer) => steer.deliveryId === deliveryId,
     );
@@ -628,19 +636,23 @@ export class CodexTurnDriver {
         this.steersAccepted.push(steer);
       } else {
         this.userMessagesSeen.splice(seen, 1);
+        taken.push(...steerTaken(steer));
       }
     }
-    return this.steersOut.length === 0 ? this.releaseEnding() : [];
+    return this.steersOut.length === 0
+      ? [...taken, ...this.releaseEnding()]
+      : taken;
   }
 
   /** codex showed a user message taken into the turn: a steer it matches landed. */
-  private noteUserMessage(text: string): void {
+  private noteUserMessage(text: string): AgentEvent[] {
     const index = this.steersAccepted.findIndex((steer) => steer.text === text);
-    if (index === -1) {
+    const [steer] = index === -1 ? [] : this.steersAccepted.splice(index, 1);
+    if (steer === undefined) {
       this.userMessagesSeen.push(text);
-    } else {
-      this.steersAccepted.splice(index, 1);
+      return [];
     }
+    return steerTaken(steer);
   }
 
   /**
@@ -1078,6 +1090,7 @@ export class CodexTurnDriver {
       this.steersOut.push({
         deliveryId: message.deliveryId ?? null,
         text: message.text,
+        fromUser: message.fromUser === true,
       });
     }
     return sent;
@@ -1212,7 +1225,7 @@ export class CodexTurnDriver {
         ? this.endWaitGap()
         : [];
     if (item.type === 'userMessage') {
-      this.noteUserMessage(userMessageText(item.record));
+      released.push(...this.noteUserMessage(userMessageText(item.record)));
     }
     if (item.type === 'contextCompaction') {
       this.compactingFrom = this.session.lastUsage?.last.totalTokens ?? null;

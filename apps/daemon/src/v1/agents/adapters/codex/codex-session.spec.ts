@@ -1251,6 +1251,22 @@ describe('mid-turn', () => {
       expect(session.onProcessEnded()).toEqual([]);
     });
 
+    it('says a steer was read when codex shows taking it, whichever of its item and its reply comes first', () => {
+      const read = { type: 'follow_up_taken', deliveryId: 'delivery-1' };
+      const after = steered();
+      expect(
+        feed(after.session, { id: after.steerId, result: {} }),
+      ).not.toContainEqual(expect.objectContaining(read));
+      expect(feed(after.session, TAKEN)).toContainEqual(
+        expect.objectContaining(read),
+      );
+      const before = steered();
+      feed(before.session, TAKEN);
+      expect(
+        feed(before.session, { id: before.steerId, result: {} }),
+      ).toContainEqual(expect.objectContaining(read));
+    });
+
     it('reports a steer codex accepted but never took as dropped when the process ends', () => {
       const { session, steerId } = steered();
       feed(session, { id: steerId, result: {} });

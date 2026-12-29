@@ -1,4 +1,4 @@
-import { createContext } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 
 import type {
   ItemDto as ChatItem,
@@ -13,8 +13,8 @@ import type { StagedAttachment } from './use-attachments';
 import type { CallTarget } from './use-call-message-queues';
 
 /**
- * The user messages a turn accepted and then dropped before its agent took
- * them, as the transcript row that draws each one reads it.
+ * What became of the user messages sent into a running turn: those it accepted
+ * and then dropped before its agent took them, and those the agent read.
  */
 export interface NotSentMessages {
   /**
@@ -24,10 +24,15 @@ export interface NotSentMessages {
    * delivered" row retracts (`callFollowUpId`).
    */
   unsent: ReadonlyMap<string, string | null>;
-  /** Send one of those messages again, or null where this surface cannot. */
-  resend: ((item: ChatItem) => void) | null;
+  /**
+   * Send one of those messages again, or null where this surface cannot.
+   * `rows` are what a surface that reads its own holds beside the thread's.
+   */
+  resend: ((item: ChatItem, rows?: readonly ChatItem[]) => void) | null;
   /** The ones already sent again, from any client, or waiting in this one's queue to be. */
   again?: ReadonlyMap<string, ResendState>;
+  /** `deliveryId`s of the messages their agent has read. */
+  read?: ReadonlySet<string>;
 }
 
 export type ResendState = 'queued' | 'sent';
@@ -55,6 +60,43 @@ export function userDeliveryId(item: ChatItem): string | null {
   return item.kind === 'message' && item.role === 'user'
     ? payloadString(item.payload, 'deliveryId')
     : null;
+}
+
+/**
+ * What the line under a user message says of its delivery into a running turn;
+ * null for one that opened a turn, or whose daemon did not report reads yet.
+ * TWIN PARSER: the daemon writes `readReported` beside `deliveryId`.
+ */
+export function deliveryWordOf(
+  item: ChatItem,
+  read: ReadonlySet<string> | undefined,
+): 'Sent' | 'Read' | null {
+  const id = userDeliveryId(item);
+  if (
+    id === null ||
+    !(item.payload as { readReported?: unknown }).readReported
+  ) {
+    return null;
+  }
+  return read?.has(id) === true ? 'Read' : 'Sent';
+}
+
+/**
+ * The deliveries the `message_read` rows in `items` name. TWIN PARSER: the
+ * daemon's `mapEventToItem` (`follow_up_taken`).
+ */
+export function readDeliveryIds(
+  items: readonly ChatItem[],
+): ReadonlySet<string> {
+  return new Set(
+    items.flatMap((item) => {
+      const id =
+        item.kind === 'message_read'
+          ? payloadString(item.payload, 'deliveryId')
+          : null;
+      return id === null ? [] : [id];
+    }),
+  );
 }
 
 /**
@@ -108,6 +150,31 @@ export function notSentDeliveryIds(
     }
   }
   return paired;
+}
+
+/**
+ * What became of the messages in `rows`, a call's conversation read apart from
+ * the thread, whose own rows never hold it after a reload.
+ */
+export function useDeliveriesWith(
+  rows: readonly ChatItem[],
+): NotSentMessages | null {
+  const thread = useContext(NotSentMessagesContext);
+  return useMemo(() => {
+    if (thread === null) {
+      return null;
+    }
+    const { resend } = thread;
+    return {
+      unsent: new Map([...thread.unsent, ...notSentDeliveryIds(rows)]),
+      resend: resend === null ? null : (item: ChatItem) => resend(item, rows),
+      again: new Map<string, ResendState>([
+        ...(thread.again ?? []),
+        ...resentDeliveryIds(rows).map((id) => [id, 'sent'] as const),
+      ]),
+      read: new Set([...(thread.read ?? []), ...readDeliveryIds(rows)]),
+    };
+  }, [thread, rows]);
 }
 
 /**

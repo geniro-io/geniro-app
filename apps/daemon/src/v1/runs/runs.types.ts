@@ -203,6 +203,10 @@ export type NodeStatus = z.infer<typeof NodeStatusSchema>;
  * the user's save or reject of one of them, append-only like the action pair.
  * `lesson_offer` is a closed stretch of the thread with a learning signal in
  * it, offered for a reflection the user starts with a press.
+ *
+ * `message_read` says an agent has read a message the user sent into its
+ * running turn, naming that row's `deliveryId`. The message's own row is
+ * written when the CLI is handed it, which can be minutes earlier.
  */
 export const ItemKindSchema = z
   .enum([
@@ -248,6 +252,7 @@ export const ItemKindSchema = z
     'milestone',
     'answer_mark',
     'user_flag',
+    'message_read',
   ])
   .meta({ id: 'ItemKind' });
 export type ItemKind = z.infer<typeof ItemKindSchema>;

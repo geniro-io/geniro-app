@@ -40,6 +40,7 @@ import {
   hidesCardValue,
   isCardAnswer,
   notSentDeliveryIds,
+  readDeliveryIds,
   type ResendState,
   resentDeliveryIds,
   stagedFrom,
@@ -555,6 +556,9 @@ export function useThreadOpening({
   const notSentIds = useKeptUnchanged(
     useMemo(() => notSentDeliveryIds(transcriptRows), [transcriptRows]),
   );
+  const readIds = useKeptUnchanged(
+    useMemo(() => readDeliveryIds(transcriptRows), [transcriptRows]),
+  );
   // The rows the call cards are folded from: a call's `call_started` can be an
   // anchor from before the loaded window.
   const foldItemsRef = useRef(foldItems);
@@ -593,7 +597,7 @@ export function useThreadOpening({
     [chatApi, teamApi],
   );
   const resendNotSent = useLatestCallback(
-    (item: ChatItem): void => {
+    (item: ChatItem, rows: readonly ChatItem[] = []): void => {
       if (hidesCardValue(item)) {
         void refuseHiddenResend(item);
         return;
@@ -603,7 +607,9 @@ export function useThreadOpening({
         .then(({ text, images }) => {
           // A message to ONE callee goes back to that callee's call, never to
           // the agents the run's trigger feeds.
-          const call = callTargetOf(item, foldItemsRef.current);
+          const call =
+            callTargetOf(item, foldItemsRef.current) ??
+            callTargetOf(item, rows);
           if (call === null) {
             throw new Error(
               'This message was for a call that is no longer on screen — send it from that call.',
@@ -662,8 +668,13 @@ export function useThreadOpening({
     ),
   );
   const notSent = useMemo(
-    () => ({ unsent: notSentIds, resend: resendNotSent, again: sentAgain }),
-    [notSentIds, resendNotSent, sentAgain],
+    () => ({
+      unsent: notSentIds,
+      resend: resendNotSent,
+      again: sentAgain,
+      read: readIds,
+    }),
+    [notSentIds, resendNotSent, sentAgain, readIds],
   );
   // A drop that happens NOW also puts the words back in the composer — only
   // into an empty one, which `restoreUnsent` already guarantees. A message to a

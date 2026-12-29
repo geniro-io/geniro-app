@@ -4881,6 +4881,110 @@ describe('ClaudeAdapter — a message sent into a turn already running', () => {
     ]);
     session.close();
   });
+
+  it.each([
+    ['behind the MCP gate', true],
+    ['with no gate', false],
+  ])(
+    'shows the answer to a message sent while the agent works, %s, and says it was read',
+    async (_path, gated) => {
+      const { spawn, child } = fakeSpawn();
+      const input = {
+        prompt: 'first',
+        cwd: '/proj',
+        approvalMode: 'ask' as const,
+        allowUserQuestions: true,
+      };
+      const session = new ClaudeAdapter({
+        spawn,
+        waitForMcpServers: gated,
+      }).startSession(input, { runScoped: true });
+      const events: AgentEvent[] = [];
+      const handle = session.startTurn(input, (e) => events.push(e));
+      const emit = (obj: unknown): void =>
+        child.stdout.emitData(`${JSON.stringify(obj)}\n`);
+      if (gated) {
+        const answered = new Set<string>();
+        await vi.waitFor(
+          () => {
+            for (const line of child.stdin.written.split('\n')) {
+              const id = /"request_id":"([^"]+)"/.exec(line)?.[1];
+              if (id !== undefined && !answered.has(id)) {
+                answered.add(id);
+                emit({
+                  type: 'control_response',
+                  response: {
+                    subtype: 'success',
+                    request_id: id,
+                    response: {
+                      mcpServers: [{ name: 'files', status: 'connected' }],
+                    },
+                  },
+                });
+              }
+            }
+            expect(child.stdin.written).toContain('first');
+          },
+          { timeout: 10_000 },
+        );
+      }
+      const echo = (text: string): void =>
+        emit({
+          type: 'user',
+          message: { role: 'user', content: [{ type: 'text', text }] },
+          isReplay: true,
+        });
+      const update = (id: string, thinking: string): void => {
+        for (const block of [
+          { type: 'thinking', thinking, signature: 's' },
+          { type: 'tool_use', id: `t-${id}`, name: 'Bash', input: {} },
+        ]) {
+          emit({
+            type: 'assistant',
+            parent_tool_use_id: null,
+            message: { id, role: 'assistant', content: [block] },
+          });
+        }
+        emit({
+          type: 'stream_event',
+          event: {
+            type: 'message_delta',
+            usage: { output_tokens_details: { thinking_tokens: 0 } },
+          },
+        });
+      };
+
+      echo('first');
+      update('m1', 'Reading the file.');
+      handle?.sendUserMessage({
+        text: 'is it on?',
+        deliveryId: 'd-user',
+        fromUser: true,
+      });
+      handle?.sendUserMessage({ text: '[geniro] news', deliveryId: 'd-host' });
+      echo('is it on?');
+      update('m2', 'Yes, it is on.');
+      echo('[geniro] news');
+      update('m3', 'Collecting it.');
+
+      expect(
+        events.flatMap((event) =>
+          event.type === 'text' || event.type === 'reasoning'
+            ? [`${event.type}: ${event.text}`]
+            : event.type === 'follow_up_taken'
+              ? [`read ${event.deliveryId}${event.fromUser ? '' : ' (host)'}`]
+              : [],
+        ),
+      ).toEqual([
+        'reasoning: Reading the file.',
+        'read d-user',
+        'text: Yes, it is on.',
+        'read d-host (host)',
+        'reasoning: Collecting it.',
+      ]);
+      session.close();
+    },
+  );
 });
 
 describe('ClaudeAdapter — re-moding a turn already running', () => {

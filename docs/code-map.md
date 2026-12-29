@@ -53,9 +53,10 @@ Base: `apps/ui/src/main/`. Guide: `apps/ui/src/main/AGENTS.md`.
 | A new IPC channel | `ipc-registry.ts`, `ipc-schemas.ts`, `../shared/contracts.ts` | the guide | `../preload/index.ts` |
 | Daemon start, replacement, crash recovery | `daemon-supervisor.ts`, `daemon-pidfile.ts` | the guide | `apps/daemon/src/main.ts` |
 | Phone pairing, the LAN gateway, the tunnel, any new outbound call | `remote/gateway.ts`, `network-lockdown.ts` | `network-constraints.md` | ui `remote/` |
+| Work with no window open: autopilot, schedules, merges, followed pull requests, clearing copies | `background-work.ts` | the guide → _Background loops_ | made by `main/index.ts` and `server/serve.ts` |
 | Task worktrees, git reads | `worktree-service.ts`, `git-changes.ts` | the guide | daemon `tasks/utils/task-worktree.ts` (its twin) |
 | Machines of the user's own over SSH | `machines/machines.service.ts`, `machines/ssh.ts` | `network-constraints.md` item 12, `apps/ui/src/main/AGENTS.md` → _Machines_ | ui `settings/machines.tsx`; `scripts/remote-stand/` (`flow.mjs` runs the whole way) |
-| Geniro without a window on Linux: service, pairing over SSH, archive | `apps/ui/src/server/`, `remote/gateway.ts` | `apps/ui/src/main/AGENTS.md` → _Geniro without a window_ | `scripts/build-server.mjs`, `scripts/server/`, `scripts/host-text.ts`; daemon `agents/utils/keychain-store.ts` |
+| Geniro without a window on Linux: service, pairing over SSH, archive | `apps/ui/src/server/`, `remote/gateway.ts` | `apps/ui/src/main/AGENTS.md` → _Geniro without a window_ | `scripts/remote-stand/board-flow.mjs` (its board, whole); `scripts/build-server.mjs`, `scripts/server/`, `scripts/host-text.ts`; daemon `agents/utils/keychain-store.ts` |
 | Chats by access key: the gate, the keys, the Mac's own port | `remote/api-gate.ts`, `remote/access-keys.ts`, `remote/local-api.ts` | `network-constraints.md` → _Programs with an access key_ | daemon `external-api/`; ui `settings/access-keys.tsx`; `packages/client/` |
 | A settings key | `settings.ts`, `settings-migrations.ts` | `ui-settings.md` | `apps/ui/AGENTS.md` → Settings keys |
 

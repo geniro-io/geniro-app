@@ -63,7 +63,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 ## Background loops
 
-Main hosts them because a renderer timer dies with the window. All are `unref`'d and disposed on `before-quit`.
+`BackgroundWork` (`background-work.ts`) is all of them, one part for the app and for a server: `index.ts` and `server/serve.ts` each make one and pass what differs. Add a loop there, never in either host, and to `stops()`, which both run on the way out. A renderer timer dies with the window. All are `unref`'d.
 
 - **Autopilot** and **command center starts** decide nothing about capacity: the daemon enforces the cap and the breaker. A start posts the branch, never a folder; an attached card (`runAttached`) and one that works in the checkout (`checkout`) have neither: `daemon-projects-tasks.md` → _A card's run_. A refusal is ordinary: give back only the worktree this start made, and only when the daemon says no other start of the card holds it (`mayGiveBack`); when it cannot say, or never answered the start, keep it. A 409, a 5xx or a dropped connection is left for the next tick, unreported.
   - The autopilot's starts always run in `auto`. A worktree it cannot prepare, a checkout with uncommitted changes and a start refused for good (a 4xx other than 409) are reported (`cause`), and the daemon decides whether and when the card is handed out again.
@@ -129,7 +129,10 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 `apps/ui/src/server/`, a second build (`vite.server.config.mts` → `out/server/index.js`, run by plain Node; `scripts/build-server.mjs` packs it for Linux). It supervises the daemon and serves the gateway with the same code as the app.
 
 - `server/electron.ts` stands in for `electron`: only what the shared code reads. A main-process module the server reaches must not need more of Electron than it has; what needs a screen answers a refusal that says so.
-- What the daemon is told of the settings comes from one module for both (`settings-pushes.ts`). The loops of the next section are not run there yet.
+- What the daemon is told of the settings comes from one module for both (`settings-pushes.ts`), and the work with no window open from another (_Background loops_).
+- A server is never relaunched as the app is, so it also clears finished worktrees by the hour.
+- `data-lock.ts` holds `<data>/server.lock` for the life of the process, taken before anything there is read or written: a second Geniro names the folder and leaves. The lock is SQLite's, so a killed process leaves none behind.
+- `server/imports.spec.ts` walks what the server imports and fails on a name `server/electron.ts` lacks.
 - Every channel keeps its `RemotePolicy`. `denyGuests` marks one refused to a paired device and answered to the owner of a server; `denyRemotely` stays refused to both. An owner never makes a request valid that its schema refuses.
 - It never exits for want of clients, and stops the daemon with the cause `restart`, so a turn it cut off goes on after the start.
 - In the renderer: `isRemoteRuntime()` says the page is not in Electron, `isGuestDevice()` that it lacks the owner's rights, `serverName()` that Geniro has no Mac under it. Ask the one the branch is about.

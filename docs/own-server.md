@@ -68,6 +68,19 @@ Open the page it names on any device and type the code. Device sign-in may first
 
 Then clone a repository, for example `git clone … ~/work/shelf`. The server uses its own access to your git host: give it a key or a token of its own.
 
+**Git and pull requests**
+
+Agents commit there, and so does Geniro when it saves the work of a finished card. Both need a name for the commits:
+
+```bash
+git config --global user.name "Ada Lovelace"
+git config --global user.email "ada@example.com"
+```
+
+Until then the machine is **Ready** and a line under the list says so. The copy of a finished card with unsaved work stays where it is.
+
+To show, follow and merge pull requests the server needs `gh`, signed in with `gh auth login`, or `glab` for GitLab. Where one is missing or signed out, the chat shows the command to run there.
+
 ## 4. Open it from your Mac
 
 **Settings → Machines → Add machine**: a name, and the address as you type it after `ssh`, for example `you@server` or a `Host` from your `~/.ssh/config`. **Open** shows that Geniro in a window of its own. No code is asked for: your SSH key vouches for you, and this window has the same rights as the app on a Mac.
@@ -75,6 +88,8 @@ Then clone a repository, for example `git clone … ~/work/shelf`. The server us
 In a new chat choose **Folder → Choose folder…** and type the path on the server, for example `~/work/shelf`.
 
 Close the window, the app or the Mac whenever you like. The agents go on, and the window shows everything they did when you come back.
+
+So does the board of the server: autopilot takes its next card, schedules run in the server's own time zone, and failed checks of a pull request go back to its agent. Nothing is merged by itself. A schedule whose time passed while the server was off is marked missed, as on a Mac.
 
 | In the list | What it means |
 | --- | --- |
@@ -151,8 +166,6 @@ Your chats stay in `~/.local/share/geniro` and the token in `~/.config/geniro` u
 
 ## What does not work there
 
-- Starting a card or an epic from the board, and merging a pull request from a chat. Start a chat instead, and merge on your git host.
-- Schedules, autopilot, the manager's own starts and following pull requests: they are run by the app, not by the server yet.
 - The browser beside a chat, dictation, search by meaning, opening Finder and the terminal panel.
 - MCP servers you sign in to with a browser. Those with a key work.
 - Export of memory and deleting it for good.
@@ -163,3 +176,5 @@ Your chats stay in `~/.local/share/geniro` and the token in `~/.config/geniro` u
 geniro status
 sudo journalctl -u geniro -n 50
 ```
+
+One folder of data takes one Geniro. A second one started on it says that Geniro already runs there, and leaves without touching anything.

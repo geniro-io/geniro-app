@@ -264,14 +264,12 @@ const ITEM_WORDS: Partial<Record<AppView, string>> = {
   knowledge: 'the document',
 };
 
-/** What this device kept while the Tasks section showed one project at a time, and while a section's pages stood in a column of their own. */
+/** What this device kept while the Tasks section showed one project at a time. */
 const RETIRED_KEYS = [
   'geniro:board:project',
   'geniro:board:project-folds',
   'geniro:scheduled:project',
   'geniro:column-hidden:tasks',
-  'geniro:column-hidden:tasks-menu',
-  'geniro:column-hidden:agents-menu',
 ];
 
 /** In the order the menu and the tabs name them. */

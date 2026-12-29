@@ -78,6 +78,8 @@ function world(machines: Machine[] = [BOX]) {
     eraseSignIns: async (): Promise<string[]> => [],
     /** Whether the machine was reachable while it was asked to. */
     askedToErase: [] as { openTunnels: number }[],
+    /** What taking an access back leaves behind. */
+    leaves: { command: null as string | null, keyKept: false },
     /** The step that fails. */
     fails: null as Step | null,
     /** The step held until `release`. */
@@ -153,6 +155,7 @@ function world(machines: Machine[] = [BOX]) {
     wayTo: ({ access }) => wayTo(access),
     remove: async ({ access }, { through }) => {
       state.takenBack.push({ access, through: through?.accessId ?? null });
+      return state.leaves;
     },
   });
   const deps: MachinesDeps = {
@@ -630,6 +633,16 @@ describe('MachinesService', () => {
     expect(state.closed).toContain(BOX.id);
     expect(state.commands).toHaveLength(said);
     expect(state.takenBack).toEqual([{ access: BOX.access, through: null }]);
+  });
+
+  it('says that the server still trusts this Mac, and the key it kept, instead of a success', async () => {
+    const { state, service } = world([{ ...BOX, access: KEYED.access }]);
+    state.leaves = { command: 'geniro devices remove b', keyKept: true };
+    await expect(service.remove(BOX.id)).resolves.toMatchObject({
+      accessCommand: 'geniro devices remove b',
+      keyKept: 'b'.repeat(16),
+    });
+    expect(state.machines).toEqual([]);
   });
 
   it('has the sign-ins erased while the machine is still reached, and says when they may stand there', async () => {

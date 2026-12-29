@@ -113,7 +113,7 @@ So does the board of the server: autopilot takes its next card, schedules run in
 | Update this app | The app on this Mac is too old for that Geniro. |
 | Another Geniro | The address now leads to a different Geniro. Nothing is opened or sent. Remove the machine and add it again if that was you. |
 
-**⋯ → Remove…** forgets the machine on this Mac and takes its key back from the server. When the server does not answer at that moment, shut the Mac out there with `geniro devices remove`. The machine, its agents and its chats stay as they are. Chats you started there from the Mac stay in your list to read.
+**⋯ → Remove…** takes the machine off the list, has the server erase the sign-ins this Mac gave it and takes the Mac's key back. Agents there that worked with those sign-ins stop; the chats stay. When the server does not answer at that moment, the window says **Removed from this Mac only** and shows the command to run there, `geniro devices remove <id>`, which does the rest. Chats you started there from the Mac stay in your list to read.
 
 ## A phone
 

@@ -10,6 +10,7 @@ import {
 import { readAccepted, UnreadableAnswerError } from '../machine-answers';
 import { askStatus } from '../machine-connection';
 import {
+  type AccessLeft,
   MachineProvider,
   type MachineWork,
   type NewMachine,
@@ -111,20 +112,30 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
   async remove(
     machine: Pick<Machine, 'address' | 'access'>,
     { signal, through }: MachineWork & { through?: MachineWay },
-  ): Promise<void> {
+  ): Promise<AccessLeft> {
     const { access } = machine;
     if (access.by !== 'geniro-key') {
-      return;
+      return { command: null, keyKept: false };
     }
-    await (through ?? this.wayTo(machine))
-      .run(`geniro devices remove ${access.keyId}`, {
+    const command = `geniro devices remove ${access.keyId}`;
+    const ended = await (through ?? this.wayTo(machine))
+      .run(command, {
         signal: AbortSignal.any([
           signal,
           AbortSignal.timeout(REMOVE_TIMEOUT_MS),
         ]),
       })
-      .catch(() => undefined);
-    await this.deps.keyring.delete(access.keyId);
+      .then(
+        () => true,
+        // Shut out already: by the owner there, or by an earlier try.
+        (error: unknown) =>
+          through === undefined && error instanceof KeyRefusedError,
+      );
+    const keyKept = await this.deps.keyring.delete(access.keyId).then(
+      () => false,
+      () => true,
+    );
+    return { command: ended ? null : command, keyKept };
   }
 
   private async join(

@@ -29,6 +29,7 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
     asked: [] as { address: string; by: string; command: string }[],
     /** The next answer to a key handed in is lost: after the server took it, or before. */
     loses: null as 'answer' | 'key' | null,
+    keychainRefuses: false,
     /** How many asks after that one find the server silent. */
     silentFor: 0,
     /** A word of the command that fails. */
@@ -109,6 +110,9 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
       },
       hold: async () => ({ socket: '/agent', end: () => undefined }),
       delete: async (id) => {
+        if (state.keychainRefuses) {
+          throw new Error('the Keychain said no');
+        }
         state.kept.delete(id);
       },
     },
@@ -131,6 +135,8 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
       provider.add({ line, address }, work),
   };
 }
+
+type State = ReturnType<typeof world>['state'];
 
 describe('OwnServerProvider', () => {
   it('hands in a key of its own by the line, and finds the server by its own name', async () => {
@@ -258,19 +264,42 @@ describe('OwnServerProvider', () => {
     );
   });
 
-  it('takes its key back on both sides, twice as well as once, and on this Mac alone from a silent server', async () => {
+  it('takes its key back on both sides, twice as well as once', async () => {
     const { state, provider, work, add } = world();
     const machine = await add(lineTo('203.0.113.7'));
-    await provider.remove(machine, work);
-    await provider.remove(machine, work);
+    const nothing = { command: null, keyKept: false };
+    await expect(provider.remove(machine, work)).resolves.toEqual(nothing);
+    await expect(provider.remove(machine, work)).resolves.toEqual(nothing);
     expect(state.kept.size).toBe(0);
     expect(state.letIn.size).toBe(0);
+  });
 
-    state.open = true;
-    const again = await add(lineTo('203.0.113.7'));
-    state.fails = 'devices';
-    await provider.remove(again, work);
-    expect(state.kept.size).toBe(0);
+  it.each([
+    ['is silent', (state: State) => (state.silentFor = 1)],
+    ['refuses the command', (state: State) => (state.fails = 'devices')],
+  ])(
+    'names the command that shuts this Mac out where the server %s',
+    async (_what, breaks) => {
+      const { state, provider, work, add } = world();
+      const machine = await add(lineTo('203.0.113.7'));
+      breaks(state);
+      await expect(provider.remove(machine, work)).resolves.toEqual({
+        command: 'geniro devices remove 0000000000000001',
+        keyKept: false,
+      });
+      expect(state.kept.size).toBe(0);
+      expect(state.letIn.size).toBe(1);
+    },
+  );
+
+  it('says when the Keychain keeps the key', async () => {
+    const { state, provider, work, add } = world();
+    const machine = await add(lineTo('203.0.113.7'));
+    state.keychainRefuses = true;
+    await expect(provider.remove(machine, work)).resolves.toEqual({
+      command: null,
+      keyKept: true,
+    });
   });
 
   it('gives a name one clean line, whatever the server calls itself', async () => {

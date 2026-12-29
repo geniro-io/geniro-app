@@ -208,9 +208,14 @@ export class MachinesService {
   }
 
   /** Behind the user's back: a machine that is off would keep them waiting for an answer nobody needs. */
-  private letGo(machine: Machine, through?: MachineWay): void {
+  private letGo(machine: Machine, through: MachineWay): void {
     void this.deps.providers[machine.kind]
       .remove(machine, { signal: this.closing.signal, through })
+      .then(({ command, keyKept }) => {
+        if (command !== null || keyKept) {
+          this.logOf(machine, new Error('its old key was not taken back'));
+        }
+      })
       .catch((error: unknown) => this.logOf(machine, error));
   }
 
@@ -245,10 +250,18 @@ export class MachinesService {
     await this.deps.session.forget(id);
     this.leaving.delete(id);
     this.deps.changed();
-    if (machine !== undefined) {
-      this.letGo(machine);
-    }
+    const left =
+      machine === undefined
+        ? null
+        : await this.deps.providers[machine.kind].remove(machine, {
+            signal: this.closing.signal,
+          });
     return {
+      accessCommand: left?.command ?? null,
+      keyKept:
+        left?.keyKept === true && machine?.access.by === 'geniro-key'
+          ? machine.access.keyId
+          : null,
       signInsLeft: unconfirmed === null,
       unconfirmed: unconfirmed ?? [],
     };

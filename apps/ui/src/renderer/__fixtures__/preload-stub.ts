@@ -731,7 +731,12 @@ export function createPreloadStub(
     },
     removeMachine: () => {
       note('removeMachine');
-      return Promise.resolve({ signInsLeft: false, unconfirmed: [] });
+      return Promise.resolve({
+        accessCommand: null,
+        keyKept: null,
+        signInsLeft: false,
+        unconfirmed: [],
+      });
     },
     openMachine: () => {
       note('openMachine');

@@ -8,6 +8,14 @@ export interface MachineWork {
   signal: AbortSignal;
 }
 
+/** What an access that was taken back left behind. */
+export interface AccessLeft {
+  /** The machine did not say that it lets this Mac in no more: what ends that, run there. */
+  command: string | null;
+  /** The key of this Mac could not be erased here. */
+  keyKept: boolean;
+}
+
 /**
  * One way a machine comes to this app: how it is added, reached and let go of.
  * All that is known of it stands in a folder of its own beside this file; the
@@ -22,12 +30,13 @@ export abstract class MachineProvider<Request> {
   abstract wayTo(machine: Pick<Machine, 'address' | 'access'>): MachineWay;
 
   /**
-   * Takes back what `add` left, there and here. Done twice, it is done once,
-   * and a machine that does not answer never fails it. `through` is a later
-   * access to the same machine, when this one may not work any more.
+   * Takes back what `add` left, there and here, and answers what it could not.
+   * Done twice, it is done once, and a machine that does not answer never fails
+   * it. `through` is a later access to the same machine, when this one may not
+   * work any more.
    */
   abstract remove(
     machine: Pick<Machine, 'address' | 'access'>,
     work: MachineWork & { through?: MachineWay },
-  ): Promise<void>;
+  ): Promise<AccessLeft>;
 }

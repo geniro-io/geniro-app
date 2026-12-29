@@ -1150,6 +1150,13 @@ export const CUT_OFF_TOOL_RESULT =
   'Cut off — the request this step ran under failed before its result came back.';
 
 /**
+ * The result of a call the turn ended on before the agent said which tool it is
+ * (`AcpSessionOptions.unnamedToolCall`).
+ */
+export const UNNAMED_TOOL_RESULT =
+  'Cut off — the turn ended before the agent said which tool this step runs.';
+
+/**
  * The result a tool call carries when geniro did not grant its permission (a
  * Deny, a policy refusal, or a request answered `cancelled`) and the agent sent
  * no body of its own for it — the step never ran.
@@ -2733,7 +2740,10 @@ export class AcpTurnDriver {
    */
   onProcessEnded(): AgentEvent[] {
     this.clearInterrupt();
-    return this.dropped(this.queuedFollowUps.splice(0));
+    return [
+      ...this.closeUnnamedToolCalls(),
+      ...this.dropped(this.queuedFollowUps.splice(0)),
+    ];
   }
 
   /** `TurnDriver.onQuiet`: the text block only, as a held call is still being written. */
@@ -2807,6 +2817,22 @@ export class AcpTurnDriver {
       events.push(this.session.closeCutOffDelegate(id));
     }
     return events;
+  }
+
+  /**
+   * Write the calls the agent had still not named when the turn ended, each
+   * with a result: nothing it sends after this can name or answer them.
+   */
+  private closeUnnamedToolCalls(): AgentEvent[] {
+    const unnamed = this.session.options.unnamedToolCall;
+    return [...this.heldToolCalls].flatMap(([id, toolCall]) => {
+      if (unnamed?.(toolCall) !== true) {
+        return [];
+      }
+      const written = this.releaseHeldToolCalls(id);
+      this.openToolCalls.delete(id);
+      return [...written, ...this.cutOffToolCall(id, UNNAMED_TOOL_RESULT)];
+    });
   }
 
   /** Close the calls the stopped prompt left open. */
@@ -3708,7 +3734,12 @@ export class AcpTurnDriver {
       // final answer a caller would then consume. What the user
       // ALREADY SAW is a different question: the open block is still written,
       // so cancelling does not erase the words that reached the screen.
-      return [...this.flushPending(), ...dropped, { type: 'turn_cancelled' }];
+      return [
+        ...this.closeUnnamedToolCalls(),
+        ...this.flushPending(),
+        ...dropped,
+        { type: 'turn_cancelled' },
+      ];
     }
 
     if (this.agentFailure !== null) {
@@ -3741,7 +3772,11 @@ export class AcpTurnDriver {
     }
     // The prompt is over, so the last block has no more chunks coming — this
     // is the ONLY close for a reply that ended without a tool call after it.
-    const events: AgentEvent[] = [...this.flushPending(), ...dropped];
+    const events: AgentEvent[] = [
+      ...this.closeUnnamedToolCalls(),
+      ...this.flushPending(),
+      ...dropped,
+    ];
     if (this.holdForDelegates(rawStopReason, events)) {
       return events;
     }
@@ -5604,6 +5639,7 @@ export class AcpTurnDriver {
         // array: `{diffs}` is the shape the transcript renders as a diff, and it
         // carries the path an undisclosed edit is otherwise missing.
         const diffs = readAcpDiffs(update.content);
+        const released = this.releaseHeldToolCalls(toolCall.toolCallId);
         this.openToolCalls.delete(toolCall.toolCallId);
         this.endedToolCalls += 1;
         const background = this.delegateBackgroundEvents(toolCall);
@@ -5640,7 +5676,7 @@ export class AcpTurnDriver {
           this.unseenCalls.shift();
         }
         return [
-          ...this.releaseHeldToolCalls(toolCall.toolCallId),
+          ...released,
           ...this.flushTextBlock(),
           {
             type: 'tool_result',

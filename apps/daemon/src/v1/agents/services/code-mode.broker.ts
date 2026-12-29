@@ -51,6 +51,8 @@ export interface CodeModeSink {
    * transcript row names it, claimed for this script — null when none is.
    */
   openExecuteCall(caller: string, code: string): string | null;
+  /** The same for a CLI that may announce a call just after it ran it (`AdapterConfig.mcp.callAnnouncedWithinMs`). */
+  awaitExecuteCall(caller: string, code: string): Promise<string | null>;
   /**
    * Hand the agent `text` as its next turn — the call `tool` it stopped
    * waiting for has finished — opening that turn with a geniro row naming

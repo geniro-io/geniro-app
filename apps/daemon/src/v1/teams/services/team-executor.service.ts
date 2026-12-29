@@ -5924,6 +5924,13 @@ export class TeamExecutorService
           announceAwaiting: () => this.announceAwaiting(runId),
           openExecuteCall: (_caller, code) =>
             this.openExecuteCalls.claim(`${runId}::${node.id}`, code),
+          awaitExecuteCall: (_caller, code) =>
+            this.openExecuteCalls.claimWithin(
+              `${runId}::${node.id}`,
+              code,
+              this.adapterFor(node.agent).getConfig().mcp
+                .callAnnouncedWithinMs ?? 0,
+            ),
           deliverLater: async (caller, text, tool) => {
             const hostWakes = this.hostWakes;
             if (hostWakes !== undefined) {

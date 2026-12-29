@@ -933,6 +933,14 @@ export class CursorAcpAdapter extends AgentAdapter {
          */
         toolCallDeadlineMs: 60_000,
         toolOutputLimitChars: null,
+        /**
+         * Its ACP layer runs a call and announces it from two streams nothing
+         * keeps in step (2026.12.23-045d656, `index.js`): a permission request
+         * was measured up to 7 ms ahead of the update naming its call. A user's
+         * `unrestricted` profile, or an allow rule, sends no such request, and
+         * the call itself is then what comes first.
+         */
+        callAnnouncedWithinMs: 500,
       },
       auth: {
         /**

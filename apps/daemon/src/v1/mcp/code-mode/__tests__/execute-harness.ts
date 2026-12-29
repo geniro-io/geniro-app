@@ -313,6 +313,10 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     (_caller: string, _code: string): string | null =>
       options.executeCall === undefined ? EXECUTE_CALL : options.executeCall,
   );
+  const awaitExecuteCall = vi.fn(
+    (_caller: string, _code: string): Promise<string | null> =>
+      Promise.resolve(null),
+  );
   let seq = 0;
   const sink: CodeModeSink = {
     toolCallDeadlineMs: () => options.toolCallDeadlineMs ?? null,
@@ -325,6 +329,7 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     },
     announceAwaiting: () => {},
     openExecuteCall,
+    awaitExecuteCall,
     deliverLater,
     lateResultJoinsTurn: () => options.lateResultJoinsTurn ?? false,
     betweenTurns: () => options.betweenTurns ?? false,
@@ -342,7 +347,7 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     }),
   };
   codeMode.register(RUN_ID, MEMBER_ID, sink);
-  return { rows, deliverLater, openExecuteCall };
+  return { rows, deliverLater, openExecuteCall, awaitExecuteCall };
 }
 
 /** Read until `read` finds something, for a row a script writes after its call returned. */

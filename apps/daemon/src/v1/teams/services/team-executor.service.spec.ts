@@ -20885,6 +20885,36 @@ describe('TeamExecutorService — code-mode sinks', () => {
     await drain();
   });
 
+  it.each([
+    ['cursor-agent', 'tu-late'],
+    ['claude', null],
+  ] as const)(
+    'ties a script of a %s member that ran before its call was announced to %s',
+    async (agent, parent) => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'late',
+        team: teamOf([member('a', { agent })], { name: 'late' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const turn = (agent === 'claude' ? ctx.claude : ctx.cursor).starts[0]!;
+      const late = ctx.codeModeSinks
+        .sinkFor(run.id, 'a')!
+        .awaitExecuteCall('a', 'return 1;');
+      turn.emit({
+        type: 'tool_call',
+        id: 'tu-late',
+        name: `mcp__${HOST_MCP_SERVER_NAME}__execute`,
+        input: { code: 'return 1;' },
+      });
+      expect(await late).toBe(parent);
+      completeTurn(turn, 'done');
+      await drain();
+    },
+  );
+
   it("writes the member's sink rows through the run's writer, each carrying the member's node id", async () => {
     const ctx = setup();
     const run = await ctx.service.startRun({

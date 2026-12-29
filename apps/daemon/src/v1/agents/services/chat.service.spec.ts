@@ -18951,6 +18951,30 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(lentWithNoProcess).toBeNull();
   });
 
+  it.each([
+    ['cursor-agent', 'tu-late'],
+    ['claude', null],
+  ] as const)(
+    'ties a script of a %s chat that ran before its call was announced to %s',
+    async (agentKind, parent) => {
+      const codeModeSinks = new CodeModeBroker();
+      const harness = setup({ codeModeSinks });
+      const chat = await harness.service.createChat({ agentKind, cwd: dir });
+      await harness.service.sendMessage(chat.id, 'hi');
+      await drain();
+      const late = codeModeSinks
+        .sinkFor(chat.id, SINGLE_AGENT_NODE)!
+        .awaitExecuteCall('agent', 'return 1;');
+      (agentKind === 'claude' ? harness.claude : harness.cursor).emit({
+        type: 'tool_call',
+        id: 'tu-late',
+        name: `mcp__${HOST_MCP_SERVER_NAME}__execute`,
+        input: { code: 'return 1;' },
+      });
+      expect(await late).toBe(parent);
+    },
+  );
+
   it("lends a code-mode script the chat's own rule for each call, and never asks about execute itself", async () => {
     const codeModeSinks = new CodeModeBroker();
     const { service, claude, itemDao } = setup({ codeModeSinks });

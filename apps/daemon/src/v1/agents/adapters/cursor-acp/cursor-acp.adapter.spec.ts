@@ -7232,6 +7232,23 @@ describe('CursorAcpAdapter — MCP tool calls', () => {
         title: `${server}: ${tool}`,
         rawInput: { providerIdentifier: server, toolName: tool, args },
       });
+    /** As a raw frame capture of 2026.12.23-045d656 has it. */
+    const askedAbout = (id: string): string =>
+      stdoutLine({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 's',
+          toolCall: {
+            toolCallId: id,
+            title: `${SERVER}-execute: execute`,
+            kind: 'other',
+            status: 'pending',
+          },
+          options: ONCE_OPTIONS,
+        },
+      });
     const started = (id: string): string =>
       frame(id, { status: 'in_progress' });
     const settled = (id: string): string =>
@@ -7284,26 +7301,9 @@ describe('CursorAcpAdapter — MCP tool calls', () => {
     it.each(['auto', 'ask'] as const)(
       'files a script under its call when cursor asks permission before naming it, in %s mode',
       (approvalMode) => {
-        // The order and the titles of a raw frame capture, 2026.12.23-045d656.
         const { child, events } = driveTurn({ approvalMode });
         child.stdout.emitData(announced('one'));
-        child.stdout.emitData(
-          stdoutLine({
-            jsonrpc: '2.0',
-            id: 0,
-            method: 'session/request_permission',
-            params: {
-              sessionId: 's',
-              toolCall: {
-                toolCallId: 'one',
-                title: `${SERVER}-execute: execute`,
-                kind: 'other',
-                status: 'pending',
-              },
-              options: ONCE_OPTIONS,
-            },
-          }),
-        );
+        child.stdout.emitData(askedAbout('one'));
         child.stdout.emitData(named('one', SERVER, 'execute', { code: 'a' }));
         child.stdout.emitData(started('one'));
 
@@ -7312,33 +7312,71 @@ describe('CursorAcpAdapter — MCP tool calls', () => {
       },
     );
 
-    it('writes a call cursor never named once, with its one result, when the turn is cut off', () => {
-      const { child, events } = driveTurn();
-      child.stdout.emitData(announced('settled'));
-      child.stdout.emitData(started('settled'));
-      child.stdout.emitData(settled('settled'));
-      child.stdout.emitData(announced('cut'));
-      child.stdout.emitData(
-        stdoutLine({
-          jsonrpc: '2.0',
-          id: 3,
-          error: { code: -32603, message: 'stream closed' },
-        }),
-      );
+    it.each([
+      ['a Stop cursor confirms', 'turn_cancelled'],
+      ['a Stop that has to end the process', 'turn_cancelled'],
+      ['the end of the turn', 'turn_complete'],
+      ['the process ending on its own', 'error'],
+      ['the request failing', 'error'],
+    ])(
+      'keeps a call cursor had not named yet, with one result, after %s',
+      (ending, terminal) => {
+        vi.useFakeTimers();
+        try {
+          const { spawn, child } = fakeSpawn();
+          const events: AgentEvent[] = [];
+          const input = { ...BASE, approvalMode: 'ask' as const };
+          const handle = new CursorAcpAdapter({
+            vocabularyStore: freshVocabularyStore(),
+            spawn,
+          })
+            .startSession(input, { runScoped: true })
+            .startTurn(input, (event) => events.push(event));
+          handshake(child);
+          child.stdout.emitData(announced('settled'));
+          child.stdout.emitData(settled('settled'));
+          child.stdout.emitData(announced('cut'));
+          child.stdout.emitData(askedAbout('cut'));
+          const answer = (reply: Record<string, unknown>): void =>
+            child.stdout.emitData(
+              stdoutLine({ jsonrpc: '2.0', id: 3, ...reply }),
+            );
+          if (terminal === 'turn_cancelled') {
+            handle?.cancel();
+          }
+          if (ending === 'a Stop cursor confirms') {
+            answer({ result: { stopReason: 'cancelled' } });
+          } else if (ending === 'a Stop that has to end the process') {
+            vi.advanceTimersByTime(5_000);
+            child.emit('close', null, 'SIGTERM');
+          } else if (ending === 'the end of the turn') {
+            answer({ result: { stopReason: 'end_turn' } });
+          } else if (ending === 'the process ending on its own') {
+            child.emit('close', 1, null);
+          } else {
+            answer({ error: { code: -32603, message: 'stream closed' } });
+          }
 
-      expect(
-        events.flatMap((event) =>
-          event.type === 'tool_call' || event.type === 'tool_result'
-            ? [[event.type, event.id, event.name]]
-            : [],
-        ),
-      ).toEqual([
-        ['tool_call', 'settled', 'MCP: tool'],
-        ['tool_result', 'settled', 'MCP: tool'],
-        ['tool_call', 'cut', 'MCP: tool'],
-        ['tool_result', 'cut', 'MCP: tool'],
-      ]);
-    });
+          expect(
+            events.flatMap((event) =>
+              event.type === 'tool_call' || event.type === 'tool_result'
+                ? [[event.type, event.id, event.name]]
+                : event.type === terminal
+                  ? [[event.type]]
+                  : [],
+            ),
+          ).toEqual([
+            ['tool_call', 'settled', 'MCP: tool'],
+            ['tool_result', 'settled', 'MCP: tool'],
+            ['tool_call', 'cut', 'MCP: tool'],
+            ['tool_result', 'cut', 'MCP: tool'],
+            [terminal],
+          ]);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
   });
 
   it('writes an MCP call made with no arguments with no input', () => {

@@ -353,7 +353,7 @@ class CodexCloudTurn implements AgentTurnHandle {
       this.emit({ type: 'notice', message, severity: 'warning' });
     }
     this.state = { ...this.state, outcome, sending: false };
-    this.end({ type: 'turn_cancelled' });
+    this.end({ type: 'turn_cancelled', outcome });
   }
 
   private fail(message: string): void {

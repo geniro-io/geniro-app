@@ -217,7 +217,7 @@ function PlaceFact({
   );
 }
 
-/** What the place is called: its project, else its folder; null for a chat with neither. */
+/** What the place is called: its project, else its folder or, in a cloud, its repository; null for a chat with none. */
 export function placeNameOf({
   project,
   cwd,
@@ -226,7 +226,9 @@ export function placeNameOf({
 }: ThreadPlace): string | null {
   return (
     project?.name ??
-    (cwd === null ? (cloud?.label ?? null) : folderName(worktreeOf ?? cwd))
+    (cwd === null
+      ? (cloud?.repositoryUrl?.split('/').at(-1) ?? null)
+      : folderName(worktreeOf ?? cwd))
   );
 }
 

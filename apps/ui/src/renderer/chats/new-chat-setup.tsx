@@ -22,6 +22,7 @@ export function NewChatSetup({
   composer,
   setups,
   notice,
+  note = null,
   unsent = null,
   className,
 }: {
@@ -40,6 +41,8 @@ export function NewChatSetup({
   setups: React.ReactNode;
   /** A refusal or a note, right above the composer; on a Mac it stands over the question, so the centred column does not move. */
   notice?: React.ReactNode;
+  /** One quiet line on what the start leaves behind: under the column on a Mac, over the pills on a phone, so the box stays where it is. */
+  note?: React.ReactNode;
   /** The new chats that were not made, for as long as the user keeps them: in the free half above the centred column, which moves down only when they need more room than that (above the composer on a phone). */
   unsent?: React.ReactNode;
   className?: string;
@@ -80,6 +83,13 @@ export function NewChatSetup({
               {notice}
             </div>
           ) : null}
+          {note === null ? null : (
+            <div
+              data-slot="new-chat-note"
+              className="px-[4px] pb-[8px] text-[14px]/[20px] text-muted-foreground">
+              {note}
+            </div>
+          )}
           <div className="flex flex-col items-start gap-[8px] px-[4px] pb-[8px]">
             <div className={PHONE_PILLS_CLASS}>
               {where}
@@ -117,6 +127,13 @@ export function NewChatSetup({
         ) : null}
         {composer}
         <div className="mt-[14px]">{setups}</div>
+        {note === null ? null : (
+          <div data-slot="new-chat-note" className="relative h-0">
+            <div className="absolute inset-x-0 top-0 pt-[12px] text-center text-[12px]/[16px] text-muted-foreground">
+              {note}
+            </div>
+          </div>
+        )}
       </div>
       <div className="flex-1 basis-0" />
     </div>

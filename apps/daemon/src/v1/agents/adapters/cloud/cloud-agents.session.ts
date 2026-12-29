@@ -647,7 +647,7 @@ class CloudAgentTurn implements AgentTurnHandle {
   private notConfirmed(message: string): void {
     this.onEvent({ type: 'notice', message, severity: 'warning' });
     this.end(
-      { type: 'turn_cancelled' },
+      { type: 'turn_cancelled', outcome: 'not-confirmed' },
       {
         outcome: 'not-confirmed',
         sending: false,

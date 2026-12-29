@@ -1494,6 +1494,14 @@ describe('turn_complete — how long the turn worked', () => {
     expect(container.textContent).toBe('Done · $0.21');
   });
 
+  it('never says the user stopped a cloud turn whose end nobody here saw', () => {
+    render(
+      <TranscriptItem item={item('turn_cancelled', { outcome: 'asked' }, null)} />,
+    );
+    expect(container.textContent).not.toContain('Stopped by you');
+    expect(container.textContent).toContain('Asked a question');
+  });
+
   it('ends a turn the user stopped on the figures a done turn shows', () => {
     const stopped = {
       ...item('turn_cancelled', { usage: { costUsd: 0.18 } }, null),

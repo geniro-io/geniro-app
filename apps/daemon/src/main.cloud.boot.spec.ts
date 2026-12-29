@@ -433,6 +433,12 @@ it('says a chat waits for the user while its Codex asks on ChatGPT, until they w
       flag: { message: expect.stringContaining('Answer it in ChatGPT') },
     }),
   );
+  expect(await rowsOf(id)).toContainEqual(
+    expect.objectContaining({
+      kind: 'turn_cancelled',
+      payload: expect.objectContaining({ outcome: 'asked' }),
+    }),
+  );
 
   await say(id, '@@ say Two.');
   await settled(id, 'completed');

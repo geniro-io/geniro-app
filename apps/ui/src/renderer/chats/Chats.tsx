@@ -17249,6 +17249,7 @@ export function Chats({
                                   onContinueSession={continueSession}
                                 />
                               }
+                              note={cloudWords.stays}
                               unsent={
                                 unsentMessages.length === 0 ? null : (
                                   <UnsentMessages
@@ -17261,8 +17262,7 @@ export function Chats({
                               }
                               notice={
                                 composerNotice ||
-                                offeredPrompt !== null ||
-                                cloudWords.stays !== null ? (
+                                offeredPrompt !== null ? (
                                   <div className="flex flex-col gap-[8px]">
                                     {composerNotice ? (
                                       <ErrorBanner
@@ -17358,13 +17358,6 @@ export function Chats({
                                         }
                                       />
                                     ) : null}
-                                    {cloudWords.stays === null ? null : (
-                                      <div
-                                        data-slot="cloud-stays"
-                                        className="text-[12px]/[16px] text-muted-foreground max-sm:text-[14px]/[20px]">
-                                        {cloudWords.stays}
-                                      </div>
-                                    )}
                                     {offeredPrompt !== null ? (
                                       <div
                                         data-slot="offered-prompt"

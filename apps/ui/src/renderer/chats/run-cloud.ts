@@ -5,6 +5,14 @@ const OUTCOMES: readonly unknown[] = Object.values(CloudOutcome);
 const isTextOrNull = (value: unknown): value is string | null =>
   value === null || typeof value === 'string';
 
+/** One this build does not know reads as unknown, never as a plain ending. */
+export function readCloudOutcome(raw: unknown): CloudOutcome | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  return OUTCOMES.includes(raw) ? (raw as CloudOutcome) : CloudOutcome.Unknown;
+}
+
 /**
  * What a cloud chat says of its place, off the untyped `run_status` announce;
  * undefined when the announce says nothing of it or cannot be read. TWIN
@@ -42,13 +50,7 @@ export function readRunCloud(raw: unknown): RunCloud | undefined {
     url,
     repositoryUrl,
     branch,
-    // One this build does not know reads as unknown, never as a plain ending.
-    outcome:
-      outcome === null || outcome === undefined
-        ? null
-        : OUTCOMES.includes(outcome)
-          ? (outcome as CloudOutcome)
-          : CloudOutcome.Unknown,
+    outcome: readCloudOutcome(outcome),
     reconnecting,
   };
 }

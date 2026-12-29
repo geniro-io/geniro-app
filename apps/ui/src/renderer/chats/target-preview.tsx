@@ -23,6 +23,10 @@ import { useModelDisplayName } from './use-model-display-name';
 export const CLI_PREVIEW_NOTE =
   'The agent app as it is: no name, role or instructions. It can still call your agents.';
 
+/** Of a CLI whose place is its vendor's cloud, where no Geniro tool reaches. */
+export const CLOUD_PREVIEW_NOTE =
+  'The agent app as it is: no name, role or instructions. There it works alone, without your agents, memory and connections.';
+
 /** The width of the details pane beside a "who works" list. */
 export const PREVIEW_PANE_WIDTH = 272;
 

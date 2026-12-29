@@ -49,6 +49,7 @@ import {
   AgentPreviewFacts,
   AgentPreviewHead,
   CLI_PREVIEW_NOTE,
+  CLOUD_PREVIEW_NOTE,
   LoadedTeamPane,
   PREVIEW_PANE_WIDTH,
   PreviewNote,
@@ -402,7 +403,13 @@ export function WhoChip({
         : [
             {
               items: [],
-              content: <PreviewNote>{CLI_PREVIEW_NOTE}</PreviewNote>,
+              content: (
+                <PreviewNote>
+                  {cloudLabelOf(settings.runsOn) === null
+                    ? CLI_PREVIEW_NOTE
+                    : CLOUD_PREVIEW_NOTE}
+                </PreviewNote>
+              ),
             },
           ]),
     );

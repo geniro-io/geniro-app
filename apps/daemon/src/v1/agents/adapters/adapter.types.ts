@@ -21,7 +21,7 @@ import type { HostToolResultLedger } from '../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../services/model-vocabulary.store';
 import type { ProcessRegistry } from '../services/process-registry';
 import type { LessonsLane } from '../utils/answer-lane';
-import type { CloudState } from '../utils/cloud-state';
+import type { CloudOutcome, CloudState } from '../utils/cloud-state';
 import type {
   ModelPriceLookup,
   ModelPriceProvider,
@@ -1281,6 +1281,8 @@ type AgentEventBody =
        * The CLI's ledger has moved past it by then, so this is the only record.
        */
       usage?: AgentUsage;
+      /** Why nobody here saw a turn in a cloud end; absent when it was stopped. */
+      outcome?: CloudOutcome;
     }
   | {
       /**

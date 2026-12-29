@@ -542,7 +542,10 @@ function mapEventBody(event: AgentEvent): MappedItem | null {
       return {
         kind: 'turn_cancelled',
         role: null,
-        payload: event.usage ? { usage: event.usage } : {},
+        payload: {
+          ...(event.usage ? { usage: event.usage } : {}),
+          ...(event.outcome ? { outcome: event.outcome } : {}),
+        },
       };
     case 'error':
       return {

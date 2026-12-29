@@ -27,6 +27,12 @@ node scripts/remote-stand/flow.mjs release/server/geniro-server-0.1.0-linux-arm6
 It puts up a stand of its own and goes from the installer to a turn that outlives a restart: `install.sh` under systemd, the app's own code adding and opening the machine over `ssh`, a turn of the real Claude Code cut off by `systemctl restart` while the Mac is away, and the same session finding it finished, with no message and no command twice. It ends with `ok` or the step that failed, and takes the stand down (`--keep` leaves it). CI does not run it: run it after a change to `main/machines/`, `src/server/` or `scripts/server/`.
 
 ```bash
+node scripts/remote-stand/chat-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
+```
+
+The same for a chat of the Mac that runs there, with the whole app on both ends: a stand of this worktree adds the server, starts a chat in a repository the server clones, compares its rows with the server's own database, reads it while the server is away, goes on after, is refused a branch that is not pushed, and archives and deletes it on both. The Mac's agent apps are stubs, so only the server can answer. Run it after a change to the daemon's `machine-chats/` or `machines/`, or to `main/machine-chats/`.
+
+```bash
 node scripts/remote-stand/program-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
 ```
 

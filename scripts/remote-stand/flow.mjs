@@ -70,7 +70,6 @@ function launch() {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   const service = new MachinesService({
-    enabled: () => true,
     machines: () => kept.machines,
     save: (machines) => {
       kept.machines = machines;
@@ -79,19 +78,22 @@ function launch() {
     relay: openRelay,
     identity: machineIdentity,
     session: {
-      holds: async (id, localPort) => {
+      held: async (id, localPort) => {
         port = localPort;
-        const session = kept.sessions.get(id);
-        return (
-          session !== undefined &&
-          (await (await ask(REMOTE_ROUTE_SESSION, { session })).json()).paired
-        );
+        const token = kept.sessions.get(id);
+        return token === undefined
+          ? null
+          : {
+              token,
+              accepted: (
+                await (await ask(REMOTE_ROUTE_SESSION, { session: token })).json()
+              ).paired,
+            };
       },
       keep: async (id, _port, token) => {
         kept.pairings += 1;
         kept.sessions.set(id, token);
       },
-      takeBack: async () => undefined,
       forget: async () => undefined,
     },
     windows: {
@@ -105,6 +107,7 @@ function launch() {
     deviceLabel: 'Geniro on a test Mac',
     appVersion: '0.0.0',
     changed: () => undefined,
+    linked: () => undefined,
     log: () => undefined,
   });
   service.sync();

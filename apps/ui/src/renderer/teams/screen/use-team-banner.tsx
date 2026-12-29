@@ -2,7 +2,7 @@ import { ErrorText } from '../../components/error-text';
 import { FloatingStatusCard } from '../../components/floating-status';
 import { SaveState } from '../../components/save-state';
 import { Select } from '../../components/ui/select';
-import { useRefValue } from '../../components/use-ref-value';
+import { useReadNow } from '../../components/use-read-now';
 import { ChangedElsewhereNotice } from '../changed-elsewhere-notice';
 import { HeldProblems } from '../held-problems';
 import { memberLabels } from '../member-pick';
@@ -86,11 +86,13 @@ export function useTeamBanner({
     void readBack(CHANGED_ELSEWHERE);
   };
   /** What Edit team compares its fields with: never the values its own refused Save left in the editor. */
-  const metaBeforeRename = useRefValue(metaBeforeRenameRef);
+  const metaBeforeRename = useReadNow(() => metaBeforeRenameRef.current);
   const savedMeta = metaBeforeRename ?? team;
-  const stagesConflict =
-    stagesAsked === null || unsavedBesideStages() ? null : stagesAsked;
-  const openGeneration = useRefValue(openGenerationRef);
+  const besideStages = useReadNow(
+    () => stagesAsked !== null && unsavedBesideStages(),
+  );
+  const stagesConflict = besideStages ? null : stagesAsked;
+  const openGeneration = useReadNow(() => openGenerationRef.current);
   const savingNewTeam = deletedCopy && newTeamSave === openGeneration;
   const teamSaveStateProps: React.ComponentProps<typeof TeamSaveState> = {
     status: autosave.status,

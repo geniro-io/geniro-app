@@ -169,7 +169,7 @@ export function ThreadTranscript({
     transcriptEntries,
     approvalRequestBody,
     arrivedBelowCount,
-    renderDockCard,
+    renderRequestDockCard,
     dockAskerOf,
   } = entries;
   const { turnDurations, revealCall, callStandings } = callReveal;
@@ -178,7 +178,7 @@ export function ThreadTranscript({
   const { stoppedMonitors, activeActivity, soloAgent, waitingMessages } =
     processes;
   const { openSubagentDetail } = threadWork;
-  const { docked, dockShown } = signInParts;
+  const { docked, dockShown, renderSignInsCard } = signInParts;
   const { standingFlag, activeDecision, decisionShown } = threadNotices;
   const { pluginStrip, composerLine, composerShelf } = shelf;
   const { composerAlert } = threadComposer;
@@ -527,7 +527,11 @@ export function ThreadTranscript({
             <PinnedRequests
               key={activeRunId ?? undefined}
               requests={dockShown}
-              renderCard={renderDockCard}
+              renderCard={(card) =>
+                card.kind === 'sign-ins'
+                  ? renderSignInsCard(card.rows)
+                  : renderRequestDockCard(card)
+              }
               askerOf={dockAskerOf}
               reveal={dockReveal}
               onRevealed={dockRevealed}

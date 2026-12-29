@@ -18,6 +18,7 @@ import {
   threadWaitsOf,
 } from '../chats/run-status';
 import { chatAgentOf } from '../chats/target-list';
+import { useMinuteNow } from '../chats/use-minute-clock';
 import { useLiveValueFact } from '../components/live-value';
 import { NavListItem } from '../components/nav-list-item';
 import { Row, RowText } from '../components/ui/row';
@@ -60,6 +61,7 @@ export function ManagerRow({
           savedAgents,
           'size-[16px] text-[8px] max-sm:size-[18px]',
         );
+  const now = useMinuteNow();
   const agentLabel = agent?.name ?? row?.agentLabel ?? null;
   const at = run === null ? null : (run.lastActivityAt ?? run.createdAt);
   const phrase =
@@ -106,7 +108,7 @@ export function ManagerRow({
         </RowText>
         {at === null ? null : (
           <time dateTime={at} className={CHAT_ROW_TIME_CLASS}>
-            {formatRelativeTime(at)}
+            {formatRelativeTime(at, now)}
           </time>
         )}
       </Row>

@@ -11,6 +11,7 @@ import { describeDaemonError } from '../daemon-api';
 import { PluginsApiContext } from './plugin-page-url';
 import { PluginScheduleLine } from './plugin-schedule';
 import { lastRunWords } from './plugin-schedule-words';
+import { useMinuteNow } from './use-minute-clock';
 import { type PluginRuns, usePluginView } from './use-plugin-runs';
 
 function noteOf(schedule: PluginScheduleStanding): string | null {
@@ -34,6 +35,7 @@ export function PluginCheckLine({
   offline?: boolean;
 }): React.JSX.Element | null {
   const api = useContext(PluginsApiContext);
+  const now = useMinuteNow();
   const { pressing } = usePluginView(runs, block);
   const { check, schedule, lastRun, state, slug, name } = block;
   if (check === null) {
@@ -98,7 +100,7 @@ export function PluginCheckLine({
             ? 'text-destructive'
             : 'text-muted-foreground',
         )}>
-        {lastRun === null ? 'Not checked yet' : lastRunWords(lastRun)}
+        {lastRun === null ? 'Not checked yet' : lastRunWords(lastRun, now)}
       </span>
     </div>
   );

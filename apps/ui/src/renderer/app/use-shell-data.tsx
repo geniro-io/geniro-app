@@ -9,7 +9,7 @@ import type { BoardWait } from '../command-center/board-attention';
 import { createInboxStore, useNeedsYou } from '../command-center/inbox-store';
 import type { ActivityPage } from '../components/activity-button';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { useRefValue } from '../components/use-ref-value';
+import { useReadNow } from '../components/use-read-now';
 import { createDaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useHeldRuns } from '../held-runs/use-held-runs';
@@ -53,7 +53,7 @@ export function useShellData({
     () => (handle ? pluginPageUrlOf(handle) : null),
     [handle],
   );
-  const client = useRefValue(clientRef);
+  const client = useReadNow(() => clientRef.current);
   const heldRuns = useHeldRuns(apis, client, readDaemonLaunch);
   const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
   // What waits on the user is read once, for every screen, by InboxHost into

@@ -41,7 +41,7 @@ export function useRunGroups({
   const identities = useContext(AgentIdentityContext);
   const heldRunIds = useContext(HeldRunIdsContext);
 
-  useMinuteClock(active, composerText);
+  const minuteNow = useMinuteClock(active, composerText);
 
   // Stable id-keyed rename commit so the memoized ChatListItem rows do not
   // re-render on every keystroke (fresh per-row closures would defeat the
@@ -806,6 +806,7 @@ export function useRunGroups({
   const clearNamingGroup = useLatestCallback(() => setNamingGroupId(null), []);
 
   return {
+    minuteNow,
     identities,
     refreshGroups,
     heldRunIds,

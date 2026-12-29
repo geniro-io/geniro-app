@@ -22,6 +22,7 @@ import { heldActivityOf, threadWaitsOf } from '../run-status';
 import { isSystemChat, systemKindLabelOf } from '../system-chat';
 import { runLabel } from '../thread-row-parts';
 import { threadStateOf } from '../thread-state';
+import { findRunRow } from '../use-chat-run';
 import type { ChatsScreen } from './chats-screen';
 import { NO_RUN_ROWS, NO_SECTIONS } from './chats-shared';
 import type { ChatsShellPart } from './use-chats-shell';
@@ -64,13 +65,14 @@ export function useChatSections({
     showScope,
     activityWindow,
     activeRunId,
-    runRowOf,
+    offScopeRuns,
     namingRunIds,
     activities,
     handleActivateRun,
   } = openRun;
   const { teamNames } = recipient;
   const {
+    minuteNow,
     groups,
     expandedSections,
     handleSetRunPinned,
@@ -275,7 +277,8 @@ export function useChatSections({
     onSetGroup: isSystemChat(run) ? undefined : handleSetRunGroup,
     onMoveToNewGroup: isSystemChat(run) ? undefined : handleMoveToNewGroup,
   });
-  const renamedRun = renaming === null ? null : runRowOf(renaming);
+  const renamedRun =
+    renaming === null ? null : findRunRow(runs, offScopeRuns, renaming);
   const chatRow = (
     run: ChatRun,
     band: readonly ChatRun[] = NO_RUN_ROWS,
@@ -295,7 +298,7 @@ export function useChatSections({
       status={sidebarRunStatus(run)}
       lastMessage={run.lastMessage}
       lastActivityAt={lastActivityOf(run)}
-      age={formatRelativeTime(lastActivityOf(run))}
+      age={formatRelativeTime(lastActivityOf(run), minuteNow)}
       createdAt={run.createdAt}
       archivedAt={run.archivedAt ?? null}
       activity={

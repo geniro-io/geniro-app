@@ -1,3 +1,4 @@
+import { useReadNow } from '../../components/use-read-now';
 import { TeamDeleteMenu } from '../team-delete';
 import { TeamOpening } from '../team-page';
 import type { OpenTeamFilePart } from './use-open-team-file';
@@ -39,12 +40,13 @@ export function TeamOpeningPage({
   const { goBack, goUp } = leavingParts;
   const { leaveForPhone } = backParts;
   const { deleteDialog } = dialogParts;
+  const entries = useReadNow(() => library.get());
   return (
     <>
       <TeamOpening
         title={
           broken?.name ??
-          library.get()?.find((entry) => entry.slug === opening.slug)?.name ??
+          entries?.find((entry) => entry.slug === opening.slug)?.name ??
           opening.slug
         }
         error={opening.error}

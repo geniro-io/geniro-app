@@ -2,6 +2,7 @@ import { NotebookPen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { useReadNow } from '../../components/use-read-now';
 import type { AgentsPanelPopup } from '../agents-panel';
 import { GOAL_CHECK_CARD } from '../geniro-tool';
 import { goalCheckCardOf } from '../goal-cards';
@@ -61,13 +62,14 @@ export function useInspectorPanel({
   const { respondApproval } = approvalAnswers;
   const { requestRows, openRequestId } = requestCards;
 
-  const inspectorView: InspectorView =
+  const inspectorView: InspectorView = useReadNow(() =>
     activeRunId === null
       ? 'list'
       : (INSPECTOR_VIEWS.find(
           (view) =>
             readThreadFlag(activeRunId, inspectorViewFlag(view)) === true,
-        ) ?? 'list');
+        ) ?? 'list'),
+  );
   /** What the agents' and the plugins' views can be open on, as read last. */
   const inspectorItemsRef = useRef<
     Record<'agents' | 'plugins', readonly string[]>
@@ -75,10 +77,11 @@ export function useInspectorPanel({
   const inspectorPlacement: InspectorPlacement = phoneViewport
     ? 'page'
     : 'column';
-  const inspectorShut =
+  const inspectorShut = useReadNow(() =>
     activeRunId === null
       ? null
-      : readThreadFlag(activeRunId, AGENTS_PANEL_COLLAPSED_FLAG);
+      : readThreadFlag(activeRunId, AGENTS_PANEL_COLLAPSED_FLAG),
+  );
   const inspectorOpen =
     activeRunId !== null &&
     hosted?.hideHeader !== true &&

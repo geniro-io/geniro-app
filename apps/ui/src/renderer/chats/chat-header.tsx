@@ -39,6 +39,7 @@ import {
   type ThreadWaits,
 } from './run-status';
 import { AWAITING_REPLY_TEXT, threadStateOf } from './thread-state';
+import { useMinuteNow } from './use-minute-clock';
 
 const NO_WAITS: ThreadWaits = {};
 
@@ -160,7 +161,8 @@ function ThreadStatusPill({
   lastActivityAt: string;
   slot?: string;
 }): React.JSX.Element {
-  const time = reading.settled ? formatRelativeTime(lastActivityAt) : null;
+  const now = useMinuteNow();
+  const time = reading.settled ? formatRelativeTime(lastActivityAt, now) : null;
   return (
     <span
       data-slot={slot}
@@ -506,6 +508,7 @@ function PhoneStatusLine({
   proof: ProofCount | null;
   lastActivityAt: string;
 }): React.JSX.Element {
+  const now = useMinuteNow();
   const saysStanding = pill.label === threadStatusPhrase(standing);
   const word = saysStanding
     ? (threadStatusShortPhrase(standing) ?? pill.label)
@@ -558,7 +561,7 @@ function PhoneStatusLine({
       )}
       {pill.settled ? (
         <span className="h-[20px] shrink-0 whitespace-nowrap">
-          · {formatAgo(lastActivityAt)}
+          · {formatAgo(lastActivityAt, now)}
         </span>
       ) : null}
     </div>

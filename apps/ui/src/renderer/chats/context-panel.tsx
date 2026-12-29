@@ -47,6 +47,7 @@ import {
   formatRelativeTime,
 } from './relative-time';
 import { formatDuration } from './turn-duration';
+import { useMinuteNow } from './use-minute-clock';
 
 /**
  * The readout behind the context ring: what this chat's window HOLDS, and what
@@ -794,7 +795,7 @@ function Plan({
   // Read ONCE for the whole block rather than per row, so three windows cannot
   // be counted down from three different moments. The panel is fetched on open
   // and never polled, so this is the moment the reading itself describes.
-  const now = Date.now();
+  const now = useMinuteNow();
   const takenMs = takenAt === null ? Number.NaN : Date.parse(takenAt);
   const dated = planReadingIsDated(takenMs, now);
   // The agent was asked again just now and the reading is STILL old: it gave

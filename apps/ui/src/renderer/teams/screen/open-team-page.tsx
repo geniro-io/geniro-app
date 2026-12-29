@@ -7,6 +7,7 @@ import { ConfirmDialog } from '../../components/confirm-dialog';
 import { SideSheetHost } from '../../components/side-sheet';
 import { Button } from '../../components/ui/button';
 import { DialogTakesBackContext } from '../../components/ui/dialog';
+import { useReadNow } from '../../components/use-read-now';
 import { currentRunSettings } from '../../run-settings';
 import { LiveTeamPart, memberNamesOf } from '../live-team-part';
 import { StagePreviewDialog } from '../stage-preview-dialog';
@@ -149,6 +150,9 @@ export function OpenTeamPage({
   });
   const { client, onOpenKnowledge, onOpenAgent, onOpenThread } = screen;
   const { apis, teamStore, activeSlug, api, capabilities } = teamFile;
+  const setupAgent = useReadNow(() =>
+    defaultMemberAgent(capabilities?.agents ?? []),
+  );
   const {
     section,
     setBasedDialog,
@@ -473,7 +477,7 @@ export function OpenTeamPage({
             agentsApi={apis.agents}
             cliDetections={cliDetections}
             composerSetup={{
-              agent: defaultMemberAgent(capabilities?.agents ?? []),
+              agent: setupAgent,
               configDir: null,
               model: null,
               effort: null,

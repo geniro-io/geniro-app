@@ -8,6 +8,7 @@ import { usePanelWidth } from '../../components/panel-resize';
 import { typingAt, useShortcuts } from '../../components/use-global-chord';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { usePhoneBackEntry } from '../../components/use-phone-back-entry';
+import { useReadNow } from '../../components/use-read-now';
 import { useWrittenRef } from '../../components/use-written-ref';
 import { isRemoteRuntime } from '../../remote/remote-session';
 import { setScrollTop } from '../../scroll-to-bottom';
@@ -470,7 +471,7 @@ export function useChatCommands({
     ...inspectorItems.agents.map((id) => inspectorItemFlag('agents', id)),
     ...inspectorItems.plugins.map((key) => inspectorItemFlag('plugins', key)),
   ]);
-  const inspectorItem: string | null =
+  const inspectorItem: string | null = useReadNow(() =>
     activeRunId === null ||
     (inspectorView !== 'agents' && inspectorView !== 'plugins')
       ? null
@@ -480,7 +481,8 @@ export function useChatCommands({
               activeRunId,
               inspectorItemFlag(inspectorView, item),
             ) === true,
-        ) ?? null);
+        ) ?? null),
+  );
   const inspectorPageShown =
     inspectorOpen &&
     inspectorPlacement === 'page' &&

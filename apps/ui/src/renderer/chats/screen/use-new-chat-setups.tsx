@@ -653,7 +653,7 @@ export function useNewChatSetups({
       };
   /** Why the new chat's Send waits, or null: its team or project was deleted, or its worker does not load. */
   const sendWaitsFor =
-    !hasContent || pendingSends.holds(NEW_CHAT_DRAFT)
+    !hasContent || pendingSends.boxes.has(NEW_CHAT_DRAFT)
       ? null
       : goneRecipient !== null
         ? goneRecipientWords(goneRecipient)

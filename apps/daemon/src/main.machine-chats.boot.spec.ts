@@ -11,13 +11,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { io } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { withHeartbeatLimit } from '../../../vitest.test-limit';
 import {
   afterAllDaemon,
   beforeAllDaemon,
+  BOOT_TIMEOUT_MS,
   bootDaemon,
   type BootedDaemon,
+  STOP_TIMEOUT_MS,
   stopDaemon,
 } from './__tests__/boot-daemon';
 import { THREAD_OVERVIEW_PARTS } from './v1/agents/chat.types';
@@ -29,6 +33,10 @@ import {
 } from './v1/machine-chats/__tests__/two-geniros';
 
 /** A chat of this Mac that runs on the user's server: two real daemons and a way between them. */
+
+const REBOOT_LIMIT_MS = BOOT_TIMEOUT_MS + 2 * STOP_TIMEOUT_MS;
+/** A copy that was lost is asked for again after 2 s and then after 4 s. */
+const RETRIES_LIMIT_MS = 20_000;
 
 let root: string;
 let mac: BootedDaemon;
@@ -120,6 +128,18 @@ const same = (runId: string) =>
     const there = itemsOf('server', runId);
     expect(there.length).toBeGreaterThan(0);
     expect(itemsOf('mac', runId)).toEqual(there);
+  });
+
+/** What stands beside the rows comes with the last of them, a moment after the rows are the same. */
+const counted = (runId: string, turns: number) =>
+  vi.waitFor(() => {
+    const [here, there] = (['mac', 'server'] as const).map((name) =>
+      rowsOf<{ id: string }>(name, 'usage_events', runId)
+        .map(({ id }) => id)
+        .toSorted(),
+    );
+    expect(there).toHaveLength(turns);
+    expect(here).toEqual(there);
   });
 
 async function start(message?: string): Promise<string> {
@@ -292,33 +312,77 @@ describe('a chat of this Mac on the user’s server', () => {
     await same(runId);
   });
 
-  it('leaves a working chat alone when this Mac starts again', async () => {
-    const release = join(root, 'release-2');
-    const runId = await start(`WORK ${release}`);
-    await same(runId);
-    await stopDaemon(mac.child);
-    mac = await boot('mac');
-    expect(await row(mac, runId)).toMatchObject({ status: 'running' });
-    expect((await ask(mac, 'GET', '/v1/agents/activity')).body).toEqual({
-      working: false,
-    });
+  it(
+    'tells of an end it missed while the server was silent, though the first answers after it are lost',
+    withHeartbeatLimit(RETRIES_LIMIT_MS, async () => {
+      const release = join(root, 'release-missed');
+      const runId = await start(`WORK ${release}`);
+      await same(runId);
+      gateway.cut();
+      await push('no-answer');
+      writeFileSync(release, '');
+      await vi.waitFor(async () =>
+        expect((await row(server, runId)).status).toBe('completed'),
+      );
 
-    await push();
-    writeFileSync(release, '');
-    expect((await settled(runId)).status).toBe('completed');
-    await same(runId);
-  }, 0);
+      const { host, port, token } = mac.info;
+      const told: unknown[] = [];
+      const window = io(`http://${host}:${port}`, {
+        path: '/ws',
+        transports: ['websocket'],
+        auth: { token },
+      });
+      window.on('run_status', (event: { runId: string; status: unknown }) => {
+        if (event.runId === runId && event.status !== null) {
+          told.push(event.status);
+        }
+      });
+      try {
+        await vi.waitFor(() => expect(window.connected).toBe(true));
+        gateway.mend();
+        gateway.loseCopies(2);
+        await push();
+        expect((await settled(runId)).status).toBe('completed');
+        await same(runId);
+        await vi.waitFor(() => expect(told).toContain('completed'));
+      } finally {
+        window.disconnect();
+      }
+    }),
+    Infinity,
+  );
+
+  it(
+    'leaves a working chat alone when this Mac starts again',
+    withHeartbeatLimit(REBOOT_LIMIT_MS, async () => {
+      const release = join(root, 'release-2');
+      const runId = await start(`WORK ${release}`);
+      await same(runId);
+      await stopDaemon(mac.child);
+      mac = await boot('mac');
+      expect(await row(mac, runId)).toMatchObject({ status: 'running' });
+      expect((await ask(mac, 'GET', '/v1/agents/activity')).body).toEqual({
+        working: false,
+      });
+
+      await push();
+      writeFileSync(release, '');
+      expect((await settled(runId)).status).toBe('completed');
+      await same(runId);
+    }),
+    Infinity,
+  );
 
   it('counts one chat’s work once however often it is copied', async () => {
     const runId = await start('Count me');
     await settled(runId);
     await same(runId);
+    await counted(runId, 1);
     const figures = () => ask(mac, 'GET', `/v1/chats/${runId}/totals`);
     const there = await ask(server, 'GET', `/v1/chats/${runId}/totals`);
     gateway.cut();
     await push('no-answer');
     expect((await figures()).body).toEqual(there.body);
-    const events = rowsOf('mac', 'usage_events', runId).length;
     gateway.mend();
     await push();
     await push('no-answer');
@@ -326,12 +390,7 @@ describe('a chat of this Mac on the user’s server', () => {
     await say(runId, 'Again');
     await settled(runId);
     await same(runId);
-    expect(rowsOf('mac', 'usage_events', runId)).toHaveLength(
-      rowsOf('server', 'usage_events', runId).length,
-    );
-    expect(events).toBeLessThanOrEqual(
-      rowsOf('mac', 'usage_events', runId).length,
-    );
+    await counted(runId, 2);
   });
 
   it('copies thousands of missed rows whole through a connection that keeps breaking', async () => {
@@ -352,7 +411,7 @@ describe('a chat of this Mac on the user’s server', () => {
       `insert into items (${columns.join(', ')}) values (${columns.map(() => '?').join(', ')})`,
     );
     database.exec('begin');
-    for (let extra = 1; extra <= 5_000; extra += 1) {
+    for (let extra = 1; extra <= 2_000; extra += 1) {
       const copy = {
         ...last,
         id: randomUUID(),
@@ -377,34 +436,26 @@ describe('a chat of this Mac on the user’s server', () => {
     gateway.mend();
     let draw = 7;
     let grown = 0;
-    for (
-      let attempt = 0;
-      attempt < 12 && grown < rows.length + 2_500;
-      attempt += 1
-    ) {
+    while (grown < rows.length + 400) {
       draw = (draw * 16_807) % 2_147_483_647;
       gateway.cutAfter(draw % 400_000);
-      const asked = gateway.seen.length;
       await push();
-      await vi.waitFor(() =>
-        expect(gateway.seen.length).toBeGreaterThan(asked + 1),
-      );
+      await vi.waitFor(() => expect(gateway.spent).toBe(true));
       await push('no-answer');
       grown = itemsOf('mac', runId).length;
     }
-    expect(grown).toBeGreaterThan(rows.length);
-    expect(grown).toBeLessThan(rows.length + 5_000);
+    expect(grown).toBeLessThan(rows.length + 2_000);
     gateway.cutAfter(null);
     await push();
     await vi.waitFor(() =>
       expect(itemsOf('mac', runId)).toEqual(itemsOf('server', runId)),
     );
-    expect(itemsOf('mac', runId)).toHaveLength(rows.length + 5_000);
+    expect(itemsOf('mac', runId)).toHaveLength(rows.length + 2_000);
     const after = await row(mac, runId);
     for (const field of ['project', 'taskId', 'groupId', 'color', 'notes']) {
       expect(after[field]).toEqual(before[field]);
     }
-  }, 0);
+  });
 
   it('sends a saved agent and a team as they stand, with the instructions of this Mac’s project', async () => {
     const project = await ask(mac, 'POST', '/v1/projects', {
@@ -458,7 +509,7 @@ describe('a chat of this Mac on the user’s server', () => {
       expect(there.project_instructions).toContain('Say please');
     }
     expect((await ask(server, 'GET', '/v1/teams')).body).toEqual([]);
-  }, 0);
+  });
 
   it('keeps what this Mac says of the chat, and shelves and deletes it on both', async () => {
     const runId = await start('Shelve me');

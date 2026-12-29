@@ -20,13 +20,14 @@ export const SOURCE = {
  * the owner's session lets a request in, the launch token goes on beyond it,
  * and the bridge puts a chat in `cwd`. `cut` ends every connection and takes no
  * new one; `cutAfter` ends every one once they have carried that many bytes
- * back between them.
+ * back between them; `loseCopies` leaves that many asks for a copy unanswered.
  */
 export class Gateway {
   readonly session = randomUUID();
   readonly seen: { method: string; path: string; via: unknown }[] = [];
   readonly calls: { channel: string; args: unknown[] }[] = [];
   private left: number | null = null;
+  private lost = 0;
   private readonly sockets = new Set<Socket>();
   private port = 0;
   private open = true;
@@ -62,6 +63,11 @@ export class Gateway {
               value: { cwd: this.cwd, projectId: null, startSha: null },
             }),
           );
+          return;
+        }
+        if (this.lost > 0 && path.endsWith('/copy')) {
+          this.lost -= 1;
+          incoming.socket.destroy();
           return;
         }
         const { host, port, token } = this.daemon();
@@ -135,6 +141,15 @@ export class Gateway {
 
   cutAfter(bytes: number | null): void {
     this.left = bytes;
+  }
+
+  loseCopies(count: number): void {
+    this.lost = count;
+  }
+
+  /** The bytes `cutAfter` gave are carried, and an answer was cut. */
+  get spent(): boolean {
+    return this.left !== null && this.left < 0;
   }
 
   mend(): void {

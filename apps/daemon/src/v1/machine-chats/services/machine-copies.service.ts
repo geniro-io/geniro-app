@@ -26,6 +26,7 @@ import {
   type PlaceSource,
   readMachineState,
 } from '../../machines/utils/machine-state';
+import { isTerminalRunStatus, type RunStatus } from '../../runs/runs.types';
 import { MachineCopyDao, type RawRow } from '../dao/machine-copy.dao';
 import {
   type CopyFile,
@@ -42,6 +43,7 @@ export const MAX_COPIED_FILE_BYTES = 50 * 1024 * 1024;
 /** Rows are copied at most this often while the agent works; what stands beside them, rarer. */
 const ROWS_EVERY_MS = 2_000;
 const TABLES_EVERY_MS = 30_000;
+const MAX_RETRY_MS = 30_000;
 const FILE_TIMEOUT_MS = 120_000;
 
 /** Columns of this Mac that a new copy starts with. */
@@ -61,6 +63,9 @@ interface Following {
   again: boolean;
   timer: NodeJS.Timeout | null;
   tablesAt: number;
+  failures: number;
+  /** How the chat ended there, until the whole copy holds it and it was told here. */
+  untold: RunStatus | null;
 }
 
 /** This Mac's copies of the chats that run on the user's other machines. */
@@ -115,15 +120,15 @@ export class MachineCopiesService {
   }
 
   /** Copies what is new after a short while, once for however many events ask. */
-  catchUpSoon(runId: string): void {
+  catchUpSoon(runId: string, afterMs = ROWS_EVERY_MS): void {
     const following = this.followingOf(runId);
     following.timer ??= setTimeout(() => {
       following.timer = null;
       void this.catchUp(runId);
-    }, ROWS_EVERY_MS).unref();
+    }, afterMs).unref();
   }
 
-  /** Brings the copy to where the chat stands now. Never throws: the next event or connection asks again. */
+  /** Brings the copy to where the chat stands now. Never throws: what failed is asked again while the machine answers, and by its next connection. */
   async catchUp(runId: string, whole = false): Promise<void> {
     const following = this.followingOf(runId);
     if (whole) {
@@ -134,10 +139,23 @@ export class MachineCopiesService {
       return following.running;
     }
     following.running = this.follow(runId, following)
+      .then(() => {
+        following.failures = 0;
+      })
       .catch((error: unknown) => {
         this.logger.warn(
           `the copy of ${runId} is behind: ${error instanceof Error ? error.message : String(error)}`,
         );
+        following.failures += 1;
+        if (this.following.get(runId) === following) {
+          this.catchUpSoon(
+            runId,
+            Math.min(
+              ROWS_EVERY_MS * 2 ** (following.failures - 1),
+              MAX_RETRY_MS,
+            ),
+          );
+        }
       })
       .finally(() => {
         following.running = null;
@@ -223,6 +241,12 @@ export class MachineCopiesService {
         throw error;
       }
       await this.write(link, runId, page, own);
+      const status = page.run.status as RunStatus;
+      if (!isTerminalRunStatus(status)) {
+        following.untold = null;
+      } else if (own.status !== status) {
+        following.untold = status;
+      }
       if (asked === undefined && page.messages !== null) {
         const known = new Map(mine.map(({ seq, digest }) => [seq, digest]));
         asked = page.messages
@@ -246,6 +270,10 @@ export class MachineCopiesService {
         continue;
       }
       if (!page.more && (asked === undefined || asked.length === 0)) {
+        if (following.untold !== null) {
+          this.bus.publishRunStatus({ runId, status: following.untold });
+          following.untold = null;
+        }
         return;
       }
     }
@@ -375,6 +403,8 @@ export class MachineCopiesService {
       again: false,
       timer: null,
       tablesAt: 0,
+      failures: 0,
+      untold: null,
     };
     this.following.set(runId, following);
     return following;

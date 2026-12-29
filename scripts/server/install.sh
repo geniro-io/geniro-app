@@ -2,7 +2,9 @@
 # Installs or updates Geniro without a window as a system service, from the
 # archive this file came in. Run it as the user your agents should work as:
 #   ./install.sh
-# It asks for sudo itself, for /opt/geniro, the `geniro` command and the service.
+# It asks for sudo itself, for /opt/geniro, the `geniro` command, the service and
+# the packages the machine lacks. Run as root it makes a user `geniro` for the
+# agents, without sudo: Claude refuses to work without questions as root.
 # The version that ran before is kept until the new one has answered, and is put
 # back when the new one does not and has not changed your data yet.
 set -eu
@@ -12,37 +14,94 @@ version=$(cat "$here/VERSION")
 root=${GENIRO_INSTALL_ROOT:-}
 target="$root/opt/geniro"
 unit="$root/etc/systemd/system/geniro.service"
-user=$(id -un)
+cd /
 
 if [ "$(uname -s)" != Linux ]; then
   echo "This installs Geniro on Linux. On a Mac use the app." >&2
-  exit 1
-fi
-if [ "$user" = root ]; then
-  echo "Run this as the user your agents should work as, not as root." >&2
   exit 1
 fi
 if ! "$here/node/bin/node" --version >/dev/null 2>&1; then
   echo "This archive is for $(cat "$here/ARCH"); this machine is $(uname -m)." >&2
   exit 1
 fi
-for tool in ps git systemctl; do
-  if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "$tool is missing. Install it first (Ubuntu: sudo apt install procps git systemd)." >&2
+
+if [ "$(id -u)" = 0 ]; then
+  as_root() { "$@"; }
+  user=$(sed -n 's/^User=//p' "$unit" 2>/dev/null || true)
+  user=${user:-geniro}
+  if ! id "$user" >/dev/null 2>&1; then
+    echo "Making the user $user for your agents"
+    useradd --create-home --shell /bin/bash "$user"
+    # No password, and not locked: a locked user is let in by no key either.
+    usermod -p '*' "$user"
+  fi
+  home=$(getent passwd "$user" | cut -d: -f6)
+  config="$home/.config/geniro"
+  as_user() { runuser -u "$user" -- env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_RUNTIME_DIR HOME="$home" "$@"; }
+else
+  if ! command -v sudo >/dev/null 2>&1; then
+    echo "sudo is missing. Run this as root." >&2
     exit 1
   fi
-done
-
-config="${XDG_CONFIG_HOME:-$HOME/.config}/geniro"
-mkdir -p "$config"
-if [ ! -e "$config/server.env" ]; then
-  (umask 077 && cp "$here/server.env.example" "$config/server.env")
+  as_root() { sudo "$@"; }
+  user=$(id -un)
+  config="${XDG_CONFIG_HOME:-$HOME/.config}/geniro"
+  as_user() { "$@"; }
 fi
-chmod 600 "$config/server.env"
+
+lacks() { ! command -v "$1" >/dev/null 2>&1; }
+apt_install() {
+  as_root apt-get update -qq &&
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -o DPkg::Lock::Timeout=300 "$@" >/dev/null
+}
+packages=
+if lacks ps; then packages="$packages procps"; fi
+if lacks git; then packages="$packages git"; fi
+if lacks ssh || lacks ssh-keyscan; then packages="$packages openssh-client"; fi
+if [ -n "$packages" ]; then
+  if lacks apt-get; then
+    echo "Missing here:$packages. Install them and run this again." >&2
+    exit 1
+  fi
+  echo "Installing$packages"
+  # shellcheck disable=SC2086 # a list of names
+  apt_install $packages
+fi
+if lacks systemctl; then
+  echo "This machine has no systemd, and Geniro runs as its service." >&2
+  exit 1
+fi
+
+# Codex runs commands in a sandbox that Ubuntu stops until its own profile for it is loaded.
+let_codex_sandbox() {
+  [ "$(cat "$root/proc/sys/kernel/apparmor_restrict_unprivileged_userns" 2>/dev/null)" = 1 ] || return 0
+  profile="$root/etc/apparmor.d/bwrap-userns-restrict"
+  [ ! -e "$profile" ] || return 0
+  echo "Allowing the sandbox of Codex"
+  apt_install bubblewrap apparmor-profiles &&
+    as_root cp "$root/usr/share/apparmor/extra-profiles/bwrap-userns-restrict" "$profile" &&
+    as_root apparmor_parser -r "$profile"
+}
+if ! let_codex_sandbox; then
+  echo "The sandbox of Codex could not be allowed. Codex works here in Auto only." >&2
+fi
+
+echo "Installing Geniro $version for $user"
+next="$target/$version-$(date +%s)"
+as_root mkdir -p "$target"
+as_root cp -R "$here" "$next"
+as_root chown -R root:root "$next"
+as_root chmod -R a+rX "$next"
+
+as_user mkdir -p "$config"
+if ! as_user test -e "$config/server.env"; then
+  as_user cp "$next/server.env.example" "$config/server.env"
+fi
+as_user chmod 600 "$config/server.env"
 
 # Prints the id of the Geniro that answers when it is well, and of version $1 when one is named.
 answering() {
-  "$target/current/bin/geniro" status --json 2>/dev/null | "$here/node/bin/node" -e '
+  as_user "$target/current/bin/geniro" status --json 2>/dev/null | "$here/node/bin/node" -e '
     let text = "";
     process.stdin.on("data", (chunk) => { text += chunk; }).on("end", () => {
       const { identity, problem } = JSON.parse(text);
@@ -70,17 +129,12 @@ if [ -L "$target/current" ]; then
   previous=$(readlink "$target/current")
 fi
 own_id=$([ -n "$previous" ] && answering || true)
-if ! data_before=$("$here/bin/geniro" data-version 2>/dev/null); then
+if ! data_before=$(as_user "$next/bin/geniro" data-version 2>/dev/null); then
   data_before=unknown
 fi
 
-echo "Installing Geniro $version for $user"
-next="$target/$version-$(date +%s)"
-sudo mkdir -p "$target"
-sudo cp -R "$here" "$next"
-sudo chown -R root:root "$next"
 if [ -n "$previous" ] && [ -e "$unit" ]; then
-  sudo cp "$unit" "$target/service.before"
+  as_root cp "$unit" "$target/service.before"
 fi
 
 confirmed=
@@ -92,19 +146,19 @@ undo() {
   if [ -z "$previous" ]; then
     exit 1
   fi
-  sudo systemctl stop geniro || true
-  if ! data_now=$("$here/bin/geniro" data-version 2>/dev/null) || [ "$data_before" = unknown ] || [ "$data_now" != "$data_before" ]; then
-    sudo systemctl start geniro || true
+  as_root systemctl stop geniro || true
+  if ! data_now=$(as_user "$next/bin/geniro" data-version 2>/dev/null) || [ "$data_before" = unknown ] || [ "$data_now" != "$data_before" ]; then
+    as_root systemctl start geniro || true
     echo "It had already brought your data up to date, so the version before was NOT started on it." >&2
     echo "The new one goes on trying to start. The version before is kept in $previous." >&2
     exit 1
   fi
-  sudo ln -sfn "$previous" "$target/current"
+  as_root ln -sfn "$previous" "$target/current"
   if [ -e "$target/service.before" ]; then
-    sudo cp "$target/service.before" "$unit"
+    as_root cp "$target/service.before" "$unit"
   fi
-  sudo systemctl daemon-reload
-  sudo systemctl start geniro
+  as_root systemctl daemon-reload
+  as_root systemctl start geniro
   if wait_for >/dev/null; then
     echo "Your data was not changed. The version before runs again." >&2
   else
@@ -114,13 +168,13 @@ undo() {
 }
 trap undo EXIT
 
-sudo ln -sfn "$next" "$target/current"
-sudo mkdir -p "$root/usr/local/bin" "$(dirname "$unit")"
-sudo ln -sfn "$target/current/bin/geniro" "$root/usr/local/bin/geniro"
-sed -e "s|@USER@|$user|g" "$here/geniro.service" | sudo tee "$unit" >/dev/null
-sudo systemctl daemon-reload
-sudo systemctl enable geniro
-sudo systemctl restart geniro
+as_root ln -sfn "$next" "$target/current"
+as_root mkdir -p "$root/usr/local/bin" "$(dirname "$unit")"
+as_root ln -sfn "$target/current/bin/geniro" "$root/usr/local/bin/geniro"
+sed -e "s|@USER@|$user|g" "$here/geniro.service" | as_root tee "$unit" >/dev/null
+as_root systemctl daemon-reload
+as_root systemctl enable geniro
+as_root systemctl restart geniro
 
 new_id=$(wait_for "$version")
 if [ -n "$own_id" ] && [ "$new_id" != "$own_id" ]; then
@@ -128,10 +182,15 @@ if [ -n "$own_id" ] && [ "$new_id" != "$own_id" ]; then
   exit 1
 fi
 confirmed=yes
-"$target/current/bin/geniro" status
 for old in "$target"/*; do
   case "$old" in
     "$next" | "$target/current") ;;
-    *) sudo rm -rf "$old" ;;
+    *) as_root rm -rf "$old" ;;
   esac
 done
+if [ -n "$previous" ]; then
+  as_user "$target/current/bin/geniro" status
+  echo "A line for a Mac: geniro connect"
+elif ! as_user "$target/current/bin/geniro" connect; then
+  echo "Geniro $version is running, without a line for your Mac. Once that is put right: geniro connect" >&2
+fi

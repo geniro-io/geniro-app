@@ -25,6 +25,7 @@ let lines: string[][];
 let refuses: 'nothing' | 'keys' | 'tunnels' | 'utc';
 let tried: string[];
 let signedOut: string[];
+let erased: number;
 
 const allowed = () => {
   try {
@@ -78,6 +79,7 @@ beforeEach(async () => {
   lines = [];
   tried = [];
   signedOut = [];
+  erased = 0;
   refuses = 'nothing';
   const identity = JSON.stringify({
     geniroId: 'g-1',
@@ -102,6 +104,9 @@ beforeEach(async () => {
     acceptCommand: (lineId) => `/geniro accept ${lineId}`,
     requireReady: () => undefined,
     signOut: (id) => signedOut.push(id),
+    nobodyLeft: async () => {
+      erased += 1;
+    },
     lastSeen: () => null,
   });
 });
@@ -230,13 +235,22 @@ describe('a line of this server', () => {
     expect(joining.macs()[0]?.label).toBe('two lines');
   });
 
-  it('shuts a Mac out with its sessions', async () => {
+  it('shuts a Mac out with its sessions, and the last one with the sign-ins it gave', async () => {
     await joining.connect(CAME_IN, '');
     handIn();
+    await joining.connect(CAME_IN, '');
+    const other = ed25519Line('N'.repeat(43));
+    joining.accept(
+      openLine(),
+      JSON.stringify({ publicKey: other, label: 'Work Mac' }),
+    );
     const keyId = keyIdOf(MACS_KEY);
-    expect(joining.remove(keyId)).toBe(true);
-    expect(joining.remove(keyId)).toBe(false);
+    await expect(joining.remove(keyId)).resolves.toBe(true);
+    await expect(joining.remove(keyId)).resolves.toBe(false);
     expect(signedOut).toEqual([keyId, keyId]);
+    expect(erased).toBe(0);
+    await joining.remove(keyIdOf(other));
+    expect(erased).toBe(1);
     expect(allowed()).toEqual([]);
   });
 });

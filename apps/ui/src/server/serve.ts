@@ -9,6 +9,7 @@ import {
 import { installFetchDispatcher } from '../main/fetch-dispatcher';
 import { pushFirstAccountReading } from '../main/first-account-reading';
 import { registerIpc } from '../main/ipc';
+import { askDaemon } from '../main/machine-chats/daemon-json';
 import { daemonKeyring } from '../main/machines/own-server/keyring';
 import { SshWay } from '../main/machines/own-server/ssh-way';
 import { AccessKeys } from '../main/remote/access-keys';
@@ -244,6 +245,15 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
       }
     },
     signOut: (accessId) => gateway.revokeAccess(accessId),
+    nobodyLeft: async () => {
+      const handle = supervisor.getHandle();
+      if (handle === null) {
+        throw new Error(
+          'The sign-ins its Mac gave are still here: Geniro is starting. Try again in a moment.',
+        );
+      }
+      await askDaemon(handle, 'DELETE', '/v1/machine-intake/logins');
+    },
     lastSeen: (accessId) => gateway.accessLastSeen(accessId),
   });
   joining.start();

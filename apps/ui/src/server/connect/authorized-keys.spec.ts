@@ -52,7 +52,7 @@ describe('AuthorizedKeys', () => {
     expect(text().trimEnd().split('\n')).toEqual([
       'restrict,command="/opt/geniro/bin/geniro accept",expiry-time="20261229101500Z" ssh-ed25519 AAAAonce geniro-once',
       expect.stringMatching(
-        /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617" ssh-ed25519 AAAAmac geniro-mac:a{16}:/,
+        /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617",permitlisten="127\.0\.0\.1:1" ssh-ed25519 AAAAmac geniro-mac:a{16}:/,
       ),
     ]);
     expect(statSync(path).mode & 0o777).toBe(0o600);

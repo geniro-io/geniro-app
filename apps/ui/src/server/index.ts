@@ -1,3 +1,4 @@
+import { userInfo } from 'node:os';
 import { parseArgs } from 'node:util';
 
 import { DaemonMigrationFailedError } from '../main/daemon-supervisor';
@@ -197,7 +198,12 @@ async function runDevices(
     );
   }
   await askControl(socket, 'POST', `/macs/remove?id=${mac.keyId}`);
-  process.stdout.write(`Shut out: ${mac.label}\n`);
+  process.stdout.write(`Shut out: ${mac.label}
+It cannot come in again, and what it had open in Geniro is signed out.
+A connection over SSH it holds now goes on until it ends. A Mac let in here
+may run commands as ${userInfo().username}, so one you do not trust may have
+left another way in: look through ~/.ssh/authorized_keys.
+`);
 }
 
 function macLine({ keyId, label, lastSeenAt }: KnownMac): string {

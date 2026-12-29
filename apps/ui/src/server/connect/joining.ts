@@ -65,6 +65,8 @@ export interface JoiningDeps {
   /** Throws while Geniro here cannot say who it is. */
   requireReady: () => void;
   signOut: (accessId: string) => void;
+  /** The last Mac was shut out: what they signed this machine in with is erased. */
+  nobodyLeft: () => Promise<void>;
   lastSeen: (accessId: string) => string | null;
 }
 
@@ -183,10 +185,14 @@ export class Joining {
       .map((mac) => ({ ...mac, lastSeenAt: this.deps.lastSeen(mac.keyId) }));
   }
 
-  /** Both what lets it in and what it is signed in with. False when there was no such key. */
-  remove(keyId: string): boolean {
+  /** Both what lets it in and what it is signed in with; with the last Mac go the sign-ins they gave. False when there was no such key. */
+  async remove(keyId: string): Promise<boolean> {
     this.deps.signOut(keyId);
-    return this.deps.keys.removeMac(keyId);
+    const was = this.deps.keys.removeMac(keyId);
+    if (was && this.deps.keys.macs().length === 0) {
+      await this.deps.nobodyLeft();
+    }
+    return was;
   }
 
   private close(): void {

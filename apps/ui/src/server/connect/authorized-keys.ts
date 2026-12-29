@@ -48,7 +48,12 @@ export class AuthorizedKeys {
     return this.keep((line) => !isOnce(line));
   }
 
-  /** A key of a Mac: a shell of this user, and of every port here Geniro's alone. */
+  /**
+   * A key of a Mac: a shell of this user, and of every port here Geniro's
+   * alone. It opens none here for others: sshd has no word for "no port" and
+   * drops a key whose options it cannot read, so the one named is a port no
+   * service has.
+   */
   allowMac({
     publicKey,
     keyId,
@@ -58,7 +63,7 @@ export class AuthorizedKeys {
     const named = Buffer.from(label).toString('base64url');
     this.write([
       ...this.lines().filter((line) => macOf(line)?.keyId !== keyId),
-      `restrict,port-forwarding,permitopen="127.0.0.1:${port}" ${publicKey} ${MAC_MARK}:${keyId}:${named}`,
+      `restrict,port-forwarding,permitopen="127.0.0.1:${port}",permitlisten="127.0.0.1:1" ${publicKey} ${MAC_MARK}:${keyId}:${named}`,
     ]);
   }
 

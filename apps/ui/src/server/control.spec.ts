@@ -54,7 +54,7 @@ const control: ServerControl = {
     }),
     accept: () => ({ accepted: true }),
     macs: () => [],
-    remove: () => true,
+    remove: async () => true,
   },
 };
 

@@ -28,6 +28,7 @@ import {
   CARD_REPORT_WAIT_MS,
   CardReportsService,
 } from '../../agents/services/card-reports.service';
+import { CloudChatsService } from '../../agents/services/cloud-chats.service';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { PullRequestStandings } from '../../agents/services/pull-request-standings';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
@@ -216,6 +217,7 @@ export class NotificationsGateway
   private agentLibrarySubscription?: Subscription;
   private resourceAlertSubscription?: Subscription;
   private stopSignInsChanged?: () => void;
+  private stopCloudsChanged?: () => void;
   private stopStandingsChanged?: () => void;
   private stopAppSettingsChanged?: () => void;
   private stopSuggestedRepliesChanged?: () => void;
@@ -260,6 +262,7 @@ export class NotificationsGateway
     @Optional() private readonly appSettings?: AppSettingsSnapshotService,
     @Optional() private readonly agentLibrary?: AgentLibraryEventBus,
     @Optional() private readonly suggestedReplies?: SuggestedReplyWriterService,
+    @Optional() private readonly clouds?: CloudChatsService,
   ) {}
 
   afterInit(server: Server): void {
@@ -744,6 +747,17 @@ export class NotificationsGateway
         );
       }
     });
+    // TWIN PARSER: `onCloudsChanged` in apps/ui/src/renderer/daemon-client.ts.
+    // No payload: a client re-reads `GET /v1/clouds`.
+    this.stopCloudsChanged = this.clouds?.onChanged(() => {
+      try {
+        server.emit('clouds_changed', {});
+      } catch (err) {
+        this.logger.error(
+          `failed to broadcast clouds_changed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    });
     // No payload: a paired device re-reads the settings it draws, the theme
     // first, since no Electron push reaches it.
     //
@@ -856,6 +870,7 @@ export class NotificationsGateway
     this.changedSubscription?.unsubscribe();
     this.groupsSubscription?.unsubscribe();
     this.stopSignInsChanged?.();
+    this.stopCloudsChanged?.();
     this.stopStandingsChanged?.();
     this.stopAppSettingsChanged?.();
     this.stopSuggestedRepliesChanged?.();

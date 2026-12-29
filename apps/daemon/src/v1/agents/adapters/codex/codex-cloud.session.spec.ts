@@ -175,13 +175,16 @@ describe('a turn of codex in its cloud', () => {
   });
 
   it.each([
-    ['ask', 'asked'],
-    ['drop', 'unknown'],
-    ['unsure', 'not-confirmed'],
-  ])('is no failure when codex leaves on %s', async (step, outcome) => {
+    ['ask', 'asked', []],
+    ['drop', 'unknown', ['notice']],
+    ['unsure', 'not-confirmed', ['notice']],
+  ])('is no failure when codex leaves on %s', async (step, outcome, said) => {
     await turn(`@@ ${step}`).handle.done;
     expect(state.outcome).toBe(outcome);
-    expect(kinds().slice(-2)).toEqual(['notice', 'turn_cancelled']);
+    expect(
+      kinds().filter((kind) => kind === 'notice' || kind === 'error'),
+    ).toEqual(said);
+    expect(kinds().at(-1)).toBe('turn_cancelled');
     expect(started()).toHaveLength(1);
   });
 

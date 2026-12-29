@@ -422,3 +422,22 @@ it(
     expect(said.match(/"args"/g)).toHaveLength(1);
   }),
 );
+
+it('says a chat waits for the user while its Codex asks on ChatGPT, until they write here again', async () => {
+  const { id } = (await chat({ agentKind: 'codex' })).body;
+  await say(id, '@@ ask');
+  await settled(id, 'cancelled');
+  await vi.waitFor(async () =>
+    expect(await runOf(id)).toMatchObject({
+      cloud: { outcome: 'asked' },
+      flag: { message: expect.stringContaining('Answer it in ChatGPT') },
+    }),
+  );
+
+  await say(id, '@@ say Two.');
+  await settled(id, 'completed');
+  expect(await runOf(id)).toMatchObject({
+    cloud: { outcome: null },
+    flag: null,
+  });
+});

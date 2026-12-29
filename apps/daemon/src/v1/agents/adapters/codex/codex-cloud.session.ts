@@ -299,10 +299,7 @@ class CodexCloudTurn implements AgentTurnHandle {
       return;
     }
     if (/waiting for approval or user input/.test(this.stderr)) {
-      this.outcome(
-        'asked',
-        'Codex asked a question. Answer it in ChatGPT, then write here to go on.',
-      );
+      this.outcome('asked');
     } else if (/before retrying submission/.test(this.stderr)) {
       this.outcome(
         'not-confirmed',
@@ -347,12 +344,14 @@ class CodexCloudTurn implements AgentTurnHandle {
 
   private outcome(
     outcome: NonNullable<CloudState['outcome']>,
-    message: string,
+    message?: string,
   ): void {
     if (this.ended) {
       return;
     }
-    this.emit({ type: 'notice', message, severity: 'warning' });
+    if (message !== undefined) {
+      this.emit({ type: 'notice', message, severity: 'warning' });
+    }
     this.state = { ...this.state, outcome, sending: false };
     this.end({ type: 'turn_cancelled' });
   }

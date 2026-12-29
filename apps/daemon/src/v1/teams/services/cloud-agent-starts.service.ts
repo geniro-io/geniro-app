@@ -61,7 +61,9 @@ export class CloudAgentStartsService implements OnModuleInit {
       location: place,
       cloudSource,
       agentKind: agent.agent,
-      model: agent.model,
+      // The file's own model is one of the place its file names.
+      model:
+        place === alone.location ? agent.model : (settings?.model ?? undefined),
       effort: agent.effort,
       modelParameters: agent.modelParameters,
       configDir: agent.configDir,

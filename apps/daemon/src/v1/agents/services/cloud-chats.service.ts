@@ -27,6 +27,7 @@ import {
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
 import { CloudKeys } from './cloud-keys.service';
+import { NotifyBroker } from './notify.broker';
 import { PullRequestCaptureService } from './pull-request-capture.service';
 
 /** Where a new chat was asked to run, and what Electron main read of its folder. */
@@ -52,6 +53,7 @@ export class CloudChatsService {
   private readonly told = new Map<string, string>();
   /** Chats with a turn in a cloud, which needs this Mac awake for nothing. */
   private readonly working = new Set<string>();
+  private readonly changed = new Set<() => void>();
 
   constructor(
     private readonly adapters: AgentAdapterRegistry,
@@ -60,10 +62,20 @@ export class CloudChatsService {
     private readonly em: EntityManager,
     private readonly bus: AgentEventBus,
     private readonly pullRequests: PullRequestCaptureService,
+    private readonly notify: NotifyBroker,
   ) {}
 
   setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
+    if (this.enabled !== enabled) {
+      this.enabled = enabled;
+      this.announceChange();
+    }
+  }
+
+  /** Hears each change of which clouds a chat may run in. */
+  onChanged(listener: () => void): () => void {
+    this.changed.add(listener);
+    return () => this.changed.delete(listener);
   }
 
   async places(): Promise<CloudPlaces> {
@@ -111,10 +123,12 @@ export class CloudChatsService {
         );
       });
     await this.keys.write(key);
+    this.announceChange();
   }
 
-  removeKey(): Promise<void> {
-    return this.keys.remove();
+  async removeKey(): Promise<void> {
+    await this.keys.remove();
+    this.announceChange();
   }
 
   async models(
@@ -278,6 +292,15 @@ export class CloudChatsService {
     if (cloud !== null && this.told.get(runId) !== told) {
       this.told.set(runId, told);
       this.bus.publishRunStatus({ runId, status: null, cloud });
+      if (cloud.outcome === 'asked') {
+        const { shortName } = this.adapters
+          .for(state.agent)
+          .getConfig().identity;
+        void this.notify.raiseByGeniro(
+          runId,
+          `${shortName} asked a question. Answer it in ${cloud.site}, then write here to go on.`,
+        );
+      }
     }
   }
 
@@ -286,6 +309,12 @@ export class CloudChatsService {
     const state = readCloudState(run?.remoteState ?? null);
     if (state !== null) {
       this.announce(runId, state);
+    }
+  }
+
+  private announceChange(): void {
+    for (const listener of this.changed) {
+      listener();
     }
   }
 

@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import {
   type AddMachineInput,
   hostAndPort,
@@ -5,7 +7,7 @@ import {
   MACHINE_NAME_MAX,
   parseSshAddress,
 } from '../../../shared/machines';
-import { readAccepted } from '../machine-answers';
+import { readAccepted, UnreadableAnswerError } from '../machine-answers';
 import { askStatus } from '../machine-connection';
 import {
   MachineProvider,
@@ -14,6 +16,7 @@ import {
 } from '../machine-provider';
 import {
   AddressNeededError,
+  AnswerLostError,
   MachineError,
   type MachineWay,
   NoAnswerError,
@@ -43,7 +46,26 @@ export interface OwnServerDeps {
   /** How this Mac is named in the server's list. */
   deviceLabel: string;
   now?: () => number;
+  pause?: (ms: number) => Promise<void>;
 }
+
+type KeyedDoor = {
+  address: string;
+  access: Extract<Machine['access'], { by: 'geniro-key' }>;
+};
+
+/** The key was handed in at `address`, and what the server made of it was not heard. */
+class UnheardError extends Error {
+  constructor(readonly address: string) {
+    super('the answer was lost');
+  }
+}
+
+/** How often a key whose answer was lost is tried before the user is told. */
+const ASKS_AFTER_LOSS = 3;
+const ASK_AGAIN_MS = 3_000;
+/** As long as a line can be pasted again. */
+const UNHEARD_KEPT_MS = 15 * 60_000;
 
 /** Long enough for a server, short enough that the user is not kept waiting for one that went away. */
 const REMOVE_TIMEOUT_MS = 15_000;
@@ -56,6 +78,8 @@ const REMOVE_TIMEOUT_MS = 15_000;
  */
 export class OwnServerProvider extends MachineProvider<AddMachineInput> {
   readonly kind = 'own-server';
+  /** Keys handed in by a line whose answer never came, by the line's secret. In memory only. */
+  private readonly unheard = new Map<string, KeyedDoor>();
 
   constructor(private readonly deps: OwnServerDeps) {
     super();
@@ -108,6 +132,13 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     asked: string | null,
     work: MachineWork,
   ): Promise<NewMachine> {
+    const attempt = this.unheard.get(line.secret);
+    if (attempt !== undefined) {
+      const entered = await this.enteredBy(line, attempt, work);
+      if (entered !== null) {
+        return entered;
+      }
+    }
     const key = await this.deps.keyring.create(work.signal);
     const access = {
       by: 'geniro-key',
@@ -118,6 +149,17 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
     try {
       address = await this.handIn(key.publicKey, line, asked, work);
     } catch (error) {
+      if (error instanceof UnheardError) {
+        const lost = { address: error.address, access };
+        this.keepUnheard(line, lost);
+        const entered = await this.enteredBy(line, lost, work);
+        if (entered !== null) {
+          return entered;
+        }
+        throw new MachineError(
+          'The connection to the server broke before it let this Mac in. Try again.',
+        );
+      }
       await this.deps.keyring.delete(key.id).catch(() => undefined);
       throw error;
     }
@@ -127,6 +169,57 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
       await this.remove({ address, access }, work).catch(() => undefined);
       throw error;
     }
+  }
+
+  /**
+   * The server spent the line, or it did not: only it knows, since its answer
+   * was lost. The key it may have taken answers that. Null when it took none;
+   * the key is gone then. Silence is neither: the key stays, for the same line
+   * pasted again.
+   */
+  private async enteredBy(
+    line: JoinLine,
+    door: KeyedDoor,
+    work: MachineWork,
+  ): Promise<NewMachine | null> {
+    for (let asked = 1; ; asked += 1) {
+      try {
+        const met = await this.meet(door, work);
+        this.unheard.delete(line.secret);
+        return met;
+      } catch (error) {
+        work.signal.throwIfAborted();
+        if (error instanceof KeyRefusedError) {
+          this.unheard.delete(line.secret);
+          await this.deps.keyring
+            .delete(door.access.keyId)
+            .catch(() => undefined);
+          return null;
+        }
+        if (!(error instanceof NoAnswerError)) {
+          this.unheard.delete(line.secret);
+          await this.remove(door, work).catch(() => undefined);
+          throw error;
+        }
+        if (asked === ASKS_AFTER_LOSS) {
+          throw new MachineError(
+            'The connection broke before the server said whether it let this Mac in. Paste the same line again once it answers.',
+          );
+        }
+        await (this.deps.pause ?? sleep)(ASK_AGAIN_MS);
+      }
+    }
+  }
+
+  private keepUnheard(line: JoinLine, door: KeyedDoor): void {
+    this.unheard.set(line.secret, door);
+    setTimeout(() => {
+      if (this.unheard.delete(line.secret)) {
+        void this.remove(door, { signal: AbortSignal.timeout(60_000) }).catch(
+          () => undefined,
+        );
+      }
+    }, UNHEARD_KEPT_MS).unref();
   }
 
   /** Brings this Mac's key to the server of the line, wherever it is found. Answers the address that led there. */
@@ -154,6 +247,12 @@ export class OwnServerProvider extends MachineProvider<AddMachineInput> {
         return address;
       } catch (error) {
         signal.throwIfAborted();
+        if (
+          error instanceof AnswerLostError ||
+          error instanceof UnreadableAnswerError
+        ) {
+          throw new UnheardError(address);
+        }
         if (error instanceof KeyRefusedError) {
           throw this.spent(line);
         }

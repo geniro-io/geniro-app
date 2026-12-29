@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseSshAddress } from '../../../shared/machines';
 import { resolveBinary } from '../../resolve-binary';
+import { AnswerLostError } from '../machine-way';
 import type { Keyring } from './keyring';
 import { ed25519Line } from './ssh-entry';
 import { sshFailure, SshWay } from './ssh-way';
@@ -261,5 +262,23 @@ describe('sshFailure', () => {
       message: 'Nothing answers at ann@box:2222.',
       fix: null,
     });
+  });
+
+  it('tells a connection that broke from one that was never made', () => {
+    const lost = (stderr: string): boolean =>
+      sshFailure(
+        { address: 'ann@box', access: { by: 'user-ssh' } },
+        255,
+        stderr,
+      ) instanceof AnswerLostError;
+    for (const never of [
+      'ssh: connect to host box port 22: Connection refused',
+      'ssh: connect to host box port 22: Operation timed out',
+      'ssh: Could not resolve hostname box: nodename nor servname provided',
+    ]) {
+      expect(lost(never)).toBe(false);
+    }
+    expect(lost('client_loop: send disconnect: Broken pipe')).toBe(true);
+    expect(lost('Connection closed by 203.0.113.7 port 22')).toBe(true);
   });
 });

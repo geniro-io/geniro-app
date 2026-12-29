@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MACHINE_PROTOCOL } from '../../../shared/machines';
-import { MachineError, NoAnswerError } from '../machine-way';
+import { AnswerLostError, MachineError, NoAnswerError } from '../machine-way';
 import { writeJoinLine } from './join-line';
 import { type OwnServerDeps, OwnServerProvider } from './own-server.provider';
 import { KeyRefusedError, OtherHostError, type SshDoor } from './ssh-way';
@@ -27,6 +27,10 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
     letIn: new Set<string>(),
     otherHosts: new Set<string>(),
     asked: [] as { address: string; by: string; command: string }[],
+    /** The next answer to a key handed in is lost: after the server took it, or before. */
+    loses: null as 'answer' | 'key' | null,
+    /** How many asks after that one find the server silent. */
+    silentFor: 0,
     /** A word of the command that fails. */
     fails: null as string | null,
     status: {} as Record<string, unknown>,
@@ -37,6 +41,10 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
   const run = (door: SshDoor, command: string, input: string): string => {
     const { address, access } = door;
     state.asked.push({ address, by: access.by, command });
+    if (state.loses === null && state.silentFor > 0) {
+      state.silentFor -= 1;
+      throw new NoAnswerError(`Nothing answers at ${address}.`);
+    }
     if (state.otherHosts.has(address)) {
       throw new OtherHostError('another key');
     }
@@ -54,8 +62,15 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
     }
     if (command === 'geniro accept') {
       const { publicKey } = JSON.parse(input) as { publicKey: string };
-      state.open = false;
-      state.letIn.add(publicKey.split(' ')[1]!);
+      const { loses } = state;
+      state.loses = null;
+      if (loses !== 'key') {
+        state.open = false;
+        state.letIn.add(publicKey.split(' ')[1]!);
+      }
+      if (loses !== null) {
+        throw new AnswerLostError('the connection broke');
+      }
       return '{"accepted":true}';
     }
     if (command.startsWith('geniro devices remove ')) {
@@ -104,6 +119,7 @@ function world({ at = 'geniro@203.0.113.7' }: { at?: string } = {}) {
     }),
     deviceLabel: 'Geniro on Ann',
     now: () => state.now,
+    pause: async () => undefined,
   };
   const provider = new OwnServerProvider(deps);
   const work = { signal: new AbortController().signal };
@@ -190,6 +206,35 @@ describe('OwnServerProvider', () => {
       await expect(add(lineTo('203.0.113.7'))).resolves.toBeTruthy();
     },
   );
+
+  it('adds a server that took the key though its answer was lost, at once or by the same line pasted again', async () => {
+    const { state, add } = world();
+    state.loses = 'answer';
+    await expect(add(lineTo('203.0.113.7'))).resolves.toMatchObject({
+      geniroId: 'geniro-box',
+    });
+    expect([...state.kept]).toEqual([...state.letIn]);
+
+    const later = world();
+    later.state.loses = 'answer';
+    later.state.silentFor = 3;
+    await expect(later.add(lineTo('203.0.113.7'))).rejects.toThrow(
+      'Paste the same line again',
+    );
+    expect(later.state.kept.size).toBe(1);
+    await expect(later.add(lineTo('203.0.113.7'))).resolves.toBeTruthy();
+    expect([...later.state.kept]).toEqual([...later.state.letIn]);
+    expect(later.state.made).toBe(1);
+  });
+
+  it('keeps no key where the connection broke before the server took it, and the line still works', async () => {
+    const { state, add } = world();
+    state.loses = 'key';
+    await expect(add(lineTo('203.0.113.7'))).rejects.toThrow('Try again');
+    expect(state.kept.size).toBe(0);
+    await expect(add(lineTo('203.0.113.7'))).resolves.toBeTruthy();
+    expect(state.letIn.size).toBe(1);
+  });
 
   it.each([
     ['no protocol', { identity: { geniroId: 'geniro-box', version: '1' } }],

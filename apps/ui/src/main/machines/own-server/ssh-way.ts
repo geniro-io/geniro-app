@@ -8,6 +8,7 @@ import { parseSshAddress, type SshTarget } from '../../../shared/machines';
 import { neutralEnv } from '../../probe-env';
 import { resolveBinary } from '../../resolve-binary';
 import {
+  AnswerLostError,
   MachineError,
   type MachineWay,
   NoAnswerError,
@@ -96,7 +97,7 @@ export class SshWay implements MachineWay {
         } else {
           reject(
             timedOut
-              ? new NoAnswerError(`Nothing answers at ${this.door.address}.`)
+              ? new AnswerLostError(`Nothing answers at ${this.door.address}.`)
               : sshFailure(this.door, code, said()),
           );
         }
@@ -316,6 +317,10 @@ export class KeyRefusedError extends MachineError {}
 /** What answers holds another key than the machine that is meant, so nothing was sent to it. */
 export class OtherHostError extends MachineError {}
 
+/** ssh's own words for a connection that was never made, so nothing was asked of the machine. */
+const NEVER_CONNECTED =
+  /connect to (?:host|address) .+ port \d+: |could not resolve hostname|connection timed out during banner exchange/i;
+
 /** `ssh` ends with 255 for a failure of its own, and with the remote command's code otherwise. */
 export function sshFailure(
   { address, access }: SshDoor,
@@ -364,7 +369,10 @@ export function sshFailure(
           CONNECT_COMMAND,
         );
   }
-  return new NoAnswerError(`Nothing answers at ${address}.`);
+  const Silence = NEVER_CONNECTED.test(stderr)
+    ? NoAnswerError
+    : AnswerLostError;
+  return new Silence(`Nothing answers at ${address}.`);
 }
 
 /** The command as the user can type it: from this Mac through their own ssh, or on the machine itself. */

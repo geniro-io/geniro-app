@@ -13,6 +13,9 @@ export class MachineError extends Error {
 /** Silence, which the machine's state already says in full. */
 export class NoAnswerError extends MachineError {}
 
+/** The connection was there and broke: what was asked of the machine may have been done. */
+export class AnswerLostError extends NoAnswerError {}
+
 /** The machine is known, and not where it is reached from here: only the user can say. */
 export class AddressNeededError extends MachineError {}
 

@@ -136,6 +136,11 @@ function deliveryNote(
         text: 'Not sent — the chat stopped before it took this. Open the chat to send it again.',
         lost: true,
       };
+    case 'unconfirmed':
+      return {
+        text: 'Geniro restarted and cannot confirm the chat took this. Open the chat to check.',
+        lost: true,
+      };
     case 'not-delivered':
       return {
         text: 'Not delivered — the chat no longer waited on this.',

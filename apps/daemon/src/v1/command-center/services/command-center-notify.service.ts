@@ -85,7 +85,7 @@ const RECEIPT_WAIT_MS = 1000;
  * `outcome` says. TWIN PARSER: `deliveryNote` in the renderer's
  * `chats/thread-question-card.tsx`.
  */
-type ThreadAnswerOutcome = 'waiting' | 'delivered' | LostAnswer;
+type ThreadAnswerOutcome = 'waiting' | 'delivered' | 'unconfirmed' | LostAnswer;
 
 /** A thread's open request, relayed as a card in the manager chat. */
 interface Relay {
@@ -433,7 +433,7 @@ export class CommandCenterNotifyService
     }
   }
 
-  /** An answer leaves its thread's record only once an agent has it, or once it stands there as not sent. */
+  /** No row says that an agent took an answer, and one missing from the outbox may never have been written there. */
   private async recordedOutcome({
     threadRunId,
     threadRequestId,
@@ -448,7 +448,7 @@ export class CommandCenterNotifyService
     return held ||
       (await this.itemDao.answerNotSent(threadRunId, threadRequestId))
       ? 'not-sent'
-      : 'delivered';
+      : 'unconfirmed';
   }
 
   /** The request a roster thread still waits on, with no card of this boot answering it yet. */

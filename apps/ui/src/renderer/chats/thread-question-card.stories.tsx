@@ -147,6 +147,10 @@ export const WaitingForTheThread: Story = {
   args: { verdict: true, outcome: 'waiting' },
 };
 
+export const Unconfirmed: Story = {
+  args: { verdict: true, outcome: 'unconfirmed' },
+};
+
 export const NotSent: Story = {
   args: { verdict: true, outcome: 'not-sent' },
 };

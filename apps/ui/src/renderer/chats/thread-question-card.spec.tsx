@@ -563,6 +563,10 @@ describe('a thread question relayed into the manager chat', () => {
 
   it.each([
     ['not-delivered', 'Not delivered — the chat no longer waited on this.'],
+    [
+      'unconfirmed',
+      'Geniro restarted and cannot confirm the chat took this. Open the chat to check.',
+    ],
     ['waiting', 'Not with the chat yet — it goes when its current work ends.'],
     [
       'not-sent',

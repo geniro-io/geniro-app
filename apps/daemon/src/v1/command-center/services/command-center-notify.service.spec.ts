@@ -1847,12 +1847,25 @@ describe('CommandCenterNotifyService', () => {
       );
     };
 
-    it('is closed as delivered when the agent had taken the answer', async () => {
+    it('is closed as unconfirmed when the agent may have taken the answer', async () => {
       await leaveWaiting(THREAD);
       await outbox.accept(THREAD, REQUEST, 'yes');
       await outbox.handedOver(THREAD, [REQUEST]);
 
-      await closedAs({ answer: 'yes', outcome: 'delivered' });
+      await closedAs({ answer: 'yes', outcome: 'unconfirmed' });
+    });
+
+    it('is closed as unconfirmed, never as delivered, when the held answer could not be written down', async () => {
+      const write = vi
+        .spyOn(RunDao.prototype, 'setUndeliveredAnswers')
+        .mockRejectedValueOnce(new Error('database is locked'));
+      await leaveWaiting(THREAD);
+      await outbox.accept(THREAD, REQUEST, 'yes');
+      expect(write).toHaveBeenCalledOnce();
+      write.mockRestore();
+      service = makeService();
+
+      await closedAs({ answer: 'yes', outcome: 'unconfirmed' });
     });
 
     it('is closed as not sent while the thread still holds the answer', async () => {

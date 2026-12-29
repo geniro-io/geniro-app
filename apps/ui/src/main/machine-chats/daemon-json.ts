@@ -2,6 +2,9 @@ import type { DaemonHandle } from '../../shared/contracts';
 
 const TIMEOUT_MS = 30_000;
 
+/** TWIN: `MAIN_TOKEN_HEADER` in `apps/daemon/src/auth/main-only.guard.ts`. */
+export const MAIN_TOKEN_HEADER = 'x-geniro-main';
+
 /** The daemon's JSON answer; throws its own words when it refused. */
 export async function askDaemon(
   handle: DaemonHandle,

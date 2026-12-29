@@ -9,7 +9,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import { MainOnlyGuard } from '../../../auth/main-only.guard';
 import type { MachinePlaces } from '../../machines/machines.types';
 import { MachineLinks } from '../../machines/services/machine-links.service';
 import {
@@ -31,9 +31,9 @@ export class MachinesController {
     return this.links.places();
   }
 
-  /** Electron main's word on which machines answer and how to reach them. */
+  /** Electron main's word on which machines answer and how to reach them. The user's sign-ins go where it says. */
   @Put('links')
-  @UseGuards(DesktopOnlyGuard)
+  @UseGuards(MainOnlyGuard)
   @HttpCode(200)
   @ApiOperation({ operationId: 'setMachineLinks' })
   @ZodResponse({ status: 200, type: MachinePlacesDto })

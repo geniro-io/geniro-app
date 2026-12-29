@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { DaemonHandle } from '../shared/contracts';
 import type { GitIdentity, MachineLink } from '../shared/machines';
 import { DaemonConfigPush, PUSH_TIMEOUT_MS } from './daemon-config-push';
+import { MAIN_TOKEN_HEADER } from './machine-chats/daemon-json';
 
 /**
  * Hands the daemon the user's machines that chats can run on
@@ -19,6 +20,7 @@ export interface MachineLinksConfig {
 
 export class MachineLinksPush extends DaemonConfigPush<MachineLinksConfig> {
   constructor(
+    mainToken: () => string | null,
     report: (message: string) => void,
     fetchImpl: typeof fetch = fetch,
   ) {
@@ -27,6 +29,13 @@ export class MachineLinksPush extends DaemonConfigPush<MachineLinksConfig> {
         path: '/v1/machines/links',
         what: 'the list of machines',
         untilSaved: 'chats on them wait until it is sent again',
+        proof: () => {
+          const token = mainToken();
+          if (token === null) {
+            throw new Error('it is still starting');
+          }
+          return { [MAIN_TOKEN_HEADER]: token };
+        },
       },
       report,
       fetchImpl,

@@ -340,6 +340,26 @@ describe('MachineSetup', () => {
     expect(servers.get('two')!.held).toBe('word-1');
   });
 
+  it('gives nothing to another Geniro that took the place of the one it was made for', async () => {
+    connect('one');
+    await settled('one');
+    browser.mockImplementation(async () => {
+      links.set({
+        machines: links
+          .all()
+          .map((link) => ({ ...link, geniroId: 'geniro-other' })),
+        gitIdentity: null,
+      });
+    });
+    setup.press('one', { row: 'claude', kind: 'grant' });
+    await vi.waitFor(() =>
+      expect(rows('one').claude!.note).toBe(
+        'Another Geniro answers as one now, so nothing was given to it.',
+      ),
+    );
+    expect(servers.get('one')!.given).toBe(0);
+  });
+
   it('asks again when a server is refused, and gives the new one to all', async () => {
     login.word = 'spent';
     connect('one', 'two');

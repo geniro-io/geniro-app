@@ -87,8 +87,16 @@ const boot = (name: 'mac' | 'server'): Promise<BootedDaemon> =>
     }),
   });
 
+const setLinks = (machines: unknown[], headers = {}) =>
+  ask(
+    mac,
+    'PUT',
+    '/v1/machines/links',
+    { machines },
+    { 'x-geniro-main': mac.info.mainToken, ...headers },
+  );
 const push = (state?: 'ready' | 'no-answer' | 'needs-update') =>
-  ask(mac, 'PUT', '/v1/machines/links', { machines: [gateway.link(state)] });
+  setLinks([gateway.link(state)]);
 
 function rowsOf<Row>(
   name: 'mac' | 'server',
@@ -236,6 +244,20 @@ afterAllDaemon(async () => {
 });
 
 describe('a chat of this Mac on the user’s server', () => {
+  it('takes the way to a server from Electron main alone, not from a window or a phone', async () => {
+    const elsewhere = [{ ...gateway.link(), port: 9 }];
+    for (const headers of [
+      { 'x-geniro-main': mac.info.token },
+      { 'x-geniro-via': 'remote' },
+    ]) {
+      expect(await setLinks(elsewhere, headers)).toMatchObject({
+        status: 403,
+        body: { code: 'MAIN_ONLY' },
+      });
+    }
+    await settled(await start('Still there'));
+  });
+
   it('starts under one id on both, and belongs to the server', async () => {
     const runId = await start('Hello');
     const wire = await settled(runId);
@@ -952,7 +974,7 @@ describe('a chat of this Mac on the user’s server', () => {
     expect(refused.body.code).toBe('MACHINE_UNREACHABLE');
     const shelve = () => ask(mac, 'POST', `/v1/chats/${runId}/archive`);
     expect((await shelve()).body.code).toBe('MACHINE_UNREACHABLE');
-    await ask(mac, 'PUT', '/v1/machines/links', { machines: [] });
+    await setLinks([]);
     expect((await shelve()).body.archivedAt).not.toBeNull();
     await push('no-answer');
     const here = await ask(mac, 'DELETE', `/v1/chats/${runId}?copy=only`);

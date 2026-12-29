@@ -605,7 +605,7 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
             { ...ask, renew },
           ),
         );
-        await this.client.json(link, {
+        await this.client.json(this.sameMachine(link), {
           method: 'PUT',
           path: `/v1/machine-intake/logins/${login.id}`,
           body: { grant },
@@ -799,6 +799,17 @@ export class MachineSetup implements OnApplicationBootstrap, OnModuleDestroy {
         guest: false,
       }),
     );
+  }
+
+  /** The machine a sign-in was made for, as it is reached now: a browser trip is long enough for another to stand in its place. */
+  private sameMachine({ id, geniroId, name }: OpenLink): OpenLink {
+    const now = this.links.require(id, name);
+    if (now.geniroId !== geniroId) {
+      throw new Error(
+        `Another Geniro answers as ${name} now, so nothing was given to it.`,
+      );
+    }
+    return now;
   }
 
   /** A machine that went silent ends the whole run; anything else is one step's failure. */

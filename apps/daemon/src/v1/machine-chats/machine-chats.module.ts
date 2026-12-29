@@ -6,6 +6,7 @@ import {
 import { APP_INTERCEPTOR } from '@nestjs/core';
 
 import { DesktopOnlyGuard } from '../../auth/desktop-only.guard';
+import { MainOnlyGuard } from '../../auth/main-only.guard';
 import { AgentsModule } from '../agents/agents.module';
 import { MachinesModule } from '../machines/machines.module';
 import { MachineLinks } from '../machines/services/machine-links.service';
@@ -29,6 +30,7 @@ import { MachineStartsService } from './services/machine-starts.service';
   controllers: [MachinesController, MachineExchangeController],
   providers: [
     DesktopOnlyGuard,
+    MainOnlyGuard,
     MachineCopyDao,
     MachineStartDao,
     MachineExchangeService,

@@ -278,11 +278,14 @@ const machineWindows = new MachineWindows({
   },
 });
 
-const machineLinksPush = new MachineLinksPush((message) => {
-  void reportMainLog(supervisor.getHandle(), 'warn', message, {
-    source: 'machines',
-  });
-});
+const machineLinksPush = new MachineLinksPush(
+  () => supervisor.mainToken(),
+  (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'machines',
+    });
+  },
+);
 /** How this Mac is named in a machine's list of those it lets in. */
 const DEVICE_LABEL = `Geniro on ${hostname().replace(/\.local$/, '')}`;
 const machineKeyring = daemonKeyring(supervisor);

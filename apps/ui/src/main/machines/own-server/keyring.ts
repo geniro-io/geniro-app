@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
 import type { DaemonHandle } from '../../../shared/contracts';
-import { askDaemon } from '../../machine-chats/daemon-json';
+import { askDaemon, MAIN_TOKEN_HEADER } from '../../machine-chats/daemon-json';
 import { MachineError } from '../machine-way';
 
 /** TWIN: `MachineKeySchema` in `apps/daemon/src/v1/machine-keys/machine-keys.types.ts`. */
@@ -18,9 +18,6 @@ const agentSchema = z.object({
   id: z.uuid(),
   socket: z.string().regex(/^\/[^"\n]+$/),
 });
-
-/** TWIN: `MAIN_TOKEN_HEADER` in `apps/daemon/src/auth/main-only.guard.ts`. */
-const MAIN_TOKEN_HEADER = 'x-geniro-main';
 
 /** A key kept in the Keychain, by its name, or one that is kept nowhere. */
 export type KeyToLoad = { id: string } | { once: string };

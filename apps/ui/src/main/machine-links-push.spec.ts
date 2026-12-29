@@ -1,10 +1,34 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
-import { askMachinePlaces } from './machine-links-push';
+import { askMachinePlaces, MachineLinksPush } from './machine-links-push';
 
 const HANDLE = { host: '127.0.0.1', port: 4100, token: 't' } as DaemonHandle;
 const place = { location: 'machine:box', state: 'needs-update' };
+
+it('tells the daemon with the word of main alone, and waits for it', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let token: string | null = null;
+  const fetchImpl = vi.fn<typeof fetch>(async () => new Response('{}'));
+  const push = new MachineLinksPush(() => token, vi.fn(), fetchImpl);
+
+  expect(await push.push(HANDLE, { machines: [], gitIdentity: null })).toBe(
+    false,
+  );
+  expect(fetchImpl).not.toHaveBeenCalled();
+  token = 'main-tok';
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(fetchImpl).toHaveBeenCalledWith(
+    'http://127.0.0.1:4100/v1/machines/links',
+    expect.objectContaining({
+      headers: expect.objectContaining({
+        authorization: 'Bearer t',
+        'x-geniro-main': 'main-tok',
+      }) as unknown,
+    }),
+  );
+});
 
 it('reads what the daemon says of each machine, with its token', async () => {
   const fetchImpl = vi.fn<typeof fetch>(async () =>

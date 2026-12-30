@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { io } from 'socket.io-client';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withHeartbeatLimit } from '../../../vitest.test-limit';
 import {
@@ -277,6 +277,18 @@ afterAllDaemon(async () => {
   door.close();
   await Promise.all([stopDaemon(mac.child), stopDaemon(server.child)]);
   rmSync(root, { recursive: true, force: true });
+});
+
+afterEach(async () => {
+  if (gateway.facts !== null) {
+    gateway.facts = null;
+    await push('no-answer');
+    await push();
+    await vi.waitFor(async () => {
+      const { body } = await ask(mac, 'GET', '/v1/machines');
+      expect(body.machines[0].state).toBe('ready');
+    });
+  }
 });
 
 describe('a chat of this Mac on the user’s server', () => {

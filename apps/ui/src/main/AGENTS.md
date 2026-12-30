@@ -119,7 +119,7 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 - A release without `SHA256SUMS.txt` is refused.
 - Every `rm` runs inside `withoutAsar`: under Electron `fs.rm` walks into an `app.asar` and never returns. `sweepUpdateDebris` matches only the names this code writes.
 - Channels: every profile is on Stable until the user picks Beta; pre-releases only on Beta, ordered by semver. An app running a beta takes a stable only when its `release.json` names a contained beta at or above its own version; otherwise it stays (`heldBeta`) and never installs an older version.
-- When the API's anonymous limit is spent, the check reads the latest release's checksum file off `github.com`.
+- When the API's anonymous limit is spent, the check reads `github.com` instead: on Stable the latest release's checksum file, on Beta the tag feed (`releases.atom`). That feed also lists tags whose release is a draft or was deleted, so a version counts only once its own `SHA256SUMS.txt` answers, and a feed that settles nothing keeps the refusal.
 - An automatic check that fails is silent but for `lastFailure`; only a pressed check turns the phase to `error`. A failure is classified once (`shared/update-failure.ts`).
 - `canInstall` is asked of the filesystem on each use; a translocated, read-only or other-account install gets the `brew upgrade` sentence.
 

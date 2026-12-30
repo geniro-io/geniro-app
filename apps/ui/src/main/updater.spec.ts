@@ -341,25 +341,157 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
     });
   });
 
-  it('keeps the refusal on Beta rather than calling a beta it cannot see up to date', async () => {
-    for (const current of ['1.4.0', '1.5.0-beta.2', '1.4.0-beta.2']) {
-      limited();
-      expect(
-        await fetchLatestRelease({ channel: 'beta', current }),
-        current,
-      ).toMatchObject({
+  describe('on Beta', () => {
+    const BETA = '1.452.0-beta.7';
+
+    /** The API refused; the tag feed and each release's own files answer. */
+    function limitedOnBeta({
+      tags,
+      files = {},
+      feedStatus = 200,
+      brokenFiles = [],
+    }: {
+      tags: string[];
+      /** What each version with uploaded files contains (`release.json`), null for a beta. */
+      files?: Record<string, string | null>;
+      feedStatus?: number;
+      brokenFiles?: string[];
+    }): string[] {
+      const asked: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          asked.push(url);
+          if (url.startsWith('https://api.github.com/')) {
+            return Promise.resolve(new Response('limit', { status: 403 }));
+          }
+          if (url === `${REPO}.atom`) {
+            const entries = tags.map(
+              (tag) =>
+                `<entry><id>tag:github.com,2008:Repository/1283692483/${tag}</id><title>${tag}: fix(app): x</title><content type="html">&lt;id&gt;tag:github.com,2008:Repository/1/v9.9.9&lt;/id&gt;</content></entry>`,
+            );
+            return Promise.resolve(
+              new Response(
+                `<feed><id>tag:github.com,2008:${REPO}</id>${entries.join('')}</feed>`,
+                { status: feedStatus },
+              ),
+            );
+          }
+          const [, version = '', name] =
+            /\/download\/v([^/]+)\/([^/]+)$/.exec(url) ?? [];
+          if (brokenFiles.includes(version)) {
+            return Promise.resolve(new Response('busy', { status: 503 }));
+          }
+          const contains = files[version];
+          if (contains === undefined) {
+            return Promise.resolve(new Response('no', { status: 404 }));
+          }
+          return Promise.resolve(
+            name === 'release.json'
+              ? new Response(JSON.stringify({ containsBeta: contains }))
+              : new Response(
+                  `${DIGEST}  Geniro-${version}-arm64.dmg\n${DIGEST}  Geniro-${version}-arm64-mac.zip\n`,
+                ),
+          );
+        }),
+      );
+      return asked;
+    }
+
+    const check = (current: string) =>
+      fetchLatestRelease({ channel: 'beta', current });
+
+    it('says up to date when the feed names nothing newer', async () => {
+      const asked = limitedOnBeta({
+        tags: ['v1.452.0-beta.7', 'v1.452.0-beta.6', 'v1.451.1'],
+      });
+
+      expect(await check(BETA)).toMatchObject({
+        ok: true,
+        release: null,
+        heldBeta: null,
+      });
+      expect(asked).toHaveLength(2);
+    });
+
+    it('offers the newest beta by version, with its files', async () => {
+      limitedOnBeta({
+        tags: ['v1.452.0-beta.9', 'v1.452.0-beta.10', 'v1.452.0-beta.7'],
+        files: { '1.452.0-beta.9': null, '1.452.0-beta.10': null },
+      });
+
+      const folder = `${REPO}/download/v1.452.0-beta.10`;
+      expect(await check(BETA)).toEqual({
+        ok: true,
+        published: '1.452.0-beta.10',
+        heldBeta: null,
+        release: {
+          version: '1.452.0-beta.10',
+          zip: {
+            name: 'Geniro-1.452.0-beta.10-arm64-mac.zip',
+            url: `${folder}/Geniro-1.452.0-beta.10-arm64-mac.zip`,
+            size: null,
+          },
+          checksums: {
+            name: 'SHA256SUMS.txt',
+            url: `${folder}/SHA256SUMS.txt`,
+            size: null,
+          },
+        },
+      });
+    });
+
+    it('passes over a tag whose release has no files, and never calls it published', async () => {
+      limitedOnBeta({
+        tags: ['v1.452.0-beta.9', 'v1.452.0-beta.8', 'v1.452.0-beta.7'],
+        files: { '1.452.0-beta.8': null },
+      });
+      expect(await check(BETA)).toMatchObject({
+        ok: true,
+        release: { version: '1.452.0-beta.8' },
+        published: '1.452.0-beta.8',
+      });
+
+      limitedOnBeta({ tags: ['v1.452.0-beta.8', 'v1.452.0-beta.7'] });
+      expect(await check(BETA)).toMatchObject({
+        ok: true,
+        release: null,
+        published: '1.452.0-beta.7',
+      });
+    });
+
+    it('takes a stable only when it contains the running beta', async () => {
+      const tags = ['v1.452.0', 'v1.452.0-beta.7'];
+
+      limitedOnBeta({ tags, files: { '1.452.0': '1.452.0-beta.7' } });
+      expect(await check(BETA)).toMatchObject({
+        ok: true,
+        release: { version: '1.452.0' },
+      });
+
+      limitedOnBeta({ tags, files: { '1.452.0': '1.452.0-beta.6' } });
+      expect(await check(BETA)).toMatchObject({ ok: true, release: null });
+    });
+
+    it.each([
+      ['the feed refuses too', { tags: [`v${BETA}`], feedStatus: 429 }],
+      ['the feed names no version', { tags: ['search-model-1'] }],
+      ['every tag is newer and none has files', { tags: ['v1.452.0-beta.8'] }],
+      [
+        'the files of a newer tag cannot be read',
+        {
+          tags: ['v1.452.0-beta.8', `v${BETA}`],
+          brokenFiles: ['1.452.0-beta.8'],
+        },
+      ],
+    ])('keeps the refusal when %s', async (_what, given) => {
+      limitedOnBeta(given);
+
+      expect(await check(BETA)).toMatchObject({
         ok: false,
         cause: expect.objectContaining({ status: 403 }),
       });
-    }
-  });
-
-  it('still offers Beta a stable newer than the running version', async () => {
-    limited();
-
-    expect(
-      await fetchLatestRelease({ channel: 'beta', current: '1.3.0' }),
-    ).toMatchObject({ ok: true, release: { version: '1.4.0' } });
+    });
   });
 
   it.each([403, 429])(

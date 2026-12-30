@@ -2,7 +2,7 @@
 
 **Changed 2026-12-27.** These replace what the steps below say about the same things:
 
-- Navigation: five sections on the rail and in the phone's tabs: Chats, Tasks (Tasks, Initiatives, Scheduled), Projects, Agents (Agents, Teams, Knowledge, Connections), Settings (with Usage). No More page. The pages of a section are rows under it in the main menu, which the owner opens and folds (owner, 2026-12-29; "The main menu" after step 7); on a phone they are tabs.
+- Navigation: five sections on the rail and in the phone's tabs: Chats, Tasks (Tasks, Initiatives, Scheduled), Projects, Agents (Agents, Teams, Knowledge, Connections), Settings (with Usage). No More page. The pages of a section are rows under it in the main menu, which the owner opens and folds (owner, 2026-12-29; "The main menu" after step 7), and tabs under the header of each of those pages, on every client (owner, 2026-12-30).
 - The left column of Chats and Settings can be put away, and the main menu folds to the 64px rail, which opens it over the page on a tap or on →.
 - Names on screen: Needs you (Inbox), Connections (MCP servers), Agent apps (CLIs), Usage (Stats), Saved prompts (Fast actions), Initiative (Epic), Later (Backlog), Phone access (Remote access).
 - Settings (replaces Step 11's pages): Notifications is a page of its own, Search is part of Knowledge and search, Memory has no tabs and holds Learn from finished chats as a page inside it, and a row is a name, one line and a control. On a phone Voice, Storage and Sharing are one line, and a row only the Mac can change shows its value and "On your Mac".
@@ -491,6 +491,7 @@ The team's defaults, which the owner was told about and has not decided:
 - **Touch and keyboard:** a tap opens it and a tap on a row goes there; → on a tile opens it for the keyboard.
 - **Counts** stand once: on the page's row, and on a folded section for what it hides.
 - **Keyboard:** Tab walks every row, Enter and Space press, → opens a section, ← folds it, and ← on a page goes to its section.
+- **Tabs in the header** (owner, 2026-12-30): every page of Tasks and Agents also draws its section's pages as tabs under its header, at every width and whether the menu is folded or not. A task's, an initiative's, a schedule's, a team's or a document's page keeps its breadcrumb and has no tabs.
 
 ## Step 8 — Projects (decided 2026-11-29)
 

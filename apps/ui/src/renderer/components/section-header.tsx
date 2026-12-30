@@ -11,8 +11,8 @@ export const SECTION_HEADER_COLUMN =
   'w-full pr-[14px] pl-[20px] max-sm:px-[16px]';
 
 /**
- * The header of a page that is one of several in its section: the page's name.
- * A phone draws the section's name and the tabs under it.
+ * The header of a page that is one of several in its section: the section's
+ * name and the tabs of its pages under it, at every width.
  */
 export function SectionHeader({
   view,
@@ -45,7 +45,8 @@ export function SectionHeader({
         </header>
       ) : (
         <PageHeader
-          title={navItem(phone ? sectionOf(view) : view).label}
+          title={navItem(sectionOf(view)).label}
+          underlined={false}
           column={SECTION_HEADER_COLUMN}
           actions={actions}
           actionsGiveWay={actionsGiveWay}
@@ -53,7 +54,7 @@ export function SectionHeader({
           cameFrom={cameFrom}
         />
       )}
-      {phone ? <SectionTabs view={view} /> : null}
+      <SectionTabs view={view} />
     </>
   );
 }

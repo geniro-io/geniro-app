@@ -26,7 +26,11 @@ it('keeps the page’s name, and the pages beside it, while one page is still be
     ),
   );
 
-  expect(container.querySelector('header')?.textContent).toContain('Teams');
+  expect(container.querySelector('header')?.textContent).toContain('Agents');
+  expect(
+    container.querySelector('[data-section-tab][aria-current="page"]')
+      ?.textContent,
+  ).toBe('Teams');
   expect(container.textContent).toContain('Board');
   act(() => root.unmount());
 });

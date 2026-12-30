@@ -600,11 +600,13 @@ export class RunDao extends BaseDao<Run> {
   async teamAnalysisFacts(
     slug: string,
     txEm?: EntityManager,
-  ): Promise<Pick<Run, 'id' | 'status' | 'archivedAt' | 'analysisRuns'>[]> {
+  ): Promise<
+    Pick<Run, 'id' | 'createdAt' | 'status' | 'archivedAt' | 'analysisRuns'>[]
+  > {
     return this.getRepo(txEm).find(
       { analysisTeamSlug: slug },
       {
-        fields: ['id', 'status', 'archivedAt', 'analysisRuns'],
+        fields: ['id', 'createdAt', 'status', 'archivedAt', 'analysisRuns'],
         orderBy: { createdAt: 'desc' },
         disableIdentityMap: true,
       },

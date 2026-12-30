@@ -41,6 +41,7 @@ const WINDOW_DAYS = 30;
 /** One analysis chat of a team that still exists. */
 export interface TeamAnalysisChat {
   runId: string;
+  startedAt: Date;
   status: RunStatus;
   archivedAt: Date | null;
   /** How many chats it was started on. */
@@ -67,6 +68,8 @@ export interface TeamImprovementsInput {
   recommendations: readonly TeamRecommendationRow[];
   /** The analyses of that team that still exist, newest first. */
   analyses: readonly TeamAnalysisChat[];
+  /** When each analysis that ever filed a card started, a deleted one too. */
+  analysisStarts: ReadonlyMap<string, Date>;
 }
 
 interface AcceptedChat {
@@ -291,16 +294,17 @@ function lastCardOf(
 /**
  * Where the team's newest analysis stands and what on its card still waits for
  * an answer. An earlier analysis continued since files a later card and takes
- * nothing from the newest one's; a newer one deleted since still ends the card
- * before it.
+ * nothing from the newest one's, deleted or not; one started after it and
+ * deleted since still ends its card.
  */
 export function suggestedBy({
   recommendations,
   analyses,
-}: Pick<TeamImprovementsInput, 'recommendations' | 'analyses'>): Pick<
-  TeamImprovementsWire,
-  'analysis' | 'suggestions'
-> & {
+  analysisStarts,
+}: Pick<
+  TeamImprovementsInput,
+  'recommendations' | 'analyses' | 'analysisStarts'
+>): Pick<TeamImprovementsWire, 'analysis' | 'suggestions'> & {
   /** When any analysis, a deleted one too, last filed a card. */
   lastFiledAt: Date | null;
 } {
@@ -312,11 +316,11 @@ export function suggestedBy({
   );
   const cardAt = card[0]?.filedAt ?? null;
   const live = new Set(analyses.map((chat) => chat.runId));
-  const followed = filed.some(
-    (row) =>
-      cardAt !== null &&
-      !live.has(row.chatRunId) &&
-      row.filedAt.getTime() > cardAt.getTime(),
+  const followed = [...analysisStarts].some(
+    ([runId, startedAt]) =>
+      newest !== null &&
+      !live.has(runId) &&
+      startedAt.getTime() > newest.startedAt.getTime(),
   );
   const cardApplied = card.some((row) => row.selectedAt !== null);
   const waiting = card.filter(

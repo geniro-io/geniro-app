@@ -1804,6 +1804,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       teamAnalyses.set('dev-team', [
         {
           id: 'analysis',
+          createdAt: at(26),
           status: 'completed',
           archivedAt: null,
           analysisRuns: null,
@@ -1829,6 +1830,17 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         now: { sentBack: { whole: 2 } },
         since: { chats: 2 },
       });
+
+      const waitingBeside = async (started: Date) => {
+        const chatRunId = `gone-${started.getTime()}`;
+        await activityDao.insertThreadOnce(chatRunId, started);
+        await recommendations.file([
+          { ...waiting, chatRunId, filedAt: at(29) },
+        ]);
+        return (await service.figures('dev-team')).waitingSuggestions;
+      };
+      expect(await waitingBeside(at(25))).toBe(1);
+      expect(await waitingBeside(at(27))).toBe(0);
     });
 
     it('says a period is active when only an old chat’s tool finished in it, and quiet when nothing did', async () => {

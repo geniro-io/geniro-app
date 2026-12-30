@@ -171,8 +171,9 @@ function applied(chatRunId: string, at: Date, title: string) {
 function analysis(
   runId: string,
   status: TeamAnalysisChat['status'] = 'completed',
+  startedAt = daysAgo(20),
 ): TeamAnalysisChat {
-  return { runId, status, archivedAt: null, chats: 20 };
+  return { runId, startedAt, status, archivedAt: null, chats: 20 };
 }
 
 /** Takes the outcomes as the ledger holds them, a row for each chat. */
@@ -196,6 +197,7 @@ function fold({
     goals: [],
     recommendations: [],
     analyses: [],
+    analysisStarts: new Map(),
     ...input,
   });
 }
@@ -399,7 +401,15 @@ describe('foldTeamImprovements', () => {
       const of = (
         recommendations: TeamRecommendationRow[],
         live: TeamAnalysisChat[] = analyses,
-      ) => fold({ recommendations, analyses: live });
+      ) =>
+        fold({
+          recommendations,
+          analyses: live,
+          analysisStarts: new Map([
+            ['older', daysAgo(20)],
+            ['newest', filedAt],
+          ]),
+        });
 
       const waiting = of(card);
       expect(waiting.analysis).toMatchObject({
@@ -458,6 +468,44 @@ describe('foldTeamImprovements', () => {
         'Test the empty state',
       ]);
       expect(since).toMatchObject({ at: continuedAt.toISOString(), chats: 0 });
+    });
+
+    it('keeps the newest analysis’s suggestions when an earlier one, continued after it, is deleted', () => {
+      const { analysis: state, suggestions } = fold({
+        recommendations: [
+          suggestion('older', daysAgo(20)),
+          suggestion('newest', filedAt, { title: 'Test the empty state' }),
+          suggestion('older', daysAgo(1), { cardSeq: 9 }),
+        ],
+        analyses: [analysis('newest', 'completed', filedAt)],
+        analysisStarts: new Map([
+          ['older', daysAgo(20)],
+          ['newest', filedAt],
+        ]),
+      });
+
+      expect(state).toMatchObject({ state: 'waiting', runId: 'newest' });
+      expect(suggestions.map(({ title }) => title)).toEqual([
+        'Test the empty state',
+      ]);
+    });
+
+    it('does not bring an earlier card back once the analysis started after it is deleted, whichever filed last', () => {
+      const { analysis: state, suggestions } = fold({
+        recommendations: [
+          suggestion('older', daysAgo(20)),
+          suggestion('newest', filedAt),
+          suggestion('older', daysAgo(1), { cardSeq: 9 }),
+        ],
+        analyses: [analysis('older')],
+        analysisStarts: new Map([
+          ['older', daysAgo(20)],
+          ['newest', filedAt],
+        ]),
+      });
+
+      expect(state.state).toBe('idle');
+      expect(suggestions).toEqual([]);
     });
 
     it('puts the old card out as soon as a new analysis starts, and leaves it out when that one files nothing', () => {

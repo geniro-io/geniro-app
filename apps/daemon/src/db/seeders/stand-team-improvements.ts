@@ -15,6 +15,7 @@ import {
   add,
   clearTeamHistory,
   insertRows,
+  recordTeamVersions,
   type Rows,
   type SeededWorker,
   teamHistoryRows,
@@ -655,6 +656,7 @@ export async function writeTeamImprovements(
     chatRunId: { $like: `${history.runPrefix}%` },
   });
   const rows: Rows = new Map();
+  await recordTeamVersions(em, history, now);
   teamHistoryRows(rows, history, now);
   specialPullRequests(rows, slug, now);
   for (const analysis of ANALYSES) {

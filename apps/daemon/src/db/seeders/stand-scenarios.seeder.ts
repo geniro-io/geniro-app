@@ -4675,7 +4675,7 @@ function writePoolFigures(em: EntityManager, cwd: string): void {
 
 const ANALYSIS_TEAM_ID = 'stand-analysis-team';
 
-const ANALYSIS_TEAM = TeamSchema.parse({
+export const ANALYSIS_TEAM = TeamSchema.parse({
   name: 'Analysis team',
   members: [
     {

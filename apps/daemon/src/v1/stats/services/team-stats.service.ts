@@ -277,11 +277,27 @@ export class TeamStatsService {
   private async analysesOf(
     slug: string,
     em: EntityManager,
-  ): Promise<Pick<TeamImprovementsInput, 'recommendations' | 'analyses'>> {
+  ): Promise<
+    Pick<
+      TeamImprovementsInput,
+      'recommendations' | 'analyses' | 'analysisStarts'
+    >
+  > {
+    const recommendations = await this.recommendations.rowsOf(slug, em);
+    const filedBy = new Set(
+      recommendations
+        .filter((row) => row.chatKind === 'analysis')
+        .map((row) => row.chatRunId),
+    );
+    const threads = await this.activityDao.threadRowsByRuns([...filedBy], em);
     return {
-      recommendations: await this.recommendations.rowsOf(slug, em),
+      recommendations,
+      analysisStarts: new Map(
+        [...threads].map(([runId, { occurredAt }]) => [runId, occurredAt]),
+      ),
       analyses: (await this.runDao.teamAnalysisFacts(slug, em)).map((run) => ({
         runId: run.id,
+        startedAt: run.createdAt,
         status: run.status,
         archivedAt: run.archivedAt,
         chats: readAnalysedRuns(run.analysisRuns).length,

@@ -175,14 +175,10 @@ export async function insertRows(em: EntityManager, rows: Rows): Promise<void> {
   }
 }
 
-/** Takes away what an earlier seed left in the ledgers under this prefix and the versions it writes, and nothing else. */
+/** Takes away what an earlier seed left in the ledgers under this prefix, and nothing else. */
 export async function clearTeamHistory(
   em: EntityManager,
-  {
-    slug,
-    runPrefix,
-    versions,
-  }: Pick<TeamHistorySeed, 'slug' | 'runPrefix' | 'versions'>,
+  { runPrefix }: Pick<TeamHistorySeed, 'runPrefix'>,
 ): Promise<void> {
   const ownRuns = { runId: { $like: `${runPrefix}%` } };
   const keptByRun: EntityName<{ runId: string }>[] = [
@@ -195,10 +191,26 @@ export async function clearTeamHistory(
   for (const entity of keptByRun) {
     await em.nativeDelete(entity, ownRuns);
   }
-  await em.nativeDelete(TeamVersion, {
-    slug,
-    version: { $in: versions.map(({ team }) => teamVersionOf(team)) },
-  });
+}
+
+/** Records the versions the history ran; one the registry already holds, whoever recorded it, stays as it is. */
+export async function recordTeamVersions(
+  em: EntityManager,
+  { slug, versions }: Pick<TeamHistorySeed, 'slug' | 'versions'>,
+  now: number,
+): Promise<void> {
+  await em.upsertMany(
+    TeamVersion,
+    versions.map(({ since, team }) => ({
+      slug,
+      version: teamVersionOf(team),
+      graph: canonicalGraphJson(canonicalGraphOf(team)),
+      firstSeenAt: new Date(now - since * 86_400_000),
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
+    })),
+    { onConflictAction: 'ignore', disableIdentityMap: true },
+  );
 }
 
 /**
@@ -211,20 +223,12 @@ export function teamHistoryRows(
   history: TeamHistorySeed,
   now: number,
 ): number {
-  const { slug, runPrefix, days } = history;
+  const { runPrefix, days } = history;
   const random = randomFrom(20_261_230);
   const versions = history.versions.map(({ since, team }) => ({
     since,
     version: teamVersionOf(team),
   }));
-  for (const { since, team } of history.versions) {
-    add(rows, TeamVersion, {
-      slug,
-      version: teamVersionOf(team),
-      graph: canonicalGraphJson(canonicalGraphOf(team)),
-      firstSeenAt: new Date(now - since * 86_400_000),
-    });
-  }
   let run = 0;
   for (let daysAgo = days; daysAgo >= 0; daysAgo -= 1) {
     const day = new Date(now);
@@ -259,6 +263,7 @@ export async function writeTeamResults(em: EntityManager): Promise<void> {
   await em.nativeDelete(MemberAssessmentRecord, { slug: RESULTS_TEAM_ID });
   const now = Date.now();
   const rows: Rows = new Map();
+  await recordTeamVersions(em, RESULTS_HISTORY, now);
   const run = teamHistoryRows(rows, RESULTS_HISTORY, now);
   for (const [index, member] of RESULTS_TEAM.members.entries()) {
     add(rows, MemberAssessmentRecord, {

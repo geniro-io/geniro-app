@@ -37,7 +37,6 @@ import { McpServerRow } from './mcp-server-row';
 import { McpSignInPanel } from './mcp-sign-in-panel';
 import { McpTurnOnDialog } from './mcp-turn-on-dialog';
 import { type QuickFilter, QuickFilters } from './quick-filters';
-import { useHeldPlaces } from './use-held-places';
 import { SearchField, useSearchQuery } from './search-panel';
 import { SettingsList } from './settings-panel';
 import { Button } from './ui/button';
@@ -46,6 +45,7 @@ import { Menu } from './ui/menu';
 import { Switch } from './ui/switch';
 import { PHONE_TOUCH_TILE_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
+import { useHeldPlaces } from './use-held-places';
 import type { McpSignInClient } from './use-mcp-sign-in';
 
 /** A CLI server that copies a Geniro server: the Geniro server, the CLI's copy, and whether the CLI keeps it on. */

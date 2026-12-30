@@ -63,8 +63,8 @@ export function useHeldPlaces<Place>(
       },
       onClickCapture: (event) => {
         const target = event.target instanceof Element ? event.target : null;
-        const id = target?.closest<HTMLElement>('[data-server-id]')?.dataset
-          .serverId;
+        const id =
+          target?.closest<HTMLElement>('[data-server-id]')?.dataset.serverId;
         const place = id === undefined ? undefined : placeOf(id);
         if (id === undefined || place === undefined) {
           return;

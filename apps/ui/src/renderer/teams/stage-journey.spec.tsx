@@ -150,11 +150,14 @@ describe('StageJourney', () => {
 
     expect(
       [...container.querySelectorAll('[data-slot="stage-card"]')].map(
-        (row) => row.querySelector('[data-slot="chain-node"]')!.textContent +
+        (row) =>
+          row.querySelector('[data-slot="chain-node"]')!.textContent +
           row.getAttribute('data-stage-id'),
       ),
     ).toEqual(['1triage', '2build', '3answer', '4close']);
-    expect(stageRow('triage').textContent).toContain('then 2 build or 3 answer');
+    expect(stageRow('triage').textContent).toContain(
+      'then 2 build or 3 answer',
+    );
   });
 
   it('branches a fork’s alternatives off the rail and keeps the stages around them on it', () => {

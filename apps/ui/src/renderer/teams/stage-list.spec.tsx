@@ -95,7 +95,12 @@ describe('StageList', () => {
 
   it('numbers the rows in the order they stand, whatever leads to what', () => {
     draw([
-      { id: 'triage', title: 'Triage', goal: 'Routed', next: ['build', 'answer'] },
+      {
+        id: 'triage',
+        title: 'Triage',
+        goal: 'Routed',
+        next: ['build', 'answer'],
+      },
       { id: 'build', title: 'Build', goal: 'Built', next: ['review'] },
       {
         id: 'answer',

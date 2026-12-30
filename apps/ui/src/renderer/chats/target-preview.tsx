@@ -8,8 +8,8 @@ import { cn } from '../components/ui/utils';
 import { ValueRowFact, ValueRows } from '../components/ui/value-row';
 import type { DaemonApis } from '../daemon-api';
 import { approvalWords, connectionsWords } from '../teams/member-words';
-import { configDirName } from './settings-attention';
 import { MarkdownContent } from './markdown-content';
+import { configDirName } from './settings-attention';
 import { savedAgentFace } from './target-list';
 import {
   savedAgentJob,

@@ -404,8 +404,7 @@ function TeamsBasedOnIt({
   return (
     <div data-slot="teams-based-on-it" className="flex min-w-0 flex-col">
       <p className="m-0 px-[13px] pt-[9px] pb-[5px] text-[12px]/[16px] text-muted-foreground max-sm:px-[12px] max-sm:text-[13px]/[18px]">
-        They follow every change made here, except what they changed
-        themselves.
+        They follow every change made here, except what they changed themselves.
       </p>
       {places.places === null ? (
         <div className="px-[13px] py-[8px]">

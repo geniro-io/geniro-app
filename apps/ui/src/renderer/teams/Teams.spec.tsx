@@ -6242,7 +6242,8 @@ describe('Teams — agents a team is made of', () => {
 });
 
 describe('Teams — a markdown description', () => {
-  const MARKDOWN = 'Ships things.\n\n- **Manager** coordinates.\n- **QA** checks.';
+  const MARKDOWN =
+    'Ships things.\n\n- **Manager** coordinates.\n- **QA** checks.';
 
   beforeEach(() => {
     client = fakeClient();
@@ -6270,7 +6271,9 @@ describe('Teams — a markdown description', () => {
     )!;
 
     await type(box, 'Manager coordinates');
-    expect(container.querySelector('[data-slot="library-card"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="library-card"]'),
+    ).not.toBeNull();
 
     await type(box, 'Nothing like that');
     expect(container.querySelector('[data-slot="library-card"]')).toBeNull();

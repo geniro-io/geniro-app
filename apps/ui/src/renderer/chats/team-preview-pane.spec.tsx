@@ -84,7 +84,11 @@ describe('TeamPreviewPane', () => {
   it('draws a markdown description as a list, with no markers on screen', () => {
     const el = render({
       status: 'ready',
-      team: { ...TEAM, description: 'Ships things.\n\n- **Manager** coordinates.\n- **QA** checks.' },
+      team: {
+        ...TEAM,
+        description:
+          'Ships things.\n\n- **Manager** coordinates.\n- **QA** checks.',
+      },
     });
     const description = el.querySelector(
       '[data-slot="team-preview-description"]',

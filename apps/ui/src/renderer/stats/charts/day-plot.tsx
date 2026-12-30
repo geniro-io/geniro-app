@@ -50,7 +50,7 @@ export interface PlotMark {
 const MARK_ROOM = 22;
 const COLUMN_WIDTH = 24;
 /** The least a label takes, with the space after it. */
-const MARK_LABEL = { label: 88, short: 40 } as const;
+const MARK_LABEL = { label: 88, short: 30 } as const;
 
 /** The gaps between a long period's days would alone be wider than the plot and push every column out of it. */
 function columnGap(count: number): string {
@@ -58,9 +58,40 @@ function columnGap(count: number): string {
 }
 
 /**
+ * The side of its line each mark's label stands on: after it, or before it at
+ * the plot's end. One with no room up to the next line is left out.
+ */
+function placedLabels(
+  at: readonly number[],
+  last: number,
+  pitch: number,
+  words: keyof typeof MARK_LABEL,
+): Map<number, 'after' | 'before'> {
+  const room = MARK_LABEL[words];
+  const placed = new Map<number, 'after' | 'before'>();
+  let taken = 0;
+  at.forEach((index, order) => {
+    const line = index * pitch;
+    const next = at[order + 1];
+    if ((next === undefined ? last : next) * pitch - line >= room) {
+      placed.set(index, 'after');
+      taken = line + room;
+    } else if (next === undefined && line - taken >= room) {
+      placed.set(index, 'before');
+    } else {
+      taken = line;
+    }
+  });
+  return placed;
+}
+
+const fitsAll = (at: readonly number[], last: number, pitch: number): boolean =>
+  placedLabels(at, last, pitch, 'label').size === at.length;
+
+/**
  * A plot's marks, laid in the same grid as its columns. The labels are all in
- * full, all short or none: whichever the closest two leave room for. The tips
- * and the table name every one of them.
+ * full, or all short where two marks stand too close for that. The tips and the
+ * table name every mark, one without a label too.
  */
 function PlotMarks({
   days,
@@ -76,21 +107,8 @@ function PlotMarks({
   const at = days.flatMap((day, index) =>
     markOf.has(day.date) ? [index] : [],
   );
-  /** A label with no room after its line stands before it. */
-  const flips = (index: number, words: keyof typeof MARK_LABEL): boolean =>
-    (last - index) * pitch < MARK_LABEL[words];
-  const fits = (words: keyof typeof MARK_LABEL): boolean => {
-    let taken = 0;
-    return at.every((index) => {
-      const start =
-        index * pitch - (flips(index, words) ? MARK_LABEL[words] : 0);
-      const free = start >= taken;
-      taken = start + MARK_LABEL[words];
-      return free;
-    });
-  };
-  const words =
-    width === 0 || fits('label') ? 'label' : fits('short') ? 'short' : null;
+  const words = width === 0 || fitsAll(at, last, pitch) ? 'label' : 'short';
+  const placed = placedLabels(at, last, pitch, words);
   const offset = Math.min(5, Math.max(1, (pitch - COLUMN_WIDTH) / 2));
   return (
     <div
@@ -113,11 +131,13 @@ function PlotMarks({
                 data-slot="plot-mark"
                 style={{ right: -offset }}
                 className="absolute inset-y-0 border-l border-dashed border-muted-foreground/70">
-                {words === null ? null : (
+                {!placed.has(index) ? null : (
                   <span
                     className={cn(
                       'absolute top-0 flex items-center gap-[4px] text-[12px] leading-[16px] whitespace-nowrap text-muted-foreground tabular-nums max-sm:text-[13px]',
-                      flips(index, words) ? 'right-[6px]' : 'left-[6px]',
+                      placed.get(index) === 'before'
+                        ? 'right-[6px]'
+                        : 'left-[6px]',
                     )}>
                     <Check aria-hidden="true" className="size-[12px]" />
                     {mark[words]}
@@ -573,11 +593,14 @@ export function DayTable<Day extends PlotDay>({
   columns,
   ariaLabel,
   dayHeader = 'Day',
+  template,
 }: {
   days: readonly Day[];
   columns: readonly DayColumn<Day>[];
   ariaLabel: string;
   dayHeader?: string;
+  /** The width of each column, the day first, where a few equal ones leave the day no room. */
+  template?: string;
 }): React.JSX.Element {
   const wide = columns.length > PLAIN_COLUMNS;
   const newestFirst = [...days].reverse();
@@ -597,9 +620,10 @@ export function DayTable<Day extends PlotDay>({
           emptyLabel=""
           ariaLabel={ariaLabel}
           template={
-            wide
+            template ??
+            (wide
               ? `minmax(64px,1fr) repeat(${columns.length}, 112px)`
-              : `minmax(0,1fr) repeat(${columns.length}, 80px)`
+              : `minmax(0,1fr) repeat(${columns.length}, 80px)`)
           }
           {...(wide ? { className: 'min-w-max', wrapHeaders: true } : {})}
           columns={cells}

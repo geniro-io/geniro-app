@@ -54,6 +54,18 @@ function render(over: Partial<TeamImprovementsDto> = {}): void {
   );
 }
 
+const NEVER_ANALYSED: Partial<TeamImprovementsDto> = {
+  analysis: {
+    state: 'none',
+    runId: null,
+    archivedAt: null,
+    chats: 0,
+    at: null,
+  },
+  suggestions: [],
+  applied: [],
+};
+
 const tile = (caption: string): HTMLElement =>
   [...container.querySelectorAll<HTMLElement>('[data-slot="kpi-tile"]')].find(
     (candidate) => candidate.textContent?.startsWith(caption),
@@ -128,6 +140,22 @@ describe('TeamImprovements', () => {
       [{ id: 'analysis-4', archivedAt: null }],
     ]);
     expect(onAnalyze).not.toHaveBeenCalled();
+  });
+
+  it('shows a team with no chats of its own what waits in the one it follows, and nothing else', () => {
+    render({
+      everRan: false,
+      base: { slug: 'core', name: 'Core Team' },
+      applied: [],
+    });
+    expect(container.textContent).toContain('No chats with this team yet');
+    expect(tile('Pull requests sent back')).toBeUndefined();
+    press(button(group('Suggested'), 'Review in chat'));
+    expect(onOpenAnalysis).toHaveBeenCalledTimes(1);
+
+    render({ ...NEVER_ANALYSED, everRan: false });
+    expect(container.textContent).toContain('No chats with this team yet');
+    expect(group('Suggested')).toBeNull();
   });
 
   it('says how much happened since the last analysis once nothing waits, and offers another', () => {

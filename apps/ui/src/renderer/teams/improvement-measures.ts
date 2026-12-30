@@ -21,34 +21,46 @@ interface MeasureWords {
   short: string;
   /** What a share is of, or what a price is divided by. */
   counted: string;
+  /** Its chart's title on a phone, where the full one leaves no room for the table button. */
+  narrow: string;
   /** Why it is not measured when there is nothing to count. */
   nothing: string;
+  /** The same on one line of a phone's tile. */
+  nothingShort: string;
 }
 
 export const IMPROVEMENT_WORDS: Record<ImprovementMetric, MeasureWords> = {
   sentBack: {
     title: 'Pull requests sent back',
     short: 'PRs sent back',
+    narrow: 'Pull requests sent back',
     counted: 'decided',
     nothing: 'No pull request decided yet',
+    nothingShort: 'None decided yet',
   },
   reopened: {
     title: 'Stages reopened',
     short: 'Stages reopened',
+    narrow: 'Stages reopened',
     counted: 'finished',
     nothing: 'No stage finished yet',
+    nothingShort: 'None finished yet',
   },
   cost: {
     title: 'Cost of an accepted pull request',
     short: 'Cost per PR',
+    narrow: 'Cost of an accepted PR',
     counted: 'accepted',
     nothing: 'No accepted pull request yet',
+    nothingShort: 'None accepted yet',
   },
   proven: {
     title: 'Goals proven',
     short: 'Goals proven',
+    narrow: 'Goals proven',
     counted: 'checked',
     nothing: 'No goal had a check yet',
+    nothingShort: 'No goal had a check',
   },
 };
 

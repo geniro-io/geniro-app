@@ -117,8 +117,8 @@ export function TeamImprovements({
     );
   }
   const improvements = read.data?.figures ?? null;
-  if (improvements !== null && !improvements.everRan) {
-    return (
+  const noChats =
+    improvements === null || improvements.everRan ? null : (
       <div className="rounded-card bg-card">
         <EmptyState
           icon={<TrendingUp aria-hidden="true" />}
@@ -128,6 +128,13 @@ export function TeamImprovements({
         </EmptyState>
       </div>
     );
+  // A team that follows another has that one's analyses before any chat of its own.
+  if (
+    noChats !== null &&
+    improvements?.analysis.state === 'none' &&
+    improvements.applied.length === 0
+  ) {
+    return noChats;
   }
   const compact = narrow || (width > 0 && width < COMPACT_WIDTH);
   return (
@@ -136,17 +143,20 @@ export function TeamImprovements({
         read={read}
         period={period}
         className="gap-[24px] max-sm:gap-[24px]">
-        <SettingsGroup title="How it is going">
-          <div className="flex flex-col gap-[10px]">
-            <Tiles
-              improvements={improvements}
-              metric={metric}
-              onMetric={setMetric}
-              compact={compact}
-            />
-            <ImprovementsChart improvements={improvements} metric={metric} />
-          </div>
-        </SettingsGroup>
+        {noChats ?? (
+          <SettingsGroup title="How it is going">
+            <div className="flex flex-col gap-[10px]">
+              <Tiles
+                improvements={improvements}
+                metric={metric}
+                onMetric={setMetric}
+                compact={compact}
+                narrow={narrow}
+              />
+              <ImprovementsChart improvements={improvements} metric={metric} />
+            </div>
+          </SettingsGroup>
+        )}
         <Suggested
           improvements={improvements}
           narrow={narrow}
@@ -169,11 +179,14 @@ function Tiles({
   metric,
   onMetric,
   compact,
+  narrow,
 }: {
   improvements: TeamImprovementsDto | null;
   metric: ImprovementMetric;
   onMetric: (metric: ImprovementMetric) => void;
   compact: boolean;
+  /** A phone: a tile then holds one short line under its figure, so no answer makes it taller. */
+  narrow: boolean;
 }): React.JSX.Element {
   return (
     <div className="@container">
@@ -181,7 +194,8 @@ function Tiles({
         data-slot="improvement-tiles"
         className="grid grid-cols-2 gap-[10px] @[600px]:grid-cols-4">
         {IMPROVEMENT_METRICS.map((id, index) => {
-          const { title, short, counted, nothing } = IMPROVEMENT_WORDS[id];
+          const { title, short, counted, nothing, nothingShort } =
+            IMPROVEMENT_WORDS[id];
           const caption = compact ? short : title;
           if (improvements === null) {
             return (
@@ -213,8 +227,12 @@ function Tiles({
               }
               reason={
                 now.count === 0
-                  ? nothing
-                  : `${formatCount(now.count)} ${counted}, ${FEW} needed`
+                  ? narrow
+                    ? nothingShort
+                    : nothing
+                  : narrow
+                    ? `${formatCount(now.count)} of ${FEW} needed`
+                    : `${formatCount(now.count)} ${counted}, ${FEW} needed`
               }
               help={
                 <HelpHint
@@ -250,7 +268,7 @@ function PhoneButtons({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="flex gap-[8px] px-[12px] py-[12px] [&>button]:min-w-0 [&>button]:flex-1">
+    <div className="flex gap-[8px] px-[14px] py-[12px] [&>button]:min-w-0 [&>button]:flex-1">
       {children}
     </div>
   );
@@ -506,7 +524,7 @@ function AppliedWords({
 }): React.JSX.Element {
   return (
     <>
-      <span className="truncate text-[13px] max-sm:text-[15px]">
+      <span className="truncate text-[13px] max-sm:text-[15px] max-sm:whitespace-normal">
         {headOf(row)}
       </span>
       <span

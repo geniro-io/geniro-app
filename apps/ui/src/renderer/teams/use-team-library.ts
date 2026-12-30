@@ -12,11 +12,18 @@ import { teamLibraryWrites } from './team-write-signals';
 const NOT_READ: TeamSummaryDto[] = [];
 const lastLibrary = lastRead<TeamSummaryDto[]>();
 
+/** Each team under the name it goes by where its project is said already. */
+function asPicked(teams: readonly TeamSummaryDto[]): TeamSummaryDto[] {
+  return teams.map((team) => ({ ...team, name: team.shownName }));
+}
+
 /**
  * The team library as a screen's pickers draw it, read while `enabled` and
  * again on every library write and after a lost connection. A failed read keeps
  * the list already read; `loaded` stays false until one has succeeded, and
- * `failed` says the last one did not.
+ * `failed` says the last one did not. A team that follows another into a
+ * project is named by that other one ("Dev Team"), as the project stands beside
+ * it wherever it is picked.
  */
 export function useTeamLibrary(
   api: Pick<TeamsApi, 'listTeams'> | null,
@@ -35,7 +42,8 @@ export function useTeamLibrary(
     const load = (): void => {
       void api
         .listTeams()
-        .then((listed) => {
+        .then((read) => {
+          const listed = asPicked(read);
           lastLibrary.keep(api, listed);
           if (live) {
             setRead((held) =>

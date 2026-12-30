@@ -50,7 +50,7 @@ afterEach(async () => {
   container.remove();
 });
 
-const team = { slug: 'crew', name: 'Crew', memberCount: 3 };
+const team = { slug: 'crew', name: 'Crew', shownName: 'Crew', memberCount: 3 };
 
 describe('useRunConfigSources teams', () => {
   it('reads the library again when this window writes a team', async () => {

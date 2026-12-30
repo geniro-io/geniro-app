@@ -96,7 +96,7 @@ export function ProjectWorkerPicker({
             commands: [
               {
                 key: 'make-team',
-                label: 'Make a team for this project…',
+                label: 'Set up the team for this project…',
                 icon: <UsersRound />,
                 action: true,
                 onSelect: onMakeTeam,

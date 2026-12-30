@@ -64,7 +64,6 @@ export function useTeamSheet({
   bannerParts,
   outlineParts,
   opened,
-  team,
 }: {
   screen: TeamsScreen;
   teamFile: OpenTeamFilePart;
@@ -79,7 +78,6 @@ export function useTeamSheet({
   bannerParts: TeamBannerPart;
   outlineParts: TeamOutlinePart;
   opened: NonNullable<TeamPageStatePart['opened']>;
-  team: NonNullable<OpenTeamFilePart['team']>;
 }) {
   const { active, onOpenAgent } = screen;
   const { capabilities, teamStore, apis, openFileRef, capabilitiesLoading } =
@@ -139,7 +137,7 @@ export function useTeamSheet({
     elsewhereNotice,
     compactSaveState,
   } = bannerParts;
-  const { memberOfTeam, kids } = outlineParts;
+  const { memberOfTeam, kids, placeName } = outlineParts;
 
   const memberAllowCapability =
     selected === null
@@ -348,7 +346,7 @@ export function useTeamSheet({
                 member={committed}
                 person={{
                   name: person.name,
-                  job: `${person.job}${person.mark} in ${team.name}`,
+                  job: `${person.job}${person.mark} in ${placeName}`,
                 }}
                 inTeam={{
                   role: roleBeyond(committed.role, person.job),
@@ -361,7 +359,7 @@ export function useTeamSheet({
                     ) : (
                       <>
                         Changes here are for{' '}
-                        <b className="text-foreground">{team.name}</b>
+                        <b className="text-foreground">{placeName}</b>
                         {kids.length > 0
                           ? ' and the teams that follow it'
                           : ' only'}

@@ -20,7 +20,6 @@ import {
 } from './team-doc';
 import {
   effectiveMemberOf,
-  setsAnything,
   type TeamOverlay,
   withAwakeMember,
   withoutCliDefaults,
@@ -304,6 +303,21 @@ export function withMemberBack(open: OpenTeam, memberId: string): OpenTeam {
   }));
 }
 
+/** The team with those members running as they do in its base, their texts written here included. */
+export function withoutChangesOf(
+  open: OpenTeam,
+  memberIds: readonly string[],
+): OpenTeam {
+  return edited(open, (changes) => ({
+    ...changes,
+    members: Object.fromEntries(
+      Object.entries(changes.members ?? {}).filter(
+        ([id]) => !memberIds.includes(id),
+      ),
+    ),
+  }));
+}
+
 /** One block as the Instructions page lists it. */
 export interface BlockRow {
   block: InstructionBlock;
@@ -446,34 +460,6 @@ export function memberMarksOf(open: OpenTeam, memberId: string): string[] {
     ...(own?.extraInstructions?.trim() ? ['+ text'] : []),
   ];
   return parts;
-}
-
-/** What a based team changes, in a few words. */
-export function differenceWords(
-  changes: TeamChanges,
-  nameOf: (memberId: string) => string,
-  nameOfAgent: (agentId: string) => string,
-): string {
-  const changed = Object.values(changes.members ?? {}).filter(
-    (own) => setsAnything(own) || own.extraInstructions?.trim(),
-  ).length;
-  const texts =
-    Object.keys(changes.blockTexts ?? {}).length +
-    (changes.blocksOff?.length ?? 0) +
-    (changes.instructionBlocks?.length ?? 0);
-  const parts = [
-    ...(changed === 0
-      ? []
-      : [`${changed} ${changed === 1 ? 'agent' : 'agents'} changed`]),
-    ...((changes.add ?? []).length === 0
-      ? []
-      : [`+ ${changes.add!.map(({ uses }) => nameOfAgent(uses)).join(', ')}`]),
-    ...((changes.without ?? []).length === 0
-      ? []
-      : [`no ${changes.without!.map(nameOf).join(', ')}`]),
-    ...(texts === 0 ? [] : [`${texts} ${texts === 1 ? 'text' : 'texts'}`]),
-  ];
-  return parts.length === 0 ? 'No differences yet' : parts.join(' · ');
 }
 
 /** What a save sends of a team of its own. */

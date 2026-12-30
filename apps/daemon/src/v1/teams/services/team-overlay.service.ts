@@ -31,10 +31,12 @@ import {
   TeamChangesSchema,
   type TeamOverlayMemberSettings,
   type TeamOverlaySnapshot,
+  type TeamSummary,
   type TeamWire,
 } from '../teams.types';
 import { firstLineOf } from '../utils/config-dir-redaction';
 import type { BuilderOverlayRef } from '../utils/team-chat-instructions';
+import { shownTeamNames } from '../utils/team-names';
 import {
   changedMember,
   changesText,
@@ -774,6 +776,19 @@ export class TeamOverlayService
         instructionBlocks: [],
       },
     };
+  }
+
+  /** Every team of the library that loads, with what each is called where its project is said already. */
+  async list(): Promise<TeamSummary[]> {
+    const teams = await this.store.list();
+    const shown = shownTeamNames(
+      teams,
+      await this.projects.listAll(this.em.fork()),
+    );
+    return teams.map((team) => ({
+      ...team,
+      shownName: shown.get(team.slug) ?? team.name,
+    }));
   }
 
   /** The team the name `slug` means in `projectId`, and the base a run of it is filed under. */

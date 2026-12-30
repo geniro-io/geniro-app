@@ -18,7 +18,7 @@ import type { TeamLoadingPart } from './use-team-loading';
 import type { TeamPageStatePart } from './use-team-page-state';
 
 /**
- * The library, reading the list and each team's warnings itself: the open
+ * The library, reading the list and each team's setup itself: the open
  * team's page never redraws for a re-read of the library or of the projects.
  */
 function LiveTeamsLibrary({
@@ -34,7 +34,12 @@ function LiveTeamsLibrary({
   library: LiveValue<LibraryEntry[] | null>;
 } & Omit<
   React.ComponentProps<typeof TeamsLibrary>,
-  'entries' | 'projects' | 'projectsError' | 'onRetryProjects' | 'warningsOf'
+  | 'entries'
+  | 'projects'
+  | 'projectsError'
+  | 'onRetryProjects'
+  | 'healthOf'
+  | 'healthPending'
 >): React.JSX.Element {
   const entries = useLiveValue(library);
   const slugs = useMemo(
@@ -44,18 +49,20 @@ function LiveTeamsLibrary({
         .map((entry) => entry.slug),
     [entries],
   );
-  const warnings = useLibraryHealth(apis, slugs, {
+  const { byTeam, pending } = useLibraryHealth(apis, slugs, {
     active,
     signInEvents: client,
   });
   const projectRead = useProjectRefsRead(apis, client);
+  const healthOf = useMemo(() => (slug: string) => byTeam.get(slug), [byTeam]);
   return (
     <TeamsLibrary
       entries={entries}
       projects={projectRead.projects ?? undefined}
       projectsError={projectRead.error}
       onRetryProjects={projectRead.reload}
-      warningsOf={(slug) => warnings.get(slug)}
+      healthOf={healthOf}
+      healthPending={pending}
       {...page}
     />
   );
@@ -118,10 +125,12 @@ export function TeamsLibraryPage({
             name: entry.name,
             nameUsable: !isUnreadable(entry) || entry.nameUsable,
             basedOn:
-              isUnreadable(entry) || entry.basedOn === null
+              entry.basedOn === null
                 ? null
                 : (library.get()?.find((other) => other.slug === entry.basedOn)
                     ?.name ?? entry.basedOn),
+            project:
+              projects.find(({ id }) => id === entry.projectId)?.name ?? null,
           });
         }}
         deleteAsking={teamDelete.asking}

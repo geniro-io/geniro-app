@@ -195,15 +195,15 @@ export function targetSections({
     onSelect: () => onPick(`agent:${agent.id}`),
     ...over,
   });
-  const followsOf = (team: TargetTeam): Pick<PanelItem, 'subLabel'> =>
-    team.basedOn
-      ? {
-          subLabel: `Follows ${
-            teamLibrary.find((entry) => entry.slug === team.basedOn)?.name ??
-            team.basedOn
-          }`,
-        }
-      : {};
+  const followsOf = (team: TargetTeam): Pick<PanelItem, 'subLabel'> => {
+    if (!team.basedOn) {
+      return {};
+    }
+    const base =
+      teamLibrary.find((entry) => entry.slug === team.basedOn)?.name ??
+      team.basedOn;
+    return base === team.name ? {} : { subLabel: `Follows ${base}` };
+  };
   const teamItem = (
     team: TargetTeam,
     over: Partial<PanelItem> = {},

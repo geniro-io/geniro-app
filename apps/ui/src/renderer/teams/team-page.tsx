@@ -34,6 +34,39 @@ export function parentSectionOf(section: TeamSection): TeamSection | null {
   }
 }
 
+/** What names the page of a team that follows another: that one's name and the way to it, the project's dot, and a name of its own. */
+export interface FollowingTeam {
+  baseName: string;
+  onOpenBase: () => void;
+  lead?: React.ReactNode;
+  /** The team's own name, when it is not the base's with the project's after it. */
+  ownName: string | null;
+}
+
+/** The own name beside the project's, on the title's line. */
+function ownNameTail(following: FollowingTeam | null): React.ReactNode {
+  return following === null || following.ownName === null ? undefined : (
+    <span
+      data-slot="team-own-name"
+      className="max-w-[240px] truncate text-[13px] text-muted-foreground">
+      {following.ownName}
+    </span>
+  );
+}
+
+const baseParentsOf = (
+  following: FollowingTeam | null,
+): { label: string; onPress: () => void }[] =>
+  following === null
+    ? []
+    : [{ label: following.baseName, onPress: following.onOpenBase }];
+
+function phoneSubOf(following: FollowingTeam | null): string {
+  return following === null
+    ? ''
+    : [following.baseName, following.ownName ?? []].flat().join(' · ');
+}
+
 export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
   instructions: 'Instructions',
   knowledge: 'Knowledge',
@@ -48,12 +81,14 @@ export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
 /**
  * A team's page: the header (Teams › name, the save state, the actions), any
  * banner, then the people and the settings rows, or the one section a row
- * opened (Teams › name › section). The page scrolls in its own column — never
+ * opened (Teams › name › section). A team that follows another stands under it
+ * (Teams › its base › project). The page scrolls in its own column — never
  * the window — with the open agent's or stage's panel beside it on the right, so the page
  * narrows while the panel is open.
  */
 export function TeamPage({
   title,
+  following = null,
   section = null,
   saveState,
   onBack,
@@ -67,7 +102,9 @@ export function TeamPage({
   sheet,
   children,
 }: {
+  /** The team's name, or the project's for one that follows another. */
   title: string;
+  following?: FollowingTeam | null;
   /** The section on view; null shows the team itself. */
   section?: TeamSection | null;
   saveState?: React.ReactNode;
@@ -93,6 +130,8 @@ export function TeamPage({
   const inSection = section !== null && onCloseSection !== undefined;
   const parent = section === null ? null : parentSectionOf(section);
   const inSubsection = parent !== null && onCloseSubsection !== undefined;
+  const base = baseParentsOf(following);
+  const above = [{ label: 'Teams', onPress: onUp }, ...base];
   return (
     <section data-slot="team-page" className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -100,7 +139,7 @@ export function TeamPage({
           parents={
             inSection
               ? [
-                  { label: 'Teams', onPress: onUp },
+                  ...above,
                   { label: title, onPress: onCloseSection },
                   ...(inSubsection
                     ? [
@@ -111,9 +150,12 @@ export function TeamPage({
                       ]
                     : []),
                 ]
-              : [{ label: 'Teams', onPress: onUp }]
+              : above
           }
           title={inSection ? TEAM_SECTION_TITLE[section] : title}
+          titleLead={inSection ? undefined : following?.lead}
+          titleTail={inSection ? undefined : ownNameTail(following)}
+          backLabel={inSection ? undefined : 'Teams'}
           saveState={
             saveState === undefined ? undefined : (
               <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-x-clip">
@@ -132,11 +174,12 @@ export function TeamPage({
                 : onBack
           }
           cameFrom={inSection ? null : cameFrom}
+          keptParents={base}
           phoneSub={
             inSection ? (
               <span className="max-w-[45%] shrink-0 truncate">{title}</span>
             ) : (
-              ''
+              phoneSubOf(following)
             )
           }
         />
@@ -181,6 +224,7 @@ export interface TeamRepair {
  */
 export function TeamOpening({
   title,
+  following = null,
   error,
   repair = null,
   headerActions,
@@ -190,6 +234,7 @@ export function TeamOpening({
   cameFrom,
 }: {
   title: string;
+  following?: FollowingTeam | null;
   error: string | null;
   repair?: TeamRepair | null;
   headerActions?: React.ReactNode;
@@ -201,13 +246,20 @@ export function TeamOpening({
   return (
     <section data-slot="team-opening" className="flex h-full min-h-0 flex-col">
       <PageHeader
-        parents={[{ label: 'Teams', onPress: onUp }]}
+        parents={[
+          { label: 'Teams', onPress: onUp },
+          ...baseParentsOf(following),
+        ]}
         cameFrom={cameFrom}
+        keptParents={baseParentsOf(following)}
         title={title}
+        titleLead={following?.lead}
+        titleTail={ownNameTail(following)}
+        backLabel="Teams"
         actions={headerActions}
         column={LIBRARY_PAGE_COLUMN}
         onBack={onBack}
-        phoneSub=""
+        phoneSub={phoneSubOf(following)}
         wrapTitle
       />
       <div className="min-h-0 flex-1 overflow-y-auto">

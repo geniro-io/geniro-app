@@ -11923,6 +11923,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -11976,6 +11977,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12032,6 +12034,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12092,6 +12095,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12131,6 +12135,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12188,6 +12193,7 @@ describe('Chats team runs', () => {
       {
         slug: 'demo-duo',
         name: 'demo-duo',
+        shownName: 'demo-duo',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -13138,6 +13144,7 @@ describe('Chats composer memory & suggestions', () => {
   const reviewTeamSummary = {
     slug: 'review-team',
     name: 'Review team',
+    shownName: 'Review team',
     description: null,
     memberCount: 2,
     updatedAt: 'now',
@@ -13650,6 +13657,7 @@ describe('Chats composer memory & suggestions', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -13673,6 +13681,7 @@ describe('Chats composer memory & suggestions', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -15315,7 +15324,12 @@ describe('Chats — where a new chat starts, and with what', () => {
       kind === 'a team' ? teamApi.startTeamRun : api.createChat;
     const startElsewhere = (): typeof api.createChat =>
       kind === 'a team' ? api.createChat : teamApi.startTeamRun;
-    const DEV_TEAM = { slug: 'dev', name: 'Dev team', members: [] };
+    const DEV_TEAM = {
+      slug: 'dev',
+      name: 'Dev team',
+      shownName: 'Dev team',
+      members: [],
+    };
     const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
     const billing = aProject({ id: 'p2', name: 'Billing', folder: '/billing' });
     const FOR_SHOP = kind === 'a team' ? 'Dev team in Shop' : 'Shop';
@@ -15896,7 +15910,7 @@ describe('Chats — where a new chat starts, and with what', () => {
 
   it('never hands a deleted team’s message to another agent by itself', async () => {
     teamApi.listTeams.mockResolvedValue([
-      { slug: 'dev', name: 'Dev team', members: [] },
+      { slug: 'dev', name: 'Dev team', shownName: 'Dev team', members: [] },
     ]);
     teamApi.startTeamRun.mockRejectedValueOnce(new Error('no such team'));
     stored.lastChatTarget = 'team:dev';
@@ -15989,7 +16003,7 @@ describe('Chats — where a new chat starts, and with what', () => {
 
   it('waits for the branch and stays put for a team run too', async () => {
     teamApi.listTeams.mockResolvedValue([
-      { slug: 'dev', name: 'Dev team', members: [] },
+      { slug: 'dev', name: 'Dev team', shownName: 'Dev team', members: [] },
     ]);
     stored.runConfigs = [setup({ target: 'team:dev', branch: 'dev' })];
     api.listChats.mockResolvedValue([
@@ -17051,6 +17065,7 @@ describe('Chats queued messages', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -18204,6 +18219,7 @@ describe('Chats queued messages', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -20174,6 +20190,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 1,
         updatedAt: 'now',
@@ -20473,6 +20490,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -20575,6 +20593,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -20720,6 +20739,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -20903,6 +20923,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -20969,6 +20990,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21041,6 +21063,7 @@ describe('Chats queued messages — a team run', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -21223,6 +21246,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21295,6 +21319,7 @@ describe('Chats queued messages — a team run', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -21443,6 +21468,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21596,6 +21622,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -24412,6 +24439,7 @@ describe('Chats skill autocomplete', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         agentCounts: [],
@@ -25593,6 +25621,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -25666,6 +25695,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -25976,6 +26006,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',

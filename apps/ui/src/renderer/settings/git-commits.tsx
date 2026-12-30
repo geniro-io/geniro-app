@@ -102,6 +102,13 @@ function useMemberSeat(
   return read?.key === key ? read.seat : null;
 }
 
+/** A team whose name on screen is the one its commits carry. */
+function sampleTeam(
+  teams: ReturnType<typeof useTeamLibrary>['teams'],
+): (typeof teams)[number] | undefined {
+  return teams.find(({ basedOn }) => basedOn === null) ?? teams[0];
+}
+
 function previewFacts(
   teams: ReturnType<typeof useTeamLibrary>['teams'],
   seat: MemberSeat | null,
@@ -109,7 +116,7 @@ function previewFacts(
   facts: CommitMemberFacts;
   example: boolean;
 } {
-  const team = teams[0];
+  const team = sampleTeam(teams);
   const member = team?.portrait[0];
   if (team === undefined || member === undefined) {
     return { facts: EXAMPLE_FACTS, example: true };
@@ -240,8 +247,8 @@ export function GitCommits({
     teams,
     useMemberSeat(
       teamsApi,
-      teams[0]?.slug ?? null,
-      teams[0]?.portrait[0]?.id ?? null,
+      sampleTeam(teams)?.slug ?? null,
+      sampleTeam(teams)?.portrait[0]?.id ?? null,
     ),
   );
 

@@ -1,8 +1,10 @@
 import {
-  Copy,
   Download,
+  FolderGit2,
+  FolderPlus,
   History,
   Link2Off,
+  Pencil,
   Trash2,
   Workflow,
 } from 'lucide-react';
@@ -17,6 +19,7 @@ import { checkingItem } from '../../components/use-delete-question';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { describeDaemonError } from '../../daemon-api';
 import { macDialogRow } from '../../remote/on-your-mac';
+import { deleteLabel } from '../team-delete';
 import type { TeamsScreen } from './teams-screen';
 import type { OpenTeamFilePart } from './use-open-team-file';
 import type { TeamLoadingPart } from './use-team-loading';
@@ -121,7 +124,7 @@ export function useTeamChats({
     }
     const deleteItem: MenuItem = {
       value: 'delete',
-      label: 'Delete team',
+      label: deleteLabel(basedOn !== null),
       icon: <Trash2 />,
       action: true,
       tone: 'destructive',
@@ -129,6 +132,22 @@ export function useTeamChats({
     return [
       {
         items: [
+          ...(basedOn === null
+            ? []
+            : [
+                {
+                  value: 'rename',
+                  label: 'Rename…',
+                  icon: <Pencil />,
+                  action: true,
+                },
+                {
+                  value: 'place',
+                  label: 'Available in…',
+                  icon: <FolderGit2 />,
+                  action: true,
+                },
+              ]),
           {
             value: 'versions',
             label: baseName === null ? 'Versions' : `Versions of ${baseName}`,
@@ -138,8 +157,8 @@ export function useTeamChats({
           basedOn === null
             ? {
                 value: 'based',
-                label: 'Make a copy that follows this team',
-                icon: <Copy />,
+                label: 'Set up for a project…',
+                icon: <FolderPlus />,
                 action: true,
               }
             : {

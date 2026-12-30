@@ -130,6 +130,36 @@ describe('TeamOverlayService', () => {
     expect((await service.effectiveBySlug('dev', null)).overlay).toBeNull();
   });
 
+  it('lists a project’s team under the name of the one it follows, with what differs, and a broken file with its place', async () => {
+    await based('dev-geniro', 'p1', note('Ship.'), 'Dev · Geniro');
+    await based('dev-site', 'p3', {}, 'Dev · Site');
+    const broken = join(dir, 'dev-site.team.yaml');
+    await writeFile(
+      broken,
+      (await readFile(broken, 'utf8')).replace('changes:', 'changes: 1 #'),
+    );
+
+    const listed = await service.list();
+    expect(
+      listed.map(({ slug, name, shownName }) => [slug, name, shownName]).sort(),
+    ).toEqual([
+      ['dev', 'Dev', 'Dev'],
+      ['dev-geniro', 'Dev · Geniro', 'Dev'],
+      ['ops', 'Ops', 'Ops'],
+    ]);
+    expect(
+      listed.find(({ slug }) => slug === 'dev-geniro')?.differences,
+    ).toMatchObject({ otherwise: 1, instructions: 0 });
+    expect(listed.find(({ slug }) => slug === 'dev')?.differences).toBeNull();
+    expect(await store.listUnreadable()).toEqual([
+      expect.objectContaining({
+        slug: 'dev-site',
+        projectId: 'p3',
+        basedOn: 'dev',
+      }),
+    ]);
+  });
+
   it('refuses a team of another project as TEAM_NOT_HERE', async () => {
     await based('dev-web', 'p1');
 

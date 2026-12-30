@@ -40,7 +40,6 @@ const BLOCKS: InstructionBlock[] = [
 const OWN: BlockRow[] = BLOCKS.map((block) => ({ block, state: 'own' }));
 
 const BASED: BlockRow[] = [
-  { block: BLOCKS[0]!, state: 'base' },
   { block: BLOCKS[1]!, state: 'text' },
   { block: BLOCKS[2]!, state: 'off' },
   {
@@ -66,6 +65,7 @@ function Stateful({
     <InstructionsCard
       rows={rows}
       baseName={baseName}
+      placeName="Shop"
       members={MEMBERS}
       issues={new Map()}
       warnings={new Map()}
@@ -111,6 +111,7 @@ const meta = {
   args: {
     rows: OWN,
     baseName: null,
+    placeName: 'Shop',
     members: MEMBERS,
     issues: new Map(),
     warnings: new Map(),

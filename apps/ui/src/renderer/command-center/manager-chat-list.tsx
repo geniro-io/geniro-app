@@ -12,6 +12,7 @@ import { SourceMark } from '../components/source-mark';
 import { ThreadCardMoreMenu } from '../components/thread-card-actions';
 import { TranscriptCard } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
@@ -167,7 +168,7 @@ function ManagerChatRow({
             slot="manager-chat-more"
             title={title}
             actions={more}
-            className="max-sm:size-touch"
+            className={PHONE_TOUCH_TILE_CLASS}
           />
         )}
       </div>

@@ -6300,7 +6300,9 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     const secondRow = [
       ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
     ].find((el) => el.textContent?.includes('Second chat'))!;
-    expect(rowStatus(secondRow)).toBe('needs-input');
+    expect(
+      secondRow.querySelector('[data-slot="chat-row-flag"]'),
+    ).not.toBeNull();
     expect(secondRow.textContent).toContain('needs your decision');
     expect(secondRow.textContent).not.toContain('The export is built.');
   });

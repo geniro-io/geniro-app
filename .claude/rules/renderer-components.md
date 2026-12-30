@@ -57,7 +57,7 @@ Never build a second one of these; a surface they do not fit generalises them.
 
 - Images: `image-viewer` / `ZoomableImage`, never a second lightbox. Command output: `ansi-text`, colours from `--ansi-*` only.
 - Long text in a row: `clamped-text`; edited elsewhere: `read-only-text`, never a disabled editor; in a window: `markdown-editor-dialog`. A local file: `chats/file-viewer.tsx`.
-- An MCP server: `mcp-server-row`; its listing: `mcp-dialog-button`.
+- An MCP server: `mcp-server-row`; its listing: `mcp-dialog-button`. The bar over a foldable group of a list, with the group's own switch: `group-bar`, whose rows are `inline`.
 
 **State**
 

@@ -26016,6 +26016,33 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     },
   );
 
+  it('starts a chat from a paired device in a folder it may not read yet, unstamped', async () => {
+    const { client } = makeClient();
+    const container = await mount(client);
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      status: 'pending',
+    });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'start here'));
+    vi.spyOn(window.geniro, 'getGitStamp').mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: 'geniro:getGitStamp',
+        reason: 'no',
+      }),
+    );
+    await write(container, 'start here');
+
+    await press(container, 'Send');
+
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(
+      (api.createChat.mock.calls[0]![0] as { createChatDto: object })
+        .createChatDto,
+    ).not.toHaveProperty('startSha');
+  });
+
   it('asks under a new id once the new chat’s own settings change after a lost press', async () => {
     const container = await loseFirstPress();
     api.createChat.mockResolvedValue({

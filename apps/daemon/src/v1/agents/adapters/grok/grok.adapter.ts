@@ -248,6 +248,7 @@ export class GrokAdapter extends AgentAdapter {
         turnToggleUnavailableReason: GROK_MCP_TOGGLE_REASON,
         allowListUnavailableReason: GROK_MCP_ALLOW_LIST_REASON,
         accountConnectorPrefix: null,
+        accountConnections: null,
         interactiveOnlyNote: null,
         userDisabledReason: GROK_MCP_USER_DISABLED_REASON,
         loginArgs: null,

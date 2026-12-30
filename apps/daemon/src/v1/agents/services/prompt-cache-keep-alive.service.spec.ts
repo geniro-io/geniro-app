@@ -1,5 +1,9 @@
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AgentKind } from '../../runs/runs.types';
+import { tempDir } from '../__tests__/temp-dir';
 import type {
   AgentEvent,
   AgentTurnHandle,
@@ -8,6 +12,8 @@ import type {
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import type { RunWire } from '../chat.types';
+import { AccountConnections } from './account-connections.service';
+import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
 import { ProcessRegistry } from './process-registry';
 import {
@@ -33,8 +39,22 @@ class FakeAdapter {
 
   constructor(private readonly unavailableReason: string | null = null) {}
 
-  getConfig(): { promptCacheWarmupUnavailableReason: string | null } {
-    return { promptCacheWarmupUnavailableReason: this.unavailableReason };
+  getConfig(): {
+    kind: AgentKind;
+    promptCacheWarmupUnavailableReason: string | null;
+    mcp: Pick<
+      ReturnType<AgentAdapter['getConfig']>['mcp'],
+      'accountConnections' | 'accountConnectorPrefix'
+    >;
+  } {
+    return {
+      kind: AgentKind.Claude,
+      promptCacheWarmupUnavailableReason: this.unavailableReason,
+      mcp: {
+        accountConnections: { account: 'Claude', single: null },
+        accountConnectorPrefix: 'claude.ai ',
+      },
+    };
   }
 
   start(
@@ -292,6 +312,40 @@ describe('PromptCacheKeepAliveService', () => {
     expect(adapter.warmups[0]!.cancelled).toBe(true);
     expect(service.isWarming('run-1', 'lead')).toBe(false);
   });
+
+  it.each<[string, string | null]>([
+    ['one', 'claude.ai Gmail'],
+    ['every one', null],
+  ])(
+    'never repeats a turn that loads a connection switched off since: %s',
+    async (_which, name) => {
+      const accounts = new AccountConnections(
+        { for: () => adapter } as unknown as AgentAdapterRegistry,
+        { file: join(tempDir('keep-alive-'), 'off.json') },
+      );
+      service.onApplicationShutdown();
+      service = new PromptCacheKeepAliveService(processes, bus, accounts);
+      service.onModuleInit();
+      service.keepWarm(target());
+      accounts.set(AgentKind.Claude, name, true);
+
+      await vi.advanceTimersByTimeAsync(ONE_HOUR);
+      expect(adapter.warmups).toEqual([]);
+
+      service.keepWarm(
+        target({
+          endedAt: Date.now(),
+          input: {
+            ...leadInput,
+            mcpDisabled: ['claude.ai Gmail'],
+            accountConnectionsOff: true,
+          },
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(FIVE_MINUTES);
+      expect(adapter.warmups).toHaveLength(1);
+    },
+  );
 
   it('sends nothing when the cache has already lapsed by the time the timer fires', async () => {
     service.keepWarm(target({ endedAt: Date.now() - FIVE_MINUTES + 20_000 }));

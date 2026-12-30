@@ -88,6 +88,7 @@ function McpFixDialog({
       )}
       registry={target.registry}
       onSetEnabled={target.onSetEnabled}
+      switches={{ of: 'agent' }}
       loading={mcp.loading}
       hint={
         target.configDir

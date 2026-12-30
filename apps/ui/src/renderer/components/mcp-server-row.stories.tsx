@@ -113,6 +113,47 @@ export const Default: Story = {
   ),
 };
 
+/** Under a group's bar: one line in columns where there is room, two lines where there is not. */
+export const Inline: Story = {
+  render: () => (
+    <ThemePair>
+      {[920, 520].map((width) => (
+        <ul
+          key={width}
+          style={{ width }}
+          className="@container/connections m-0 flex list-none flex-col p-0">
+          <McpServerRow
+            slot="story"
+            inline
+            name="Calendar"
+            tone="ok"
+            word="On"
+            control={<Switch checked onCheckedChange={noop} />}
+          />
+          <McpServerRow
+            slot="story"
+            inline
+            dim
+            name="Mail"
+            tone="unknown"
+            word="Off for every agent"
+            control={<Switch checked={false} onCheckedChange={noop} />}
+          />
+          <McpServerRow
+            slot="story"
+            inline
+            name="Apps in one account"
+            tone="ok"
+            word="On"
+            note="One switch for every app connected there"
+            control={<Switch checked onCheckedChange={noop} />}
+          />
+        </ul>
+      ))}
+    </ThemePair>
+  ),
+};
+
 export const Phone: Story = {
   render: () => (
     <PhoneWidth>

@@ -335,7 +335,9 @@ export class TeamHealthService {
         (answer): McpFacts =>
           answer.unavailableReason === null
             ? {
-                servers: answer.servers,
+                servers: answer.servers.filter(
+                  (server) => !this.mcp.isOffEverywhere(agent, server.name),
+                ),
                 checking: answer.pending,
                 checkedAt: answer.pending ? null : new Date().toISOString(),
               }

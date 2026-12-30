@@ -9,6 +9,7 @@ import {
 import { Fragment, useEffect, useRef, useState } from 'react';
 
 import type {
+  AccountConnectionsOff,
   AgentMcpListingDto as AgentMcpListing,
   AgentMcpServer,
   McpRegistryServer,
@@ -25,10 +26,14 @@ import { CopyButton } from './copy-button';
 import { HelpHint, HelpHintPart } from './help-hint';
 import { type AddPluginServer, McpPluginList } from './mcp-plugin-list';
 import {
+  type CopyState,
+  copyStateOf,
   failureOf,
   isOffEverywhere,
   type McpTone,
   OFF_EVERYWHERE_HINT,
+  OFF_FOR_EVERY_AGENT,
+  offForEveryAgent,
   registryScopeOf,
   registryStatus,
   toolsLabel,
@@ -86,6 +91,8 @@ export interface MemberRegistryGroup {
     name: string,
     scope: CopyScope,
   ) => void;
+  /** What is off for every agent on this agent app; absent where Geniro can keep none of its account's connections off. */
+  accountConnections?: AccountConnectionsOff;
   /** Forgets the link of a copy made by hand, so its CLI server offers “Same as…” again. */
   onUnlinkCopy?: (copy: CliCopy) => void;
   /** Signs a Geniro server in from this window; absent where the surface has no daemon client, so no server offers Sign in. The daemon announces a finished sign-in as a registry change, which re-reads the list. */
@@ -107,7 +114,9 @@ export type MemberServer =
  */
 export function memberServers(
   listing: AgentMcpListing | undefined,
-  registry: Pick<MemberRegistryGroup, 'servers' | 'disabled'> | undefined,
+  registry:
+    | Pick<MemberRegistryGroup, 'servers' | 'disabled' | 'accountConnections'>
+    | undefined,
 ): MemberServer[] | null {
   if (listing === undefined && registry === undefined) {
     return null;
@@ -115,7 +124,10 @@ export function memberServers(
   const cli: MemberServer[] = [];
   const geniro = new Map<string, MemberServer>();
   for (const server of listing?.servers ?? []) {
-    const on = !server.disabled && server.status !== 'disabled';
+    const on =
+      !server.disabled &&
+      server.status !== 'disabled' &&
+      offForEveryAgent(registry?.accountConnections, server.name) === null;
     if (server.name.startsWith(GATEWAY_SERVER_PREFIX)) {
       const name = server.name.slice(GATEWAY_SERVER_PREFIX.length);
       geniro.set(name, { source: 'geniro', name, on });
@@ -152,23 +164,32 @@ interface RowState {
   bucket: Bucket;
 }
 
-/** One CLI server's state, read with the Geniro copy that replaces it and whether it is slow to answer. */
+/** One CLI server's state, read with what becomes of it beside Geniro's own, whether it is slow to answer and whether it is off for every agent. */
 export function rowStateOf(
   server: AgentMcpServer,
-  copy: CliCopy | undefined,
+  copyState: CopyState | null,
   slow: boolean,
+  offForAll = false,
 ): RowState {
-  if (copy !== undefined) {
-    return copy.on
-      ? { tone: 'warn', word: 'Loaded twice', bucket: 'needs' }
-      : { tone: 'unknown', word: 'Geniro’s copy runs', bucket: 'off' };
+  if (offForAll) {
+    return { tone: 'unknown', word: OFF_FOR_EVERY_AGENT, bucket: 'off' };
   }
-  if (server.disabled || server.status === 'disabled') {
+  if (copyState === 'twice') {
+    return { tone: 'warn', word: 'Loaded twice', bucket: 'needs' };
+  }
+  if (copyState === 'replaced') {
+    return { tone: 'unknown', word: 'Geniro’s copy runs', bucket: 'off' };
+  }
+  if (copyState === 'off' || server.disabled || server.status === 'disabled') {
     return { tone: 'unknown', word: 'Off', bucket: 'off' };
   }
   switch (server.status) {
     case 'connected':
-      return { tone: 'ok', word: null, bucket: 'working' };
+      return {
+        tone: 'ok',
+        word: copyState === 'until' ? 'On for now' : null,
+        bucket: 'working',
+      };
     case 'failed':
       return {
         tone: 'bad',
@@ -350,21 +371,56 @@ interface RowProps {
   onUnlinkCopy?: (copy: CliCopy) => void;
   /** The offer to make this row a copy of a Geniro server, when it can be one. */
   sameAs?: SameAs;
+  /** What becomes of it beside Geniro's own server. */
+  copyState: CopyState | null;
+  /** Off for every agent, which only the Connections page changes. */
+  offForAll: boolean;
+  /** Goes to the Connections page; absent where the surface has no way there. */
+  onOpenConnections?: () => void;
 }
 
-/** The row's switch, its lock, or nothing on a read-only surface. */
+/** The row's switch, its lock, the way to the page that changes it for every agent, or nothing on a read-only surface. */
 function RowSwitch({
   server,
   loading,
   onSetEnabled,
   copy,
   onSetCopy,
+  offForAll,
+  onOpenConnections,
 }: Pick<
   RowProps,
-  'server' | 'loading' | 'onSetEnabled' | 'copy' | 'onSetCopy'
+  | 'server'
+  | 'loading'
+  | 'onSetEnabled'
+  | 'copy'
+  | 'onSetCopy'
+  | 'offForAll'
+  | 'onOpenConnections'
 >): React.JSX.Element | null {
   if (onSetEnabled === undefined) {
     return null;
+  }
+  if (offForAll) {
+    return onOpenConnections === undefined ? (
+      <Switch
+        aria-label={'Load ' + server.name}
+        checked={false}
+        onCheckedChange={() => undefined}
+        disabled
+        title="Off for every agent; change it in Connections"
+      />
+    ) : (
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        aria-label={'Change ' + server.name + ' in Connections'}
+        title="Off for every agent; change it in Connections"
+        onClick={onOpenConnections}>
+        Change
+      </Button>
+    );
   }
   if (copy !== undefined) {
     const locked =
@@ -415,12 +471,19 @@ function RowAction({
   signingIn,
   onSetEnabled,
   onSignIn,
-  copy,
+  copyState,
+  offForAll,
 }: Pick<
   RowProps,
-  'server' | 'loading' | 'signingIn' | 'onSetEnabled' | 'onSignIn' | 'copy'
+  | 'server'
+  | 'loading'
+  | 'signingIn'
+  | 'onSetEnabled'
+  | 'onSignIn'
+  | 'copyState'
+  | 'offForAll'
 >): React.JSX.Element | null {
-  if (copy !== undefined) {
+  if (offForAll || (copyState !== null && copyState !== 'until')) {
     return null;
   }
   if (onSignIn !== undefined && server.status === 'needs_auth') {
@@ -533,27 +596,40 @@ function RowShell({
   );
 }
 
+const COPY_LINE: Record<CopyState, (geniros: string) => string> = {
+  twice: (geniros) => `Geniro’s ${geniros} is on too, so agents get it twice`,
+  replaced: (geniros) =>
+    `Off in Geniro’s chats: Geniro’s ${geniros} runs instead`,
+  off: (geniros) => `Geniro’s ${geniros} is off, and this one with it`,
+  until: (geniros) => `Runs until Geniro’s ${geniros} works, then goes off`,
+};
+
 /** One CLI server, drawn by {@link RowShell}. */
 function McpRow(props: RowProps): React.JSX.Element {
-  const { server, state, onRetry, copy, onUnlinkCopy, sameAs } = props;
+  const {
+    server,
+    state,
+    onRetry,
+    copy,
+    copyState,
+    offForAll,
+    onUnlinkCopy,
+    sameAs,
+  } = props;
+  const runsItself =
+    !offForAll && (copyState === null || copyState === 'until');
   const source = sourceOf(server);
   const failure =
-    server.status === 'failed' && copy === undefined
-      ? failureOf(server.detail)
-      : null;
+    server.status === 'failed' && runsItself ? failureOf(server.detail) : null;
   const word =
     state.word ??
     (typeof server.toolCount === 'number'
       ? toolsLabel(server.toolCount)
       : 'On');
   const copyLine =
-    copy === undefined
+    copy === undefined || copyState === null || offForAll
       ? null
-      : copy.on
-        ? 'Geniro’s ' + copy.server.name + ' is on too, so agents get it twice'
-        : 'Off in Geniro’s chats: Geniro’s ' +
-          copy.server.name +
-          ' runs instead';
+      : COPY_LINE[copyState](copy.server.name);
   return (
     <RowShell
       slot="mcp-row"
@@ -615,9 +691,7 @@ function McpRow(props: RowProps): React.JSX.Element {
               </Button>
             )}
             {sameAs === undefined ? null : <SameAsGeniro {...sameAs} />}
-            {onRetry !== undefined &&
-            state.bucket === 'needs' &&
-            copy === undefined ? (
+            {onRetry !== undefined && state.bucket === 'needs' && runsItself ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -900,7 +974,7 @@ function GeniroRow({
 /** A gateway row seen with no registry at hand: the Geniro server by its own name, as the CLI reported it. */
 function GatewayRow({ server }: { server: AgentMcpServer }): React.JSX.Element {
   const name = server.name.slice(GATEWAY_SERVER_PREFIX.length);
-  const state = rowStateOf(server, undefined, false);
+  const state = rowStateOf(server, null, false);
   return (
     <RowShell
       slot="mcp-geniro-row"
@@ -1133,6 +1207,7 @@ export function McpSection({
   loginPanel,
   onAddPluginServer,
   onRefresh,
+  onOpenConnections,
   listKey = '',
   className,
 }: {
@@ -1158,6 +1233,8 @@ export function McpSection({
   onAddPluginServer?: AddPluginServer;
   /** Re-dial this listing's servers; absent offers no Retry. */
   onRefresh?: () => void;
+  /** Goes to the Connections page, the one place that changes what is off for every agent. */
+  onOpenConnections?: () => void;
   className?: string;
 }): React.JSX.Element {
   const [query, setQuery] = useState('');
@@ -1175,24 +1252,30 @@ export function McpSection({
     );
   const views = servers.map((server) => {
     const copy = registry?.copies?.get(server.name);
+    const copyState = copyStateOf(
+      copy,
+      copy !== undefined && (registry?.disabled ?? []).includes(copy.server.id),
+    );
+    const offForAll =
+      offForEveryAgent(registry?.accountConnections, server.name) !== null;
     return {
       server,
       copy,
-      state: rowStateOf(server, copy, slow.has(server.name)),
+      copyState,
+      offForAll,
+      state: rowStateOf(server, copyState, slow.has(server.name), offForAll),
     };
   });
   const geniroIds = new Set(
     registry?.servers.map((server) => server.name) ?? [],
   );
   const replacedOf = (name: string): string[] =>
-    [...(registry?.copies?.entries() ?? [])]
+    views
       .filter(
-        ([cliName, copy]) =>
-          copy.server.name === name &&
-          !copy.on &&
-          servers.some((server) => server.name === cliName),
+        ({ copy, copyState, offForAll }) =>
+          copy?.server.name === name && copyState === 'replaced' && !offForAll,
       )
-      .map(([cliName]) => cliName);
+      .map(({ server }) => server.name);
   const geniroViews = (registry?.servers ?? []).map((server) => {
     const switchedOn =
       server.status !== 'disabled' &&
@@ -1268,6 +1351,9 @@ export function McpSection({
         onSetCopy={registry?.onSetCopy}
         onUnlinkCopy={registry?.onUnlinkCopy}
         sameAs={sameAsOf(registry, view.server.name)}
+        copyState={view.copyState}
+        offForAll={view.offForAll}
+        onOpenConnections={onOpenConnections}
       />
       {loginRow === view.server.name ? (
         <li data-slot="mcp-login-slot">{loginPanel}</li>

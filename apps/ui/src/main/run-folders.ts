@@ -81,17 +81,18 @@ export async function readRunFolders(
   handle: DaemonHandle,
   fetchRuns: typeof fetch = fetch,
   timeoutMs = FETCH_TIMEOUT_MS,
+  narrowed: { cwd?: string } = {},
 ): Promise<string[] | null> {
   try {
     const [chats, teamRuns] = await Promise.all([
       everyRunOf(
         handle,
         '/v1/chats',
-        { includeSystem: 'true' },
+        { ...narrowed, includeSystem: 'true' },
         fetchRuns,
         timeoutMs,
       ),
-      everyRunOf(handle, '/v1/teams/runs', {}, fetchRuns, timeoutMs),
+      everyRunOf(handle, '/v1/teams/runs', narrowed, fetchRuns, timeoutMs),
     ]);
     if (chats === null || teamRuns === null) {
       return null;
@@ -157,4 +158,20 @@ export async function readFoldersInUse(
     readProjectFolders(handle, fetchFrom, timeoutMs),
   ]);
   return runs === null || projects === null ? null : [...runs, ...projects];
+}
+
+/**
+ * Whether a thread or a team run stands on exactly `folder`, or null when the
+ * daemon could not say.
+ */
+export async function isThreadFolder(
+  handle: DaemonHandle,
+  folder: string,
+  fetchFrom: typeof fetch = fetch,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<boolean | null> {
+  const runs = await readRunFolders(handle, fetchFrom, timeoutMs, {
+    cwd: folder,
+  });
+  return runs === null ? null : runs.includes(folder);
 }

@@ -10056,6 +10056,13 @@ export const AgentMcpListingWireSchema = z
       .describe(
         "What this CLI loads only in its OWN interactive session, so the panel's completeness is not mistaken for lost rows; null when there is no such gap",
       ),
+    toggleReach: z
+      .enum(['folder', 'repository', 'everywhere'])
+      .nullable()
+      .optional()
+      .describe(
+        'How far a row’s switch reaches in the agent app’s own settings; null when none can be switched there',
+      ),
     plugins: z
       .array(AgentMcpPluginWireSchema)
       .describe(
@@ -12318,6 +12325,7 @@ export interface RunListPage {
    */
   byActivity?: { before?: RunActivityCursor };
   runId?: string;
+  cwd?: string;
   /** Narrows the listing to these runs; an empty list answers none. */
   runIds?: readonly string[];
   active?: ActivityWindow;

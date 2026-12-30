@@ -1952,7 +1952,8 @@ export interface GitInfo {
    * and names by the task's id, so that folder's name says nothing about which
    * repository it belongs to: REPORTED as a chat header reading
    * `794addc7-273d-4924-8…`, which looked like the agent had been given the
-   * wrong directory. This is what lets the header name the repository.
+   * wrong directory. This is what lets the header name the repository. A
+   * paired device gets that checkout's name alone, never its path.
    */
   worktreeOf: string | null;
 }
@@ -2264,6 +2265,13 @@ export interface TaskStartPlace {
   }[];
   /** Files of that checkout with uncommitted changes, untracked ones included; null when git could not say. */
   changedFiles: number | null;
+  /** The folder the card's next run already has: its standing copy, or its attached thread's; null where a run cuts a new copy, works in `folder` itself, or the thread's folder is gone. */
+  existing: {
+    folder: string;
+    /** The repository `folder` is a linked worktree of. */
+    worktreeOf: string | null;
+    branch: string | null;
+  } | null;
 }
 
 /** {@link TaskStartPlace}, or the sentence saying why it could not be read. */
@@ -3007,7 +3015,11 @@ export interface GeniroApi {
   askMicrophoneAccess(): Promise<MicrophoneAccess>;
   /** Open the macOS Microphone privacy pane. */
   openMicrophoneSettings(): Promise<void>;
-  /** Read a folder's git state (repo? branch? branches? dirty?). */
+  /**
+   * Read a folder's git state (repo? branch? branches? dirty?). A paired device
+   * may ask only of a thread's folder, and hears nothing of the repository's
+   * other branches and working copies.
+   */
   getGitInfo(dir: string): Promise<GitInfo>;
   /**
    * Read where a folder stands right now — the commit and the dirty flag a new
@@ -3265,10 +3277,15 @@ export interface GeniroApi {
   ): Promise<PullRequestChanges[]>;
   /**
    * The commits a folder holds past `baseSha` (the base its changes are
-   * measured against), newest first, at most {@link COMMITS_MAX}. Read-only;
-   * never rejects.
+   * measured against), newest first, at most {@link COMMITS_MAX}. Read-only.
+   * A paired device must name the thread the folder is of, and is refused any
+   * other folder; the Mac's own window need not and never rejects.
    */
-  listCommits(dir: string, baseSha: string): Promise<CommitList>;
+  listCommits(
+    dir: string,
+    baseSha: string,
+    runId?: string,
+  ): Promise<CommitList>;
   /** A hosted pull request's commits, one entry per ref, in order; never rejects. */
   getPullRequestCommits(
     refs: readonly PullRequestRef[],

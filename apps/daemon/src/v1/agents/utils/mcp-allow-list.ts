@@ -20,15 +20,17 @@ export interface McpAllowList {
  * so each one gets the target a listing of the CLI's gives it; `unreachable`
  * names those no listing gave one. Beside a connector every other server on the
  * list gets its target too, since a CLI that matches remote servers by address
- * there matches them by nothing else.
+ * there matches them by nothing else. A server `isOff` names is off for every
+ * agent, which is stronger than any list, so it is left out of this one.
  */
 export async function mcpAllowListOf(
   {
-    names,
+    names: picked,
     agent,
     configDir,
     cwd,
     mcp,
+    isOff,
   }: {
     names: readonly string[] | undefined;
     agent: AgentKind;
@@ -38,14 +40,16 @@ export async function mcpAllowListOf(
       AdapterConfig['mcp'],
       'allowListUnavailableReason' | 'accountConnectorPrefix'
     >;
+    isOff: (name: string) => boolean;
   },
   agentMcp: Pick<AgentMcpService, 'listedTargetsOf'> | undefined,
   warn: (message: string) => void,
 ): Promise<McpAllowList | undefined> {
   const { allowListUnavailableReason, accountConnectorPrefix: prefix } = mcp;
-  if (names === undefined || allowListUnavailableReason !== null) {
+  if (picked === undefined || allowListUnavailableReason !== null) {
     return undefined;
   }
+  const names = picked.filter((name) => !isOff(name));
   const connectors =
     prefix === null ? [] : names.filter((name) => name.startsWith(prefix));
   const targets: ReadonlyMap<string, AgentMcpListedTarget> =

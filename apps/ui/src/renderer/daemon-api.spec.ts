@@ -554,6 +554,26 @@ describe('a message whose answer is lost on a slow link', () => {
     },
   );
 
+  it('takes an answer the daemon confirmed with no content as sent, once', async () => {
+    const fetchMock = vi.fn(() => {
+      const confirmed = new Response(null, { status: 204 });
+      Object.defineProperties(confirmed, {
+        body: { value: new ReadableStream() },
+        arrayBuffer: { value: () => Promise.resolve(new ArrayBuffer(0)) },
+      });
+      return Promise.resolve(confirmed);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createDaemonApis(handle).chats.answerWithImages({
+      runId: 'r1',
+      requestId: 'q1',
+      answerWithImagesDto: { answer: 'UTC', images: [] },
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('reads as lost when the connection drops in the body', async () => {
     vi.stubGlobal(
       'fetch',

@@ -82,6 +82,7 @@ export function PageHeader({
   cameFrom = null,
   phoneSub,
   wrapTitle = false,
+  underlined = true,
 }: {
   title: string;
   /** Drawn just before the title, on its line: a project's colour dot. */
@@ -109,6 +110,8 @@ export function PageHeader({
   phoneSub?: React.ReactNode;
   /** With `phoneSub`, a phone shows a long title whole on lines of its own, the band growing with it. */
   wrapTitle?: boolean;
+  /** False where a row under the header draws the hairline instead. */
+  underlined?: boolean;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
   const path: readonly PageHeaderParent[] =
@@ -244,7 +247,8 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        '@container/page-header relative overflow-hidden border-b border-border [scrollbar-gutter:stable]',
+        '@container/page-header relative overflow-hidden [scrollbar-gutter:stable]',
+        underlined && 'border-b border-border',
         wraps
           ? 'min-h-[60px] shrink-0'
           : stacked

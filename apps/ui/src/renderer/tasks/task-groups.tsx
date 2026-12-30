@@ -306,7 +306,7 @@ export function TaskList({
         groups.flatMap((group) => group.tasks),
         facts.taskKeyOf,
       )}
-      className="flex flex-col pb-[max(40px,var(--floating-status-room,0px))]">
+      className="flex flex-col px-[8px] pt-[8px] pb-[max(40px,var(--floating-status-room,0px))] max-sm:px-0 max-sm:pt-0">
       {groups.map((group) => {
         const { by, id, tasks, key, folded, shown } = group;
         const { label, icon } = groupLook(group);
@@ -325,7 +325,7 @@ export function TaskList({
             {by === 'none' ? null : (
               <header
                 data-slot="task-group-head"
-                className="sticky top-0 z-[2] flex h-[36px] shrink-0 items-center gap-[8px] bg-muted pr-[10px] pl-[16px] max-sm:h-[44px]">
+                className="sticky top-0 z-[2] flex h-[36px] shrink-0 items-center gap-[8px] rounded-control bg-muted pr-[4px] pl-[12px] max-sm:h-[44px] max-sm:rounded-none max-sm:pr-[10px] max-sm:pl-[16px]">
                 <button
                   type="button"
                   aria-expanded={!folded}
@@ -375,7 +375,7 @@ export function TaskList({
               <Button
                 variant="ghost"
                 size="sm"
-                className="my-[4px] ml-[8px] self-start"
+                className="my-[4px] ml-[26px] self-start max-sm:ml-[8px]"
                 onClick={onShowMoreClosed}>
                 Show {Math.min(CLOSED_BATCH, tasks.length - shown.length)} more
               </Button>
@@ -403,7 +403,7 @@ export function TaskColumns({
   return (
     <div
       data-slot="task-columns"
-      className="flex min-h-full w-fit min-w-full gap-[8px] px-[16px] pt-[10px] pb-[max(24px,var(--floating-status-room,0px))]">
+      className="flex min-h-full w-fit min-w-full gap-[8px] px-[20px] pt-[10px] pb-[max(24px,var(--floating-status-room,0px))]">
       {groups.map((group) => {
         const { id, tasks, shown } = group;
         const { label, icon } = groupLook(group);
@@ -493,14 +493,14 @@ export function TaskListSkeleton(): React.JSX.Element {
       role="status"
       aria-label="Loading tasks"
       data-slot="task-list-skeleton"
-      className="flex flex-col">
-      <div className="flex h-[36px] items-center bg-muted px-[16px] max-sm:h-[44px]">
+      className="flex flex-col px-[8px] pt-[8px] max-sm:px-0 max-sm:pt-0">
+      <div className="flex h-[36px] items-center rounded-control bg-muted px-[12px] max-sm:h-[44px] max-sm:rounded-none max-sm:px-[16px]">
         <Skeleton className="w-[120px]" />
       </div>
       {SKELETON_WIDTHS.map((width) => (
         <div
           key={width}
-          className="flex h-[40px] items-center gap-[10px] px-[16px] max-sm:h-[69px]">
+          className="flex h-[40px] items-center gap-[10px] pr-[12px] pl-[34px] max-sm:h-[69px] max-sm:px-[16px]">
           <Skeleton className="w-[14px] shrink-0" />
           <Skeleton className="w-[48px] shrink-0 max-sm:hidden" />
           <Skeleton className="w-[15px] shrink-0" />

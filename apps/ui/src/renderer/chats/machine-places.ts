@@ -111,7 +111,7 @@ export function machineLineOf(
   }
   switch (place.state) {
     case 'no-answer':
-      return `${place.name} does not answer. ${shown}`;
+      return `${place.name} is not answering. Your message will not be sent until it does. ${shown}`;
     case 'needs-update':
       return `${place.name} needs an update. ${shown}`;
     default:

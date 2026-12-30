@@ -17,7 +17,7 @@ import type { CallConversationLoader } from '../call-conversation';
 import type { CallConversationTarget } from '../call-conversation-dialog';
 import type { ThreadMessage } from '../hosted-thread';
 import { foldsHolding } from '../jump-folds';
-import { silentSinceOf } from '../machine-places';
+import { machineLineOf, silentSinceOf } from '../machine-places';
 import { writeThreadFlag } from '../thread-ui-memory';
 import {
   callBlockPath,
@@ -121,6 +121,8 @@ export function useThreadSearch({
   const machine = activeRun?.machine ?? null;
   const machineSilentSince =
     activeRun === null ? null : silentSinceOf(places, activeRun);
+  const machineLine =
+    activeRun === null ? null : machineLineOf(places, activeRun);
   const folderHost = folderHostOf(machine);
   const chatLocation =
     activeRunId === null ? placing.location : (activeRun?.location ?? null);
@@ -389,6 +391,7 @@ export function useThreadSearch({
     activeRun,
     machine,
     machineSilentSince,
+    machineLine,
     folderHost,
     chatLocation,
     placedAgentsApi,

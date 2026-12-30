@@ -125,7 +125,12 @@ export function ThreadDock({
   const { composerFieldRef } = place;
   const { streaming } = openRun;
   const { approvalCapabilityFor, configDirReasonFor } = agentFacts;
-  const { activeRun, searchOpen, machine } = threadSearch;
+  const {
+    activeRun,
+    searchOpen,
+    machine,
+    machineLine: cannotSend,
+  } = threadSearch;
   const { changeRunSettings, changeRunConfigDir, pickRunConfigDir } =
     runSettings;
   const { handleUnarchiveOpenRun } = lifecycle;
@@ -285,9 +290,9 @@ export function ThreadDock({
                   <QueueButton
                     value="queue"
                     label="Queue"
-                    title={composerButton.title}
+                    title={cannotSend ?? composerButton.title}
                     menuLabel="More ways to send"
-                    disabled={!hasContent}
+                    disabled={!hasContent || cannotSend !== null}
                     groups={[
                       {
                         items: [
@@ -310,9 +315,11 @@ export function ThreadDock({
                     title={
                       attachBusy
                         ? attachBusyTitle
-                        : (composerButton?.title ?? 'Send')
+                        : (cannotSend ?? composerButton?.title ?? 'Send')
                     }
-                    disabled={!hasContent && !attachBusy}
+                    disabled={
+                      (!hasContent && !attachBusy) || cannotSend !== null
+                    }
                     busy={attachBusy}
                     onClick={() => void sendFollowUp()}
                   />

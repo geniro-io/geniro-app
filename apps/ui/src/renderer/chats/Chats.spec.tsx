@@ -80,7 +80,7 @@ import {
   useCommandCenterBoard,
 } from '../command-center/use-command-center-board';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
-import { createLiveValue } from '../components/live-value';
+import { createLiveValue, useLiveValue } from '../components/live-value';
 import { bareThreadIdentity } from '../components/thread-head';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
@@ -780,6 +780,7 @@ function makeClient(): {
         reconnectListeners.delete(l);
       };
     },
+    onRowsMissed: () => () => undefined,
     onFirstConnect: () => () => undefined,
     onPluginsChanged: () => () => undefined,
     onMcpRegistryChanged: () => () => undefined,
@@ -39066,6 +39067,84 @@ describe('Chats — a chat on a server of the user’s own', () => {
     });
   });
 
+  it.each([
+    ['the Mac', null],
+    ['a paired phone', true],
+  ] as const)(
+    'takes nothing on %s while the server is silent, keeps the text, and sends it later only when it is pressed',
+    async (_where, remote) => {
+      runtime.remote = remote;
+      api.listChats.mockResolvedValue([{ ...there, status: 'running' }]);
+      api.readRunState.mockResolvedValue({
+        ...emptyRunState(),
+        turnStartedAt: '2026-12-29T10:00:00.000Z',
+      });
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'go')]);
+      api.sendChatMessage.mockResolvedValue(msg(9, 'user', 'and then?'));
+      const silent: MachinePlace = {
+        ...dev,
+        state: 'no-answer',
+        silentSince: there.machine!.heardAt,
+      };
+      const place = createLiveValue(silent);
+      function Places({ children }: { children: React.ReactNode }) {
+        return (
+          <MachinePlacesContext.Provider value={[useLiveValue(place)]}>
+            {children}
+          </MachinePlacesContext.Provider>
+        );
+      }
+      const made = makeClient();
+      const container = await mount(made.client, undefined, {}, Places);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        typeIntoComposer(container, 'and then?');
+      });
+      const field = container.querySelector('textarea')!;
+      const send = (): HTMLButtonElement =>
+        container.querySelector(
+          'button[aria-label="Send"], button[aria-label="Queue"]',
+        )!;
+      expect(send().disabled).toBe(true);
+      for (const metaKey of [false, true]) {
+        await act(async () => {
+          field.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 'Enter',
+              metaKey,
+              bubbles: true,
+            }),
+          );
+        });
+      }
+      expect(field.value).toBe('and then?');
+      expect(
+        container.querySelector('[aria-label="Queued messages"]'),
+      ).toBeNull();
+      expect(
+        container.querySelector('[data-slot="machine-line"]')?.textContent,
+      ).toContain('Your message will not be sent until it does.');
+
+      await act(async () => {
+        place.set(dev);
+      });
+      await act(async () => {
+        made.emitItem(terminal(1));
+        made.emitRunStatus({ runId: 'r1', status: 'completed' });
+      });
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+      expect(field.value).toBe('and then?');
+
+      await clickEl(send());
+      expect(api.sendChatMessage).toHaveBeenCalledOnce();
+    },
+  );
+
   it('names the silent server that holds a picture this Mac has no copy of', async () => {
     api.listChats.mockResolvedValue([there]);
     api.readChatAttachment.mockRejectedValue(new Error('not here'));
@@ -39110,7 +39189,7 @@ describe('Chats — a chat on a server of the user’s own', () => {
     await clickRun(container, 'My chat');
     expect(
       container.querySelector('[data-slot="machine-line"]')?.textContent,
-    ).toContain('Dev server does not answer');
+    ).toContain('Dev server is not answering');
 
     await pickScope(container, 'Archive');
     const row = container

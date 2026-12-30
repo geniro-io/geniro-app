@@ -95,6 +95,7 @@ export function useReviewComments({
   runId,
   isTeam,
   agentWorking,
+  unreachable = null,
   replyTo,
 }: {
   api: Api | null;
@@ -104,6 +105,8 @@ export function useReviewComments({
   isTeam: boolean;
   /** Null where the caller does not know. */
   agentWorking: boolean | null;
+  /** Why the thread can be sent nothing now (`machineLineOf`): a review taken all the same would go later, unasked. */
+  unreachable?: string | null;
   /** A sent review is a reply to the thread (`useAnsweredRequests`). */
   replyTo?: ReplyTo;
 }): ReviewController {
@@ -216,7 +219,10 @@ export function useReviewComments({
       if (runId === null) {
         return;
       }
-      setError(null);
+      setError(unreachable);
+      if (unreachable !== null) {
+        return;
+      }
       await sendReview(runId, {
         note,
         outdated,
@@ -226,7 +232,7 @@ export function useReviewComments({
       });
       setBump((n) => n + 1);
     },
-    [runId, isTeam, agentWorking, replyTo],
+    [runId, isTeam, agentWorking, unreachable, replyTo],
   );
 
   const cancelWaiting = useLatestCallback((): void => {

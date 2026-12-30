@@ -7,6 +7,7 @@ import { stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
 import { cancelRun } from '../cancel-run';
 import { followUpDelivery } from '../follow-up-delivery';
+import { machineLineOf } from '../machine-places';
 import { readRunById } from '../read-run';
 import { holdsCopyOfSent, transcriptHolds } from '../send-attempts';
 import { sendFailureOf } from '../send-failure';
@@ -48,7 +49,7 @@ export function useFollowUps({
   const { client, hosted } = screen;
   const { chatApi, teamApi } = shell;
   const { composerText, attachments, attachBusy } = composerDrafts;
-  const { setSendFailure, sendAttempts, pendingSends } = choices;
+  const { setSendFailure, sendAttempts, pendingSends, places } = choices;
   const { followingRef, setAboveTail } = place;
   const {
     messageQueue,
@@ -87,6 +88,12 @@ export function useFollowUps({
     skillsRef,
     refuseUnknownCommand,
   } = newTurn;
+
+  /** Why nothing can be sent to the chat now: a text taken all the same would go later, unasked. */
+  const unreachable = (runId: string): string | null => {
+    const run = runRowOf(runId);
+    return run === undefined ? null : machineLineOf(places, run);
+  };
 
   const cardWaitsIn = (runId: string): boolean =>
     runId === activeRunIdRef.current && later.current.cardWaits;
@@ -195,6 +202,13 @@ export function useFollowUps({
       },
       { now = false, pressedAt }: { now?: boolean; pressedAt?: string } = {},
     ): Promise<boolean> => {
+      const reason = unreachable(runId);
+      if (reason !== null) {
+        if (activeRunIdRef.current === runId) {
+          setError(reason);
+        }
+        return false;
+      }
       const decision = followUpDelivery({
         ...parkedFactsOf(runId, streaming),
         queued: hasQueuedMessages(runId),
@@ -343,7 +357,12 @@ export function useFollowUps({
       const runId = activeRunIdRef.current;
       // A paste still being read is refused rather than sent without it — the
       // button says so while it lasts.
-      if ((!text && images.length === 0) || !runId || attachBusy) {
+      if (
+        (!text && images.length === 0) ||
+        !runId ||
+        attachBusy ||
+        unreachable(runId) !== null
+      ) {
         return;
       }
       // BEFORE the queue branch below, not after: a command the agent does not
@@ -532,6 +551,10 @@ export function useFollowUps({
         resentText?: string;
       },
     ): void => {
+      const reason = unreachable(runId);
+      if (reason !== null) {
+        throw new Error(reason);
+      }
       enqueueMessage(runId, message);
       // The kick `sendFollowUp` would make for a message typed now: not
       // while the agent is working, whose turn end drains the queue anyway.
@@ -551,6 +574,7 @@ export function useFollowUps({
   );
 
   return {
+    unreachable,
     sendThroughQueue,
     cancellingResetWakes,
     cancelResetWakes,

@@ -149,10 +149,11 @@ export function useThreadOpening({
     setGlobalSearchTarget,
     jumpToSeq,
     machine,
+    machineLine,
   } = threadSearch;
   const { settleSettingsChange } = composerFolder;
   const { readImageAhead, readSurfaceAhead, loadAttachment } = loaders;
-  const { sendThroughQueue } = followUps;
+  const { sendThroughQueue, unreachable } = followUps;
   const { runStateLoaded, runState, transcriptRows } = requestCards;
 
   const activeSystemKind =
@@ -533,6 +534,9 @@ export function useThreadOpening({
         if (!capabilities) {
           return null;
         }
+        if (machineLine !== null) {
+          return { unavailableReason: machineLine, interrupts: false };
+        }
         if (agent === null) {
           return {
             unavailableReason:
@@ -549,6 +553,7 @@ export function useThreadOpening({
     callQueues,
     settleStalledCall,
     capabilities,
+    machineLine,
     uploadFile,
   ]);
   // User messages a turn accepted and then dropped because it ended before
@@ -617,6 +622,10 @@ export function useThreadOpening({
           }
           const deliveryId = userDeliveryId(item) ?? undefined;
           if (call !== 'run') {
+            const reason = unreachable(runId);
+            if (reason !== null) {
+              throw new Error(reason);
+            }
             callQueues.enqueue(
               call,
               text,

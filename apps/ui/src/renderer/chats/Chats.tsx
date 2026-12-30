@@ -529,7 +529,6 @@ export function Chats({
   const shelf = useComposerShelf({
     screen,
     shell,
-    choices,
     unsentParts,
     openRun,
     threadSearch,

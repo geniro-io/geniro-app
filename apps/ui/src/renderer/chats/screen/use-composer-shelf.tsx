@@ -17,7 +17,6 @@ import {
 } from '../conversation-work';
 import type { ConversationWorkSource } from '../conversation-work-chips';
 import { MachineLine } from '../machine-line';
-import { machineLineOf } from '../machine-places';
 import type { MonitorGroup } from '../monitor-list';
 import { PluginStrip } from '../plugin-strip';
 import { goesByItself } from '../queued-message-store';
@@ -34,7 +33,6 @@ import type { CallRevealPart } from './use-call-reveal';
 import type { ChatsShellPart } from './use-chats-shell';
 import type { FollowUpsPart } from './use-follow-ups';
 import type { InspectorPanelPart } from './use-inspector-panel';
-import type { NewChatChoicesPart } from './use-new-chat-choices';
 import type { OpenRunPart } from './use-open-run';
 import type { RequestCardsPart } from './use-request-cards';
 import type { TeamSnapshotPart } from './use-team-snapshot';
@@ -52,7 +50,6 @@ import type { UnsentMessagesPart } from './use-unsent-messages';
 export function useComposerShelf({
   screen,
   shell,
-  choices,
   unsentParts,
   openRun,
   threadSearch,
@@ -72,7 +69,6 @@ export function useComposerShelf({
 }: {
   screen: ChatsScreen;
   shell: ChatsShellPart;
-  choices: NewChatChoicesPart;
   unsentParts: UnsentMessagesPart;
   openRun: OpenRunPart;
   threadSearch: ThreadSearchPart;
@@ -90,13 +86,18 @@ export function useComposerShelf({
   rosterParts: AgentRosterPart;
   threadWork: ThreadWorkPart;
 }) {
-  const { places } = choices;
   const { hosted, client } = screen;
   const { drawShelf, chatApi, isHosted } = shell;
   const { pausedQueues, postingIds, steerOutcomes, messageQueue } = unsentParts;
   const { activeRunId, streaming } = openRun;
-  const { activeRun, callPopup, activeTeamId, setCallPopup, openChatChanges } =
-    threadSearch;
+  const {
+    activeRun,
+    machineLine,
+    callPopup,
+    activeTeamId,
+    setCallPopup,
+    openChatChanges,
+  } = threadSearch;
   const { cancellingResetWakes, cancelResetWakes } = followUps;
   const { runState, managerChat, cardWaits } = requestCards;
   const { durableEntries, callClocks } = threadOpen;
@@ -368,8 +369,6 @@ export function useComposerShelf({
       />
     );
   const waitingWakes = resetWakes ?? [];
-  const machineLine =
-    activeRun === null ? null : machineLineOf(places, activeRun);
   const composerLine =
     machineLine === null &&
     chatActions.actions.length === 0 &&

@@ -66,7 +66,7 @@ describe('a chat whose machine cannot be asked', () => {
     const asOf = `This is the chat as of ${formatDayAndClock(HEARD)}.`;
     expect(machineLineOf([DEV], chat)).toBeNull();
     expect(machineLineOf([silent], chat)).toBe(
-      `Dev server does not answer. ${asOf}`,
+      `Dev server is not answering. Your message will not be sent until it does. ${asOf}`,
     );
     expect(machineLineOf([], chat)).toBe(`Dev server was removed. ${asOf}`);
     expect(

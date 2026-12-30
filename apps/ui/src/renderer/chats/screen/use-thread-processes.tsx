@@ -18,6 +18,7 @@ import {
   parkedReason,
   queueAfterCard,
 } from '../follow-up-delivery';
+import { machineLineOf } from '../machine-places';
 import { stopMonitor } from '../monitor-stop';
 import { goesByItself } from '../queued-message-store';
 import { countComments } from '../review-comments-mark';
@@ -77,7 +78,7 @@ export function useThreadProcesses({
 }) {
   const { client, hosted } = screen;
   const { chatApi, teamApi } = shell;
-  const { replyTo } = choices;
+  const { replyTo, places } = choices;
   const { pausedQueues, messageQueue } = unsentParts;
   const { drain, cardClosed } = messageQueue;
   const {
@@ -90,8 +91,9 @@ export function useThreadProcesses({
     rootsIdle,
     delegatesOut,
     shellsOut,
+    runRowOf,
   } = openRun;
-  const { activeTeamId, activeRun } = threadSearch;
+  const { activeTeamId, activeRun, machineLine } = threadSearch;
   const { refreshRunState, runState, cardWaits, holdingCards, verdicts } =
     requestCards;
   const { nodeReadings, durableEntries } = threadOpen;
@@ -347,6 +349,7 @@ export function useThreadProcesses({
             queued: false,
             cardWaits: false,
           }).action === 'queue',
+    unreachable: machineLine,
   });
   const reviewCounts = useMemo(
     () => countComments(review.comments),
@@ -364,6 +367,7 @@ export function useThreadProcesses({
   const rosterReviewStatus = hosted?.shelfRoster?.pullRequests.find(
     (group) => group.id === rosterReview?.group.id,
   )?.status;
+  const rosterReviewRun = rosterReview && runRowOf(rosterReview.group.id);
   const rosterReviewComments = useReviewComments({
     api: chatApi,
     teamApi,
@@ -373,6 +377,7 @@ export function useThreadProcesses({
     agentWorking: rosterReviewStatus
       ? rosterReviewStatus.status === 'running'
       : null,
+    unreachable: rosterReviewRun && machineLineOf(places, rosterReviewRun),
   });
   const rosterReviewPlan = useMemo(
     () =>

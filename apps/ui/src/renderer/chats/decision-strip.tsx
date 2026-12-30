@@ -2,7 +2,6 @@ import { Flag } from 'lucide-react';
 
 import type { StillWorking } from '../command-center/card-view';
 import { DECIDE_LATER } from '../command-center/still-working';
-
 import { AttentionBar } from '../components/attention-bar';
 import { ClampedText } from '../components/clamped-text';
 import { Button } from '../components/ui/button';

@@ -3,6 +3,7 @@ import { useId, useRef } from 'react';
 
 import { MENU_WIDTH } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
+import { Logo } from './logo';
 import {
   type AppView,
   NAV_BOTTOM,
@@ -15,7 +16,6 @@ import {
   sectionOf,
   sectionPages,
 } from './nav-rail';
-import { Logo } from './logo';
 import { TITLE_BAR_CONTROL } from './title-bar';
 import { Expand } from './ui/expand';
 import { FoldChevron } from './ui/fold-chevron';

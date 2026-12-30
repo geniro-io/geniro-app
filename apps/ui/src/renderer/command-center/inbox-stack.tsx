@@ -20,8 +20,8 @@ import {
 } from './attention-kinds';
 import { type InboxStore, type InboxView, needsYouOf } from './inbox-store';
 import type { InboxStackView } from './inbox-words';
-import { type AttentionKind, attentionSplitText } from './use-attention-cards';
 import { DECIDE_LATER } from './still-working';
+import { type AttentionKind, attentionSplitText } from './use-attention-cards';
 import { useStackMotion } from './use-stack-motion';
 
 /** How long "All clear" stands before the stack gives its place back. */

@@ -1,4 +1,4 @@
-import { Hexagon, ListFilter, Plus } from 'lucide-react';
+import { Download, Hexagon, ListFilter, Plus } from 'lucide-react';
 import {
   useContext,
   useEffect,
@@ -20,6 +20,7 @@ import { useSavedAgents } from '../agents/use-saved-agents';
 import {
   InstructionKind,
   type LabelInstructionDto,
+  type McpRegistryServer,
   type ProjectDto,
   type TaskDto,
   type TaskParent,
@@ -73,10 +74,12 @@ import {
   type NamesAround,
   NamesAroundContext,
 } from '../dictation/names-around';
+import type { McpOverviewProject } from '../mcp/use-mcp-overview';
 import {
   PROJECT_MEANING,
   PROJECT_MEANING_MORE,
 } from '../projects/project-meaning';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { useTeamLibrary } from '../teams/use-team-library';
 import { AutopilotControl, StoppedAutopilots } from './autopilot-control';
 import { blockedDetails, blockedSentence } from './blocked-words';
@@ -103,11 +106,13 @@ import { DisplayButton } from './display-button';
 import { EpicPage, epicSteps } from './epic-page';
 import { EpicGoal, EpicTitle } from './epic-texts';
 import { EpicsList } from './epics-list';
+import { LinkedStrip } from './linked-strip';
 import { NewProjectDialog } from './new-project-dialog';
 import { NewTaskDialog, useProjectGoneUnderDialog } from './new-task-dialog';
 import { openEpicsOf } from './open-epics';
 import type { ProjectFact } from './project-fact';
 import { RunTaskDialog } from './run-task-dialog';
+import { TakeTasksDialog } from './take-tasks-dialog';
 import { blockerName, unfinishedBlockers } from './task-blockers';
 import { TaskDetail } from './task-detail';
 import type { TaskFieldsContext } from './task-fields';
@@ -123,9 +128,11 @@ import { taskIdentifier } from './task-identifier';
 import { TaskMissing } from './task-missing';
 import type { CardFacts, CardProject } from './task-parts';
 import { movable } from './task-row';
-import { isClosed } from './task-status';
+import { isClosed, taskStatusMeta } from './task-status';
 import { targetLabel, targetOf, workerAbove } from './task-target';
 import { TASK_TYPE_META } from './task-types';
+import { trackersIn, unavailableIn } from './tracker-reach';
+import { tasksWord } from './tracker-words';
 import {
   type InstructionSubject,
   TypesLabelsDialog,
@@ -133,8 +140,14 @@ import {
 import { type BoardApi, useBoard } from './use-board';
 import type { EditAnswer } from './use-description-editor';
 import { useEpic, usePlanEpic } from './use-epic';
+import { useTakeTasks } from './use-take-tasks';
 import { useTaskRunArchived } from './use-task-run-archived';
 import { useTaskViews } from './use-task-views';
+import {
+  isLinked,
+  linkedToRefresh,
+  useTrackerCards,
+} from './use-tracker-cards';
 
 /** Columns a card moves through with Alt and the left or right arrow. */
 const MOVE_ORDER: readonly string[] = [
@@ -150,6 +163,20 @@ const NEW_TASK_PROJECT_KEY = 'geniro:tasks:new-project';
 
 /** A task opens over its initiative's page. */
 const EPIC_BACK_OWNERS = ['board-card'];
+
+/** The project a new card goes to until the user picks another: the one listed, else the last one used here. */
+function startingProject(
+  projects: readonly ProjectDto[],
+  pickedId: string | null,
+): ProjectDto | null {
+  const last = localStorage.getItem(NEW_TASK_PROJECT_KEY);
+  return (
+    projects.find((project) => project.id === pickedId) ??
+    projects.find((project) => project.id === last) ??
+    projects[0] ??
+    null
+  );
+}
 
 const BUILT_IN_VIEWS: readonly string[] = [ALL_VIEW, ACTIVE_VIEW, BACKLOG_VIEW];
 
@@ -199,6 +226,9 @@ export interface ShownCard {
   name: string | null;
 }
 
+const NO_SERVERS: readonly McpRegistryServer[] = [];
+const NO_MCP_PROJECTS: readonly McpOverviewProject[] = [];
+
 interface NewTaskDraft {
   projectId: string | null;
   /** The project is the user's to choose in the dialog. */
@@ -226,6 +256,10 @@ export function Tasks({
   onCardShown,
   onCardLink,
   onAddressChange,
+  mcpServers = NO_SERVERS,
+  mcpProjects = NO_MCP_PROJECTS,
+  onOpenConnections,
+  remote = isRemoteRuntime(),
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -251,6 +285,11 @@ export function Tasks({
   onCardLink?: (taskId: string) => void;
   /** Which card the address names; null while the list is on show. */
   onAddressChange?: (address: TaskAddress | null) => void;
+  /** Every connection of Geniro and what each project switched off, as the shell read them. */
+  mcpServers?: readonly McpRegistryServer[];
+  mcpProjects?: readonly McpOverviewProject[];
+  onOpenConnections?: () => void;
+  remote?: boolean;
 }): React.JSX.Element {
   const [apis, setApis] = useState<DaemonApis | null>(null);
   useEffect(() => {
@@ -684,13 +723,8 @@ export function Tasks({
   });
   const openNew = useLatestCallback(
     (from: Partial<Omit<NewTaskDraft, 'choosesProject'>> = {}): void => {
-      const last = localStorage.getItem(NEW_TASK_PROJECT_KEY);
       const next = {
-        projectId:
-          pickedId ??
-          projects.find((project) => project.id === last)?.id ??
-          projects[0]?.id ??
-          null,
+        projectId: startingProject(projects, pickedId)?.id ?? null,
         choosesProject: pickedId === null && from.projectId === undefined,
         status: TaskStatus.Backlog,
         type: TaskType.Task,
@@ -785,6 +819,30 @@ export function Tasks({
 
   const planEpic = usePlanEpic();
   const notice = useNotice();
+  const trackers = { servers: mcpServers, projects: mcpProjects };
+  const listedTrackers = trackersIn(
+    trackers,
+    pickedId === null ? projects.map(({ id }) => id) : [pickedId],
+  );
+  const take = useTakeTasks(apis?.taskTrackers ?? null, remote);
+  const showTake = (): void => {
+    const into = startingProject(
+      pickedId === null
+        ? projects.filter(({ id }) => trackersIn(trackers, [id]).length > 0)
+        : projects,
+      pickedId,
+    );
+    if (into !== null) {
+      take.show({ id: into.id, name: into.name }, pickedId === null);
+    }
+  };
+  const trackerCards = useTrackerCards({
+    api: apis?.taskTrackers ?? null,
+    remote,
+    projectNameOf: (projectId) => projectById.get(projectId)?.name ?? null,
+    onOpenConnections: remote ? undefined : onOpenConnections,
+    onChanged: board.refreshTasks,
+  });
   const projectGone = useProjectGoneUnderDialog(
     draft !== null,
     draftProject,
@@ -967,6 +1025,7 @@ export function Tasks({
       viewId={viewId}
       filter={filter}
       labels={knownLabelsIn(pickedId)}
+      hasTrackers={listedTrackers.length > 0 || listedCards.some(isLinked)}
       savable={picked !== null}
       onView={setViewId}
       onFilter={setFilter}
@@ -1101,6 +1160,17 @@ export function Tasks({
     </Button>
   );
 
+  const canTake = !showsEpics && listedTrackers.length > 0;
+  const takeButton = canTake ? (
+    <Button
+      variant="secondary"
+      title="Take tasks from Linear or Jira"
+      onClick={showTake}>
+      <Download className="size-[14px]" aria-hidden />
+      <span className="@max-[500px]/page-header:sr-only">Take tasks</span>
+    </Button>
+  ) : null;
+
   const nothing = (
     <EmptyState
       className="py-[96px]"
@@ -1119,6 +1189,17 @@ export function Tasks({
             <Hexagon className="text-violet" aria-hidden />
             Plan an initiative
           </Button>
+          {canTake ? (
+            <Button variant="secondary" onClick={showTake}>
+              <Download aria-hidden />
+              Take tasks
+            </Button>
+          ) : remote || onOpenConnections === undefined ? null : (
+            <Button variant="secondary" onClick={onOpenConnections}>
+              <Download aria-hidden />
+              Take tasks from Linear or Jira
+            </Button>
+          )}
         </>
       }>
       Write one task, or describe a big goal and let an agent split it into
@@ -1207,6 +1288,11 @@ export function Tasks({
       />
     );
 
+  const linkedShown = showsEpics ? [] : linkedToRefresh(shown);
+  const [oldestLinked] = linkedShown;
+  const openLinked =
+    openTaskRow !== null && isLinked(openTaskRow) ? openTaskRow : null;
+
   const pageName = navItem(page).label;
   const neighbours =
     epicRow === null
@@ -1260,7 +1346,34 @@ export function Tasks({
           }
           onOpenTask={openLinkedCard}
           onOpenEpic={openLinkedCard}
-          {...(activeByTask.has(openTaskRow.id) || openTaskRow.parent !== null
+          linked={
+            openLinked === null
+              ? null
+              : {
+                  refreshing: trackerCards.refreshing,
+                  unavailable: unavailableIn(
+                    trackers,
+                    openLinked.projectId,
+                    openLinked.tracker.kind,
+                    projectById.get(openLinked.projectId)?.name ?? null,
+                  ),
+                  onRefresh: () => trackerCards.refresh([openLinked]),
+                  onUnlink: () =>
+                    trackerCards.unlink(
+                      openLinked,
+                      taskIdentifier(
+                        taskKeyOf(openLinked),
+                        openLinked.number,
+                      ) ?? 'The task',
+                    ),
+                  ...(remote || onOpenConnections === undefined
+                    ? {}
+                    : { onOpenConnections }),
+                }
+          }
+          {...(activeByTask.has(openTaskRow.id) ||
+          openTaskRow.parent !== null ||
+          openLinked !== null
             ? {}
             : {
                 onMakeEpic: () => {
@@ -1365,6 +1478,7 @@ export function Tasks({
                       {autopilot}
                     </>
                   )}
+                  {takeButton}
                   {newButton}
                 </>
               )
@@ -1375,6 +1489,15 @@ export function Tasks({
               <span className="flex min-w-0 items-center">
                 {showFilter}
                 {displayButton}
+                {canTake ? (
+                  <Button
+                    variant="ghost"
+                    size="bar"
+                    aria-label="Take tasks"
+                    onClick={showTake}>
+                    <Download className="size-[17px]" aria-hidden />
+                  </Button>
+                ) : null}
               </span>
               {autopilot}
             </div>
@@ -1384,6 +1507,14 @@ export function Tasks({
             firstRead ||
             (showsEpics ? listedEpics : listedCards).length === 0 ? null : (
               <CreatePill label={newLabel} onPress={startNew} />
+            )}
+            {oldestLinked === undefined || firstRead ? null : (
+              <LinkedStrip
+                count={linkedShown.length}
+                oldestReadAt={oldestLinked.tracker.readAt}
+                busy={trackerCards.refreshing}
+                onRefresh={() => trackerCards.refresh(linkedShown)}
+              />
             )}
             <div
               ref={scroller}
@@ -1515,6 +1646,30 @@ export function Tasks({
         labels={labelsIn(typesOpen?.projectId ?? null)}
         onChanged={instructionsChanged}
       />
+      <TakeTasksDialog
+        take={take}
+        projects={projects}
+        landsIn={landsInOf(projectById.get(take.projectId ?? '') ?? null)}
+        identifierOf={(taskId) => {
+          const card = cards.find((row) => row.id === taskId);
+          return card === undefined
+            ? null
+            : taskIdentifier(taskKeyOf(card), card.number);
+        }}
+        onAdded={(count) => {
+          take.close();
+          board.refreshTasks();
+          notice.show({
+            id: 'tasks-taken',
+            icon: <Download />,
+            title:
+              count === 0
+                ? 'Already on your board'
+                : `${tasksWord(count)} added`,
+          });
+        }}
+        onOpenConnections={() => onOpenConnections?.()}
+      />
       <NewProjectDialog
         open={newProjectOpen}
         teams={teams}
@@ -1579,6 +1734,15 @@ export function Tasks({
       )}
     </div>
   );
+}
+
+/** The column a taken task goes to, as the board names it; twin of the daemon's `quietColumn`. */
+function landsInOf(project: ProjectDto | null): string {
+  const waits =
+    project !== null &&
+    project.autopilotEnabled &&
+    project.autopilotIntakeStatus === TaskStatus.Backlog;
+  return taskStatusMeta(waits ? TaskStatus.Todo : TaskStatus.Backlog).label;
 }
 
 function saveCard(

@@ -14,7 +14,7 @@ const TONE: Record<AvatarTone, string> = {
   'avatar-8': 'bg-avatar-8/20 text-avatar-8',
 };
 
-export const MCP_SERVER_ICON_SIZES = [20, 28, 36, 40] as const;
+export const MCP_SERVER_ICON_SIZES = [16, 20, 28, 36, 40] as const;
 export type McpServerIconSize = (typeof MCP_SERVER_ICON_SIZES)[number];
 
 const iconVariants = cva(
@@ -22,6 +22,7 @@ const iconVariants = cva(
   {
     variants: {
       size: {
+        16: 'size-[16px] rounded-[4px] text-[9.5px]',
         20: 'size-[20px] rounded-[5px] text-[10.5px]',
         28: 'size-[28px] rounded-[7px] text-[12.5px]',
         36: 'size-[36px] rounded-[9px] text-[15px]',

@@ -28,6 +28,7 @@ import { priorityMeta } from './task-priority';
 import { isClosed, taskStatusMeta } from './task-status';
 import { TaskTypeIcon } from './task-type-icon';
 import { TASK_TYPE_META } from './task-types';
+import { TrackerChip, trackerWords } from './tracker-chip';
 
 export interface TaskRowProps {
   task: TaskDto;
@@ -60,6 +61,7 @@ export function taskWords(
     taskIdentifier(taskKey, task.number),
     TASK_TYPE_META[task.type].label,
     task.title,
+    task.tracker === null ? null : trackerWords(task.tracker),
     task.epic === null ? null : doneWords(task.epic),
     taskStatusMeta(task.status).label,
     rowStateWords(state, taskKey),
@@ -179,6 +181,9 @@ export const TaskRow = memo(function TaskRow({
           ) : (
             <RowStateMark state={state} taskKey={taskKey} />
           )}
+          {task.tracker === null ? null : (
+            <TrackerChip tracker={task.tracker} className="shrink" />
+          )}
           {project !== null ? (
             <ProjectPill project={project} />
           ) : has('labels') && task.labels[0] !== undefined ? (
@@ -238,6 +243,12 @@ export const TaskRow = memo(function TaskRow({
         <EpicProgress task={task} />
       </span>
       <span className="flex min-w-0 items-center gap-[6px]">
+        {task.tracker === null ? null : (
+          <TrackerChip
+            tracker={task.tracker}
+            statusClassName="@max-[760px]/board:hidden"
+          />
+        )}
         {has('labels') ? (
           <span
             className={cn(

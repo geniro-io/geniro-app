@@ -358,6 +358,9 @@ export function ShellPages({
                 onCardShown={noteShownCard}
                 onAddressChange={setShownTask}
                 onCardLink={(taskId) => noteJump('tasks', taskId)}
+                mcpServers={mcpOverview.servers ?? undefined}
+                mcpProjects={mcpOverview.projects ?? undefined}
+                onOpenConnections={() => openView('mcp')}
               />
             ) : null}
           </SectionPage>

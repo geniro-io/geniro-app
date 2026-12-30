@@ -27,6 +27,7 @@ import { useMcpDismissed } from '../components/use-mcp-dismissed';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { ProjectServerRow } from '../projects/project-mcp-servers';
 import { isRemoteRuntime } from '../remote/remote-session';
@@ -63,16 +64,21 @@ import {
   projectViewOf,
 } from './mcp-groups';
 import { ConnectionsHeaderActions } from './mcp-header';
+import { TrackerRows } from './tracker-rows';
 import {
   type AccountConnectionsApi,
   useAccountConnections,
 } from './use-account-connections';
-import type { McpOverviewProject, McpOverviewStore } from './use-mcp-overview';
+import type {
+  McpOverviewProject,
+  McpOverviewStore,
+  McpOverviewTracker,
+} from './use-mcp-overview';
 import { WorksIn } from './works-in';
 
 export type McpPageClient = McpPlaceToolsClient &
   AccountConnectionsApi &
-  Pick<McpRegistryApi, 'setProjectMcpRegistryDisabled'>;
+  Pick<McpRegistryApi, 'setProjectMcpRegistryDisabled' | 'connectIssueTracker'>;
 
 /** A list this short is read at a glance, so it offers no search. */
 const SEARCH_FROM = 9;
@@ -338,10 +344,59 @@ export function Mcp({
 
   const focus = useRowFocus(openId);
 
+  const [connecting, setConnecting] = useState<
+    McpOverviewTracker['kind'] | null
+  >(null);
+  /** The connection a Connect just added: its row opens signing in, once. */
+  const [connected, setConnected] = useState<string | null>(null);
+  const connect = async (kind: McpOverviewTracker['kind']): Promise<void> => {
+    if (api === null || connecting !== null) {
+      return;
+    }
+    setConnecting(kind);
+    setError(null);
+    try {
+      const { name } = await api.connectIssueTracker({ kind });
+      setConnected(name);
+      await store.refresh();
+    } catch (err: unknown) {
+      setError(describeDaemonError(err));
+    } finally {
+      setConnecting(null);
+    }
+  };
+  const landed =
+    connected === null
+      ? undefined
+      : all.find(({ scope, name }) => scope === 'global' && name === connected);
+  const landedId = landed?.id ?? null;
+  const { focusRow } = focus;
+  useEffect(() => {
+    if (landedId !== null) {
+      setConnected(null);
+      if (focusOnNothing(document.activeElement)) {
+        focusRow(landedId);
+      }
+    }
+  }, [landedId, focusRow]);
+  const addable =
+    remote || current !== null || needle !== ''
+      ? []
+      : (store.trackers ?? []).filter(({ added }) => !added);
+  const trackerRows =
+    addable.length === 0 ? null : (
+      <TrackerRows
+        trackers={addable}
+        connecting={connecting}
+        onConnect={(kind) => void connect(kind)}
+      />
+    );
+
   const rowOf = (server: McpRegistryServer): RowParts => ({
     checking: checking.has(server.id),
     copying: copying.has(server.id),
     fixed: fixed(server),
+    startsSignIn: server.id === landedId,
     remote,
     api,
     actions: heldActions,
@@ -567,6 +622,7 @@ export function Mcp({
                   </button>
                 </p>
               )}
+              {servers.length === 0 ? trackerRows : null}
               {noMatch ? (
                 <EmptyState
                   icon={<Search />}
@@ -639,6 +695,7 @@ export function Mcp({
                       </SettingsList>
                     </SettingsGroup>
                   )}
+                  {trackerRows}
                   {groups.global.length === 0 ? null : (
                     <SettingsGroup
                       title="Every project"
@@ -741,14 +798,15 @@ function useRowFocus(openId: string | null): {
     React.ComponentProps<'div'>,
     'onFocusCapture' | 'onBlurCapture'
   > & { ref: React.RefObject<HTMLDivElement | null> };
+  focusRow: (id: string) => void;
 } {
   const ref = useRef<HTMLDivElement | null>(null);
   const held = useRef<{ id: string; element: Element } | null>(null);
-  const focusRow = (id: string): void => {
+  const focusRow = useLatestCallback((id: string): void => {
     const rows = ref.current?.querySelectorAll<HTMLElement>('[data-server-id]');
     const row = [...(rows ?? [])].find((item) => item.dataset.serverId === id);
     row?.querySelector('button')?.focus({ preventScroll: true });
-  };
+  }, []);
   useLayoutEffect(() => {
     const last = held.current;
     if (
@@ -772,6 +830,7 @@ function useRowFocus(openId: string | null): {
     opened.current = openId;
   }, [openId]);
   return {
+    focusRow,
     list: {
       ref,
       onFocusCapture: (event) => {

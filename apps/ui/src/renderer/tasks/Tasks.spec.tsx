@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type DaemonHandle, DEFAULT_SETTINGS } from '../../shared/contracts';
 import { inboxStoreOf } from '../__fixtures__/inbox-store';
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import {
   CLEAR_LANDING,
@@ -27,7 +28,9 @@ import {
   EpicNeed,
   EpicPhase,
   type EpicSummary,
+  type McpRegistryServer,
   type ProjectDto,
+  type RefreshedCardsDto,
   type ReorderTasksDto,
   type TaskDto,
   TaskPriority,
@@ -45,6 +48,7 @@ import type * as daemonApiModule from '../daemon-api';
 import { DaemonClient } from '../daemon-client';
 import { PROJECT_MEANING } from '../projects/project-meaning';
 import { aProject, aTask } from './__tests__/fixtures';
+import { aLinkedTask } from './__tests__/tracker-fixtures';
 import type { TaskAddress } from './Tasks';
 import { descriptionDrafts } from './use-description-editor';
 import { titleDrafts } from './use-title-editor';
@@ -69,6 +73,10 @@ const mocks = vi.hoisted(() => ({
   deleteTaskView: vi.fn(),
   readEpic: vi.fn(),
   approveEpicPlan: vi.fn(),
+  listTrackerConnections: vi.fn(),
+  listTrackerIssues: vi.fn(),
+  refreshTrackerCards: vi.fn(),
+  unlinkTrackerCard: vi.fn(),
   capabilities: undefined as
     { getCapabilities: () => Promise<unknown> } | undefined,
   pullRequests: undefined as
@@ -134,6 +142,12 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     epics: {
       readEpic: mocks.readEpic,
       approveEpicPlan: mocks.approveEpicPlan,
+    },
+    taskTrackers: {
+      listTrackerConnections: mocks.listTrackerConnections,
+      listTrackerIssues: mocks.listTrackerIssues,
+      refreshTrackerCards: mocks.refreshTrackerCards,
+      unlinkTrackerCard: mocks.unlinkTrackerCard,
     },
     agents: {},
     capabilities: mocks.capabilities,
@@ -316,6 +330,9 @@ interface BoardOptions {
   onOpenProjectPage?: (projectId: string) => void;
   onAddressChange?: (address: TaskAddress | null) => void;
   cameFrom?: CameFrom;
+  mcpServers?: McpRegistryServer[];
+  onOpenConnections?: () => void;
+  remote?: boolean;
   /** The project chosen for the section before the page opened. */
   chosen?: string;
 }
@@ -1058,7 +1075,12 @@ describe('the tasks of every project', () => {
                 id: 'v1',
                 projectId: 'p2',
                 name: 'Their bugs',
-                filter: { types: ['bug'], labels: [], waiting: false },
+                filter: {
+                  types: ['bug'],
+                  labels: [],
+                  waiting: false,
+                  sources: [],
+                },
               },
             ]
           : [],
@@ -2008,7 +2030,7 @@ describe('saved views', () => {
       createTaskViewDto: {
         projectId: 'p1',
         name: 'My bugs',
-        filter: { types: ['bug'], labels: [], waiting: false },
+        filter: { types: ['bug'], labels: [], waiting: false, sources: [] },
       },
     });
     expect(cardNode(el, 'chore')).toBeNull();
@@ -2030,7 +2052,7 @@ describe('a saved filter of one project', () => {
     id: 'v1',
     projectId: 'p1',
     name: 'My bugs',
-    filter: { types: ['bug'], labels: [], waiting: false },
+    filter: { types: ['bug'], labels: [], waiting: false, sources: [] },
   };
 
   beforeEach(() => {
@@ -2104,7 +2126,12 @@ describe('a filter saved before the one button', () => {
         id: 'v1',
         projectId: 'p1',
         name: 'Web bugs',
-        filter: { types: ['bug'], labels: ['web'], waiting: false },
+        filter: {
+          types: ['bug'],
+          labels: ['web'],
+          waiting: false,
+          sources: [],
+        },
         position: 0,
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-01T00:00:00.000Z',
@@ -2804,5 +2831,112 @@ describe('on a phone', () => {
 
     expect(cardNode(el).closest('[inert]')).toBeNull();
     expect(document.activeElement).toBe(cardNode(el));
+  });
+});
+
+describe('tasks linked to Linear or Jira', () => {
+  const linear = aRegistryServer({ tracker: 'linear' });
+  const refreshed = (
+    over: Partial<RefreshedCardsDto> = {},
+  ): RefreshedCardsDto => ({
+    updated: [],
+    unchanged: [],
+    missing: [],
+    failed: [],
+    ...over,
+  });
+
+  it('asks the tracker for nothing until Refresh is pressed, then for the open linked tasks on show, the longest unread first', async () => {
+    mocks.reconcileTasks.mockResolvedValue([
+      aLinkedTask({ id: 'fresh' }, { readAt: '2026-01-03T00:00:00.000Z' }),
+      aLinkedTask({ id: 'stale' }, { readAt: '2026-01-01T00:00:00.000Z' }),
+      aLinkedTask({ id: 'done', status: TaskStatus.Done }),
+      card({ id: 'own' }),
+    ]);
+    mocks.refreshTrackerCards.mockResolvedValue(
+      refreshed({
+        updated: ['stale'],
+        failed: [{ taskId: 'fresh', code: 'TRACKER_NO_ANSWER' }],
+      }),
+    );
+    const el = await board({ mcpServers: [linear] });
+    await press(cardNode(el, 'fresh'));
+    await pressButton('Back to Tasks');
+    expect(mocks.listTrackerIssues).not.toHaveBeenCalled();
+    expect(mocks.refreshTrackerCards).not.toHaveBeenCalled();
+
+    await pressButton(
+      'Refresh',
+      el.querySelector<HTMLElement>('[data-slot="linked-strip"]')!,
+    );
+    expect(mocks.refreshTrackerCards).toHaveBeenCalledOnce();
+    expect(mocks.refreshTrackerCards.mock.calls[0]?.[0]).toEqual({
+      refreshCardsRequestDto: { taskIds: ['stale', 'fresh'] },
+    });
+    expect(el.textContent).toContain('1 of 2 updated · 1 failed');
+    expect(el.textContent).toContain('No answer from Linear');
+  });
+
+  it('lets a linked task’s title and text be edited only in the tracker, until it is unlinked', async () => {
+    const linked = aLinkedTask({ description: 'From Linear' });
+    mocks.reconcileTasks.mockResolvedValue([linked]);
+    const el = await board({ mcpServers: [linear] });
+    await press(cardNode(el));
+    const page = cardPage(el)!;
+    expect(page.textContent).toContain('From Linear');
+    expect(buttonNamed('Edit title', page)).toBeUndefined();
+    expect(buttonNamed('Edit description', page)).toBeUndefined();
+
+    await pressButton('More actions', page);
+    expect(menuRow('Make it an initiative')).toBeUndefined();
+    await pickRow('Unlink from Linear');
+    const own = { ...linked, tracker: null };
+    mocks.unlinkTrackerCard.mockResolvedValue(own);
+    mocks.reconcileTasks.mockResolvedValue([own]);
+    await pressButton(
+      'Unlink',
+      document.querySelector<HTMLElement>('[role="dialog"]')!,
+    );
+
+    expect(mocks.unlinkTrackerCard).toHaveBeenCalledWith({
+      unlinkCardRequestDto: { taskId: 't1' },
+    });
+    expect(buttonNamed('Edit title', cardPage(el)!)).toBeDefined();
+    expect(buttonNamed('Edit description', cardPage(el)!)).toBeDefined();
+  });
+
+  it('says the tracker is not connected on the task’s page without asking it', async () => {
+    mocks.reconcileTasks.mockResolvedValue([aLinkedTask()]);
+    const onOpenConnections = vi.fn();
+    const el = await board({
+      mcpServers: [
+        aRegistryServer({ tracker: 'linear', status: 'needs_sign_in' }),
+      ],
+      onOpenConnections,
+      remote: false,
+    });
+    await press(cardNode(el));
+    expect(cardPage(el)?.textContent).toContain('Linear isn’t connected');
+
+    await pressButton('Open Connections', cardPage(el)!);
+    expect(onOpenConnections).toHaveBeenCalledOnce();
+    expect(mocks.refreshTrackerCards).not.toHaveBeenCalled();
+  });
+
+  it('offers Take tasks beside New task only where a tracker was added, on a phone too', async () => {
+    const without = await board();
+    expect(buttonNamed('Take tasks', without)).toBeUndefined();
+
+    stubPhoneViewport();
+    const phone = await board({
+      mcpServers: [
+        aRegistryServer({ tracker: 'linear', status: 'needs_sign_in' }),
+      ],
+    });
+    mocks.listTrackerConnections.mockResolvedValue({ connections: [] });
+    await pressButton('Take tasks', phone);
+    expect(mocks.listTrackerConnections).toHaveBeenCalledExactlyOnceWith({
+      projectId: 'p1',
+    });
   });
 });

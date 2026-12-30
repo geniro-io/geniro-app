@@ -20,6 +20,7 @@ import type { McpAddInitial } from '../settings/mcp-server-draft';
 import { Mcp, type McpListPlace } from './Mcp';
 import {
   type McpOverviewProject,
+  type McpOverviewTracker,
   UNWATCHED_READ_GAP_MS,
   useMcpOverview,
 } from './use-mcp-overview';
@@ -114,6 +115,7 @@ function makeApi() {
     setProjectMcpRegistryDisabled: vi.fn(),
     listAccountConnections: vi.fn(),
     switchAccountConnection: vi.fn(),
+    connectIssueTracker: vi.fn(),
   };
 }
 
@@ -212,8 +214,9 @@ const readProfiles = () => Promise.resolve(PROFILES);
 function listOf(...servers: McpRegistryServer[]): {
   servers: McpRegistryServer[];
   projects: McpOverviewProject[];
+  trackers: McpOverviewTracker[];
 } {
-  return { servers, projects: [] };
+  return { servers, projects: [], trackers: [] };
 }
 
 interface PageOptions {
@@ -2235,5 +2238,72 @@ describe('Connections of the accounts agents run on', () => {
     await settle();
 
     expect(isOn(ALL)).toBe('false');
+  });
+});
+
+describe('Issue trackers', () => {
+  const trackersOf = (linear: boolean): McpOverviewTracker[] => [
+    { kind: 'linear', title: 'Linear', added: linear },
+    { kind: 'jira', title: 'Jira', added: false },
+  ];
+
+  it('adds a tracker on Connect and opens its one sign-in in its own row, then offers the other tracker alone', async () => {
+    api.getMcpRegistryOverview.mockResolvedValue({
+      ...listOf(),
+      trackers: trackersOf(false),
+    });
+    api.connectIssueTracker.mockImplementation(async () => {
+      api.getMcpRegistryOverview.mockResolvedValue({
+        ...listOf(
+          aServer({
+            id: 'global/linear',
+            name: 'linear',
+            signIn: 'oauth',
+            status: 'needs_sign_in',
+            tracker: 'linear',
+          }),
+        ),
+        trackers: trackersOf(true),
+      });
+      await Promise.all(
+        [...listeners].map((listener) =>
+          listener({ scope: 'global', reason: 'changed' }),
+        ),
+      );
+      return { name: 'linear' };
+    });
+    api.signInMcpRegistryServer.mockResolvedValue({
+      signInId: 's1',
+      authorizeUrl: 'https://auth.example.test/authorize',
+      redirectUri: 'http://127.0.0.1:47615/v1/mcp/oauth/callback',
+      clientRequired: null,
+    });
+    await renderPage();
+    await press(
+      document.querySelector<HTMLElement>('[aria-label="Connect Linear"]'),
+    );
+    await settle();
+
+    expect(api.connectIssueTracker).toHaveBeenCalledExactlyOnceWith({
+      kind: 'linear',
+    });
+    expect(api.signInMcpRegistryServer).toHaveBeenCalledExactlyOnceWith({
+      scope: 'global',
+      name: 'linear',
+    });
+    expect(
+      [...document.querySelectorAll<HTMLElement>('[data-tracker]')].map(
+        (row) => row.dataset.tracker,
+      ),
+    ).toEqual(['jira']);
+  });
+
+  it('offers no Connect on a paired phone, which cannot sign in', async () => {
+    api.getMcpRegistryOverview.mockResolvedValue({
+      ...listOf(...LIST),
+      trackers: trackersOf(false),
+    });
+    await renderPage({ remote: true });
+    expect(document.querySelector('[data-tracker]')).toBeNull();
   });
 });

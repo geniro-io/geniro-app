@@ -7578,11 +7578,54 @@ export interface CreateTaskViewDto {
     name: string;
     /**
      * 
-     * @type {TaskViewFilter}
+     * @type {CreateTaskViewDtoTaskViewFilter}
      * @memberof CreateTaskViewDto
      */
-    filter: TaskViewFilter;
+    filter: CreateTaskViewDtoTaskViewFilter;
 }
+/**
+ * 
+ * @export
+ * @interface CreateTaskViewDtoTaskViewFilter
+ */
+export interface CreateTaskViewDtoTaskViewFilter {
+    /**
+     * 
+     * @type {Array<TaskType>}
+     * @memberof CreateTaskViewDtoTaskViewFilter
+     */
+    types: Array<TaskType>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof CreateTaskViewDtoTaskViewFilter
+     */
+    labels: Array<string>;
+    /**
+     * Only what waits for the user
+     * @type {boolean}
+     * @memberof CreateTaskViewDtoTaskViewFilter
+     */
+    waiting: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof CreateTaskViewDtoTaskViewFilter
+     */
+    sources?: Array<CreateTaskViewDtoTaskViewFilterSourcesEnum>;
+}
+
+
+/**
+ * @export
+ */
+export const CreateTaskViewDtoTaskViewFilterSourcesEnum = {
+    Linear: 'linear',
+    Jira: 'jira',
+    Geniro: 'geniro'
+} as const;
+export type CreateTaskViewDtoTaskViewFilterSourcesEnum = typeof CreateTaskViewDtoTaskViewFilterSourcesEnum[keyof typeof CreateTaskViewDtoTaskViewFilterSourcesEnum];
+
 /**
  * 
  * @export
@@ -11366,6 +11409,17 @@ export interface InstructionSizesDto {
      */
     blocks: Array<InstructionBlockSize>;
 }
+
+/**
+ * 
+ * @export
+ */
+export const IssueTrackerKind = {
+    Linear: 'linear',
+    Jira: 'jira'
+} as const;
+export type IssueTrackerKind = typeof IssueTrackerKind[keyof typeof IssueTrackerKind];
+
 /**
  * 
  * @export
@@ -15502,6 +15556,12 @@ export interface McpRegistryOverviewDto {
      */
     projects: Array<McpRegistryOverviewDtoProjectsInner>;
     /**
+     * The issue trackers Connect can add
+     * @type {Array<McpRegistryOverviewDtoTrackersInner>}
+     * @memberof McpRegistryOverviewDto
+     */
+    trackers: Array<McpRegistryOverviewDtoTrackersInner>;
+    /**
      * 
      * @type {string}
      * @memberof McpRegistryOverviewDto
@@ -15533,6 +15593,33 @@ export interface McpRegistryOverviewDtoProjectsInner {
      */
     disabled: Array<string>;
 }
+/**
+ * 
+ * @export
+ * @interface McpRegistryOverviewDtoTrackersInner
+ */
+export interface McpRegistryOverviewDtoTrackersInner {
+    /**
+     * 
+     * @type {IssueTrackerKind}
+     * @memberof McpRegistryOverviewDtoTrackersInner
+     */
+    kind: IssueTrackerKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof McpRegistryOverviewDtoTrackersInner
+     */
+    title: string;
+    /**
+     * A global connection to it is already in the list
+     * @type {boolean}
+     * @memberof McpRegistryOverviewDtoTrackersInner
+     */
+    added: boolean;
+}
+
+
 /**
  * 
  * @export
@@ -15701,6 +15788,12 @@ export interface McpRegistryServer {
      * @memberof McpRegistryServer
      */
     signInProblem: McpRegistryServerSignInProblemEnum | null;
+    /**
+     * 
+     * @type {IssueTrackerKind}
+     * @memberof McpRegistryServer
+     */
+    tracker: IssueTrackerKind | null;
 }
 
 
@@ -22755,6 +22848,71 @@ export interface ReflectLessonsDto {
      * @memberof ReflectLessonsDto
      */
     configDir?: string;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface RefreshCardsRequestDto
+ */
+export interface RefreshCardsRequestDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof RefreshCardsRequestDto
+     */
+    taskIds: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface RefreshedCardsDto
+ */
+export interface RefreshedCardsDto {
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof RefreshedCardsDto
+     */
+    updated: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof RefreshedCardsDto
+     */
+    unchanged: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof RefreshedCardsDto
+     */
+    missing: Array<string>;
+    /**
+     * 
+     * @type {Array<RefreshedCardsDtoFailedInner>}
+     * @memberof RefreshedCardsDto
+     */
+    failed: Array<RefreshedCardsDtoFailedInner>;
+}
+/**
+ * 
+ * @export
+ * @interface RefreshedCardsDtoFailedInner
+ */
+export interface RefreshedCardsDtoFailedInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof RefreshedCardsDtoFailedInner
+     */
+    taskId: string;
+    /**
+     * 
+     * @type {TrackerFailureCode}
+     * @memberof RefreshedCardsDtoFailedInner
+     */
+    code: TrackerFailureCode;
 }
 
 
@@ -31847,6 +32005,102 @@ export interface SystemPeriod {
 /**
  * 
  * @export
+ * @interface TakeIssuesRequestDto
+ */
+export interface TakeIssuesRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TakeIssuesRequestDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {TrackerConnectionRef}
+     * @memberof TakeIssuesRequestDto
+     */
+    connection: TrackerConnectionRef;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TakeIssuesRequestDto
+     */
+    issueIds: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface TakenIssue
+ */
+export interface TakenIssue {
+    /**
+     * 
+     * @type {string}
+     * @memberof TakenIssue
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TakenIssue
+     */
+    taskId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TakenIssue
+     */
+    issueKey: string;
+}
+/**
+ * 
+ * @export
+ * @interface TakenIssuesDto
+ */
+export interface TakenIssuesDto {
+    /**
+     * 
+     * @type {Array<TakenIssue>}
+     * @memberof TakenIssuesDto
+     */
+    added: Array<TakenIssue>;
+    /**
+     * Already on this board: nothing was changed
+     * @type {Array<TakenIssue>}
+     * @memberof TakenIssuesDto
+     */
+    already: Array<TakenIssue>;
+    /**
+     * 
+     * @type {Array<TakenIssuesDtoFailedInner>}
+     * @memberof TakenIssuesDto
+     */
+    failed: Array<TakenIssuesDtoFailedInner>;
+}
+/**
+ * 
+ * @export
+ * @interface TakenIssuesDtoFailedInner
+ */
+export interface TakenIssuesDtoFailedInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TakenIssuesDtoFailedInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {TrackerFailureCode}
+     * @memberof TakenIssuesDtoFailedInner
+     */
+    code: TrackerFailureCode;
+}
+
+
+/**
+ * 
+ * @export
  * @interface TaskAttachment
  */
 export interface TaskAttachment {
@@ -32048,6 +32302,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     sourceRef: string | null;
+    /**
+     * 
+     * @type {TaskTracker}
+     * @memberof TaskDto
+     */
+    tracker: TaskTracker | null;
     /**
      * 
      * @type {string}
@@ -32422,6 +32682,90 @@ export const TaskStatus = {
 } as const;
 export type TaskStatus = typeof TaskStatus[keyof typeof TaskStatus];
 
+/**
+ * 
+ * @export
+ * @interface TaskTracker
+ */
+export interface TaskTracker {
+    /**
+     * 
+     * @type {IssueTrackerKind}
+     * @memberof TaskTracker
+     */
+    kind: IssueTrackerKind;
+    /**
+     * The issue key, ENG-142
+     * @type {string}
+     * @memberof TaskTracker
+     */
+    key: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskTracker
+     */
+    url: string | null;
+    /**
+     * 
+     * @type {TaskTrackerStatus}
+     * @memberof TaskTracker
+     */
+    status: TaskTrackerStatus | null;
+    /**
+     * When it was last read
+     * @type {string}
+     * @memberof TaskTracker
+     */
+    readAt: string;
+    /**
+     * The last read found no such issue, or no access to it
+     * @type {boolean}
+     * @memberof TaskTracker
+     */
+    missing: boolean;
+    /**
+     * The description was shortened or lost its markup
+     * @type {boolean}
+     * @memberof TaskTracker
+     */
+    cut: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface TaskTrackerStatus
+ */
+export interface TaskTrackerStatus {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskTrackerStatus
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskTrackerStatus
+     */
+    kind: TaskTrackerStatusKindEnum;
+}
+
+
+/**
+ * @export
+ */
+export const TaskTrackerStatusKindEnum = {
+    Open: 'open',
+    Started: 'started',
+    Done: 'done',
+    Canceled: 'canceled',
+    Unknown: 'unknown'
+} as const;
+export type TaskTrackerStatusKindEnum = typeof TaskTrackerStatusKindEnum[keyof typeof TaskTrackerStatusKindEnum];
+
 
 /**
  * 
@@ -32505,7 +32849,25 @@ export interface TaskViewFilter {
      * @memberof TaskViewFilter
      */
     waiting: boolean;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TaskViewFilter
+     */
+    sources: Array<TaskViewFilterSourcesEnum>;
 }
+
+
+/**
+ * @export
+ */
+export const TaskViewFilterSourcesEnum = {
+    Linear: 'linear',
+    Jira: 'jira',
+    Geniro: 'geniro'
+} as const;
+export type TaskViewFilterSourcesEnum = typeof TaskViewFilterSourcesEnum[keyof typeof TaskViewFilterSourcesEnum];
+
 /**
  * 
  * @export
@@ -36661,6 +37023,255 @@ export interface ToolUse {
 /**
  * 
  * @export
+ * @interface TrackerConnectedDto
+ */
+export interface TrackerConnectedDto {
+    /**
+     * The global connection, added or already there
+     * @type {string}
+     * @memberof TrackerConnectedDto
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
+ * @interface TrackerConnection
+ */
+export interface TrackerConnection {
+    /**
+     * 
+     * @type {TrackerConnectionRef}
+     * @memberof TrackerConnection
+     */
+    ref: TrackerConnectionRef;
+    /**
+     * 
+     * @type {IssueTrackerKind}
+     * @memberof TrackerConnection
+     */
+    kind: IssueTrackerKind;
+    /**
+     * The tracker, as a person calls it
+     * @type {string}
+     * @memberof TrackerConnection
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerConnection
+     */
+    status: TrackerConnectionStatusEnum;
+}
+
+
+/**
+ * @export
+ */
+export const TrackerConnectionStatusEnum = {
+    Ready: 'ready',
+    NeedsSignIn: 'needs_sign_in',
+    Off: 'off',
+    Failed: 'failed',
+    NotReady: 'not_ready'
+} as const;
+export type TrackerConnectionStatusEnum = typeof TrackerConnectionStatusEnum[keyof typeof TrackerConnectionStatusEnum];
+
+/**
+ * 
+ * @export
+ * @interface TrackerConnectionRef
+ */
+export interface TrackerConnectionRef {
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerConnectionRef
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerConnectionRef
+     */
+    name: string;
+}
+/**
+ * 
+ * @export
+ * @interface TrackerConnectionsDto
+ */
+export interface TrackerConnectionsDto {
+    /**
+     * 
+     * @type {Array<TrackerConnection>}
+     * @memberof TrackerConnectionsDto
+     */
+    connections: Array<TrackerConnection>;
+}
+
+/**
+ * 
+ * @export
+ */
+export const TrackerFailureCode = {
+    TrackerNotReady: 'TRACKER_NOT_READY',
+    TrackerToolsChanged: 'TRACKER_TOOLS_CHANGED',
+    TrackerRefused: 'TRACKER_REFUSED',
+    TrackerBusy: 'TRACKER_BUSY',
+    TrackerNoAnswer: 'TRACKER_NO_ANSWER',
+    TrackerNoSite: 'TRACKER_NO_SITE',
+    TrackerOff: 'TRACKER_OFF',
+    TrackerIssueMissing: 'TRACKER_ISSUE_MISSING'
+} as const;
+export type TrackerFailureCode = typeof TrackerFailureCode[keyof typeof TrackerFailureCode];
+
+/**
+ * 
+ * @export
+ * @interface TrackerIssueCard
+ */
+export interface TrackerIssueCard {
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueCard
+     */
+    taskId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueCard
+     */
+    identifier: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueCard
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueCard
+     */
+    projectName: string;
+    /**
+     * False for a card somebody filed from the key by hand
+     * @type {boolean}
+     * @memberof TrackerIssueCard
+     */
+    linked: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface TrackerIssueRow
+ */
+export interface TrackerIssueRow {
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    key: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    url: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    title: string;
+    /**
+     * 
+     * @type {TaskTrackerStatus}
+     * @memberof TrackerIssueRow
+     */
+    status: TaskTrackerStatus | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssueRow
+     */
+    updatedAt: string | null;
+    /**
+     * The live cards of this issue, on every board
+     * @type {Array<TrackerIssueCard>}
+     * @memberof TrackerIssueRow
+     */
+    cards: Array<TrackerIssueCard>;
+}
+/**
+ * 
+ * @export
+ * @interface TrackerIssuesDto
+ */
+export interface TrackerIssuesDto {
+    /**
+     * 
+     * @type {Array<TrackerIssueRow>}
+     * @memberof TrackerIssuesDto
+     */
+    issues: Array<TrackerIssueRow>;
+    /**
+     * The tracker holds more than was read
+     * @type {boolean}
+     * @memberof TrackerIssuesDto
+     */
+    more: boolean;
+    /**
+     * The Jira sites that did not answer
+     * @type {Array<string>}
+     * @memberof TrackerIssuesDto
+     */
+    silentSites: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssuesDto
+     */
+    readAt: string;
+}
+/**
+ * 
+ * @export
+ * @interface TrackerIssuesRequestDto
+ */
+export interface TrackerIssuesRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssuesRequestDto
+     */
+    projectId: string;
+    /**
+     * 
+     * @type {TrackerConnectionRef}
+     * @memberof TrackerIssuesRequestDto
+     */
+    connection: TrackerConnectionRef;
+    /**
+     * 
+     * @type {string}
+     * @memberof TrackerIssuesRequestDto
+     */
+    query?: string;
+}
+/**
+ * 
+ * @export
  * @interface TranscribeSpeechDto
  */
 export interface TranscribeSpeechDto {
@@ -37006,6 +37617,19 @@ export interface UiLogDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface UnlinkCardRequestDto
+ */
+export interface UnlinkCardRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof UnlinkCardRequestDto
+     */
+    taskId: string;
+}
 /**
  * 
  * @export

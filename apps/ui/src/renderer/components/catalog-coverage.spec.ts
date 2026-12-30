@@ -53,6 +53,7 @@ const FEATURE_NAMESPACES = {
   knowledge: 'Knowledge/',
   mcp: 'MCP/',
   settings: 'Settings/',
+  tasks: 'Tasks/',
   'stats/charts': 'Stats/',
   'command-center': 'Command center/',
   changelog: 'Changelog/',

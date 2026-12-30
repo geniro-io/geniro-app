@@ -473,7 +473,7 @@ export class RemoteTunnel {
         const minutes = Math.floor((Date.now() - urlAt) / 60_000);
         return minutes < 1
           ? `Waiting for ${chosen.company} to publish the link…`
-          : `${chosen.company} is slow to publish the link: ${String(minutes)} min so far, up to ${wholeMinutes(TUNNEL_PUBLISH_WAIT_MS)}. You can leave this page; the link will appear here.`;
+          : `${chosen.company} is slow to publish the link: ${String(minutes)}\u00a0min so far, up to ${wholeMinutes(TUNNEL_PUBLISH_WAIT_MS)}. You can leave this page; the link will appear here.`;
       };
 
       const showWait = (): void => {

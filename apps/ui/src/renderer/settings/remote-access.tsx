@@ -71,6 +71,7 @@ export const REMOTE_ACCESS_ANSWER_MS = 4_000;
 const OFF_UNCONFIRMED =
   'Your Mac isn’t answering, so phone access may still be on. Geniro checks again when it answers.';
 const ON_AFTER_ALL = 'Your Mac answers again: phone access is on.';
+const LINK_ON_MAC = 'Get a link in Geniro on your Mac.';
 const DEVICES_SHOWN = 5;
 const NO_DEVICES: RemoteAccessState['devices'] = [];
 
@@ -305,11 +306,14 @@ function RemoteLinkRow({
  */
 function TunnelPanel({
   tunnel,
+  remote,
   onOpen,
   onClose,
   pending,
 }: {
   tunnel: RemoteAccessState['tunnel'];
+  /** A paired device: the Mac refuses it both presses, so it gets neither. */
+  remote: boolean;
   onOpen: () => void;
   onClose: () => void;
   pending: TunnelPress | null;
@@ -349,19 +353,33 @@ function TunnelPanel({
       <SettingsPanel>
         <SettingsPanelRow
           {...settingRow(REMOTE_ACCESS_SETTINGS.internetAddress)}
-          error={failure === null ? undefined : failure}
+          error={
+            failure === null
+              ? undefined
+              : remote
+                ? `${failure} ${LINK_ON_MAC}`
+                : failure
+          }
           description={
             connecting ? (
               <span data-slot="tunnel-detail">
                 {tunnel.detail ?? 'Getting a link…'}
               </span>
             ) : open ? (
-              `Open through ${tunnel.provider ?? 'a tunnel'}, until you close it.`
+              `Open through ${tunnel.provider ?? 'a tunnel'}${remote ? '. Close it in Geniro on your Mac.' : ', until you close it.'}`
+            ) : remote ? (
+              LINK_ON_MAC
             ) : (
               'Anyone with the link still needs the number.'
             )
           }>
-          {pressButton}
+          {remote ? (
+            connecting ? (
+              <Spinner className="size-3.5 text-muted-foreground" />
+            ) : null
+          ) : (
+            pressButton
+          )}
         </SettingsPanelRow>
         {open && tunnel.url ? (
           <div className="flex items-center gap-[20px] px-[16px] py-[14px] max-sm:flex-col max-sm:items-stretch">
@@ -932,6 +950,7 @@ export function RemoteAccess({
               )}
               {remote ? devices : null}
               <TunnelPanel
+                remote={remote}
                 tunnel={state.tunnel}
                 pending={tunnelPending}
                 onOpen={() =>

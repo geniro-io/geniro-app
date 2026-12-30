@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { REMOTE_ACCESS_SETTINGS } from './catalog/remote-access';
 import {
   REMOTE_ACCESS_ANSWER_MS,
   REMOTE_ACCESS_POLL_MS,
@@ -719,6 +720,41 @@ describe('RemoteAccess — the public address', () => {
     expect(tunnelButton().textContent).toBe('Try again');
     await act(async () => tunnelButton().click());
     expect(geniro.startRemoteTunnel).toHaveBeenCalledOnce();
+  });
+
+  it('gives a paired device no press the Mac would refuse, and says where the link is made', async () => {
+    const said = async (state: RemoteAccessState): Promise<string> => {
+      geniro.getRemoteAccess.mockResolvedValue(state);
+      await mount({ remote: true });
+      expect(() => tunnelButton()).toThrow();
+      const row = container.querySelector(
+        `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
+      );
+      const text = row?.textContent ?? '';
+      await act(async () => root?.unmount());
+      root = null;
+      container.remove();
+      return text;
+    };
+
+    expect(await said(LISTENING)).toContain(
+      'Get a link in Geniro on your Mac.',
+    );
+    expect(await said(CONNECTING)).toContain('lookup argotunnel.com');
+    expect(await said(OPEN)).toContain('Close it in Geniro on your Mac.');
+    expect(
+      await said({
+        ...LISTENING,
+        tunnel: {
+          ...CONNECTING.tunnel,
+          status: 'error',
+          error: 'Cloudflare did not publish the link.',
+          detail: null,
+        },
+      }),
+    ).toContain(
+      'Cloudflare did not publish the link. Get a link in Geniro on your Mac.',
+    );
   });
 
   it('cancels a wait through the closing channel', async () => {

@@ -889,6 +889,26 @@ export function readTeamProposal(input: unknown): ParsedTeamProposal | null {
   };
 }
 
+/** What a `propose_team` card asks for, to follow "wants to". */
+export function teamAskWords(input: unknown): string {
+  const proposal = readTeamProposal(input);
+  if (proposal?.mode === 'create') {
+    return `add the team ${proposal.team.name}`;
+  }
+  if (proposal?.mode !== 'replace') {
+    return 'change a team';
+  }
+  const { replacesName, diff, overlay, project } = proposal;
+  if (diff?.identical === true && overlay === null && project !== null) {
+    return `change ${project.projectName}’s instructions`;
+  }
+  const onlyThere =
+    diff?.identical === true &&
+    overlay !== null &&
+    (project === null || project.projectId === overlay.projectId);
+  return `change ${replacesName}${onlyThere ? ` only in ${overlay.projectName}` : ''}`;
+}
+
 /** What became of an approval, or null when the verdict row carries none. */
 export function readProposalOutcome(raw: unknown): ProposalOutcome | null {
   const outcome = record(raw);

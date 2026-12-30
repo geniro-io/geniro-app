@@ -4428,6 +4428,31 @@ describe('first team from onboarding', () => {
     expect(handled).toHaveBeenCalledTimes(1);
   });
 
+  it('asks how to start when setup is run again over an open team, once that team’s edits are written', async () => {
+    await openBuilder();
+    await edit();
+
+    await paint(true, launch(), vi.fn());
+
+    expect(saveTeamDefinition).toHaveBeenCalledTimes(1);
+    expect(inBuilder()).toBe(false);
+    await pressInDialog('Start with an example');
+    expect(createTeam).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before it drops an open team’s unsaved edits for the setup run again', async () => {
+    saveTeamDefinition.mockRejectedValue(new Error('disk full'));
+    await openBuilder();
+    await edit();
+
+    await paint(true, launch(), vi.fn());
+
+    expect(inBuilder()).toBe(true);
+    expect(document.body.textContent).toContain('Leave without saving?');
+    await press('Discard changes');
+    expect(inDialog('Start with an example')).toBeDefined();
+  });
+
   it('creates the example and opens it without starting a run', async () => {
     const handled = vi.fn();
     await paint(true, launch(), handled);

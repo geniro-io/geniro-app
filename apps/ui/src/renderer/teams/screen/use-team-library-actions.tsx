@@ -65,6 +65,7 @@ export function useTeamLibraryActions({
     setVersionsOpen,
     setAnalyzeOpen,
     setAnalysisChoice,
+    opening,
   } = pageState;
   const {
     setError,
@@ -112,7 +113,12 @@ export function useTeamLibraryActions({
     }
     launchClaimedRef.current = firstLaunch;
     setFirstTeam(firstLaunch);
-  }, [firstLaunch, active, api]);
+    if (started || opening !== null) {
+      // The window stands over the library, which an open team hides.
+      returningRef.current = false;
+      void leaveToLibrary();
+    }
+  }, [firstLaunch, active, api, started, opening, leaveToLibrary]);
 
   const closeFirstTeam = useLatestCallback((): void => {
     setFirstTeam(null);

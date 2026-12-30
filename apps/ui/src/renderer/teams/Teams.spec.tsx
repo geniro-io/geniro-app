@@ -5194,7 +5194,7 @@ describe('Teams — Edit team over a file saved elsewhere', () => {
     await press('Save');
 
     expect(
-      document.body.textContent!.split('Couldn’t save the team'),
+      document.body.textContent.split('Couldn’t save the team'),
     ).toHaveLength(2);
     expect(field('#team-name').form!.textContent).not.toContain('Retry');
 
@@ -6296,7 +6296,7 @@ describe('Teams — a markdown description', () => {
     expect(container.querySelector('[data-slot="library-card"]')).toBeNull();
   });
 
-  it('is found by a link\'s address as well as its label', async () => {
+  it("is found by a link's address as well as its label", async () => {
     listTeams.mockImplementation(async () => [
       {
         ...summary('dev-team', 'Dev Team'),

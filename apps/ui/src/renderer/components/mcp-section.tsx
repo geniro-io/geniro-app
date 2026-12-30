@@ -985,12 +985,14 @@ function ListingNotice({
     <p
       data-slot="mcp-listing-notice"
       title={reason}
-      className="m-0 flex min-h-[32px] min-w-0 items-center gap-[8px] rounded-md bg-attention-soft px-[8px] text-[12.5px] max-sm:text-[13.5px]">
+      className="m-0 flex min-h-[32px] min-w-0 items-center gap-[8px] rounded-md bg-attention-soft px-[8px] text-[12.5px] max-sm:py-[6px] max-sm:text-[13.5px]">
       <TriangleAlert
         aria-hidden="true"
         className="size-[14px] shrink-0 text-attention"
       />
-      <span className="min-w-0 flex-1 truncate">{words}</span>
+      <span className="min-w-0 flex-1 truncate max-sm:wrap-anywhere max-sm:whitespace-normal">
+        {words}
+      </span>
       {onRetry === undefined ? null : (
         <Button
           type="button"

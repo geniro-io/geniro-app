@@ -15,7 +15,7 @@ const PETER = {
   teamSlug: 'dev-team',
   commitEmail: '123+peter[bot]@users.noreply.github.com',
 };
-const TEMPLATE = '{member}.{team}@agents.geniro.invalid';
+const TEMPLATE = '{member}.{team}@agents.geniro.io';
 
 describe('commitMarksOf', () => {
   it('reads the co-authors and the agent line out of the trailer block, beside the model line', () => {
@@ -27,7 +27,7 @@ describe('commitMarksOf', () => {
           'Body text: with a colon.',
           '',
           'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>',
-          'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>',
+          'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.io>',
           'Geniro-Agent: claude · Opus 5.5',
           '',
         ].join('\n'),
@@ -38,7 +38,7 @@ describe('commitMarksOf', () => {
         { name: 'Claude Opus 5.5', address: 'noreply@anthropic.com' },
         {
           name: 'Tony Stark · Senior Engineer (Dev Team)',
-          address: 'engineer.dev-team@agents.geniro.invalid',
+          address: 'engineer.dev-team@agents.geniro.io',
         },
       ],
       agentLine: 'claude · Opus 5.5',
@@ -67,7 +67,7 @@ describe('memberOfCommit', () => {
           authorEmail: 'sam@example.com',
           coAuthors: [
             { name: 'Claude', address: 'noreply@anthropic.com' },
-            { name: 'x', address: 'ENGINEER.dev-team@agents.geniro.invalid' },
+            { name: 'x', address: 'ENGINEER.dev-team@agents.geniro.io' },
           ],
         },
         [TONY, PETER],
@@ -100,6 +100,23 @@ describe('memberOfCommit', () => {
     ).toBe(TONY);
     expect(memberOfCommit(commit, [TONY], ['{member}@new.example'])).toBeNull();
   });
+
+  it.each([
+    ['co-author', 'sam@example.com', 'engineer.dev-team@agents.geniro.invalid'],
+    ['author', 'engineer.dev-team@agents.geniro.invalid', 'sam@example.com'],
+  ])(
+    'finds the %s of a commit made before the address moved to geniro.io, whatever the template is now',
+    (_role, authorEmail, coAuthor) => {
+      const commit = {
+        authorEmail,
+        coAuthors: [{ name: 'Tony Stark', address: coAuthor }],
+      };
+      expect(memberOfCommit(commit, [PETER, TONY], [TEMPLATE])).toBe(TONY);
+      expect(
+        memberOfCommit(commit, [PETER, TONY], ['{member}@own.example']),
+      ).toBe(TONY);
+    },
+  );
 
   it('reads a commit no member signed as nobody’s', () => {
     expect(

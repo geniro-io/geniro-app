@@ -18,7 +18,7 @@ const env = {
   GIT_COMMITTER_EMAIL: 'sam@example.com',
 };
 const MEMBER =
-  'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>';
+  'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.io>';
 
 function git(repo: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' }).trim();
@@ -68,7 +68,7 @@ describe('readCommits', () => {
       coAuthors: [
         {
           name: 'Tony Stark · Senior Engineer (Dev Team)',
-          address: 'engineer.dev-team@agents.geniro.invalid',
+          address: 'engineer.dev-team@agents.geniro.io',
         },
       ],
       signature: 'none',

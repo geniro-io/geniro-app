@@ -445,7 +445,54 @@ describe('settings-0004-code-mode-edits-on', () => {
   });
 
   it('is the version this build writes', () => {
-    expect(SETTINGS_VERSION).toBe(5);
+    expect(SETTINGS_VERSION).toBe(6);
+  });
+});
+
+describe('settings-0006-commit-address-domain', () => {
+  const marking = (addressTemplate: string): Record<string, unknown> => ({
+    mode: 'author',
+    nameTemplate: '{name}',
+    addressTemplate,
+    agentTrailer: true,
+  });
+
+  it.each([
+    [
+      'moves the earlier default',
+      '{member}.{team}@agents.geniro.invalid',
+      '{member}.{team}@agents.geniro.io',
+    ],
+    [
+      'keeps a template of the user’s own',
+      '{member}@agents.geniro.invalid',
+      '{member}@agents.geniro.invalid',
+    ],
+  ])('%s and every other commit choice', (_label, before, after) => {
+    writeRaw(
+      JSON.stringify({
+        settingsVersion: 5,
+        commitAttribution: marking(before),
+      }),
+    );
+
+    migrateSettingsFile(mocks.userData, undefined, NOW);
+
+    expect(readRaw().commitAttribution).toEqual(marking(after));
+    expect(readSettings().commitAttribution).toEqual(marking(after));
+  });
+
+  it('keeps the earlier address when it is typed again afterwards', () => {
+    const typed = marking('{member}.{team}@agents.geniro.invalid');
+    writeRaw(
+      JSON.stringify({
+        settingsVersion: SETTINGS_VERSION,
+        commitAttribution: typed,
+      }),
+    );
+
+    expect(migrateSettingsFile(mocks.userData, undefined, NOW)).toBeNull();
+    expect(readSettings().commitAttribution).toEqual(typed);
   });
 });
 

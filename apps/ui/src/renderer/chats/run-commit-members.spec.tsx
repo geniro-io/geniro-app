@@ -20,7 +20,7 @@ import {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const TEMPLATE = '{member}.{team}@agents.geniro.invalid';
+const TEMPLATE = '{member}.{team}@agents.geniro.io';
 
 function member(
   over: Partial<TeamMember> & Pick<TeamMember, 'id' | 'name'>,

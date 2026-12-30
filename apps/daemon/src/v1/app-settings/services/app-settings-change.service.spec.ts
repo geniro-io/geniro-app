@@ -30,7 +30,7 @@ const settings: AppSettingsValues = {
   commitAttribution: {
     mode: 'coauthor',
     nameTemplate: '{name} ({team})',
-    addressTemplate: '{member}.{team}@agents.geniro.invalid',
+    addressTemplate: '{member}.{team}@agents.geniro.io',
     agentTrailer: false,
   },
   keptSessionLimit: null,

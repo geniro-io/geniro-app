@@ -67,7 +67,7 @@ const TEAM = {
     },
   ],
 };
-const TEMPLATE = '{member}.{team}@agents.geniro.invalid';
+const TEMPLATE = '{member}.{team}@agents.geniro.io';
 const MEMBERS = commitMembersOf(TEAM, 'dev-team');
 
 const THREAD: Thread = {

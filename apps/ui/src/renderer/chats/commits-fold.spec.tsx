@@ -29,7 +29,7 @@ import type { CommitSource } from './use-commit-list';
 const NOW = Date.parse('2026-12-21T12:00:00.000Z');
 const FOLDER = '/work/shop';
 const BASE = 'b'.repeat(40);
-const TEMPLATE = 'agents.geniro.invalid';
+const TEMPLATE = 'agents.geniro.io';
 
 const TEAM = {
   name: 'Dev Team',

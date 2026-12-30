@@ -26,7 +26,7 @@ const GITHUB_ROWS = [
         date: '2026-12-20T09:00:00Z',
       },
       message:
-        'feat: one\n\nCo-authored-by: Peter Parker (Dev Team) <middle.dev-team@agents.geniro.invalid>',
+        'feat: one\n\nCo-authored-by: Peter Parker (Dev Team) <middle.dev-team@agents.geniro.io>',
       verification: { verified: true },
     },
   },
@@ -35,7 +35,7 @@ const GITHUB_ROWS = [
     commit: {
       author: {
         name: 'Tony Stark (Dev Team)',
-        email: 'engineer.dev-team@agents.geniro.invalid',
+        email: 'engineer.dev-team@agents.geniro.io',
         date: '2026-12-20T10:00:00Z',
       },
       committer: {
@@ -63,7 +63,7 @@ describe('hosted pull request commits', () => {
         {
           sha: SHA_B,
           authorName: 'Tony Stark (Dev Team)',
-          authorEmail: 'engineer.dev-team@agents.geniro.invalid',
+          authorEmail: 'engineer.dev-team@agents.geniro.io',
           committedAt: '2026-12-20T10:00:00Z',
           subject: 'fix: two',
           coAuthors: [],
@@ -79,7 +79,7 @@ describe('hosted pull request commits', () => {
           coAuthors: [
             {
               name: 'Peter Parker (Dev Team)',
-              address: 'middle.dev-team@agents.geniro.invalid',
+              address: 'middle.dev-team@agents.geniro.io',
             },
           ],
           agentLine: null,

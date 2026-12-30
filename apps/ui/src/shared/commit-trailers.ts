@@ -17,6 +17,10 @@ export interface CommitMarks {
   agentLine: string | null;
 }
 
+/** What unchanged settings signed with before the address moved to geniro.io: commits made then still carry it. */
+export const LEGACY_COMMIT_ADDRESS_TEMPLATE =
+  '{member}.{team}@agents.geniro.invalid';
+
 const TRAILER_LINE = /^([A-Za-z0-9][A-Za-z0-9-]*):\s*(.*)$/;
 
 /** `Name <address>`, or null for a value that names no address. */
@@ -69,7 +73,7 @@ export type KnownCommitMember = CommitMemberFacts;
 /**
  * The member a commit address belongs to: the member's own address, else the
  * one each template generates, in the order given (the run's own snapshot,
- * then the current one), then the default template's.
+ * then the current one), then the default template's, today's and the earlier.
  */
 export function memberOfAddress<Member extends KnownCommitMember>(
   address: string,
@@ -83,6 +87,7 @@ export function memberOfAddress<Member extends KnownCommitMember>(
   for (const template of new Set([
     ...addressTemplates,
     DEFAULT_COMMIT_ADDRESS_TEMPLATE,
+    LEGACY_COMMIT_ADDRESS_TEMPLATE,
   ])) {
     const found = members.find(
       (member) => commitAddress(template, member).toLowerCase() === wanted,

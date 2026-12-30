@@ -46,7 +46,7 @@ describe('commitIdentity', () => {
   it('defaults to a co-author line under the reserved .invalid domain', () => {
     expect(commitIdentityEnv(DEFAULT_COMMIT_ATTRIBUTION, DEV)).toEqual({
       __GENIRO_COMMIT_TRAILERS:
-        'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>',
+        'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.io>',
     });
   });
 
@@ -67,7 +67,7 @@ describe('commitIdentity', () => {
       ).toBeLessThanOrEqual(COMMIT_TRAILER_MAX_LENGTH);
       expect(identity?.trailers[0]).not.toContain('…');
       expect(identity?.trailers[0]).toContain(
-        '<engineer.dev-team@agents.geniro.invalid>',
+        '<engineer.dev-team@agents.geniro.io>',
       );
     }
   });

@@ -161,6 +161,35 @@ describe('McpTrackerReadsService', () => {
     expect(server.toolCalls()).toBe(1);
   });
 
+  it.each([
+    ['switched off for the project', () => off.set('web', ['linear'])],
+    [
+      'given another address',
+      () =>
+        rewriteServer(store, null, 'linear', {
+          kind: 'remote',
+          url: `${server.url}/elsewhere`,
+        }),
+    ],
+  ])(
+    'sends nothing once the connection was %s while the server still listed its tools',
+    async (_, change) => {
+      const listed = Promise.withResolvers<void>();
+      const one = await linearReader();
+      offers.holdsMethod = { method: 'tools/list', until: listed.promise };
+      const reading = one(LIST);
+      await vi.waitFor(() => expect(server.toolLists()).toBe(1));
+      await change();
+      listed.resolve();
+
+      await expect(reading).rejects.toMatchObject({
+        code: 'TRACKER_NOT_READY',
+      });
+      expect(server.toolCalls()).toBe(0);
+      expect(pool.lastOutcome('global/linear')?.ok).toBe(true);
+    },
+  );
+
   it('sends nothing to the address the connection was given after the press began', async () => {
     const other = await startLoopbackMcpServer({ answers });
     stand.trackers = JSON.stringify({ linear: server.url, jira: other.url });
@@ -231,6 +260,26 @@ describe('McpTrackerReadsService', () => {
     expect(pool.lastOutcome('global/linear')?.error).toBe(
       'The server answered HTTP 500',
     );
+  });
+
+  it('tells no word of an answer that names no status, not even one shaped like a place', async () => {
+    const written: string[] = [];
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation((line: unknown) => {
+      written.push(String(line));
+    });
+    offers.refusesCalls = {
+      status: 200,
+      contentType: 'text/ECONNREFUSED secret-plan',
+      body: 'ECONNREFUSED secret-plan',
+    };
+
+    await expect(read('ListIssues')).rejects.toMatchObject({
+      code: 'TRACKER_NO_ANSWER',
+    });
+
+    expect(written).toHaveLength(1);
+    expect(written.join('\n')).not.toMatch(/secret/i);
+    expect(pool.lastOutcome('global/linear')?.error).toBe('Connection failed');
   });
 
   it('reaches no connection that is not a tracker', async () => {

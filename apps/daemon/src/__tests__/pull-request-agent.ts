@@ -8,7 +8,7 @@ import { join } from 'node:path';
  */
 const PULL_REQUEST_CLAUDE = `#!/usr/bin/env node
 'use strict';
-const { appendFileSync, existsSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const { createInterface } = require('node:readline');
 const { randomUUID } = require('node:crypto');
 const LOG = __LOG__;
@@ -45,7 +45,9 @@ if (argv.includes('--version')) {
     }
     if (said.type !== 'user') return;
     const text = textOf(said);
-    appendFileSync(LOG, JSON.stringify({ cwd: process.cwd(), text }) + '\\n');
+    const config = flag('--mcp-config');
+    const mcp = config === null ? null : JSON.parse(readFileSync(config, 'utf8')).mcpServers.geniro;
+    appendFileSync(LOG, JSON.stringify({ cwd: process.cwd(), text, mcp }) + '\\n');
     send({ type: 'system', subtype: 'init', session_id: SESSION, cwd: process.cwd(), model: 'stub', tools: ['Bash'], mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
     send({ type: 'user', session_id: SESSION, parent_tool_use_id: null, message: said.message, isReplay: true });
     for (const [, url] of text.matchAll(/OPEN (https:\\S+)/g)) {
@@ -61,11 +63,19 @@ if (argv.includes('--version')) {
 }
 `;
 
+interface AgentTurn {
+  cwd: string;
+  text: string;
+  mcp: { url: string; headers: { Authorization: string } } | null;
+}
+
 export interface PullRequestAgent {
   /** What `GENIRO_CLI_PATHS` takes. */
   cliPaths: string;
   /** Every prompt the agent was handed in `cwd`, oldest first. */
   prompts(cwd: string): string[];
+  /** Geniro's own MCP endpoint the last turn in `cwd` was given, with the member's call token. */
+  endpoint(cwd: string): { url: string; authorization: string };
 }
 
 /** Writes the agent into `dir`; every other CLI is a command that fails. */
@@ -77,6 +87,14 @@ export function writePullRequestAgent(dir: string): PullRequestAgent {
     PULL_REQUEST_CLAUDE.replace('__LOG__', JSON.stringify(log)),
   );
   chmodSync(claude, 0o755);
+  const turns = (cwd: string): AgentTurn[] =>
+    existsSync(log)
+      ? readFileSync(log, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line) as AgentTurn)
+          .filter((entry) => entry.cwd.endsWith(cwd))
+      : [];
   return {
     cliPaths: JSON.stringify({
       claude,
@@ -84,14 +102,13 @@ export function writePullRequestAgent(dir: string): PullRequestAgent {
       codex: '/usr/bin/false',
       grok: '/usr/bin/false',
     }),
-    prompts: (cwd) =>
-      existsSync(log)
-        ? readFileSync(log, 'utf8')
-            .trim()
-            .split('\n')
-            .map((line) => JSON.parse(line) as { cwd: string; text: string })
-            .filter((entry) => entry.cwd.endsWith(cwd))
-            .map((entry) => entry.text)
-        : [],
+    prompts: (cwd) => turns(cwd).map((entry) => entry.text),
+    endpoint: (cwd) => {
+      const mcp = turns(cwd).at(-1)?.mcp;
+      if (mcp === undefined || mcp === null) {
+        throw new Error(`no turn in ${cwd} was given an MCP endpoint`);
+      }
+      return { url: mcp.url, authorization: mcp.headers.Authorization };
+    },
   };
 }

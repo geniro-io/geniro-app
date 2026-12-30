@@ -12,6 +12,52 @@ describe('what a card takes of an issue', () => {
     });
   });
 
+  it.each([
+    ['![shot](/tmp/a.png)', '! [shot] (/tmp/a.png)'],
+    ['!\u200B[shot](/tmp/a.png)', '! [shot] (/tmp/a.png)'],
+    [
+      '![shot][pic]\n\n[pic]: /tmp/a.png',
+      '! [shot][pic]\n\n[pic] : /tmp/a.png',
+    ],
+    [
+      '[![b](/tmp/a.png)](open:/tmp/a.md)',
+      '[! [b] (/tmp/a.png)] (open:/tmp/a.md)',
+    ],
+    [
+      '[a](reveal:/tmp/a) [b](#/settings)',
+      '[a] (reveal:/tmp/a) [b] (#/settings)',
+    ],
+    [
+      '[a](&#47;tmp/a.md) [b](\\/tmp/b.md)',
+      '[a] (&#47;tmp/a.md) [b] (\\/tmp/b.md)',
+    ],
+    ['> [a](\n> /tmp/a.md)', '> [a] (\n> /tmp/a.md)'],
+    ['<open:/tmp/a.md>', '< open:/tmp/a.md>'],
+  ])(
+    'leaves nothing that opens or loads a file of this Mac: %j',
+    (raw, kept) => {
+      expect(descriptionOf(raw, 'Linear', null).description).toBe(kept);
+      if (!raw.includes('\n')) {
+        expect(titleOf(raw)).toBe(kept);
+      }
+    },
+  );
+
+  it('keeps web links, turns a web picture into one, and leaves code its meaning', () => {
+    const kept = (raw: string): string | null =>
+      descriptionOf(raw, 'Linear', null).description;
+    const links = 'See [docs](https://example.com/a_(b)) and [x](docs/a.md).';
+    expect(kept(links)).toBe(links);
+    expect(
+      kept('![shot](https://example.com/a.png) ![](https://b.example)'),
+    ).toBe('[shot](https://example.com/a.png) [Picture](https://b.example)');
+    const code = 'arr[0](x); /[a-z](\\d+)/; <xs:element> d["k"]: 1';
+    expect(kept(code)).toBe(code);
+    expect(kept("vec![1]; !['a'].includes(x)")).toBe(
+      "vec! [1]; ! ['a'].includes(x)",
+    );
+  });
+
   it('fits a card’s limits and says where the rest is', () => {
     expect(titleOf('x'.repeat(500))).toHaveLength(TASK_TITLE_MAX);
     const url = 'https://linear.app/acme/issue/ENG-1/slug';

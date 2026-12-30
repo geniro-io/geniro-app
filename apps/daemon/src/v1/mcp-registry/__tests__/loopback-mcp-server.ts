@@ -25,6 +25,8 @@ export interface LoopbackMcpOffers {
   hold?: Promise<void>;
   /** The answer to connection number `connect` waits for `until`; read at every request. */
   holds?: { connect: number; until: Promise<void> };
+  /** Requests of this method wait for `until`; read at every request. */
+  holdsMethod?: { method: 'tools/list'; until: Promise<void> };
   /** A request without `Authorization: Bearer <key>` answers 401. */
   key?: string;
   /** This many requests are answered 503 first; everything after is answered. */
@@ -43,7 +45,8 @@ export interface LoopbackMcpOffers {
   noKeepAlive?: boolean;
   /** Requests of `method` (`tools/call` by default), to `tool` alone when named, are refused with this HTTP status; everything else is answered. `times`: only that many of them. */
   refusesCalls?: {
-    status: 401 | 403 | 429 | 500;
+    status: 200 | 401 | 403 | 429 | 500;
+    contentType?: string;
     /** What it says beside the status. */
     body?: string;
     wwwAuthenticate?: string;
@@ -164,7 +167,12 @@ export async function startLoopbackMcpServer(
             return offers.holds.until.then(() => body);
           }
         }
-        return Promise.resolve(offers.hold)
+        const held = offers.holdsMethod;
+        return Promise.resolve(
+          held !== undefined && methodOf(body) === held.method
+            ? held.until
+            : offers.hold,
+        )
           .then(() => later(offers.delayMs ?? 0))
           .then(() => body);
       })
@@ -181,8 +189,17 @@ export async function startLoopbackMcpServer(
           (refusal.tool === undefined || refusal.tool === toolOf(body))
         ) {
           refusals -= 1;
-          const { status, wwwAuthenticate, retryAfter, body: said } = refusal;
+          const {
+            status,
+            contentType,
+            wwwAuthenticate,
+            retryAfter,
+            body: said,
+          } = refusal;
           response.writeHead(status, {
+            ...(contentType === undefined
+              ? {}
+              : { 'content-type': contentType }),
             ...(wwwAuthenticate === undefined
               ? {}
               : { 'www-authenticate': wwwAuthenticate }),

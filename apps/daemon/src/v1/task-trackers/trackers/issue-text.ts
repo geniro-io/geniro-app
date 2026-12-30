@@ -33,7 +33,7 @@ export function readAnswer<T>(schema: z.ZodType<T>, answer: unknown): T {
 
 /** A title as a card holds it: one line, nothing hidden, within the limit. */
 export function titleOf(raw: string): string {
-  const title = lineOf(raw);
+  const title = passive(lineOf(raw));
   if (title === '') {
     throw new TrackerReadError('TRACKER_TOOLS_CHANGED');
   }
@@ -52,7 +52,7 @@ export function descriptionOf(
   tracker: string,
   url: string | null,
 ): { description: string | null; cut: boolean } {
-  const text = withoutHiddenText(raw, true).trim();
+  const text = passive(withoutHiddenText(raw, true).trim());
   if (text.length <= TASK_DESCRIPTION_MAX) {
     return { description: text === '' ? null : text, cut: false };
   }
@@ -63,6 +63,39 @@ export function descriptionOf(
       rest,
     cut: true,
   };
+}
+
+const WEB_PICTURE = /!\[([^[\]\n]*)\](?=\(\s*<?https:)/gi;
+/** Where a link's or a definition's address starts, and enough of it to tell where it leads. */
+const ADDRESS = /\](?=(\(|:)[\s<>]*([^\s)>]{0,300}))/g;
+const LOCAL_ADDRESS = /^(?:[/#]|(?:open|reveal):)/i;
+const LOCAL_AUTOLINK = /<(?=(?:open|reveal):)/gi;
+
+/**
+ * An issue's text with nothing in it that Geniro would load or open on this
+ * Mac: a picture of the web becomes a link to it, any other picture and a link
+ * to a local file or to a page of the app stand as plain text. The card keeps
+ * this text after Unlink too. One space takes each apart, which changes no
+ * meaning of code that only looks like one (`vec![1]`).
+ */
+function passive(text: string): string {
+  return text
+    .replace(WEB_PICTURE, (_, name: string) => `[${name || 'Picture'}]`)
+    .replaceAll('![', '! [')
+    .replace(ADDRESS, (_, mark: string, address: string) =>
+      LOCAL_ADDRESS.test(plainAddress(address)) ? '] ' : ']',
+    )
+    .replace(LOCAL_AUTOLINK, '< ');
+}
+
+/** An address as the page reads it: its entities, escapes and percent signs resolved. */
+function plainAddress(address: string): string {
+  const read = textOfHtml(address).replace(/\\([!-/:-@[-`{-~])/g, '$1');
+  try {
+    return decodeURIComponent(read);
+  } catch {
+    return read;
+  }
 }
 
 /** A link to the issue `key`, only when it leads to that issue on the tracker itself. */

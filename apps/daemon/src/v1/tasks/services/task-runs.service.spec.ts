@@ -145,7 +145,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let noteInfo: Mock;
   let updateSettings: ReturnType<typeof vi.fn>;
   let offeredApproval: ReturnType<typeof vi.fn>;
-  let startTeamRun: ReturnType<typeof vi.fn>;
+  let startTeamRun: Mock;
   let startAgentRun: ReturnType<typeof vi.fn>;
   let deleteTeamRun: ReturnType<typeof vi.fn>;
   let sendTeamMessage: ReturnType<typeof vi.fn>;
@@ -156,7 +156,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   let snapshotApprovals: Record<string, string>;
   let deleteChat: ReturnType<typeof vi.fn>;
   let resolveAutoGroupId: ReturnType<typeof vi.fn>;
-  let forTask: ReturnType<typeof vi.fn>;
+  let forTask: Mock;
 
   /**
    * A complete run row on the wire.
@@ -338,7 +338,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           await runDao.updateById(
             runId,
             { taskInstructions: patch.taskInstructions },
-            em,
+            orm.em.fork(),
           );
         }
       },
@@ -1493,6 +1493,81 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(sendTeamMessage).toHaveBeenCalledTimes(1);
       expect(tellsOfTracker(await toldOf('wf-run-1'))).toBe(false);
     });
+  });
+
+  describe('an Unlink pressed while a start of its card is under way', () => {
+    const leaveOf = async (runId: string): Promise<boolean> =>
+      tellsOfTracker(
+        (await new RunDao(orm.em.fork()).getById(runId))?.taskInstructions ??
+          null,
+      );
+
+    it.each(['a chat', 'a team'])(
+      'leaves %s that starts no leave to touch the issue, whichever of the two is first',
+      async (kind) => {
+        const make = kind === 'a chat' ? createChat : startTeamRun;
+        const unlinkedBefore = await seed();
+        const unlinkedDuring = await seed();
+        for (const { id } of [unlinkedBefore, unlinkedDuring]) {
+          await linkCard(id, linkedToLinear());
+          if (kind === 'a team') {
+            await tasks.update(id, { teamSlug: 'dev-team' });
+          }
+        }
+
+        forTask.mockImplementationOnce(async () => {
+          await tasks.unlinkTracker(unlinkedBefore.id);
+          return instructionParts([]);
+        });
+        await service.start(unlinkedBefore.id, start());
+
+        let unlinking: Promise<unknown> | undefined;
+        const create = make.getMockImplementation() as (
+          ...args: unknown[]
+        ) => Promise<unknown>;
+        make.mockImplementationOnce(async (...args: unknown[]) => {
+          unlinking = tasks.unlinkTracker(unlinkedDuring.id);
+          await new Promise((resolve) => {
+            setImmediate(resolve);
+          });
+          return create(...args);
+        });
+        await service.start(unlinkedDuring.id, start());
+        await unlinking;
+
+        const runs = await runDao.getAll({
+          taskId: { $in: [unlinkedBefore.id, unlinkedDuring.id] },
+        });
+        expect(runs).toHaveLength(2);
+        for (const run of runs) {
+          expect(await leaveOf(run.id)).toBe(false);
+        }
+      },
+    );
+
+    it.each(['a chat', 'a team'])(
+      'gives %s that continues no leave back',
+      async (kind) => {
+        const task = await seed();
+        await linkCard(task.id, linkedToLinear());
+        if (kind === 'a chat') {
+          await service.start(task.id, start());
+          await settleAndReturn(task.id);
+        } else {
+          await runTeamAndReturn(task.id);
+        }
+        const runId = kind === 'a chat' ? 'run-1' : 'wf-run-1';
+        expect(await leaveOf(runId)).toBe(true);
+
+        forTask.mockImplementationOnce(async () => {
+          await tasks.unlinkTracker(task.id);
+          return instructionParts([]);
+        });
+        await service.start(task.id, start());
+
+        expect(await leaveOf(runId)).toBe(false);
+      },
+    );
   });
 
   it('drops the label block from a continued thread whose labels were ALL removed', async () => {

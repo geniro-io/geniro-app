@@ -15,6 +15,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { z } from 'zod';
 
 import type { RuntimeInfo } from '../../../auth/runtime';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
@@ -549,6 +550,40 @@ describe('issues of a tracker on the board', () => {
     ).resolves.toMatchObject({ title: 'My better goal' });
   });
 
+  it('links no card again when an older build’s initiative becomes a task', async () => {
+    await take(['ENG-142']);
+    const { id } = await cardOf('ENG-142');
+    await em
+      .fork()
+      .nativeUpdate(Task, { id }, { type: 'epic', title: 'My own goal' });
+
+    const card = await tasks.update(id, { type: 'task' });
+
+    expect(card).toMatchObject({
+      type: 'task',
+      title: 'My own goal',
+      sourceRef: 'ENG-142',
+      tracker: null,
+    });
+    const calls = linear.toolCalls();
+    expect((await trackers.refresh({ taskIds: [id] })).unchanged).toEqual([id]);
+    expect(linear.toolCalls()).toBe(calls);
+    expect((await tasks.get(id)).title).toBe('My own goal');
+  });
+
+  it('asks Jira for nothing once its search takes no limit', async () => {
+    const answers = fakeJira(sites);
+    const { shape } = answers.searchJiraIssuesUsingJql!.input;
+    const { maxResults: _, ...rest } = shape;
+    answers.searchJiraIssuesUsingJql!.input = z.strictObject(rest);
+    jiraOffers.answers = answers;
+
+    await expect(
+      trackers.issues({ projectId: web.id, connection: JIRA }),
+    ).rejects.toMatchObject({ errorCode: 'TRACKER_TOOLS_CHANGED' });
+    expect(jira.toolsCalled()).toEqual(['getAccessibleAtlassianResources']);
+  });
+
   it('names both duplicates already on the board, oldest first', async () => {
     for (const title of ['First', 'Second']) {
       await tasks.create({
@@ -834,7 +869,7 @@ describe('issues of a tracker on the board', () => {
     expect((await tasks.get(id)).title).toBe('Mine now');
   });
 
-  it('unlink takes the leave to touch the issue out of every chat the card ran in, and nothing else', async () => {
+  it('unlink takes the leave to touch the issue out of every chat the card ran in, all at once or not at all, and nothing else', async () => {
     await take(['ENG-142', 'ENG-147']);
     const mine = await cardOf('ENG-142');
     const other = await cardOf('ENG-147');
@@ -863,11 +898,29 @@ describe('issues of a tracker on the board', () => {
     const earlier = await runOf(mine.id, 'ENG-142');
     const latest = await runOf(mine.id, 'ENG-142');
     const strangers = await runOf(other.id, 'ENG-147');
+    const now = async (runId: string): Promise<string | null | undefined> =>
+      (await new RunDao(em.fork()).getById(runId))?.taskInstructions;
+
+    const write = RunDao.prototype.setTaskInstructions;
+    let writes = 0;
+    const broken = vi
+      .spyOn(RunDao.prototype, 'setTaskInstructions')
+      .mockImplementation(function (this: RunDao, ...args) {
+        writes += 1;
+        return writes === 2
+          ? Promise.reject(new Error('disk I/O error'))
+          : write.apply(this, args);
+      });
+    await expect(trackers.unlink({ taskId: mine.id })).rejects.toThrow('disk');
+    broken.mockRestore();
+    expect((await tasks.get(mine.id)).tracker).not.toBeNull();
+    expect([await now(earlier), await now(latest)]).toEqual([
+      told('ENG-142'),
+      told('ENG-142'),
+    ]);
 
     await trackers.unlink({ taskId: mine.id });
 
-    const now = async (runId: string): Promise<string | null | undefined> =>
-      (await new RunDao(em.fork()).getById(runId))?.taskInstructions;
     for (const runId of [earlier, latest]) {
       const text = await now(runId);
       expect(tellsOfTracker(text ?? null)).toBe(false);

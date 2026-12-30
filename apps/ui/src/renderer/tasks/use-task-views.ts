@@ -8,6 +8,11 @@ import { NO_FILTER } from './board-views';
 
 const NO_VIEWS: readonly TaskViewDto[] = [];
 
+/** A view as this window reads it: a daemon older than one of the filter's fields leaves it out of every answer. */
+function whole(view: TaskViewDto): TaskViewDto {
+  return { ...view, filter: { ...NO_FILTER, ...view.filter } };
+}
+
 export interface TaskViewsApi {
   views: readonly TaskViewDto[];
   /** False until the open project's views were read; a view missing before that is not gone. */
@@ -62,13 +67,7 @@ export function useTaskViews(
     apis.taskViews.listTaskViews({ projectId }).then(
       (views) => {
         if (current) {
-          setHeld({
-            projectId,
-            views: views.map((view) => ({
-              ...view,
-              filter: { ...NO_FILTER, ...view.filter },
-            })),
-          });
+          setHeld({ projectId, views: views.map(whole) });
         }
       },
       (err: unknown) => {
@@ -111,10 +110,12 @@ export function useTaskViews(
       if (apis === null || projectId === null) {
         return null;
       }
-      const saved = await attempt(() =>
-        apis.taskViews.createTaskView({
-          createTaskViewDto: { projectId, name, filter },
-        }),
+      const saved = await attempt(async () =>
+        whole(
+          await apis.taskViews.createTaskView({
+            createTaskViewDto: { projectId, name, filter },
+          }),
+        ),
       );
       if (saved !== null) {
         change((views) => [
@@ -128,11 +129,13 @@ export function useTaskViews(
       if (apis === null) {
         return false;
       }
-      const saved = await attempt(() =>
-        apis.taskViews.renameTaskView({
-          viewId,
-          renameTaskViewDto: { name },
-        }),
+      const saved = await attempt(async () =>
+        whole(
+          await apis.taskViews.renameTaskView({
+            viewId,
+            renameTaskViewDto: { name },
+          }),
+        ),
       );
       if (saved !== null) {
         change((views) =>

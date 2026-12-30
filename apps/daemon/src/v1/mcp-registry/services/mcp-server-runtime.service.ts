@@ -352,16 +352,20 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return problem === null || !problem.final;
   }
 
-  /** How to reach a server for a turn in `folder`, or why it cannot be; refused before any key is used once its file is not `definition` any more. */
+  /**
+   * How to reach a server for a turn in `folder`, or why it cannot be. A press
+   * that reads for itself (`reading`) is refused before any key is used once the
+   * file is not its `definition` any more, and renews no sign-in once it is over.
+   */
   async launch(
     projectId: string | null,
     name: string,
     folder: string,
     pressed = false,
-    definition?: string,
+    reading?: { definition: string; signal: AbortSignal },
   ): Promise<McpServerLaunch> {
     const stored = await this.store.files(projectId).getOrThrow(name);
-    if (definition !== undefined && stored.hash !== definition) {
+    if (reading !== undefined && stored.hash !== reading.definition) {
       throw new BadRequestException(
         'MCP_SERVER_NOT_READY',
         `${name} was changed meanwhile`,
@@ -407,7 +411,12 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       );
       let key = revision;
       if (server.auth === 'oauth') {
-        const token = await this.oauth.accessToken(id, server, bundle);
+        const token = await this.oauth.accessToken(
+          id,
+          server,
+          bundle,
+          reading?.signal,
+        );
         headers.Authorization = `Bearer ${token}`;
         secrets.push(token);
         key = signedKey(revision, token);

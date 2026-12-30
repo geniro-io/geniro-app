@@ -197,8 +197,9 @@ export class McpClientPool implements OnApplicationShutdown {
       } else {
         this.record(
           launch,
-          options.wordless === true
-            ? wordlessProblem(error)
+          options.wordless === true &&
+            !(error instanceof McpConnectTimeoutError)
+            ? wordlessProblem(error, placeOfLaunch(launch))
             : connectionProblem(error),
           unauthorized(error),
         );

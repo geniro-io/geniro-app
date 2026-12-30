@@ -883,16 +883,31 @@ export class TasksService implements OnModuleInit {
     const { projectId } = await this.require(taskId, this.em.fork());
     return this.serialized(projectId, async () => {
       const em = this.em.fork();
-      const task = await this.require(taskId, em);
-      task.trackerKind = null;
-      task.trackerIssueId = null;
-      task.trackerUrl = null;
-      task.trackerState = null;
-      await em.flush();
-      await this.forgetTracker(task.id, em);
+      const task = await em.transactional(async (tx) => {
+        const card = await this.require(taskId, tx);
+        letGoOfTracker(card);
+        await tx.flush();
+        await this.forgetTracker(card.id, tx);
+        return card;
+      });
       this.announceInPlace(task);
       return this.wireOf(task, em);
     });
+  }
+
+  /**
+   * Hands `write` the card as it stands now, in the line an Unlink waits in: a
+   * run's block written from an older reading would give back the leave that
+   * Unlink has just taken.
+   */
+  async withCurrentCard<T>(
+    taskId: string,
+    write: (card: Task) => Promise<T>,
+  ): Promise<T> {
+    const { projectId } = await this.require(taskId, this.em.fork());
+    return this.serialized(projectId, async () =>
+      write(await this.require(taskId, this.em.fork())),
+    );
   }
 
   /**
@@ -1111,6 +1126,10 @@ export class TasksService implements OnModuleInit {
       task.runId = null;
       task.runAttachedAt = null;
       task.attachedRunEnding = null;
+    }
+    if (task.type === 'epic' && type !== 'epic') {
+      // Left by an older build, which made initiatives of linked cards.
+      letGoOfTracker(task);
     }
     task.type = type;
     task.parentId = parentId;
@@ -1482,6 +1501,13 @@ function epicCannotWait(): BadRequestException {
     'EPIC_CANNOT_WAIT',
     'an initiative waits for nothing and nothing waits for a whole initiative: name its tasks. Nothing was saved.',
   );
+}
+
+function letGoOfTracker(task: Task): void {
+  task.trackerKind = null;
+  task.trackerIssueId = null;
+  task.trackerUrl = null;
+  task.trackerState = null;
 }
 
 /** A linked card's text is changed in its tracker alone; the text it already has may be sent back. */

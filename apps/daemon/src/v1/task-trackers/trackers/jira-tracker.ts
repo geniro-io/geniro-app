@@ -249,8 +249,8 @@ function searchOf(query: string | null): string | null {
  * Up to `limit` issues of one site. A page shorter than asked that still has
  * more behind it cannot be followed by its own cursor, which skips what it
  * left out (#221), so the list starts again in pages of the size the server
- * really gives. No page asks for more than is still wanted, so the site never
- * hands over more than `limit` different issues.
+ * really gives. A rest shorter than such a page is left out and told as `more`:
+ * the server may hand over a whole page whatever it is asked for.
  */
 async function search(
   read: TrackerRead,
@@ -270,7 +270,7 @@ async function search(
           fields: LISTED,
           ...(nextPageToken === undefined ? {} : { nextPageToken }),
         },
-        needs: ['cloudId', 'jql'],
+        needs: ['cloudId', 'jql', 'maxResults'],
       }),
     );
     return {
@@ -294,8 +294,8 @@ async function search(
   if (last.more && last.nodes.length < limit) {
     let cursor: string | undefined;
     const seen = new Set<string>();
-    for (let n = 0; n < PAGES_MAX && found.size < limit; n += 1) {
-      last = await page(Math.min(REAL_PAGE, limit - found.size), cursor);
+    for (let n = 0; n < PAGES_MAX && found.size + REAL_PAGE <= limit; n += 1) {
+      last = await page(REAL_PAGE, cursor);
       keep(last.nodes);
       if (!last.more || last.cursor === null || seen.has(last.cursor)) {
         break;

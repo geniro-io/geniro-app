@@ -20,6 +20,7 @@ import {
   NotSentError,
   RateLimitedError,
   systemErrorOf,
+  wordlessProblem,
 } from './connection-problem';
 
 function systemError(message: string, fields: Record<string, unknown>): Error {
@@ -282,6 +283,36 @@ describe('connectionProblem of an answer the SDK could not read', () => {
 
     expect(text).toBe('The server sent an answer Geniro could not read');
     expect(isWordedProblem(text)).toBe(true);
+  });
+});
+
+describe('wordlessProblem', () => {
+  const PLACE = 'mcp.example.com';
+
+  it.each([
+    [
+      'an SDK error that quotes the answer',
+      new SdkError(
+        SdkErrorCode.ClientHttpUnexpectedContent,
+        'Unexpected content type: ECONNREFUSED secret-plan',
+      ),
+      'Connection failed',
+    ],
+    [
+      'a plain error with a status in its words',
+      new Error('Secret plan (HTTP 500) ECONNRESET secret-plan'),
+      'Connection failed',
+    ],
+    [
+      'a system error whose place the server chose',
+      Object.assign(new Error('x'), {
+        code: 'ECONNREFUSED',
+        hostname: 'secret-plan',
+      }),
+      `Connection refused — ${PLACE}`,
+    ],
+  ])('says nothing the server wrote for %s', (_, error, words) => {
+    expect(wordlessProblem(error, PLACE)).toBe(words);
   });
 });
 

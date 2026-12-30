@@ -123,6 +123,38 @@ describe('a list of Jira issues', () => {
     );
   });
 
+  it('receives no more than fifty from a server that hands over whole pages of five whatever it is asked for', async () => {
+    const { read } = reader(
+      ['SHOP', 'OPS', 'APP'].map((prefix, n) =>
+        site({
+          id: `cloud-${n + 1}`,
+          name: prefix.toLowerCase(),
+          issues: issuesOf(60, prefix),
+        }),
+      ),
+      { page: 5 },
+    );
+    const received = new Set<string>();
+    const wholePages = async (call: TrackerCall): Promise<unknown> => {
+      const answer = (await read({
+        ...call,
+        args: { ...call.args, maxResults: 5 },
+      })) as { issues?: { nodes: { key: string }[] } };
+      answer.issues?.nodes.forEach(({ key }) => received.add(key));
+      return answer;
+    };
+
+    const list = await jiraTracker.list(
+      (call) =>
+        call.tool.startsWith('search') ? wholePages(call) : read(call),
+      null,
+    );
+
+    expect(received.size).toBeLessThanOrEqual(50);
+    expect(list.issues).toHaveLength(received.size);
+    expect(list.more).toBe(true);
+  });
+
   it('fails when every site does, and says so when the sign-in sees none', async () => {
     const silent = reader([site({ refuses: 'app is not installed (403)' })]);
     await expect(jiraTracker.list(silent.read, null)).rejects.toMatchObject({

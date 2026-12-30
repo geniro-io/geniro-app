@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,7 +18,10 @@ import {
   type BootedDaemon,
   stopDaemon,
 } from './__tests__/boot-daemon';
-import { writePullRequestAgent } from './__tests__/pull-request-agent';
+import {
+  type PullRequestAgent,
+  writePullRequestAgent,
+} from './__tests__/pull-request-agent';
 import {
   type LoopbackMcpServer,
   startLoopbackMcpServer,
@@ -44,6 +54,8 @@ let issues: FakeLinearIssue[];
 let env: Record<string, string>;
 let daemon: BootedDaemon;
 let projectId: string;
+let folder: string;
+let agent: PullRequestAgent;
 
 async function call<T = unknown>(
   method: string,
@@ -71,10 +83,57 @@ async function call<T = unknown>(
 const cards = async (): Promise<TaskWire[]> =>
   (await call<TaskWire[]>('GET', `/v1/tasks?projectId=${projectId}`)).body;
 
+async function makeProject(): Promise<string> {
+  const created = await call<{ id: string }>('POST', '/v1/projects', {
+    name: 'Web',
+    folder,
+    taskKey: 'WEB',
+  });
+  expect(created.status).toBe(201);
+  return created.body.id;
+}
+
+const takeAll = (): Promise<{ status: number }> =>
+  call('POST', '/v1/task-trackers/take', {
+    projectId,
+    connection: LINEAR,
+    issueIds: issues.map(({ id }) => id),
+  });
+
+const linkedCard = async (): Promise<TaskWire> =>
+  (await cards()).find(({ tracker }) => tracker !== null)!;
+
+/** Starts a card in its project's folder and waits for the agent's whole turn. */
+async function work(
+  card: TaskWire,
+  startedBy: 'user' | 'autopilot',
+): Promise<void> {
+  const started = await call<TaskWire>('POST', `/v1/tasks/${card.id}/runs`, {
+    from: card.status,
+    checkout: true,
+    startedBy,
+    ...(startedBy === 'user' ? { checkoutConfirmed: true } : {}),
+  });
+  expect(started.body).toMatchObject({ runId: expect.any(String) });
+  await expect
+    .poll(
+      async () =>
+        (
+          await call<{ id: string; status: string }[]>('GET', '/v1/chats')
+        ).body.find(({ id }) => id === started.body.runId)?.status,
+    )
+    .toBe('completed');
+}
+
+const refresh = (taskId: string): Promise<{ body: { unchanged: string[] } }> =>
+  call<{ unchanged: string[] }>('POST', '/v1/task-trackers/refresh', {
+    taskIds: [taskId],
+  });
+
 beforeAllDaemon(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-trackers-spec-')));
   const userData = join(root, 'user-data');
-  const folder = join(root, 'project');
+  folder = join(root, 'project');
   const agents = join(root, 'agents');
   for (const dir of [userData, folder, agents]) {
     mkdirSync(dir);
@@ -87,19 +146,14 @@ beforeAllDaemon(async () => {
     'linear',
     { kind: 'remote', url: linear.url },
   );
+  agent = writePullRequestAgent(agents);
   env = {
     GENIRO_STAND: '1',
     GENIRO_STAND_TRACKERS: JSON.stringify({ linear: linear.url }),
-    GENIRO_CLI_PATHS: writePullRequestAgent(agents).cliPaths,
+    GENIRO_CLI_PATHS: agent.cliPaths,
   };
   daemon = await bootDaemon(userData, env);
-  const created = await call<{ id: string }>('POST', '/v1/projects', {
-    name: 'Web',
-    folder,
-    taskKey: 'WEB',
-  });
-  expect(created.status).toBe(201);
-  projectId = created.body.id;
+  projectId = await makeProject();
 });
 
 afterAllDaemon(async () => {
@@ -161,12 +215,8 @@ describe('a tracker behind the real routes', () => {
     let before: number;
 
     beforeAllDaemon(async () => {
-      await call('POST', '/v1/task-trackers/take', {
-        projectId,
-        connection: LINEAR,
-        issueIds: issues.map(({ id }) => id),
-      });
-      linked = (await cards()).find(({ tracker }) => tracker !== null)!;
+      await takeAll();
+      linked = await linkedCard();
       before = linear.toolCalls();
       await stopDaemon(daemon.child);
       daemon = await bootDaemon(join(root, 'user-data'), env);
@@ -188,34 +238,107 @@ describe('a tracker behind the real routes', () => {
     });
 
     it(
-      'reads no issue for a started run, and one at a press',
+      'reads no issue for a started run, whose own token opens no tracker route, and one at a press',
       async () => {
         await call('PATCH', `/v1/tasks/${linked.id}`, { agentKind: 'claude' });
-        const started = await call<TaskWire>(
-          'POST',
-          `/v1/tasks/${linked.id}/runs`,
-          { from: linked.status, checkout: true, checkoutConfirmed: true },
-        );
-        expect(started.body).toMatchObject({ runId: expect.any(String) });
-        await expect
-          .poll(
-            async () =>
-              (
-                await call<{ id: string; status: string }[]>('GET', '/v1/chats')
-              ).body.find(({ id }) => id === started.body.runId)?.status,
-          )
-          .toBe('completed');
+        await work(linked, 'user');
         expect(linear.toolCalls()).toBe(before);
 
-        const press = await call<{ unchanged: string[] }>(
-          'POST',
-          '/v1/task-trackers/refresh',
-          { taskIds: [linked.id] },
-        );
-        expect(press.body.unchanged).toEqual([linked.id]);
+        const { url, authorization } = agent.endpoint(folder);
+        const own = await fetch(url, {
+          method: 'POST',
+          headers: {
+            authorization,
+            accept: 'application/json, text/event-stream',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        });
+        expect(own.status).toBe(200);
+        for (const [path, body] of [
+          ['issues', { projectId, connection: LINEAR }],
+          ['take', { projectId, connection: LINEAR, issueIds: ['x'] }],
+          ['refresh', { taskIds: [linked.id] }],
+          ['unlink', { taskId: linked.id }],
+        ] as const) {
+          const asAgent = await call(
+            'POST',
+            `/v1/task-trackers/${path}`,
+            body,
+            { authorization },
+          );
+          expect([path, asAgent.status]).toEqual([path, 403]);
+        }
+        expect(linear.toolCalls()).toBe(before);
+
+        expect((await refresh(linked.id)).body.unchanged).toEqual([linked.id]);
         expect(linear.toolCalls()).toBe(before + 1);
       },
       TURN_LIMIT_MS,
     );
   });
+});
+
+/**
+ * A stand hands the autopilot nothing, so this daemon is none: it knows Linear
+ * by its real address, and every request it makes for that address is led to the
+ * loopback server. A request for any other host outside this Mac is refused.
+ */
+describe('the autopilot at work', () => {
+  beforeAllDaemon(async () => {
+    await stopDaemon(daemon.child);
+    const userData = join(root, 'real-user-data');
+    mkdirSync(userData);
+    const hook = join(root, 'to-loopback.cjs');
+    const loaded = join(root, 'to-loopback.loaded');
+    writeFileSync(
+      hook,
+      `const real = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  if (url.host === 'mcp.linear.app') return real(${JSON.stringify(linear.url)}, init);
+  return url.hostname === '127.0.0.1' ? real(input, init) : Promise.reject(new TypeError('fetch failed'));
+};
+require('node:fs').writeFileSync(${JSON.stringify(loaded)}, '');
+`,
+    );
+    await putServer(
+      new McpServerStoreService({ root: join(userData, 'mcp-servers') }),
+      null,
+      'linear',
+      { kind: 'remote', url: 'https://mcp.linear.app/mcp' },
+    );
+    daemon = await bootDaemon(userData, {
+      GENIRO_CLI_PATHS: agent.cliPaths,
+      NODE_OPTIONS: `--require "${hook}"`,
+    });
+    expect(existsSync(loaded)).toBe(true);
+    projectId = await makeProject();
+  });
+
+  it(
+    'reads no issue for a card it starts and works to the end, though a press then does',
+    async () => {
+      expect((await takeAll()).status).toBe(200);
+      const card = await linkedCard();
+      await call('PATCH', `/v1/tasks/${card.id}`, { agentKind: 'claude' });
+      await call('PATCH', `/v1/projects/${projectId}`, {
+        autopilotEnabled: true,
+        autopilotIntakeStatus: card.status,
+      });
+      const before = linear.toolCalls();
+
+      const queue = await call<{ eligible: unknown[] }>(
+        'GET',
+        `/v1/projects/${projectId}/queue`,
+      );
+      expect(JSON.stringify(queue.body.eligible)).toContain(card.id);
+      await work(card, 'autopilot');
+      expect(linear.toolCalls()).toBe(before);
+
+      expect((await refresh(card.id)).body.unchanged).toEqual([card.id]);
+      expect(linear.toolCalls()).toBe(before + 1);
+    },
+    TURN_LIMIT_MS,
+  );
 });

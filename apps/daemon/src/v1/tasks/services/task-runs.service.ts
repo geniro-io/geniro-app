@@ -471,21 +471,23 @@ export class TaskRunsService implements OnModuleInit {
     let runId: string | null = null;
     try {
       const brief = this.brief(task, input);
-      const run = await this.newRun(target, {
-        cwd: placed.cwd,
-        title: task.title,
-        prompt: brief,
-        settings: input,
-        groupId,
-        taskInstructions: (kind) =>
-          cardInstructions(labelInstructions, kind, placed, task),
-        owner: {
-          taskId: task.id,
-          ...identifierOf(task, project),
-          workplace: placeOf(placed),
-        },
-        startedBy: input.startedBy ?? 'user',
-      });
+      const run = await this.tasks.withCurrentCard(taskId, (card) =>
+        this.newRun(target, {
+          cwd: placed.cwd,
+          title: task.title,
+          prompt: brief,
+          settings: input,
+          groupId,
+          taskInstructions: (kind) =>
+            cardInstructions(labelInstructions, kind, placed, card),
+          owner: {
+            taskId: task.id,
+            ...identifierOf(task, project),
+            workplace: placeOf(placed),
+          },
+          startedBy: input.startedBy ?? 'user',
+        }),
+      );
       runId = run.id;
       const wire = await this.recordRun(taskId, run.id, placed);
       // A team's seed prompt IS its opening message, persisted by the
@@ -760,19 +762,23 @@ export class TaskRunsService implements OnModuleInit {
           ? {}
           : { modelParameters: target.modelParameters }),
         ...(target.configDir === null ? {} : { configDir: target.configDir }),
-        // Always present: a card always carries at least the report ask. Text
-        // that changed respawns the thread's kept CLI process on this turn —
-        // `AgentAdapter.sessionKey` hashes it — which is acceptable on an
-        // explicit press of Run, and is the only way the change can reach it.
-        taskInstructions: cardInstructions(
-          labelInstructions,
-          'agent',
-          input,
-          task,
-        ),
       };
       // Before the send, which reads the run row for the turn.
-      await this.chats.updateSettings(run.id, resolved);
+      await this.tasks.withCurrentCard(task.id, (card) =>
+        this.chats.updateSettings(run.id, {
+          ...resolved,
+          // Always present: a card always carries at least the report ask. Text
+          // that changed respawns the thread's kept CLI process on this turn —
+          // `AgentAdapter.sessionKey` hashes it — which is acceptable on an
+          // explicit press of Run, and is the only way the change can reach it.
+          taskInstructions: cardInstructions(
+            labelInstructions,
+            'agent',
+            input,
+            card,
+          ),
+        }),
+      );
       await this.tell(run, message, input);
       return wire;
     } catch (error) {
@@ -833,18 +839,20 @@ export class TaskRunsService implements OnModuleInit {
       const message = await this.continuation(task, input, run, em);
       const wire = await this.recordRun(task.id, run.id, input);
       await this.moveToWorkplace(run, input);
-      if (
-        input.inCheckout !== null ||
-        tellsOfCheckout(run.taskInstructions) ||
-        trackerOf(task) !== null ||
-        tellsOfTracker(run.taskInstructions)
-      ) {
-        await this.runDao.setTaskInstructions(
-          run.id,
-          cardInstructions(labelInstructions, 'team', input, task),
-          em,
-        );
-      }
+      await this.tasks.withCurrentCard(task.id, async (card) => {
+        if (
+          input.inCheckout !== null ||
+          tellsOfCheckout(run.taskInstructions) ||
+          trackerOf(card) !== null ||
+          tellsOfTracker(run.taskInstructions)
+        ) {
+          await this.runDao.setTaskInstructions(
+            run.id,
+            cardInstructions(labelInstructions, 'team', input, card),
+            em,
+          );
+        }
+      });
       if (target.kind !== 'agent' || input.startedBy === 'autopilot') {
         await this.executor.putMembersInAuto(run.id);
       }
@@ -928,16 +936,8 @@ export class TaskRunsService implements OnModuleInit {
         `task ${task.id}: its attached thread ${run.id} may ask for approval — the autopilot leaves it alone until Run is pressed`,
       );
     }
-    const taskInstructions = composeTaskInstructions(
-      composeLabelInstructions(await this.labelInstructions.forTask(task)),
-      kind,
-      {
-        identifier: taskIdentifier(project.taskKey, task.number),
-        title: task.title,
-      },
-      null,
-      task.parentId !== null,
-      trackerOf(task),
+    const labels = composeLabelInstructions(
+      await this.labelInstructions.forTask(task),
     );
     await this.tasks.moveStatus(task.id, {
       from: input.from,
@@ -945,13 +945,25 @@ export class TaskRunsService implements OnModuleInit {
     });
     try {
       const message = await this.continuation(task, input, run, em);
-      if (kind === 'agent') {
-        await this.chats.updateSettings(run.id, { taskInstructions });
-        await this.tell(run, message, input);
-      } else {
-        await this.runDao.setTaskInstructions(run.id, taskInstructions, em);
-        await this.tell(run, message, input);
-      }
+      await this.tasks.withCurrentCard(task.id, async (card) => {
+        const taskInstructions = composeTaskInstructions(
+          labels,
+          kind,
+          {
+            identifier: taskIdentifier(project.taskKey, task.number),
+            title: task.title,
+          },
+          null,
+          task.parentId !== null,
+          trackerOf(card),
+        );
+        if (kind === 'agent') {
+          await this.chats.updateSettings(run.id, { taskInstructions });
+        } else {
+          await this.runDao.setTaskInstructions(run.id, taskInstructions, em);
+        }
+      });
+      await this.tell(run, message, input);
       return await this.tasks.get(task.id);
     } catch (error) {
       await this.returnCard(task, input);

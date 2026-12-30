@@ -212,16 +212,9 @@ export function connectionProblem(error: unknown): string {
   if (refused !== null) {
     return REFUSED[refused];
   }
-  if (error instanceof SdkError) {
-    if (error.code === SdkErrorCode.ConnectionClosed) {
-      return 'Connection closed';
-    }
-    if (error.code === SdkErrorCode.RequestTimeout) {
-      return 'No answer in time';
-    }
-    if (error.code === SdkErrorCode.InvalidResult) {
-      return UNREADABLE_ANSWER;
-    }
+  const told = error instanceof SdkError ? SDK_WORDS[error.code] : undefined;
+  if (told !== undefined) {
+    return told;
   }
   const system = systemErrorOf(error);
   if (system !== null) {
@@ -249,6 +242,12 @@ function fetchProblem(error: unknown): string {
 }
 
 const UNREADABLE_ANSWER = 'The server sent an answer Geniro could not read';
+
+const SDK_WORDS: Readonly<Partial<Record<SdkErrorCode, string>>> = {
+  [SdkErrorCode.ConnectionClosed]: 'Connection closed',
+  [SdkErrorCode.RequestTimeout]: 'No answer in time',
+  [SdkErrorCode.InvalidResult]: UNREADABLE_ANSWER,
+};
 
 const FIXED_WORDS: readonly string[] = [
   'Port not allowed',
@@ -295,21 +294,39 @@ export function isWordedProblem(text: string): boolean {
   );
 }
 
-/** {@link connectionProblem} without a word the server wrote. */
-export function wordlessProblem(error: unknown): string {
+/**
+ * {@link connectionProblem} for a server whose words may quote somebody's
+ * private text: told from the error's type, status and system code alone, never
+ * from its message, with `place` from the server's own file.
+ */
+export function wordlessProblem(error: unknown, place: string): string {
+  const refused = authRefusal(error);
+  if (refused !== null) {
+    return REFUSED[refused];
+  }
   const status =
     error instanceof SdkHttpError
       ? error.status
-      : /\(HTTP (\d{3})\)/.exec(
-          error instanceof Error ? error.message : '',
-        )?.[1];
-  if (status !== undefined && authRefusal(error) === null) {
+      : error instanceof SseError
+        ? error.code
+        : undefined;
+  if (status !== undefined) {
     return `The server answered HTTP ${status}`;
   }
-  const problem = connectionProblem(error);
-  return isWordedProblem(problem)
-    ? problem
-    : 'The server answered with an error';
+  const told = error instanceof SdkError ? SDK_WORDS[error.code] : undefined;
+  if (told !== undefined) {
+    return told;
+  }
+  const system = systemErrorOf(error);
+  if (system === null) {
+    return 'Connection failed';
+  }
+  const words =
+    WORDS[system.code] ??
+    (CERTIFICATE_CODE.test(system.code)
+      ? 'Certificate not trusted'
+      : 'Connection failed');
+  return `${words} — ${place}`;
 }
 
 function placeOf(system: SystemError): string | null {

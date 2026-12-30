@@ -261,15 +261,17 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       thread.taskIdentifier = identifier;
     });
 
-    await this.writeTaskInstructions(
-      run,
-      composeTaskInstructions(
-        labels,
-        run.teamId === null ? 'agent' : 'team',
-        { identifier, title: task.title },
-        null,
-        task.parentId !== null,
-        trackerOf(task),
+    await this.tasks.withCurrentCard(task.id, (card) =>
+      this.writeTaskInstructions(
+        run,
+        composeTaskInstructions(
+          labels,
+          run.teamId === null ? 'agent' : 'team',
+          { identifier, title: task.title },
+          null,
+          task.parentId !== null,
+          trackerOf(card),
+        ),
       ),
     );
     const landed = await this.moveAttached(task, from, to);

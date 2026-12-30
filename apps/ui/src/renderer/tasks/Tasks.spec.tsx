@@ -72,6 +72,7 @@ const mocks = vi.hoisted(() => ({
   listTaskViews: vi.fn(),
   createTaskView: vi.fn(),
   deleteTaskView: vi.fn(),
+  renameTaskView: vi.fn(),
   readEpic: vi.fn(),
   approveEpicPlan: vi.fn(),
   listTrackerConnections: vi.fn(),
@@ -139,6 +140,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       listTaskViews: mocks.listTaskViews,
       createTaskView: mocks.createTaskView,
       deleteTaskView: mocks.deleteTaskView,
+      renameTaskView: mocks.renameTaskView,
     },
     epics: {
       readEpic: mocks.readEpic,
@@ -2092,6 +2094,34 @@ describe('a saved filter of one project', () => {
       expect(shown(el)).toBe('Filter: All tasks');
     },
   );
+
+  it('keeps the board open when an older daemon answers a save and a rename without what it does not know', async () => {
+    const old = (name: string): TaskViewDto => {
+      const { sources: _, ...filter } = view.filter;
+      return { ...view, name, filter: filter as TaskViewDto['filter'] };
+    };
+    mocks.createTaskView.mockResolvedValue(old('My bugs'));
+    mocks.renameTaskView.mockResolvedValue(old('Our bugs'));
+    const nameField = (): HTMLInputElement =>
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="Name of the filter"]',
+      )!;
+    const el = await board({ chosen: 'p1' });
+    await filterByType(el, 'Bug');
+    await pressButton('Back from Type');
+    await pressButton('Save this filter…');
+    await type(nameField(), 'My bugs');
+    await pressButton('Save');
+    expect(listed(el)).toEqual(['bug']);
+
+    await openFilter(el);
+    await pressButton('Rename or delete My bugs');
+    await pickRow('Rename');
+    await type(nameField(), 'Our bugs');
+    await pressButton('Rename', nameField().form!);
+    expect(shown(el)).toContain('Our bugs');
+    expect(listed(el)).toEqual(['bug']);
+  });
 
   it('that is saved after another project was opened stays with its own', async () => {
     let saved: (made: TaskViewDto) => void = () => undefined;

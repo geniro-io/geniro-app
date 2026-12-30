@@ -161,7 +161,10 @@ export class McpTrackerReadsService {
     await this.requireAllowed(reach);
     const { ref, definition } = reach.connection;
     return this.runtime
-      .launch(ref.projectId, ref.name, homedir(), false, definition)
+      .launch(ref.projectId, ref.name, homedir(), false, {
+        definition,
+        signal: reach.signal,
+      })
       .catch((error: unknown) => {
         throw error instanceof BadRequestException
           ? new TrackerReadError('TRACKER_NOT_READY')
@@ -169,26 +172,30 @@ export class McpTrackerReadsService {
       });
   }
 
-  /** The connection may have been edited, removed or switched off since the press began. */
-  private async requireAllowed({
+  /** Whether the connection is still the one the press began with and on for every project it reads for: it may have been edited, removed or switched off since. */
+  private async allows({
     connection: { ref, definition },
     projectIds,
-    signal,
-  }: TrackerReach): Promise<void> {
-    const stored = await this.store.files(ref.projectId).get(ref.name);
-    const off =
+  }: TrackerReach): Promise<boolean> {
+    const [stored, off] = await Promise.all([
+      this.store.files(ref.projectId).get(ref.name),
       ref.projectId === null
-        ? await Promise.all(
+        ? Promise.all(
             projectIds.map((id) => this.projects.mcpRegistryDisabled(id)),
           )
-        : [];
-    if (
-      stored?.hash !== definition ||
-      off.some((names) => names.includes(ref.name))
-    ) {
+        : [],
+    ]);
+    return (
+      stored?.hash === definition &&
+      !off.some((names) => names.includes(ref.name))
+    );
+  }
+
+  private async requireAllowed(reach: TrackerReach): Promise<void> {
+    if (!(await this.allows(reach))) {
       throw new TrackerReadError('TRACKER_NOT_READY');
     }
-    requireTime(signal);
+    requireTime(reach.signal);
   }
 
   private async call(
@@ -215,15 +222,24 @@ export class McpTrackerReadsService {
           tool === undefined || writes(tool)
             ? null
             : fittedArguments(tool, args, needs);
-        // Returned, not thrown: the server answered, so its connection stands.
-        return fitted === null
-          ? null
-          : callRegistryTool(client, { name, arguments: fitted }, { signal });
+        // Refusals are returned, not thrown: the server answered, so its connection stands.
+        if (fitted === null) {
+          return new TrackerReadError('TRACKER_TOOLS_CHANGED');
+        }
+        if (!(await this.allows(reach))) {
+          return new TrackerReadError('TRACKER_NOT_READY');
+        }
+        requireTime(signal);
+        return callRegistryTool(
+          client,
+          { name, arguments: fitted },
+          { signal },
+        );
       },
       { wordless: true },
     );
-    if (result === null) {
-      throw new TrackerReadError('TRACKER_TOOLS_CHANGED');
+    if (result instanceof TrackerReadError) {
+      throw result;
     }
     return dataOf(result);
   }

@@ -46,14 +46,12 @@ export interface StatsApiReadTeamFiguresRequest {
 
 export interface StatsApiReadTeamResultsRequest {
     slug: string;
-    from?: string;
-    to?: string;
+    days?: number;
 }
 
 export interface StatsApiReadTeamStatsRequest {
     slug: string;
-    from?: string;
-    to?: string;
+    days?: number;
 }
 
 export interface StatsApiReadTeamVersionReachRequest {
@@ -207,12 +205,8 @@ export class StatsApi extends runtime.BaseAPI {
 
         const queryParameters: any = {};
 
-        if (requestParameters['from'] != null) {
-            queryParameters['from'] = requestParameters['from'];
-        }
-
-        if (requestParameters['to'] != null) {
-            queryParameters['to'] = requestParameters['to'];
+        if (requestParameters['days'] != null) {
+            queryParameters['days'] = requestParameters['days'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};
@@ -260,12 +254,8 @@ export class StatsApi extends runtime.BaseAPI {
 
         const queryParameters: any = {};
 
-        if (requestParameters['from'] != null) {
-            queryParameters['from'] = requestParameters['from'];
-        }
-
-        if (requestParameters['to'] != null) {
-            queryParameters['to'] = requestParameters['to'];
+        if (requestParameters['days'] != null) {
+            queryParameters['days'] = requestParameters['days'];
         }
 
         const headerParameters: runtime.HTTPHeaders = {};

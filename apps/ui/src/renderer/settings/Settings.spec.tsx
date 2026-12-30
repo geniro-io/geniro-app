@@ -2978,6 +2978,45 @@ describe('Settings appearance section', () => {
     ).toBe('4');
   });
 
+  it.each([false, true])(
+    'sets how many called agents work at once, and takes the limit off again (paired device: %s)',
+    async (remote) => {
+      runtime.remote = remote;
+      geniro.getSettings.mockResolvedValue({ ...settings, agentsAtOnce: 2 });
+      capabilitiesApi.getCapabilities.mockResolvedValue({
+        ...(agentOptionsCaps() as object),
+        maxActiveTurnsCeiling: 4,
+      } as Awaited<ReturnType<typeof capabilitiesApi.getCapabilities>>);
+      try {
+        await mount('agents');
+        const limit = container.querySelector<HTMLElement>(
+          '[aria-label="Agents at the same time"]',
+        )!;
+        expect(limit.textContent).toBe('2');
+        const pick = async (label: string) => {
+          await act(async () => limit.click());
+          const option = [
+            ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+          ].find((one) => one.textContent?.startsWith(label));
+          await act(async () => option!.click());
+        };
+
+        await pick('3');
+        expect(geniro.updateSettings).toHaveBeenCalledWith({ agentsAtOnce: 3 });
+        await pick('No limit');
+        expect(geniro.updateSettings).toHaveBeenLastCalledWith({
+          agentsAtOnce: null,
+        });
+        expect(limit.textContent).toBe('No limit');
+      } finally {
+        runtime.remote = false;
+        capabilitiesApi.getCapabilities
+          .mockReset()
+          .mockRejectedValue(new Error('not in this spec'));
+      }
+    },
+  );
+
   it('leaves the session limit off a paired device, where the daemon will not answer it', async () => {
     runtime.remote = true;
     agentsApi.getKeptSessionConfig.mockClear();

@@ -124,7 +124,7 @@ describe('notEnglishInEdits', () => {
     expect(
       notEnglishInEdits([
         { path: 'instructionBlocks/x', remove: true },
-        { path: 'maxActiveTurns', value: 3 },
+        { path: 'members/builder/autoCompactPercent', value: 60 },
         { path: 'stages/review/requireGoals', value: true },
         { path: 'instructionBlocks/x/audience', value: ['builder'] },
       ]),

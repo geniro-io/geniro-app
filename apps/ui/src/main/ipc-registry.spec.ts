@@ -80,6 +80,7 @@ const mocks = vi.hoisted(() => {
     lastSeenChangelogVersion: null,
     keptSessionIdleMinutes: 60,
     keptSessionLimit: null,
+    agentsAtOnce: null,
     pullRequests: {
       autoFix: true,
       offSince: null,

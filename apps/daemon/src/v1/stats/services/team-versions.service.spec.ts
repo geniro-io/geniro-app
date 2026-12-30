@@ -194,6 +194,33 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
     expect(newest!.changes!.diff).toContain('+  - id: qa');
   });
 
+  it('shows a limit an older version recorded leaving with the version after it', async () => {
+    const CAPPED = 'cccccccccccccccc';
+    const capped = JSON.stringify({
+      ...canonicalGraphOf(graph),
+      maxActiveTurns: 3,
+    });
+    for (const [recorded, version, at] of [
+      [capped, CAPPED, created],
+      [
+        canonicalGraphJson(canonicalGraphOf(graph)),
+        VERSION,
+        new Date('2026-10-02T10:00:00.000Z'),
+      ],
+    ] as const) {
+      await versionDao.register('dev-team', version, recorded, at);
+      await teamThread(`run-${version}`, version, at);
+    }
+
+    const [newest] = (await service.read('dev-team')).versions;
+
+    expect(newest!.changes!.diff).toContain('-maxActiveTurns: 3');
+    expect(newest!.changes!.teamDiff).toMatchObject({
+      identical: false,
+      teamFields: [{ field: 'maxActiveTurns', before: '3', after: '(unset)' }],
+    });
+  });
+
   it('names each member whose role changed, with its old and new role, in the words of the diff', async () => {
     const before: Team = teamOf([member('lead', { role: 'Planner' })], {
       name: 'Dev Team',
@@ -252,7 +279,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       {
         name: 'Dev Team',
         description: 'Ships things',
-        maxActiveTurns: 2,
         triggers: [{ kind: 'first-message', member: 'dev' }],
         instructionBlocks: [
           { id: 'style', title: 'Style', text: 'Be brief', audience: ['qa'] },
@@ -301,7 +327,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
         triggers: [{ kind: 'first-message', member: 'lead' }],
         instructionBlocks: [],
       });
-      expect(team.maxActiveTurns).toBeUndefined();
       expect(restored.hash).toBe((await store.get('dev-team')).hash);
       expect(restored.backup).toMatch(/^\.backups\/dev-team\..+\.yaml$/);
       expect(
@@ -372,15 +397,13 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       ]);
     });
 
-    it('restores the cap, trigger and blocks of a version over a file that differs in each', async () => {
+    it('restores the trigger and blocks of a version over a file that differs in each', async () => {
       const differingFile: Team = {
         ...newer,
-        maxActiveTurns: undefined,
         instructionBlocks: [],
       };
       const target = {
         ...newer,
-        maxActiveTurns: 5,
         triggers: [{ kind: 'first-message' as const, member: 'qa' }],
       };
       const TARGET = teamVersionOf(target);
@@ -397,7 +420,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
 
       const { team } = await store.get('dev-team');
       expect(team).toMatchObject({
-        maxActiveTurns: 5,
         triggers: [{ kind: 'first-message', member: 'qa' }],
         instructionBlocks: newer.instructionBlocks,
         members: newer.members,
@@ -631,7 +653,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       });
       expect((await store.get('dev-team')).team).toMatchObject({
         description: 'Ships things',
-        maxActiveTurns: 2,
       });
     });
 

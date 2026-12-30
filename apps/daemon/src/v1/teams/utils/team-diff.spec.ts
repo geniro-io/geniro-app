@@ -195,12 +195,12 @@ describe('diffTeams — members, blocks and team fields', () => {
   it('quotes a changed scalar team field’s old and new value', () => {
     const members = [member('lead')];
     const diff = diffTeams(
-      teamOf(members, { maxActiveTurns: 2 }),
-      teamOf(members, { maxActiveTurns: 3 }),
+      teamOf(members, { lessons: 'off' }),
+      teamOf(members, { lessons: 'on' }),
     );
 
     expect(diff.teamFields).toEqual([
-      { field: 'maxActiveTurns', before: '2', after: '3' },
+      { field: 'lessons', before: '"off"', after: '"on"' },
     ]);
   });
 

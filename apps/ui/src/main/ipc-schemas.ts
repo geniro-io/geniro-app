@@ -17,6 +17,7 @@ import {
   hasControlCharacters,
   HISTORY_PAGE_SIZES,
   isReplyLanguage,
+  MAX_AGENTS_AT_ONCE,
   MAX_AUTO_COMPACT_PERCENT,
   MAX_CONFIG_PROFILE_NAME,
   MAX_CONFIG_PROFILES,
@@ -800,6 +801,13 @@ export const settingsPatchSchema = z.strictObject({
     .int()
     .min(MIN_KEPT_SESSION_LIMIT)
     .max(MAX_KEPT_SESSION_LIMIT)
+    .nullable()
+    .optional(),
+  agentsAtOnce: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_AGENTS_AT_ONCE)
     .nullable()
     .optional(),
   preventSleepWhileWorking: z.boolean().optional(),

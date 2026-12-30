@@ -7,6 +7,7 @@ import { AgentsModule } from '../agents/agents.module';
 import { RunDao } from '../agents/dao/run.dao';
 import { AccountSignIns } from '../agents/services/account-sign-ins.service';
 import { ConfigDirPinService } from '../agents/services/config-dir-pin.service';
+import { AppSettingsModule } from '../app-settings/app-settings.module';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { MachinesModule } from '../machines/machines.module';
 import { MemoryModule } from '../memory/memory.module';
@@ -95,6 +96,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     KnowledgeModule,
     MachinesModule,
     ProjectsModule,
+    AppSettingsModule,
   ],
   controllers: [
     SavedAgentRunsController,

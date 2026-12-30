@@ -214,6 +214,11 @@ import {
   WALL_CLOCK_ROW_KINDS,
   type WallClockRow,
 } from '../../agents/utils/wall-worked';
+import type {
+  AppSettingsSnapshot,
+  AppSettingsValues,
+} from '../../app-settings/app-settings.types';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { BrowserOp } from '../../browser/browser.types';
 import type { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
@@ -1682,6 +1687,8 @@ function setup(
   opts: {
     /** How members mark their commits, when a test reads a turn's env. */
     commitAttribution?: CommitAttributionService;
+    /** The settings the app pushed, when a test limits or watches them. */
+    appSettings?: AppSettingsSnapshotService;
     hostCallWaits?: HostCallWaits;
     goalChecks?: GoalCheckService;
     answerOutbox?: AnswerOutbox;
@@ -2363,6 +2370,9 @@ function setup(
     opts.hostCallWaits,
     opts.answerOutbox,
     opts.goalChecks,
+    undefined,
+    undefined,
+    opts.appSettings,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -2426,6 +2436,20 @@ const DELEGATE_FIGURES: DelegateFigures = {
   costUsd: null,
   estimatedCostUsd: 0.02,
 };
+
+function settingsSnapshot(agentsAtOnce: number | null): AppSettingsSnapshot {
+  return {
+    revision: `limit-${agentsAtOnce}`,
+    settings: { agentsAtOnce } as AppSettingsValues,
+  };
+}
+
+/** The settings the app pushed, with this many called agents working at once. */
+function settingsWith(agentsAtOnce: number | null): AppSettingsSnapshotService {
+  const settings = new AppSettingsSnapshotService();
+  settings.replace(settingsSnapshot(agentsAtOnce));
+  return settings;
+}
 
 const LINEAR: Team = teamOf([member('a'), member('b', { name: 'Reviewer' })], {
   name: 'linear',
@@ -12236,9 +12260,13 @@ describe('TeamExecutorService — agent calls', () => {
     const MEMORY_BLOCK =
       '[geniro] Shared memory — quoted entries\n- m7 (rev 2, global, reference) — Stand boot: node scripts/stand/boot.mjs';
 
-    async function callingHelper(memoryFails = false, team: Team = CALL_WF) {
+    async function callingHelper(
+      memoryFails = false,
+      agentsAtOnce: number | null = null,
+    ) {
       const briefs: string[] = [];
       const harness = setup(4870, {
+        appSettings: settingsWith(agentsAtOnce),
         memory: {
           runSnapshot: async () => ({
             nativeMemoryOff: false,
@@ -12258,7 +12286,7 @@ describe('TeamExecutorService — agent calls', () => {
       const { service, teamNotes } = harness;
       const run = await service.startRun({
         slug: 'c',
-        team,
+        team: CALL_WF,
         cwd: dir,
         prompt: 'go',
       });
@@ -12337,10 +12365,7 @@ describe('TeamExecutorService — agent calls', () => {
 
     /** `callingHelper` with at most `cap` callee turns at once, and its async call. */
     async function callingCapped(cap: number) {
-      const harness = await callingHelper(false, {
-        ...CALL_WF,
-        maxActiveTurns: cap,
-      });
+      const harness = await callingHelper(false, cap);
       const call = async (message: string) => {
         const answer = await harness.callBroker.callAgent(
           harness.run.id,
@@ -13848,16 +13873,18 @@ describe('TeamExecutorService — agent calls', () => {
   it.each([
     [2, 2],
     [10, 4],
+    [null, 4],
   ])(
-    'runs a fan-out at the team’s maxActiveTurns (%i), lowered to the machine ceiling — %i at once',
-    async (maxActiveTurns, running) => {
-      const { service, claude, callBroker } = setup();
+    'works a fan-out at the limit set in Settings (%s), lowered to the machine ceiling — %i at once',
+    async (agentsAtOnce, running) => {
+      const { service, claude, callBroker } = setup(4870, {
+        appSettings: settingsWith(agentsAtOnce),
+      });
       const ids = [1, 2, 3, 4, 5];
       const run = await service.startRun({
         slug: 'fanout',
         team: teamOf([member('orch'), ...ids.map((i) => member(`h${i}`))], {
           name: 'fanout',
-          maxActiveTurns,
         }),
         cwd: dir,
         prompt: 'go',
@@ -13878,13 +13905,61 @@ describe('TeamExecutorService — agent calls', () => {
     },
   );
 
+  it('starts the waiting calls once the limit is raised, and stops nobody when it is lowered', async () => {
+    const appSettings = settingsWith(1);
+    const { service, claude, callBroker } = setup(4870, { appSettings });
+    const ids = [1, 2, 3, 4];
+    const run = await service.startRun({
+      slug: 'fanout',
+      team: teamOf([member('orch'), ...ids.map((i) => member(`h${i}`))], {
+        name: 'fanout',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    for (const i of ids) {
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'why',
+        agent: `h${i}`,
+        message: `call ${i}`,
+        mode: 'async',
+      });
+    }
+    await drain();
+    const callees = () => claude.starts.slice(1);
+    expect(callees()).toHaveLength(1);
+
+    appSettings.replace(settingsSnapshot(3));
+    await drain();
+    expect(callees()).toHaveLength(3);
+
+    appSettings.replace(settingsSnapshot(1));
+    await drain();
+    expect(callees().map((turn) => turn.cancelled)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    completeTurn(callees()[0]!, 'done');
+    await drain();
+    expect(callees()).toHaveLength(3);
+
+    appSettings.adopt('card', { agentsAtOnce: null });
+    await drain();
+    expect(callees()).toHaveLength(4);
+    await service.cancel(run.id);
+    await drain();
+  });
+
   it('takes a queued call out of the queue on the run’s Stop, even while no slot frees', async () => {
-    const { service, claude, callBroker } = setup();
+    const { service, claude, callBroker } = setup(4870, {
+      appSettings: settingsWith(1),
+    });
     const run = await service.startRun({
       slug: 'fanout',
       team: teamOf([member('orch'), member('h1'), member('h2')], {
         name: 'fanout',
-        maxActiveTurns: 1,
       }),
       cwd: dir,
       prompt: 'go',
@@ -15334,11 +15409,13 @@ describe('TeamExecutorService — agent calls', () => {
     });
 
     it('queues the cap’s next fresh callee turn at depth 2, and starts it once a turn waits or ends', async () => {
-      const { service, claude, callBroker, itemDao } = setup();
+      const { service, claude, callBroker, itemDao } = setup(4870, {
+        appSettings: settingsWith(2),
+      });
       const queuedNotes = vi.spyOn(callBroker, 'noteCalleeQueued');
       const run = await service.startRun({
         slug: 'chain',
-        team: { ...CHAIN, maxActiveTurns: 2 },
+        team: CHAIN,
         cwd: dir,
         prompt: 'go',
       });
@@ -15412,10 +15489,12 @@ describe('TeamExecutorService — agent calls', () => {
     });
 
     it('stops counting a callee parked on its own question: a fresh call takes its slot', async () => {
-      const { service, claude, callBroker } = setup();
+      const { service, claude, callBroker } = setup(4870, {
+        appSettings: settingsWith(2),
+      });
       const run = await service.startRun({
         slug: 'chain',
-        team: { ...CHAIN, maxActiveTurns: 2 },
+        team: CHAIN,
         cwd: dir,
         prompt: 'go',
       });
@@ -15472,10 +15551,12 @@ describe('TeamExecutorService — agent calls', () => {
       // One slot: the Engineer's. Its sync call must not keep the Researcher
       // from starting, and once the Researcher parks a question the Engineer
       // must come back to answer it rather than wait for a slot.
-      const { service, claude, callBroker } = setup();
+      const { service, claude, callBroker } = setup(4870, {
+        appSettings: settingsWith(1),
+      });
       const run = await service.startRun({
         slug: 'chain',
-        team: { ...CHAIN, maxActiveTurns: 1 },
+        team: CHAIN,
         cwd: dir,
         prompt: 'go',
       });

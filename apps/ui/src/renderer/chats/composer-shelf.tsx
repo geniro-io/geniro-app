@@ -722,7 +722,7 @@ function PullRequestListChip({
               data-slot="pull-request-trouble"
               data-shelf-needs-user=""
               className={cn(
-                'size-3.5 shrink-0',
+                'size-3.5 shrink-0 in-data-shelf-compact:-ml-[3px] in-data-shelf-compact:size-[12px]!',
                 tone === 'attention' ? 'text-attention' : 'text-destructive',
               )}
             />

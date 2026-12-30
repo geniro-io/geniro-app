@@ -1,5 +1,6 @@
 ### Improved
 
+- The Activity button in the title bar no longer adds a blue dot to its spinner and number while cards wait for a slot; hover it or open it to see how many
 - The Geniro logo is back at the top of the main menu
 
 ### Fixed

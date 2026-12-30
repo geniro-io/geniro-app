@@ -115,7 +115,6 @@ async function draw(
   scroller: string | null,
   { options = [], field }: Answers = {},
   card?: React.ReactNode,
-  folded = false,
 ): Promise<HTMLElement> {
   const asked = card ?? (
     <div data-slot="question-card-panel">
@@ -139,7 +138,6 @@ async function draw(
         threadRunId="thread-1"
         threadRequestId="r"
         attachments={PAGE}
-        folded={folded}
       />
       <div>
         {asked}
@@ -388,6 +386,17 @@ describe('the block above a question in a card that scrolls', () => {
     expect(region.dataset.away).toBe('');
     expect(region.style.maxHeight).toBe('');
     expect(region.className).toContain('data-[away]:hidden');
+  });
+
+  it('keeps the messages the reader opened from the head readable where they have no room, and lets the card scroll', async () => {
+    layOut({ scroller: 240, least: LEAST });
+    const region = await draw('pinned-request-cards', ANSWERS);
+
+    region.dataset.asked = '';
+    act(() => capRegion(region));
+
+    expect(region.dataset.away).toBeUndefined();
+    expect(region.style.maxHeight).toBe('160px');
   });
 
   it('leaves the card scrolled where it was, though measuring shortens it', async () => {

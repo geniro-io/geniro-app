@@ -14,7 +14,12 @@ import {
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
-import { foldToggleOf, pressFold, settledLineOf } from '../__tests__/receipt';
+import {
+  answerButtonsOf,
+  foldToggleOf,
+  pressFold,
+  settledLineOf,
+} from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
@@ -23,7 +28,10 @@ import {
   readThreadQuestionRelay,
   threadQuestionRelayOfRow,
 } from './thread-question-card';
-import { ThreadContextReaderContext } from './thread-question-context';
+import {
+  type ThreadContextReader,
+  ThreadContextReaderContext,
+} from './thread-question-context';
 import { ThreadOpenContext } from './thread-title';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
@@ -137,35 +145,47 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBeNull();
   });
 
-  it('offers Open chat where the view can open it, and shows the messages before the question expanded at once', async () => {
-    const opened: string[] = [];
-    const reader = vi.fn().mockResolvedValue([
-      { seq: 4, role: 'user', text: 'Clear the cache' },
-      { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
-    ]);
+  const drawRead = (
+    read: ThreadContextReader['read'],
+    over: Partial<React.ComponentProps<typeof ApprovalCard>> = {},
+    open: (runId: string) => void = () => undefined,
+  ): void =>
     act(() =>
       root.render(
-        <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
+        <ThreadOpenContext.Provider value={open}>
           <ThreadContextReaderContext.Provider
-            value={stubThreadContextReader(reader)}>
+            value={stubThreadContextReader(read)}>
             <ApprovalCard
               toolName={THREAD_QUESTION_CARD}
               input={RELAYED_QUESTION}
               requestId="relay-1"
               verdict={null}
               onRespond={vi.fn()}
+              {...over}
             />
           </ThreadContextReaderContext.Provider>
         </ThreadOpenContext.Provider>,
       ),
     );
-    const actions = container.querySelector(
-      '[data-slot="thread-question-actions"]',
+  const messagesToggle = (): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>(
+      '[data-slot="thread-question-show-context"]',
     )!;
-    const head = container.querySelector('[data-slot="thread-question-head"]')!;
-    expect(
-      actions.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+  const messagesShown = (): number =>
+    container.querySelectorAll('[data-slot="thread-question-context-message"]')
+      .length;
+  const settle = (): Promise<void> =>
+    act(async () => {
+      await Promise.resolve();
+    });
+
+  it('opens the chat from its head, and reads the messages before the question only once they are asked for', async () => {
+    const opened: string[] = [];
+    const reader = vi.fn().mockResolvedValue([
+      { seq: 4, role: 'user', text: 'Clear the cache' },
+      { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
+    ]);
+    drawRead(reader, {}, (runId) => opened.push(runId));
 
     act(() =>
       container
@@ -173,99 +193,24 @@ describe('a thread question relayed into the manager chat', () => {
         .click(),
     );
     expect(opened).toEqual(['thread-1']);
+    expect(reader).not.toHaveBeenCalled();
+    expect(messagesToggle().getAttribute('aria-expanded')).toBe('false');
 
-    expect(reader).toHaveBeenCalledWith('thread-1', 'req-1');
-    expect(
-      container.querySelector<HTMLButtonElement>(
-        '[data-slot="thread-question-show-context"]',
-      )!.textContent,
-    ).toBe('Show messages');
-    expect(
-      container.querySelector<HTMLElement>(
-        '[data-slot="thread-question-context"]',
-      )?.dataset.state,
-    ).toBe('loading');
+    act(() => messagesToggle().click());
+    await settle();
+    expect(reader).toHaveBeenCalledExactlyOnceWith('thread-1', 'req-1');
+    expect(messagesShown()).toBe(2);
+    expect(messagesToggle().getAttribute('aria-expanded')).toBe('true');
 
-    await act(async () => {
-      await Promise.resolve();
-    });
-    const shown = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-slot="thread-question-context-message"]',
-      ),
-    ];
-    expect(shown.map((message) => message.dataset.role)).toEqual(['assistant']);
-    expect(shown[0]!.textContent).toContain('Two caches could be meant');
-    expect(
-      head.compareDocumentPosition(shown[0]!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(container.textContent).toContain('Which cache should I clear?');
-  });
-
-  it('previews the last message, opens them all on Show messages and folds back on Hide messages', async () => {
-    const reader = vi.fn().mockResolvedValue([
-      { seq: 4, role: 'user', text: 'Clear the cache' },
-      { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
-    ]);
-    act(() =>
-      root.render(
-        <ThreadContextReaderContext.Provider
-          value={stubThreadContextReader(reader)}>
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={RELAYED_QUESTION}
-            requestId="relay-1"
-            verdict={null}
-            onRespond={vi.fn()}
-          />
-        </ThreadContextReaderContext.Provider>,
-      ),
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    const toggle = (): HTMLButtonElement =>
-      container.querySelector<HTMLButtonElement>(
-        '[data-slot="thread-question-show-context"]',
-      )!;
-
-    const shown = (): number =>
-      container.querySelectorAll(
-        '[data-slot="thread-question-context-message"]',
-      ).length;
-    expect(shown()).toBe(1);
-    expect(toggle().textContent).toBe('Show messages');
-
-    act(() => toggle().click());
-    expect(shown()).toBe(2);
-    expect(toggle().textContent).toBe('Hide messages');
-
-    act(() => toggle().click());
-    expect(shown()).toBe(1);
+    act(() => messagesToggle().click());
+    expect(messagesShown()).toBe(0);
     expect(reader).toHaveBeenCalledTimes(1);
   });
 
   it('says so when the thread’s messages cannot be read', async () => {
-    act(() =>
-      root.render(
-        <ThreadContextReaderContext.Provider
-          value={stubThreadContextReader(() =>
-            Promise.reject(new Error('daemon down')),
-          )}>
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={RELAYED_QUESTION}
-            requestId="relay-1"
-            verdict={null}
-            onRespond={vi.fn()}
-          />
-        </ThreadContextReaderContext.Provider>,
-      ),
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
+    drawRead(() => Promise.reject(new Error('daemon down')));
+    act(() => messagesToggle().click());
+    await settle();
     expect(
       container.querySelector<HTMLElement>(
         '[data-slot="thread-question-context"]',
@@ -475,7 +420,7 @@ describe('a thread question relayed into the manager chat', () => {
     expect(draw(['relay-1']).closest('[data-steps]')).toBeNull();
   });
 
-  it('docked, a relayed plan stands once, under the thread line and above the messages and the question', async () => {
+  it('docked, a relayed plan stands once, between the thread line and the question', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
       artifacts: () =>
         Promise.resolve([
@@ -533,12 +478,9 @@ describe('a thread question relayed into the manager chat', () => {
       head.compareDocumentPosition(pages[0]!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(head.contains(toggle)).toBe(true);
     expect(
-      pages[0]!.compareDocumentPosition(toggle) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      toggle.compareDocumentPosition(question) &
+      pages[0]!.compareDocumentPosition(question) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
@@ -546,7 +488,7 @@ describe('a thread question relayed into the manager chat', () => {
   it('draws no way into the thread and no messages where the view can neither open the thread nor read it', () => {
     renderCard(RELAYED_QUESTION);
     expect(
-      container.querySelector('[data-slot="thread-question-actions"]'),
+      container.querySelector('[data-slot="thread-question-go"]'),
     ).toBeNull();
     expect(
       container.querySelector('[data-slot="thread-question-show-context"]'),
@@ -579,57 +521,93 @@ describe('a thread question relayed into the manager chat', () => {
     expect(onRespond).toHaveBeenCalledWith(false);
   });
 
-  it('says it is no longer open when it closed with no answer, with no buttons', () => {
-    renderCard(RELAYED_QUESTION, { expired: true });
+  it('closed with no answer, says so in two lines naming the chat and the question, and opens onto the whole question', () => {
+    const question = 'Which cache should I clear?\n\nBoth hold prices.';
+    renderCard(
+      {
+        ...RELAYED_QUESTION,
+        questions: [{ ...RELAYED_QUESTION.questions[0], question }],
+      },
+      { expired: true },
+    );
+    expect(settledLineOf(container)).toBe(
+      'No longer open · Billing cache · Which cache should I clear?',
+    );
+    expect(container.textContent).not.toContain('t3');
+    expect(container.textContent).not.toContain('Both hold prices.');
+
+    pressFold(container);
+    expect(container.textContent).toContain('Both hold prices.');
     expect(container.textContent).toContain(
-      'No longer open — answered in the chat, or its turn ended.',
+      'Answered in the chat, or its turn ended.',
     );
     expect(container.textContent).not.toContain('Redis');
-    expect(container.querySelectorAll('button')).toHaveLength(0);
+    expect(answerButtonsOf(container)).toHaveLength(0);
   });
 
-  it('reads nothing for a closed question on mount, and its messages on Show messages', async () => {
+  it('closed with no answer, names a permission by its command', () => {
+    renderCard(RELAYED_PERMISSION, { expired: true });
+    expect(settledLineOf(container)).toBe(
+      'No longer open · Billing cache · rm -rf build',
+    );
+  });
+
+  it('closed with an answer never sent, keeps it in sight with its Send as a message while folded', () => {
+    localStorage.clear();
+    onTestFinished(() => localStorage.clear());
+    const onSendAsMessage = vi.fn();
+    const draw = (expired: boolean): void =>
+      act(() =>
+        root.render(
+          <CardLayoutProvider value={expired ? 'chat' : 'docked'}>
+            <ApprovalCard
+              toolName={THREAD_QUESTION_CARD}
+              input={{
+                ...RELAYED_QUESTION,
+                questions: [
+                  { ...RELAYED_QUESTION.questions[0], multiSelect: true },
+                ],
+              }}
+              requestId="relay-held"
+              verdict={null}
+              expired={expired}
+              onRespond={vi.fn()}
+              onSendAsMessage={onSendAsMessage}
+            />
+          </CardLayoutProvider>,
+        ),
+      );
+    draw(false);
+    act(() =>
+      [...container.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent?.startsWith('Redis'))!
+        .click(),
+    );
+    draw(true);
+
+    expect(foldToggleOf(container)?.getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    expect(container.textContent).toContain('Your answer was not sent');
+    act(() => button('Send as a message')!.click());
+    expect(onSendAsMessage.mock.calls[0]?.[0].text).toContain('Redis');
+  });
+
+  it('reads nothing for a closed question until it is opened and its messages asked for', async () => {
     const reader = vi.fn().mockResolvedValue([
       { seq: 4, role: 'user', text: 'Clear the cache' },
       { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
     ]);
-    act(() =>
-      root.render(
-        <ThreadContextReaderContext.Provider
-          value={stubThreadContextReader(reader)}>
-          <ApprovalCard
-            toolName={THREAD_QUESTION_CARD}
-            input={RELAYED_QUESTION}
-            requestId="relay-1"
-            verdict={null}
-            expired
-            onRespond={vi.fn()}
-          />
-        </ThreadContextReaderContext.Provider>,
-      ),
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    const showMessages = (): HTMLButtonElement =>
-      container.querySelector<HTMLButtonElement>(
-        '[data-slot="thread-question-show-context"]',
-      )!;
-
+    drawRead(reader, { expired: true });
+    expect(messagesToggle()).toBeNull();
+    pressFold(container);
+    await settle();
     expect(reader).not.toHaveBeenCalled();
-    expect(showMessages().textContent).toBe('Show messages');
 
-    act(() => showMessages().click());
-    expect(reader).toHaveBeenCalledTimes(1);
-    expect(reader).toHaveBeenCalledWith('thread-1', 'req-1');
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(
-      container.querySelectorAll(
-        '[data-slot="thread-question-context-message"]',
-      ),
-    ).toHaveLength(2);
+    act(() => messagesToggle().click());
+    await settle();
+    expect(reader).toHaveBeenCalledExactlyOnceWith('thread-1', 'req-1');
+    expect(messagesShown()).toBe(2);
   });
 
   it.each([
@@ -743,27 +721,38 @@ describe('a relayed question once settled', () => {
     );
   }
 
-  it('folds an answered one into its question card alone, naming the thread, the question and the answer', () => {
-    renderOpenable({ verdict: true, answer: 'Redis' });
+  it('says an answered one in two lines: the chat with what came of it, then the answer', () => {
+    const opened: string[] = [];
+    act(() =>
+      root.render(
+        <ThreadOpenContext.Provider value={(runId) => opened.push(runId)}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={RELAYED_QUESTION}
+            requestId="relay-1"
+            verdict
+            answer="Redis"
+            onRespond={vi.fn()}
+          />
+        </ThreadOpenContext.Provider>,
+      ),
+    );
     expect(card().dataset.folded).toBe('true');
     expect(card().dataset.state).toBe('answered');
     expect(settledLineOf(container)).toBe(
       'You answered · Billing cache · Redis',
     );
     expect(
-      container.querySelector<HTMLElement>('[data-slot="question-card-toggle"]')
-        ?.title,
+      container.querySelector<HTMLElement>('[data-receipt="detail"]')?.title,
     ).toContain('Which cache should I clear?');
-    expect(
-      container.querySelector('[data-slot="thread-question-label"]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('[data-slot="thread-question-head"]'),
-    ).toBeNull();
-    expect(button('Open chat')).toBeUndefined();
-    expect(
-      container.querySelectorAll('[data-slot="question-card-toggle"]'),
-    ).toHaveLength(1);
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="thread-question-go"]')!
+        .click(),
+    );
+    expect(opened).toEqual(['thread-1']);
+    expect(card().dataset.folded).toBe('true');
   });
 
   it('draws the pages a folded answered card was asked about inside its question card, and none for a relay written before attachments', async () => {
@@ -832,16 +821,13 @@ describe('a relayed question once settled', () => {
     renderOpenable({ verdict: true, answer: 'Redis' });
     press();
     expect(card().dataset.folded).toBeUndefined();
-    expect(slotText('thread-question-label')).toBe('Answered');
-    expect(slotText('thread-question-title')).toBe('Billing cache');
-    expect(button('Open chat')).toBeDefined();
+    expect(settledLineOf(container)).toBe('You answered · Billing cache');
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
-    expect(slotText('question-card-title')).toBe('Agent asks');
+    expect(container.textContent).toContain('Which cache should I clear?');
 
     press();
     expect(card().dataset.folded).toBe('true');
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
-    expect(button('Open chat')).toBeUndefined();
   });
 
   it.each([

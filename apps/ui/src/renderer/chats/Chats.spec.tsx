@@ -25000,6 +25000,30 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(box(container).value).toBe('');
   });
 
+  it('takes changed words as sent on a second Retry when the first Retry delivered them and only its answer was lost', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'first wording');
+    await press(container, 'Send');
+    await act(async () => send.fail(lost()));
+
+    await write(container, 'second wording');
+    api.sendChatMessage.mockRejectedValueOnce(lost());
+    await act(async () => retry(container)!.click());
+
+    const taken = {
+      ...msg(2, 'user', 'second wording'),
+      payload: { text: 'second wording', clientMessageId: messageIds()[0] },
+    };
+    api.listRunItems.mockResolvedValue([taken]);
+    api.sendChatMessage.mockResolvedValueOnce(taken);
+    await act(async () => retry(container)!.click());
+
+    expect(new Set(messageIds()).size).toBe(1);
+    expect(container.textContent).not.toContain('Your first version');
+    expect(box(container).value).toBe('');
+  });
+
   it('keeps changed words in the box with Retry when it cannot tell whether the first ones arrived', async () => {
     const container = await openIdleThread();
     const send = hold<ChatItem>(api.sendChatMessage);
@@ -25919,6 +25943,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await press(container, 'Start run');
 
     teamApi.listTeamRuns.mockResolvedValue([started(startedIds()[0]!)]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'build it')]);
     await write(container, 'build it in blue');
     await act(async () => retry(container)!.click());
 
@@ -25933,6 +25958,46 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await press(container, 'Start run');
     expect(startedIds()).toHaveLength(2);
     expect(startedIds()[1]).not.toBe(startedIds()[0]);
+  });
+
+  it('opens the team a Retry with changed words started, when only the answer to that Retry was lost', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'review-team',
+        name: 'Review team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await pickMenuRow(container, targetTrigger(container), 'Review team');
+    const startedIds = (): string[] =>
+      teamApi.startTeamRun.mock.calls.map(
+        ([request]) =>
+          (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
+      );
+    teamApi.startTeamRun.mockRejectedValue(lost());
+    await write(container, 'build it');
+    await press(container, 'Start run');
+    await write(container, 'build it in blue');
+    await act(async () => retry(container)!.click());
+
+    const started: ChatRun = {
+      ...run1,
+      id: startedIds()[0]!,
+      agentKind: null,
+      teamId: 'review-team',
+    };
+    teamApi.listTeamRuns.mockResolvedValue([started]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'build it in blue')]);
+    teamApi.startTeamRun.mockResolvedValue(started);
+    await act(async () => retry(container)!.click());
+
+    expect(new Set(startedIds()).size).toBe(1);
+    expect(container.textContent).not.toContain('Your first version');
+    expect(box(container).value).toBe('');
   });
 
   describe('while the thread cannot draw it yet', () => {

@@ -20,8 +20,10 @@ import { readRunById } from '../read-run';
 import {
   answeredOrReadBack,
   isCopyOfSent,
+  isEarlierVersion,
   isSentAs,
   newestSeqOf,
+  type SendAttempt,
   textHeldUnder,
   transcriptHolds,
 } from '../send-attempts';
@@ -72,6 +74,9 @@ const FIRST_STARTED: NewChatRefusal = {
   strip: FIRST_DELIVERED,
   failure: { message: FIRST_DELIVERED, detail: null, retry: false },
 };
+
+/** How many of a run's first rows are read to find the message it was started with. */
+const OPENING_ROWS = 20;
 
 const SENT_NOT_SHOWN =
   "Your message was sent, but the newest messages didn't load. Jump to the latest message to see it.";
@@ -459,10 +464,26 @@ export function useNewTurn({
       refusedHereRef.current = null;
       let started = false;
       /** The run a first version of this message started, which leaves the new one in the box. */
-      const firstStarted = async (runId: string): Promise<boolean> => {
+      const firstStarted = async (
+        runId: string,
+        repeat?: SendAttempt,
+      ): Promise<boolean> => {
         const run = await readRunById(chatApi, teamApi, runId);
         if (run === undefined) {
           return false;
+        }
+        if (repeat !== undefined) {
+          const { items } = await readRowsAfter(
+            chatApi,
+            runId,
+            -1,
+            OPENING_ROWS,
+          );
+          const opening = items.find(({ role }) => role === 'user')?.payload as
+            { text?: string } | null | undefined;
+          if (opening && !isEarlierVersion(repeat, opening.text ?? '')) {
+            return false;
+          }
         }
         addRun(run);
         sendAttempts.settle(sent.box);
@@ -510,7 +531,10 @@ export function useNewTurn({
                   : ['agent', savedAgentId, cwd, project, settings],
                 again,
               );
-              if (attempt.rewritten && (await firstStarted(attempt.id))) {
+              if (
+                attempt.earlier !== undefined &&
+                (await firstStarted(attempt.id, attempt))
+              ) {
                 return;
               }
               const body = {

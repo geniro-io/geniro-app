@@ -15,7 +15,9 @@ import { readRowsAfter } from '../read-rows-after';
 import { readRunById } from '../read-run';
 import {
   holdsCopyOfSent,
+  holdsFirstVersion,
   newestSeqOf,
+  type SendAttempt,
   textHeldUnder,
   transcriptHolds,
 } from '../send-attempts';
@@ -353,16 +355,16 @@ export function useFollowUps({
     [streaming, startTurn, enqueueMessage, tracePress],
   );
 
-  /** Whether the daemon took a message before it was changed; it tells the two apart by their words only, not by their pictures. */
+  /** Whether the daemon took a message before it was changed. */
   const firstVersionTaken = useLatestCallback(
-    async (runId: string, id: string): Promise<boolean> => {
+    async (runId: string, attempt: SendAttempt): Promise<boolean> => {
       const { items: rows } = await readRowsAfter(
         chatApi,
         runId,
-        sentAfterRef.current.get(id) ?? newestSeqOf(itemsRef.current),
+        sentAfterRef.current.get(attempt.id) ?? newestSeqOf(itemsRef.current),
         FIRST_VERSION_ROWS,
       );
-      return transcriptHolds([...itemsRef.current, ...rows], id);
+      return holdsFirstVersion([...itemsRef.current, ...rows], attempt);
     },
     [chatApi],
   );
@@ -502,9 +504,9 @@ export function useFollowUps({
       ];
       await withCleanup(
         async () => {
-          if (attempt.rewritten) {
+          if (attempt.earlier !== undefined) {
             try {
-              if (await firstVersionTaken(runId, attempt.id)) {
+              if (await firstVersionTaken(runId, attempt)) {
                 firstDelivered(runId, attempt.id);
                 return;
               }

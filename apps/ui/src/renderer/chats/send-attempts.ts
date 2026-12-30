@@ -13,8 +13,8 @@ export interface SentDraft {
 export interface SendAttempt extends SentDraft {
   id: string;
   pressedAt: string;
-  /** It was changed after a press that may have been taken, and goes out again under that press's id. */
-  rewritten?: true;
+  /** The other contents that already went out under this id, any of which may be the one taken. */
+  earlier?: readonly string[];
 }
 
 /**
@@ -89,7 +89,9 @@ export function createSendAttempts(store?: AttemptStore): SendAttempts {
                 ...draft,
                 content,
                 presses: last.presses + 1,
-                rewritten: true as const,
+                earlier: [...(last.earlier ?? []), last.content].filter(
+                  (sent) => sent !== content,
+                ),
               }
             : {
                 ...draft,
@@ -192,13 +194,29 @@ export function textHeldUnder(
   return typeof text === 'string' ? text : '';
 }
 
+/**
+ * Whether the words the daemon holds under a changed message's id are of a
+ * version that went out before the change. It keeps no word on the pictures, so
+ * the same words sent earlier with other pictures count as that version.
+ */
+export function isEarlierVersion(
+  { text, earlier }: SendAttempt,
+  held: string,
+): boolean {
+  return (
+    earlier !== undefined &&
+    (held !== text ||
+      earlier.some((content) => (JSON.parse(content) as [string])[0] === text))
+  );
+}
+
 /** Whether the transcript holds, under a changed message's id, the version that went out before the change. */
 export function holdsFirstVersion(
   items: readonly ChatItem[],
-  { id, text, rewritten }: SendAttempt,
+  attempt: SendAttempt,
 ): boolean {
-  const held = textHeldUnder(items, id);
-  return rewritten === true && held !== null && held !== text;
+  const held = textHeldUnder(items, attempt.id);
+  return held !== null && isEarlierVersion(attempt, held);
 }
 
 /** How often a send still unanswered looks whether the daemon has its message. */

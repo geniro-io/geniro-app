@@ -22,11 +22,16 @@ import type {
   OwnerClockDto,
   SetupCodeDto,
   SetupPressDto,
+  SyncGivenDto,
   UnendedSignInsDto,
 } from '../models/index';
 
 export interface MachineSetupApiDismissUnendedSignInRequest {
     id: string;
+}
+
+export interface MachineSetupApiEraseSharedPartsRequest {
+    access?: string;
 }
 
 export interface MachineSetupApiGiveMachineClockRequest {
@@ -43,9 +48,21 @@ export interface MachineSetupApiGiveMachineSetupCodeRequest {
     setupCodeDto: SetupCodeDto;
 }
 
+export interface MachineSetupApiGiveSharedPartRequest {
+    home: string;
+    part: string;
+    syncGivenDto: SyncGivenDto;
+}
+
 export interface MachineSetupApiPressMachineSetupRequest {
     machineId: string;
     setupPressDto: SetupPressDto;
+}
+
+export interface MachineSetupApiReadSharedPartRequest {
+    home: string;
+    part: string;
+    xGeniroAccess: string;
 }
 
 export interface MachineSetupApiRenewMachineLoginRequest {
@@ -99,6 +116,46 @@ export class MachineSetupApi extends runtime.BaseAPI {
      */
     async dismissUnendedSignIn(requestParameters: MachineSetupApiDismissUnendedSignInRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
         await this.dismissUnendedSignInRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * 
+     */
+    async eraseSharedPartsRaw(requestParameters: MachineSetupApiEraseSharedPartsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        const queryParameters: any = {};
+
+        if (requestParameters['access'] != null) {
+            queryParameters['access'] = requestParameters['access'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-sync/homes`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async eraseSharedParts(requestParameters: MachineSetupApiEraseSharedPartsRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.eraseSharedPartsRaw(requestParameters, initOverrides);
     }
 
     /**
@@ -295,6 +352,68 @@ export class MachineSetupApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async giveSharedPartRaw(requestParameters: MachineSetupApiGiveSharedPartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['home'] == null) {
+            throw new runtime.RequiredError(
+                'home',
+                'Required parameter "home" was null or undefined when calling giveSharedPart().'
+            );
+        }
+
+        if (requestParameters['part'] == null) {
+            throw new runtime.RequiredError(
+                'part',
+                'Required parameter "part" was null or undefined when calling giveSharedPart().'
+            );
+        }
+
+        if (requestParameters['syncGivenDto'] == null) {
+            throw new runtime.RequiredError(
+                'syncGivenDto',
+                'Required parameter "syncGivenDto" was null or undefined when calling giveSharedPart().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-sync/homes/{home}/{part}`;
+        urlPath = urlPath.replace(`{${"home"}}`, encodeURIComponent(String(requestParameters['home'])));
+        urlPath = urlPath.replace(`{${"part"}}`, encodeURIComponent(String(requestParameters['part'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['syncGivenDto'],
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async giveSharedPart(requestParameters: MachineSetupApiGiveSharedPartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.giveSharedPartRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * 
+     */
     async pressMachineSetupRaw(requestParameters: MachineSetupApiPressMachineSetupRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
         if (requestParameters['machineId'] == null) {
             throw new runtime.RequiredError(
@@ -417,6 +536,70 @@ export class MachineSetupApi extends runtime.BaseAPI {
      */
     async readMachineSetups(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<MachineSetupsDto> {
         const response = await this.readMachineSetupsRaw(initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readSharedPartRaw(requestParameters: MachineSetupApiReadSharedPartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<{ [key: string]: any; }>> {
+        if (requestParameters['home'] == null) {
+            throw new runtime.RequiredError(
+                'home',
+                'Required parameter "home" was null or undefined when calling readSharedPart().'
+            );
+        }
+
+        if (requestParameters['part'] == null) {
+            throw new runtime.RequiredError(
+                'part',
+                'Required parameter "part" was null or undefined when calling readSharedPart().'
+            );
+        }
+
+        if (requestParameters['xGeniroAccess'] == null) {
+            throw new runtime.RequiredError(
+                'xGeniroAccess',
+                'Required parameter "xGeniroAccess" was null or undefined when calling readSharedPart().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (requestParameters['xGeniroAccess'] != null) {
+            headerParameters['x-geniro-access'] = String(requestParameters['xGeniroAccess']);
+        }
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/machine-sync/homes/{home}/{part}`;
+        urlPath = urlPath.replace(`{${"home"}}`, encodeURIComponent(String(requestParameters['home'])));
+        urlPath = urlPath.replace(`{${"part"}}`, encodeURIComponent(String(requestParameters['part'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse<any>(response);
+    }
+
+    /**
+     * 
+     */
+    async readSharedPart(requestParameters: MachineSetupApiReadSharedPartRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<{ [key: string]: any; }> {
+        const response = await this.readSharedPartRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

@@ -268,6 +268,12 @@ export async function serve(config: ServerConfig): Promise<RunningServer> {
     signOut: (accessId) => gateway.revokeAccess(accessId),
     nobodyLeft: async () =>
       readForgotten(await askAsMain('DELETE', '/v1/machine-intake/logins')),
+    eraseShared: async (accessId) => {
+      await askAsMain(
+        'DELETE',
+        `/v1/machine-sync/homes${accessId === null ? '' : `?${new URLSearchParams({ access: accessId })}`}`,
+      );
+    },
     signedIn: () => gateway.owners(),
   });
   joining.start();

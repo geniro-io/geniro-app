@@ -40,6 +40,7 @@ import {
 import {
   asksAsOwner,
   type DaemonResponseTimeouts,
+  headersOf,
   type ProxiedUpgrade,
   proxyHttp,
   proxyUpgrade,
@@ -681,6 +682,7 @@ export class RemoteGateway {
       proxyHttp(req, res, handle, {
         withToken: paired,
         owner: asksAsOwner(device, req.headers),
+        headers: headersOf(device, req.headers),
         responseTimeoutMs: responseTimeoutFor(
           req.method,
           url.pathname,

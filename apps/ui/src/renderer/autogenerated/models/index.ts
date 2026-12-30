@@ -15504,6 +15504,12 @@ export interface MachineStartDto {
     format: number;
     /**
      * 
+     * @type {MachineStartDtoHome}
+     * @memberof MachineStartDto
+     */
+    home: MachineStartDtoHome;
+    /**
+     * 
      * @type {string}
      * @memberof MachineStartDto
      */
@@ -15669,6 +15675,25 @@ export interface MachineStartDtoChat {
 
 
 /**
+ * Whose chat it is: its memory, knowledge and MCP servers are what that Geniro shares
+ * @export
+ * @interface MachineStartDtoHome
+ */
+export interface MachineStartDtoHome {
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoHome
+     */
+    geniroId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoHome
+     */
+    projectId: string | null;
+}
+/**
  * 
  * @export
  * @interface MachineStartDtoTeam
@@ -15782,6 +15807,12 @@ export interface MachineStartDtoTeam {
      * @memberof MachineStartDtoTeam
      */
     agentId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof MachineStartDtoTeam
+     */
+    commitIdentity: string | null;
     /**
      * 
      * @type {Team}
@@ -29832,6 +29863,12 @@ export interface SetupRow {
      */
     note: string | null;
     /**
+     * What of it stays on this Mac, each with why
+     * @type {Array<string>}
+     * @memberof SetupRow
+     */
+    stays: Array<string>;
+    /**
      * 
      * @type {string}
      * @memberof SetupRow
@@ -32565,6 +32602,19 @@ export interface SweptArchivedDto {
      * @memberof SweptArchivedDto
      */
     deleted: number;
+}
+/**
+ * 
+ * @export
+ * @interface SyncGivenDto
+ */
+export interface SyncGivenDto {
+    /**
+     * 
+     * @type {{ [key: string]: any; }}
+     * @memberof SyncGivenDto
+     */
+    given: { [key: string]: any; };
 }
 /**
  * 

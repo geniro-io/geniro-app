@@ -1,5 +1,5 @@
 import { Circle, CircleDashed } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import type { MachineView } from '../../shared/machines';
 import type {
@@ -15,6 +15,8 @@ import { SignInCodeForm } from '../components/sign-in-code-form';
 import { type MarkState, StateGlyph } from '../components/state-mark';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { Expand } from '../components/ui/expand';
+import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { describeDaemonError } from '../daemon-api';
@@ -133,7 +135,7 @@ export function MachineSetupDialog({
 }
 
 function Step({
-  row: { id, title, state, note, fix, page, asksCode, actions },
+  row: { id, title, state, note, stays, fix, page, asksCode, actions },
   quiet,
   onPress,
   onCode,
@@ -201,6 +203,7 @@ function Step({
             {note}
           </p>
         )}
+        {stays.length === 0 ? null : <Stays lines={stays} />}
         {asksCode && !quiet ? (
           <div className="pt-[6px]">
             <SignInCodeForm onSubmit={onCode} />
@@ -213,5 +216,35 @@ function Step({
         )}
       </div>
     </li>
+  );
+}
+
+/** What of a step works on this Mac alone: how much of it, and why on a press. */
+function Stays({ lines }: { lines: readonly string[] }): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  return (
+    <div data-slot="machine-setup-stays">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-[24px] cursor-pointer items-center gap-[4px] rounded-sm text-left text-[12px] leading-[17px] text-muted-foreground hover:text-foreground max-sm:min-h-[40px] max-sm:text-[13px] max-sm:leading-[18px]">
+        {`${lines.length} ${lines.length === 1 ? 'thing stays' : 'things stay'} on this Mac`}
+        <FoldChevron open={open} className="size-[12px]" />
+      </button>
+      <Expand open={open} id={listId}>
+        <ul className="m-0 flex list-none flex-col gap-[4px] p-0 pt-[2px] pb-[4px]">
+          {lines.map((line) => (
+            <li
+              key={line}
+              className="text-[12px] leading-[17px] break-words text-muted-foreground max-sm:text-[13px] max-sm:leading-[18px]">
+              {line}
+            </li>
+          ))}
+        </ul>
+      </Expand>
+    </div>
   );
 }

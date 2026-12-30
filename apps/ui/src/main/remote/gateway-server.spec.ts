@@ -271,6 +271,32 @@ describe('a server gateway', () => {
     expect(body).not.toContain('<script>');
   });
 
+  it('names the access of a Mac to the daemon, and no name a client gives itself', async () => {
+    const { port, deviceRegistry } = await serverGateway();
+    deviceRegistry.add({
+      token: 'mac',
+      label: 'Mac',
+      owner: true,
+      accessId: 'the-key-of-the-mac',
+    });
+    deviceRegistry.add({ token: 'phone', label: 'Phone' });
+    const told = async (token: string, via?: string) => {
+      const { body } = await ask(port, '/v1/chats', {
+        headers: {
+          host: 'localhost',
+          cookie: cookie(token),
+          'x-geniro-access': 'another-mac',
+          ...(via === undefined ? {} : { 'x-geniro-via': via }),
+        },
+      });
+      return (JSON.parse(body) as IncomingHttpHeaders)['x-geniro-access'];
+    };
+
+    expect(await told('mac')).toBe('the-key-of-the-mac');
+    expect(await told('mac', 'remote')).toBeUndefined();
+    expect(await told('phone')).toBeUndefined();
+  });
+
   it('tells the page and the daemon a session that came over SSH from a paired phone', async () => {
     const { port, deviceRegistry } = await serverGateway();
     deviceRegistry.add({ token: 'mac', label: 'Mac', owner: true });

@@ -32,6 +32,7 @@ function step(id: string, title: string, state: SetupRow['state']): SetupRow {
     title,
     state,
     note: null,
+    stays: [],
     fix: null,
     page: null,
     asksCode: false,
@@ -358,6 +359,24 @@ describe('Settings → Machines', () => {
       machineId: 'm-1',
       setupCodeDto: { row: 'claude', code: 'c0de' },
     });
+  });
+
+  it('says how much of a step stays on this Mac, and which on a press', async () => {
+    const line = 'figma answers at 127.0.0.1, an address of this Mac’s own.';
+    setups = [
+      {
+        ...SETUP,
+        rows: [{ ...step('mcp', 'MCP servers', 'done'), stays: [line] }],
+      },
+    ];
+    await show();
+    await choose('Setup and sign-ins');
+    const more = button('1 thing stays on this Mac')!;
+    const list = document.getElementById(more.getAttribute('aria-controls')!)!;
+    expect(list.textContent).toContain(line);
+    expect(list.hasAttribute('inert')).toBe(true);
+    await press('1 thing stays on this Mac');
+    expect(list.hasAttribute('inert')).toBe(false);
   });
 
   it('counts the steps while they go on, and is Ready with nothing asked for', async () => {

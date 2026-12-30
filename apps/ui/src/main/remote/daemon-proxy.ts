@@ -129,22 +129,43 @@ export function asksAsOwner(
  */
 export const ACCESS_KEY_HEADER = 'x-geniro-key';
 
+/**
+ * Names the access another Geniro of the owner's is let in by, so that what it
+ * shares here can go once that access is taken back.
+ *
+ * TWIN PARSER: `ACCESS_ID_HEADER` in `apps/daemon/src/auth/remote-marker.ts`,
+ * which reads it.
+ */
+export const ACCESS_ID_HEADER = 'x-geniro-access';
+
+/** What the daemon is told of the paired device a request comes from. */
+export function headersOf(
+  device: { owner?: boolean; accessId?: string } | null,
+  headers: IncomingMessage['headers'],
+): Record<string, string> {
+  return asksAsOwner(device, headers) && device?.accessId !== undefined
+    ? { [ACCESS_ID_HEADER]: device.accessId }
+    : {};
+}
+
 const STRIPPED_REQUEST_HEADERS = new Set([
   'authorization',
   'cookie',
   'host',
   REMOTE_VIA_HEADER,
   ACCESS_KEY_HEADER,
+  ACCESS_ID_HEADER,
 ]);
 
 /**
- * Copies every header from a browser's request EXCEPT the five that must
+ * Copies every header from a browser's request EXCEPT the six that must
  * never reach the daemon as the phone sent them: `authorization` and
  * `cookie` (the phone never holds the daemon's bearer token, and the
  * gateway's own pairing cookie is a fact about pairing with THIS gateway,
  * not with the daemon behind it), `host` (restated below for the
  * upstream address rather than forwarded as the phone addressed it), and
- * the remote marker and the access key's name, which only this gateway may set.
+ * the remote marker and the names of the access key and of the access, which
+ * only this gateway may set.
  */
 function forwardableHeaders(
   source: IncomingMessage['headers'],

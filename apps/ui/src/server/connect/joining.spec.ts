@@ -28,6 +28,7 @@ let tried: string[];
 let signedOut: string[];
 let erased: number;
 let eraseFails: boolean;
+let sharedErased: (string | null)[];
 let erasing: Promise<void> | null;
 let owners: SignedInOwner[];
 
@@ -85,6 +86,7 @@ beforeEach(async () => {
   signedOut = [];
   erased = 0;
   eraseFails = false;
+  sharedErased = [];
   erasing = null;
   owners = [];
   refuses = 'nothing';
@@ -121,6 +123,12 @@ beforeEach(async () => {
       erased += 1;
       await erasing;
       return { left: ['GitHub'], unconfirmed: ['Codex'] };
+    },
+    eraseShared: async (id) => {
+      if (eraseFails) {
+        throw new Error('Geniro is starting.');
+      }
+      sharedErased.push(id);
     },
     signedIn: () => owners,
   });
@@ -263,8 +271,10 @@ describe('a line of this server', () => {
     await expect(joining.remove(keyId)).resolves.toMatchObject({ was: true });
     expect(signedOut).toEqual([keyId]);
     expect(erased).toBe(0);
+    expect(sharedErased).toEqual([keyId]);
     await joining.remove(keyIdOf(other));
     expect(erased).toBe(1);
+    expect(sharedErased).toEqual([keyId, null]);
     expect(allowed()).toEqual([]);
   });
 
@@ -276,7 +286,7 @@ describe('a line of this server', () => {
     await expect(joining.remove(keyId)).resolves.toEqual({
       was: true,
       signIns: {
-        left: [],
+        left: ['its memory, skills and MCP keys'],
         unconfirmed: [],
         othersRemain: false,
         problem: 'Geniro is starting.',

@@ -61,11 +61,11 @@ export interface AskedAccess {
 
 /** What became of the sign-ins the Macs gave this machine when one of them went. */
 export interface SignInsLeft {
-  /** Still here, and agents work by them. */
+  /** Still here, and agents work by them: sign-ins, or the rest that Mac shared. */
   left: string[];
   /** Erased here, and the vendor did not say that they ended. */
   unconfirmed: string[];
-  /** Another Mac is let in, so they stay for it. */
+  /** Another Mac is let in, so the sign-ins stay for it. */
   othersRemain: boolean;
   /** Why nothing is known of them. */
   problem: string | null;
@@ -100,8 +100,12 @@ export interface JoiningDeps {
   signOut: (accessId: string) => void;
   /** No Mac is let in: what they signed this machine in with is erased. */
   nobodyLeft: () => Promise<Pick<SignInsLeft, 'left' | 'unconfirmed'>>;
+  /** Erases what the Mac of that access shared with its chats here, or with null what any Mac did. */
+  eraseShared: (accessId: string | null) => Promise<void>;
   signedIn: () => SignedInOwner[];
 }
+
+const SHARED = 'its memory, skills and MCP keys';
 
 interface OpenLine {
   id: string;
@@ -251,7 +255,8 @@ export class Joining {
 
   /**
    * Takes back what lets it in and what it is signed in with, and only with no
-   * Mac left erases the sign-ins they gave. Done again, it erases what the first
+   * Mac left erases the sign-ins they gave. What it shared with its chats here
+   * goes with it. Done again, it erases what the first
    * time could not, while still nobody is let in.
    */
   remove(keyId: string): Promise<RemovedMac> {
@@ -264,13 +269,21 @@ export class Joining {
     const was = this.macs().some((mac) => mac.keyId === keyId);
     this.deps.signOut(keyId);
     this.deps.keys.removeMac(keyId);
-    if (this.macs().length > 0) {
-      return { was, signIns: { ...NOTHING, othersRemain: true } };
+    const othersRemain = this.macs().length > 0;
+    const shared = await this.deps
+      .eraseShared(othersRemain ? keyId : null)
+      .then(
+        () => [],
+        () => [SHARED],
+      );
+    if (othersRemain) {
+      return { was, signIns: { ...NOTHING, left: shared, othersRemain } };
     }
     const signIns = await this.deps.nobodyLeft().then(
-      (gone) => ({ ...NOTHING, ...gone }),
+      (gone) => ({ ...NOTHING, ...gone, left: [...gone.left, ...shared] }),
       (error: unknown) => ({
         ...NOTHING,
+        left: shared,
         problem: error instanceof Error ? error.message : String(error),
       }),
     );

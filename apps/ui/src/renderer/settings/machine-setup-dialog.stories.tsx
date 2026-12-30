@@ -14,6 +14,7 @@ function step(
     title,
     state,
     note: null,
+    stays: [],
     fix: null,
     page: null,
     asksCode: false,
@@ -30,9 +31,27 @@ const setup = (rows: SetupRow[]): MachineSetupState => ({
   rows,
 });
 
+const MEMORY = step('memory', 'Memory and knowledge', 'done', {
+  note: '128 notes, 14 documents',
+});
+const RULES = step('cli-files', 'Rules, skills and plugins', 'done', {
+  note: '4 rules, 12 skills, 3 plugins',
+});
+const SERVERS = step('mcp-servers', 'MCP servers and keys', 'done', {
+  note: '5 servers',
+  stays: [
+    'figma answers at 127.0.0.1, an address of this Mac’s own.',
+    'files works with files of this Mac.',
+    'playwright: kept in the settings of an agent. Move it to Geniro in Settings → MCP servers to have it there too.',
+  ],
+});
+
 const UNDER_WAY = setup([
   step('agents', 'Agent apps', 'working', { note: 'Installing Codex' }),
   { ...OWNER, state: 'waiting' },
+  { ...MEMORY, state: 'working', note: null },
+  { ...RULES, state: 'waiting', note: null },
+  { ...SERVERS, state: 'waiting', note: null, stays: [] },
   step('github', 'GitHub', 'waiting'),
   step('claude', 'Claude', 'waiting'),
   step('codex', 'Codex', 'waiting'),
@@ -42,6 +61,9 @@ const WAITS = setup([
     note: 'Claude, Codex, Cursor, Grok',
   }),
   OWNER,
+  MEMORY,
+  RULES,
+  SERVERS,
   step('github', 'GitHub', 'needs-you', {
     note: 'GitHub CLI is not installed there, so private code and pull requests are out of reach.',
     fix: 'sudo apt-get install -y gh',
@@ -73,6 +95,12 @@ const BROWSER = setup([
     actions: [{ kind: 'retry', label: 'Try again' }],
   }),
   OWNER,
+  {
+    ...MEMORY,
+    state: 'failed',
+    note: 'Geniro on this server is older and does not take it yet.',
+    actions: [{ kind: 'retry', label: 'Try again' }],
+  },
   step('codex', 'Codex', 'working', {
     note: 'Waiting for your browser',
     page: 'http://127.0.0.1:1455/start/0',

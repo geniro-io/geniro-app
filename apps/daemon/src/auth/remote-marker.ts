@@ -10,6 +10,13 @@
 export const REMOTE_VIA_HEADER = 'x-geniro-via';
 export const REMOTE_VIA_VALUE = 'remote';
 
+/**
+ * The access another Geniro of the owner's came in by, as the gateway here names it.
+ *
+ * TWIN PARSER: `ACCESS_ID_HEADER` in `apps/ui/src/main/remote/daemon-proxy.ts`, which sets it.
+ */
+export const ACCESS_ID_HEADER = 'x-geniro-access';
+
 export function cameViaRemote(
   headers: Record<string, string | string[] | undefined>,
 ): boolean {

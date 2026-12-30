@@ -274,10 +274,10 @@ function signInsText(
   { left, othersRemain, problem }: SignInsLeft,
   id: string,
 ): string {
-  if (othersRemain) {
-    return 'The sign-ins stay on this server, since another Mac uses it.\n';
-  }
   const kept = [
+    ...(othersRemain
+      ? ['The sign-ins stay on this server, since another Mac uses it.']
+      : []),
     ...(problem === null
       ? []
       : [`The sign-ins its Mac gave may still be here: ${problem}`]),
@@ -287,7 +287,9 @@ function signInsText(
   ];
   return [
     ...kept,
-    ...(kept.length === 0 ? [] : [`Try again: geniro devices remove ${id}`]),
+    ...(problem === null && left.length === 0
+      ? []
+      : [`Try again: geniro devices remove ${id}`]),
   ]
     .map((line) => `${line}\n`)
     .join('');

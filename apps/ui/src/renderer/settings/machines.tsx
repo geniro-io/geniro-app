@@ -658,7 +658,7 @@ function leftBehind(
   }
   if (notErased.length > 0) {
     parts.push({
-      text: `${name} could not erase a sign-in this Mac gave it, so agents there still work by it: ${notErased.join(', ')}. Run this there to try again:`,
+      text: `${name} could not erase all this Mac gave it, so agents there still work by it: ${notErased.join(', ')}. Run this there to try again:`,
       command: retry,
     });
   }

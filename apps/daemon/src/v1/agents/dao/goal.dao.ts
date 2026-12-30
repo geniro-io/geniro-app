@@ -49,7 +49,8 @@ export class GoalDao extends BaseDao<Goal> {
       .select((eb) => eb.fn.min<number | null>('created_at').as('earliest'))
       .where('deleted_at', 'is', null)
       .executeTakeFirst();
-    return row?.earliest == null ? null : new Date(Number(row.earliest));
+    const earliest = row?.earliest ?? null;
+    return earliest === null ? null : new Date(Number(earliest));
   }
 
   /** The goals of these runs, or of every run of one team, as the stats count them. */

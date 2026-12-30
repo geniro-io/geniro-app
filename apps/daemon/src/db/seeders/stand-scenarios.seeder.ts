@@ -99,11 +99,6 @@ import {
 import { savePlugins, writePluginThreads } from './stand-plugins';
 import { writeSavedAgents } from './stand-saved-agents';
 import {
-  RESULTS_TEAM,
-  RESULTS_TEAM_ID,
-  writeTeamResults,
-} from './stand-team-results';
-import {
   type BoardCard,
   linkRun,
   patchSeededRun,
@@ -117,6 +112,11 @@ import {
   writeFinishedThread,
   writeFlaggedThread,
 } from './stand-seed-helpers';
+import {
+  RESULTS_TEAM,
+  RESULTS_TEAM_ID,
+  writeTeamResults,
+} from './stand-team-results';
 import {
   clearFixtureRuns,
   delegate,

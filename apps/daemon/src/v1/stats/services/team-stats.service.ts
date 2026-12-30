@@ -39,12 +39,12 @@ import {
   foldMemberWork,
   memberRunCells,
 } from '../utils/member-work-fold';
-import { recommendationStatusOf } from '../utils/team-history-fold';
 import {
   askedPeriod,
   type StatsPeriod,
   withinPeriod,
 } from '../utils/stats-period';
+import { recommendationStatusOf } from '../utils/team-history-fold';
 import {
   foldTeamResults,
   type TeamResultsInput,

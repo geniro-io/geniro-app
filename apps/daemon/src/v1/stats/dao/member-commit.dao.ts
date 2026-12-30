@@ -77,7 +77,8 @@ export class MemberCommitDao extends BaseDao<MemberCommit> {
       .select((eb) => eb.fn.min<number | null>('committed_at').as('earliest'))
       .where('deleted_at', 'is', null)
       .executeTakeFirst();
-    return row?.earliest == null ? null : new Date(Number(row.earliest));
+    const earliest = row?.earliest ?? null;
+    return earliest === null ? null : new Date(Number(earliest));
   }
 
   /** How many distinct commits each member of a team made in a period, over every run of it, or of the team based on it named: two runs in one folder list the same commit. */

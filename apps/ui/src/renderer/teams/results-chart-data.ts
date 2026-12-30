@@ -193,7 +193,7 @@ export function resultChartOf(
           },
           {
             id: 'none',
-            label: 'No result yet',
+            label: 'No result',
             color: OUTCOME_TONES.waiting.color,
             of: (day) => day.endings.none,
           },

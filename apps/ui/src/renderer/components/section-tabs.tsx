@@ -5,6 +5,15 @@ import { type AppView, navItem, sectionOf, sectionPages } from './nav-rail';
 import { SectionNavContext } from './section-nav';
 import { cn } from './ui/utils';
 
+/** Each page draws its own header, so the keyboard is handed to the tabs of the page that comes up. */
+function focusTabOnShow(view: AppView): void {
+  requestAnimationFrame(() => {
+    [...document.querySelectorAll<HTMLElement>(`[data-section-tab="${view}"]`)]
+      .find((tab) => tab.checkVisibility?.() !== false)
+      ?.focus();
+  });
+}
+
 /**
  * The pages of one section: an underlined row under the header that scrolls
  * sideways only where the words do not fit. A page with something waiting
@@ -46,7 +55,12 @@ export function SectionTabs({ view }: { view: AppView }): React.JSX.Element {
                 ? `${page.label}, something here waits for you`
                 : navAnnouncement(page.label, count, details[page.view])
             }
-            onClick={() => onNavigate(page.view)}
+            onClick={(event) => {
+              onNavigate(page.view);
+              if (event.detail === 0) {
+                focusTabOnShow(page.view);
+              }
+            }}
             className={cn(
               'relative flex h-[32px] shrink-0 cursor-pointer items-center justify-center gap-[6px] px-[var(--tab-pad)] text-[13px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline-inset is-hover:text-foreground max-sm:h-touch max-sm:min-w-touch max-sm:text-[15px]',
               current &&

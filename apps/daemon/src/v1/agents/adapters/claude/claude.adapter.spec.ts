@@ -43,6 +43,7 @@ import type { SpawnFn } from '../../utils/spawn-cli';
 import { fakeGroupChild, spawnAnswering } from '../__tests__/fake-group-child';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import type {
+  AccountConnectionsOff,
   AdapterConfig,
   AgentEvent,
   AgentMcpAllowedServer,
@@ -563,6 +564,28 @@ describe('ClaudeAdapter', () => {
         CLAUDE_CONFIG_DIR_ENV
       ],
     ).toBe('/profiles/work');
+  });
+
+  it('keeps what is off for every agent out of the listing, which starts what it lists', async () => {
+    const settingsOf = async (accountsOff: AccountConnectionsOff) => {
+      const { groupSpawnFn, captured } = fakeListing(
+        'No MCP servers configured\n',
+      );
+      await new ClaudeAdapter({ groupSpawnFn }).listMcpServers({
+        cwd: '/proj',
+        accountsOff,
+      });
+      const [flag, settings, ...rest] = captured.args!;
+      expect([flag, ...rest]).toEqual(['--settings', 'mcp', 'list']);
+      return JSON.parse(settings!) as Record<string, unknown>;
+    };
+
+    expect(
+      await settingsOf({ all: false, names: ['claude.ai Gmail'] }),
+    ).toMatchObject({ deniedMcpServers: [{ serverName: 'claude.ai Gmail' }] });
+    expect(await settingsOf({ all: true, names: [] })).toMatchObject({
+      disableClaudeAiConnectors: true,
+    });
   });
 
   it('leaves the config-dir env off a listing that names none', async () => {

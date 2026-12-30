@@ -1852,15 +1852,28 @@ export class ClaudeAdapter extends AgentAdapter {
     // the default profile would describe servers this run never loads. It
     // rides the env for the same reason the turn's does — the CLI has no flag
     // for it.
-    const stdout = await this.runCommand([...CLAUDE_MCP_LIST_ARGS], {
-      ...options,
-      cwd: input.cwd,
-      processGroup: true,
+    const { all = false, names = [] } = input.accountsOff ?? {};
+    const stdout = await this.runCommand(
+      [
+        ...(all || names.length > 0
+          ? claudeSettingsArgs({
+              env: options.env,
+              deniedMcpServers: names,
+              accountConnectorsOff: all,
+            })
+          : []),
+        ...CLAUDE_MCP_LIST_ARGS,
+      ],
+      {
+        ...options,
+        cwd: input.cwd,
+        processGroup: true,
       timeoutMs: options.timeoutMs ?? CLAUDE_MCP_LIST_TIMEOUT_MS,
       ...(input.configDir
         ? { env: { [CLAUDE_CONFIG_DIR_ENV]: input.configDir } }
         : {}),
-    });
+    },
+    );
     if (stdout === null) {
       return { ok: false, reason: CLAUDE_MCP_LIST_FAILED_MESSAGE };
     }

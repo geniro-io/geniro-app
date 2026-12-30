@@ -191,7 +191,11 @@ export class PluginStepsService {
         );
         for (const { server, state } of steps[entry.key]!) {
           if (state !== 'connected') {
-            problems.add(serverProblem(server, state, step.account ?? null));
+            problems.add(
+              this.accounts.isOff(STEP_AGENT, server)
+                ? offEverywhereServer(server).notice.text
+                : serverProblem(server, state, step.account ?? null),
+            );
           }
         }
       }
@@ -562,8 +566,11 @@ export class PluginStepsService {
 
   private async readServers(
     step: PluginStepFile,
-    servers: readonly string[],
+    named: readonly string[],
   ): Promise<Found<ToolsOfServer[]>> {
+    const servers = named.filter(
+      (server) => !this.accounts.isOff(STEP_AGENT, server),
+    );
     const adapter = this.adapters.for(STEP_AGENT);
     const unavailable = adapter.getConfig().agentStepUnavailableReason;
     if (unavailable !== null) {
@@ -576,6 +583,9 @@ export class PluginStepsService {
     const place = await this.placeOf(step);
     if (!place.ok) {
       return place;
+    }
+    if (servers.length === 0) {
+      return { ok: true, value: named.map(unmetServer) };
     }
     const addresses = await this.connectorAddresses(
       servers,
@@ -606,7 +616,10 @@ export class PluginStepsService {
             }
           : {
               ok: true,
-              value: servers.map((server) => {
+              value: named.map((server) => {
+                if (!servers.includes(server)) {
+                  return unmetServer(server);
+                }
                 const found = readings.find(
                   (reading) => reading.server === cliName(server),
                 );
@@ -765,6 +778,14 @@ function unaddressed(
       },
     }));
 }
+
+/** A server the look did not start. */
+const unmetServer = (server: string): ToolsOfServer => ({
+  server,
+  address: null,
+  state: 'missing',
+  tools: [],
+});
 
 const offEverywhereServer = (server: string): MissedServer => ({
   server,

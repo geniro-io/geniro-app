@@ -2797,6 +2797,14 @@ export interface AgentMcpServer {
 export type AgentMcpListingResult =
   { ok: true; servers: AgentMcpServer[] } | { ok: false; reason: string };
 
+/** What is off for every agent on one agent app, whichever account it runs on. */
+export interface AccountConnectionsOff {
+  /** Every connection of the accounts, one connected later included. */
+  all: boolean;
+  /** The connections switched off one by one, as the agent app names them. */
+  names: readonly string[];
+}
+
 /** Everything an adapter needs to list the MCP servers it would load. */
 export interface AgentMcpServersInput {
   /**
@@ -2819,6 +2827,8 @@ export interface AgentMcpServersInput {
    * the turn will never start.
    */
   configDir?: string | null;
+  /** What no agent loads. Listing starts the servers it lists, so these are left out of it too. */
+  accountsOff?: AccountConnectionsOff;
 }
 
 /** Which ONE server's health is being asked about, and where. */

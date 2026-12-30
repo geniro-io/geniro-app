@@ -72,6 +72,9 @@ describe('AccountConnectionsListService', () => {
           connections: agent === 'claude' ? known : [],
           read,
         }),
+        accountConnectionsByProfile: () => [
+          { configDir: null, names: known.map(({ name }) => name) },
+        ],
       } as unknown as AgentMcpService,
       events,
     );
@@ -117,6 +120,9 @@ describe('AccountConnectionsListService', () => {
     const after = service.set(AgentKind.Claude, 'claude.ai Gmail', true);
 
     expect(accounts.isOff(AgentKind.Claude, 'claude.ai Gmail')).toBe(true);
+    expect(accounts.remembered(AgentKind.Claude)).toMatchObject([
+      { configDir: null, names: ['claude.ai Slack'] },
+    ]);
     expect(changes).toEqual([{ scope: null, reason: 'changed' }]);
     expect(
       after.accounts[0]!.connections.map(({ label, off }) => [label, off]),

@@ -233,15 +233,17 @@ export class McpHarvestStore extends HarvestStore<AgentMcpServer> {
     this.forgetAgentAt(agent);
   }
 
-  /** The last set this agent reported here, or null when it never has. */
+  /** The last set this agent reported here, or null when it has not since `since` (epoch ms). */
   get(
     agent: AgentKind,
     cwd: string,
     configDir: string | null,
+    since = 0,
   ): AgentMcpServer[] | null {
-    return withoutHostServer(
-      this.getAt(harvestKey(agent, cwd, configDir ?? '')),
-    );
+    const key = harvestKey(agent, cwd, configDir ?? '');
+    return (this.recordAnyAt(key)?.harvestedAt ?? 0) < since
+      ? null
+      : withoutHostServer(this.getAt(key));
   }
 
   /**

@@ -145,6 +145,7 @@ import {
   readCodexSkills,
 } from './utils/codex-items.utils';
 import {
+  codexAppsOffConfig,
   CodexMcpListing,
   codexMcpServerKey,
   codexMcpToggleTarget,
@@ -764,6 +765,9 @@ export class CodexAdapter extends AgentAdapter {
       ...(input.readOnly === true
         ? { [CODEX_SHELL_TOOL_FEATURE_KEY]: false }
         : {}),
+      // Set here as well as from codex's own config: the Apps need nothing read
+      // to be switched off, so a refused read never leaves them on.
+      ...codexAppsOffConfig(input.mcpDisabled),
       [CODEX_USER_INPUT_TOOLS_KEY]: false,
     };
     return {
@@ -1140,6 +1144,7 @@ export class CodexAdapter extends AgentAdapter {
       this.clientVersion,
       input.cwd,
       serverName,
+      codexAppsOffConfig(input.accountsOff?.names),
     );
     let stdout: string | null;
     try {

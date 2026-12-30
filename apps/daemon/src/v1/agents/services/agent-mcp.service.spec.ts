@@ -316,6 +316,7 @@ function harness(
   const sessions = new AgentSessionRegistry();
   const accounts = new AccountConnections(registry, {
     file: join(realDir(), 'account-connections.json'),
+    now: () => now,
   });
   const service = new AgentMcpService(
     registry,
@@ -3689,6 +3690,110 @@ describe('AgentMcpService — connections off for every agent', () => {
     });
     await service.list(AgentKind.Claude, null, { refresh: true });
     expect(service.knownAccountConnections(AgentKind.Claude).read).toBe(true);
+  });
+
+  it('starts none of them to list a folder, to look up where the others are reached, or to check one’s health', async () => {
+    const { service, accounts, listMcpServers, readMcpServerHealth } =
+      connectors();
+    accounts.set(AgentKind.Claude, 'claude.ai Gmail', true);
+
+    await service.listedTargetsOf(AgentKind.Claude, realDir(), null, {
+      accountConnectors: ['claude.ai Gmail'],
+      inFolder: [],
+    });
+    expect(listMcpServers).not.toHaveBeenCalled();
+
+    await service.listedTargetsOf(AgentKind.Claude, realDir(), null, {
+      accountConnectors: ['claude.ai Gmail', 'claude.ai Slack'],
+      inFolder: [],
+    });
+    accounts.set(AgentKind.Claude, null, true);
+    await service.list(AgentKind.Claude, null, { refresh: true });
+    expect(
+      listMcpServers.mock.calls.map(
+        ([input]) => (input as { accountsOff?: unknown }).accountsOff,
+      ),
+    ).toEqual([
+      { all: false, names: ['claude.ai Gmail'] },
+      { all: true, names: ['claude.ai Gmail'] },
+    ]);
+
+    await service.recheckServerHealth(
+      AgentKind.Claude,
+      realDir(),
+      'claude.ai Slack',
+    );
+    expect(readMcpServerHealth).not.toHaveBeenCalled();
+  });
+
+  it('still names them after all were switched off, turns ran without them and the CLI listed what is left', async () => {
+    const cwd = realDir();
+    const start = Date.now();
+    let loaded = [server('claude.ai Gmail'), needsAuth, server('codegraph')];
+    const { service, accounts, harvest, setNow } = harness(
+      () => Promise.resolve(loaded),
+      { accountConnectorPrefix: 'claude.ai ', accounts: true },
+    );
+    const known = (): string[] =>
+      service
+        .knownAccountConnections(AgentKind.Claude)
+        .connections.map((row) => row.name)
+        .sort();
+    setNow(start - 3_000);
+    await service.list(AgentKind.Claude, cwd);
+    setNow(start - 2_000);
+    accounts.set(
+      AgentKind.Claude,
+      null,
+      true,
+      service.accountConnectionsByProfile(AgentKind.Claude),
+    );
+    loaded = [server('codegraph')];
+    harvest.record(AgentKind.Claude, cwd, null, loaded);
+    setNow(start + 60_000);
+    await service.list(AgentKind.Claude, cwd, { refresh: true });
+
+    expect(known()).toEqual(['claude.ai Gmail', 'claude.ai Slack']);
+
+    setNow(start + 61_000);
+    accounts.set(
+      AgentKind.Claude,
+      null,
+      false,
+      service.accountConnectionsByProfile(AgentKind.Claude),
+    );
+    expect(known()).toEqual(['claude.ai Gmail', 'claude.ai Slack']);
+
+    loaded = [server('claude.ai Gmail'), server('codegraph')];
+    setNow(start + 62_000);
+    expect(
+      (await service.list(AgentKind.Claude, cwd)).servers.map(
+        (row) => row.name,
+      ),
+    ).toEqual(['claude.ai Gmail', 'codegraph']);
+    await service.list(AgentKind.Claude, null, { refresh: true });
+    expect(known()).toEqual(['claude.ai Gmail']);
+  });
+
+  it('does not take the listing of another profile, or one from before a switch on, for an account with none', async () => {
+    const { service, accounts, setNow } = harness(
+      () => Promise.resolve([server('codegraph')]),
+      { accountConnectorPrefix: 'claude.ai ', accounts: true },
+    );
+    const read = (): boolean =>
+      service.knownAccountConnections(AgentKind.Claude).read;
+    await service.list(AgentKind.Claude, null, {
+      refresh: true,
+      configDir: realDir(),
+    });
+    expect(read()).toBe(false);
+
+    await service.list(AgentKind.Claude, null, { refresh: true });
+    expect(read()).toBe(true);
+
+    setNow(2_000);
+    accounts.set(AgentKind.Claude, null, false);
+    expect(read()).toBe(false);
   });
 
   it('asks nobody to sign in to one', async () => {

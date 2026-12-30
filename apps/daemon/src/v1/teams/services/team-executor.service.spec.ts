@@ -19061,6 +19061,76 @@ describe('TeamExecutorService — agent calls', () => {
       await drain();
     });
 
+    it.each([
+      [
+        'another agent app',
+        { agent: 'cursor-agent' as const },
+        'Error: RetriableError: [resource_exhausted] Error',
+      ],
+      [
+        'the same one on another account',
+        { agent: 'claude' as const },
+        "You've hit your session limit · resets 7:30pm (Asia/Almaty)",
+      ],
+    ])(
+      'starts the backup that takes over from %s without what is off for every agent',
+      async (_from, primary, limit) => {
+        const accounts = new AccountConnections(
+          new AgentAdapterRegistry([new ClaudeAdapter()]),
+          { file: join(dir, 'account-connections.json') },
+        );
+        accounts.set('claude', 'claude.ai Gmail', true);
+        accounts.set('claude', null, true);
+        const { service, claude, cursor, callBroker } = setup(4870, {
+          mcpGateway: new McpGatewayDirectory(accounts),
+        });
+        const spent = primary.agent === 'claude' ? claude : cursor;
+        const run = await service.startRun({
+          slug: 'account-connections-backup',
+          team: {
+            ...ROOT_POOL_WF,
+            members: ROOT_POOL_WF.members.map((node) => ({
+              ...node,
+              ...primary,
+              pool: [{ agent: 'claude' as const, configDir: dir }],
+            })),
+          },
+          cwd: dir,
+          prompt: 'go',
+        });
+        await drain();
+        const spend = async (start: (typeof claude.starts)[number]) => {
+          start.emit({ type: 'error', message: limit });
+          start.finish();
+          await drain();
+        };
+        await spend(spent.starts[0]!);
+        callBroker.poolCooldowns.signedIn(primary.agent, null);
+        void callBroker.callAgent(run.id, 'orch', {
+          title: 'part',
+          agent: 'helper',
+          message: 'part',
+        });
+        await drain();
+        if (spent.starts.at(-1)!.input.configDir !== dir) {
+          await spend(spent.starts.at(-1)!);
+        }
+
+        const backups = claude.starts.filter(
+          ({ input }) => input.configDir === dir,
+        );
+        expect(backups).toHaveLength(2);
+        for (const { input } of backups) {
+          expect(input.mcpDisabled).toEqual(['claude.ai Gmail']);
+          expect(input.accountConnectionsOff).toBe(true);
+        }
+        completeTurn(backups[1]!, 'part done');
+        await drain();
+        completeTurn(backups[0]!, 'done');
+        await drain();
+      },
+    );
+
     it('holds the queue’s own send back only while every account the lead could run on is signed out', async () => {
       const signIns = new AccountSignIns();
       const { service, claude, cursor } = setup(4870, { signIns });

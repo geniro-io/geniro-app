@@ -688,6 +688,11 @@ export type AccountConnectionGroup = z.infer<
 >;
 
 export const AccountConnectionsSchema = z.object({
+  unreadable: z
+    .boolean()
+    .describe(
+      'The record of what is off cannot be read, so every one is off until a switch writes a new one',
+    ),
   accounts: z
     .array(AccountConnectionGroupSchema)
     .describe(

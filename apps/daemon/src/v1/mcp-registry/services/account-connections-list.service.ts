@@ -38,6 +38,7 @@ export class AccountConnectionsListService {
       this.group(agent, adapter, refresh),
     );
     return {
+      unreadable: this.accounts.unreadable(),
       accounts: groups,
       notSwitchable: [...this.adapters.all()].flatMap(([agent, adapter]) => {
         const { mcp, identity } = adapter.getConfig();
@@ -55,7 +56,12 @@ export class AccountConnectionsListService {
     name: string | null,
     off: boolean,
   ): AccountConnectionsList {
-    this.accounts.set(agent, name, off);
+    this.accounts.set(
+      agent,
+      name,
+      off,
+      this.listings.accountConnectionsByProfile(agent),
+    );
     this.events.publish({ scope: null, reason: 'changed' });
     return this.list();
   }

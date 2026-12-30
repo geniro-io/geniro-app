@@ -354,6 +354,37 @@ describe('PluginStepsService', () => {
     expect(asked.at(-1)!.input.own).toEqual([]);
   });
 
+  it('starts no connector that is off for every agent to look its tools up, and says where to turn it on', async () => {
+    off = ['claude.ai Slack'];
+
+    const snapshot = await steps.look(PLUGIN);
+
+    expect(looked.map(({ own }) => own)).toEqual([[]]);
+    expect(snapshot!.problem).toBe(
+      'Slack is off for every agent in Connections',
+    );
+    expect(
+      snapshot!.steps['check/work']!.map(({ server, state }) => [
+        server,
+        state,
+      ]),
+    ).toEqual([
+      ['claude.ai Slack', 'missing'],
+      ['geniro:linear', 'connected'],
+    ]);
+
+    const slackOnly = {
+      buttons: [
+        {
+          ...PLUGIN.buttons[0]!,
+          agent: [{ ...STEP, tools: { 'claude.ai Slack': ['read'] } }],
+        },
+      ],
+    };
+    await steps.look(slackOnly);
+    expect(looked).toHaveLength(1);
+  });
+
   it.each([
     ['its bare name', 'qa-reminders'],
     ['the name the CLI meets it under', 'geniro_qa-reminders'],

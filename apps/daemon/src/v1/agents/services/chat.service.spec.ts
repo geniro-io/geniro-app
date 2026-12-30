@@ -18342,6 +18342,64 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(startArg.mcpDisabled).toBeUndefined();
   });
 
+  it.each([
+    [
+      'a read-only turn',
+      {
+        approval: 'ask' as const,
+        analysisSource: {
+          runId: 'source',
+          seq: 5,
+          working: false,
+          purpose: 'lessons' as const,
+        },
+      },
+      { readOnly: true, servers: undefined, disabled: ['claude.ai Gmail'] },
+    ],
+    [
+      'the manager’s turn',
+      { commandCenter: true },
+      {
+        readOnly: undefined,
+        servers: ['geniro_linear'],
+        disabled: ['claude.ai Gmail', 'linear'],
+      },
+    ],
+  ])(
+    'starts %s without what is off for every agent, beside a registry that answers',
+    async (_which, chat, expected) => {
+      const accounts = new AccountConnections(
+        new AgentAdapterRegistry([new ClaudeAdapter()]),
+        { file: join(dir, 'account-connections-started.json') },
+      );
+      accounts.set(AgentKind.Claude, 'claude.ai Gmail', true);
+      accounts.set(AgentKind.Claude, null, true);
+      const gateway = new McpGatewayDirectory(accounts);
+      gateway.use({
+        forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+        forTurn: async (query) =>
+          query.readOnly
+            ? { servers: [], cliOff: [] }
+            : { servers: ['linear'], cliOff: ['linear'] },
+      });
+      const { service, claude } = setup({ mcpGateway: gateway });
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        ...chat,
+      });
+      await service.sendMessage(run.id, 'hi');
+
+      const input = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+      expect(input.accountConnectionsOff).toBe(true);
+      expect([...(input.mcpDisabled ?? [])].sort()).toEqual(expected.disabled);
+      expect(input.readOnly).toBe(expected.readOnly);
+      expect(input.mcpGateway?.map(({ serverName }) => serverName)).toEqual(
+        expected.servers,
+      );
+    },
+  );
+
   it('ends a chat at once when Stop is pressed before its agent has started, and starts no agent afterwards', async () => {
     let release!: () => void;
     const held = new Promise<{ servers: string[]; cliOff: string[] }>(

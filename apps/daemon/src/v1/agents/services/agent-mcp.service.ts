@@ -260,6 +260,11 @@ function mergeKnown(
   return merged;
 }
 
+/** A server of which nothing but the name is known. */
+function unreadServer(name: string): AgentMcpServer {
+  return { name, target: null, transport: null, status: 'unknown', detail: null };
+}
+
 /** Where a listing says one server is reached. */
 export interface AgentMcpListedTarget {
   target: string;
@@ -331,7 +336,7 @@ export class AgentMcpService {
   /** Each dial still running, with the config epoch it read under. */
   private readonly inFlight = new Map<
     string,
-    { ask: Promise<AgentMcpListingResult>; epoch: number }
+    { ask: Promise<AgentMcpListingResult>; epoch: string }
   >();
   /**
    * Bumped per agent when geniro itself changes that CLI's config
@@ -383,18 +388,62 @@ export class AgentMcpService {
 
   /**
    * The account connections this CLI's readings name, and whether they were
-   * read: a turn that named none may have run without them, so only the CLI's
-   * own listing says there are none. Never dials. A connection belongs to the account, whatever
-   * folder it was read in, and a turn that ran with one switched off does not
-   * name it, so every reading of the last {@link ACCOUNT_READING_MAX_AGE_MS}
-   * counts, the newest first; the CLI's own listing is complete, so it leaves
-   * out what is older under its profile. `configDir` narrows it to one
-   * profile; absent, every profile answers.
+   * read. Never dials.
+   *
+   * A connection belongs to the account, whatever folder it was read in, so
+   * every reading of the last {@link ACCOUNT_READING_MAX_AGE_MS} counts, the
+   * newest first; the CLI's own listing is complete, so it leaves out what is
+   * older under its profile. What is off is in no newer reading at all, so what
+   * was known when it was switched counts too, for as long as it is off.
+   * `configDir` narrows it to one profile; absent, every profile answers.
+   *
+   * `read` is false while nothing can say the account has none: a turn that
+   * named none may have run without them, and so may a listing older than the
+   * last switch that turned one on. Only the default profile's listing counts,
+   * the one "Read now" asks for.
    */
   knownAccountConnections(
     agent: AgentKind,
     configDir?: string | null,
   ): { connections: AgentMcpServer[]; read: boolean } {
+    const { byProfile, listedAt } = this.accountReadings(agent, configDir);
+    const known = new Map<string, AgentMcpServer>();
+    for (const server of [...byProfile.values()].flatMap((rows) => [
+      ...rows.values(),
+    ])) {
+      const held = known.get(server.name);
+      if (held === undefined || held.status === 'unknown') {
+        known.set(server.name, server);
+      }
+    }
+    return {
+      connections: [...known.values()],
+      read:
+        known.size > 0 ||
+        (listedAt.get(null) ?? -Infinity) >=
+          Math.max(
+            this.now() - ACCOUNT_READING_MAX_AGE_MS,
+            this.accounts?.lastSwitchedOn(agent) ?? 0,
+          ),
+    };
+  }
+
+  /** {@link knownAccountConnections} by profile, to be remembered as a switch is pressed. */
+  accountConnectionsByProfile(
+    agent: AgentKind,
+  ): { configDir: string | null; names: string[] }[] {
+    return [...this.accountReadings(agent).byProfile].map(
+      ([configDir, rows]) => ({ configDir, names: [...rows.keys()].sort() }),
+    );
+  }
+
+  private accountReadings(
+    agent: AgentKind,
+    configDir?: string | null,
+  ): {
+    byProfile: Map<string | null, Map<string, AgentMcpServer>>;
+    listedAt: ReadonlyMap<string | null, number>;
+  } {
     const oldest = this.now() - ACCOUNT_READING_MAX_AGE_MS;
     const listedAt = new Map<string | null, number>();
     const listings = [...this.cache].flatMap(([key, entry]) => {
@@ -408,7 +457,9 @@ export class AgentMcpService {
       );
       return [{ profile, at: entry.fetchedAt, servers: entry.servers }];
     });
-    const readings = [
+    const current = (profile: string | null, at: number): boolean =>
+      at >= oldest && at >= (listedAt.get(profile) ?? 0);
+    const read = [
       ...listings,
       ...this.harvest.readingsOf(agent).map((report) => ({
         profile: report.configDir,
@@ -416,62 +467,63 @@ export class AgentMcpService {
         servers: report.servers,
       })),
     ]
-      .filter(
-        ({ profile, at }) =>
-          (configDir === undefined || profile === configDir) &&
-          at >= oldest &&
-          at >= (listedAt.get(profile) ?? 0),
-      )
+      .filter(({ profile, at }) => current(profile, at))
       .sort((a, b) => b.at - a.at);
-    const known = new Map<string, AgentMcpServer>();
-    for (const server of readings.flatMap(({ servers }) => servers)) {
-      if (
-        !known.has(server.name) &&
-        (this.accounts?.isOfAccount(agent, server.name) ?? false)
-      ) {
-        known.set(server.name, server);
+    const remembered = (this.accounts?.remembered(agent) ?? []).map(
+      ({ configDir: profile, at, names }) => ({
+        profile,
+        servers: names
+          .filter(
+            (name) => current(profile, at) || this.isOffEverywhere(agent, name),
+          )
+          .map(unreadServer),
+      }),
+    );
+    const byProfile = new Map<string | null, Map<string, AgentMcpServer>>();
+    for (const { profile, servers } of [...read, ...remembered]) {
+      if (configDir !== undefined && profile !== configDir) {
+        continue;
+      }
+      const rows = byProfile.get(profile) ?? new Map<string, AgentMcpServer>();
+      byProfile.set(profile, rows);
+      for (const server of servers) {
+        if (
+          !rows.has(server.name) &&
+          (this.accounts?.isOfAccount(agent, server.name) ?? false)
+        ) {
+          rows.set(server.name, server);
+        }
       }
     }
-    return {
-      connections: [...known.values()],
-      read: known.size > 0 || [...listedAt.values()].some((at) => at >= oldest),
-    };
+    return { byProfile, listedAt };
   }
 
   /**
-   * The listing with the account connections off for every agent it lacks: a
-   * turn that ran without them is what the listing may come from, and a row
-   * that vanished could not say it is off.
+   * The listing with the account connections off for every agent, which no
+   * process Geniro starts names: a row that vanished could not say it is off.
    */
   private withOffEverywhere(
     agent: AgentKind,
     configDir: string | null,
     rows: readonly AgentMcpServer[],
   ): readonly AgentMcpServer[] {
-    if (this.accounts === null) {
+    const off = this.accounts?.off(agent);
+    if (off === undefined || (!off.all && off.names.length === 0)) {
       return rows;
     }
-    const known = this.knownAccountConnections(agent, configDir).connections;
     const listed = new Set(rows.map((row) => row.name));
-    const missing = new Map<string, AgentMcpServer>();
-    for (const name of [
-      ...known.map((row) => row.name),
-      ...this.accounts.off(agent).names,
-    ]) {
-      if (!listed.has(name) && this.isOffEverywhere(agent, name)) {
-        missing.set(
-          name,
-          known.find((row) => row.name === name) ?? {
-            name,
-            target: null,
-            transport: null,
-            status: 'unknown',
-            detail: null,
-          },
-        );
-      }
-    }
-    return missing.size === 0 ? rows : [...rows, ...missing.values()];
+    const known = new Map(
+      [
+        ...off.names.map(unreadServer),
+        ...this.knownAccountConnections(agent, configDir).connections,
+      ].map((row) => [row.name, row]),
+    );
+    return [
+      ...rows,
+      ...[...known.values()].filter(
+        (row) => !listed.has(row.name) && this.isOffEverywhere(agent, row.name),
+      ),
+    ];
   }
 
   /**
@@ -545,6 +597,9 @@ export class AgentMcpService {
     const profile =
       configDir === null ? null : resolveValidConfigDir(configDir);
     const targets = new Map<string, AgentMcpListedTarget>();
+    const accountConnectors = names.accountConnectors.filter(
+      (name) => !this.isOffEverywhere(agent, name),
+    );
     const take = (
       servers: readonly AgentMcpServer[],
       wanted: readonly string[],
@@ -568,11 +623,11 @@ export class AgentMcpService {
       .map(([, entry]) => entry)
       .sort((a, b) => b.fetchedAt - a.fetchedAt);
     for (const entry of listings) {
-      take(entry.servers, names.accountConnectors);
+      take(entry.servers, accountConnectors);
     }
     if (
       names.inFolder.length > 0 ||
-      names.accountConnectors.some((name) => !targets.has(name))
+      accountConnectors.some((name) => !targets.has(name))
     ) {
       const { result } = await this.readServers(agent, cwd, {
         configDir: profile,
@@ -580,7 +635,7 @@ export class AgentMcpService {
         listingOnly: true,
       });
       if (result.ok) {
-        take(result.servers, [...names.accountConnectors, ...names.inFolder]);
+        take(result.servers, [...accountConnectors, ...names.inFolder]);
       }
     }
     return targets;
@@ -708,6 +763,9 @@ export class AgentMcpService {
     });
     const key = keyOf(agent, projectDir, profile, version);
     const cached = this.cache.get(key);
+    // What was read before a connection was switched on again lacks it, so it
+    // is painted while the CLI is asked and never served as the answer.
+    const since = this.accounts?.lastSwitchedOn(agent) ?? 0;
     /**
      * The folder's servers as the last reading left them — what to PAINT while
      * a dial runs, never an answer in its own right (see {@link firstPaint}).
@@ -771,7 +829,12 @@ export class AgentMcpService {
     // broken server — measured against a real folder, where the refresh and
     // the six polls after it all came back with zero rows. The fresh reading
     // overwrites it below.
-    if (!refresh && cached && this.now() - cached.fetchedAt < this.ttlMs) {
+    if (
+      !refresh &&
+      cached &&
+      cached.fetchedAt >= since &&
+      this.now() - cached.fetchedAt < this.ttlMs
+    ) {
       return {
         projectDir,
         adapter,
@@ -809,7 +872,7 @@ export class AgentMcpService {
     const harvested =
       refresh || listingOnly
         ? null
-        : this.harvest.get(agent, projectDir, profile);
+        : this.harvest.get(agent, projectDir, profile, since);
     if (
       harvested !== null &&
       !harvested.some((row) => row.status === 'loading')
@@ -830,7 +893,13 @@ export class AgentMcpService {
     const ask = Promise.resolve()
       .then(() =>
         adapter.listMcpServers(
-          { cwd: projectDir, configDir: profile },
+          {
+            cwd: projectDir,
+            configDir: profile,
+            ...(this.accounts === null
+              ? {}
+              : { accountsOff: this.accounts.off(agent) }),
+          },
           {
             // Only a caller holding a request open gets a shortened deadline —
             // see {@link BLOCKING_LIST_TIMEOUT_MS}. The panel's read is answered
@@ -927,7 +996,7 @@ export class AgentMcpService {
      */
     stale: readonly AgentMcpServer[] | null,
     /** The config epoch the dial started under — see {@link configEpochs}. */
-    started: { agent: AgentKind; epoch: number },
+    started: { agent: AgentKind; epoch: string },
   ): Promise<{
     result: AgentMcpListingResult;
     pending: boolean;
@@ -966,9 +1035,12 @@ export class AgentMcpService {
     };
   }
 
-  /** The config epoch an agent is at now — see {@link configEpochs}. */
-  private epochOf(agent: AgentKind): number {
-    return this.configEpochs.get(agent) ?? 0;
+  /**
+   * The config epoch an agent is at now — see {@link configEpochs}. A
+   * connection switched on starts one too: a dial begun before left it out.
+   */
+  private epochOf(agent: AgentKind): string {
+    return `${this.configEpochs.get(agent) ?? 0}:${this.accounts?.lastSwitchedOn(agent) ?? 0}`;
   }
 
   /**
@@ -1097,7 +1169,7 @@ export class AgentMcpService {
     // no such command (or a probe that could not be read) falls back to
     // `unknown`, which the panel draws as a listed server with its health
     // unstated — never a green dot nothing verified.
-    const probed = enabled
+    const probed = enabled && !this.isOffEverywhere(agent, server)
       ? // `Promise.resolve().then(…)` rather than a bare call, the same guard
         // `readServers` puts in front of the listing: an adapter that throws
         // SYNCHRONOUSLY would otherwise walk straight past the `.catch` below,
@@ -1617,7 +1689,7 @@ export class AgentMcpService {
    * folder's servers, so no narrower key is known to be safe.
    */
   private forgetAgentConfig(agent: AgentKind, what: string): void {
-    this.configEpochs.set(agent, this.epochOf(agent) + 1);
+    this.configEpochs.set(agent, (this.configEpochs.get(agent) ?? 0) + 1);
     const prefix = keyAgentPrefixOf(agent);
     for (const key of [...this.cache.keys(), ...this.deferredFailure.keys()]) {
       if (key.startsWith(prefix)) {
@@ -1883,6 +1955,9 @@ export class AgentMcpService {
       options.configDir === undefined || options.configDir === null
         ? null
         : resolveValidConfigDir(options.configDir);
+    if (this.isOffEverywhere(agent, server)) {
+      return null;
+    }
     const adapter = this.adapters.for(agent);
     const probed = await adapter
       .readMcpServerHealth(

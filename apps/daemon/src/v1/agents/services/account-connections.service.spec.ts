@@ -1,7 +1,13 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  chmodSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { AgentKind } from '../../runs/runs.types';
 import { tempDir } from '../__tests__/temp-dir';
@@ -76,18 +82,81 @@ describe('AccountConnections', () => {
     expect(existsSync(file)).toBe(false);
   });
 
-  it('starts with everything on when its file cannot be read', () => {
-    const { file } = store();
-    writeFileSync(file, '{"version":1,"agents":');
+  it('keeps every account connection off while its file cannot be read, and what it says once it can', () => {
+    const { file, accounts } = store();
+    accounts.set(AgentKind.Claude, 'claude.ai Gmail', true);
+    const saved = readFileSync(file, 'utf8');
+    writeFileSync(file, saved.slice(0, -10));
 
+    const restarted = new AccountConnections(adapters, { file });
+
+    expect(restarted.unreadable()).toBe(true);
+    expect(restarted.off(AgentKind.Claude).all).toBe(true);
+    expect(restarted.isOff(AgentKind.Codex, 'codex_apps')).toBe(true);
+    expect(restarted.isOff(AgentKind.Claude, 'codegraph')).toBe(false);
+
+    writeFileSync(file, saved);
+    expect(restarted.unreadable()).toBe(false);
+    expect(restarted.off(AgentKind.Claude)).toEqual({
+      all: false,
+      names: ['claude.ai Gmail'],
+    });
+    expect(restarted.isOff(AgentKind.Codex, 'codex_apps')).toBe(false);
+  });
+
+  it('switches from everything off when its file cannot be read, and keeps that file aside', () => {
+    const { file } = store();
+    const broken = '{"version":1,"agents":';
+    writeFileSync(file, broken);
     const accounts = new AccountConnections(adapters, { file });
 
-    expect(accounts.off(AgentKind.Claude)).toEqual({ all: false, names: [] });
+    accounts.set(AgentKind.Codex, 'codex_apps', false);
+
+    const restarted = new AccountConnections(adapters, { file });
+    expect(restarted.unreadable()).toBe(false);
+    expect(restarted.isOff(AgentKind.Codex, 'codex_apps')).toBe(false);
+    expect(restarted.off(AgentKind.Claude).all).toBe(true);
+    const aside = readdirSync(dirname(file)).filter((name) =>
+      name.startsWith('off.json.unreadable-'),
+    );
+    expect(
+      aside.map((name) => readFileSync(join(dirname(file), name), 'utf8')),
+    ).toEqual([broken]);
+  });
+
+  it('changes nothing when the switch cannot be written, and says why', () => {
+    const { file, accounts } = store();
+    accounts.set(AgentKind.Claude, 'claude.ai Gmail', true);
+    chmodSync(dirname(file), 0o500);
+    onTestFinished(() => chmodSync(dirname(file), 0o700));
+
+    let thrown: unknown;
+    try {
+      accounts.set(AgentKind.Claude, 'claude.ai Gmail', false);
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toMatchObject({ statusCode: 400, errorCode: 'EACCES' });
+    expect(accounts.isOff(AgentKind.Claude, 'claude.ai Gmail')).toBe(true);
+  });
+
+  it('tells a turn prepared before a switch from one that leaves out what is off now', () => {
+    const { accounts } = store();
+    accounts.set(AgentKind.Claude, 'claude.ai Gmail', true);
+
+    expect(accounts.leavesOut(AgentKind.Claude, {})).toBe(false);
+    expect(
+      accounts.leavesOut(AgentKind.Claude, {
+        mcpDisabled: ['claude.ai Gmail', 'codegraph'],
+      }),
+    ).toBe(true);
     accounts.set(AgentKind.Claude, null, true);
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
-      version: 1,
-      agents: { claude: { all: true, names: [] } },
-    });
+    expect(
+      accounts.leavesOut(AgentKind.Claude, {
+        mcpDisabled: ['claude.ai Gmail'],
+      }),
+    ).toBe(false);
   });
 });
 

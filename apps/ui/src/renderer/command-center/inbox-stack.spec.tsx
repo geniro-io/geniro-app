@@ -245,6 +245,7 @@ describe('InboxStack', () => {
   it('hands the keyboard to the manager when the card that held it is answered on another device', async () => {
     const store = inboxStoreOf(WAITS);
     const el = draw(store);
+    await act(moved);
     slot(el, 'inbox-stack-open')!.focus();
 
     await act(async () => {

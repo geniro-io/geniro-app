@@ -155,9 +155,11 @@ export function useFocusAfterCard(
     }
     heldRef.current = null;
     if (focusOnNothing(document.activeElement)) {
+      // The live block stands first; the picture of what left comes after it.
+      const deck = part(root.current, 'inbox-stack-deck');
       (
-        part(root.current, 'inbox-stack-open') ??
-        part(root.current, 'manager-row')?.querySelector('button')
+        part(deck, 'inbox-stack-open') ??
+        part(deck, 'manager-row')?.querySelector('button')
       )?.focus({ preventScroll: true });
     }
   }, [root, drawn]);

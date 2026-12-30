@@ -206,6 +206,7 @@ export function daemon(profileId = PROFILE) {
     items,
     triggers,
     gate,
+    senders,
   );
   const presence = new TriggerPresenceService(
     em,

@@ -56,6 +56,7 @@ export class TriggerThreadDao extends BaseDao<TriggerThread> {
         | 'cwd'
         | 'askedHere'
         | 'repliedSeq'
+        | 'privateSeq'
         | 'state'
         | 'progressMessageId'
         | 'progressFrom'

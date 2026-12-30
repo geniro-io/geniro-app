@@ -71,4 +71,8 @@ export class TriggerThread extends TimestampsEntity {
   /** The turn end last dealt with, told here or not. */
   @Property({ type: 'integer', default: -1 })
   repliedSeq: number = -1;
+
+  /** The end of the last turn the user had a word in from Geniro: no name of a step written up to there is shown here. */
+  @Property({ type: 'integer', default: -1 })
+  privateSeq: number = -1;
 }

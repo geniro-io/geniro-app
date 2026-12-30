@@ -477,9 +477,6 @@ export function teamFromLegacyGraph(value: Fields): Team | null {
   return {
     name: value.name,
     ...(isString(value.description) ? { description: value.description } : {}),
-    ...(typeof value.maxActiveTurns === 'number'
-      ? { maxActiveTurns: value.maxActiveTurns }
-      : {}),
     members,
     triggers:
       lead === undefined ? [] : [{ kind: 'first-message', member: lead }],

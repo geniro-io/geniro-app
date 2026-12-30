@@ -1,4 +1,4 @@
-import { FolderGit2, Layers, Plus, RotateCcw } from 'lucide-react';
+import { FolderGit2, Plus, RotateCcw } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
@@ -243,67 +243,6 @@ export function LivesInRow({
         const to = next === EVERY_PROJECT ? null : next;
         if (to !== projectId) {
           onChange(to);
-        }
-      }}
-    />
-  );
-}
-
-const NO_LIMIT = '';
-
-/** How many of the team's agents work at the same time in one chat, picked in place. */
-export function AgentsAtOnceRow({
-  value,
-  ceiling,
-  onChange,
-}: {
-  /** The team's own limit; undefined runs up to the ceiling. */
-  value: number | undefined;
-  /** The most this Mac runs at once; null until it is read. */
-  ceiling: number | null;
-  onChange: (limit: number | undefined) => void;
-}): React.JSX.Element {
-  const offered = ceiling ?? 0;
-  return (
-    <Select
-      variant="row"
-      rowIcon={<Layers />}
-      rowLabel="Agents at the same time"
-      aria-label="Agents at the same time"
-      value={value === undefined ? NO_LIMIT : String(value)}
-      groups={[
-        {
-          items: [
-            {
-              value: NO_LIMIT,
-              label: 'No limit',
-              subLabel:
-                ceiling === null
-                  ? 'As many as this Mac runs'
-                  : `Up to ${ceiling}, the most this Mac runs`,
-            },
-            ...Array.from({ length: offered }, (_, index) => ({
-              value: String(index + 1),
-              label: String(index + 1),
-            })),
-            ...(value !== undefined && value > offered
-              ? [
-                  {
-                    value: String(value),
-                    label: String(value),
-                    ...(ceiling === null
-                      ? {}
-                      : { hint: `This Mac runs ${ceiling}` }),
-                  },
-                ]
-              : []),
-          ],
-        },
-      ]}
-      onValueChange={(next) => {
-        const limit = next === NO_LIMIT ? undefined : Number(next);
-        if (limit !== value) {
-          onChange(limit);
         }
       }}
     />

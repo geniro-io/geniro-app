@@ -91,7 +91,6 @@ describe('a team based on another', () => {
       'dev-team',
       {
         ...base.team,
-        maxActiveTurns: 2,
         members: base.team.members.map((entry) =>
           entry.id === 'linus'
             ? { ...entry, model: 'haiku', instructions: 'Linus tests first.' }
@@ -112,7 +111,6 @@ describe('a team based on another', () => {
       effort: 'high',
       instructions: 'Linus tests first.\n\nRead RELEASES.md.',
     });
-    expect(team.maxActiveTurns).toBe(2);
     expect(team.instructionBlocks).toEqual([
       {
         id: 'rules',

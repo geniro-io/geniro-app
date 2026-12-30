@@ -767,13 +767,6 @@ describe('teamFromLegacyGraph', () => {
     ]);
   });
 
-  it('keeps the active-turn cap', () => {
-    expect(
-      teamFromLegacyGraph({ ...LEGACY_GRAPH, maxActiveTurns: 3 })!
-        .maxActiveTurns,
-    ).toBe(3);
-  });
-
   it('ignores a trigger edge that is not a data edge', () => {
     expect(
       teamFromLegacyGraph({

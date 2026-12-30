@@ -152,7 +152,7 @@ describe('parseTeamYaml — a team written as a node graph', () => {
 
     expect(team.name).toBe('review-team');
     expect(team.description).toBe('Reviews changes');
-    expect(team.maxActiveTurns).toBe(2);
+    expect(team).not.toHaveProperty('maxActiveTurns');
     expect(team).not.toHaveProperty('mode');
     expect(team.members).toEqual([
       member('coder', {
@@ -235,7 +235,6 @@ describe('serializeTeamYaml', () => {
       ],
       {
         description: 'all of it',
-        maxActiveTurns: 2,
         instructionBlocks: [
           { id: 'blk', title: 'Blk', text: 'Be brief', audience: ['b'] },
         ],
@@ -407,11 +406,22 @@ describe('serializeTeamYaml', () => {
     expect(parseTeamYaml(back).stages).toBeUndefined();
   });
 
+  it.each(['3', '0', 'many'])(
+    'reads a file still holding a limit of its own (%s) without it, and drops the key on its next save only',
+    (limit) => {
+      const source = `maxActiveTurns: ${limit}\n${VALID_SOURCE}`;
+
+      const team = parseTeamYaml(source);
+
+      expect(team).toEqual(parseTeamYaml(VALID_SOURCE));
+      expect(serializeTeamYaml(team, source)).not.toContain('maxActiveTurns');
+    },
+  );
+
   it('merges every top-level field of a team into an existing file, and drops each optional one once cleared', () => {
     const full: Team = teamOf([member('a')], {
       name: 'merged',
       description: 'every field set',
-      maxActiveTurns: 2,
       instructionBlocks: [
         { id: 'blk', title: 'Blk', text: 'text', audience: 'everyone' },
       ],

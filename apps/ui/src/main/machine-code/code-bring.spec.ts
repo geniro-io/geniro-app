@@ -1,11 +1,14 @@
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import type * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   userData: '',
   /** Called right before a file is put where nothing stood. */
   beforeLink: (_place: string): void => undefined,
+  /** Called right before a file is moved, with where it is from and where to. */
+  beforeRename: (_from: string, _to: string): void => undefined,
   afterGit: (_args: readonly string[]): void => undefined,
 }));
 vi.mock('electron', () => ({
@@ -40,6 +45,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       mocks.beforeLink(to);
       return real.link(from, to);
     },
+    rename: async (from: string, to: string) => {
+      mocks.beforeRename(from, to);
+      return real.rename(from, to);
+    },
   };
 });
 
@@ -61,6 +70,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllEnvs();
   mocks.beforeLink = () => undefined;
+  mocks.beforeRename = () => undefined;
   two.close();
 });
 
@@ -394,8 +404,10 @@ describe('the work of a chat on a server', { timeout: TIMEOUT_MS }, () => {
       two.write('a.txt', 'agent', cwd);
       git(cwd, 'mv', 'gone.txt', 'new.txt');
       mocks.beforeLink = (path) => {
+        if (path !== join(two.mac, 'new.txt')) {
+          return;
+        }
         mocks.beforeLink = () => undefined;
-        expect(path).toBe(join(two.mac, 'new.txt'));
         two.write('new.txt', 'editor');
         two.write('gone.txt', 'editor');
       };
@@ -428,6 +440,70 @@ describe('the work of a chat on a server', { timeout: TIMEOUT_MS }, () => {
       expect(read(two.mac, 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
       expect(read(two.mac, 'gone.txt')).toBe('editor');
       expect(read(two.mac, KEPT, 'gone.txt')).toBe('gone');
+    });
+  });
+
+  describe('when the user saves a file at the very moment it is replaced', () => {
+    /** The agent changed a.txt; `save` runs after the last look at the one of the user. */
+    const replace = async (save: (file: string) => void) => {
+      two.clone();
+      const { cwd, place } = await two.send();
+      two.write('a.txt', 'agent', cwd);
+      const file = join(two.mac, 'a.txt');
+      mocks.beforeRename = (...moved) => {
+        if (moved.includes(file)) {
+          mocks.beforeRename = () => undefined;
+          save(file);
+        }
+      };
+      return two.bring(place);
+    };
+
+    it.each([
+      ['in its place', (file: string) => writeFileSync(file, 'saved')],
+      [
+        'as a new file over it',
+        (file: string) => {
+          writeFileSync(`${file}.tmp`, 'saved');
+          renameSync(`${file}.tmp`, file);
+        },
+      ],
+    ])('leaves what was saved %s', async (_how, save) => {
+      expect(await replace(save)).toMatchObject({
+        files: 0,
+        left: ['a.txt'],
+        originals: null,
+      });
+
+      expect(read(two.mac, 'a.txt')).toBe('saved');
+      expect(existsSync(join(two.mac, `.geniro-${RUN}`))).toBe(false);
+      expect(git(two.mac, 'show', `${BRANCH}:a.txt`)).toBe('agent');
+    });
+
+    it('leaves what was saved while its place was empty, and keeps the original', async () => {
+      mocks.beforeLink = (file) => {
+        mocks.beforeLink = () => undefined;
+        writeFileSync(file, 'saved');
+      };
+      const { originals } = await replace(() => undefined);
+
+      expect(read(two.mac, 'a.txt')).toBe('saved');
+      expect(read(originals ?? '', 'a.txt')).toBe('1\n2\n3\n4\n5\n6\n7\n');
+    });
+
+    it('keeps what is written into the file it had open before', async () => {
+      let open: number | null = null;
+      mocks.beforeLink = () => {
+        mocks.beforeLink = () => undefined;
+        writeSync(open!, 'late');
+        closeSync(open!);
+      };
+      const { originals } = await replace((file) => {
+        open = openSync(file, 'r+');
+      });
+
+      expect(read(two.mac, 'a.txt')).toBe('agent');
+      expect(read(originals ?? '', 'a.txt')).toMatch(/^late/);
     });
   });
 

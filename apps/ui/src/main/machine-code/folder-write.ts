@@ -88,6 +88,14 @@ export async function writeUnits(
         stampOf(target.root, path, unit) === seen.get(path) &&
         (was === null) === (seen.get(path) === null),
     );
+  const isAsSeen = (path: string, at: string): boolean =>
+    holds(() => {
+      const found = lookAt(at);
+      return (
+        found !== undefined &&
+        seen.get(path)?.startsWith(`${fileOf(found)},`) === true
+      );
+    });
   const ready = units.filter(isStill);
   if (ready.length === 0) {
     return NOTHING_WRITTEN;
@@ -113,10 +121,16 @@ export async function writeUnits(
   const stuck: Unit[] = [];
   for (const unit of ready) {
     if (holds(() => isStill(unit)) && holds(confirm)) {
-      const outcome = await make(target.root, dir, unit, brought);
+      const outcome = await make(target.root, dir, unit, brought, isAsSeen);
       if (outcome !== 'left') {
         (outcome === 'made' ? made : stuck).push(unit);
       }
+    }
+  }
+  for (const { path, was } of made.flat()) {
+    const old = join(dir, OLD, path);
+    if (was !== null && isAsSeen(path, old)) {
+      await rm(old, { force: true }).catch(() => undefined);
     }
   }
   const originals = await putBackAside(target.root, aside).catch(() => dir);
@@ -209,20 +223,19 @@ async function stage(
   return staged;
 }
 
-/** One unit: whole, or taken back and `left`, or `stuck` when somebody else stands in the way of that. */
+/**
+ * One unit: whole, or taken back and `left`, or `stuck` when somebody else
+ * stands in the way of that. What stood there is moved aside before it is
+ * looked at for the last time, so nothing saved until that very moment is
+ * written over; it stays aside until the caller drops it.
+ */
 async function make(
   root: string,
   dir: string,
   unit: Unit,
   brought: ReadonlyMap<string, string>,
+  isAsSeen: (path: string, at: string) => boolean,
 ): Promise<'made' | 'left' | 'stuck'> {
-  const [only] = unit;
-  if (unit.length === 1 && only?.was && only.becomes) {
-    return rename(brought.get(only.path)!, join(root, only.path)).then(
-      () => 'made',
-      () => 'left',
-    );
-  }
   const old = (path: string): string => join(dir, OLD, path);
   const back: (() => Promise<void>)[] = [];
   try {
@@ -234,6 +247,9 @@ async function make(
           await putNew(old(path), join(root, path));
           await rm(old(path), { force: true });
         });
+        if (!isAsSeen(path, old(path))) {
+          throw new Error(`${path} was changed`);
+        }
       }
     }
     await dropEmpty(root, unit);
@@ -261,9 +277,6 @@ async function make(
       });
     }
     return isBack ? 'left' : 'stuck';
-  }
-  for (const { path } of unit) {
-    await rm(old(path), { force: true }).catch(() => undefined);
   }
   return 'made';
 }
@@ -336,7 +349,12 @@ function stampOf(root: string, path: string, unit: Unit): string | null {
     goingOf(unit).some((going) => going.startsWith(`${path}/`));
   return found === undefined || givesWay
     ? null
-    : [found.ino, found.size, found.mtimeNs, found.ctimeNs, found.mode].join();
+    : [fileOf(found), found.ctimeNs].join();
+}
+
+/** What stays with a file that is moved and changes with every write to it. */
+function fileOf({ ino, size, mtimeNs, mode }: BigIntStats): string {
+  return [ino, size, mtimeNs, mode].join();
 }
 
 function lookAt(path: string): BigIntStats | undefined {

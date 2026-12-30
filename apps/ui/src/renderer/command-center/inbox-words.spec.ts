@@ -122,6 +122,22 @@ describe('threadNeedsOf', () => {
 });
 
 describe('inboxWaitsOf', () => {
+  it('names a chat the board does not hold, such as a project’s own, by its request', () => {
+    const asked: AttentionCard = {
+      key: 'request:project-chat:q-1',
+      at: null,
+      kind: 'question',
+      request: questionRequest('project-chat', 'q-1', {
+        title: 'Project: orbit',
+      }),
+    };
+
+    expect(inboxWaitsOf([asked], new Map(), null)[0]?.title).toBe(
+      'Project: orbit',
+    );
+    expect(inboxStackOf([asked], new Map())?.title).toBe('Project: orbit');
+  });
+
   it('lists what the number counts, and sends to the card what no other chat answers', () => {
     const waits = inboxWaitsOf(
       [
@@ -144,7 +160,7 @@ describe('inboxWaitsOf', () => {
       waits.map(({ kind, chatRunId, title }) => [kind, chatRunId, title]),
     ).toEqual([
       ['question', 't1', 'Billing export'],
-      ['question', null, 'Untitled chat'],
+      ['question', null, 'Thread manager'],
       ['item', null, 'My to-dos'],
     ]);
   });

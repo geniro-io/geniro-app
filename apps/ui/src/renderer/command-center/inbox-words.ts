@@ -250,6 +250,11 @@ export interface InboxWait {
   still: StillWorking | null;
 }
 
+/** The board has no card for a project's own chat or an editing one, so their requests carry the title. */
+function requestTitleOf(card: AttentionCard): string | null {
+  return 'request' in card ? card.request.title : null;
+}
+
 export function inboxWaitsOf(
   cards: readonly AttentionCard[],
   identities: ReadonlyMap<string, ThreadIdentity>,
@@ -265,7 +270,9 @@ export function inboxWaitsOf(
       chatRunId:
         runId === managerRunId || card.kind === 'unsent-reply' ? null : runId,
       title:
-        runId === null ? 'My to-dos' : (identity?.title ?? 'Untitled chat'),
+        runId === null
+          ? 'My to-dos'
+          : (identity?.title ?? titleOf(requestTitleOf(card))),
       line: plainPreview(cardLineOf(card)),
       at: card.at,
       still: stillOf(card),
@@ -305,7 +312,7 @@ export function inboxStackOf(
           ? 'Settings'
           : first.kind === 'item'
             ? itemAuthorOf(first.item)
-            : (identity?.title ?? ''),
+            : (identity?.title ?? requestTitleOf(first) ?? ''),
     projectColor: identity?.projectColor ?? null,
     options: optionsOf(first),
     urgent: needsYouNow(first),

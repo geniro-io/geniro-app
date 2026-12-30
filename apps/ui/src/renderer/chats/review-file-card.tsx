@@ -19,13 +19,14 @@ import {
 import { hashText } from '../../shared/hash-text';
 import { useCopiedNote } from '../components/copied-note';
 import { DiffFigures } from '../components/diff-figures';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { MiddleCutText } from '../components/middle-cut-text';
 import { RowActionsMenu } from '../components/row-actions-menu';
 import { Button } from '../components/ui/button';
 import { languageForPath } from '../components/ui/code-language';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
-import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
+import { PHONE_TOUCH_REACH_LINE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { DIFF_ROW_LIMIT } from './diff-view';
 import { foldOnPress } from './fold-press';
@@ -260,9 +261,12 @@ export function ViewedButton({
   viewed,
   onViewedChange,
   size = 'sm',
+  disabled = false,
 }: {
   path: string;
   viewed: boolean;
+  /** The text on screen is not the version a mark would be of. */
+  disabled?: boolean;
   onViewedChange: (viewed: boolean) => void;
   size?: 'sm' | 'touch';
 }): React.JSX.Element {
@@ -273,6 +277,7 @@ export function ViewedButton({
       variant="secondary"
       size={size}
       data-slot="review-viewed"
+      disabled={disabled}
       aria-label={`${label} ${path}`}
       onClick={() => onViewedChange(!viewed)}>
       <span className="grid">
@@ -286,6 +291,19 @@ export function ViewedButton({
       </span>
     </Button>
   );
+}
+
+const HEADING_PX = 46;
+const LINE_PX = 20;
+
+/** Roughly how tall a file's card stands, for the room it keeps until it is drawn. */
+export function cardHeightOf(change: GitChange, open: boolean): number {
+  const lines = change.lines ?? change.diff?.split('\n').length ?? 0;
+  return HEADING_PX + (open ? bodyHeightOf(lines) : 0);
+}
+
+function bodyHeightOf(lines: number): number {
+  return Math.max(2, Math.min(lines, DIFF_ROW_LIMIT)) * LINE_PX;
 }
 
 export interface ReviewFileCardHandle {
@@ -304,6 +322,7 @@ export function ReviewFileCard({
   pullRequest = null,
   change,
   comments,
+  filesUnread = false,
   review,
   readFileLines,
   host = null,
@@ -314,6 +333,8 @@ export function ReviewFileCard({
   changedSinceViewed,
   onViewedChange,
   page = false,
+  stale = false,
+  unread = null,
   ref,
 }: {
   folder: string;
@@ -323,6 +344,8 @@ export function ReviewFileCard({
   pullRequest?: string | null;
   change: GitChange;
   comments: readonly ReviewComment[];
+  /** The newest read of the file's folder gave no answer, so its comments cannot be checked now. */
+  filesUnread?: boolean;
   review: ReviewController;
   readFileLines?: ReadFileLines;
   host?: 'GitHub' | 'GitLab' | null;
@@ -335,6 +358,10 @@ export function ReviewFileCard({
   onViewedChange: (viewed: boolean) => void;
   /** The file is a phone's page, whose own header and foot carry its name and controls. */
   page?: boolean;
+  /** The `diff` is of an earlier version, kept until the listed one is read. */
+  stale?: boolean;
+  /** Why the listed version could not be read, with the way to ask again. */
+  unread?: { error: string; retry: () => void } | null;
   ref?: Ref<ReviewFileCardHandle>;
 }): React.JSX.Element {
   const meta = STATUS_META[change.status];
@@ -480,6 +507,7 @@ export function ReviewFileCard({
             <ViewedButton
               path={change.path}
               viewed={viewed}
+              disabled={stale && open}
               onViewedChange={onViewedChange}
             />
             <RowActionsMenu
@@ -490,11 +518,32 @@ export function ReviewFileCard({
           </span>
         </header>
       )}
-      {open || page ? (
+      {(open || page) && change.diff === undefined ? (
+        <div
+          data-slot="review-text-pending"
+          className="px-3 py-3"
+          style={{ minHeight: bodyHeightOf(change.lines ?? 0) }}>
+          {unread === null ? (
+            <LoadingState className="h-auto justify-start p-0">
+              Reading the file…
+            </LoadingState>
+          ) : (
+            <LoadFailed
+              layout="inline"
+              what={change.path}
+              message={unread.error}
+              onRetry={unread.retry}
+            />
+          )}
+        </div>
+      ) : open || page ? (
         <FileBody
           folder={folder}
           change={change}
+          stale={stale}
+          unread={unread}
           comments={comments}
+          filesUnread={filesUnread}
           review={review}
           readFileLines={readFileLines}
           host={host}
@@ -521,10 +570,52 @@ export function ReviewFileCard({
   );
 }
 
+/** How long an earlier version stands before it is named one: most are replaced sooner. */
+const STALE_NOTICE_MS = 1_000;
+
+function StaleNotice({
+  unread,
+}: {
+  unread: { error: string; retry: () => void } | null;
+}): React.JSX.Element | null {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), STALE_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (unread === null && !late) {
+    return null;
+  }
+  return (
+    <div
+      data-slot="review-stale"
+      className="flex flex-col gap-1 border-b border-border px-3 py-2 max-sm:px-[16px]">
+      <p className="text-xs text-warning max-sm:text-[13px]">
+        The file has changed: this is an earlier version of it.
+      </p>
+      {unread === null ? (
+        <LoadingState className="h-auto justify-start p-0">
+          Reading the file…
+        </LoadingState>
+      ) : (
+        <LoadFailed
+          layout="inline"
+          what="the new version"
+          message={unread.error}
+          onRetry={unread.retry}
+        />
+      )}
+    </div>
+  );
+}
+
 function FileBody({
   folder,
   change,
+  stale,
+  unread,
   comments,
+  filesUnread,
   review,
   readFileLines,
   host,
@@ -541,7 +632,10 @@ function FileBody({
 }: {
   folder: string;
   change: GitChange;
+  stale: boolean;
+  unread: { error: string; retry: () => void } | null;
   comments: readonly ReviewComment[];
+  filesUnread: boolean;
   review: ReviewController;
   readFileLines?: ReadFileLines;
   host: 'GitHub' | 'GitLab' | null;
@@ -556,7 +650,10 @@ function FileBody({
   setAnchor: (anchor: { side: Side; line: number } | null) => void;
   add: (input: FileCommentInput) => Promise<void>;
 }): React.JSX.Element {
-  const parsed = useMemo(() => parseFileDiff(change.diff), [change.diff]);
+  const parsed = useMemo(
+    () => parseFileDiff(change.diff ?? null),
+    [change.diff],
+  );
   const language = languageForPath(change.path);
   const lit = useMemo(
     () => parsed.hunks.map((hunk) => highlightedHunk(hunk, language)),
@@ -606,7 +703,9 @@ function FileBody({
       );
     }
   }, [unanchored, readFileLines, folder, change.path, diffHash]);
+  const pickable = commentable && !stale;
   const expandable =
+    !stale &&
     readFileLines !== undefined &&
     parsed.hunks.length > 0 &&
     (change.status === 'modified' ||
@@ -1012,6 +1111,7 @@ function FileBody({
       comment={comment}
       outdated={outdated}
       outsideDiff={outsideDiff}
+      filesUnread={filesUnread && comment.side !== 'file'}
       apart={apart}
       readOnly={!commentable}
       onEdit={(body) => review.edit(comment.id, body)}
@@ -1033,9 +1133,20 @@ function FileBody({
         outdatedQuote={standing === null ? quote : undefined}
         draftKey={draftKeyOf(fileKey, target)}
         autoFocus={autoFocusOn(target)}
-        onSubmit={(body) =>
-          add({ side, startLine: at.start, endLine: at.end, quote, body })
-        }
+        onSubmit={async (body) => {
+          if (stale) {
+            throw new Error(
+              'The file has changed since these lines were read. Read its new version, then add the comment.',
+            );
+          }
+          await add({
+            side,
+            startLine: at.start,
+            endLine: at.end,
+            quote,
+            body,
+          });
+        }}
         onCancel={() => {
           closeTarget(target);
           if (target === drafts.at(-1)?.target) {
@@ -1070,7 +1181,7 @@ function FileBody({
           ? 'new'
           : null;
     const line = side === 'old' ? row.oldLine : row.newLine;
-    if (!commentable || side === null || line === null) {
+    if (!pickable || side === null || line === null) {
       return null;
     }
     return (
@@ -1081,8 +1192,8 @@ function FileBody({
         aria-label={`Add a comment on ${side} line ${line}`}
         title="Add a comment — Shift-click another line to cover a range"
         className={cn(
-          PHONE_TOUCH_REACH_CLASS,
-          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-[20px] max-sm:-left-[8px] max-sm:size-[28px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 transition-opacity duration-fast focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
+          PHONE_TOUCH_REACH_LINE_CLASS,
+          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
           shown && 'opacity-100',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -1100,7 +1211,7 @@ function FileBody({
     if (line === null) {
       return <span className={GUTTER_TINT[kind]} />;
     }
-    if (!allowed || !commentable) {
+    if (!allowed || !pickable) {
       return <span className={cn(NUMBER_CELL, GUTTER_TINT[kind])}>{line}</span>;
     }
     const picked = drafts.some(
@@ -1198,7 +1309,12 @@ function FileBody({
   const message = bodyMessage(change, parsed, host);
 
   return (
-    <div ref={rootRef} data-slot="review-diff" className="flex flex-col">
+    <div
+      ref={rootRef}
+      data-slot="review-diff"
+      aria-busy={stale && unread === null}
+      className="flex flex-col">
+      {stale ? <StaleNotice unread={unread} /> : null}
       {parsed.notes.length > 0 ? (
         <ul className="m-0 list-none border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
           {parsed.notes.map((note) => (
@@ -1374,9 +1490,7 @@ function bodyMessage(
     if (host !== null) {
       return `${host} sends no diff for this file — it is binary or too large.`;
     }
-    return change.status === 'untracked'
-      ? 'Its contents are not shown — only the first new files of a change are read.'
-      : 'No diff for this file — it is either too large for one read or git could not produce one.';
+    return 'No diff for this file — it is either too large for one read or git could not produce one.';
   }
   if (parsed.binary) {
     return 'Binary file — there are no lines to show.';

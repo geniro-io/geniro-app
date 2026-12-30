@@ -29,6 +29,7 @@ export function runListPageOf(query: ListChatsQueryDto): RunListPage {
         }
       : {}),
     ...(query.runId === undefined ? {} : { runId: query.runId }),
+    ...(query.cwd === undefined ? {} : { cwd: query.cwd }),
     ...(active === undefined ? {} : { active }),
   };
 }

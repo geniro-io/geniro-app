@@ -13,7 +13,6 @@ import { randomId } from '../../random-id';
 import { stripFailureOf } from '../../strip-failure';
 import { readSurfaceRow } from '../a2ui-payload';
 import { arrivalMarks } from '../arrival-marks';
-import { savedScreenshotPath } from '../browser-screenshot-payload';
 import { continueCallClocks } from '../call-clock';
 import {
   type CalleeReading,
@@ -33,8 +32,6 @@ import type {
 } from '../call-message-box';
 import { useDurableTranscript } from '../durable-transcript';
 import { useKeptUnchanged } from '../keep-unchanged';
-import { markdownImageRefs, refusalFor } from '../local-image-loader';
-import { localPathOf, namesPicture } from '../markdown-paths';
 import {
   callTargetOf,
   hidesCardValue,
@@ -49,7 +46,6 @@ import {
 } from '../not-sent-messages';
 import { memberSettingsSource } from '../run-member-settings';
 import { isSystemChat, systemChatKindOf } from '../system-chat';
-import { recordOf, resultTextOf } from '../tool-result-text';
 import { payloadString } from '../transcript-item';
 import { useNodeDurableReadingsState } from '../use-node-context';
 import { useSettlingLiveText } from '../use-settling-cost';
@@ -71,11 +67,11 @@ import type { ThreadLoadersPart } from './use-thread-loaders';
 import type { ThreadSearchPart } from './use-thread-search';
 import type { UnsentMessagesPart } from './use-unsent-messages';
 
-/** How many of a page's newest rows have their pictures read before it is drawn. */
-const OPENING_IMAGE_ROWS = 40;
+/** How many of a page's newest rows have their cards read before it is drawn. */
+const OPENING_CARD_ROWS = 40;
 
-/** The longest a thread's first frame waits for those pictures. */
-const OPENING_IMAGES_WAIT_MS = 1500;
+/** The longest a thread's first frame waits for those cards. */
+const OPENING_CARDS_WAIT_MS = 1500;
 
 /** What the open chat still reads as it opens, and its calls and unsent answers. */
 export function useThreadOpening({
@@ -146,7 +142,7 @@ export function useThreadOpening({
   const { activeRun, globalSearchTarget, setGlobalSearchTarget, jumpToSeq } =
     threadSearch;
   const { settleSettingsChange } = composerFolder;
-  const { readImageAhead, readSurfaceAhead, loadAttachment } = loaders;
+  const { readSurfaceAhead, loadAttachment } = loaders;
   const { sendThroughQueue } = followUps;
   const { runStateLoaded, runState, transcriptRows } = requestCards;
 
@@ -260,82 +256,53 @@ export function useThreadOpening({
   // The run whose own team copy has answered (or failed to): until then a team
   // run knows no lead, and the lead's turns would draw as a member's blocks.
   const [snapshotRunId, setSnapshotRunId] = useState<string | null>(null);
-  // The run whose newest pictures have been read (or given up on), so the
-  // first frame draws them at their own size instead of growing into it.
-  const [imagesReadRunId, setImagesReadRunId] = useState<string | null>(null);
+  // The run whose newest cards have been read (or given up on), so the first
+  // frame draws them whole instead of growing into them.
+  const [cardsReadRunId, setCardsReadRunId] = useState<string | null>(null);
   // Asked for once per opening, off the page's first rows: rows landing while
   // they load never start the wait over.
-  const imagesAskedRunIdRef = useRef<string | null>(null);
+  const cardsAskedRunIdRef = useRef<string | null>(null);
   const later = useTimeouts();
   useEffect(() => {
-    if (activeRunId !== imagesAskedRunIdRef.current) {
-      imagesAskedRunIdRef.current = null;
+    if (activeRunId !== cardsAskedRunIdRef.current) {
+      cardsAskedRunIdRef.current = null;
     }
     if (
       activeRunId === null ||
       loadingHistory ||
-      imagesReadRunId === activeRunId ||
-      imagesAskedRunIdRef.current === activeRunId
+      cardsReadRunId === activeRunId ||
+      cardsAskedRunIdRef.current === activeRunId
     ) {
       return;
     }
     const runId = activeRunId;
-    imagesAskedRunIdRef.current = runId;
-    const newest = items.slice(-OPENING_IMAGE_ROWS);
+    cardsAskedRunIdRef.current = runId;
+    const newest = items.slice(-OPENING_CARD_ROWS);
     const surfaces = newest.flatMap((row) => {
       const surface = row.kind === 'show_ui' ? readSurfaceRow(row) : null;
       return surface?.op === 'create' ? [surface.surfaceId] : [];
     });
-    const refs = new Set(
-      newest
-        .flatMap((row) => {
-          if (row.kind === 'message') {
-            return markdownImageRefs(payloadString(row.payload, 'text') ?? '');
-          }
-          const shot =
-            row.kind === 'tool_result'
-              ? savedScreenshotPath(
-                  resultTextOf(recordOf(row.payload)?.result)?.trim() ?? '',
-                )
-              : null;
-          return shot === null ? [] : [shot];
-        })
-        .map(localPathOf)
-        .filter(
-          (path) =>
-            path !== '' &&
-            !path.startsWith('data:') &&
-            refusalFor(path) === null &&
-            namesPicture(path),
-        ),
-    );
-    if (refs.size === 0 && surfaces.length === 0) {
-      setImagesReadRunId(runId);
+    if (surfaces.length === 0) {
+      setCardsReadRunId(runId);
       return;
     }
-    const answers: (() => void)[] = [];
     void Promise.race([
-      Promise.allSettled([
-        ...[...refs].map((path) =>
-          readImageAhead(runId, path).then((answer) => answers.push(answer)),
-        ),
-        ...surfaces.map((surfaceId) => readSurfaceAhead(runId, surfaceId)),
-      ]),
+      Promise.allSettled(
+        surfaces.map((surfaceId) => readSurfaceAhead(runId, surfaceId)),
+      ),
       new Promise((resolve) => {
-        later(() => resolve(undefined), OPENING_IMAGES_WAIT_MS);
+        later(() => resolve(undefined), OPENING_CARDS_WAIT_MS);
       }),
     ]).then(() => {
-      if (imagesAskedRunIdRef.current === runId) {
-        answers.forEach((answer) => answer());
-        setImagesReadRunId(runId);
+      if (cardsAskedRunIdRef.current === runId) {
+        setCardsReadRunId(runId);
       }
     });
   }, [
     activeRunId,
     loadingHistory,
     items,
-    imagesReadRunId,
-    readImageAhead,
+    cardsReadRunId,
     readSurfaceAhead,
     later,
   ]);
@@ -349,7 +316,7 @@ export function useThreadOpening({
         (restoredRunId !== activeRunId && !nodeReadingsLoaded))) ||
     (activeRunId !== null &&
       restoredRunId !== activeRunId &&
-      imagesReadRunId !== activeRunId);
+      cardsReadRunId !== activeRunId);
   const threadOpening =
     loadingHistory || (activeRunId !== drawnRunId && awaitingFirstReads);
   const openUnfinished =

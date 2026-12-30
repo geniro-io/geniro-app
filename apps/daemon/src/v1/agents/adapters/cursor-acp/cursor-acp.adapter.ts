@@ -860,6 +860,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         allowListUnavailableReason:
           'this agent app cannot limit the connections of one agent',
         accountConnectorPrefix: null,
+        accountConnections: null,
         /**
          * Null here because the gap is the machine's installed PLUGINS, which
          * only the folder read can name — `readMcpFolderFacts` answers it.

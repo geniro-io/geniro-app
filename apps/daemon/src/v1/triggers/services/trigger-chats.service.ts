@@ -16,6 +16,7 @@ import {
 } from '@packages/common';
 import type { Subscription } from 'rxjs';
 
+import type { RunItemEvent } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
@@ -96,8 +97,16 @@ function notRun(text: string): TriggerView {
   };
 }
 
-/** The rows that move what a conversation shows while its chat works. */
-const SHOWN_KINDS: ReadonlySet<string> = new Set(['task_list', 'message_read']);
+const SHOWN_KINDS: ReadonlySet<string> = new Set([
+  'task_list',
+  'message_read',
+  'approval_verdict',
+]);
+
+/** Whether a row moves what a conversation shows while its chat works; the user's own words can make the turn theirs alone. */
+function movesShown({ kind, role }: RunItemEvent['item']): boolean {
+  return SHOWN_KINDS.has(kind) || (kind === 'message' && role === 'user');
+}
 
 /** A message ready to go to the agent, and how far its thread was read for it. */
 interface AgentWords {
@@ -185,7 +194,7 @@ export class TriggerChatsService
         }
       }),
       this.bus.all().subscribe(({ runId, item }) => {
-        const threadId = SHOWN_KINDS.has(item.kind)
+        const threadId = movesShown(item)
           ? this.threadOf.get(runId)
           : undefined;
         if (threadId !== undefined) {
@@ -602,7 +611,7 @@ export class TriggerChatsService
       this.threadOf.delete(thread.runId!);
       this.presence.leave(thread, marked);
       for (const card of cards) {
-        this.replies.sayClosed(thread, card, 'Answer this one in Geniro.');
+        this.replies.sayForgotten(thread, card);
       }
     }
   }

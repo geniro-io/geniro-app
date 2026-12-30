@@ -291,6 +291,24 @@ describe('a bot through the company’s app', () => {
     expect(slack.company.made).toEqual([]);
   });
 
+  it.each(['finishing', 'unrevoked'] as const)(
+    'is not made while Slack’s own tool is %s',
+    async (phase) => {
+      const built = daemon();
+      vi.spyOn(built.setup, 'current').mockReturnValue({
+        phase,
+        command: null,
+        created: true,
+        problem: null,
+        appUrl: null,
+      });
+      await expect(built.company.join(COMPANY_CLIENT_ID, NAME)).rejects.toThrow(
+        'not finished yet',
+      );
+      expect(await view(built)).toMatchObject({ task: null, bot: null });
+    },
+  );
+
   it('does not take the place of an app that was connected while it was made', async () => {
     const built = daemon();
     const install = held(built.api, 'installApp', true);

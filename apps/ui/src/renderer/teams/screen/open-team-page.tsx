@@ -5,6 +5,7 @@ import { ExportDialog } from '../../agents/export-dialog';
 import { AnalyzeThreadDialog } from '../../chats/analyze-thread-dialog';
 import { ConfirmDialog } from '../../components/confirm-dialog';
 import { FloatingStatusCard } from '../../components/floating-status';
+import { useLiveValueFact } from '../../components/live-value';
 import { SideSheetHost } from '../../components/side-sheet';
 import { Button } from '../../components/ui/button';
 import { DialogTakesBackContext } from '../../components/ui/dialog';
@@ -17,21 +18,30 @@ import {
   formatPeriodDates,
 } from '../../stats/stats-format';
 import type { StatsPeriodId } from '../../stats/use-stats';
+import { baseReturnsWithout } from '../library-bands';
+import { isUnreadable } from '../library-order';
 import { LiveTeamPart, memberNamesOf } from '../live-team-part';
 import { StagePreviewDialog } from '../stage-preview-dialog';
 import { TeamAnalysisChooser } from '../team-analysis-chooser';
-import { MakeIndependentDialog, NewBasedDialog } from '../team-based';
+import {
+  AvailableInDialog,
+  MakeIndependentDialog,
+  SetUpForProjectDialog,
+  type TeamSetUp,
+} from '../team-based';
 import { defaultMemberAgent } from '../team-doc';
 import { withLead } from '../team-file';
 import { AddTeamDocument } from '../team-knowledge';
 import { TeamMetaDialog } from '../team-meta-dialog';
 import { TeamPage } from '../team-page';
 import { PeriodReadTrouble } from '../team-period-read';
+import { teamTitleOf } from '../team-title';
 import { TeamVersionsDialog } from '../team-versions-dialog';
 import type { TeamsScreen } from './teams-screen';
 import { TeamSaveState } from './teams-shared';
 import type { MemberSettingsPart } from './use-member-settings';
 import type { OpenTeamFilePart } from './use-open-team-file';
+import { useProjectFace } from './use-project-face';
 import type { TeamBackEntriesPart } from './use-team-back-entries';
 import { useTeamBanner } from './use-team-banner';
 import type { TeamChatsPart } from './use-team-chats';
@@ -119,6 +129,15 @@ export function OpenTeamPage({
     loadingParts,
     chatParts,
     libraryParts,
+    projectName:
+      teamFacts.projects.find(({ id }) => id === opened.projectId)?.name ??
+      null,
+    baseReturns: () =>
+      baseReturnsWithout(
+        opened.slug,
+        teamFacts.projects,
+        teamFile.library.get() ?? [],
+      ),
     backParts,
     team,
   });
@@ -137,10 +156,24 @@ export function OpenTeamPage({
   const outlineParts = useTeamOutline({
     pageState,
     teamFacts,
-    loadingParts,
     savingParts,
     editParts,
     issueParts,
+    opened,
+  });
+  const { projectFace, shownBlockId } = useProjectFace({
+    teamFile,
+    pageState,
+    teamFacts,
+    loadingParts,
+    savingParts,
+    libraryParts,
+    editParts,
+    memberParts,
+    backParts,
+    issueParts,
+    headerParts,
+    outlineParts,
     opened,
   });
   const faceParts = useTeamFace({
@@ -157,6 +190,7 @@ export function OpenTeamPage({
     issueParts,
     headerParts,
     outlineParts,
+    shownBlockId,
     chatParts,
     team,
     opened,
@@ -175,10 +209,9 @@ export function OpenTeamPage({
     bannerParts,
     outlineParts,
     opened,
-    team,
   });
   const { client, onOpenKnowledge, onOpenAgent, onOpenThread } = screen;
-  const { apis, teamStore, activeSlug, api, capabilities } = teamFile;
+  const { apis, teamStore, activeSlug, api, capabilities, library } = teamFile;
   const setupAgent = useReadNow(() =>
     defaultMemberAgent(capabilities?.agents ?? []),
   );
@@ -201,6 +234,8 @@ export function OpenTeamPage({
     basedDialog,
     basing,
     independentAsked,
+    placeAsked,
+    setPlaceAsked,
     baseName,
     setIndependentAsked,
     exporting,
@@ -223,6 +258,9 @@ export function OpenTeamPage({
     improvementsPeriod,
     setImprovementsPeriod,
     projects,
+    projectsRead,
+    projectColors,
+    teamPlaces,
     leadAsked,
     setLeadAsked,
     removing,
@@ -238,12 +276,13 @@ export function OpenTeamPage({
     returningRef,
     setLeavePrompt,
     backToLibrary,
+    refreshList,
   } = loadingParts;
   const { stagesHeld, flushTeam, invalid } = savingParts;
   const { restoreVersion, readRestoreReach } = readBackParts;
   const { goBack, goUp, closeRename, renameTeam, openRequested } = leavingParts;
   const { openPickedAnalysis } = chatParts;
-  const { createBased, makeIndependent } = libraryParts;
+  const { createBased, makeIndependent, moveTeam, goToTeam } = libraryParts;
   const { addBlock, addStage, editFile, removeMember, addAgent } = editParts;
   const { memberFixes, recentConfigDirs, configProfiles } = memberParts;
   const {
@@ -275,8 +314,31 @@ export function OpenTeamPage({
     savingNewTeam,
     savedMeta,
   } = bannerParts;
-  const { stageMembers, home } = outlineParts;
+  const { stageMembers, home, added, kids, placeName } = outlineParts;
+  /** The files that follow this team and do not load, as JSON; null until the library is read. */
+  const brokenKids = useLiveValueFact(library, (entries) =>
+    entries === null
+      ? null
+      : JSON.stringify(
+          entries
+            .filter(isUnreadable)
+            .filter((entry) => entry.basedOn === activeSlug)
+            .map(({ name, projectId }): TeamSetUp => ({ name, projectId })),
+        ),
+  );
+  const setUpRead =
+    teamPlaces.failed ||
+    (projectsRead.projects === null && projectsRead.error !== null) ||
+    (brokenKids === null && error !== null)
+      ? 'failed'
+      : teamPlaces.places === null ||
+          projectsRead.projects === null ||
+          brokenKids === null
+        ? 'reading'
+        : 'ready';
   const { teamFace, sectionContent } = faceParts;
+  const leavesOut =
+    baseName !== null && removing !== null && !added.has(removing);
   const { sheet } = sheetParts;
   const inImprovements = section === 'improvements';
   /** The pages that cover a period; what agents read first is as it is now. */
@@ -298,7 +360,17 @@ export function OpenTeamPage({
     <>
       {memberFixes.dialogs}
       <TeamPage
-        title={team.name}
+        {...teamTitleOf({
+          name: team.name,
+          baseName,
+          project: home ?? null,
+          color: projectColors.get(home?.id ?? ''),
+          onOpenBase: () => {
+            if (basedOn !== null) {
+              void goToTeam(basedOn);
+            }
+          },
+        })}
         saveState={
           inResults || inImprovements ? (
             <>
@@ -384,7 +456,11 @@ export function OpenTeamPage({
         onCloseSubsection={narrow ? closeSubsectionForPhone : closeSubsection}
         banner={banner}
         sheet={sheet === null ? null : <SideSheetHost>{sheet}</SideSheetHost>}>
-        {section === null ? teamFace : sectionContent(section)}
+        {section !== null
+          ? sectionContent(section)
+          : basedOn === null
+            ? teamFace
+            : projectFace}
       </TeamPage>
 
       <TeamMetaDialog
@@ -401,7 +477,7 @@ export function OpenTeamPage({
               },
             }
           : {})}
-        title="Edit team"
+        title={basedOn === null ? 'Edit team' : 'Rename'}
         submitLabel="Save"
         nameOnly={basedOn !== null}
         initial={{
@@ -452,24 +528,43 @@ export function OpenTeamPage({
         }
       />
 
-      <NewBasedDialog
+      <SetUpForProjectDialog
         open={basedDialog}
         baseName={team.name}
-        initialProjectId={opened.projectId}
-        projects={
-          opened.projectId === null
-            ? projects
-            : projects.filter((project) => project.id === opened.projectId)
-        }
+        projects={projects.filter(
+          ({ id }) => opened.projectId === null || opened.projectId === id,
+        )}
         everyProject={opened.projectId === null}
+        setUps={[
+          ...kids,
+          ...(JSON.parse(brokenKids ?? '[]') as readonly TeamSetUp[]),
+        ]}
+        read={setUpRead}
+        onRetry={() => {
+          projectsRead.reload();
+          teamPlaces.retry();
+          void refreshList();
+        }}
         busy={basing}
         error={basedDialog ? error : null}
         onClose={() => setBasedDialog(false)}
         onCreate={(name, projectId) => void createBased(name, projectId)}
       />
+      <AvailableInDialog
+        open={placeAsked}
+        projectId={opened.projectId}
+        projects={projects}
+        onClose={() => setPlaceAsked(false)}
+        onMove={(projectId) => {
+          setPlaceAsked(false);
+          void moveTeam(projectId);
+        }}
+      />
       <MakeIndependentDialog
         open={independentAsked}
-        name={team.name}
+        name={
+          placeName === team.name ? team.name : `${baseName} in ${placeName}`
+        }
         baseName={baseName ?? ''}
         projectName={home?.name ?? null}
         busy={basing}
@@ -500,9 +595,13 @@ export function OpenTeamPage({
       </ConfirmDialog>
       <ConfirmDialog
         open={removing !== null}
-        title={`Take ${removingName} out of the team?`}
-        confirmLabel="Take out"
-        busyLabel="Taking out…"
+        title={
+          leavesOut
+            ? `Leave ${removingName} out in ${placeName}?`
+            : `Take ${removingName} out of the team?`
+        }
+        confirmLabel={leavesOut ? 'Leave out' : 'Take out'}
+        busyLabel={leavesOut ? 'Leaving out…' : 'Taking out…'}
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
           if (removing !== null) {
@@ -511,7 +610,9 @@ export function OpenTeamPage({
           setRemoving(null);
         }}>
         <p>
-          The agent itself stays in your list.
+          {leavesOut
+            ? `${baseName} keeps it everywhere else.`
+            : 'The agent itself stays in your list.'}
           {removing === null ? '' : ` ${removeWarningOf(removing) ?? ''}`}
         </p>
       </ConfirmDialog>

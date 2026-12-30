@@ -92,7 +92,7 @@ export function useOpenRun({
     onTurnEndRef,
     onRunMissedRef,
     sentAfterRef,
-    clearSent,
+    takeConfirmed,
     postingIds,
     arriving,
     lostReadsRef,
@@ -255,8 +255,8 @@ export function useOpenRun({
     flushSync(() => {
       sentAfterRef.current.delete(id);
       sendAttempts.settle(box);
+      takeConfirmed(box, attempt);
       pendingSends.end(box);
-      clearSent(box, attempt);
       if (sendFailure?.box === box) {
         setSendFailure(null);
         if (activeRunIdRef.current === box) {

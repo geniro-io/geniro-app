@@ -1,5 +1,6 @@
 import type { CliKind } from '../../shared/contracts';
 import type {
+  AccountConnectionsOff,
   AgentMcpAllowListCapability,
   AgentMcpListingDto as AgentMcpListing,
   AgentMcpServer,
@@ -13,6 +14,7 @@ import type {
   CopyScope,
   MemberRegistryGroup,
 } from '../components/mcp-section';
+import { offForEveryAgent } from '../components/mcp-server-labels';
 import type { McpSignInClient } from '../components/use-mcp-sign-in';
 
 /**
@@ -98,14 +100,20 @@ export function nextMcpDisabled(
   return next.length === 0 ? undefined : next;
 }
 
-/** The servers a turn of this member loads now: the profile's own that are on and not switched off by the member. */
+/** The servers a turn of this member loads now: the profile's own that are on and switched off neither by the member nor for every agent. */
 export function loadingServerNames(
   listing: AgentMcpListing | undefined,
   disabled: readonly string[] | undefined,
+  accountConnections?: AccountConnectionsOff,
 ): string[] {
   const off = new Set(disabled ?? []);
   return (listing?.servers ?? [])
-    .filter((row) => !row.disabled && !off.has(row.name))
+    .filter(
+      (row) =>
+        !row.disabled &&
+        !off.has(row.name) &&
+        offForEveryAgent(accountConnections, row.name) === null,
+    )
     .map((row) => row.name);
 }
 
@@ -152,6 +160,9 @@ export function memberRegistryOf({
       onSetEnabled === undefined ? undefined : state.turnOnEverywhere,
     onSetCopy,
     signIn,
+    accountConnections: state.accountConnections?.find(
+      (entry) => entry.agent === agent,
+    ),
     copyScopeOf: (name) => copyScopeOfCliServer(name, connectorPrefix),
     onLinkCopy:
       onSetCopy === undefined
@@ -321,6 +332,8 @@ export interface RegistryServers {
   projectDisabled?: readonly string[];
   /** Turns a server that is off in Geniro on again; absent where the surface cannot. */
   turnOnEverywhere?: (server: McpRegistryServer) => void;
+  /** What is off for every agent, by agent app; absent until read. */
+  accountConnections?: readonly AccountConnectionsOff[];
 }
 
 /** Why a builder row offers no Approve. */

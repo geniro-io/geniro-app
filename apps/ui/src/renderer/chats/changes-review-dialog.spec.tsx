@@ -4,6 +4,8 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  ChangeText,
+  ChangeTextRequest,
   CommitEntry,
   CommitList,
   FileLines,
@@ -23,10 +25,18 @@ import { overlaysHoldInput } from '../components/overlay-closers';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { fitName, splitName } from './review-tree-row';
-import { ThreadUiMemoryContext, writeThreadFlag } from './thread-ui-memory';
+import { useViewedFiles, viewedKeyOf } from './review-viewed';
+import {
+  readThreadFlag,
+  reviewFoldsOf,
+  ThreadUiMemoryContext,
+  writeThreadFlag,
+} from './thread-ui-memory';
 import {
   type ChangesPlan,
   changesPlanOf,
+  changesReadingOf,
+  type PullRequestRoot,
   pullRequestRootKey,
 } from './use-changes-source';
 import type { ReviewComment, ReviewController } from './use-review-comments';
@@ -60,6 +70,7 @@ interface HeldFolder {
 }
 
 type ScreenInput = Omit<DialogProps, 'plan'> & {
+  baseSha?: string | null;
   changes?: GitChange[];
   elsewhere?: HeldFolder[];
   host?: {
@@ -83,7 +94,7 @@ function infoTitled(ref: PullRequestRef, title: string): PullRequestInfo {
     updatedAt: '2026-11-24T10:00:00.000Z',
     added: null,
     removed: null,
-    changedFiles: null,
+    changedFiles: 2,
   };
 }
 
@@ -108,9 +119,10 @@ function propsOf({
             ref,
             pullRequest: title === null ? null : infoTitled(ref, title),
           },
-          answered: true,
           local: null,
         })),
+        merged: [],
+        pending: 0,
         omitted: host.omitted,
         hasPullRequests: true,
       },
@@ -272,6 +284,7 @@ function screen(over: Partial<ScreenInput> = {}): ScreenInput {
     threadId: THREAD,
     changes: [FILE_A, FILE_B],
     truncated: false,
+    unreadFolders: [],
     unavailableReason: null,
     error: null,
     loading: false,
@@ -511,6 +524,572 @@ describe('ChangesReviewDialog — the screen', () => {
   });
 });
 
+describe('ChangesReviewDialog — thousands of files', () => {
+  const COUNT = 3_000;
+  const listed = (at: number): GitChange => ({
+    path: `src/part-${at % 40}/file-${String(at).padStart(4, '0')}.ts`,
+    status: 'modified',
+    oldPath: null,
+    added: 2,
+    removed: 1,
+    hash: `h${at}`,
+    lines: 10,
+  });
+  const many = Array.from({ length: COUNT }, (_, at) => listed(at));
+  const getChangeTexts = vi.fn(
+    async ({ files }: ChangeTextRequest): Promise<ChangeText[]> =>
+      files.map(({ path, status }) => ({
+        path,
+        status,
+        diff: TS_BODY.replaceAll('src/a.ts', path),
+      })),
+  );
+  let watched: Map<Element, IntersectionObserverCallback>;
+
+  beforeEach(() => {
+    watched = new Map();
+    getChangeTexts.mockClear();
+    window.geniro = createPreloadStub({ listCommits, getChangeTexts });
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly seen: IntersectionObserverCallback) {}
+        observe(element: Element): void {
+          watched.set(element, this.seen);
+        }
+        unobserve(element: Element): void {
+          watched.delete(element);
+        }
+        disconnect(): void {
+          watched.clear();
+        }
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const cards = (): number =>
+    document.querySelectorAll('[data-slot="review-file-card"]').length;
+  const asked = (): number =>
+    getChangeTexts.mock.calls.reduce(
+      (sum, [{ files }]) => sum + files.length,
+      0,
+    );
+  const comesNear = async (element: Element): Promise<void> => {
+    await act(async () =>
+      watched.get(element)!(
+        [
+          { isIntersecting: true, target: element },
+        ] as unknown as IntersectionObserverEntry[],
+        {} as IntersectionObserver,
+      ),
+    );
+  };
+
+  it('draws and reads only what is near the view, and keeps room for the rest', async () => {
+    await mount(screen({ changes: many }));
+
+    expect(document.querySelectorAll('[data-review-key]')).toHaveLength(COUNT);
+    expect(cards()).toBeLessThan(10);
+    expect(asked()).toBeLessThan(10);
+
+    const last = [
+      ...document.querySelectorAll<HTMLElement>('[data-review-key]'),
+    ].at(-1)!;
+    expect(last.style.height).not.toBe('');
+    const drawn = cards();
+    await comesNear(last);
+
+    expect(cards()).toBe(drawn + 1);
+    expect(last.style.height).toBe('');
+  });
+
+  it('reads what it remembers of the thread a few times, however many files there are', async () => {
+    writeThreadFlag(THREAD, 'review-viewed:none', true);
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    try {
+      await mount(screen({ changes: many }));
+
+      expect(getItem.mock.calls.length).toBeLessThan(COUNT / 10);
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
+  it('shows the lines of an open file once they are read, and asks again after a failure', async () => {
+    getChangeTexts.mockRejectedValueOnce(new Error('git is busy'));
+    await mount(screen({ changes: [listed(0)] }));
+    expect(text()).toContain('git is busy');
+
+    await press(must('Retry'));
+
+    expect(text()).toContain('const extra = 4;');
+    expect(getChangeTexts).toHaveBeenLastCalledWith({
+      runId: THREAD,
+      folder: FOLDER,
+      files: [{ path: listed(0).path, status: 'modified', hash: 'h0' }],
+    });
+  });
+
+  it('keeps the lines on screen while a changed file is read again', async () => {
+    await mount(screen({ changes: [listed(0)] }));
+    let answer: (texts: ChangeText[]) => void = () => undefined;
+    getChangeTexts.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+
+    await update(screen({ changes: [{ ...listed(0), hash: 'later' }] }));
+    expect(text()).toContain('const extra = 4;');
+    await act(async () =>
+      answer([
+        {
+          path: listed(0).path,
+          status: 'modified',
+          diff: TS_BODY.replace('const extra = 4;', 'const extra = 40;'),
+        },
+      ]),
+    );
+
+    expect(text()).toContain('const extra = 40;');
+  });
+
+  const viewed = (): HTMLButtonElement =>
+    document.querySelector<HTMLButtonElement>('[data-slot="review-viewed"]')!;
+  const linePluses = (): number =>
+    document.querySelectorAll('[data-slot="review-line-add"]').length;
+
+  it.each([false, true])(
+    'takes no line comment and no Viewed mark on an earlier version, and Retry brings the new one (phone: %s)',
+    async (narrow) => {
+      stubViewport(narrow);
+      await mount(screen({ changes: [listed(0)] }));
+      if (narrow) {
+        await comesNear([...watched.keys()].at(-1)!);
+        await press(
+          document.querySelector<HTMLElement>('[data-slot="review-file-row"]')!,
+        );
+      }
+      expect(linePluses()).toBeGreaterThan(0);
+      expect(viewed().disabled).toBe(false);
+
+      getChangeTexts.mockRejectedValueOnce(new Error('git is busy'));
+      await update(screen({ changes: [{ ...listed(0), hash: 'later' }] }));
+
+      expect(text()).toContain('const extra = 4;');
+      expect(text()).toContain('this is an earlier version of it');
+      expect(text()).toContain('git is busy');
+      expect(linePluses()).toBe(0);
+      expect(viewed().disabled).toBe(true);
+
+      getChangeTexts.mockImplementationOnce(async ({ files }) =>
+        files.map(({ path, status }) => ({
+          path,
+          status,
+          diff: TS_BODY.replace('const extra = 4;', 'const extra = 40;'),
+        })),
+      );
+      await press(must('Retry'));
+
+      expect(text()).toContain('const extra = 40;');
+      expect(text()).not.toContain('earlier version');
+      expect(linePluses()).toBeGreaterThan(0);
+      expect(viewed().disabled).toBe(false);
+    },
+  );
+
+  it('keeps the phone press box of a line’s + inside its own line, short of the code', async () => {
+    stubViewport(true);
+    await mount(screen({ changes: [listed(0)] }));
+    await comesNear([...watched.keys()].at(-1)!);
+    await press(
+      document.querySelector<HTMLElement>('[data-slot="review-file-row"]')!,
+    );
+
+    const pluses = [
+      ...document.querySelectorAll('[data-slot="review-line-add"]'),
+    ];
+    expect(pluses.length).toBeGreaterThan(1);
+    for (const plus of pluses) {
+      expect(
+        plus.className
+          .split(/\s+/)
+          .filter((name) => name.startsWith('max-sm:after:'))
+          .toSorted(),
+      ).toEqual([
+        'max-sm:after:absolute',
+        'max-sm:after:inset-y-0',
+        'max-sm:after:right-0',
+        'max-sm:after:w-touch',
+      ]);
+    }
+  });
+
+  it('lists the changes again by itself for a file that changed before it was read, and once only', async () => {
+    getChangeTexts.mockImplementation(async ({ files }) =>
+      files.map(({ path, status }) => ({ path, status, unread: 'changed' })),
+    );
+    try {
+      const onRefresh = vi.fn(async () => undefined);
+      await mount(screen({ changes: [listed(0)], onRefresh }));
+
+      // Once as the screen opens, and once for the file.
+      expect(onRefresh).toHaveBeenCalledTimes(2);
+      expect(getChangeTexts).toHaveBeenCalledTimes(2);
+      expect(text()).toContain('It changed while it was being read.');
+    } finally {
+      getChangeTexts.mockReset();
+      getChangeTexts.mockImplementation(async ({ files }) =>
+        files.map(({ path, status }) => ({ path, status, diff: TS_BODY })),
+      );
+    }
+  });
+
+  it('asks again for what did not fit one answer, two answers at a time', async () => {
+    let live = 0;
+    let peak = 0;
+    getChangeTexts.mockImplementation(async ({ files }) => {
+      live += 1;
+      peak = Math.max(peak, live);
+      await Promise.resolve();
+      live -= 1;
+      return files.map(({ path, status }, at) =>
+        at === 0
+          ? { path, status, diff: TS_BODY }
+          : { path, status, unread: 'later' },
+      );
+    });
+    const folders = ['/repo/one', '/repo/two', '/repo/three'];
+    await mount(
+      screen({
+        changes: [listed(0), listed(1), listed(2)],
+        elsewhere: folders.map((folder, at) => ({
+          folder,
+          changes: [listed(at + 3)],
+          upstreamBase: null,
+          baseSha: BASE,
+        })),
+      }),
+    );
+    await act(async () => undefined);
+
+    expect(text()).not.toContain('Reading the file…');
+    expect(peak).toBe(2);
+  });
+
+  it('says a comment could not be checked instead of sending it as current, and sends it once told to', async () => {
+    const send = vi.fn(async () => undefined);
+    const draft = comment({
+      number: 1,
+      path: listed(0).path,
+      status: 'draft',
+    });
+    getChangeTexts.mockRejectedValue(new Error('git is busy'));
+    await mount(
+      screen({
+        changes: [listed(0)],
+        review: review({ comments: [draft], send }),
+      }),
+    );
+    await press(must('Send review · 1'));
+    const form = document.querySelector<HTMLElement>('#finish-review')!;
+    const inForm = (label: string): HTMLElement =>
+      [...form.querySelectorAll('button')].find(
+        (button) => button.textContent === label,
+      )!;
+    await press(inForm('Send review'));
+
+    expect(send).not.toHaveBeenCalled();
+    expect(form.textContent).toContain('could not be checked');
+
+    await press(inForm('Send anyway'));
+    expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+  });
+
+  it.each([
+    { said: 'that folder', unreadFolders: ['/repo/worktree'] },
+    { said: 'any folder', unreadFolders: null },
+  ])(
+    'does not call a draft outdated while $said was not read',
+    async ({ unreadFolders }) => {
+      const send = vi.fn(async () => undefined);
+      const ctl = review({
+        comments: [comment({ folder: '/repo/worktree' })],
+        send,
+      });
+      await mount(screen({ review: ctl, unreadFolders }));
+
+      expect(text()).toContain('its files were not read');
+      expect(text()).not.toContain('No longer changed');
+
+      await press(must('Send review · 1'));
+      const inForm = (label: string): HTMLElement =>
+        [
+          ...document.querySelectorAll<HTMLElement>('#finish-review button'),
+        ].find((button) => button.textContent === label)!;
+      await press(inForm('Send review'));
+      expect(send).not.toHaveBeenCalled();
+      await press(inForm('Send anyway'));
+      expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+
+      await update(screen({ review: ctl, unreadFolders: ['/repo/other'] }));
+      expect(text()).toContain('No longer changed');
+    },
+  );
+
+  describe('a draft on a file of the last whole list, already read, while the newest read failed', () => {
+    const inForm = (label: string): HTMLElement =>
+      [...document.querySelectorAll<HTMLElement>('#finish-review button')].find(
+        (button) => button.textContent === label,
+      )!;
+    const given = async ({ files }: ChangeTextRequest): Promise<ChangeText[]> =>
+      files.map(({ path, status }) => ({ path, status, diff: TS_BODY }));
+    const read = async (): Promise<{
+      send: ReturnType<typeof vi.fn>;
+      shown: ScreenInput;
+    }> => {
+      getChangeTexts.mockImplementation(given);
+      const send = vi.fn(async () => undefined);
+      const shown = screen({
+        changes: [listed(0)],
+        review: review({
+          comments: [comment({ path: listed(0).path, status: 'draft' })],
+          send,
+        }),
+      });
+      await mount(shown);
+      expect(text()).toContain('const b = 3;');
+      expect(text()).not.toContain('Its files were not read');
+      return { send, shown };
+    };
+
+    it.each([
+      { said: 'its folder', unreadFolders: [FOLDER] },
+      { said: 'any folder', unreadFolders: null },
+    ])(
+      'is marked and asked about when git gave no answer about $said',
+      async ({ unreadFolders }) => {
+        const { send, shown } = await read();
+        await update({ ...shown, unreadFolders, outOfDate: true });
+        expect(text()).toContain('Its files were not read');
+
+        await press(must('Send review · 1'));
+        await press(inForm('Send review'));
+        expect(send).not.toHaveBeenCalled();
+        expect(text()).toContain('could not be checked');
+
+        await update(shown);
+        expect(text()).not.toContain('Its files were not read');
+        await press(inForm('Check again'));
+        expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+      },
+    );
+
+    it('is checked against git anew when only another folder failed', async () => {
+      const { send, shown } = await read();
+      await update({
+        ...shown,
+        unreadFolders: ['/repo/other'],
+        outOfDate: true,
+      });
+      expect(text()).not.toContain('Its files were not read');
+
+      getChangeTexts.mockImplementation(async ({ files }) =>
+        files.map(({ path, status }) => ({ path, status, unread: 'changed' })),
+      );
+      await press(must('Send review · 1'));
+      await press(inForm('Send review'));
+      expect(send).not.toHaveBeenCalled();
+
+      getChangeTexts.mockImplementation(given);
+      await press(inForm('Check again'));
+      expect(send).toHaveBeenCalledExactlyOnceWith(null, []);
+    });
+  });
+
+  it('keeps every Viewed mark of a long review, and the thread’s other folds, after folding everything', async () => {
+    writeThreadFlag(THREAD, 'agents', true);
+    const changes = many
+      .slice(0, 1_600)
+      .map((one, at) => ({ ...one, path: `src/folder-${at}/file.ts` }));
+    const store = (): ReturnType<typeof useViewedFiles> => marks!;
+    let marks: ReturnType<typeof useViewedFiles> | null = null;
+    function Marks(): null {
+      marks = useViewedFiles(THREAD);
+      return null;
+    }
+    const { root } = openRoot();
+    await act(async () => root.render(<Marks />));
+    await act(async () => {
+      for (const one of changes) {
+        store().set(viewedKeyOf(`${FOLDER}\0${one.path}`), one.hash!);
+      }
+    });
+    await mount(screen({ changes }));
+    await pick('Collapse all');
+    await pick('Expand all');
+    await unmount();
+    await mount(screen({ changes }));
+
+    expect(control(`Mark as viewed ${changes[0]!.path}`)).toBeNull();
+    expect(control(`Viewed ${changes[0]!.path}`)).not.toBeNull();
+    expect(readThreadFlag(THREAD, 'agents')).toBe(true);
+  });
+
+  it('still knows a file marked by a version that kept the mark among the thread’s folds', async () => {
+    const [one] = many;
+    writeThreadFlag(THREAD, `review-viewed:${FOLDER}\0${one!.path}\0h0`, true);
+    writeThreadFlag(THREAD, `review-viewed-any:${FOLDER}\0${one!.path}`, true);
+    await mount(screen({ changes: [one!] }));
+    expect(control(`Viewed ${one!.path}`)).not.toBeNull();
+
+    await press(must(`Viewed ${one!.path}`));
+    expect(control(`Mark as viewed ${one!.path}`)).not.toBeNull();
+    expect(text()).not.toContain('Changed since you viewed it');
+  });
+
+  it('gives no figures while the thread has none yet, rather than its own count', async () => {
+    await mount(screen({ changes: [listed(0)], reading: null }));
+
+    expect(document.querySelector('[data-slot="review-figures"]')).toBeNull();
+  });
+
+  it('says beside Retry that the newest changes could not be read, and keeps the last ones', async () => {
+    const onRefresh = vi.fn();
+    await mount(
+      screen({
+        changes: [listed(0)],
+        error: 'the Mac did not answer.',
+        onRefresh,
+      }),
+    );
+    onRefresh.mockClear();
+    const line = document.querySelector<HTMLElement>(
+      '[data-slot="failed-reads"]',
+    )!;
+    expect(line.textContent).toContain('Could not read the newest changes');
+    expect(text()).toContain('file-0000.ts');
+
+    await press(
+      [...line.querySelectorAll('button')].find(
+        ({ textContent }) => textContent === 'Retry',
+      )!,
+    );
+    expect(onRefresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe('ChangesReviewDialog — the merged pull requests', () => {
+  const refOf = (number: number): PullRequestRef => ({
+    owner: 'acme',
+    repo: 'web',
+    number,
+    url: `https://github.com/acme/web/pull/${number}`,
+  });
+  const over = (number: number): PullRequestRoot => ({
+    kind: 'pull-request',
+    key: pullRequestRootKey(refOf(number)),
+    result: {
+      ref: refOf(number),
+      pullRequest: infoTitled(refOf(number), `Over ${number}`),
+    },
+    local: null,
+  });
+  const getPullRequestChanges = vi.fn(
+    async (refs: readonly PullRequestRef[]): Promise<PullRequestChanges[]> =>
+      refs.map((ref) => ({
+        ref,
+        changes: [change({ path: `src/over-${ref.number}.ts`, diff: TS_BODY })],
+        truncated: false,
+        unavailableReason: null,
+      })),
+  );
+  const plan = (roots: ChangesPlan['roots']): ChangesPlan => ({
+    roots,
+    merged: [over(8), over(7)],
+    pending: 0,
+    omitted: 0,
+    hasPullRequests: true,
+  });
+  const own = propsOf(screen({ changes: [FILE_A] })).plan.roots;
+
+  beforeEach(() => {
+    getPullRequestChanges.mockClear();
+    window.geniro = createPreloadStub({ listCommits, getPullRequestChanges });
+  });
+
+  it.each([false, true])(
+    'stay behind one line, unread and uncounted, until it is pressed (phone: %s)',
+    async (narrow) => {
+      stubViewport(narrow);
+      await mount(screen({ plan: plan(own) }));
+      const figures = (): string | null | undefined =>
+        document.querySelector('[data-slot="review-figures"]')?.textContent;
+      const before = figures();
+      expect(before).toContain('1 file');
+      expect(text()).not.toContain('Over 8');
+
+      await press(must('Merged · 2'));
+
+      expect(text()).toContain('Over 8');
+      expect(text()).toContain('Over 7');
+      expect(figures()).toBe(before);
+      expect(getPullRequestChanges).not.toHaveBeenCalled();
+
+      await press(
+        document.querySelector<HTMLElement>(
+          `[data-group="${over(8).key}"] [aria-expanded="false"]`,
+        )!,
+      );
+
+      expect(getPullRequestChanges.mock.calls).toEqual([[[refOf(8)]]]);
+      expect(text()).toContain('over-8.ts');
+
+      await press(must('Merged · 2'));
+      expect(text()).not.toContain('Over 8');
+    },
+  );
+
+  it('are named when nothing else changed', async () => {
+    await mount(screen({ plan: plan([]) }));
+
+    expect(text()).toContain(
+      'Nothing changed outside the merged pull requests.',
+    );
+    expect(control('Merged · 2')).not.toBeNull();
+  });
+
+  it('open by themselves for a comment made on one, and never call it gone while they are shut', async () => {
+    const made = comment({
+      number: 4,
+      pullRequest: 'acme/web#8',
+      path: 'src/over-8.ts',
+    });
+    const props = screen({
+      plan: plan(own),
+      review: review({ comments: [made] }),
+    });
+    await mount(props);
+    expect(text()).not.toContain('No longer');
+
+    await unmount();
+    const reached = vi.spyOn(Element.prototype, 'scrollIntoView');
+    try {
+      await mount({ ...props, focusComment: 4 });
+      await act(async () => undefined);
+
+      expect(getPullRequestChanges.mock.calls).toEqual([[[refOf(8)]]]);
+      const drawn = document.querySelector('[data-comment-number="4"]');
+      expect(drawn).not.toBeNull();
+      expect(reached.mock.contexts).toContain(drawn);
+    } finally {
+      reached.mockRestore();
+    }
+  });
+});
+
 describe('ChangesReviewDialog — pull requests read from their host', () => {
   const HOST = {
     pullRequests: [
@@ -609,7 +1188,7 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
       'They are read from GitHub. Comments stay in Geniro and go to this chat’s agent.',
     );
     expect(dialog).toContain('GitLab could not be read');
-    expect(dialog).toContain('2+ files');
+    expect(dialog).toContain('4+ files');
     expect(dialog).toContain('3 older ones are not shown.');
     expect(dialog).not.toContain('git could not read');
     expect(
@@ -1067,12 +1646,12 @@ describe('ChangesReviewDialog — small wrongs of a review', () => {
   });
 
   it('unticks a file with no diff to draw once it changed', async () => {
-    const huge = change({ path: 'bundle.js', stamp: '10:1' });
+    const huge = change({ path: 'bundle.js', hash: '10:1' });
     await mount(screen({ changes: [huge] }));
     await press(must('Mark as viewed bundle.js'));
     expect(control('Viewed bundle.js')).not.toBeNull();
 
-    await update(screen({ changes: [{ ...huge, stamp: '12:2' }] }));
+    await update(screen({ changes: [{ ...huge, hash: '12:2' }] }));
 
     expect(control('Mark as viewed bundle.js')).not.toBeNull();
     expect(text()).toContain('Changed since you viewed it');
@@ -1224,7 +1803,11 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
         ],
       }),
     );
-    writeThreadFlag(THREAD, 'changes-fold:folder:/repo/other', true);
+    writeThreadFlag(
+      reviewFoldsOf(THREAD),
+      'changes-fold:folder:/repo/other',
+      true,
+    );
     await openOnPhone('a.ts');
     shown.length = 0;
 
@@ -1255,6 +1838,48 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
 });
 
 describe('ChangesReviewDialog — what the list is measured against', () => {
+  it.each([false, true])(
+    'says above the files why the count may be too high, on a phone too (phone: %s)',
+    async (phone) => {
+      stubViewport(phone);
+      const plan = changesPlanOf({
+        folders: [
+          {
+            folder: FOLDER,
+            primary: true,
+            changes: [FILE_A],
+            upstreamBase: null,
+            pullRequest: null,
+            mayRepeat: ['fix/one'],
+          },
+        ],
+        pullRequests: [],
+        byKey: new Map(),
+      });
+      await mount(screen({ plan }));
+
+      expect(
+        document.querySelector('[data-slot="review-figures"]')!.textContent,
+      ).toBe('≈1 file');
+
+      const reading = changesReadingOf({
+        plan,
+        incomplete: 'Git gave no answer about large.',
+      });
+      await update(screen({ plan, reading }));
+      expect(
+        document.querySelector('[data-slot="review-figures"]')!.textContent,
+      ).toBe('1 file read · total unknown');
+      const why = document.querySelector('[data-slot="review-may-repeat"]')!;
+      expect(why.textContent).toContain('some files may be counted twice');
+      expect(
+        why.compareDocumentPosition(
+          document.querySelector('[data-slot="review-group"]')!,
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
+
   it('names the base it measured against and the ref it came from, not the start', async () => {
     await mount(
       screen({ upstreamBase: { sha: 'c'.repeat(40), ref: 'origin/master' } }),
@@ -1311,7 +1936,7 @@ describe('ChangesReviewDialog — the thread’s other work folders', () => {
   const WORKTREE = '/repo/.claude/worktrees/cw-1256-padding';
   const elsewhereFile = change({
     path: 'src/a.ts',
-    diff: TS_BODY,
+    diff: TS_BODY.replace('extra = 4', 'extra = 5'),
     added: 2,
     removed: 1,
   });
@@ -1592,7 +2217,6 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
         kind: 'pull-request',
         key: pullRequestRootKey(REF),
         result: { ref: REF, pullRequest: infoTitled(REF, 'Tree work') },
-        answered: true,
         local: {
           folder: FOLDER,
           primary: true,
@@ -1602,6 +2226,8 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
         },
       },
     ],
+    merged: [],
+    pending: 0,
     omitted: 0,
     hasPullRequests: true,
   });
@@ -1746,7 +2372,6 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
                 kind: 'pull-request',
                 key: pullRequestRootKey(other),
                 result: { ref: other, pullRequest: infoTitled(other, 'Other') },
-                answered: true,
                 local: {
                   folder: '/work/other',
                   primary: false,
@@ -1854,7 +2479,7 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
 
     expect(item('guide.md')?.getAttribute('aria-selected')).toBe('true');
     expect(item('a.ts')?.getAttribute('aria-selected')).toBe('false');
-    expect(scrolled.mock.contexts.at(-1)).toBe(
+    expect(scrolled.mock.contexts).toContain(
       [...document.querySelectorAll('[data-review-key]')].find((element) =>
         element.textContent?.includes('guide.md'),
       ),
@@ -2007,9 +2632,10 @@ describe('ChangesReviewDialog — QA round five', () => {
       kind: 'pull-request' as const,
       key: pullRequestRootKey(ref),
       result: { ref, pullRequest: infoTitled(ref, 'Host') },
-      answered: true,
       local: null,
     })),
+    merged: [],
+    pending: 0,
     omitted: 0,
     hasPullRequests: true,
   };
@@ -2111,7 +2737,6 @@ describe('ChangesReviewDialog — QA round six', () => {
         kind: 'pull-request',
         key: pullRequestRootKey(REF),
         result: { ref: REF, pullRequest: infoTitled(REF, 'Framed') },
-        answered: true,
         local: {
           folder: FOLDER,
           primary: true,
@@ -2121,6 +2746,8 @@ describe('ChangesReviewDialog — QA round six', () => {
         },
       },
     ],
+    merged: [],
+    pending: 0,
     omitted: 0,
     hasPullRequests: true,
   });
@@ -2228,7 +2855,6 @@ describe('ChangesReviewDialog — a comment’s actions above the keyboard', () 
               kind: 'pull-request',
               key: pullRequestRootKey(REF),
               result: { ref: REF, pullRequest: infoTitled(REF, 'Framed') },
-              answered: true,
               local: {
                 folder: FOLDER,
                 primary: true,
@@ -2238,6 +2864,8 @@ describe('ChangesReviewDialog — a comment’s actions above the keyboard', () 
               },
             },
           ],
+          merged: [],
+          pending: 0,
           omitted: 0,
           hasPullRequests: true,
         },
@@ -2278,7 +2906,7 @@ describe('ChangesReviewDialog — the commits of each group', () => {
 
     await pick('Commits');
 
-    expect(listCommits).toHaveBeenCalledExactlyOnceWith(FOLDER, BASE);
+    expect(listCommits).toHaveBeenCalledExactlyOnceWith(FOLDER, BASE, THREAD);
     expect(foldHeads()).toEqual(['Commits (1)']);
     expect(
       document.querySelector('[data-slot="commit-row"]')?.textContent,
@@ -2371,7 +2999,9 @@ describe('ChangesReviewDialog — what a reopened review remembers', () => {
 
     await reopen(screen());
 
-    expect(scrolled.at(-1)).toContain('src/b.ts');
+    expect(scrolled.filter((key) => key !== '')).toEqual([
+      expect.stringContaining('src/b.ts'),
+    ]);
   });
 
   it('brings back a comment being written, on the same lines', async () => {
@@ -2848,7 +3478,6 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
         kind: 'pull-request',
         key: pullRequestRootKey(ref),
         result: { ref, pullRequest: infoTitled(ref, 'Local') },
-        answered: true,
         local: {
           folder: FOLDER,
           primary: true,
@@ -2861,6 +3490,8 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
         },
       },
     ],
+    merged: [],
+    pending: 0,
     omitted: 0,
     hasPullRequests: true,
   });
@@ -3057,6 +3688,8 @@ describe('ChangesReviewDialog — what a comment stands on', () => {
     expect(text()).not.toContain('No longer in this pull request');
     expect(text()).not.toContain('Outdated');
     await send();
+    expect(ctl.send).not.toHaveBeenCalled();
+    await press(must('Send anyway'));
     expect(ctl.send).toHaveBeenCalledWith(null, []);
   });
 

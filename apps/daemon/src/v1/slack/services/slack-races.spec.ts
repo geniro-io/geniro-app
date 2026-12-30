@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -258,8 +258,10 @@ describe('S1: words on their way out', () => {
       post: vi.fn(async () => ({ messageId: '1', at: new Date() })),
     };
     built.ports.open(busy);
+    const sender = { userId: OWNER, workspaceId: 'T1' };
+    await built.senders.appoint('slack', sender);
     const told = built.replies.say(
-      { source: 'slack', placeId: 'D1', rootId: '1' },
+      { source: 'slack', placeId: 'D1', rootId: '1', sender },
       { kind: 'note', text: 'This channel does not start work yet.' },
     );
     await vi.waitFor(() => {
@@ -329,6 +331,112 @@ describe('what shows that the chat works, when Slack is cut off', () => {
       await expect(call).rejects.toMatchObject({ passing: true });
     }
     expect(slack.asked).toEqual(asked);
+  });
+});
+
+describe('what Slack asked to write later, once somebody else is the owner', () => {
+  const LATER_MS = 5_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Slack takes none of the next call, and says when to come again. */
+  const busyOnce = (built: Daemon, method: 'post' | 'update') =>
+    vi
+      .spyOn(built.ports.of('slack')!, method)
+      .mockRejectedValueOnce(new TriggerPostError('busy', true, LATER_MS));
+
+  const handOver = async (built: Daemon): Promise<void> => {
+    const { code } = await built.connection.issueCode();
+    slack.write(STRANGER, code!.value, { channel: 'D2' });
+    await vi.waitFor(async () => {
+      expect((await built.connection.status()).owner?.userId).toBe(STRANGER);
+    });
+    await quiet();
+  };
+
+  const later = async (): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(LATER_MS);
+    await quiet();
+    await heardOut();
+    await quiet();
+  };
+
+  const everShown = (): string =>
+    JSON.stringify([slack.messages, ...slack.edits.values()]);
+
+  it('does not say why a start failed', async () => {
+    const built = await ready();
+    slack.write(OWNER, 'fix the login');
+    const { startId } = await dueStart(built);
+    const post = busyOnce(built, 'post');
+    await built.chats.startFailed(startId, 'no room in /Users/me/salaries');
+    await vi.waitFor(() => {
+      expect(post).toHaveBeenCalled();
+    });
+    await handOver(built);
+    await later();
+    expect(everShown()).not.toContain('salaries');
+  });
+
+  it('says why a start failed to the same owner', async () => {
+    const built = await ready();
+    slack.write(OWNER, 'fix the login');
+    const { startId } = await dueStart(built);
+    const post = busyOnce(built, 'post');
+    await built.chats.startFailed(startId, 'no room');
+    await vi.waitFor(() => {
+      expect(post).toHaveBeenCalled();
+    });
+    await quiet();
+    await later();
+    await said('no room');
+  });
+
+  it('does not say what became of a card', async () => {
+    const built = await ready();
+    const { runId } = await chatFromSlack(built);
+    await question(built, runId);
+    const card = await said('Which database?');
+    const update = busyOnce(built, 'update');
+    slack.press(OWNER, card, 'geniro:pick:0');
+    await vi.waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    await handOver(built);
+    await later();
+    expect(everShown()).not.toContain('Answered');
+  });
+
+  it('does not answer a message that opened no conversation', async () => {
+    const built = await ready();
+    const post = busyOnce(built, 'post');
+    slack.write(OWNER, '  ');
+    await vi.waitFor(() => {
+      expect(post).toHaveBeenCalled();
+    });
+    await handOver(built);
+    await later();
+    expect(everShown()).not.toContain('Write what the agent should do');
+  });
+
+  it('still takes the buttons off the cards left open', async () => {
+    const built = await ready();
+    const { runId } = await chatFromSlack(built);
+    await question(built, runId);
+    const card = await said('Which database?');
+    const update = busyOnce(built, 'update');
+    await handOver(built);
+    expect(update).toHaveBeenCalled();
+    await later();
+    await vi.waitFor(() => {
+      expect(card.shown).toContain('Answer this one in Geniro.');
+    });
+    expect(card.buttons).toEqual([]);
   });
 });
 

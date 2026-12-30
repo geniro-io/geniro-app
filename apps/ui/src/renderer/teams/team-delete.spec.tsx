@@ -37,6 +37,8 @@ function heldBy(...places: [LibraryPlace['kind'], string][]): string {
             projectId: null,
           })),
           basedOn: null,
+          project: null,
+          baseReturns: false,
           memoryFate: 'keep',
           knowledgeFate: 'global',
         }}
@@ -70,7 +72,7 @@ describe('a team that Slack triggers hold', () => {
         [Trigger, 'a Slack trigger'],
         [Trigger, 'a Slack trigger'],
       );
-      expect(said).toContain(`Delete its Slack triggers first, ${where}.`);
+      expect(said).toContain(`Delete its Slack triggers ${where} first.`);
       expect(said).not.toContain('Choose another');
       expect(said.split('Messages in Slack')).toHaveLength(2);
     },
@@ -78,8 +80,7 @@ describe('a team that Slack triggers hold', () => {
 
   it('says what to do with the other places too', () => {
     const said = heldBy([Task, 'Fix login'], [Trigger, 'a Slack trigger']);
-    expect(said).toContain('Choose another in each of these first.');
-    expect(said).toContain('Delete its Slack triggers first');
+    expect(said).toContain('first and choose another team in the rest.');
     expect(said).toContain('Fix login');
   });
 });

@@ -5,6 +5,7 @@ import {
   Logger,
   type OnApplicationShutdown,
   type OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 
 import type {
@@ -14,6 +15,7 @@ import type {
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
 import { runTagEnv } from '../utils/run-process-scan';
+import { AccountConnections } from './account-connections.service';
 import { AgentEventBus } from './agent-events.bus';
 import { ProcessRegistry } from './process-registry';
 import { currentRunOwner } from './run-process-attribution.service';
@@ -81,6 +83,7 @@ export class PromptCacheKeepAliveService
   constructor(
     private readonly processes: ProcessRegistry,
     private readonly bus: AgentEventBus,
+    @Optional() private readonly accounts?: AccountConnections,
   ) {}
 
   onModuleInit(): void {
@@ -159,7 +162,8 @@ export class PromptCacheKeepAliveService
       startedAt >
         warming.cachedUntil - PROMPT_CACHE_KEEP_ALIVE_MIN_REMAINING_MS ||
       warming.warmups >= PROMPT_CACHE_KEEP_ALIVE_MAX_WARMUPS ||
-      !this.stillOwed(warming)
+      !this.stillOwed(warming) ||
+      this.loadsWhatIsOff(warming)
     ) {
       this.stopKey(key);
       return;
@@ -247,6 +251,20 @@ export class PromptCacheKeepAliveService
     } catch {
       return false;
     }
+  }
+
+  /**
+   * The turn it repeats was prepared before a connection was switched off for
+   * every agent. The next real turn leaves it out and reads another prefix, so
+   * there is nothing left to keep warm either.
+   */
+  private loadsWhatIsOff({ target }: Warming): boolean {
+    return (
+      this.accounts?.leavesOut(
+        target.adapter.getConfig().kind,
+        target.input,
+      ) === false
+    );
   }
 
   private stopKey(key: string): void {

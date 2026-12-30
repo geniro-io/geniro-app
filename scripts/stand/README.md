@@ -45,12 +45,13 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" GENIRO_SEED_SCEN
   pnpm --filter @geniro/daemon seed
 ```
 
-No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs`, `team-results` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
+No list writes the default fixtures; `all` is every scenario but `readme`, `team-analysis-runs`, `many-changes`, `team-results` and `plugins`. An unknown name prints the known ones. The rules a seeder follows are in `apps/daemon/AGENTS.md` → _Seeding_.
 
 | Scenario                                                                         | For                                                                                                                              |
 | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `rich-thread`                                                                    | every transcript element in one thread                                                                                           |
 | `long-transcript`, `long-rich-chat`, `busy-team-thread`, `large-team-transcript` | long histories: scrolling, the way back to the list; `long-rich-chat` is past one page of formatted answers                      |
+| `picture-thread`                                                                 | thirty rounds of heavy pictures in text, screenshots, attachments and galleries: what opening a thread reads                     |
 | `long-lists`                                                                     | the lists that fold                                                                                                              |
 | `waiting-question`, `waiting-questions`, `question-above-page`, `pinned-cards`   | cards that wait, the dock above the composer                                                                                     |
 | `tall-cards`                                                                     | cards taller than a phone's screen: a question with pictures, a long one, a long plan                                            |
@@ -60,11 +61,12 @@ No list writes the default fixtures; `all` is every scenario but `readme`, `team
 | `unsent-answers`                                                                 | team answers marked Not sent, for the reviewer, the lead and nobody known; Resend needs `--real-agents`                          |
 | `waterfall-figures`, `pool-big-figures`                                          | the run waterfall; the widest call-row figures, for 360px                                                                        |
 | `inbox-cards`, `crowded-threads`, `command-center`, `command-center-feed`        | the Inbox's states, a long threads list, the manager chat (name the feed before `command-center`)                                |
+| `many-changes`                                                                   | a thread of eleven worktrees and seventeen pull requests, thousands of files, for the changes chip and review; not in `all`      |
 | `board-states`, `changes-by-pr`, `agent-authored`                                | the board, the review screen's roots, what agents wrote                                                                          |
 | `team-analysis-runs`                                                             | one team for its Improvements page: suggestions waiting, four applied days, and 140 chats, an analysis's run limit; beside it a team whose figures are counted by hand, one per other state of an analysis, and an Edit by chatting chat |
 | `team-results`                                                                   | one team with four months of chats, for its Results page: every period, removed agents and a removed stage                       |
 | `epics`                                                                          | the board of one project: every type, an epic in every phase you act on, a thread of every state, a stopped and an empty project |
-| `saved-agents`                                                                   | saved agents, teams made of them and two projects, each on a team of its own based on the shared one                             |
+| `saved-agents`                                                                   | saved agents, teams made of them and four projects, each on a team of its own based on the shared one                            |
 | `readme`                                                                         | the world of the README, `docs/features/` and LinkedIn screenshots, with no fixtures beside it; re-seed over it with `--fresh`   |
 
 - `plugins` seeds two projects with a plugin in each state: its page, its summary line, a failing command, one waiting for a review, one that writes to the manager (open the Manager, then Check now), and a card that waits with the tools of its agent step. Their commands really run; no schedule fires on a stand.

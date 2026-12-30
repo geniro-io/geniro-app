@@ -4166,6 +4166,37 @@ export const LocalImageWireSchema = z.object({
 // as `ChatMetricsWireSchema` below.
 export type LocalImageWire = z.infer<typeof LocalImageWireSchema>;
 
+/**
+ * The most pictures one size request names.
+ *
+ * TWIN: `SIZES_PER_REQUEST` in `apps/ui/src/renderer/chats/picture-sizes.ts`.
+ */
+export const MAX_LOCAL_IMAGE_SIZES = 200;
+
+/** What a transcript needs to keep a picture's place before its bytes are read. */
+export const LocalImageSizesWireSchema = z.object({
+  images: z.array(
+    z
+      .object({
+        path: z
+          .string()
+          .describe('the reference exactly as the agent wrote it'),
+        width: z
+          .number()
+          .int()
+          .nullable()
+          .describe('in pixels, null when the header names no size'),
+        height: z.number().int().nullable(),
+        refusal: z
+          .string()
+          .nullable()
+          .describe('the code the image route refuses this file with, or null'),
+      })
+      .meta({ id: 'LocalImageSize' }),
+  ),
+});
+export type LocalImageSizesWire = z.infer<typeof LocalImageSizesWireSchema>;
+
 /** The largest file the viewer shows whole; a larger one is offered by its head. */
 export const MAX_FILE_VIEW_BYTES = 2 * 1024 * 1024;
 
@@ -10024,6 +10055,13 @@ export const AgentMcpListingWireSchema = z
       .describe(
         "What this CLI loads only in its OWN interactive session, so the panel's completeness is not mistaken for lost rows; null when there is no such gap",
       ),
+    toggleReach: z
+      .enum(['folder', 'repository', 'everywhere'])
+      .nullable()
+      .optional()
+      .describe(
+        'How far a row’s switch reaches in the agent app’s own settings; null when none can be switched there',
+      ),
     plugins: z
       .array(AgentMcpPluginWireSchema)
       .describe(
@@ -12289,6 +12327,7 @@ export interface RunListPage {
    */
   byActivity?: { before?: RunActivityCursor };
   runId?: string;
+  cwd?: string;
   /** Narrows the listing to these runs; an empty list answers none. */
   runIds?: readonly string[];
   active?: ActivityWindow;

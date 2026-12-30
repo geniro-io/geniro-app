@@ -31,6 +31,7 @@ import { TriggerCard } from '../entity/trigger-card.entity';
 import type { TriggerMessage } from '../entity/trigger-message.entity';
 import type { TriggerThread } from '../entity/trigger-thread.entity';
 import {
+  type InboundMessage,
   SOURCE_NAME,
   type TriggerPort,
   TriggerPostError,
@@ -48,6 +49,7 @@ import {
 } from '../utils/trigger-views';
 import { TriggerGate } from './trigger-gate';
 import { TriggerPorts } from './trigger-ports.registry';
+import { TriggerSendersService } from './trigger-senders.service';
 import { TriggersService } from './triggers.service';
 
 const TURN_ENDS = ['turn_complete', 'turn_cancelled', 'error'] as const;
@@ -72,6 +74,10 @@ const HELD: TriggerView = {
 };
 /** The waits before a message that did not go out is tried again. */
 const POST_RETRIES_MS = [2_000, 5_000, 15_000, 60_000];
+
+/** Whom words of Geniro's own go to: a conversation, or the sender of a message that opened none. */
+type Addressee = Pick<TriggerThread, 'source' | 'placeId' | 'rootId'> &
+  (Pick<TriggerThread, 'id'> | Pick<InboundMessage, 'sender'>);
 
 /** One of the user's own words to the chat: a message, or an answer given in words. */
 interface Said {
@@ -125,6 +131,7 @@ export class TriggerRepliesService {
     private readonly items: ItemDao,
     private readonly triggers: TriggersService,
     private readonly gate: TriggerGate,
+    private readonly senders: TriggerSendersService,
   ) {}
 
   /** Tell the turns that ended, close the cards nobody waits on, and show the ones somebody does. */
@@ -274,11 +281,22 @@ export class TriggerRepliesService {
   ): void {
     for (const messageId of new Set([card.messageId, pressed])) {
       if (messageId !== null) {
-        void this.rewrite(thread, messageId, {
-          kind: 'note',
-          text: card.about === '' ? text : `${card.about}\n${text}`,
-        });
+        void this.rewrite(thread, messageId, closedView(card, text));
       }
+    }
+  }
+
+  /** The conversation is forgotten: its open card stays at the source without its buttons. */
+  sayForgotten(thread: TriggerThread, card: TriggerCard): void {
+    const { messageId } = card;
+    if (messageId !== null) {
+      void this.rewriteBy(thread, (port) =>
+        port.update(
+          thread,
+          messageId,
+          closedView(card, 'Answer this one in Geniro.'),
+        ),
+      );
     }
   }
 
@@ -331,15 +349,15 @@ export class TriggerRepliesService {
     return questionsIn(row?.payload);
   }
 
-  /** Words of Geniro's own; null when they could not be written. Tried again while the source is only out of reach. */
-  async say(
-    thread: Pick<TriggerThread, 'source' | 'placeId' | 'rootId'>,
-    view: TriggerView,
-  ): Promise<string | null> {
+  /** Words of Geniro's own; null when they could not be written, or are nobody's there any more. Tried again while the source is only out of reach. */
+  async say(to: Addressee, view: TriggerView): Promise<string | null> {
     try {
       return (
-        (await this.patiently(thread.source, (port) => port.post(thread, view)))
-          ?.messageId ?? null
+        (
+          await this.patiently(to.source, async (port) =>
+            (await this.stands(to)) ? port.post(to, view) : null,
+          )
+        )?.messageId ?? null
       );
     } catch (error) {
       this.logger.warn(`a message was not written: ${messageOf(error)}`);
@@ -348,15 +366,31 @@ export class TriggerRepliesService {
   }
 
   /** Rewrite a message of Geniro's own; one that cannot be is left as it was. */
-  async rewrite(
+  rewrite(
     thread: TriggerThread,
     messageId: string,
     view: TriggerView,
   ): Promise<void> {
+    return this.rewriteBy(thread, async (port) => {
+      if (await this.stands(thread)) {
+        await port.update(thread, messageId, view);
+      }
+    });
+  }
+
+  /** Whether the same owner still speaks there: another one's coming forgets every conversation of the last. */
+  private async stands(to: Addressee): Promise<boolean> {
+    return 'id' in to
+      ? (await this.dao.read(to.id)) !== null
+      : this.senders.admits(to.source, to.sender);
+  }
+
+  private async rewriteBy(
+    { source }: TriggerThread,
+    call: (port: TriggerPort) => Promise<void>,
+  ): Promise<void> {
     try {
-      await this.patiently(thread.source, (port) =>
-        port.update(thread, messageId, view),
-      );
+      await this.patiently(source, call);
     } catch (error) {
       this.logger.warn(`a message was not rewritten: ${messageOf(error)}`);
     }
@@ -365,7 +399,7 @@ export class TriggerRepliesService {
   /** Try again while the source is only out of reach, and give up with the connection: the next one may be another app's. */
   private async patiently<T>(
     source: TriggerSource,
-    call: (port: TriggerPort) => Promise<T>,
+    call: (port: TriggerPort) => Promise<T | null>,
   ): Promise<T | null> {
     const port = this.ports.of(source);
     for (const wait of [...POST_RETRIES_MS, null]) {
@@ -539,7 +573,11 @@ export class TriggerRepliesService {
       }
       from = end.seq;
       this.postedEarly.delete(thread.id);
-      await this.dao.change(thread.id, { repliedSeq: from, askedHere: here });
+      await this.dao.change(thread.id, {
+        repliedSeq: from,
+        askedHere: here,
+        ...(here ? {} : { privateSeq: from }),
+      });
     }
     return true;
   }
@@ -749,6 +787,11 @@ function askedHere(said: readonly Said[], before: boolean): boolean {
 /** A text without what nobody sees of it: indents and line breaks count, spaces at the end of a line do not. */
 function asShown(text: string): string {
   return text.replace(/[^\S\n]+$/gm, '').trim();
+}
+
+/** A card without its buttons: what it was about, and what became of it. */
+function closedView({ about }: TriggerCard, text: string): TriggerView {
+  return { kind: 'note', text: about === '' ? text : `${about}\n${text}` };
 }
 
 function oneLine(text: string): string {

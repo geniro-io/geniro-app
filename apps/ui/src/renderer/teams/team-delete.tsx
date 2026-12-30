@@ -49,6 +49,10 @@ export interface TeamDeleteQuestion {
   places: readonly LibraryPlace[];
   /** The base team's name for one based on another, which reads its base's documents and memory. */
   basedOn: string | null;
+  /** The one project it runs in, by name. */
+  project: string | null;
+  /** The base takes its place in that project once it is gone. */
+  baseReturns: boolean;
   memoryFate: TeamMemoryFate;
   knowledgeFate: KnowledgeFate;
 }
@@ -74,10 +78,15 @@ export function useTeamDelete({
       name,
       nameUsable = true,
       basedOn = null,
+      project = null,
+      baseReturns = false,
     }: {
       slug: string;
       name: string;
       basedOn?: string | null;
+      project?: string | null;
+      /** Only where it is known that the project chose the base and this team stands in for it: see `baseReturnsWithout`. */
+      baseReturns?: boolean;
       /** False: nothing can be filed under its file name, so nothing is read. */
       nameUsable?: boolean;
     }): Promise<void> => {
@@ -110,6 +119,8 @@ export function useTeamDelete({
           documents,
           places,
           basedOn,
+          project,
+          baseReturns,
           memoryFate:
             filed.count === null || filed.count === '0' ? 'keep' : 'forget',
           knowledgeFate: 'global',
@@ -121,27 +132,29 @@ export function useTeamDelete({
   return { ...question, ask };
 }
 
+export function deleteLabel(follows: boolean): string {
+  return follows ? 'Delete differences…' : 'Delete team';
+}
+
 /** The ⋯ whose one row asks to delete a team; it stays open while the question is read. */
 export function TeamDeleteMenu({
   label,
-  disabledReason = null,
+  follows = false,
   asking,
   onDelete,
   onDropped,
 }: {
   label: string;
-  /** Why the team cannot be deleted right now, or null. */
-  disabledReason?: string | null;
+  /** It only holds what differs from another team. */
+  follows?: boolean;
   asking: boolean;
   onDelete: () => void;
   onDropped?: () => void;
 }): React.JSX.Element {
   const item: MenuItem = {
     value: 'delete',
-    label: 'Delete team',
+    label: deleteLabel(follows),
     tone: 'destructive',
-    disabled: disabledReason !== null,
-    title: disabledReason ?? undefined,
   };
   return (
     <RowActionsMenu
@@ -156,17 +169,17 @@ export function TeamDeleteMenu({
 
 /** What to do first, on the device it is read on: a trigger is deleted, not given another team, and only on the Mac. */
 function wayOut(places: readonly LibraryPlace[]): string {
-  const triggers = `Delete its Slack triggers first, ${
+  if (places.every(({ kind }) => kind !== 'trigger')) {
+    return 'Choose another in each of these first.';
+  }
+  const rest = places.every(({ kind }) => kind === 'trigger')
+    ? ''
+    : ' and choose another team in the rest';
+  return `Delete its Slack triggers ${
     isRemoteRuntime()
       ? 'in Geniro on your Mac'
       : 'on the team’s page under Triggers'
-  }.`;
-  const others = 'Choose another in each of these first.';
-  return places.every(({ kind }) => kind === 'trigger')
-    ? triggers
-    : places.some(({ kind }) => kind === 'trigger')
-      ? `${others} ${triggers}`
-      : others;
+  } first${rest}.`;
 }
 
 /** One row for each place, and one for all the triggers together. */
@@ -231,7 +244,11 @@ export function TeamDeleteDialog({
       open={question !== null}
       busy={busy}
       pinActions
-      title="Delete team"
+      title={
+        (question?.basedOn ?? null) === null
+          ? 'Delete team'
+          : 'Delete the differences'
+      }
       confirmLabel="Delete"
       busyLabel="Deleting…"
       onCancel={onCancel}
@@ -239,18 +256,32 @@ export function TeamDeleteDialog({
       {question === null ? null : (
         <div className="flex flex-col gap-2">
           <ConfirmLead error={error}>
-            Delete{' '}
-            <span className="font-medium text-foreground">{question.name}</span>
-            ? Its file is removed from the library, and a copy of it is kept in
-            the library’s .backups folder. Its agents and its past runs are
-            kept.
+            {question.basedOn === null ? (
+              <>
+                Delete{' '}
+                <span className="font-medium text-foreground">
+                  {question.name}
+                </span>
+                ? Its file is removed from the library, and a copy of it is kept
+                in the library’s .backups folder. Its agents and its past runs
+                are kept.
+              </>
+            ) : (
+              <>
+                Delete{' '}
+                <span className="font-medium text-foreground">
+                  {question.name}
+                </span>
+                ? What it runs differently from {question.basedOn} is removed
+                {question.project === null ? '' : ` in ${question.project}`},
+                and a copy of its file is kept in the library’s .backups folder.
+                Past runs are kept.
+                {question.baseReturns && question.project !== null
+                  ? ` ${question.project} then works with ${question.basedOn} as it is everywhere.`
+                  : ''}
+              </>
+            )}
           </ConfirmLead>
-          {question.basedOn === null ? null : (
-            <p>
-              Where it stood instead of {question.basedOn}, {question.basedOn}{' '}
-              runs again.
-            </p>
-          )}
           <ConfirmChoices busy={busy}>
             <TeamMemoryFatePick
               total={question.memories}

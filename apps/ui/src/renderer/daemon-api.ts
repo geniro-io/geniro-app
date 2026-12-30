@@ -217,8 +217,19 @@ export function daemonAnswerLost(err: unknown): boolean {
   const cause = transportCause(err);
   return (
     (cause instanceof DOMException && cause.name === 'TimeoutError') ||
-    err instanceof FetchError
+    err instanceof FetchError ||
+    daemonNotReached(err)
   );
+}
+
+/**
+ * Whether something in front of the daemon answered in its place: the phone's
+ * gateway, or a tunnel, that could not reach it or lost it midway. The daemon's
+ * own refusals carry its envelope.
+ */
+export function daemonNotReached(err: unknown): boolean {
+  const status = daemonErrorStatus(err);
+  return status !== null && status >= 502 && errorEnvelope(err) === null;
 }
 
 /**
@@ -254,6 +265,9 @@ function readableEnvelope(
       ? `${DAEMON_UNREACHABLE}.`
       : `${DAEMON_UNREACHABLE} — ${reason}`;
   }
+  if (daemonNotReached(new Error(envelope))) {
+    return `${DAEMON_UNREACHABLE}.`;
+  }
   const body = rest?.trim() ?? '';
   return body !== '' && body.length <= 200 && !/^[{[<]/.test(body)
     ? body
@@ -285,6 +299,24 @@ export function describeDaemonError(err: unknown): string {
   return readableDaemonError(err instanceof Error ? err.message : String(err));
 }
 
+/**
+ * Why a read this app's own process makes (a folder's git, a pull request's
+ * host) gave nothing, on the desktop or through a paired device's bridge: never
+ * the channel's name, the class of the error or what the browser called it.
+ */
+export function describeMainError(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  if (err instanceof FetchError || text.startsWith('remote bridge call')) {
+    return 'The Mac did not answer.';
+  }
+  return describeDaemonError(
+    text.replace(
+      /^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/,
+      '',
+    ),
+  );
+}
+
 const SAVE_REASON_BY_CODE = new Map<string, string>([
   ['EACCES', 'Geniro has no permission to write its file'],
   ['EPERM', 'Geniro has no permission to write its file'],
@@ -301,7 +333,8 @@ export function describeSaveFailure(err: unknown, what: string): string {
   return `Couldn’t save ${what} — ${reason}. Your edits are kept; try again.`;
 }
 
-function saveFailureReason(err: unknown): string {
+/** Why a write failed, in a person's words. */
+export function saveFailureReason(err: unknown): string {
   const coded = SAVE_REASON_BY_CODE.get(daemonErrorCode(err) ?? '');
   if (coded !== undefined) {
     return coded;
@@ -528,6 +561,30 @@ function bodyLengthOf(response: Response): number | null {
   return Number.isFinite(declared) && declared > 0 ? declared : null;
 }
 
+/** A request's timeout as itself: WebKit reports one that ran out as an `AbortError`, "Fetch is aborted". */
+function timeoutOf(signal: AbortSignal): DOMException | null {
+  const reason: unknown = signal.reason;
+  return reason instanceof DOMException && reason.name === 'TimeoutError'
+    ? reason
+    : null;
+}
+
+/**
+ * The answer with its body already here. On a slow link the headers arrive and
+ * the body does not: read inside the request, such a loss fails the request,
+ * so every caller hears that the answer was lost.
+ */
+async function withBody(response: Response): Promise<Response> {
+  if (!response.body) {
+    return response;
+  }
+  return new Response(await response.arrayBuffer(), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
 let shared: { key: string; apis: DaemonApis } | null = null;
 
 /**
@@ -588,15 +645,15 @@ function buildDaemonApis(handle: DaemonHandle): DaemonApis {
           sent?.method ?? 'GET',
           url instanceof Request ? url.url : String(url),
         );
-        const response = await fetch(url, {
-          ...sent,
-          signal: sent?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }).catch((err: unknown) => {
+        const signal = sent?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+        try {
+          const response = await fetch(url, { ...sent, signal });
+          answered(response.status, bodyLengthOf(response));
+          return await withBody(response);
+        } catch (err) {
           answered(null, null);
-          throw err;
-        });
-        answered(response.status, bodyLengthOf(response));
-        return response;
+          throw timeoutOf(signal) ?? err;
+        }
       };
       const response = await send(input, init);
       if (response.status !== 401 && response.status !== 403) {

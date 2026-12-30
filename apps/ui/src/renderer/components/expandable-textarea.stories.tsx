@@ -63,3 +63,28 @@ export const GrowsAndScrolls: Story = {
     ).join('\n'),
   },
 };
+
+/** `fill`: the field takes the height of a box that draws its frame. */
+export const FillsItsBox: Story = {
+  render: () => (
+    <div className="flex h-[164px] w-96 flex-col rounded-card bg-card shadow-[inset_0_0_0_1px_var(--border)]">
+      <FillDemo />
+    </div>
+  ),
+};
+
+function FillDemo(): React.JSX.Element {
+  const [value, setValue] = useState('');
+  return (
+    <div className="min-h-0 flex-1">
+      <ExpandableTextarea
+        fill
+        value={value}
+        onChange={setValue}
+        title="Instructions for this run"
+        ariaLabel="Instructions for this run"
+        placeholder="Anything to add? Optional"
+      />
+    </div>
+  );
+}

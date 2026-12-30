@@ -20,9 +20,9 @@ import { SlackConnectionService } from './slack-connection.service';
 /** How long a command waits for its code; Slack does not say how long it holds. */
 const COMMAND_MS = 15 * 60_000;
 
-/** How often Slack is asked again to take the tool's sign-in back, and how many times before it is deleted without its word. */
+/** How often Slack is asked again to take the tool's sign-in back, and for how long before it is deleted. */
 export const SIGN_OUT_EVERY_MS = 60_000;
-export const SIGN_OUT_TRIES = 15;
+export const SIGN_OUT_FOR_MS = 15 * 60_000;
 
 const NEW_COMMAND = 'Get a new command and try again';
 
@@ -42,6 +42,8 @@ interface Held {
   /** The page of the app that was made meanwhile. */
   appUrl: string | null;
   goOn: () => Promise<void>;
+  /** When Slack is asked no more, by {@link Date.now}. */
+  until: number;
 }
 
 interface Attempt {
@@ -56,7 +58,7 @@ interface Attempt {
  * The setup through Slack's own command-line tool: the user signs the tool in
  * with a command and a code, it makes and installs their app, and its sign-in
  * is taken back before the app's tokens are used for anything. Until Slack
- * says so nothing is connected, unless the user goes on without its word; the
+ * says so nothing is connected; the
  * sign-in stays in the tool's own folder meanwhile, a quarter of an hour at most.
  */
 @Injectable()
@@ -81,13 +83,13 @@ export class SlackSetupService
       this.clear();
       return;
     }
-    const attempt = newAttempt('unrevoked');
+    const attempt = newAttempt('finishing');
+    this.attempt = attempt;
     this.guarded(attempt, () =>
-      this.afterSignOut(attempt, null, () => {
-        this.clear();
-        this.finished(attempt);
-        return Promise.resolve();
-      }),
+      this.afterSignOut(
+        attempt,
+        heldUntilSignedOut(null, () => this.leave(attempt)),
+      ),
     );
   }
 
@@ -147,8 +149,8 @@ export class SlackSetupService
     this.guarded(attempt, () => this.finish(attempt, ticket, code));
   }
 
-  /** What to do about a sign-in Slack did not take back: ask it again, or delete it here and go on without its word. */
-  settleSignOut(again: boolean): void {
+  /** Ask Slack at once to take the tool's sign-in back. */
+  retrySignOut(): void {
     const { attempt } = this;
     if (attempt?.setup.phase !== 'unrevoked' || attempt.held === null) {
       throw new ConflictException(
@@ -156,23 +158,18 @@ export class SlackSetupService
         'Nothing is left to sign out',
       );
     }
-    const { appUrl, goOn } = attempt.held;
     clearTimeout(attempt.timer);
-    attempt.held = null;
-    this.tell(attempt, { phase: 'finishing' });
-    this.guarded(attempt, async () => {
-      if (again) {
-        await this.afterSignOut(attempt, appUrl, goOn);
-        return;
-      }
-      await this.cli.remove();
-      await goOn();
-    });
+    this.signOutAgain(attempt, attempt.held);
   }
 
-  /** Give the command up. What is being made in Slack already is made to the end. */
+  /** Give the setup up. What is being made in Slack already is made to the end, and a sign-in Slack kept is still taken back. */
   cancel(): void {
-    if (this.attempt === null || this.attempt.setup.phase === 'finishing') {
+    const { attempt } = this;
+    if (attempt === null || attempt.setup.phase === 'finishing') {
+      return;
+    }
+    if (attempt.held !== null) {
+      attempt.held.goOn = () => this.leave(attempt);
       return;
     }
     this.end();
@@ -230,20 +227,16 @@ export class SlackSetupService
     } catch (error) {
       goOn = () => Promise.reject(error);
     }
-    await this.afterSignOut(attempt, appUrl, goOn);
+    await this.afterSignOut(attempt, heldUntilSignedOut(appUrl, goOn));
   }
 
   /** Go on once Slack took the tool's sign-in back; until it says so, ask it again and tell the user. */
-  private async afterSignOut(
-    attempt: Attempt,
-    appUrl: string | null,
-    goOn: () => Promise<void>,
-    tries = 1,
-  ): Promise<void> {
+  private async afterSignOut(attempt: Attempt, held: Held): Promise<void> {
     // Stopped with Geniro, it is taken back at the next launch.
     if (this.destroyed) {
       return;
     }
+    const { appUrl, goOn, until } = held;
     if (await this.cli.signOut()) {
       await goOn();
       return;
@@ -252,12 +245,7 @@ export class SlackSetupService
     if (this.destroyed) {
       return;
     }
-    if (attempt.stop.signal.aborted) {
-      await this.cli.remove();
-      return;
-    }
-    this.attempt ??= attempt;
-    if (this.attempt !== attempt || tries >= SIGN_OUT_TRIES) {
+    if (Date.now() >= until) {
       await this.cli.remove();
       this.tell(attempt, { appUrl });
       throw new SlackCliError(
@@ -265,18 +253,25 @@ export class SlackSetupService
         `Slack never said that its tool is signed out. Geniro deleted the sign-in, the only copy there was${appUrl === null ? '' : '. The app is made, but not connected. Connect it under Use an app I have'}`,
       );
     }
-    attempt.held = { appUrl, goOn };
-    attempt.timer = setTimeout(() => {
-      attempt.held = null;
-      this.tell(attempt, { phase: 'finishing' });
-      this.guarded(attempt, () =>
-        this.afterSignOut(attempt, appUrl, goOn, tries + 1),
-      );
-    }, SIGN_OUT_EVERY_MS).unref();
-    this.tell(attempt, {
-      phase: 'unrevoked',
-      command: null,
-    });
+    attempt.held = held;
+    attempt.timer = setTimeout(
+      () => this.signOutAgain(attempt, held),
+      SIGN_OUT_EVERY_MS,
+    ).unref();
+    this.tell(attempt, { phase: 'unrevoked', command: null, appUrl });
+  }
+
+  private signOutAgain(attempt: Attempt, held: Held): void {
+    attempt.held = null;
+    this.tell(attempt, { phase: 'finishing' });
+    this.guarded(attempt, () => this.afterSignOut(attempt, held));
+  }
+
+  /** Remove the tool and end the setup with nothing more to say. */
+  private leave(attempt: Attempt): Promise<void> {
+    this.clear();
+    this.finished(attempt);
+    return Promise.resolve();
   }
 
   private finished(attempt: Attempt): void {
@@ -387,6 +382,13 @@ export class SlackSetupService
       this.events.publish();
     }
   }
+}
+
+function heldUntilSignedOut(
+  appUrl: string | null,
+  goOn: () => Promise<void>,
+): Held {
+  return { appUrl, goOn, until: Date.now() + SIGN_OUT_FOR_MS };
 }
 
 function newAttempt(phase: SlackSetupPhase): Attempt {

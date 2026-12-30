@@ -17,6 +17,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_VOICE_INPUT,
   type GeniroApi,
+  type GitChanges,
   type GitInfo,
   HISTORY_PAGE_SIZES,
   IPC,
@@ -55,6 +56,7 @@ import type {
   CommandCenterCard,
   ItemDto as ChatItem,
   ItemKind,
+  LocalImageSize,
   NeededSignInsDto,
   NodeStateDto,
   OpenMonitor,
@@ -168,6 +170,7 @@ const api = vi.hoisted(() => ({
   readChatAttachment: vi.fn(),
   listCallMessages: vi.fn(),
   readLocalImage: vi.fn(),
+  readLocalImageSizes: vi.fn(),
   sendChatMessage: vi.fn(),
   answerWithImages: vi.fn(),
   sendCardVerdict: vi.fn(),
@@ -1413,6 +1416,7 @@ const retractNotification = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
   forgetReadingPlaces();
+  api.readLocalImageSizes.mockResolvedValue({ images: [] });
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   // jsdom lays nothing out: every transcript stands in sight unless a test covers it.
   document.elementFromPoint = () =>
@@ -1904,6 +1908,10 @@ async function pickScope(
     await clickEl(listButton(container));
   }
 }
+
+/** Main's answer for a thread whose own folder holds `result`. */
+const holding = (result: GitChanges) =>
+  vi.fn(async () => [{ folder: '/proj', result }]);
 
 describe('Chats transcript — no sideways scroll', () => {
   it('states overflow-x-hidden rather than inheriting a horizontal scroller', async () => {
@@ -7226,7 +7234,7 @@ describe('Chats — the changes chip', () => {
         ],
       },
     ]);
-    const getChangesSince = vi.fn(async () => ({
+    const getThreadChanges = holding({
       changes: [
         {
           path: 'mine.ts',
@@ -7243,8 +7251,8 @@ describe('Chats — the changes chip', () => {
       upstreamBase: null,
       baseSha: null,
       pullRequest: null,
-    }));
-    window.geniro.getChangesSince = getChangesSince;
+    });
+    window.geniro.getThreadChanges = getThreadChanges;
     window.geniro.getPullRequestsByRef = vi.fn(
       async (refs: PullRequestRef[]): Promise<PullRequestRefResult[]> =>
         refs.map((ref) => ({
@@ -7274,14 +7282,18 @@ describe('Chats — the changes chip', () => {
       await Promise.resolve();
     });
 
-    expect(getChangesSince).toHaveBeenLastCalledWith('/proj', startSha, false, [
-      {
-        repository: 'acme/platform',
-        headRefName: 'feature/top',
-        headRefOid: undefined,
-        baseRefName: 'feature/stack',
-      },
-    ]);
+    expect(getThreadChanges).toHaveBeenLastCalledWith({
+      runId: 'r1',
+      pullRequests: [
+        {
+          repository: 'acme/platform',
+          headRefName: 'feature/top',
+          headRefOid: undefined,
+          baseRefName: 'feature/stack',
+          state: 'open',
+        },
+      ],
+    });
     expect(
       container.querySelector('[data-slot="folder-changes-chip"]')?.textContent,
     ).toContain('1+ file');
@@ -7338,7 +7350,7 @@ describe('Chats — the changes chip', () => {
         ...run,
       },
     ]);
-    window.geniro.getChangesSince = vi.fn(async () => goneFolder);
+    window.geniro.getThreadChanges = holding(goneFolder);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -7357,7 +7369,10 @@ describe('Chats — the changes chip', () => {
     async (_when, run) => {
       window.geniro.getPullRequestsByRef = vi.fn(
         async (refs: PullRequestRef[]) =>
-          refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+          refs.map((ref) => ({
+            ref,
+            pullRequest: { ...mergedInfo, state: 'open' as const },
+          })),
       );
       const getPullRequestChanges = vi.fn(
         async (refs: readonly PullRequestRef[]) =>
@@ -7409,6 +7424,58 @@ describe('Chats — the changes chip', () => {
     },
   );
 
+  it('names a merged pull request on the chip of a thread with nothing else, and reads its files only once it is asked for', async () => {
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn();
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = scrollIntoView;
+    });
+    window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
+      refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+    );
+    const getPullRequestChanges = vi.fn(
+      async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [
+            {
+              path: 'src/from-the-host.ts',
+              status: 'modified' as const,
+              oldPath: null,
+              diff: '@@ -1 +1 @@\n-const a = 1;\n+const a = 2;',
+              added: 1,
+              removed: 1,
+            },
+          ],
+          truncated: false,
+          unavailableReason: null,
+        })),
+    );
+    window.geniro.getPullRequestChanges = getPullRequestChanges;
+
+    const container = await openMergedThread();
+
+    expect(chipOf(container)?.textContent).toBe('ChangesMerged · 1');
+    await act(async () => {
+      chipOf(container)?.click();
+    });
+    const screen = document.querySelector('[role="dialog"]');
+    expect(screen?.textContent).toContain(
+      'Nothing changed outside the merged pull requests.',
+    );
+    expect(getPullRequestChanges).not.toHaveBeenCalled();
+
+    await clickEl(
+      screen!.querySelector('[data-slot="settled-pull-requests"]')!,
+    );
+
+    expect(getPullRequestChanges).toHaveBeenCalledWith([
+      expect.objectContaining({ number: 87 }),
+    ]);
+    expect(screen?.textContent).toContain('from-the-host.ts');
+    expect(screen?.textContent).toContain('Gone worktree');
+  });
+
   it('keeps the chip without figures when the host cannot answer, and says why on it and on the screen', async () => {
     const access = {
       reason: 'signed-out' as const,
@@ -7455,7 +7522,10 @@ describe('Chats — the changes chip', () => {
 
   it('reads from the host only the pull request no folder holds, and adds the folder’s own changes beside it', async () => {
     window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
-      refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+      refs.map((ref) => ({
+        ref,
+        pullRequest: { ...mergedInfo, state: 'open' as const },
+      })),
     );
     const getPullRequestChanges = vi.fn(async () => []);
     window.geniro.getPullRequestChanges = getPullRequestChanges;
@@ -7481,7 +7551,7 @@ describe('Chats — the changes chip', () => {
         pullRequests: [mergedRow],
       },
     ]);
-    window.geniro.getChangesSince = vi.fn(async () => local);
+    window.geniro.getThreadChanges = holding(local);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -7523,7 +7593,7 @@ describe('Chats — the changes chip', () => {
         pullRequests: [mergedRow],
       },
     ]);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       ...goneFolder,
       unavailableReason: null,
       pullRequest: { repository: 'acme/platform', headRefName: 'feature/top' },
@@ -7537,7 +7607,7 @@ describe('Chats — the changes chip', () => {
           removed: 1,
         },
       ],
-    }));
+    });
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -7579,7 +7649,7 @@ describe('Chats — the changes chip', () => {
             : [],
         ),
     );
-    window.geniro.getChangesSince = vi.fn(async () => goneFolder);
+    window.geniro.getThreadChanges = holding(goneFolder);
     window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
       refs.map((ref) => ({
         ref,
@@ -7603,10 +7673,10 @@ describe('Chats — the changes chip', () => {
 
   it('draws no chip for a thread with no pull request and no changes, and no Changes row in its Details', async () => {
     window.geniro.getPullRequestsByRef = vi.fn(async () => []);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       ...goneFolder,
       unavailableReason: null,
-    }));
+    });
 
     const container = await openMergedThread({
       cwd: '/proj',
@@ -7637,12 +7707,15 @@ describe('Chats — the changes chip', () => {
             : [],
         ),
     );
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       ...goneFolder,
       unavailableReason: 'Not a git repository.',
-    }));
+    });
     const getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
-      refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+      refs.map((ref) => ({
+        ref,
+        pullRequest: { ...mergedInfo, state: 'open' as const },
+      })),
     );
     window.geniro.getPullRequestsByRef = getPullRequestsByRef;
     const { client } = makeClient();
@@ -9090,7 +9163,26 @@ describe('Chats — what the transcript says the agent is doing', () => {
     answer(emptyRunState());
   });
 
-  it('reads the pictures of a thread’s newest messages before its first frame, and draws each at its own size', async () => {
+  const sizesOf = (
+    images: Partial<LocalImageSize>[],
+  ): { images: LocalImageSize[] } => ({
+    images: images.map((image) => ({
+      path: '/tmp/shot.png',
+      width: null,
+      height: null,
+      refusal: null,
+      ...image,
+    })),
+  });
+
+  it('knows the size of a thread’s pictures before its first frame, and draws the text without waiting for the pictures', async () => {
+    let sizes: (answer: { images: LocalImageSize[] }) => void = () => undefined;
+    api.readLocalImageSizes.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          sizes = resolve;
+        }),
+    );
     let answer: (image: { mediaType: string; data: string }) => void = () =>
       undefined;
     api.readLocalImage.mockImplementation(
@@ -9110,21 +9202,31 @@ describe('Chats — what the transcript says the agent is doing', () => {
     expect(
       container.querySelector('[data-slot="thread-loading"]'),
     ).not.toBeNull();
+    expect(api.readLocalImage).not.toHaveBeenCalled();
 
-    await act(async () => {
-      answer({
-        mediaType: 'image/png',
-        data: 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=',
-      });
-    });
+    await act(async () => sizes(sizesOf([{ width: 300, height: 200 }])));
 
     expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
-    const image = container.querySelector<HTMLImageElement>(
-      'img[data-slot="markdown-image"]',
-    );
-    expect(image?.getAttribute('width')).toBe('300');
-    expect(image?.getAttribute('height')).toBe('200');
-    expect(image?.closest('[data-slot="picture-frame"]')).toBeNull();
+    expect(container.textContent).toContain('Here it is:');
+    const image = (): HTMLImageElement =>
+      container.querySelector('img[data-slot="markdown-image"]')!;
+    const box = (): (string | null)[] => [
+      image().className,
+      image().getAttribute('width'),
+      image().getAttribute('height'),
+    ];
+    const waiting = box();
+    expect(waiting.slice(1)).toEqual(['300', '200']);
+    expect(
+      container.querySelector('[data-slot="picture-place"]'),
+    ).not.toBeNull();
+
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=';
+    await act(async () => answer({ mediaType: 'image/png', data }));
+
+    expect(container.querySelector('[data-slot="picture-place"]')).toBeNull();
+    expect(image().src).toBe(`data:image/png;base64,${data}`);
+    expect(box()).toEqual(waiting);
     expect(api.readLocalImage).toHaveBeenCalledTimes(1);
   });
 
@@ -9136,7 +9238,7 @@ describe('Chats — what the transcript says the agent is doing', () => {
     const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
     api.listChats.mockResolvedValue([run1, run2]);
     const asked = msg(1, 'user', 'show me');
-    const shown = msg(2, 'assistant', 'Here: ![shot](/tmp/shot.png)');
+    const shown = msg(2, 'assistant', 'Here: ![shot](/tmp/landed.png)');
     api.listRunItems.mockResolvedValue([asked]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
@@ -9156,14 +9258,14 @@ describe('Chats — what the transcript says the agent is doing', () => {
   });
 
   it('says in one line which pictures of an opened thread are gone, and offers Retry for one the daemon did not answer', async () => {
-    api.readLocalImage.mockImplementation(({ path }: { path: string }) =>
-      Promise.reject(
-        new Error(
-          path === '/tmp/gone.png'
-            ? 'daemon GET /v1/chats/r1/image failed (404): {"code":"IMAGE_NOT_FOUND"}'
-            : 'daemon GET /v1/chats/r1/image failed: network',
-        ),
-      ),
+    api.readLocalImageSizes.mockResolvedValue(
+      sizesOf([
+        { path: '/tmp/gone.png', refusal: 'IMAGE_NOT_FOUND' },
+        { path: '/tmp/later.png', width: 300, height: 200 },
+      ]),
+    );
+    api.readLocalImage.mockRejectedValue(
+      new Error('daemon GET /v1/chats/r1/image failed: network'),
     );
     api.listRunItems.mockResolvedValue([
       msg(1, 'user', 'show me'),
@@ -9181,8 +9283,8 @@ describe('Chats — what the transcript says the agent is doing', () => {
     expect(later?.querySelector('button')).not.toBeNull();
   });
 
-  it('opens a busy thread once its pictures had their time, however many rows land meanwhile', async () => {
-    api.readLocalImage.mockImplementation(() => new Promise(() => {}));
+  it('opens a busy thread once its pictures’ sizes had their time, however many rows land meanwhile', async () => {
+    api.readLocalImageSizes.mockImplementation(() => new Promise(() => {}));
     api.listRunItems.mockResolvedValue([
       msg(1, 'user', 'show me'),
       msg(2, 'assistant', 'Here it is: ![shot](/tmp/shot.png)'),
@@ -12312,6 +12414,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12365,6 +12468,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12421,6 +12525,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12481,6 +12586,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12520,6 +12626,7 @@ describe('Chats team runs', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -12577,6 +12684,7 @@ describe('Chats team runs', () => {
       {
         slug: 'demo-duo',
         name: 'demo-duo',
+        shownName: 'demo-duo',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -13528,6 +13636,7 @@ describe('Chats composer memory & suggestions', () => {
   const reviewTeamSummary = {
     slug: 'review-team',
     name: 'Review team',
+    shownName: 'Review team',
     description: null,
     memberCount: 2,
     updatedAt: 'now',
@@ -14040,6 +14149,7 @@ describe('Chats composer memory & suggestions', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -14063,6 +14173,7 @@ describe('Chats composer memory & suggestions', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -15705,7 +15816,12 @@ describe('Chats — where a new chat starts, and with what', () => {
       kind === 'a team' ? teamApi.startTeamRun : api.createChat;
     const startElsewhere = (): typeof api.createChat =>
       kind === 'a team' ? api.createChat : teamApi.startTeamRun;
-    const DEV_TEAM = { slug: 'dev', name: 'Dev team', members: [] };
+    const DEV_TEAM = {
+      slug: 'dev',
+      name: 'Dev team',
+      shownName: 'Dev team',
+      members: [],
+    };
     const shop = aProject({ id: 'p1', name: 'Shop', folder: '/proj' });
     const billing = aProject({ id: 'p2', name: 'Billing', folder: '/billing' });
     const FOR_SHOP = kind === 'a team' ? 'Dev team in Shop' : 'Shop';
@@ -16286,7 +16402,7 @@ describe('Chats — where a new chat starts, and with what', () => {
 
   it('never hands a deleted team’s message to another agent by itself', async () => {
     teamApi.listTeams.mockResolvedValue([
-      { slug: 'dev', name: 'Dev team', members: [] },
+      { slug: 'dev', name: 'Dev team', shownName: 'Dev team', members: [] },
     ]);
     teamApi.startTeamRun.mockRejectedValueOnce(new Error('no such team'));
     stored.lastChatTarget = 'team:dev';
@@ -16379,7 +16495,7 @@ describe('Chats — where a new chat starts, and with what', () => {
 
   it('waits for the branch and stays put for a team run too', async () => {
     teamApi.listTeams.mockResolvedValue([
-      { slug: 'dev', name: 'Dev team', members: [] },
+      { slug: 'dev', name: 'Dev team', shownName: 'Dev team', members: [] },
     ]);
     stored.runConfigs = [setup({ target: 'team:dev', branch: 'dev' })];
     api.listChats.mockResolvedValue([
@@ -16486,6 +16602,29 @@ describe('Chats — where a new chat starts, and with what', () => {
         }),
       });
       expect(api.createChat).not.toHaveBeenCalled();
+    });
+
+    it('starts no second chat with it on a Retry over changed words, and keeps them', async () => {
+      agentLibraryApi.startSavedAgentRun.mockRejectedValueOnce(
+        new FetchError(new TypeError('Failed to fetch'), 'lost'),
+      );
+      const container = await mount(aClient());
+      await settle();
+      await settle();
+      await typeTask(container, 'hello');
+      await pressEnter(container);
+      await typeTask(container, 'hello in blue');
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('[data-slot="composer-retry"]')!
+          .click(),
+      );
+
+      expect(agentLibraryApi.startSavedAgentRun).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('textarea')!.value).toBe('hello in blue');
+      expect(container.textContent).toContain(
+        'Your first version may have arrived, so this one was not sent.',
+      );
     });
 
     it('keeps a project’s agent whose file does not load, and says so at Send', async () => {
@@ -17441,6 +17580,7 @@ describe('Chats queued messages', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -18594,6 +18734,7 @@ describe('Chats queued messages', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -20564,6 +20705,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 1,
         updatedAt: 'now',
@@ -20863,6 +21005,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -20965,6 +21108,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21110,6 +21254,7 @@ describe('Chats run composer chips', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21293,6 +21438,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21359,6 +21505,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21431,6 +21578,7 @@ describe('Chats queued messages — a team run', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -21613,6 +21761,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21685,6 +21834,7 @@ describe('Chats queued messages — a team run', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -21833,6 +21983,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -21986,6 +22137,7 @@ describe('Chats queued messages — a team run', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -24802,6 +24954,7 @@ describe('Chats skill autocomplete', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         agentCounts: [],
@@ -25223,10 +25376,11 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       ),
     ].filter((row) => row.textContent?.includes(text)).length;
 
+  let idle: ReturnType<typeof makeClient>;
   async function openIdleThread(): Promise<HTMLElement> {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
-    const { client } = makeClient();
-    const container = await mount(client);
+    idle = makeClient();
+    const container = await mount(idle.client);
     await clickRun(container, 'My chat');
     return container;
   }
@@ -25251,6 +25405,28 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await act(async () => send.land(msg(2, 'user', 'on a bad line')));
     expect(box(container).value).toBe('');
     expect(button(container, 'Sending…')).toBeNull();
+  });
+
+  it('frees the box while the answer is still out once the daemon shows it has the message, and the late loss says nothing', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'on a slow line');
+    await press(container, 'Send');
+    const taken = {
+      ...msg(2, 'user', 'on a slow line'),
+      payload: { text: 'on a slow line', clientMessageId: messageIds()[0] },
+    };
+    api.listRunItems.mockResolvedValue([taken]);
+    await act(async () => idle.emitItem(msg(2, 'user', 'on a slow line')));
+    expect(box(container).value).toBe('on a slow line');
+
+    await vi.waitFor(() => expect(box(container).value).toBe(''));
+    expect(button(container, 'Sending…')).toBeNull();
+    expect(drawnTimes(container, 'on a slow line')).toBe(1);
+
+    await act(async () => send.fail(lost()));
+    expect(container.textContent).not.toContain('still in the box');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
   });
 
   it('leaves what was typed after the press when the message is confirmed', async () => {
@@ -25280,6 +25456,343 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(ids).toHaveLength(2);
     expect(ids[1]).toBe(ids[0]);
     expect(box(container).value).toBe('');
+  });
+
+  const CHANGED =
+    'Your first version may have arrived, so this one was not sent.';
+
+  const pastePicture = async (container: HTMLElement): Promise<void> => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        files: [
+          new File([new Uint8Array([0x89, 0x50])], 'shot.png', {
+            type: 'image/png',
+          }),
+        ],
+      },
+    });
+    await act(async () => {
+      box(container).dispatchEvent(event);
+    });
+    await vi.waitFor(() =>
+      expect(button(container, 'Remove shot.png')).not.toBeNull(),
+    );
+  };
+
+  it.each([
+    ['words', (container: HTMLElement) => write(container, 'second wording')],
+    [
+      'pictures alone',
+      async (container: HTMLElement) => {
+        await press(container, 'Remove shot.png');
+        await pastePicture(container);
+      },
+    ],
+  ])(
+    'sends nothing on a Retry over changed %s: only Send makes them a second message',
+    async (_what, change) => {
+      const container = await openIdleThread();
+      await pastePicture(container);
+      await write(container, 'first wording');
+      api.sendChatMessage.mockRejectedValue(lost());
+      await press(container, 'Send');
+
+      await change(container);
+      const kept = box(container).value;
+      await act(async () => retry(container)!.click());
+
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(box(container).value).toBe(kept);
+      expect(button(container, 'Remove shot.png')).not.toBeNull();
+      expect(container.textContent).toContain(CHANGED);
+      expect(retry(container)).toBeNull();
+
+      api.sendChatMessage.mockResolvedValueOnce(msg(4, 'user', kept));
+      await press(container, 'Send');
+      expect(messageIds()).toHaveLength(2);
+      expect(messageIds()[1]).not.toBe(messageIds()[0]);
+      expect(box(container).value).toBe('');
+      expect(container.textContent).not.toContain('Your first version');
+    },
+  );
+
+  it.each([
+    ['words added to it, and a Retry over them', ' in test only', false, true],
+    ['words added to it alone', ' in test only', false, false],
+    ['another picture, and a Retry over it', '', true, true],
+  ])(
+    'leaves a changed message whole when the first one turns up late: %s',
+    async (_what, added, swapPicture, pressRetry) => {
+      const container = await openIdleThread();
+      await pastePicture(container);
+      await write(container, 'first wording');
+      api.sendChatMessage.mockRejectedValueOnce(lost());
+      await press(container, 'Send');
+      if (swapPicture) {
+        await press(container, 'Remove shot.png');
+        await pastePicture(container);
+      }
+      await write(container, `first wording${added}`);
+      if (pressRetry) {
+        await act(async () => retry(container)!.click());
+      }
+
+      api.listRunItems.mockResolvedValue([
+        {
+          ...msg(2, 'user', 'first wording'),
+          payload: {
+            text: 'first wording',
+            clientMessageId: messageIds()[0],
+          },
+        },
+      ]);
+      await act(async () => idle.emitItem(msg(2, 'user', 'first wording')));
+      await vi.waitFor(() =>
+        expect(drawnTimes(container, 'first wording')).toBe(1),
+      );
+      await vi.waitFor(() => expect(retry(container)).toBeNull());
+
+      expect(box(container).value).toBe(`first wording${added}`);
+      expect(button(container, 'Remove shot.png')).not.toBeNull();
+      expect(container.textContent).not.toContain('may have arrived');
+
+      api.sendChatMessage.mockResolvedValueOnce(
+        msg(4, 'user', `first wording${added}`),
+      );
+      await press(container, 'Send');
+      expect(messageIds()).toHaveLength(2);
+      expect(messageIds()[1]).not.toBe(messageIds()[0]);
+    },
+  );
+
+  it('leaves a message whose picture was replaced while it was on its way whole', async () => {
+    const container = await openIdleThread();
+    await pastePicture(container);
+    await write(container, 'first wording');
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await press(container, 'Send');
+    await press(container, 'Remove shot.png');
+    await pastePicture(container);
+
+    await act(async () => send.land(msg(2, 'user', 'first wording')));
+
+    expect(box(container).value).toBe('first wording');
+    expect(button(container, 'Remove shot.png')).not.toBeNull();
+    expect(button(container, 'Sending…')).toBeNull();
+  });
+
+  /** Two queued messages, the first sent at the turn's end with every answer lost. */
+  async function queueWithLostHead(): Promise<
+    ReturnType<typeof makeClient> & {
+      container: HTMLElement;
+      taken: ChatItem;
+      sentSince: () => { id: string; text: string }[];
+    }
+  > {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const made = makeClient();
+    const container = await mount(made.client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      made.emitRunStatus({
+        runId: 'r1',
+        status: 'running',
+        activity: 'thinking',
+      });
+      made.emitItem(msg(2, 'assistant', 'on it'));
+    });
+    for (const text of ['first wording', 'the next thing']) {
+      await write(container, text);
+      await enter(container);
+    }
+    api.sendChatMessage.mockRejectedValue(lost());
+    await act(async () => made.emitItem(terminal(3)));
+    await act(async () =>
+      made.emitRunStatus({ runId: 'r1', status: 'completed' }),
+    );
+    const tries = messageIds();
+    expect(new Set(tries).size).toBe(1);
+    api.sendChatMessage.mockResolvedValue(msg(6, 'user', 'the next thing'));
+    return {
+      ...made,
+      container,
+      taken: {
+        ...msg(4, 'user', 'first wording'),
+        payload: { text: 'first wording', clientMessageId: tries[0] },
+      },
+      sentSince: () =>
+        api.sendChatMessage.mock.calls.slice(tries.length).map(([request]) => {
+          const { clientMessageId, text } = (
+            request as {
+              sendMessageDto: { clientMessageId: string; text: string };
+            }
+          ).sendMessageDto;
+          return { id: clientMessageId, text };
+        }),
+    };
+  }
+
+  const queueEditor = (container: HTMLElement): HTMLTextAreaElement | null =>
+    container.querySelector('[data-slot="queued-rows"] textarea');
+
+  async function rewriteFirstQueued(container: HTMLElement): Promise<void> {
+    await press(container, 'Edit queued message 1');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(queueEditor(container), 'second wording');
+      queueEditor(container)!.dispatchEvent(
+        new Event('input', { bubbles: true }),
+      );
+    });
+  }
+
+  it.each([
+    ['is saved, and the turn ends after that', 'Save', 'after'],
+    ['is saved, and the turn ended before that', 'Save', 'before'],
+    ['is called off, and the turn ended before that', 'Cancel', 'before'],
+    ['is saved, and a reconnect read both back at once', 'Save', 'offline'],
+  ])(
+    'keeps an open editor of a queued message whose first wording turns up late: it %s',
+    async (_how, closes, turnEnds) => {
+      const {
+        container,
+        taken,
+        sentSince,
+        emitItem,
+        fireDisconnect,
+        fireReconnect,
+      } = await queueWithLostHead();
+      await rewriteFirstQueued(container);
+      const endTurn = (): Promise<void> =>
+        act(async () => emitItem(terminal(5)));
+      if (turnEnds === 'offline') {
+        api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
+        api.listRunItems.mockResolvedValue([taken, terminal(5)]);
+        await act(async () => fireDisconnect());
+        await act(async () => fireReconnect());
+      } else {
+        await act(async () => emitItem(taken));
+      }
+      if (turnEnds === 'before') {
+        await endTurn();
+      }
+
+      expect(queueEditor(container)?.value).toBe('second wording');
+      await act(async () =>
+        [...container.querySelectorAll('button')]
+          .find((candidate) => candidate.textContent === closes)!
+          .click(),
+      );
+      if (turnEnds === 'after') {
+        await endTurn();
+      }
+
+      if (closes === 'Save') {
+        expect(queueText(container)).toContain('second wording');
+        expect(queueText(container)).toContain(
+          'Your first version was already delivered.',
+        );
+      } else {
+        expect(container.querySelector('[data-slot="queued-rows"]')).toBeNull();
+      }
+      expect(sentSince().map(({ text }) => text)).toEqual(['the next thing']);
+    },
+  );
+
+  it.each([
+    ['is being rewritten', true],
+    ['is not being rewritten', false],
+  ])(
+    'holds the next message while the turn of the one a reconnect confirmed still runs: that one %s',
+    async (_how, rewritten) => {
+      const {
+        container,
+        taken,
+        sentSince,
+        emitItem,
+        fireDisconnect,
+        fireReconnect,
+      } = await queueWithLostHead();
+      if (rewritten) {
+        await rewriteFirstQueued(container);
+      }
+      const running = [{ ...run1, status: 'running' as const }];
+      api.listChats.mockImplementation(({ runId }: { runId?: string }) =>
+        runId === undefined ? new Promise(() => {}) : Promise.resolve(running),
+      );
+      api.listRunItems.mockResolvedValue([taken, msg(5, 'assistant', 'busy')]);
+      await act(async () => fireDisconnect());
+      await act(async () => fireReconnect());
+      expect(sentSince()).toEqual([]);
+
+      await act(async () => emitItem(terminal(6)));
+      expect(sentSince().map(({ text }) => text)).toEqual(['the next thing']);
+    },
+  );
+
+  it('repeats the first message under its id once the change is taken back', async () => {
+    const container = await openIdleThread();
+    await write(container, 'first wording');
+    api.sendChatMessage.mockRejectedValueOnce(lost());
+    await press(container, 'Send');
+    await write(container, 'second wording');
+    await act(async () => retry(container)!.click());
+
+    await write(container, 'first wording');
+    api.sendChatMessage.mockResolvedValueOnce(msg(2, 'user', 'first wording'));
+    await press(container, 'Send');
+
+    expect(new Set(messageIds()).size).toBe(1);
+    expect(box(container).value).toBe('');
+  });
+
+  it('keeps a retried message’s id when it is rewritten in the queue it went to', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await write(container, 'first wording');
+    api.sendChatMessage.mockRejectedValueOnce(lost());
+    await press(container, 'Send');
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
+      emitItem(msg(3, 'assistant', 'on it'));
+    });
+    await act(async () => retry(container)!.click());
+    expect(queueText(container)).toContain('first wording');
+
+    await press(container, 'Edit queued message 1');
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '[data-slot="queued-rows"] textarea',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'second wording');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () =>
+      [...container.querySelectorAll('button')]
+        .find((candidate) => candidate.textContent === 'Save')!
+        .click(),
+    );
+    api.sendChatMessage.mockRejectedValueOnce(
+      new Error(
+        'daemon POST /v1/chats/r1/messages failed (409): {"statusCode":409,"code":"CLIENT_MESSAGE_ID_CONFLICT","message":"used"}',
+      ),
+    );
+    await act(async () => emitItem(terminal(4)));
+
+    expect(messageIds()).toHaveLength(2);
+    expect(messageIds()[1]).toBe(messageIds()[0]);
+    expect(queueText(container)).toContain('second wording');
+    expect(queueText(container)).toContain(
+      'Your first version was already delivered.',
+    );
   });
 
   it('does not read as working when a Retry is answered with a message the daemon already ran, and sends the next message straight in', async () => {
@@ -25366,6 +25879,46 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     );
     expect(queueText(container)).not.toContain('queued');
     expect(messageIds()).toHaveLength(3 + LOST_ANSWER_RESENDS);
+  });
+
+  it('takes a queued message and its error off the screen once the thread shows it was delivered, and keeps the one that was not', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
+      emitItem(msg(2, 'user', 'typed on the Mac'));
+    });
+    await write(container, 'taken by the Mac');
+    await press(container, 'Queue');
+    await write(container, 'still waiting');
+    await press(container, 'Queue');
+    api.sendChatMessage.mockRejectedValue(lost());
+    await act(async () => emitItem(terminal(3)));
+    await vi.waitFor(() =>
+      expect(messageIds()).toHaveLength(1 + LOST_ANSWER_RESENDS),
+    );
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('still in the queue'),
+    );
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'running', activity: 'thinking' });
+      emitItem({
+        ...msg(4, 'user', 'taken by the Mac'),
+        payload: {
+          text: 'taken by the Mac',
+          clientMessageId: messageIds()[0],
+        },
+      });
+    });
+
+    expect(queueText(container)).not.toContain('taken by the Mac');
+    expect(drawnTimes(container, 'taken by the Mac')).toBe(1);
+    expect(container.textContent).not.toContain('still in the queue');
+    expect(queueText(container)).toContain('still waiting');
+    expect(messageIds()).toHaveLength(1 + LOST_ANSWER_RESENDS);
   });
 
   it('keeps Stop on a Retry while the turn the lost press started is still running, and queues the next message', async () => {
@@ -25917,6 +26470,33 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     },
   );
 
+  it('starts a chat from a paired device in a folder it may not read yet, unstamped', async () => {
+    const { client } = makeClient();
+    const container = await mount(client);
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      status: 'pending',
+    });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'start here'));
+    vi.spyOn(window.geniro, 'getGitStamp').mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: 'geniro:getGitStamp',
+        reason: 'no',
+      }),
+    );
+    await write(container, 'start here');
+
+    await press(container, 'Send');
+
+    expect(api.createChat).toHaveBeenCalledTimes(1);
+    expect(
+      (api.createChat.mock.calls[0]![0] as { createChatDto: object })
+        .createChatDto,
+    ).not.toHaveProperty('startSha');
+  });
+
   it('asks under a new id once the new chat’s own settings change after a lost press', async () => {
     const container = await loseFirstPress();
     api.createChat.mockResolvedValue({
@@ -25983,6 +26563,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -26056,6 +26637,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       {
         slug: 'review-team',
         name: 'Review team',
+        shownName: 'Review team',
         description: null,
         memberCount: 2,
         updatedAt: 'now',
@@ -26086,6 +26668,48 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(runIds).toHaveLength(2);
     expect(runIds[1]).toBe(runIds[0]);
     expect(box(container).value).toBe('');
+  });
+
+  it('starts no team on a Retry over changed words, whether or not the first ones did, until Send', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'review-team',
+        name: 'Review team',
+        shownName: 'Review team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await pickMenuRow(container, targetTrigger(container), 'Review team');
+    const started: ChatRun = {
+      ...run1,
+      id: 'w9',
+      agentKind: null,
+      teamId: 'review-team',
+    };
+    teamApi.startTeamRun
+      .mockRejectedValueOnce(lost())
+      .mockResolvedValue(started);
+    await write(container, 'build it');
+    await press(container, 'Start run');
+    await write(container, 'build it in blue');
+    await act(async () => retry(container)!.click());
+
+    expect(teamApi.startTeamRun).toHaveBeenCalledTimes(1);
+    expect(box(container).value).toBe('build it in blue');
+    expect(container.textContent).toContain(CHANGED);
+    expect(retry(container)).toBeNull();
+
+    await press(container, 'Start run');
+    const runIds = teamApi.startTeamRun.mock.calls.map(
+      ([request]) =>
+        (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
+    );
+    expect(runIds).toHaveLength(2);
+    expect(runIds[1]).not.toBe(runIds[0]);
   });
 
   describe('while the thread cannot draw it yet', () => {
@@ -26366,6 +26990,7 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
         {
           slug: 'review-team',
           name: 'Review team',
+          shownName: 'Review team',
           description: null,
           memberCount: 2,
           updatedAt: 'now',
@@ -33375,7 +34000,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
   it('opens the review screen from the Changes row of a phone’s Details', async () => {
     stubNarrowMatchMedia(true);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       changes: [
         {
           path: 'src/a.ts',
@@ -33392,7 +34017,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       upstreamBase: null,
       baseSha: null,
       pullRequest: null,
-    }));
+    });
     api.listChats.mockResolvedValue([
       { ...run1, cwd: '/proj', startSha: 'e'.repeat(40) },
     ]);
@@ -33412,7 +34037,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
   it('closes the review screen when another screen is chosen, so it never stands over that screen', async () => {
     stubNarrowMatchMedia(true);
-    window.geniro.getChangesSince = vi.fn(async () => ({
+    window.geniro.getThreadChanges = holding({
       changes: [
         {
           path: 'src/a.ts',
@@ -33429,7 +34054,7 @@ describe('Chats — the phone layout (narrow viewport)', () => {
       upstreamBase: null,
       baseSha: null,
       pullRequest: null,
-    }));
+    });
     api.listChats.mockResolvedValue([
       { ...run1, cwd: '/proj', startSha: 'e'.repeat(40) },
     ]);
@@ -35593,8 +36218,8 @@ describe('Chats — searching every chat', () => {
     });
   }
 
-  /** Open the dialog with the shortcut, search, and press the first hit. */
-  async function pickHit(): Promise<void> {
+  /** Open the dialog with the shortcut and search. */
+  async function searchHits(): Promise<void> {
     await openSearch();
     const field = document.querySelector<HTMLInputElement>(
       'input[aria-label="Search all chats"]',
@@ -35605,6 +36230,11 @@ describe('Chats — searching every chat', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(400);
     });
+  }
+
+  /** Search and press the first hit. */
+  async function pickHit(): Promise<void> {
+    await searchHits();
     const hit = [
       ...document.querySelectorAll<HTMLButtonElement>('button'),
     ].find((button) =>
@@ -35621,6 +36251,30 @@ describe('Chats — searching every chat', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('names a team by its full name, as a hit does not say the project', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'dev-shop',
+        name: 'Dev Team · Shop',
+        shownName: 'Dev Team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    api.searchAllChats.mockResolvedValue({
+      hits: [hitIn('r9', 12)],
+      partialReason: null,
+      runs: [{ ...run1, id: 'r9', title: null, teamId: 'dev-shop' }],
+    });
+    await mountShown();
+    await searchHits();
+
+    expect(
+      document.querySelector('[data-slot="search-hit-title"]')?.textContent,
+    ).toBe('Dev Team · Shop');
   });
 
   it('opens the hit’s chat and fetches the window around it once it loads', async () => {

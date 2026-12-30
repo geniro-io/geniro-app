@@ -10,7 +10,10 @@ import {
   parseJsonColumn,
 } from '../../agents/utils/json-util';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
-import { foldTaskLists } from '../../agents/utils/task-list-fold';
+import {
+  foldTaskLists,
+  readTaskAnnouncement,
+} from '../../agents/utils/task-list-fold';
 import { TriggerThreadDao } from '../dao/trigger-thread.dao';
 import type { TriggerMessage } from '../entity/trigger-message.entity';
 import type { TriggerThread } from '../entity/trigger-thread.entity';
@@ -344,9 +347,13 @@ export class TriggerPresenceService implements OnModuleDestroy {
       : [];
   }
 
-  /** The lead's own list as it moved between two rows, without what was done before them; empty when it did not move. */
+  /**
+   * The lead's own list as it moved between two rows, without what was done
+   * before them; empty when it did not move. A step carried over keeps the name
+   * an earlier turn gave it, so none named up to the last private one is here.
+   */
   private async stepsOf(
-    { runId }: TriggerThread,
+    { runId, privateSeq }: TriggerThread,
     after: number,
     through: number,
   ): Promise<ProgressStep[]> {
@@ -377,8 +384,15 @@ export class TriggerPresenceService implements OnModuleDestroy {
         .filter(({ status }) => status === 'completed')
         .map(({ id, title }) => JSON.stringify([id, title])),
     );
+    const unshown = new Set(
+      rows
+        .filter(({ seq }) => seq <= privateSeq)
+        .flatMap(({ payload }) => readTaskAnnouncement(payload)?.tasks ?? [])
+        .map(({ title }) => title),
+    );
     return listAt(Infinity).flatMap(({ id, title, status }) =>
       title === null ||
+      unshown.has(title) ||
       (status === 'completed' && doneBefore.has(JSON.stringify([id, title])))
         ? []
         : [

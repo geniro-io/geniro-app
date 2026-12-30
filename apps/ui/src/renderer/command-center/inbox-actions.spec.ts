@@ -113,12 +113,30 @@ describe('inboxActionsOf', () => {
 describe('inboxActionsOf on a phone', () => {
   it.each<ActionCase>([
     {
-      name: 'a finished chat: Archive and Hide wait in ⋯',
+      name: 'a finished chat: Archive stands by Reply, the way into the chat waits in ⋯',
       state: card('finished'),
       expected: {
         primary: 'reply',
+        row: ['archive'],
+        more: ['dismiss', 'go-to-thread'],
+      },
+    },
+    {
+      name: 'a decision: the same row as a finished chat',
+      state: card('decision'),
+      expected: {
+        primary: 'reply',
+        row: ['archive'],
+        more: ['dismiss', 'go-to-thread'],
+      },
+    },
+    {
+      name: 'a reply that did not go out: nothing to archive, so the way into the chat stays',
+      state: card('unsent'),
+      expected: {
+        primary: 'reply',
         row: ['go-to-thread'],
-        more: ['archive', 'dismiss'],
+        more: ['dismiss'],
       },
     },
     {
@@ -141,5 +159,21 @@ describe('inboxActionsOf on a phone', () => {
     },
   ])('$name', ({ state, expected }) => {
     expect(inboxActionsOf(state, ALL, true)).toEqual(expected);
+  });
+
+  it('gives a failed chat that cannot be run again the row of a finished one', () => {
+    expect(
+      inboxActionsOf(card('failed'), allow({ retry: false }), true),
+    ).toEqual({
+      primary: 'reply',
+      row: ['archive'],
+      more: ['dismiss', 'go-to-thread'],
+    });
+  });
+
+  it('keeps the way into a chat that cannot be archived on the row', () => {
+    expect(
+      inboxActionsOf(card('finished'), allow({ archive: false }), true),
+    ).toEqual({ primary: 'reply', row: ['go-to-thread'], more: ['dismiss'] });
   });
 });

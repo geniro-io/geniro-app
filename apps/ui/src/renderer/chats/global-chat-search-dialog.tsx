@@ -122,7 +122,7 @@ export function GlobalChatSearchDialog({
   open: boolean;
   chatApi: ChatsApi;
   embeddingsApi: SearchApi | null;
-  /** Team slug → its name, as the chat list labels a team run. */
+  /** Team slug → its own name in full: a hit does not say its project. */
   teamNames: ReadonlyMap<string, string>;
   /** A thread's state as the chat list's row reads it. */
   statusOf: (run: ChatSearchThread) => RunStatusKind;

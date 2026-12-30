@@ -16,7 +16,6 @@ import {
   SaveSlackTokensDto,
   SlackChannelsDto,
   SlackCodeDto,
-  SlackSignOutDto,
   SlackStatusDto,
 } from '../dto/slack.dto';
 import { SlackCompanyService } from '../services/slack-company.service';
@@ -77,13 +76,13 @@ export class SlackController {
     return this.status();
   }
 
-  /** Slack did not say that its tool is signed out: ask it again, or go on without its word. */
+  /** Slack did not say that its tool is signed out: ask it again now. */
   @Post('setup/sign-out')
   @HttpCode(200)
-  @ApiOperation({ operationId: 'settleSlackSignOut' })
+  @ApiOperation({ operationId: 'retrySlackSignOut' })
   @ZodResponse({ status: 200, type: SlackStatusDto })
-  settleSignOut(@Body() { again }: SlackSignOutDto): Promise<SlackStatus> {
-    this.setup.settleSignOut(again);
+  retrySignOut(): Promise<SlackStatus> {
+    this.setup.retrySignOut();
     return this.status();
   }
 

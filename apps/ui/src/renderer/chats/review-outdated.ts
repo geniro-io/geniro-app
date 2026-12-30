@@ -94,7 +94,7 @@ export async function isOutdated(
   const inDiff = standingInDiff(
     comment,
     file.change,
-    parseFileDiff(file.change.diff),
+    parseFileDiff(file.change.diff ?? null),
   );
   const standing =
     inDiff === 'unchecked' && readFileLines !== undefined

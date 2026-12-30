@@ -36,7 +36,7 @@ export type SlackSetupApi = Pick<
   SlackApi,
   | 'startSlackSetup'
   | 'finishSlackSetup'
-  | 'settleSlackSignOut'
+  | 'retrySlackSignOut'
   | 'cancelSlackSetup'
 >;
 
@@ -113,11 +113,8 @@ export function SlackOneCommand({
   };
   const cancel = (): Promise<void> =>
     ask(() => api.cancelSlackSetup(), setFailure);
-  const settle = (again: boolean): Promise<void> =>
-    ask(
-      () => api.settleSlackSignOut({ slackSignOutDto: { again } }),
-      setFailure,
-    );
+  const retry = (): Promise<void> =>
+    ask(() => api.retrySlackSignOut(), setFailure);
   const submit = async (pasted: string): Promise<void> => {
     if (waiting && pasted.trim() !== '') {
       await ask(
@@ -303,18 +300,9 @@ export function SlackOneCommand({
         refusal={refusal}
         actions={
           making ? undefined : unrevoked ? (
-            <>
-              <Button type="button" size="sm" onClick={() => void settle(true)}>
-                Try again
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => void settle(false)}>
-                Delete it and go on
-              </Button>
-            </>
+            <Button type="button" size="sm" onClick={() => void retry()}>
+              Try again
+            </Button>
           ) : (
             <>
               {appUrl === null ? null : (
@@ -342,7 +330,7 @@ export function SlackOneCommand({
           : making
             ? 'Geniro is finishing this with Slack. You can leave this page.'
             : unrevoked
-              ? 'Slack did not confirm that its tool is signed out, so nothing is connected yet. Only the tool can end its sign-in: press Try again, or leave it to Geniro, which asks every minute for 15 minutes and then deletes the only copy of the sign-in.'
+              ? `Slack did not confirm that its tool is signed out, so the bot is not connected. Press Try again, or leave it to Geniro: it asks every minute for 15 minutes, then deletes the sign-in, the only copy there is.${appUrl === null ? '' : ' After that, connect the app that was made under Use an app I have.'}`
               : waiting
                 ? 'The command works for 15 minutes.'
                 : 'Takes about a minute. If an admin approves apps in your Slack, the request goes to them.'}

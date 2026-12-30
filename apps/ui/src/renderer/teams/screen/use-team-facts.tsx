@@ -11,7 +11,7 @@ import { useAppCommitAttribution } from '../../components/use-app-commit-attribu
 import { useAppLessonsMode } from '../../components/use-app-lessons-mode';
 import {
   type ProjectTargetRef,
-  useProjectRefs,
+  useProjectRefsRead,
 } from '../../projects/use-projects';
 import type { StatsPeriodId } from '../../stats/use-stats';
 import type { MemberView } from '../member-sheet';
@@ -134,7 +134,8 @@ export function useTeamFacts({
   );
   const basedTeams = useBasedTeams(started ? api : null, teamPlaces);
   const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
-  const projects = useProjectRefs(apis, client) ?? NO_PROJECTS;
+  const projectsRead = useProjectRefsRead(apis, client);
+  const projects = projectsRead.projects ?? NO_PROJECTS;
   const projectColors = useProjectColors(projects);
   useEffect(() => {
     if (section !== 'memory') {
@@ -164,6 +165,7 @@ export function useTeamFacts({
     setLeadAsked,
     savedAgents,
     projects,
+    projectsRead,
     leadAsked,
     removing,
     teamPlaces,

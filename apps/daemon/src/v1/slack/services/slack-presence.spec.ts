@@ -66,6 +66,16 @@ async function steps(
   built.bus.publish({ runId, item: { kind: 'task_list' } } as never);
 }
 
+/** The agent moves single steps of its list; one it only moves is not named again. */
+async function moveSteps(
+  built: Daemon,
+  runId: string,
+  tasks: { id: string; title?: string; status: string }[],
+): Promise<void> {
+  await row(runId, 'task_list', { mode: 'patch', tasks });
+  built.bus.publish({ runId, item: { kind: 'task_list' } } as never);
+}
+
 /** The owner's second message to a chat at work, once the agent's own row of it stands. */
 async function writeOn(
   runId: string,
@@ -298,6 +308,119 @@ describe('the steps of a long task', () => {
     await status(ts, 'active');
     expect(shownIn(ts).join()).not.toContain('salaries');
   });
+
+  it('goes on with the steps of the turn before when both were asked for in Slack', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    await moveSteps(built, runId, [
+      { id: '1', title: 'Read the code', status: 'completed' },
+      { id: '2', title: 'Write the test', status: 'pending' },
+    ]);
+    await answer(built, runId, 'Shall I go on?');
+    await status(ts, 'active');
+    await writeOn(runId, ts, 'yes');
+    await pass(PROGRESS_EVERY_MS);
+    await moveSteps(built, runId, [{ id: '2', status: 'in_progress' }]);
+    await vi.waitFor(() => {
+      expect(progressIn(ts).at(-1)?.shown).toBe('▸ Write the test');
+    });
+  });
+
+  it('names no step an earlier private turn left open, moved or listed again', async () => {
+    const built = await ready();
+    const { runId, ts } = await chatFromSlack(built);
+    await answer(built, runId, 'Login done');
+    await status(ts, 'active');
+    await writeInGeniro(runId, 'a private matter');
+    await moveSteps(built, runId, [
+      { id: '1', title: 'Read the salaries', status: 'pending' },
+    ]);
+    await answer(built, runId, 'They are these');
+    await quiet();
+
+    await writeOn(runId, ts);
+    await pass(PROGRESS_EVERY_MS);
+    await moveSteps(built, runId, [
+      { id: '1', status: 'in_progress' },
+      { id: '2', title: 'Fix the logout', status: 'pending' },
+    ]);
+    await vi.waitFor(() => {
+      expect(progressIn(ts).at(-1)?.shown).toBe('☐ Fix the logout');
+    });
+    await pass(PROGRESS_EVERY_MS);
+    await steps(built, runId, {
+      'Read the salaries': 'completed',
+      'Fix the logout': 'in_progress',
+    });
+    await pass(PROGRESS_EVERY_MS);
+    await vi.waitFor(() => {
+      expect(progressIn(ts).at(-1)?.shown).toBe('▸ Fix the logout');
+    });
+    await answer(built, runId, 'Logout done');
+    await said('Logout done');
+    await quiet();
+    expect(
+      JSON.stringify([...slack.edits.values(), slack.messages]),
+    ).not.toContain('salaries');
+  });
+
+  it.each([
+    { by: 'a message', sign: true },
+    { by: 'a message', sign: false },
+    { by: 'an answer', sign: true },
+    { by: 'an answer', sign: false },
+  ])(
+    'takes them away at $by from Geniro, though the agent moves no step after it (Slack shows a sign of work: $sign)',
+    async ({ by, sign }) => {
+      const built = await ready();
+      if (!sign) {
+        slack.refusals.set('agents.sessions.setStatus', 'feature_disabled');
+      }
+      const { ts } = slack.write(OWNER, 'fix the login');
+      const [start] = await vi.waitFor(async () => {
+        const due = await built.chats.due();
+        expect(due).toHaveLength(1);
+        return due;
+      });
+      const { runId } = await built.chats.start(start!.startId, {
+        branch: 'geniro/x',
+      });
+      const asked = by === 'an answer' ? await question(built, runId) : null;
+      if (asked !== null) {
+        await said('Which database?');
+      }
+      await quiet();
+      await pass(PROGRESS_EVERY_MS);
+      await steps(built, runId, { 'Read the code': 'in_progress' });
+      await said('Read the code');
+      await pass(PROGRESS_EVERY_MS);
+
+      if (asked === null) {
+        await writeInGeniro(runId, 'and look at the salaries');
+        built.bus.publish({
+          runId,
+          item: { kind: 'message', role: 'user' },
+        } as never);
+      } else {
+        // The card is announced as gone before the row of its answer stands.
+        built.approvals.resolve(runId, asked.requestId, true, 'SQLite');
+        announce(built, runId);
+        await quiet();
+        await verdict(runId, asked.requestId, 'SQLite');
+        built.bus.publish({
+          runId,
+          item: { kind: 'approval_verdict', role: null },
+        } as never);
+      }
+      await pass(PROGRESS_EVERY_MS);
+      await vi.waitFor(() => {
+        expect(shownIn(ts).join()).not.toContain('Read the code');
+      });
+      expect(progressIn(ts).map(({ shown }) => shown)).toEqual(
+        sign ? [] : [expect.stringContaining('Working…')],
+      );
+    },
+  );
 
   it('says again that it works before Slack puts the sign out', async () => {
     const built = await ready();

@@ -4,6 +4,7 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
+import type { AccountConnectionsListService } from '../services/account-connections-list.service';
 import type { McpDiscoveryService } from '../services/mcp-discovery.service';
 import type { McpOAuthService } from '../services/mcp-oauth.service';
 import type { McpRegistryService } from '../services/mcp-registry.service';
@@ -16,6 +17,7 @@ describe('McpRegistryController', () => {
       { check } as unknown as McpRegistryService,
       {} as McpDiscoveryService,
       {} as McpOAuthService,
+      {} as AccountConnectionsListService,
     );
 
     await controller.check('global', 'linear');

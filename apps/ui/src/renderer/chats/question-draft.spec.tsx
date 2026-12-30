@@ -45,6 +45,7 @@ interface CardOptions {
   requestId?: string;
   questions?: unknown;
   verdict?: boolean | null;
+  answer?: string;
   expired?: boolean;
   onRespond?: React.ComponentProps<
     typeof ApprovalCardModule.ApprovalCard
@@ -125,6 +126,7 @@ async function startApp(): Promise<AppSession> {
                 key: card.relayedAs ?? card.requestId ?? 'req-1',
                 ...requestOf(card),
                 verdict: card.verdict ?? null,
+                answer: card.answer ?? null,
                 expired: card.expired ?? false,
                 onRespond: card.onRespond ?? vi.fn(),
                 onSendAsMessage: card.onSendAsMessage,
@@ -561,6 +563,36 @@ describe('the answer a closed question card still holds', () => {
       );
     });
     expect(sendButton(el)).toBeUndefined();
+  });
+
+  it('is still offered on one card after another drew the first version as answered, once it was changed since', async () => {
+    const app = await startApp();
+    const lose = (): Promise<void> => Promise.reject(new Error('lost'));
+    const el = app.show({ questions: COLOUR, onRespond: lose });
+    await type(app, el, 'blue');
+    await press(app, controlOf(el, 'Send answer'));
+    await type(app, el, 'dark blue');
+
+    app.show({
+      questions: COLOUR,
+      relayedAs: 'manager-request',
+      verdict: true,
+      answer: 'blue',
+    });
+    const closed = {
+      questions: COLOUR,
+      expired: true,
+      onSendAsMessage: vi.fn(),
+    };
+    expect(sendButton(app.show(closed))).toBeDefined();
+    expect(el.textContent).toContain('dark blue');
+
+    app.show({
+      questions: COLOUR,
+      relayedAs: 'manager-request',
+      verdict: false,
+    });
+    expect(sendButton(app.show(closed))).toBeUndefined();
   });
 
   it('is not offered on an answered card, one with a secret question, or one that holds no answer', async () => {

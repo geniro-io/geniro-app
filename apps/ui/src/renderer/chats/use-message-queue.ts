@@ -24,6 +24,7 @@ import {
   type RestoredQueueState,
   writeStoredQueueState,
 } from './queued-message-store';
+import { useHeldQueues } from './use-held-queues';
 
 /**
  * Backoff for a queued send that hits RUN_BUSY. The run's terminal item is
@@ -563,6 +564,7 @@ export function useMessageQueue({
     (runId: string, status: RunDto['status'] | null): boolean => {
       stoppingRef.current.delete(runId);
       refusedByTurnRef.current.delete(runId);
+      holdForEditor(runId, false);
       settlesRef.current.set(runId, (settlesRef.current.get(runId) ?? 0) + 1);
       return settleReleasesQueue(status) || owedAfterStop(runId);
     },
@@ -663,7 +665,30 @@ export function useMessageQueue({
   );
 
   /** The row whose words are being rewritten in the strip right now. */
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, showEditing] = useState<string | null>(null);
+  const editingRef = useRef<string | null>(null);
+  /** Runs whose next message was due while its editor was open: it goes once that closes. */
+  const {
+    now: heldByEditorRef,
+    shown: heldByEditor,
+    hold: holdForEditor,
+  } = useHeldQueues();
+  const setEditingId = useLatestCallback((id: string | null): void => {
+    editingRef.current = id;
+    showEditing(id);
+    if (id !== null) {
+      return;
+    }
+    const { activeRunId, agentBusy } = handlersRef.current;
+    for (const runId of [...heldByEditorRef.current]) {
+      holdForEditor(runId, false);
+      if (runId !== activeRunId()) {
+        void goOnIfSettled(runId);
+      } else if (agentBusy?.() !== true) {
+        void drain(runId);
+      }
+    }
+  }, []);
 
   /**
    * Rows whose message the open thread already shows leave the queue: the
@@ -715,6 +740,10 @@ export function useMessageQueue({
         endedMidSendRef.current.add(runId);
         return;
       }
+      if (next.id === editingRef.current) {
+        holdForEditor(runId, true);
+        return;
+      }
       // The pause, gated HERE rather than at every place a drain is fired from —
       // a gate per caller is one missed edit away from a paused queue that
       // empties itself on reconnect. Send-now does not come through here: that
@@ -753,6 +782,10 @@ export function useMessageQueue({
           if (threadText(current) !== null) {
             sent = true;
             repeated = true;
+            return;
+          }
+          if (current.id === editingRef.current) {
+            holdForEditor(runId, true);
             return;
           }
           const signInChanges = signInChangesRef.current;
@@ -939,7 +972,9 @@ export function useMessageQueue({
       return;
     }
     const fresh = randomId();
-    setQueues((prev) => ({
+    const rewrite = (
+      prev: Record<string, QueuedMessage[]>,
+    ): Record<string, QueuedMessage[]> => ({
       ...prev,
       [runId]: (prev[runId] ?? []).map((message) =>
         message.id === id
@@ -953,7 +988,10 @@ export function useMessageQueue({
             }
           : message,
       ),
-    }));
+    });
+    // At once: the editor closing right after may send the message.
+    queuesRef.current = rewrite(queuesRef.current);
+    setQueues(rewrite);
   }, []);
 
   /**
@@ -1278,6 +1316,7 @@ export function useMessageQueue({
     leaveShown,
     editingId,
     setEditingId,
+    heldByEditor,
     edit,
     remove,
     forgetRun,

@@ -990,6 +990,88 @@ describe('useMessageQueue drain', () => {
   });
 });
 
+describe('useMessageQueue: a message whose editor was open when its turn came', () => {
+  const heldByEditor = async (
+    more: Partial<MessageQueueHandlers> = {},
+  ): Promise<{
+    queue: ReturnType<typeof mount>;
+    send: ReturnType<typeof vi.fn>;
+  }> => {
+    const queue = mount();
+    const send = vi.fn(() => Promise.resolve());
+    queue.current.handlersRef.current = { ...handlersSending(send), ...more };
+    let id = '';
+    act(() => {
+      id = queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+    act(() => queue.current.setEditingId(id));
+    queue.current.releasedBy('run-1', 'completed');
+    await act(() => queue.current.drain('run-1'));
+    expect(send).not.toHaveBeenCalled();
+    return { queue, send };
+  };
+
+  it('waits for the end of a turn that runs by the time the editor closes', async () => {
+    let busyNow = true;
+    const { queue, send } = await heldByEditor({ agentBusy: () => busyNow });
+
+    await act(async () => queue.current.setEditingId(null));
+    expect(send).not.toHaveBeenCalled();
+
+    busyNow = false;
+    await act(() => queue.current.drain('run-1'));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays queued when a later turn was stopped before the editor closed', async () => {
+    const { queue, send } = await heldByEditor();
+    queue.current.stopPressed('run-1');
+    expect(queue.current.releasedBy('run-1', 'cancelled')).toBe(false);
+
+    await act(async () => queue.current.setEditingId(null));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('goes out once the thread is left with the editor open, when nothing runs there', async () => {
+    let open = 'run-1';
+    const { queue, send } = await heldByEditor({
+      activeRunId: () => open,
+      statusOnDaemon: () => Promise.resolve('completed' as const),
+    });
+
+    open = 'run-2';
+    await act(async () => queue.current.setEditingId(null));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not sent by a drain that was rechecking the busy thread when the editor opened', async () => {
+    vi.useFakeTimers();
+    const queue = mount();
+    const send = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(busy('busy'))
+      .mockResolvedValue(undefined);
+    queue.current.handlersRef.current = handlersSending(send);
+    let id = '';
+    act(() => {
+      id = queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+    const drained = queue.current.drain('run-1');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    act(() => queue.current.setEditingId(id));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    await act(() => drained);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await act(async () => queue.current.setEditingId(null));
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('useMessageQueue after a Stop', () => {
   const sending = (
     send: MessageQueueHandlers['send'],

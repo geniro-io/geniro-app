@@ -42,7 +42,7 @@ export function TaskMissing({
   const body =
     failure !== null ? (
       <LoadFailed
-        className="py-[96px]"
+        className="h-auto py-[96px]"
         what={`this ${what}`}
         message={failure}
         onRetry={onRetry}

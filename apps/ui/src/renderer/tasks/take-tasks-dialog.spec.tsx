@@ -280,6 +280,26 @@ describe('the Take tasks window', () => {
     expect(openConnections).toHaveBeenCalledOnce();
   });
 
+  it('reads the tracker once the project is changed to one that has it, a listing that failed first included', async () => {
+    api.listTrackerConnections.mockResolvedValueOnce({
+      connections: [{ ...LINEAR, status: 'off' }],
+    });
+    await open({ choosesProject: true });
+    expect(api.listTrackerIssues).not.toHaveBeenCalled();
+
+    api.listTrackerConnections.mockRejectedValueOnce(new Error('cut off'));
+    await press(document.querySelector<HTMLElement>('[aria-label="Project"]')!);
+    await press(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (node) => node.textContent?.includes('App'),
+      )!,
+    );
+    await press(button('Try again'));
+
+    expect(api.listTrackerIssues).toHaveBeenCalledOnce();
+    expect(row('ENG-142').disabled).toBe(false);
+  });
+
   it('keeps the ticks of two trackers apart and adds those of the one on show', async () => {
     api.listTrackerConnections.mockResolvedValue({
       connections: [LINEAR, JIRA],

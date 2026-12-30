@@ -92,6 +92,7 @@ describe('issues of a tracker on the board', () => {
   let linear: LoopbackMcpServer;
   let jira: LoopbackMcpServer;
   let linearOffers: LoopbackMcpOffers;
+  let jiraOffers: LoopbackMcpOffers;
   let closing: (() => void)[];
   const switchedOff = new Map<string, string[]>();
 
@@ -134,7 +135,8 @@ describe('issues of a tracker on the board', () => {
     ];
     linearOffers = { answers: fakeLinear(linearIssues) };
     linear = await startLoopbackMcpServer(linearOffers);
-    jira = await startLoopbackMcpServer({ answers: fakeJira(sites) });
+    jiraOffers = { answers: fakeJira(sites) };
+    jira = await startLoopbackMcpServer(jiraOffers);
     stand.trackers = JSON.stringify({ linear: linear.url, jira: jira.url });
 
     em = orm.em.fork();
@@ -648,6 +650,57 @@ describe('issues of a tracker on the board', () => {
     });
     blind = 2;
     expect((await trackers.refresh({ taskIds: [id] })).missing).toEqual([id]);
+  });
+
+  it('never calls an issue gone while the connection it came through cannot be asked, and still reads it through another', async () => {
+    await take(['ENG-142']);
+    const { id } = await cardOf('ENG-142');
+    await putServer(store, web.id, 'second', {
+      kind: 'remote',
+      url: linear.url,
+    });
+    await rewriteServer(store, null, 'linear', {
+      kind: 'remote',
+      url: linear.url,
+      auth: 'oauth',
+    });
+
+    change('ENG-142', { trashed: true });
+    expect(await trackers.refresh({ taskIds: [id] })).toMatchObject({
+      missing: [],
+      failed: [{ taskId: id, code: 'TRACKER_NOT_READY' }],
+    });
+    expect((await tasks.get(id)).tracker?.missing).toBe(false);
+
+    change('ENG-142', { trashed: false, title: 'Renamed' });
+    expect((await trackers.refresh({ taskIds: [id] })).updated).toEqual([id]);
+  });
+
+  it('keeps what one tracker answered when the other is silent past the deadline', async () => {
+    await take(['ENG-142']);
+    const shop = await trackers.issues({
+      projectId: web.id,
+      connection: JIRA,
+    });
+    await trackers.take({
+      projectId: web.id,
+      connection: JIRA,
+      issueIds: [shop.issues[0]!.id],
+    });
+    const cards = await board();
+    const linearCard = await cardOf('ENG-142');
+    const jiraCard = cards.find((card) => card.tracker?.kind === 'jira')!;
+    change('ENG-142', { title: 'Renamed' });
+    service.pressDeadlineMs = 1_000;
+    jiraOffers.hold = new Promise<void>(() => {});
+
+    expect(
+      await trackers.refresh({ taskIds: [linearCard.id, jiraCard.id] }),
+    ).toMatchObject({
+      updated: [linearCard.id],
+      failed: [{ taskId: jiraCard.id, code: 'TRACKER_NO_ANSWER' }],
+    });
+    expect((await tasks.get(linearCard.id)).title).toBe('Renamed');
   });
 
   it('gives up at the deadline, keeps nothing half done, and a second press works', async () => {

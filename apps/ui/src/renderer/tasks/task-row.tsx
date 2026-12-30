@@ -182,7 +182,11 @@ export const TaskRow = memo(function TaskRow({
             <RowStateMark state={state} taskKey={taskKey} />
           )}
           {task.tracker === null ? null : (
-            <TrackerChip tracker={task.tracker} className="shrink" />
+            <TrackerChip
+              tracker={task.tracker}
+              className="shrink"
+              statusClassName={project === null ? undefined : 'hidden'}
+            />
           )}
           {project !== null ? (
             <ProjectPill project={project} />
@@ -246,13 +250,17 @@ export const TaskRow = memo(function TaskRow({
         {task.tracker === null ? null : (
           <TrackerChip
             tracker={task.tracker}
-            statusClassName="@max-[760px]/board:hidden"
+            statusClassName={
+              project === null
+                ? '@max-[760px]/board:hidden'
+                : '@max-[900px]/board:hidden'
+            }
           />
         )}
         {has('labels') ? (
           <span
             className={cn(
-              'flex min-w-0 shrink-0',
+              'flex min-w-0 shrink-0 empty:hidden',
               project === null
                 ? '@max-[560px]/board:hidden'
                 : '@max-[760px]/board:hidden',

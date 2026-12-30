@@ -182,6 +182,7 @@ export function useTakeTasks(
   const [state, setState] = useState<TakeTasksState>(CLOSED);
   const readings = useRef(new Map<string, SourceReading>());
   const project = useRef<TakeProject | null>(null);
+  const onShow = useRef<TrackerConnection | null>(null);
   /** Told apart by opening: an answer for a window closed since is dropped. */
   const opening = useRef(0);
   /** The newest read of each place of each source. */
@@ -257,6 +258,7 @@ export function useTakeTasks(
     listed: readonly TrackerConnection[],
     into: TakeProject,
   ): void => {
+    onShow.current = source;
     const key = connectionKey(source.ref);
     const blocked = blockedBy(source, listed, into, remote);
     setState((current) => ({
@@ -273,6 +275,7 @@ export function useTakeTasks(
     }
   };
 
+  /** Lists what `into` can read, then shows the source on show, or the first one. */
   const list = async (into: TakeProject): Promise<void> => {
     if (api === null) {
       return;
@@ -284,27 +287,29 @@ export function useTakeTasks(
       const { connections } = await api.listTrackerConnections({
         projectId: into.id,
       });
-      const source = firstSource(connections);
       if (!live()) {
         return;
       }
+      const source = onShow.current ?? firstSource(connections);
       if (source === null) {
         setState((current) => ({ ...current, connections }));
       } else {
         showSource(source, connections, into);
       }
     } catch (err: unknown) {
-      if (live()) {
-        setState((current) => ({
-          ...current,
-          listProblem: problemLine(
-            trackerProblemOf(err, 'the tracker', {
-              remote,
-              project: into.name,
-            }),
-          ),
-        }));
+      if (!live()) {
+        return;
       }
+      const source = onShow.current;
+      const problem = trackerProblemOf(err, source?.title ?? 'the tracker', {
+        remote,
+        project: into.name,
+      });
+      setState((current) =>
+        source === null
+          ? { ...current, listProblem: problemLine(problem) }
+          : { ...current, blocked: problem },
+      );
     }
   };
 
@@ -314,6 +319,7 @@ export function useTakeTasks(
       readings.current.clear();
       asked.current.clear();
       project.current = into;
+      onShow.current = null;
       setState({ ...CLOSED, open: true, projectId: into.id, choosesProject });
       void list(into);
     },
@@ -326,47 +332,15 @@ export function useTakeTasks(
   }, []);
 
   const pickProject = useLatestCallback((into: TakeProject): void => {
-    const { source } = state;
     project.current = into;
     setState((current) => ({
       ...current,
       projectId: into.id,
-      connections: source === null ? null : current.connections,
+      connections: current.source === null ? null : current.connections,
       listProblem: null,
       outcome: null,
     }));
-    if (source === null) {
-      void list(into);
-      return;
-    }
-    const window = opening.current;
-    api?.listTrackerConnections({ projectId: into.id }).then(
-      ({ connections }) => {
-        if (window !== opening.current || project.current?.id !== into.id) {
-          return;
-        }
-        setState((current) =>
-          current.source === null
-            ? current
-            : {
-                ...current,
-                connections,
-                blocked: blockedBy(current.source, connections, into, remote),
-              },
-        );
-      },
-      (err: unknown) => {
-        if (window === opening.current && project.current?.id === into.id) {
-          setState((current) => ({
-            ...current,
-            blocked: trackerProblemOf(err, source.title, {
-              remote,
-              project: into.name,
-            }),
-          }));
-        }
-      },
-    );
+    void list(into);
   }, []);
 
   const pickSource = useLatestCallback((source: TrackerConnection): void => {
@@ -387,12 +361,16 @@ export function useTakeTasks(
   }, []);
 
   const retry = useLatestCallback((): void => {
-    const { source, reading } = state;
+    const { source, blocked, reading } = state;
     if (project.current === null) {
       return;
     }
-    if (source === null) {
-      setState((current) => ({ ...current, listProblem: null }));
+    if (source === null || blocked !== null) {
+      setState((current) => ({
+        ...current,
+        listProblem: null,
+        blocked: null,
+      }));
       void list(project.current);
     } else if (reading?.found?.reading.state === 'failed') {
       void read(source, reading.found.query);

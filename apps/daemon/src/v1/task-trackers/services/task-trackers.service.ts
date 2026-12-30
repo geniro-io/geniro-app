@@ -284,10 +284,7 @@ export class TaskTrackersService {
               (a, b) =>
                 Number(keyOf(b.ref) === last) - Number(keyOf(a.ref) === last),
             ),
-          failure:
-            same.length > 0 && same.every(({ status }) => status === 'off')
-              ? 'TRACKER_OFF'
-              : null,
+          failure: unreadOf(same, last),
           found: null,
         };
       }),
@@ -453,6 +450,21 @@ export class TaskTrackersService {
 
 const isReadable = ({ status }: TrackerConnection): boolean =>
   status === 'ready' || status === 'failed';
+
+/** Why a card may not be called gone whatever its other connections answer: the one it was last read through, or every one, cannot be asked. */
+function unreadOf(
+  connections: readonly TrackerConnection[],
+  last: string,
+): TrackerFailureCode | null {
+  const held = connections.find(({ ref }) => keyOf(ref) === last);
+  if (held !== undefined && !isReadable(held)) {
+    return held.status === 'off' ? 'TRACKER_OFF' : 'TRACKER_NOT_READY';
+  }
+  return connections.length > 0 &&
+    connections.every(({ status }) => status === 'off')
+    ? 'TRACKER_OFF'
+    : null;
+}
 
 function keyOf({ projectId, name }: TrackerConnectionRef): string {
   return JSON.stringify([projectId, name]);

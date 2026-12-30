@@ -1050,10 +1050,12 @@ export function Tasks({
       onOpenInstructions={openInstructions}
     />
   );
+  const canTake = !showsEpics && listedTrackers.length > 0;
   const queue = picked === null ? null : (board.queues.get(picked.id) ?? null);
   const autopilot =
     picked === null ? (
       <StoppedAutopilots
+        short={canTake}
         projects={projects}
         colors={colors}
         onPick={(projectId) => {
@@ -1064,6 +1066,7 @@ export function Tasks({
     ) : (
       <AutopilotControl
         key={`autopilot:${picked.id}`}
+        short={canTake}
         project={picked}
         defaultOpen={autopilotOf === picked.id}
         queue={queue}
@@ -1160,14 +1163,13 @@ export function Tasks({
     </Button>
   );
 
-  const canTake = !showsEpics && listedTrackers.length > 0;
   const takeButton = canTake ? (
     <Button
       variant="secondary"
       title="Take tasks from Linear or Jira"
       onClick={showTake}>
       <Download className="size-[14px]" aria-hidden />
-      <span className="@max-[500px]/page-header:sr-only">Take tasks</span>
+      <span className="@max-[900px]/page-header:sr-only">Take tasks</span>
     </Button>
   ) : null;
 
@@ -1494,6 +1496,7 @@ export function Tasks({
                     variant="ghost"
                     size="bar"
                     aria-label="Take tasks"
+                    className="text-foreground"
                     onClick={showTake}>
                     <Download className="size-[17px]" aria-hidden />
                   </Button>

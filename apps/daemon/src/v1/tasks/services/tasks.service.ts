@@ -837,7 +837,7 @@ export class TasksService implements OnModuleInit {
       };
       const state: CardTrackerState = {
         status: issue === null ? held.state.status : issue.status,
-        cut: issue === null ? held.state.cut : issue.cut,
+        cut: issue?.description === undefined ? held.state.cut : issue.cut,
         missing: issue === null,
         readAt: reading.readAt,
         connection: reading.connection,

@@ -1440,23 +1440,24 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(seen?.customInstructions).toBe('Always use pnpm.');
   });
 
+  const linkCard = async (
+    taskId: string,
+    tracker: CardTracker | null,
+  ): Promise<void> => {
+    await taskDao.updateById(
+      taskId,
+      {
+        sourceRef: 'ENG-142',
+        trackerKind: tracker?.kind ?? null,
+        trackerIssueId: tracker?.issueId ?? null,
+        trackerUrl: tracker?.url ?? null,
+        trackerState: tracker === null ? null : JSON.stringify(tracker.state),
+      },
+      em,
+    );
+  };
+
   describe('a card linked to an issue tracker', () => {
-    const link = async (
-      taskId: string,
-      tracker: CardTracker | null,
-    ): Promise<void> => {
-      await taskDao.updateById(
-        taskId,
-        {
-          sourceRef: 'ENG-142',
-          trackerKind: tracker?.kind ?? null,
-          trackerIssueId: tracker?.issueId ?? null,
-          trackerUrl: tracker?.url ?? null,
-          trackerState: tracker === null ? null : JSON.stringify(tracker.state),
-        },
-        em,
-      );
-    };
     const toldOf = async (runId: string): Promise<string | null> =>
       (await new RunDao(orm.em.fork()).getById(runId))?.taskInstructions ??
       null;
@@ -1467,7 +1468,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(tellsOfTracker(await toldOf('run-1'))).toBe(false);
       await settleAndReturn(task.id);
 
-      await link(task.id, linkedToLinear());
+      await linkCard(task.id, linkedToLinear());
       await service.start(task.id, start());
       expect(tellsOfTracker(await toldOf('run-1'))).toBe(true);
       expect(await toldOf('run-1')).toContain(
@@ -1475,18 +1476,18 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
       await settleAndReturn(task.id);
 
-      await link(task.id, null);
+      await linkCard(task.id, null);
       await service.start(task.id, start());
       expect(tellsOfTracker(await toldOf('run-1'))).toBe(false);
     });
 
     it('tells a team of the tracker, and stops telling it once the card is unlinked', async () => {
       const task = await seed();
-      await link(task.id, linkedToLinear());
+      await linkCard(task.id, linkedToLinear());
       await runTeamAndReturn(task.id);
       expect(tellsOfTracker(await toldOf('wf-run-1'))).toBe(true);
 
-      await link(task.id, null);
+      await linkCard(task.id, null);
       await service.start(task.id, start());
 
       expect(sendTeamMessage).toHaveBeenCalledTimes(1);
@@ -2601,6 +2602,20 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(updateSettings).toHaveBeenCalledWith('run-1', {
         taskInstructions: expect.stringContaining(
           'This thread was attached to the board card',
+        ),
+      });
+    });
+
+    it('tells the attached thread of the issue tracker its card is linked to', async () => {
+      const task = await linkedAndFinished();
+      await linkCard(task.id, linkedToLinear());
+      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
+
+      await service.start(task.id, start({ from: 'todo' }));
+
+      expect(updateSettings).toHaveBeenCalledWith('run-1', {
+        taskInstructions: expect.stringContaining(
+          'https://linear.app/acme/issue/ENG-142/slug',
         ),
       });
     });

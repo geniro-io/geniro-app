@@ -35,13 +35,16 @@ export function TrackerChip({
     <span
       data-slot="tracker-chip"
       title={trackerWords(tracker)}
-      className={cn(PILL_CLASS, 'max-w-[200px] gap-[5px] pl-[4px]', className)}>
+      className={cn(PILL_CLASS, 'max-w-[220px] gap-[5px] pl-[4px]', className)}>
       <McpServerIcon name={tracker.kind} size={16} />
       <span className="flex min-w-0 gap-[4px]">
-        <span className="min-w-[24px] shrink truncate">{tracker.key}</span>
+        <span className="max-w-full shrink-0 truncate">{tracker.key}</span>
         {status === null ? null : (
           <span
-            className={cn('min-w-0 shrink-[1000] truncate', statusClassName)}>
+            className={cn(
+              'min-w-0 truncate',
+              !tracker.missing && statusClassName,
+            )}>
             · {status}
           </span>
         )}

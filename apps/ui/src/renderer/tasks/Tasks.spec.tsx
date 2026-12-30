@@ -2877,6 +2877,32 @@ describe('tasks linked to Linear or Jira', () => {
     expect(el.textContent).toContain('No answer from Linear');
   });
 
+  it('refreshes no more than fifty tasks at a press and says how many are left', async () => {
+    const linked = Array.from({ length: 53 }, (_, index) =>
+      aLinkedTask(
+        { id: `t${index}` },
+        { readAt: new Date(Date.UTC(2026, 0, 60 - index)).toISOString() },
+      ),
+    );
+    mocks.reconcileTasks.mockResolvedValue(linked);
+    mocks.refreshTrackerCards.mockImplementation(
+      ({ refreshCardsRequestDto: { taskIds } }) =>
+        Promise.resolve(refreshed({ updated: taskIds })),
+    );
+    const el = await board({ mcpServers: [linear] });
+    await pressButton(
+      'Refresh',
+      el.querySelector<HTMLElement>('[data-slot="linked-strip"]')!,
+    );
+
+    const asked = mocks.refreshTrackerCards.mock.calls[0]?.[0]
+      .refreshCardsRequestDto.taskIds as string[];
+    expect(asked).toHaveLength(50);
+    expect(asked[0]).toBe('t52');
+    expect(asked).not.toContain('t0');
+    expect(el.textContent).toContain('50 of 53 updated');
+  });
+
   it('lets a linked task’s title and text be edited only in the tracker, until it is unlinked', async () => {
     const linked = aLinkedTask({ description: 'From Linear' });
     mocks.reconcileTasks.mockResolvedValue([linked]);

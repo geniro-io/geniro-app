@@ -8,6 +8,7 @@ import { allTools } from '../../mcp/utils/gateway-tool-names';
 import { ProjectsService } from '../../projects/services/projects.service';
 import type { McpServerStatus } from '../mcp-registry.types';
 import {
+  ISSUE_TRACKER_KINDS,
   ISSUE_TRACKERS,
   type IssueTrackerKind,
   trackerKindOf,
@@ -98,7 +99,9 @@ export class McpTrackerReadsService {
         this.connectionOf(null, stored, off.has(stored.key)),
       ),
     ]);
-    return found.filter((connection) => connection !== null);
+    return ISSUE_TRACKER_KINDS.flatMap((kind) =>
+      found.filter((connection) => connection?.kind === kind),
+    ).filter((connection) => connection !== null);
   }
 
   /**

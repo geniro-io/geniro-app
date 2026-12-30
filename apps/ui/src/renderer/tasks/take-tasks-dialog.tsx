@@ -277,20 +277,19 @@ export function TakeTasksDialog({
     }
   };
 
-  const searchPress =
-    words === '' || searched || shown?.state !== 'read' ? null : (
-      <button
-        type="button"
-        data-slot="take-tasks-search-all"
-        disabled={adding}
-        onClick={searchAll}
-        className="flex w-full min-w-0 cursor-pointer items-center gap-[10px] rounded-control px-[10px] py-[8px] text-left text-[13px] text-foreground focus-outline-inset is-hover:bg-accent/55 disabled:opacity-45 max-sm:min-h-touch max-sm:text-[15px]">
-        <Search className="size-[14px] shrink-0 text-hint" aria-hidden />
-        <span className="min-w-0 truncate">
-          Search all of {tracker} for “{words}”
-        </span>
-      </button>
-    );
+  const canSearch = words !== '' && !searched && shown?.state === 'read';
+  const searchWords = `Search all of ${tracker} for “${words}”`;
+  const searchPress = !canSearch ? null : (
+    <button
+      type="button"
+      data-slot="take-tasks-search-all"
+      disabled={adding}
+      onClick={searchAll}
+      className="flex w-full min-w-0 cursor-pointer items-center gap-[10px] rounded-control px-[10px] py-[8px] text-left text-[13px] text-foreground focus-outline-inset is-hover:bg-accent/55 disabled:opacity-45 max-sm:min-h-touch max-sm:text-[15px]">
+      <Search className="size-[14px] shrink-0 text-hint" aria-hidden />
+      <span className="min-w-0 truncate">{searchWords}</span>
+    </button>
+  );
 
   const list = (): React.JSX.Element | null => {
     if (listProblem !== null) {
@@ -348,6 +347,20 @@ export function TakeTasksDialog({
                 : needle !== ''
                   ? `None of your tasks matches “${words}”`
                   : `No open tasks assigned to you in ${tracker}`
+            }
+            actions={
+              canSearch ? (
+                <Button
+                  variant="secondary"
+                  disabled={adding}
+                  className="max-w-full"
+                  onClick={searchAll}>
+                  <Search aria-hidden />
+                  <span className="min-w-0 truncate leading-[18px]">
+                    {searchWords}
+                  </span>
+                </Button>
+              ) : undefined
             }>
             {searched || needle !== ''
               ? undefined
@@ -358,7 +371,6 @@ export function TakeTasksDialog({
               {silent}
             </p>
           )}
-          {searchPress}
         </div>
       );
     }
@@ -437,8 +449,9 @@ export function TakeTasksDialog({
         <SearchField
           query={query}
           label={`Search ${tracker === '' ? 'tasks' : tracker}`}
-          placeholder="Search by title, or paste a key or a link"
+          placeholder="Search by title, key or link"
           clearable
+          inputClassName="bg-accent"
           inputProps={{
             ref: fieldRef,
             disabled: adding,
@@ -452,7 +465,7 @@ export function TakeTasksDialog({
         />
         <div
           data-slot="take-tasks-list"
-          className="-mx-[6px] h-[min(400px,48dvh)] overflow-y-auto overscroll-y-contain">
+          className="-mx-[10px] h-[min(400px,48dvh)] overflow-y-auto overscroll-y-contain">
           {list()}
         </div>
         {outcome === null ? null : (

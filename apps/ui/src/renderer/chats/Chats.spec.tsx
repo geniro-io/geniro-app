@@ -36399,6 +36399,60 @@ describe('Chats — one hosted conversation', () => {
     expect(container.querySelector('textarea')!.rows).toBe(1);
   });
 
+  it('keeps the way to a running monitor on a phone while a question waits in the manager chat', async () => {
+    const watching: OpenMonitor = {
+      id: 'thread-1',
+      description: 'CI on #42',
+      command: 'gh pr checks --watch',
+      memberId: null,
+      callId: null,
+      startedAt: '2026-12-17T10:00:00.000Z',
+      endsAt: '2026-12-17T11:00:00.000Z',
+    };
+    const shelfLeaves = async (
+      monitors: readonly OpenMonitor[],
+    ): Promise<boolean> => {
+      api.listRunItems.mockResolvedValue([
+        hostedRow(msg(1, 'user', 'what changed?')),
+        approval('h1', 2, 'thread_question#1'),
+      ]);
+      const { client } = makeClient();
+      stubManagerEvents(client);
+      const container = await mount(client, undefined, {
+        hosted: hostedThread({
+          commandCenterManager: true,
+          compact: true,
+          shelf: true,
+          shelfRoster: {
+            ownName: 'Manager',
+            monitors: [
+              {
+                id: 'run-a',
+                name: 'Fix the login redirect',
+                monitors,
+                onStop: () => undefined,
+              },
+            ],
+            refreshMonitors: () => undefined,
+            pullRequests: [],
+            refreshPullRequests: () => undefined,
+          },
+        }),
+      });
+      const lines = container.querySelector('[data-slot="composer-lines"]')!;
+      expect(lines.nextElementSibling?.hasAttribute('data-request-open')).toBe(
+        true,
+      );
+      const hidden = [...lines.classList]
+        .map((name) => /data-request-open\]\]:\[&_(.+)\]:hidden$/.exec(name))
+        .find((match) => match !== null)![1]!;
+      return lines.querySelector(hidden) !== null;
+    };
+
+    expect(await shelfLeaves([])).toBe(true);
+    expect(await shelfLeaves([watching])).toBe(false);
+  });
+
   it('draws the composer shelf in a compact chat whose surface asks for it, its threads’ monitors grouped after its own', async () => {
     const at = (offsetMs: number): string =>
       new Date(Date.now() + offsetMs).toISOString();

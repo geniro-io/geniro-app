@@ -3073,6 +3073,69 @@ describe('Chats transcript auto-scroll', () => {
     expect(rowAfterLine(container)).toContain('row 3');
   });
 
+  const askRow = (seq: number): ChatItem => ({
+    ...msg(seq, 'assistant', ''),
+    id: `ask-${seq}`,
+    kind: 'approval_request',
+    role: null,
+    payload: {
+      id: `req-${seq}`,
+      toolName: 'AskUserQuestion',
+      questions: [{ question: 'Ship it?', options: [{ label: 'Yes' }] }],
+    },
+  });
+
+  const answerRow = (seq: number, asked: number): ChatItem => ({
+    ...msg(seq, 'assistant', ''),
+    id: `answer-${seq}`,
+    kind: 'approval_verdict',
+    role: null,
+    payload: { id: `req-${asked}`, allow: true, answer: 'Yes' },
+  });
+
+  it.each([
+    [
+      'the answer to a question read before',
+      [msg(1, 'assistant', 'read before'), askRow(2), answerRow(3, 2)],
+      2,
+    ],
+    [
+      'a question the reader answered elsewhere',
+      [msg(1, 'assistant', 'read before'), askRow(2), answerRow(3, 2)],
+      1,
+    ],
+    [
+      'a question that waits above the message box',
+      [msg(1, 'assistant', 'read before'), askRow(2)],
+      1,
+    ],
+  ])(
+    'draws no New messages line when all that came since is %s',
+    async (_what, rows, lastReadRootSeq) => {
+      api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq }]);
+      api.listRunItems.mockResolvedValue(rows);
+      const container = await mount(makeClient().client);
+      await clickRun(container, 'My chat');
+
+      expect(container.textContent).toContain('read before');
+      expect(newMessagesLine(container)).toBeNull();
+    },
+  );
+
+  it('stands over the reply that came after an answer given elsewhere, not over the answer', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 1 }]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'assistant', 'read before'),
+      askRow(2),
+      answerRow(3, 2),
+      msg(4, 'assistant', 'shipped'),
+    ]);
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+
+    expect(rowAfterLine(container)).toContain('shipped');
+  });
+
   it('takes the line off rows another device turns out to have read, news of it landing after the thread opened', async () => {
     api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 1 }]);
     api.listRunItems.mockResolvedValue([

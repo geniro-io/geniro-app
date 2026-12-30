@@ -1246,6 +1246,7 @@ describe('TurnBlock — the New messages line inside a half-read turn', () => {
             },
             flat: false,
             spaces: [],
+            quiet: new Set(),
           }}>
           {entries.map((entry, index) => (
             <TranscriptEntryView
@@ -1421,6 +1422,7 @@ describe('TurnBlock — adjacent sub-agents share one block', () => {
       },
       flat: false,
       spaces: [],
+      quiet: new Set(),
     });
 
     const line = container.querySelector('[data-slot="new-messages-divider"]')!;

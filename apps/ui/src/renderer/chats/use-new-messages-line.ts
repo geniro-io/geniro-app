@@ -137,6 +137,7 @@ export interface NewMessagesLineInput {
   } | null;
   items: readonly ChatItem[];
   transcriptEntries: readonly TranscriptEntry[];
+  quietRows: ReadonlySet<string>;
   hasOlder: boolean;
   threadOpening: boolean;
   active: boolean;
@@ -183,6 +184,7 @@ export function useNewMessagesLine({
   activeRun,
   items,
   transcriptEntries,
+  quietRows,
   hasOlder,
   threadOpening,
   active,
@@ -282,6 +284,7 @@ export function useNewMessagesLine({
       transcriptEntries,
       newFrom,
       hasOlder && newFrom !== null && oldest > newFrom,
+      quietRows,
     );
     if (start === null) {
       return { key: null, inside: false, from: null, at: '' };
@@ -294,7 +297,7 @@ export function useNewMessagesLine({
       from: start.from,
       at: start.at,
     };
-  }, [transcriptEntries, newFrom, hasOlder, items]);
+  }, [transcriptEntries, newFrom, hasOlder, items, quietRows]);
   const { key: newMessagesKey, inside, from, at } = start;
   const newMessages = useMemo<NewMessagesMarks>(
     () => ({
@@ -304,8 +307,9 @@ export function useNewMessagesLine({
           : { key: newMessagesKey, inside, from, at },
       flat,
       spaces,
+      quiet: quietRows,
     }),
-    [newMessagesKey, inside, from, at, flat, spaces],
+    [newMessagesKey, inside, from, at, flat, spaces, quietRows],
   );
   const catchingUp = catchUp !== null && catchUp.runId === activeRunId;
   const settled = !threadOpening && !catchingUp;
@@ -412,7 +416,11 @@ export function useNewMessagesLine({
     }
     const readBack = !live && catchingUpRef.current;
     const pending = pendingFromRef.current;
-    if (pending !== null && !live && isNewToReader(row, pending.seq)) {
+    if (
+      pending !== null &&
+      !live &&
+      isNewToReader(row, pending.seq, quietRows)
+    ) {
       pendingFromRef.current = null;
       moveNewFrom(pending.seq);
       return;
@@ -468,7 +476,7 @@ export function useNewMessagesLine({
         return;
       }
       const seq = Math.max(away.seq, readThrough ?? -1);
-      if (items.some((item) => isNewToReader(item, seq))) {
+      if (items.some((item) => isNewToReader(item, seq, quietRows))) {
         moveNewFrom(seq);
       } else {
         pendingFromRef.current = { runId: activeRunId, seq };

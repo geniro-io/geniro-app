@@ -179,7 +179,7 @@ export const TurnBlock = memo(function TurnBlock({
       rows: readonly TranscriptEntry[],
     ): React.ReactElement | null => {
       const here = toDraw.filter((place) =>
-        rows.some((row) => isNewEntry(row, place.from)),
+        rows.some((row) => isNewEntry(row, place.from, newMessages.quiet)),
       );
       if (here.length === 0) {
         return null;

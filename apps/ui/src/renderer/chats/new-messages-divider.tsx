@@ -27,12 +27,15 @@ export interface NewMessagesMarks {
   /** The line came between rows already on screen, so it takes no room of its own. */
   flat: boolean;
   spaces: readonly NewMessagesPlace[];
+  /** Rows that are no news though they came since (`quietRowIds`). */
+  quiet: ReadonlySet<string>;
 }
 
 export const NO_NEW_MESSAGES: NewMessagesMarks = {
   line: null,
   flat: false,
   spaces: [],
+  quiet: new Set(),
 };
 
 export const NewMessagesContext =

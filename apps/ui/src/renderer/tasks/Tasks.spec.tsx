@@ -1136,8 +1136,8 @@ describe('a card of another project than the chosen one', () => {
     await pressButton('Run task', cardPage(el)!);
 
     const run = document.querySelector('[data-slot="run-task"]')!;
-    expect(run.textContent).toContain('/tmp/other');
-    expect(run.textContent).not.toContain('/tmp/one');
+    expect(run.innerHTML).toContain('/tmp/other');
+    expect(run.innerHTML).not.toContain('/tmp/one');
     expect(run.textContent).toContain('codex');
   });
 

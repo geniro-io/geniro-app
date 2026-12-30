@@ -151,6 +151,8 @@ export type ExpandableTextareaProps = {
   rows?: number;
   /** The ceiling it grows to before it starts scrolling instead. */
   maxRows?: number;
+  /** Takes the whole height of the box it stands in, which draws the frame: `rows` and `maxRows` no longer size it. */
+  fill?: boolean;
   placeholder?: string;
   className?: string;
   /** Adds the microphone, to the field and to its editor popup. */
@@ -182,6 +184,7 @@ export function ExpandableTextarea({
   title,
   rows = 5,
   maxRows = 10,
+  fill = false,
   placeholder,
   className,
   onPaste,
@@ -208,7 +211,7 @@ export function ExpandableTextarea({
 
   const fit = useLatestCallback((): void => {
     const el = field.current;
-    if (el === null) {
+    if (el === null || fill) {
       return;
     }
     const { lineHeight, chrome, borders } = fieldBox(el);
@@ -224,7 +227,7 @@ export function ExpandableTextarea({
     if (el.style.height !== height) {
       el.style.height = height;
     }
-  }, [maxRows, rows]);
+  }, [fill, maxRows, rows]);
 
   // LAYOUT effect, so the reader never sees a frame of the old height. Where
   // the browser sizes the field, only the bounds are set, once.
@@ -250,7 +253,7 @@ export function ExpandableTextarea({
   }, [fit]);
 
   const draw = (bare: boolean): React.JSX.Element => (
-    <div className="relative">
+    <div className={cn('relative', fill && 'h-full')}>
       <Textarea
         id={id}
         ref={field}
@@ -267,10 +270,11 @@ export function ExpandableTextarea({
         onKeyDown={onKeyDown}
         // pr-9 keeps typed text from running under the expand button.
         className={cn(
-          SIZES_ITSELF && 'field-sizing-content',
+          SIZES_ITSELF && !fill && 'field-sizing-content',
           expandable && 'pr-9',
+          fill && 'h-full min-h-0 rounded-none',
           className,
-          bare && 'bg-transparent shadow-none focus:shadow-none',
+          (bare || fill) && 'bg-transparent shadow-none focus:shadow-none',
         )}
         onPaste={onPaste}
         onChange={(event) => onChange(event.target.value)}

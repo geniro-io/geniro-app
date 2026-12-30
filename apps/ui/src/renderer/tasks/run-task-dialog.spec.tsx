@@ -296,7 +296,7 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
     expect(onRun).toHaveBeenLastCalledWith('', true);
   });
 
-  it('says a folder that vanished under a refused run in the room kept for it, and moves nothing above', async () => {
+  it('says a folder that vanished under a refused run inside the field’s box, and keeps the place line', async () => {
     const answers: TaskStartPlaceResult[] = [
       { ok: true, place: { ...free, changedFiles: 2 } },
       { ok: false, error: 'task folder does not exist: /Users/dev/acme' },
@@ -323,7 +323,7 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
   });
 
   it.each([true, false])(
-    'keeps one block of one height through a failed check, a second one and what it finds (worktree: %s)',
+    'keeps the box that holds the warnings at one height through a failed check, a second one and what it finds (worktree: %s)',
     async (createWorktree) => {
       let answer: (result: TaskStartPlaceResult) => void = () => {};
       await openOn(
@@ -333,23 +333,18 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
           }),
         aTask({ createWorktree }),
       );
+      const box = (): HTMLElement =>
+        dialog().querySelector<HTMLElement>('[data-slot="run-task-field"]')!;
       const notice = (): HTMLElement =>
         dialog().querySelector<HTMLElement>('[data-slot="run-task-notice"]')!;
       const heights = (node: Element): string[] =>
-        node.className.split(' ').filter((name) => /(^|:)h-/.test(name));
+        node.className.split(' ').filter((name) => /(^|:)h-\[/.test(name));
       const layout = (): unknown => ({
-        notice: heights(notice()),
-        place: heights(dialog().querySelector('[data-slot="run-task-place"]')!),
-        parts: [
-          ...dialog().children,
-          ...dialog().firstElementChild!.children,
-        ].map((node) => node.tagName),
+        box: heights(box()),
+        parts: [...dialog().children].map((node) => node.tagName),
       });
       const checking = layout();
-      expect(checking).toMatchObject({
-        notice: expect.arrayContaining([expect.stringMatching(/^h-\[/)]),
-        place: [expect.stringMatching(/^h-\[/)],
-      });
+      expect(heights(box())).not.toEqual([]);
 
       await act(async () => {
         answer({ ok: false, error: 'task folder does not exist: /w/atlas' });
@@ -445,7 +440,7 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
         },
       });
     });
-    expect(dialog().textContent).toContain('which is not a git repository');
+    expect(dialog().textContent).toContain('not a git repository');
     expect(
       dialog().querySelector('[data-slot="checkout-warning"]')?.textContent,
     ).toContain('NF-1 · Tidy the notes');
@@ -463,8 +458,8 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
       aTask({ createWorktree: true }),
     );
 
-    expect(dialog().textContent).toContain('In a separate copy');
-    expect(dialog().textContent).not.toContain('which is not a git repository');
+    expect(dialog().textContent).toContain('separate copy');
+    expect(dialog().textContent).not.toContain('not a git repository');
     pressRun('Run task');
 
     expect(onRun).toHaveBeenCalledWith('', false);
@@ -479,5 +474,77 @@ describe('RunTaskDialog for a card that works in the current checkout', () => {
     pressRun('Run task');
 
     expect(onRun).toHaveBeenCalledWith('', false);
+  });
+});
+
+describe('RunTaskDialog saying who runs the task and where', () => {
+  const inCheckout: TaskStartPlace = {
+    place: 'checkout',
+    folder: '/Users/dev/acme',
+    repository: true,
+    branch: 'main',
+    mainBranch: true,
+    workingThreads: [],
+    changedFiles: 0,
+  };
+  const inCopy: TaskStartPlace = { ...inCheckout, place: 'worktree' };
+
+  const openWith = async (
+    task: TaskDto,
+    place: TaskStartPlace,
+  ): Promise<void> => {
+    window.geniro = createPreloadStub({
+      getTaskStartPlace: async () => ({ ok: true, place }),
+    });
+    await act(async () => {
+      openRoot().root.render(
+        <RunTaskDialog open task={task} onClose={() => {}} onRun={() => {}} />,
+      );
+    });
+  };
+  const words = (): string =>
+    document.querySelector('[data-slot="run-task-place"]')!.textContent ?? '';
+
+  it.each<[string, Partial<TaskDto>, TaskStartPlace, string]>([
+    ['a worktree of its own', {}, inCopy, 'acme · separate copy'],
+    [
+      'the copy it already has',
+      { createWorktree: false },
+      inCopy,
+      'acme · the copy it already has',
+    ],
+    [
+      'the checkout itself',
+      { createWorktree: false },
+      inCheckout,
+      'project folder · main',
+    ],
+    [
+      'a folder with no repository',
+      { createWorktree: false },
+      { ...inCheckout, repository: false, branch: null, mainBranch: false },
+      'acme · not a git repository',
+    ],
+    [
+      'its own chat',
+      { runId: 'r1', runAttached: true },
+      { ...inCheckout, place: 'thread' },
+      'acme · its own chat',
+    ],
+  ])('says %s', async (_, over, place, expected) => {
+    await openWith(aTask({ folder: '/Users/dev/acme', ...over }), place);
+
+    expect(words()).toBe(expected);
+  });
+
+  it('names the window and the field for a screen reader', async () => {
+    await openWith(aTask(), inCopy);
+
+    expect(
+      document.querySelector('[role="dialog"]')!.getAttribute('aria-label'),
+    ).toBe('Run task');
+    expect(
+      document.querySelector('#run-task-prompt')!.getAttribute('aria-label'),
+    ).toBe('Instructions for this run');
   });
 });

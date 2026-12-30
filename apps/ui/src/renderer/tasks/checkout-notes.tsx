@@ -1,9 +1,8 @@
-import { GitBranch, TriangleAlert } from 'lucide-react';
+import { GitBranch, type LucideIcon, TriangleAlert } from 'lucide-react';
 
 import type { TaskStartPlace } from '../../shared/contracts';
-
-/** How many of the threads at work in a checkout are named before the rest are counted. */
-const NAMED_THREADS = 3;
+import { HelpHint } from '../components/help-hint';
+import { cn } from '../components/ui/utils';
 
 /** Whether starting in this checkout needs the user's word first. */
 export function checkoutNeedsConfirm(place: TaskStartPlace): boolean {
@@ -13,7 +12,29 @@ export function checkoutNeedsConfirm(place: TaskStartPlace): boolean {
   );
 }
 
-/** What a Run press should know about the checkout the agent will work in: who else is there, what is unsaved, and what a main branch means. Plain lines, in the size of the notice that holds them. */
+/** One line of the Run notice: its glyph carries the colour, its words stay ink. */
+export function NoticeLine({
+  icon,
+  iconClassName,
+  children,
+}: {
+  icon: LucideIcon;
+  iconClassName: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const Icon = icon;
+  return (
+    <div className="flex items-start gap-[8px]">
+      <span
+        className={cn('flex h-[17px] shrink-0 items-center', iconClassName)}>
+        <Icon className="size-[13px]" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</div>
+    </div>
+  );
+}
+
+/** What a Run press should know about the checkout the agent will work in: who else is there, what is unsaved, and what a main branch means. */
 export function CheckoutNotes({
   place,
 }: {
@@ -23,66 +44,70 @@ export function CheckoutNotes({
     return null;
   }
   const { workingThreads, changedFiles, branch } = place;
-  const named = workingThreads.slice(0, NAMED_THREADS);
-  const more = workingThreads.length - named.length;
+  const fullNames = workingThreads.map((thread) =>
+    [thread.taskIdentifier, thread.title ?? 'Untitled chat']
+      .filter((part) => part !== null)
+      .join(' · '),
+  );
+  const namedInLine =
+    workingThreads.length === 1
+      ? fullNames[0]
+      : workingThreads
+          .map(
+            (thread) =>
+              thread.taskIdentifier ?? thread.title ?? 'Untitled chat',
+          )
+          .join(', ');
   return (
     <>
       {checkoutNeedsConfirm(place) ? (
         <div
           role="alert"
           data-slot="checkout-warning"
-          className="flex items-start gap-[6px]">
-          <span className="flex h-[17px] shrink-0 items-center text-attention">
-            <TriangleAlert className="size-[13px]" aria-hidden />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col">
-            {workingThreads.length === 0 ? null : (
-              <div className="flex min-w-0 flex-col">
-                <p>
-                  {workingThreads.length === 1
-                    ? 'Another chat is working in this folder. The two can overwrite each other’s changes.'
-                    : `${workingThreads.length} other chats are working in this folder. They can overwrite each other’s changes.`}
-                </p>
-                <ul className="m-0 flex min-w-0 list-none flex-col p-0 text-muted-foreground">
-                  {named.map((thread) => (
-                    <li
-                      key={thread.runId}
-                      className="line-clamp-2 [overflow-wrap:anywhere]">
-                      {[thread.taskIdentifier, thread.title ?? 'Untitled chat']
-                        .filter((part) => part !== null)
-                        .join(' · ')}
-                    </li>
-                  ))}
-                  {more === 0 ? null : <li>{`and ${more} more`}</li>}
-                </ul>
-              </div>
-            )}
-            {changedFiles === 0 ? null : (
+          className="flex flex-col gap-[6px]">
+          {workingThreads.length === 0 ? null : (
+            <NoticeLine icon={TriangleAlert} iconClassName="text-attention">
+              <p>
+                {workingThreads.length === 1
+                  ? 'Another chat is working in this folder. The two can overwrite each other’s changes.'
+                  : `${workingThreads.length} other chats are working in this folder. They can overwrite each other’s changes.`}
+              </p>
+              <p
+                className="truncate text-muted-foreground"
+                title={fullNames.join('\n')}>
+                {namedInLine}
+              </p>
+            </NoticeLine>
+          )}
+          {changedFiles === 0 ? null : (
+            <NoticeLine icon={TriangleAlert} iconClassName="text-attention">
               <p>
                 {changedFiles === null
                   ? 'Git could not say whether this folder has uncommitted changes. '
                   : `${changedFiles} ${changedFiles === 1 ? 'file has' : 'files have'} uncommitted changes. `}
                 The agent is told not to revert, stash or commit those changes.
               </p>
-            )}
-          </div>
+            </NoticeLine>
+          )}
         </div>
       ) : null}
       {place.repository && (place.mainBranch || branch === null) ? (
-        <div
-          data-slot="checkout-main-branch"
-          className="flex items-start gap-[6px] text-muted-foreground">
-          <span className="flex h-[17px] shrink-0 items-center">
-            <GitBranch className="size-[13px]" aria-hidden />
-          </span>
-          <p className="min-w-0 [overflow-wrap:anywhere]">
-            {branch === null
-              ? 'No branch is checked out here'
-              : `This folder is on ${branch}`}
-            , so the agent will leave its changes uncommitted and open no pull
-            request. For a pull request, switch the folder to a working branch
-            first, or ask the agent to create one.
-          </p>
+        <div data-slot="checkout-main-branch">
+          <NoticeLine icon={GitBranch} iconClassName="text-muted-foreground">
+            <span>
+              {branch === null
+                ? 'No branch is checked out here'
+                : `This folder is on ${branch}`}
+              , so the agent will leave its changes uncommitted and open no pull
+              request.
+            </span>
+            <span className="ml-[4px] inline-flex align-[-2px]">
+              <HelpHint subject="Working on a main branch">
+                For a pull request, switch the folder to a working branch first,
+                or ask the agent to create one.
+              </HelpHint>
+            </span>
+          </NoticeLine>
         </div>
       ) : null}
     </>

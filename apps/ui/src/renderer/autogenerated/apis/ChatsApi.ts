@@ -46,11 +46,13 @@ import type {
   KeepRecommendationsDto,
   LocalFileDto,
   LocalImageDto,
+  LocalImageSizesDto,
   MarkRunReadDto,
   NamedPathsDto,
   NamedPathsResultDto,
   PressActionDto,
   PressSurfaceDto,
+  ReadLocalImageSizesDto,
   RenameRunDto,
   ReorderPinnedDto,
   ResourceAlertConfigAckDto,
@@ -218,6 +220,7 @@ export interface ChatsApiListChatsRequest {
     beforeActivityAt?: string;
     beforeId?: string;
     runId?: string;
+    cwd?: string;
     includeSystem?: ListChatsIncludeSystemEnum;
     activeSince?: string;
     activeUntil?: string;
@@ -307,6 +310,11 @@ export interface ChatsApiReadLocalImageRequest {
     path: string;
 }
 
+export interface ChatsApiReadLocalImageSizesRequest {
+    runId: string;
+    readLocalImageSizesDto: ReadLocalImageSizesDto;
+}
+
 export interface ChatsApiReadRunArtifactsRequest {
     runId: string;
 }
@@ -327,6 +335,7 @@ export interface ChatsApiReadRunOutcomesRequest {
 
 export interface ChatsApiReadRunProcessesRequest {
     runId: string;
+    fresh?: string;
 }
 
 export interface ChatsApiReadRunStateRequest {
@@ -1725,6 +1734,10 @@ export class ChatsApi extends runtime.BaseAPI {
             queryParameters['runId'] = requestParameters['runId'];
         }
 
+        if (requestParameters['cwd'] != null) {
+            queryParameters['cwd'] = requestParameters['cwd'];
+        }
+
         if (requestParameters['includeSystem'] != null) {
             queryParameters['includeSystem'] = requestParameters['includeSystem'];
         }
@@ -2664,6 +2677,61 @@ export class ChatsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async readLocalImageSizesRaw(requestParameters: ChatsApiReadLocalImageSizesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<LocalImageSizesDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling readLocalImageSizes().'
+            );
+        }
+
+        if (requestParameters['readLocalImageSizesDto'] == null) {
+            throw new runtime.RequiredError(
+                'readLocalImageSizesDto',
+                'Required parameter "readLocalImageSizesDto" was null or undefined when calling readLocalImageSizes().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/image-sizes`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['readLocalImageSizesDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readLocalImageSizes(requestParameters: ChatsApiReadLocalImageSizesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LocalImageSizesDto> {
+        const response = await this.readLocalImageSizesRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async readRunArtifactsRaw(requestParameters: ChatsApiReadRunArtifactsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunArtifactsDto>> {
         if (requestParameters['runId'] == null) {
             throw new runtime.RequiredError(
@@ -2871,6 +2939,10 @@ export class ChatsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['fresh'] != null) {
+            queryParameters['fresh'] = requestParameters['fresh'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 

@@ -95,17 +95,18 @@ export async function readRunFolders(
   handle: DaemonHandle,
   fetchRuns: typeof fetch = fetch,
   timeoutMs = FETCH_TIMEOUT_MS,
+  narrowed: { cwd?: string } = {},
 ): Promise<string[] | null> {
   try {
     const [chats, teamRuns] = await Promise.all([
       everyRunOf(
         handle,
         '/v1/chats',
-        { includeSystem: 'true' },
+        { ...narrowed, includeSystem: 'true' },
         fetchRuns,
         timeoutMs,
       ),
-      everyRunOf(handle, '/v1/teams/runs', {}, fetchRuns, timeoutMs),
+      everyRunOf(handle, '/v1/teams/runs', narrowed, fetchRuns, timeoutMs),
     ]);
     if (chats === null || teamRuns === null) {
       return null;
@@ -183,6 +184,13 @@ export async function isThreadFolder(
   fetchFrom: typeof fetch = fetch,
   timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<boolean | null> {
-  const runs = await readRunFolders(handle, fetchFrom, timeoutMs);
-  return runs === null ? null : runs.includes(folder);
+  const here = await readRunFolders(handle, fetchFrom, timeoutMs, {
+    cwd: folder,
+  });
+  if (here === null || here.includes(folder)) {
+    return here && true;
+  }
+  // The daemon lists a chat of a server by its path there, not by its folder here.
+  const every = await readRunFolders(handle, fetchFrom, timeoutMs);
+  return every === null ? null : every.includes(folder);
 }

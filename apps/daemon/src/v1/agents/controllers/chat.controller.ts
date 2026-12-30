@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
   Optional,
   Param,
   ParseIntPipe,
@@ -41,6 +42,7 @@ import type {
   ChatUploadWire,
   ItemWire,
   LocalFileWire,
+  LocalImageSizesWire,
   LocalImageWire,
   RunArtifactsWire,
   RunNotesWire,
@@ -93,12 +95,15 @@ import {
   LocalFileQueryDto,
   LocalImageDto,
   LocalImageQueryDto,
+  LocalImageSizesDto,
   MarkRunReadDto,
   MarkRunSeenQueryDto,
   NamedPathsDto,
   NamedPathsResultDto,
   PressActionDto,
   PressSurfaceDto,
+  ReadLocalImageSizesDto,
+  ReadRunProcessesQueryDto,
   RenameRunDto,
   RetriedDto,
   RetryChatDto,
@@ -535,8 +540,11 @@ export class ChatController {
   @Get(':runId/processes')
   @ApiOperation({ operationId: 'readRunProcesses' })
   @ZodResponse({ status: 200, type: RunProcessesDto })
-  readProcesses(@Param('runId') runId: string): Promise<RunProcessesWire> {
-    return this.processes.read(runId);
+  readProcesses(
+    @Param('runId') runId: string,
+    @Query() query: ReadRunProcessesQueryDto,
+  ): Promise<RunProcessesWire> {
+    return this.processes.read(runId, query.fresh);
   }
 
   @Post(':runId/processes/stop')
@@ -852,6 +860,22 @@ export class ChatController {
     @Query() query: LocalImageQueryDto,
   ): Promise<LocalImageWire> {
     return this.localImages.read(runId, query.path);
+  }
+
+  /**
+   * The pixel sizes of the pictures a page of the transcript names, so it keeps
+   * their places and reads a picture only near the screen. A POST: the paths of
+   * one page can outgrow a URL.
+   */
+  @Post(':runId/image-sizes')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'readLocalImageSizes' })
+  @ZodResponse({ status: 200, type: LocalImageSizesDto })
+  readLocalImageSizes(
+    @Param('runId') runId: string,
+    @Body() dto: ReadLocalImageSizesDto,
+  ): Promise<LocalImageSizesWire> {
+    return this.localImages.readSizes(runId, dto.paths);
   }
 
   /**

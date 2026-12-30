@@ -31,10 +31,12 @@ import {
   hasControlCharacters,
   ItemWireSchema,
   LocalFileWireSchema,
+  LocalImageSizesWireSchema,
   LocalImageWireSchema,
   MAX_ANALYSED_RUNS,
   MAX_ANSWER_LENGTH,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_LOCAL_IMAGE_SIZES,
   MAX_OPTION_ID_LENGTH,
   MAX_RUN_NOTES_LENGTH,
   PressTraceSchema,
@@ -674,6 +676,8 @@ export const listChatsQuerySchema = z
      * client takes in a row it was never handed.
      */
     runId: z.string().min(1).max(200).optional(),
+    /** Only the runs whose folder is exactly this one. */
+    cwd: z.string().min(1).max(4096).optional(),
     /**
      * `true` lists the system chats too — analyses, team builder chats and
      * project chats, for the Chats screen's System section. Absent or `false`
@@ -884,6 +888,21 @@ export class LocalImageQueryDto extends createZodDto(
  * daemon minted nothing here.
  */
 export class LocalImageDto extends createZodDto(LocalImageWireSchema) {}
+
+/** The markdown image references whose pixel sizes a transcript asks for. */
+export class ReadLocalImageSizesDto extends createZodDto(
+  z.object({
+    paths: z
+      .array(z.string().max(4096))
+      .min(1)
+      .max(MAX_LOCAL_IMAGE_SIZES)
+      .describe('image references as the agent wrote them'),
+  }),
+) {}
+
+export class LocalImageSizesDto extends createZodDto(
+  LocalImageSizesWireSchema,
+) {}
 
 /** Which local file the viewer reads, and how. */
 export const LocalFileQuerySchema = z.object({
@@ -1139,6 +1158,16 @@ export class RunWaterfallDto extends createZodDto(RunWaterfallWireSchema) {}
 
 /** What a run has running right now — see `RunProcessesWireSchema`. */
 export class RunProcessesDto extends createZodDto(RunProcessesWireSchema) {}
+export class ReadRunProcessesQueryDto extends createZodDto(
+  z.object({
+    fresh: z
+      .stringbool()
+      .optional()
+      .describe(
+        'true reads the process table anew, with where each process runs; without it a reading a few seconds old may be served',
+      ),
+  }),
+) {}
 
 export class StopDetachedProcessesDto extends createZodDto(
   StopDetachedProcessesSchema,

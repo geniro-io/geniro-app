@@ -97,7 +97,11 @@ export function UnreadPicture({
         busy={busy}
         retry={!iconOnly}
         stored={storedOn !== null}
-        className={quiet ? 'bg-transparent' : undefined}>
+        className={
+          quiet
+            ? 'bg-transparent [@container(max-height:33px)]:flex-row [@container(max-height:33px)]:gap-[4px]'
+            : undefined
+        }>
         {storedOn === null ? (
           children
         ) : iconOnly ? null : (

@@ -33,8 +33,8 @@ const INTERPRETERS = new Set([
   'perl',
 ]);
 
-/** Flags by which an interpreter runs code from argv instead of a script. */
-const INLINE_CODE_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-c']);
+/** A flag by which an interpreter runs code from argv instead of a script: `-e`, `-pe`, `-ecode`, `--eval=code`. */
+const INLINE_CODE_FLAG = /^-(?:\w*[ecp]$|[np]*[ec]|-(?:eval|print)(?:=|$))/;
 
 /**
  * The whole process table with CPU and memory, or null when `ps` could not be
@@ -192,7 +192,7 @@ function interpretedScriptAt(exe: string, args: readonly string[]): number {
   );
   const inline = args
     .slice(0, scriptAt === -1 ? args.length : scriptAt)
-    .some((token) => INLINE_CODE_FLAGS.has(token));
+    .some((token) => INLINE_CODE_FLAG.test(token));
   return inline ? -1 : scriptAt;
 }
 

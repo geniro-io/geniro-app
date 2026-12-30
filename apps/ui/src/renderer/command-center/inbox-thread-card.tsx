@@ -97,7 +97,11 @@ export function InboxThreadCard({
       return <Fragment key="reply">{replyParts.button}</Fragment>;
     }
     if (action === 'go-to-thread') {
-      return null;
+      return goTo === null ? null : (
+        <span key={action} className="ml-auto flex shrink-0">
+          <OpenChatButton slot="inbox-card" title={title} onOpen={goTo} />
+        </span>
+      );
     }
     const secondary = pressOf(action);
     return secondary === null ? null : (
@@ -210,7 +214,7 @@ export function InboxThreadCard({
           data-slot="inbox-card-row"
           className="flex min-w-0 items-center gap-[8px]">
           {actions.primary === null ? null : render(actions.primary)}
-          {actions.row.map(render)}
+          {actions.row.slice(0, -1).map(render)}
           {more.length === 0 ? null : (
             <ThreadCardMoreMenu
               slot="inbox-card-more"
@@ -219,11 +223,7 @@ export function InboxThreadCard({
               className={cn(PHONE_TILE_CLASS, 'max-sm:w-touch')}
             />
           )}
-          {goTo === null || !actions.row.includes('go-to-thread') ? null : (
-            <span className="ml-auto flex shrink-0">
-              <OpenChatButton slot="inbox-card" title={title} onOpen={goTo} />
-            </span>
-          )}
+          {actions.row.slice(-1).map(render)}
         </div>
       </TranscriptCardFooter>
     </TranscriptCard>

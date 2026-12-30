@@ -77,6 +77,7 @@ import { matchSessions } from '../utils/session-search.utils';
 import {
   CODEX_ACCOUNT_ENV_KEYS,
   CODEX_APP_SERVER_ARGS,
+  CODEX_APPS_SERVER_NAME,
   CODEX_AUTO_COMPACT_KEY,
   CODEX_CONFIG_FILE_NAME,
   CODEX_CONFIG_FLAG,
@@ -155,6 +156,7 @@ import {
   readCodexSkills,
 } from './utils/codex-items.utils';
 import {
+  codexAppsOffConfig,
   CodexMcpListing,
   codexMcpServerKey,
   codexMcpToggleTarget,
@@ -370,6 +372,10 @@ export class CodexAdapter extends AgentAdapter {
         allowListUnavailableReason:
           'Codex’s account apps cannot be limited per member yet',
         accountConnectorPrefix: null,
+        accountConnections: {
+          account: 'ChatGPT',
+          single: { server: CODEX_APPS_SERVER_NAME, label: 'Apps in ChatGPT' },
+        },
         interactiveOnlyNote: null,
         userDisabledReason:
           'switched off in Codex’s own config (`enabled = false` under its entry)',
@@ -864,6 +870,9 @@ export class CodexAdapter extends AgentAdapter {
       ...(input.readOnly === true
         ? { [CODEX_SHELL_TOOL_FEATURE_KEY]: false }
         : {}),
+      // Set here as well as from codex's own config: the Apps need nothing read
+      // to be switched off, so a refused read never leaves them on.
+      ...codexAppsOffConfig(input.mcpDisabled),
       [CODEX_USER_INPUT_TOOLS_KEY]: false,
     };
     return {
@@ -1243,6 +1252,7 @@ export class CodexAdapter extends AgentAdapter {
       this.clientVersion,
       input.cwd,
       serverName,
+      codexAppsOffConfig(input.accountsOff?.names),
     );
     let stdout: string | null;
     try {

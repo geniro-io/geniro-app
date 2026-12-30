@@ -160,6 +160,7 @@ describe('standScenariosFrom', () => {
       'waiting-questions',
       'long-transcript',
       'long-rich-chat',
+      'picture-thread',
       'waterfall-figures',
       'large-team-transcript',
       'busy-team-thread',
@@ -1765,7 +1766,7 @@ describe('StandScenariosSeeder', () => {
       const projects = await db.em
         .fork()
         .find(Project, { teamSlug: { $like: 'dev-team-%' } });
-      expect(projects).toHaveLength(2);
+      expect(projects).toHaveLength(4);
     });
   });
 

@@ -1,5 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { basename } from 'node:path';
 
 import {
   app,
@@ -16,6 +17,7 @@ import { z } from 'zod';
 import {
   type DaemonHandle,
   type DaemonStartPhase,
+  type GitInfo,
   IPC,
   MACHINE_IPC,
   type MicrophoneAccess,
@@ -339,6 +341,25 @@ export interface VoiceInputDeps {
   model: SpeechModelService;
   askMicrophoneAccess: () => Promise<MicrophoneAccess>;
   openMicrophoneSettings: () => Promise<void>;
+}
+
+const NO_THREADS_FOLDER = 'reads a folder no thread works in';
+
+/** A folder's own branch. The branches and paths of the repository's other working copies stay on the Mac. */
+function gitInfoForRemote(value: unknown, { owner }: RemoteCaller): GitInfo {
+  const info = value as GitInfo;
+  if (owner) {
+    return info;
+  }
+  const { isRepo, branch, dirty, worktreeOf } = info;
+  return {
+    isRepo,
+    branch,
+    branches: branch === null ? [] : [branch],
+    dirty,
+    worktrees: [],
+    worktreeOf: worktreeOf === null ? null : basename(worktreeOf),
+  };
 }
 
 /** Resolved, as git names worktrees by their real path. */
@@ -724,19 +745,21 @@ export function registerIpc({
   };
   const runningDaemon = async () =>
     supervisor.getHandle() ?? (await supervisor.start());
-  // A phone can save any path as a project's folder, so only a chat there opens it to a phone.
-  const assertGuestMayRead = async (folder: string): Promise<void> => {
-    if (!isGuestAsking()) {
-      return;
-    }
+  // Recent choices and project folders prove nothing here: a paired device writes both.
+  const isAnyThreadsFolder = async (folder: string): Promise<boolean> => {
     const held = await isThreadFolder(await runningDaemon(), folder);
     if (held === null) {
       throw new Error(SERVICE_UNREACHABLE);
     }
-    if (!held) {
-      throw new Error('No chat of Geniro works in that folder');
-    }
+    return held;
   };
+  const anyThreadsFolder = {
+    remote: 'allow',
+    refuseRemoteArgs: async ([dir]) =>
+      typeof dir === 'string' && (await isAnyThreadsFolder(dir))
+        ? null
+        : NO_THREADS_FOLDER,
+  } satisfies RemotePolicy;
   /** A folder picked on this computer, or one the daemon has a project or a chat in. It opens nothing. */
   const assertGuestMayPick = async (folder: string): Promise<void> => {
     if (!isGuestAsking()) {
@@ -1053,10 +1076,12 @@ export function registerIpc({
     () => voice().openMicrophoneSettings(),
   );
 
-  handle(IPC.getGitInfo, ALLOW_REMOTELY, (_event, dir: unknown) =>
-    readGitInfo(gitDirSchema.parse(dir)),
+  handle(
+    IPC.getGitInfo,
+    { ...anyThreadsFolder, redactForRemote: gitInfoForRemote },
+    (_event, dir: unknown) => readGitInfo(gitDirSchema.parse(dir)),
   );
-  handle(IPC.getGitStamp, ALLOW_REMOTELY, (_event, dir: unknown) =>
+  handle(IPC.getGitStamp, anyThreadsFolder, (_event, dir: unknown) =>
     readGitStamp(gitDirSchema.parse(dir)),
   );
   // A paired phone names the thread; which folders that is, main finds itself.
@@ -1064,6 +1089,15 @@ export function registerIpc({
     () => supervisor.getHandle(),
     tasksRoot,
   );
+  const threadFolderPolicy: RemotePolicy = {
+    remote: 'allow',
+    refuseRemoteArgs: async ([dir, , runId]) =>
+      typeof dir === 'string' &&
+      typeof runId === 'string' &&
+      (await threadChanges.holds(runId, dir))
+        ? null
+        : 'reads a folder that is not one of the thread’s own',
+  };
   handle(IPC.getThreadChanges, ALLOW_REMOTELY, (_event, request: unknown) =>
     threadChanges.changes(threadChangesRequestSchema.parse(request)),
   );
@@ -1120,11 +1154,9 @@ export function registerIpc({
   handle(IPC.getPullRequestChanges, ALLOW_REMOTELY, (_event, refs: unknown) =>
     readPullRequestChanges(pullRequestChangesRefsSchema.parse(refs)),
   );
-  // Read-only and through the read-side safe config: a paired phone draws the
-  // commits list from the same answer.
   handle(
     IPC.listCommits,
-    ALLOW_REMOTELY,
+    threadFolderPolicy,
     (_event, dir: unknown, baseSha: unknown) =>
       readCommits(gitDirSchema.parse(dir), commitShaSchema.parse(baseSha)),
   );
@@ -1620,15 +1652,17 @@ export function registerIpc({
         isGuestAsking(),
       ),
   );
-  handle(IPC.getMachineFiles, ALLOW_REMOTELY, async (_event, dir: unknown) => {
-    const named = gitDirSchema.parse(dir);
-    await assertGuestMayRead(named);
-    const folder = await codeFolderOf(named);
-    return {
-      files: (await localFilesOf(folder)).files,
-      allowed: readSettings().machineFiles[projectRootOf(folder)] ?? null,
-    };
-  });
+  handle(
+    IPC.getMachineFiles,
+    anyThreadsFolder,
+    async (_event, dir: unknown) => {
+      const folder = await codeFolderOf(gitDirSchema.parse(dir));
+      return {
+        files: (await localFilesOf(folder)).files,
+        allowed: readSettings().machineFiles[projectRootOf(folder)] ?? null,
+      };
+    },
+  );
   handle(
     IPC.allowMachineFiles,
     ALLOW_REMOTELY,
@@ -1636,7 +1670,9 @@ export function registerIpc({
       const answer = z.boolean().nullable().parse(allowed);
       let project = gitDirSchema.parse(dir);
       if (readSettings().machineFiles[project] === undefined) {
-        await assertGuestMayRead(project);
+        if (isGuestAsking() && !(await isAnyThreadsFolder(project))) {
+          throw new Error('No chat of Geniro works in that folder');
+        }
         project = projectRootOf(await codeFolderOf(project));
       }
       const answers = Object.entries(readSettings().machineFiles).filter(

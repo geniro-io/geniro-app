@@ -54,7 +54,7 @@ function Harness({
   const [, setRows] = useState<ChatItem[]>([]);
   const { callConversations, forgetCallPages } = useCallPages({
     runIdRef,
-    api,
+    api: { ...api, readLocalImageSizes: () => Promise.resolve({ images: [] }) },
     pageSizeRef,
     commitRows: setRows,
   });

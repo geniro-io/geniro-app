@@ -17,6 +17,7 @@ import { detailField, detailOf } from '../../../utils/error-detail';
 import {
   type LibraryEntry,
   namesOf,
+  standInsOf,
 } from '../../agent-library/utils/library-scope';
 import { clipCardText } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -31,11 +32,13 @@ import {
   TeamChangesSchema,
   type TeamOverlayMemberSettings,
   type TeamOverlaySnapshot,
+  type TeamSummary,
   type TeamWire,
 } from '../teams.types';
 import { firstLineOf } from '../utils/config-dir-redaction';
 import { type OverlayView, overlayView } from '../utils/overlay-view';
 import type { BuilderOverlayRef } from '../utils/team-chat-instructions';
+import { shownTeamNames } from '../utils/team-names';
 import {
   changedMember,
   changesText,
@@ -569,8 +572,8 @@ export class TeamOverlayService
   }
 
   /**
-   * A new team based on `slug`. The first one of a project that works on
-   * `slug` becomes that project's worker.
+   * A new team based on `slug`. A project that works on `slug` goes on with
+   * the one that stood in for it there already, else with the new one.
    */
   async createFor(
     slug: string,
@@ -586,6 +589,14 @@ export class TeamOverlayService
       project === null
         ? null
         : projectTeamNames(slug, base.team.name, project.name);
+    const works =
+      project?.teamSlug === slug
+        ? standInsOf(
+            this.store.entriesOf(await this.store.files()),
+            slug,
+            project.id,
+          )
+        : [];
     const made = await this.store.createBased(
       {
         name: input.name ?? derived?.name ?? base.team.name,
@@ -597,7 +608,10 @@ export class TeamOverlayService
       baseToCome,
     );
     if (project?.teamSlug === slug) {
-      await this.setWorker(project.id, made.slug);
+      await this.setWorker(
+        project.id,
+        works.length === 1 ? works[0]!.id : made.slug,
+      );
     }
     return made;
   }
@@ -856,6 +870,19 @@ export class TeamOverlayService
         instructionBlocks: [],
       },
     };
+  }
+
+  /** Every team of the library that loads, with what each is called where its project is said already. */
+  async list(): Promise<TeamSummary[]> {
+    const teams = await this.store.list();
+    const shown = shownTeamNames(
+      teams,
+      await this.projects.listAll(this.em.fork()),
+    );
+    return teams.map((team) => ({
+      ...team,
+      shownName: shown.get(team.slug) ?? team.name,
+    }));
   }
 
   /** The team the name `slug` means in `projectId`, and the base a run of it is filed under. */

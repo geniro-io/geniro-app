@@ -3879,6 +3879,21 @@ describe('AgentCard — what an agent’s page says', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
+  it('gives its Connections row no figure before the servers are read', () => {
+    const el = render(
+      <AgentCards
+        terminalReasons={TERMINALS}
+        agents={[agents[0]!]}
+        mcpByScope={new Map()}
+        mcpRegistryFor={() => ({ servers: [], disabled: [], warning: null })}
+        onOpenThread={vi.fn()}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="agent-connections"]')?.textContent,
+    ).toBe('Connections');
+  });
+
   it('counts a Geniro server the CLI also has once', () => {
     const cliServer = (name: string): AgentMcpListing['servers'][number] => ({
       name,

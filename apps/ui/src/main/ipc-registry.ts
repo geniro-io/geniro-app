@@ -33,9 +33,12 @@ export type RemotePolicy =
        * node inspector switch). `redactForRemote` cannot do this job: it
        * only ever sees the handler's REPLY, by which point the field has
        * already taken effect. Returns the refusal reason, or `null` to let
-       * the call through unchanged.
+       * the call through unchanged. A check that asks the daemon answers with a
+       * promise; one that fails refuses nothing by name and fails the call.
        */
-      readonly refuseRemoteArgs?: (args: readonly unknown[]) => string | null;
+      readonly refuseRemoteArgs?: (
+        args: readonly unknown[],
+      ) => string | null | Promise<string | null>;
     }
   | {
       readonly remote: 'deny';

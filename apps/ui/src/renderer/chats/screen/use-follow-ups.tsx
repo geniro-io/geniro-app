@@ -9,8 +9,12 @@ import { cancelRun } from '../cancel-run';
 import { followUpDelivery } from '../follow-up-delivery';
 import { machineLineOf } from '../machine-places';
 import { readRunById } from '../read-run';
-import { holdsCopyOfSent, transcriptHolds } from '../send-attempts';
-import { sendFailureOf } from '../send-failure';
+import {
+  holdsCopyOfSent,
+  textHeldUnder,
+  transcriptHolds,
+} from '../send-attempts';
+import { CHANGED_SINCE, sendFailureOf } from '../send-failure';
 import { pressTraceOf, runBusyTraceOf } from '../send-trace';
 import { withAgentSlashSpelling } from '../skill-autocomplete';
 import { useMissedTurnEnd } from '../use-missed-turn-end';
@@ -49,10 +53,13 @@ export function useFollowUps({
   const { client, hosted } = screen;
   const { chatApi, teamApi } = shell;
   const { composerText, attachments, attachBusy } = composerDrafts;
-  const { setSendFailure, sendAttempts, pendingSends, places } = choices;
+  const { sendFailure, setSendFailure, sendAttempts, pendingSends, places } =
+    choices;
   const { followingRef, setAboveTail } = place;
   const {
     messageQueue,
+    queues,
+    postingIds,
     giveBackRefused,
     drainQueueRef,
     drainAwaitingSignIn,
@@ -66,7 +73,9 @@ export function useFollowUps({
   } = unsentParts;
   const { handlersRef: queueHandlersRef } = messageQueue;
   const {
+    activeRunId,
     activeRunIdRef,
+    items,
     runRowOf,
     releaseHeldRows,
     streamingRef,
@@ -132,6 +141,11 @@ export function useFollowUps({
           (run) => run?.status ?? null,
           () => null,
         ),
+      threadText: (clientMessageId) =>
+        textHeldUnder(
+          [...itemsRef.current, ...heldRowsRef.current],
+          clientMessageId,
+        ),
       whenShown,
       giveBack: giveBackRefused,
       releaseHeld: releaseHeldRows,
@@ -165,8 +179,23 @@ export function useFollowUps({
         }
       },
     };
-    drainQueueRef.current = (runId) => void messageQueue.drain(runId);
+    drainQueueRef.current = (runId, afterReplay) =>
+      void messageQueue.drain(runId, afterReplay);
   });
+
+  const queued = activeRunId === null ? undefined : queues[activeRunId];
+  useEffect(() => {
+    if (
+      activeRunId !== null &&
+      queued !== undefined &&
+      messageQueue.leaveShown(activeRunId) &&
+      sendFailure?.box === activeRunId &&
+      !sendFailure.retry
+    ) {
+      setSendFailure(null);
+      setError(null);
+    }
+  }, [activeRunId, queued, items, postingIds, messageQueue.editingId]);
 
   useMissedTurnEnd({
     client,
@@ -209,13 +238,18 @@ export function useFollowUps({
         }
         return false;
       }
+      const sentBefore = sendAttempts.repeated(runId, message.clientMessageId);
+      const queuedAs = {
+        ...message,
+        ...(sentBefore ? { answerLost: true } : {}),
+      };
       const decision = followUpDelivery({
         ...parkedFactsOf(runId, streaming),
         queued: hasQueuedMessages(runId),
         cardWaits: cardWaitsIn(runId),
         takenByDaemon:
           !now &&
-          sendAttempts.repeated(runId, message.clientMessageId) &&
+          sentBefore &&
           holdsCopyOfSent(
             [...itemsRef.current, ...heldRowsRef.current],
             { id: message.clientMessageId, text: message.text },
@@ -228,7 +262,7 @@ export function useFollowUps({
         tracePress(runId, message.clientMessageId, pressTrace);
       }
       if (decision.action === 'queue') {
-        const queuedId = enqueueMessage(runId, { ...message, pressTrace });
+        const queuedId = enqueueMessage(runId, { ...queuedAs, pressTrace });
         if (now) {
           void messageQueue.steer(queuedId);
           return true;
@@ -271,7 +305,7 @@ export function useFollowUps({
           // when a turn wedged without settling. Every one of those disagreements
           // used to surface the raw 409 JSON as a red banner.
           enqueueMessage(runId, {
-            ...message,
+            ...queuedAs,
             pressTrace:
               pressedAt === undefined ? undefined : runBusyTraceOf(pressedAt),
           });
@@ -342,7 +376,7 @@ export function useFollowUps({
    * red banner.
    */
   const sendFollowUp = useLatestCallback(
-    async (now = false): Promise<void> => {
+    async (now = false, retry = false): Promise<void> => {
       // Rewritten before anything reads it, for the reason `send` states — and it
       // matters more here, where the text may sit in the queue for the length of
       // a turn before it is handed over.
@@ -379,6 +413,11 @@ export function useFollowUps({
       // drain hands it over when the turn ends, which is also the moment it can
       // compact what that turn just said.
       if (refuseUnknownCommand(text)) {
+        return;
+      }
+      if (retry && sendAttempts.changed(runId, { typed, text, sentKeys })) {
+        setSendFailure({ box: runId, ...CHANGED_SINCE, retry: false });
+        setError(CHANGED_SINCE.message);
         return;
       }
       const pending = pendingSends.begin(runId, !streaming);

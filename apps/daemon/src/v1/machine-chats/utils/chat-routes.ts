@@ -27,7 +27,7 @@ const MARKS: Marks = {
     ],
     [
       'act',
-      'readNamedPaths readProcesses readLocalImage readLocalFile readShellOutput rename updateSettings killShell stopDetachedProcesses tellStoppedMonitor saveSurfaceDrafts pressSurface saveArtifactAnswers pressAction dismissAction sendMessage cancel retry trustFolder',
+      'readNamedPaths readProcesses readLocalImage readLocalImageSizes readLocalFile readShellOutput rename updateSettings killShell stopDetachedProcesses tellStoppedMonitor saveSurfaceDrafts pressSurface saveArtifactAnswers pressAction dismissAction sendMessage cancel retry trustFolder',
     ],
     ['both', 'archive unarchive delete'],
     [

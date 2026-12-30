@@ -137,8 +137,8 @@ export class ThreadChangesReader {
     );
   }
 
-  /** Whether the thread is still there and `folder` still one of its own. */
-  private async holds(runId: string, folder: string): Promise<boolean> {
+  /** Whether `folder` is one of the thread's own now; throws once the thread is gone. */
+  async holds(runId: string, folder: string): Promise<boolean> {
     const { cwd, createdAt } = await this.run(runId);
     return (
       cwd === folder ||

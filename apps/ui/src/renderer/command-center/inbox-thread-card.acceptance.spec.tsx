@@ -56,6 +56,8 @@ interface Setup {
   identity?: ThreadIdentity;
   pages?: readonly object[];
   onRetry?: (runId: string) => Promise<void>;
+  archive?: () => void;
+  open?: (runId: string) => void;
 }
 
 const mounted: { root: Root; container: HTMLElement }[] = [];
@@ -139,9 +141,10 @@ async function draw(
   await act(async () => {
     root.render(
       <CardLayoutProvider value="gallery">
-        <ThreadOpenContext.Provider value={vi.fn()}>
+        <ThreadOpenContext.Provider value={setup.open ?? vi.fn()}>
           <ThreadReplyContext.Provider value={reply}>
-            <ThreadArchiveContext.Provider value={() => vi.fn()}>
+            <ThreadArchiveContext.Provider
+              value={() => setup.archive ?? vi.fn()}>
               <ThreadDoneDismissalsContext.Provider value={dismissals}>
                 <ThreadFinishKeysContext.Provider
                   value={new Map([[runId, `fk-${runId}`]])}>
@@ -233,6 +236,11 @@ const mainOf = (el: HTMLElement): (string | null)[] =>
   [...el.querySelectorAll('[data-form="main"]')].map(
     (button) => button.textContent,
   );
+
+const rowSlotsOf = (el: HTMLElement): (string | undefined)[] =>
+  [
+    ...slot(el, 'inbox-card-row').querySelectorAll<HTMLButtonElement>('button'),
+  ].map((node) => node.dataset.slot);
 
 describe('the Inbox thread card, as the user meets it', () => {
   it('a decision card says it needs your decision, its summary, what it needs from the user, and exactly one main button, Reply', async () => {
@@ -419,32 +427,58 @@ describe('the Inbox thread card, as the user meets it', () => {
       'r-tile',
     );
     const more = slot(el, 'inbox-card-more');
-    const go = slot(el, 'inbox-card-go');
+    const archive = slot(el, 'inbox-card-archive');
     expect(more.className).toContain('max-sm:bg-accent');
-    expect(go.className).toContain('max-sm:bg-accent');
+    expect(archive.className).toContain('max-sm:bg-accent');
     expect(more.className).toContain('max-sm:h-touch');
-    expect(go.className).toContain('max-sm:h-touch');
+    expect(archive.className).toContain('max-sm:h-touch');
   });
 
-  it('on a phone, a finished card leads with Reply, keeps Open chat on the row, and puts Archive and Hide behind ⋯', async () => {
-    stubPhoneViewport();
-    const dismiss = vi.fn();
-    const el = await draw(finishedCard('p-1'), 'p-1', { dismiss });
-    expect(mainOf(el)).toEqual(['Reply']);
-    expect(
-      [
-        ...slot(el, 'inbox-card-row').querySelectorAll<HTMLButtonElement>(
-          'button',
-        ),
-      ].map((node) => node.dataset.slot),
-    ).toEqual(['inbox-card-reply', 'inbox-card-more', 'inbox-card-go']);
-    expect(await rowMenuLabels(slot(el, 'inbox-card-more'))).toEqual([
-      'Archive',
-      'Hide',
-    ]);
+  it.each([
+    ['finished', () => finishedCard('p-1')],
+    ['decision', () => decisionCard('p-1', 'Say which label.', 'Shipped.')],
+  ])(
+    'on a phone, a %s card leads with Reply, archives from the row, and puts Hide and Open chat behind ⋯',
+    async (_kind, make) => {
+      stubPhoneViewport();
+      const dismiss = vi.fn();
+      const archive = vi.fn();
+      const open = vi.fn();
+      const el = await draw(make(), 'p-1', { dismiss, archive, open });
+      expect(mainOf(el)).toEqual(['Reply']);
+      expect(rowSlotsOf(el)).toEqual([
+        'inbox-card-reply',
+        'inbox-card-more',
+        'inbox-card-archive',
+      ]);
+      expect(await rowMenuLabels(slot(el, 'inbox-card-more'))).toEqual([
+        'Hide',
+        'Open chat',
+      ]);
 
-    await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Hide');
-    expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-1', null);
+      act(() => slot(el, 'inbox-card-archive').click());
+      expect(archive).toHaveBeenCalledTimes(1);
+
+      await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Hide');
+      expect(dismiss).toHaveBeenCalledExactlyOnceWith('p-1', null);
+
+      expect(open).not.toHaveBeenCalled();
+      await pressRowMenuItem(slot(el, 'inbox-card-more'), 'Open chat');
+      expect(open).toHaveBeenCalledExactlyOnceWith('p-1');
+    },
+  );
+
+  it('on a phone, a failed card keeps Try again, Reply and Open chat on the row', async () => {
+    stubPhoneViewport();
+    const el = await draw(failedCard('p-2'), 'p-2', {
+      onRetry: vi.fn(() => Promise.resolve()),
+    });
+    expect(rowSlotsOf(el)).toEqual([
+      'inbox-card-retry',
+      'inbox-card-reply',
+      'inbox-card-more',
+      'inbox-card-go',
+    ]);
   });
 
   it.each([

@@ -9836,6 +9836,8 @@ export class TeamExecutorService
             configDir: node.configDir ?? null,
             cwd: turnCwd,
             mcp: adapter.getConfig().mcp,
+            isOff: (name) =>
+              this.mcpGateway?.isOffEverywhere(node.agent, name) ?? false,
           },
           this.agentMcp,
           (message) => this.logger.warn(message),
@@ -10036,6 +10038,9 @@ export class TeamExecutorService
         // …and the CLI's own copies of the servers moved into Geniro, while
         // Geniro's copy is ready (D13, D19).
         ...(mcpDisabled.length > 0 ? { mcpDisabled } : {}),
+        ...(gateway?.accountConnectionsOff
+          ? { accountConnectionsOff: true }
+          : {}),
         ...(mcpGateway.length > 0 ? { mcpGateway } : {}),
         ...(callContext === undefined
           ? {}

@@ -19,6 +19,7 @@ import {
 } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
+import type { AccountConnections } from '../../agents/services/account-connections.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import {
@@ -126,6 +127,7 @@ function harness(
     new ProjectEventBus(),
     runtime,
     oauth,
+    { offByAgent: () => [] } as unknown as AccountConnections,
   );
   const gateway = new McpGatewayService(
     new McpGatewayDirectory(),

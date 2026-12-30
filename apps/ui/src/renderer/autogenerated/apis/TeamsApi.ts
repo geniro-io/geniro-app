@@ -198,6 +198,7 @@ export interface TeamsApiListTeamRunsRequest {
     beforeActivityAt?: string;
     beforeId?: string;
     runId?: string;
+    cwd?: string;
     includeSystem?: ListTeamRunsIncludeSystemEnum;
     activeSince?: string;
     activeUntil?: string;
@@ -1596,6 +1597,10 @@ export class TeamsApi extends runtime.BaseAPI {
 
         if (requestParameters['runId'] != null) {
             queryParameters['runId'] = requestParameters['runId'];
+        }
+
+        if (requestParameters['cwd'] != null) {
+            queryParameters['cwd'] = requestParameters['cwd'];
         }
 
         if (requestParameters['includeSystem'] != null) {

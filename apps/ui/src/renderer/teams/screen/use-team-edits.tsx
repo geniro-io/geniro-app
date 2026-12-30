@@ -17,6 +17,7 @@ import { nextBlockId } from '../team-doc';
 import {
   belowOf,
   type OpenTeam,
+  whyStays,
   withAgent,
   withBlock,
   withLayer,
@@ -99,7 +100,7 @@ export function useTeamEdits({
   const removeMember = useLatestCallback(
     (memberId: string): void => {
       const current = openFileRef.current;
-      if (current === null || current.team.members.length <= 1) {
+      if (current === null || whyStays(current, memberId) !== null) {
         return;
       }
       editFile((open) => withoutAgent(open, memberId));

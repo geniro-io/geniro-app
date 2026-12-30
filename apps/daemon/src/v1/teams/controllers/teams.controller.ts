@@ -539,7 +539,7 @@ export class TeamsController {
   @ApiOperation({ operationId: 'listTeams' })
   @ZodResponse({ status: 200, type: [TeamSummaryDto] })
   list(): Promise<TeamSummary[]> {
-    return this.store.list();
+    return this.overlays.list();
   }
 
   /** The library files `listTeams` leaves out, each with why it does not load. */

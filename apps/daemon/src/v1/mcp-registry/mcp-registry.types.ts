@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { AgentMcpServerWireSchema } from '../agents/chat.types';
 import {
   type CliProfileDirs,
   CliProfileDirsSchema,
@@ -265,6 +266,24 @@ export const McpRegistryServerSchema = z
   .meta({ id: 'McpRegistryServer' });
 export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>;
 
+export const AccountConnectionsOffSchema = z
+  .object({
+    agent: AgentKindSchema,
+    names: z
+      .array(z.string())
+      .describe('The connections switched off by themselves'),
+    allPrefix: z
+      .string()
+      .nullable()
+      .describe(
+        'Set while every connection of the account is off: the prefix of their names',
+      ),
+  })
+  .meta({ id: 'AccountConnectionsOff' });
+export type AccountConnectionsOffEntry = z.infer<
+  typeof AccountConnectionsOffSchema
+>;
+
 export const McpRegistryListSchema = z.object({
   servers: z.array(McpRegistryServerSchema),
   projectDisabled: z
@@ -277,6 +296,11 @@ export const McpRegistryListSchema = z.object({
     .nullable()
     .describe(
       "Geniro's sign-in return address, for a client registered by hand; null while it is still starting",
+    ),
+  accountConnections: z
+    .array(AccountConnectionsOffSchema)
+    .describe(
+      'What is off for every agent, one entry per agent app whose account connections Geniro can keep off',
     ),
 });
 export type McpRegistryList = z.infer<typeof McpRegistryListSchema>;
@@ -617,6 +641,86 @@ export const McpOAuthCallbackQuerySchema = z.object({
 export const MCP_SECRETS_PLACE = Symbol('MCP_SECRETS_PLACE');
 
 export type { CliProfileDirs };
+
+const AccountConnectionWireSchema = z
+  .object({
+    name: z.string().describe('As the agent app names it; what a switch sends'),
+    label: z.string().describe('The same name without the account before it'),
+    off: z.boolean().describe('Switched off by itself for every agent'),
+    status: AgentMcpServerWireSchema.shape.status,
+    detail: AgentMcpServerWireSchema.shape.detail,
+  })
+  .meta({ id: 'AccountConnection' });
+
+const AccountConnectionGroupSchema = z
+  .object({
+    agent: AgentKindSchema,
+    account: z.string().describe('The account in the user’s words'),
+    single: z
+      .boolean()
+      .describe(
+        'The account’s connections share one switch, so there is one entry and no switch for all',
+      ),
+    allOff: z
+      .boolean()
+      .describe(
+        'Every connection is off for every agent, one connected later included',
+      ),
+    connections: z.array(AccountConnectionWireSchema),
+    read: z
+      .boolean()
+      .describe(
+        'Whether a turn or a listing has said what is connected; false, the list may miss some',
+      ),
+    pending: z
+      .boolean()
+      .describe('The agent app is still being asked; ask again'),
+    unavailableReason: z
+      .string()
+      .nullable()
+      .describe('Why the agent app could not list its connections; else null'),
+  })
+  .meta({ id: 'AccountConnectionGroup' });
+export type AccountConnectionGroup = z.infer<
+  typeof AccountConnectionGroupSchema
+>;
+
+export const AccountConnectionsSchema = z.object({
+  unreadable: z
+    .boolean()
+    .describe(
+      'The record of what is off cannot be read, so every one is off until a switch writes a new one',
+    ),
+  accounts: z
+    .array(AccountConnectionGroupSchema)
+    .describe(
+      'One entry per installed agent app whose account brings connections Geniro can keep off',
+    ),
+  notSwitchable: z
+    .array(z.string())
+    .describe(
+      'Installed agent apps, by name, whose own connections Geniro can neither list nor switch off',
+    ),
+});
+export type AccountConnectionsList = z.infer<typeof AccountConnectionsSchema>;
+
+export const AccountConnectionsQuerySchema = z.object({
+  refresh: z
+    .stringbool()
+    .optional()
+    .describe('Ask the agent apps, which starts the user’s own servers'),
+});
+
+export const AccountConnectionSwitchSchema = z.strictObject({
+  agent: AgentKindSchema,
+  name: z
+    .string()
+    .min(1)
+    .max(300)
+    .nullable()
+    .describe('One connection by its `name`; null for all of the account’s'),
+  off: z.boolean(),
+});
 
 export interface McpRegistryChangedEvent {
   /** `global` or the project id whose list changed; null for many. */

@@ -5,9 +5,10 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useWhenBack } from '../components/use-retried-read';
 import { describeMainError } from '../daemon-api';
 import { type FolderHost, FolderHostContext } from '../folder-host';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 
 export type CommitSource =
-  | { kind: 'folder'; folder: string; baseSha: string }
+  | { kind: 'folder'; runId: string; folder: string; baseSha: string }
   | { kind: 'pull-request'; ref: PullRequestRef };
 
 export interface CommitReading {
@@ -33,16 +34,17 @@ interface Held {
 }
 
 const NO_HOST_ANSWER = 'The host gave no answer.';
+const NOT_THIS_CHATS = 'This folder is no longer one of the chat’s.';
 
 function sourceKey(source: CommitSource): string {
   return source.kind === 'folder'
-    ? `folder\0${source.folder}\0${source.baseSha}`
+    ? `folder\0${source.runId}\0${source.folder}\0${source.baseSha}`
     : `pull-request\0${source.ref.url}`;
 }
 
 function ask(source: CommitSource, host: FolderHost): Promise<Answer> {
   if (source.kind === 'folder') {
-    return host.listCommits(source.folder, source.baseSha);
+    return host.listCommits(source.folder, source.baseSha, source.runId);
   }
   return window.geniro.getPullRequestCommits([source.ref]).then(
     ([answer]) =>
@@ -102,7 +104,10 @@ export function useCommitReading(
         if (issued.current === mine) {
           setHeld((was) => ({
             ...was,
-            error: describeMainError(error),
+            error:
+              error instanceof RemoteChannelDeniedError
+                ? NOT_THIS_CHATS
+                : describeMainError(error),
             loading: false,
           }));
         }

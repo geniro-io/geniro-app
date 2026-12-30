@@ -23,6 +23,7 @@ import {
   CODEX_ACTIVE_WRITER_MARKER,
   CODEX_ACTIVE_WRITER_RETRIES,
   CODEX_ACTIVE_WRITER_RETRY_MS,
+  CODEX_APPS_SERVER_NAME,
   CODEX_CHATGPT_ACCOUNT_TYPE,
   CODEX_COMPACT_PROMPT,
   CODEX_DELEGATE_LABEL_MAX_CHARS,
@@ -752,12 +753,16 @@ export class CodexTurnDriver {
         // The conversation still opens — without the switches, said out loud
         // rather than run on a surface nobody chose.
         this.mcpOverrides = {};
-        const events: AgentEvent[] = [
-          {
-            type: 'notice',
-            message: `Codex could not read its own config (${message}), so the connections switched off for this agent stay on for this reply.`,
-          },
-        ];
+        const events: AgentEvent[] = this.options.mcpDisabled.every(
+          (server) => server === CODEX_APPS_SERVER_NAME,
+        )
+          ? []
+          : [
+              {
+                type: 'notice',
+                message: `Codex could not read its own config (${message}), so the connections switched off for this agent stay on for this reply.`,
+              },
+            ];
         this.openThread(events);
         return events;
       }

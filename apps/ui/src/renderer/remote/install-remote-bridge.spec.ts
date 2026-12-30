@@ -88,6 +88,28 @@ describe('installRemoteBridge', () => {
     expect(window.geniro).toBe(marker);
   });
 
+  it('says Geniro could not be reached when the connection drops in the middle of an answer', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          new ReadableStream({
+            start: (controller) =>
+              controller.error(new TypeError('Load failed')),
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    installRemoteBridge();
+
+    const err = await window.geniro
+      .getStatus()
+      .catch((caught: unknown) => caught);
+
+    expect(sendFailureOf(err).message).toBe(SEND_UNREACHABLE.box);
+  });
+
   it('installs a shim that posts {channel, args} and resolves the reply value', async () => {
     const fetchMock = vi
       .fn()

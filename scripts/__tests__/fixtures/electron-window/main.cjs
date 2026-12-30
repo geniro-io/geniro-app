@@ -9,15 +9,25 @@ const end = (outcome) => {
   process.stdout.write(JSON.stringify({ outcome }), () => app.exit(0));
 };
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false });
   window.webContents.on('render-process-gone', (_event, { reason }) =>
     end(reason),
   );
   window.webContents.on('page-title-updated', (_event, title) => {
-    if (title === 'survived') {
-      end(title);
+    const [, outcome] = title.split('outcome: ');
+    if (outcome !== undefined) {
+      end(outcome);
     }
   });
-  void window.loadFile(join(__dirname, 'index.html'));
+  // On headless Linux a window never shown gives its page no width at all.
+  await window.loadURL('about:blank');
+  window.webContents.debugger.attach();
+  await window.webContents.debugger.sendCommand(
+    'Emulation.setDeviceMetricsOverride',
+    { width: 800, height: 600, deviceScaleFactor: 1, mobile: false },
+  );
+  void window.loadFile(
+    app.commandLine.getSwitchValue('page') || join(__dirname, 'index.html'),
+  );
 });

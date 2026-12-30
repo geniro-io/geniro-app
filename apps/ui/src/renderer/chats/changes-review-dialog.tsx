@@ -2087,6 +2087,7 @@ function GroupCommits({
   commitFolds: CommitFolds;
 }): React.JSX.Element | null {
   const { root } = group;
+  const runId = useContext(ReviewThreadContext);
   const open = commitFolds.open.has(group.key);
   const onOpenChange = (next: boolean): void =>
     commitFolds.set(group.key, next);
@@ -2103,13 +2104,14 @@ function GroupCommits({
   }
   const reading = root.kind === 'folder' ? root.reading : root.local!;
   const baseSha = reading.baseSha ?? null;
-  if (baseSha === null || reading.folder === '') {
+  if (runId === null || baseSha === null || reading.folder === '') {
     return null;
   }
   return (
     <CommitsFold
       source={{
         kind: 'folder',
+        runId,
         folder: reading.folder,
         baseSha,
       }}

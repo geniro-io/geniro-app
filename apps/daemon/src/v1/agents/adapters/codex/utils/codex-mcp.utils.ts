@@ -368,6 +368,15 @@ export interface CodexTurnMcpOverrides {
   unreachable: string[];
 }
 
+/** The thread config that keeps the Apps out where `switchedOff` names them. */
+export function codexAppsOffConfig(
+  switchedOff: readonly string[] | undefined,
+): Record<string, unknown> {
+  return switchedOff?.includes(CODEX_APPS_SERVER_NAME) === true
+    ? { [CODEX_APPS_FEATURE_KEY]: false }
+    : {};
+}
+
 /**
  * The thread config overrides that switch a team member's servers off for
  * its turns, read against codex's EFFECTIVE config for the folder (a
@@ -472,6 +481,8 @@ export class CodexMcpListing {
     private readonly cwd: string,
     /** One server only — the single-server health read. */
     private readonly serverName: string | null = null,
+    /** What the thread is opened with: listing starts the servers it lists. */
+    private readonly config: Readonly<Record<string, unknown>> = {},
   ) {}
 
   /** The opening frames, written at the spawn. */
@@ -489,6 +500,7 @@ export class CodexMcpListing {
       encodeRequest(THREAD_START_ID, CODEX_METHODS.threadStart, {
         cwd: this.cwd,
         ephemeral: true,
+        ...(Object.keys(this.config).length > 0 ? { config: this.config } : {}),
       }),
     ];
   }

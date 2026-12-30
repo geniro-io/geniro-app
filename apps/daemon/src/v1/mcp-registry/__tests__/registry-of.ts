@@ -2,6 +2,7 @@ import type { RuntimeInfo } from '../../../auth/runtime';
 import { fakeKeychain } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { RunDao } from '../../agents/dao/run.dao';
+import type { AccountConnections } from '../../agents/services/account-connections.service';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { McpGatewayDirectory } from '../../agents/services/mcp-gateway-directory';
@@ -74,6 +75,7 @@ export function registryOf(homes: RunHomes) {
     new ProjectEventBus(),
     runtime,
     oauth,
+    { offByAgent: () => [] } as unknown as AccountConnections,
   );
   const agentTools = new McpAgentToolsService(
     registry,

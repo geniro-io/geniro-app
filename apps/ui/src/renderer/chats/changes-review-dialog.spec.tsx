@@ -2906,7 +2906,7 @@ describe('ChangesReviewDialog — the commits of each group', () => {
 
     await pick('Commits');
 
-    expect(listCommits).toHaveBeenCalledExactlyOnceWith(FOLDER, BASE);
+    expect(listCommits).toHaveBeenCalledExactlyOnceWith(FOLDER, BASE, THREAD);
     expect(foldHeads()).toEqual(['Commits (1)']);
     expect(
       document.querySelector('[data-slot="commit-row"]')?.textContent,

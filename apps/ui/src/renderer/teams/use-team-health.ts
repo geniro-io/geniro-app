@@ -156,9 +156,9 @@ export function useTeamHealth(
 /** How many teams' health the library reads at once. */
 const LIBRARY_HEALTH_READERS = 4;
 
-/** What the library card says about one team. */
+/** What a row of the library says about one team. */
 export interface LibraryHealth {
-  /** The distinct problems its agents' cards show, each once however many agents share it. */
+  /** The distinct problems its agents show, each once however many agents share it. */
   count: number;
   /** Every one of them is fixed by signing in. */
   signIns: boolean;
@@ -170,7 +170,9 @@ export interface LibraryHealth {
  * One cheap reading per team for the library's badges: never a probe, so
  * opening the library starts none of the user's MCP servers. Each member's
  * sign-in comes from Electron main's last detection, as on the team page. A
- * team whose read fails has no entry. Read again on return to the page, on a
+ * team whose read fails has no entry, and `pending` stays only until every team
+ * was answered for once. `unread` names those whose read failed with no earlier
+ * answer to show. Read again on return to the page, on a
  * library write and on a sign-in change, so a problem fixed elsewhere goes;
  * until the answer lands the last one stays.
  */
@@ -184,9 +186,16 @@ export function useLibraryHealth(
     active?: boolean;
     signInEvents?: Pick<DaemonClient, 'onSignInsChanged'> | null;
   } = {},
-): Map<string, LibraryHealth> {
+): {
+  byTeam: ReadonlyMap<string, LibraryHealth>;
+  pending: boolean;
+  unread: readonly string[];
+  retry: () => void;
+} {
   const teamsApi = apis?.teams ?? null;
-  const [byTeam, setByTeam] = useState<Map<string, TeamHealthDto>>(new Map());
+  const [readings, setReadings] = useState<Map<string, TeamHealthDto | null>>(
+    new Map(),
+  );
   const [detections, setDetections] = useState<CliDetection[] | null>(null);
   const slugKey = slugs.join('\u0000');
   const [asked, setAsked] = useState(0);
@@ -233,7 +242,7 @@ export function useLibraryHealth(
 
   useEffect(() => {
     const wanted = new Set(slugs);
-    setByTeam(
+    setReadings(
       (previous) => new Map([...previous].filter(([slug]) => wanted.has(slug))),
     );
     if (!active || teamsApi === null) {
@@ -249,11 +258,15 @@ export function useLibraryHealth(
         const health = await teamsApi
           .readTeamHealth({ slug, probe: ReadTeamHealthProbeEnum.False })
           .catch(() => null);
-        if (!live || health === null) {
-          continue;
+        if (!live) {
+          return;
         }
         const answered = slug;
-        setByTeam((previous) => new Map(previous).set(answered, health));
+        setReadings((previous) =>
+          health === null && previous.has(answered)
+            ? previous
+            : new Map(previous).set(answered, health),
+        );
       }
     };
     for (let reader = 0; reader < LIBRARY_HEALTH_READERS; reader += 1) {
@@ -265,9 +278,12 @@ export function useLibraryHealth(
     // slugKey is the content of `slugs`, which a caller rebuilds each render.
   }, [teamsApi, slugKey, active, asked]);
 
-  return useMemo(() => {
+  const byTeam = useMemo(() => {
     const summaries = new Map<string, LibraryHealth>();
-    for (const [slug, health] of byTeam) {
+    for (const [slug, health] of readings) {
+      if (health === null) {
+        continue;
+      }
       const checked = health.members
         .map((member) => member.mcpCheckedAt)
         .filter((at): at is string => at !== null)
@@ -308,5 +324,19 @@ export function useLibraryHealth(
       });
     }
     return summaries;
-  }, [byTeam, detections]);
+  }, [readings, detections]);
+  const unread = useMemo(
+    () =>
+      [...readings].flatMap(([slug, health]) =>
+        health === null ? [slug] : [],
+      ),
+    [readings],
+  );
+  const retry = useLatestCallback(() => setAsked((count) => count + 1), []);
+  return {
+    byTeam,
+    pending: slugs.some((slug) => !readings.has(slug)),
+    unread,
+    retry,
+  };
 }

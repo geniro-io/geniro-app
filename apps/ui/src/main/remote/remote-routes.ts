@@ -455,20 +455,20 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
       // its payload is not (`updateSettings`'s `cliPaths`/`daemonInspect`) —
       // refused here, before the handler runs, rather than silently dropped:
       // a caller that named a refused field gets a refusal naming it back.
-      const argsRefusal =
-        entry.policy.remote === 'allow' && !owner
-          ? (entry.policy.refuseRemoteArgs?.(parsed.args) ?? null)
-          : null;
-      if (argsRefusal !== null) {
-        const refusal: RemoteRefusal = {
-          code: 'REMOTE_CHANNEL_DENIED',
-          channel: parsed.channel,
-          reason: argsRefusal,
-        };
-        const response: RemoteBridgeResponse = { refusal };
-        return { status: 200, body: response };
-      }
       try {
+        const argsRefusal =
+          entry.policy.remote === 'allow' && !owner
+            ? ((await entry.policy.refuseRemoteArgs?.(parsed.args)) ?? null)
+            : null;
+        if (argsRefusal !== null) {
+          const refusal: RemoteRefusal = {
+            code: 'REMOTE_CHANNEL_DENIED',
+            channel: parsed.channel,
+            reason: argsRefusal,
+          };
+          const response: RemoteBridgeResponse = { refusal };
+          return { status: 200, body: response };
+        }
         const value = await asRemoteCaller({ owner }, () =>
           entry.handler(createInertIpcEvent(), ...parsed.args),
         );

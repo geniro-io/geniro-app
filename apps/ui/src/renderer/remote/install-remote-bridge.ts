@@ -46,6 +46,13 @@ export class RemoteChannelDeniedError extends Error {
  */
 async function callBridge(channel: string, args: unknown[]): Promise<unknown> {
   const request: RemoteBridgeRequest = { channel, args };
+  const answerLost = (err: unknown): never => {
+    const cause = err instanceof Error ? err : new Error(String(err));
+    throw new FetchError(
+      cause,
+      `remote bridge call '${channel}' failed (no answer): ${cause.message}`,
+    );
+  };
   const response = await fetch(REMOTE_ROUTE_BRIDGE, {
     method: 'POST',
     credentials: 'same-origin',
@@ -54,19 +61,18 @@ async function callBridge(channel: string, args: unknown[]): Promise<unknown> {
       [REMOTE_CSRF_HEADER]: '1',
     },
     body: JSON.stringify(request),
-  }).catch((err: unknown) => {
-    const cause = err instanceof Error ? err : new Error(String(err));
-    throw new FetchError(
-      cause,
-      `remote bridge call '${channel}' failed (no answer): ${cause.message}`,
-    );
-  });
+  }).catch(answerLost);
   if (!response.ok) {
     throw new Error(
       `remote bridge call '${channel}' failed with HTTP ${response.status}`,
     );
   }
-  const reply = (await response.json()) as RemoteBridgeResponse;
+  const reply = (await response.json().catch((err: unknown) => {
+    if (err instanceof SyntaxError) {
+      throw err;
+    }
+    return answerLost(err);
+  })) as RemoteBridgeResponse;
   if (reply.refusal) {
     throw new RemoteChannelDeniedError(reply.refusal);
   }
@@ -627,8 +633,8 @@ export function installRemoteBridge(): void {
       invoke(IPC.getPullRequestChanges, [refs]) as ReturnType<
         GeniroApi['getPullRequestChanges']
       >,
-    listCommits: (dir, baseSha) =>
-      invoke(IPC.listCommits, [dir, baseSha]) as ReturnType<
+    listCommits: (dir, baseSha, runId) =>
+      invoke(IPC.listCommits, [dir, baseSha, runId]) as ReturnType<
         GeniroApi['listCommits']
       >,
     getPullRequestCommits: (refs) =>

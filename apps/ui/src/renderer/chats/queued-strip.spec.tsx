@@ -812,6 +812,25 @@ describe('QueuedStrip — a message whose pictures a reload lost', () => {
     expect(onSteer).toHaveBeenCalledWith('a');
   });
 
+  it('says both that the first version was delivered and that this one lost its picture', () => {
+    const el = render(
+      <QueuedStrip
+        {...base}
+        messages={[{ ...lost('look at this'), firstSent: true }]}
+        steerUnavailableReason={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={noop}
+        onSteer={noop}
+      />,
+    );
+
+    expect(el.textContent).toContain(
+      'Your first version was already delivered.',
+    );
+    expect(el.textContent).toContain('Its picture was too large to keep');
+  });
+
   it('promises sending for the first whole message only, and warns in readable words', () => {
     const el = render(
       <QueuedStrip

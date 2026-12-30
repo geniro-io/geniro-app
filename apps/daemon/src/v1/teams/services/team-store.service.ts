@@ -50,13 +50,13 @@ import {
   type BasedTeamDefinition,
   type OwnTeamDefinition,
   SLUG_RE,
+  type StoredTeamSummary,
   type Team,
   TEAM_AGENT_KINDS,
   TEAM_PORTRAIT_SIZE,
   TEAM_SLUG_MAX_LENGTH,
   type TeamChanges,
   type TeamLocation,
-  type TeamSummary,
   type TeamWire,
   type UnreadableTeam,
 } from '../teams.types';
@@ -67,6 +67,7 @@ import {
   serializeOwnTeam,
   type TeamDocument,
 } from '../utils/team-definition';
+import { teamDifferencesOf } from '../utils/team-differences';
 import { teamFileHash } from '../utils/team-hash';
 import {
   TEAM_SCHEMA_FILE_NAME,
@@ -110,7 +111,7 @@ function agentCountsOf(team: Team): { kind: AgentKind; count: number }[] {
   });
 }
 
-function portraitOf(team: Team): TeamSummary['portrait'] {
+function portraitOf(team: Team): StoredTeamSummary['portrait'] {
   return team.members
     .slice(0, TEAM_PORTRAIT_SIZE)
     .map(({ id, name, avatar }) => ({ id, name, avatar }));
@@ -327,7 +328,7 @@ export class TeamStoreService {
   }
 
   /** Every team of the library that loads, newest-updated first. */
-  async list(): Promise<TeamSummary[]> {
+  async list(): Promise<StoredTeamSummary[]> {
     const { teams, unreadable } = await this.readLibrary();
     for (const { path, reason } of unreadable) {
       this.logger.warn(`skipping unreadable team ${path}: ${reason}`);
@@ -347,12 +348,13 @@ export class TeamStoreService {
   }
 
   private async readLibrary(): Promise<{
-    teams: TeamSummary[];
+    teams: StoredTeamSummary[];
     unreadable: UnreadableTeam[];
   }> {
     await mkdir(this.dir, { recursive: true });
     const files = await this.files();
-    const teams: TeamSummary[] = [];
+    const teams: StoredTeamSummary[] = [];
+    const entries = this.entriesOf(files);
     const unreadable: UnreadableTeam[] = [];
     for (const slug of await this.slugs()) {
       const path = join(this.dir, `${slug}${TEAM_SUFFIX}`);
@@ -373,10 +375,8 @@ export class TeamStoreService {
             `Rename “${slug}${TEAM_SUFFIX}” to use this team: its file name may hold only letters, digits, - and _, ${TEAM_SLUG_MAX_LENGTH} at most.`,
           );
         }
-        const { team, projectId, basedOn, insteadOf } = this.wireOf(
-          files,
-          slug,
-        );
+        const { team, projectId, basedOn, insteadOf, differences } =
+          this.wireOf(files, slug);
         teams.push({
           slug,
           name: team.name,
@@ -389,12 +389,14 @@ export class TeamStoreService {
           projectId,
           basedOn,
           insteadOf,
+          differences,
         });
       } catch (error) {
         const source = await readFile(path, 'utf8').catch(() => null);
         if (source === null) {
           continue;
         }
+        const stood = entries.find(({ id }) => id === slug);
         unreadable.push({
           slug,
           name: statedNameOf(source) ?? slug,
@@ -402,6 +404,8 @@ export class TeamStoreService {
           nameUsable,
           reason: messageOf(error),
           updatedAt,
+          projectId: stood?.projectId ?? null,
+          basedOn: stood?.basedOn ?? null,
         });
       }
     }
@@ -556,6 +560,7 @@ export class TeamStoreService {
               )
             : {},
         changes: null,
+        differences: null,
         under: {
           name: null,
           lead: null,
@@ -597,6 +602,11 @@ export class TeamStoreService {
       uses: resolved.uses,
       memberChanges: {},
       changes: resolved.changes,
+      differences: teamDifferencesOf(
+        base.team,
+        resolved.team,
+        resolved.changes,
+      ),
       under: {
         name: base.team.name,
         lead: triggerMemberId(base.team),

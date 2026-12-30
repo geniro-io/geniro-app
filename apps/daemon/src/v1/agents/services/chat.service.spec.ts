@@ -44,7 +44,7 @@ import type { ProjectScopeService } from '../../projects/services/project-scope.
 import type { Item } from '../../runs/entity/item.entity';
 import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
-import type { AgentKind } from '../../runs/runs.types';
+import { AgentKind } from '../../runs/runs.types';
 import { fakeSpawn } from '../__tests__/fake-child';
 import { fakeEntityManager } from '../__tests__/fake-entity-manager';
 import { profileOwning } from '../__tests__/fake-profile-identity';
@@ -152,6 +152,7 @@ import { FakeDelegateSpendStore } from './__tests__/fake-delegate-spend-store';
 import { FakeUnmeasuredContextStore } from './__tests__/fake-unmeasured-context-store';
 import { FakeUnrecordedSpendStore } from './__tests__/fake-unrecorded-spend-store';
 import { UnknownAgentVersion } from './__tests__/unknown-agent-version';
+import { AccountConnections } from './account-connections.service';
 import { AccountSignIns } from './account-sign-ins.service';
 import { ActionBroker } from './action.broker';
 import { ActionCommandRegistry } from './action-command.registry';
@@ -18342,6 +18343,64 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(startArg.mcpDisabled).toBeUndefined();
   });
 
+  it.each([
+    [
+      'a read-only turn',
+      {
+        approval: 'ask' as const,
+        analysisSource: {
+          runId: 'source',
+          seq: 5,
+          working: false,
+          purpose: 'lessons' as const,
+        },
+      },
+      { readOnly: true, servers: undefined, disabled: ['claude.ai Gmail'] },
+    ],
+    [
+      'the manager’s turn',
+      { commandCenter: true },
+      {
+        readOnly: undefined,
+        servers: ['geniro_linear'],
+        disabled: ['claude.ai Gmail', 'linear'],
+      },
+    ],
+  ])(
+    'starts %s without what is off for every agent, beside a registry that answers',
+    async (_which, chat, expected) => {
+      const accounts = new AccountConnections(
+        new AgentAdapterRegistry([new ClaudeAdapter()]),
+        { file: join(dir, 'account-connections-started.json') },
+      );
+      accounts.set(AgentKind.Claude, 'claude.ai Gmail', true);
+      accounts.set(AgentKind.Claude, null, true);
+      const gateway = new McpGatewayDirectory(accounts);
+      gateway.use({
+        forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+        forTurn: async (query) =>
+          query.readOnly
+            ? { servers: [], cliOff: [] }
+            : { servers: ['linear'], cliOff: ['linear'] },
+      });
+      const { service, claude } = setup({ mcpGateway: gateway });
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        ...chat,
+      });
+      await service.sendMessage(run.id, 'hi');
+
+      const input = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+      expect(input.accountConnectionsOff).toBe(true);
+      expect([...(input.mcpDisabled ?? [])].sort()).toEqual(expected.disabled);
+      expect(input.readOnly).toBe(expected.readOnly);
+      expect(input.mcpGateway?.map(({ serverName }) => serverName)).toEqual(
+        expected.servers,
+      );
+    },
+  );
+
   it('ends a chat at once when Stop is pressed before its agent has started, and starts no agent afterwards', async () => {
     let release!: () => void;
     const held = new Promise<{ servers: string[]; cliOff: string[] }>(
@@ -18501,6 +18560,43 @@ describe('ChatService — approval modes (parity M1)', () => {
       },
     ]);
     expect(startArg.mcpDisabled).toEqual(['linear']);
+  });
+
+  it('starts a chat without what is off for every agent, whatever its saved agent picked', async () => {
+    const accounts = new AccountConnections(
+      new AgentAdapterRegistry([new ClaudeAdapter()]),
+      { file: join(dir, 'account-connections.json') },
+    );
+    accounts.set(AgentKind.Claude, 'claude.ai Gmail', true);
+    const { service, claude, itemDao } = setup({
+      mcpGateway: new McpGatewayDirectory(accounts),
+    });
+    const plain = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(plain.id, 'hi');
+    accounts.set(AgentKind.Claude, null, true);
+    const picked = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      commandCenter: true,
+      agent: {
+        id: 'tony',
+        copy: {
+          name: 'Tony Stark',
+          agent: 'claude',
+          mcpAllowed: ['claude.ai Gmail', 'sentry'],
+        },
+      },
+    });
+    await service.sendMessage(picked.id, 'hi');
+
+    const [first, second] = claude.start.mock.calls.map(
+      ([input]) => input as AgentTurnInput,
+    );
+    expect(first!.mcpDisabled).toEqual(['claude.ai Gmail']);
+    expect(first!.accountConnectionsOff).toBeUndefined();
+    expect(second!.accountConnectionsOff).toBe(true);
+    expect(second!.mcpAllowed?.map(({ name }) => name)).toEqual(['sentry']);
+    expect(itemDao.items.filter((item) => item.kind === 'system')).toEqual([]);
   });
 
   it("runs a saved agent's chat on the agent's own server switches, and files no folder listing from it", async () => {

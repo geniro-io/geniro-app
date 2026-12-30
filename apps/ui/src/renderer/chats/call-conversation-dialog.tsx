@@ -128,7 +128,7 @@ function ConversationBody({
   row: WorkingAgentRow;
   target?: CallConversationTarget | null;
   runId: string;
-  api: Pick<ChatsApi, 'listRunItems'>;
+  api: Pick<ChatsApi, 'listRunItems' | 'readLocalImageSizes'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
@@ -443,7 +443,7 @@ export function CallConversationDialog({
   target?: CallConversationTarget | null;
   onClose: () => void;
   runId: string;
-  api: Pick<ChatsApi, 'listRunItems'>;
+  api: Pick<ChatsApi, 'listRunItems' | 'readLocalImageSizes'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect' | 'onRowsMissed'>;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;

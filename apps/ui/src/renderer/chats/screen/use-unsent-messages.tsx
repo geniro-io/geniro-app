@@ -98,7 +98,9 @@ export function useUnsentMessages({
   } = messageQueue;
   // Ref indirection: the stable addItem callback fires the drain on a turn's
   // terminal item, before the turn start the drain sends through exists.
-  const drainQueueRef = useRef<(runId: string) => void>(() => {});
+  const drainQueueRef = useRef<(runId: string, afterReplay?: boolean) => void>(
+    () => {},
+  );
   // Set once the transcript rows exist, below; `useChatRun` calls it on a
   // live "not sent" row.
   const onLiveUnsentRef = useRef<
@@ -249,6 +251,31 @@ export function useUnsentMessages({
       }
     },
     [attachments],
+  );
+
+  /**
+   * Take a message the daemon confirmed out of its box: what was added after it
+   * while its send was out stays. A box that no longer holds it whole, or was
+   * changed at all since that send failed, holds another message and is left.
+   */
+  const takeConfirmed = useLatestCallback(
+    (box: string, sent: Pick<SentDraft, 'typed' | 'sentKeys'>): void => {
+      const held =
+        mountedRef.current && composerOwnerRef.current === box
+          ? { text: composerText.get(), images: attachmentsRef.current }
+          : (draftsRef.current.get(box) ?? { text: '', images: [] });
+      const whole =
+        held.text.startsWith(sent.typed) &&
+        sent.sentKeys.every((key) =>
+          held.images.some((image) => image.key === key),
+        );
+      const nothingElse =
+        held.text === sent.typed && held.images.length === sent.sentKeys.length;
+      if (whole && (nothingElse || pendingSends.holds(box))) {
+        clearSent(box, sent);
+      }
+    },
+    [clearSent],
   );
 
   useEffect(() => {
@@ -514,7 +541,7 @@ export function useUnsentMessages({
           };
         }
         if (failure !== null) {
-          setSendFailure({ box, ...failure, retry: true });
+          setSendFailure({ box, ...failure });
         }
         if (strip !== null) {
           later.current.setError(strip);
@@ -598,6 +625,7 @@ export function useUnsentMessages({
     onRunMissedRef,
     sentAfterRef,
     clearSent,
+    takeConfirmed,
     postingIds,
     arriving,
     lostReadsRef,

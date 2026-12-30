@@ -335,8 +335,8 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.getPullRequestChanges, refs) as ReturnType<
       GeniroApi['getPullRequestChanges']
     >,
-  listCommits: (dir, baseSha) =>
-    ipcRenderer.invoke(IPC.listCommits, dir, baseSha) as ReturnType<
+  listCommits: (dir, baseSha, runId) =>
+    ipcRenderer.invoke(IPC.listCommits, dir, baseSha, runId) as ReturnType<
       GeniroApi['listCommits']
     >,
   getPullRequestCommits: (refs) =>

@@ -375,6 +375,42 @@ describe('useMessageQueue drain', () => {
   });
 
   it.each(['the drain', 'Send now'])(
+    'clears the row on %s, with no error and no second send, when the answer is lost but the thread shows the message',
+    async (by) => {
+      const queue = mount();
+      const send = vi.fn<MessageQueueHandlers['send']>(() =>
+        Promise.reject(timedOut()),
+      );
+      const onFailed = vi.fn();
+      const taken = 'm-1';
+      queue.current.handlersRef.current = {
+        ...handlersSending(send, onFailed),
+        threadText: (id) =>
+          id === taken && send.mock.calls.length > 0 ? 'one' : null,
+      };
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', {
+          text: 'one',
+          images: [],
+          clientMessageId: taken,
+        });
+      });
+
+      await act(() =>
+        by === 'the drain'
+          ? queue.current.drain('run-1')
+          : queue.current.steer(id),
+      );
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(onFailed).not.toHaveBeenCalled();
+      expect(queue.current.queues['run-1']).toEqual([]);
+      expect(queue.current.steerOutcomes.size).toBe(0);
+    },
+  );
+
+  it.each(['the drain', 'Send now'])(
     'takes a resend nobody may get out of the queue on %s, says why, and lets the next one go',
     async (by) => {
       const queue = mount();
@@ -633,9 +669,100 @@ describe('useMessageQueue drain', () => {
       },
     );
 
-    it('is an ordinary message again once its text is edited', async () => {
+    it.each(['the drain', 'Send now'])(
+      'keeps rewritten words for a press of their own on %s when the first ones were delivered, and never sends both unasked',
+      async (by) => {
+        const queue = mount();
+        const taken = new Map<string, string>();
+        let answers = false;
+        const send = vi.fn<MessageQueueHandlers['send']>(
+          (_run, text, _i, id) => {
+            const first = taken.get(id);
+            if (first === undefined) {
+              taken.set(id, text);
+            }
+            if (!answers) {
+              return Promise.reject(timedOut());
+            }
+            return first !== undefined && first !== text
+              ? Promise.reject(
+                  new Error(
+                    `daemon POST /v1/chats/run-1/messages failed (409): ${JSON.stringify({ code: 'CLIENT_MESSAGE_ID_CONFLICT', message: 'used' })}`,
+                  ),
+                )
+              : Promise.resolve();
+          },
+        );
+        const onFailed = vi.fn();
+        queue.current.handlersRef.current = handlersSending(send, onFailed);
+        const press = (id: string): Promise<void> =>
+          by === 'the drain'
+            ? queue.current.drain('run-1')
+            : queue.current.steer(id);
+        let id = '';
+        act(() => {
+          id = queue.current.enqueue('run-1', { text: 'one', images: [] });
+        });
+        await act(() => press(id));
+        act(() => queue.current.edit(id, 'one, corrected'));
+        answers = true;
+        onFailed.mockClear();
+
+        await act(() => press(id));
+
+        expect([...taken.values()]).toEqual(['one']);
+        expect(onFailed).not.toHaveBeenCalled();
+        const [kept] = queue.current.queues['run-1']!;
+        expect(kept).toMatchObject({ text: 'one, corrected', firstSent: true });
+
+        await act(() => queue.current.drain('run-1'));
+        expect([...taken.values()]).toEqual(['one']);
+
+        await act(() => queue.current.steer(kept!.id));
+        expect([...taken.values()]).toEqual(['one', 'one, corrected']);
+        expect(queue.current.queues['run-1']).toEqual([]);
+      },
+    );
+
+    it.each(['the thread shows it', 'the daemon refuses the new words'])(
+      'still says a rewritten message lost its pictures once %s, so the first version was delivered',
+      async (by) => {
+        const queue = mount();
+        queue.current.handlersRef.current = {
+          ...handlersSending(() =>
+            Promise.reject(
+              new Error(
+                `daemon POST /v1/chats/run-1/messages failed (409): ${JSON.stringify({ code: 'CLIENT_MESSAGE_ID_CONFLICT', message: 'used' })}`,
+              ),
+            ),
+          ),
+          threadText: () => (by === 'the thread shows it' ? 'one' : null),
+        };
+        let id = '';
+        act(() => {
+          id = queue.current.enqueue('run-1', {
+            text: 'one, corrected',
+            images: [],
+            lostImages: 2,
+            answerLost: true,
+          });
+        });
+
+        if (by === 'the thread shows it') {
+          await act(async () => void queue.current.leaveShown('run-1'));
+        } else {
+          await act(() => queue.current.steer(id));
+        }
+
+        expect(queue.current.queues['run-1']).toMatchObject([
+          { text: 'one, corrected', firstSent: true, lostImages: 2 },
+        ]);
+      },
+    );
+
+    it('sends only the rewritten words when the first ones never arrived', async () => {
       const queue = mount();
-      const send = vi.fn((..._args: Parameters<MessageQueueHandlers['send']>) =>
+      const send = vi.fn<MessageQueueHandlers['send']>(() =>
         Promise.reject(timedOut()),
       );
       queue.current.handlersRef.current = handlersSending(send);
@@ -644,10 +771,47 @@ describe('useMessageQueue drain', () => {
         id = queue.current.enqueue('run-1', { text: 'one', images: [] });
       });
       await act(() => queue.current.drain('run-1'));
+      const firstId = send.mock.calls[0]![3];
       act(() => queue.current.edit(id, 'one, corrected'));
       send.mockClear();
+      send.mockResolvedValue(undefined);
+
       await act(() => queue.current.drain('run-1'));
-      expect(send.mock.calls[0]?.[7]).toBe(false);
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0]!.slice(1, 4)).toEqual([
+        'one, corrected',
+        [],
+        firstId,
+      ]);
+      expect(queue.current.queues['run-1']).toEqual([]);
+    });
+
+    it('keeps what was rewritten while the first words were on their way', async () => {
+      const queue = mount();
+      let land = (): void => {};
+      queue.current.handlersRef.current = handlersSending(
+        () =>
+          new Promise((resolve) => {
+            land = () => resolve(undefined);
+          }),
+      );
+      let id = '';
+      act(() => {
+        id = queue.current.enqueue('run-1', { text: 'one', images: [] });
+      });
+      let drained = Promise.resolve();
+      await act(async () => {
+        drained = queue.current.drain('run-1');
+      });
+      act(() => queue.current.edit(id, 'one, corrected'));
+      await act(async () => {
+        land();
+        await drained;
+      });
+      expect(queue.current.queues['run-1']).toMatchObject([
+        { text: 'one, corrected', firstSent: true },
+      ]);
     });
   });
 
@@ -671,6 +835,43 @@ describe('useMessageQueue drain', () => {
 
     expect(send).toHaveBeenCalledTimes(9);
     expect(queue.current.queues['run-1']).toEqual([]);
+  });
+
+  it('stops rechecking a busy head once the thread shows it, and sends the next one', async () => {
+    vi.useFakeTimers();
+    const queue = mount();
+    let shown = false;
+    const send = vi.fn((_run: string, text: string) =>
+      text === 'one' ? Promise.reject(busy('busy')) : Promise.resolve(),
+    );
+    queue.current.handlersRef.current = {
+      ...handlersSending(send),
+      statusOnDaemon: () => Promise.resolve('completed' as const),
+      threadText: (id) => (shown && id === 'm-1' ? 'one' : null),
+    };
+    act(() => {
+      queue.current.enqueue('run-1', {
+        text: 'one',
+        images: [],
+        clientMessageId: 'm-1',
+      });
+      queue.current.enqueue('run-1', { text: 'two', images: [] });
+    });
+
+    const drained = queue.current.drain('run-1');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    shown = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200_000);
+    });
+    await act(() => drained);
+
+    expect(send.mock.calls.map(([, text]) => text)).toEqual(['one', 'two']);
+    expect(queue.current.queues['run-1']!.map(({ text }) => text)).toEqual([
+      'one',
+    ]);
   });
 
   it('stops rechecking a busy head once the queue is paused, and sends nothing when the turn frees', async () => {

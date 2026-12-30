@@ -294,6 +294,7 @@ export function WhoChip({
           query,
           onPick: onTargetChange,
           onHover: preview.hover,
+          teamLibrary: teams,
         });
 
   const leftPane: PanelPane | null =

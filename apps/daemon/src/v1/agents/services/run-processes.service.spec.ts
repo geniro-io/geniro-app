@@ -11,6 +11,7 @@ import type { ProcessUsageRow } from '../utils/process-usage';
 import {
   RUN_ID_ENV,
   RUN_OWNER_ENV,
+  RUN_PROCESS_CAP,
   type ScannedProcess,
 } from '../utils/run-process-scan';
 import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
@@ -127,7 +128,16 @@ function build(
           (options.monitors ?? []).filter((m) => m.owner.runId === runId),
         listAll: () => options.monitors ?? [],
       } as unknown as MonitorRegistry,
-      { listUsage, selfPid: DAEMON },
+      {
+        listUsage,
+        readPlaces: (pids) =>
+          Promise.resolve(
+            new Map(
+              pids.map((pid) => [pid, { folder: `/p/${pid}`, ports: [5180] }]),
+            ),
+          ),
+        selfPid: DAEMON,
+      },
     ),
     listUsage,
   };
@@ -234,6 +244,42 @@ describe('RunProcessesService', () => {
     expect(reading.rssBytes).toBe(10_000);
   });
 
+  it('says what archiving does to them: ends them, or leaves all when more matched than a run can own', async () => {
+    const left = (count: number): Promise<{ onArchive: string }> => {
+      const rows = Array.from({ length: count }, (_, i) =>
+        row(1_000 + i, 1, 1_000 + i),
+      );
+      return build([], rows, true, {
+        tags: Object.fromEntries(rows.map(({ pid }) => [pid, 'run-1'])),
+      }).service.read('run-1');
+    };
+    expect((await left(RUN_PROCESS_CAP)).onArchive).toBe('ended');
+    expect((await left(RUN_PROCESS_CAP + 1)).onArchive).toBe('kept');
+  });
+
+  it('says what was left running is unread when only the environment scan failed', async () => {
+    const { service } = build([], [row(500, 1, 500)], true, {
+      scanFails: true,
+      tags: { 500: 'run-1' },
+    });
+    expect(await service.read('run-1')).toMatchObject({
+      detached: [],
+      onArchive: 'unread',
+    });
+  });
+
+  it('reads the table anew when asked, so a server detached a moment ago is there', async () => {
+    const rows = [row(100, DAEMON, 100)];
+    const { service } = build([], rows, true, { tags: { 500: 'run-1' } });
+    await service.read('run-1');
+    rows.push(row(500, 1, 500));
+
+    expect((await service.read('run-1')).detached).toEqual([]);
+    expect(
+      (await service.read('run-1', true)).detached.map((p) => p.pid),
+    ).toEqual([500]);
+  });
+
   it('never lists a process twice: what a CLI tree holds is not detached', async () => {
     const { service } = build(
       [{ key: 'run-1', agent: 'claude', cwd: '/p', pid: 100 }],
@@ -328,6 +374,16 @@ describe('RunProcessesService', () => {
     expect(reading.trees[0]?.processes[0]?.args).not.toContain(
       's3cr3t-token-value',
     );
+  });
+
+  it('reads where the processes run only for a fresh reading, never for one the panel polls', async () => {
+    const { service } = build([], [row(500, 1, 500)], true, {
+      tags: { 500: 'run-1' },
+    });
+    expect((await service.read('run-1')).places).toEqual([]);
+    expect((await service.read('run-1', true)).places).toEqual([
+      { pid: 500, folder: '/p/500', ports: [5180] },
+    ]);
   });
 
   it("shows a script's shell with the command the agent wrote, without the options geniro sets before it", async () => {

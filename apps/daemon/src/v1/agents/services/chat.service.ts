@@ -9437,6 +9437,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             configDir: configDir ?? null,
             cwd,
             mcp: adapter.getConfig().mcp,
+            isOff: (name) =>
+              this.mcpGateway?.isOffEverywhere(agentKind, name) ?? false,
           },
           this.agentMcp,
           (message) => this.logger.warn(message),
@@ -9579,6 +9581,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // The saved agent's own switches, and the CLI's own copies of the
           // servers moved into Geniro, while Geniro's copy is ready (D13, D19).
           ...(mcpDisabled.length > 0 ? { mcpDisabled } : {}),
+          ...(gateway?.accountConnectionsOff
+            ? { accountConnectionsOff: true }
+            : {}),
           ...(allowList === undefined ? {} : { mcpAllowed: allowList.servers }),
           streamPartials: liveStream.partials,
           streamReasoning: liveStream.reasoning,

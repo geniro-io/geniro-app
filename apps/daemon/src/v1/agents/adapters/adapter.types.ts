@@ -2804,6 +2804,14 @@ export interface AgentMcpServer {
 export type AgentMcpListingResult =
   { ok: true; servers: AgentMcpServer[] } | { ok: false; reason: string };
 
+/** What is off for every agent on one agent app, whichever account it runs on. */
+export interface AccountConnectionsOff {
+  /** Every connection of the accounts, one connected later included. */
+  all: boolean;
+  /** The connections switched off one by one, as the agent app names them. */
+  names: readonly string[];
+}
+
 /** Everything an adapter needs to list the MCP servers it would load. */
 export interface AgentMcpServersInput {
   /**
@@ -2826,6 +2834,8 @@ export interface AgentMcpServersInput {
    * the turn will never start.
    */
   configDir?: string | null;
+  /** What no agent loads. Listing starts the servers it lists, so these are left out of it too. */
+  accountsOff?: AccountConnectionsOff;
 }
 
 /** Which ONE server's health is being asked about, and where. */
@@ -4093,6 +4103,14 @@ export interface AgentTurnInput {
    * so a kept process is never reused with a different set.
    */
   mcpDisabled?: readonly string[];
+  /**
+   * This turn loads no connection of the account the CLI is signed in to, one
+   * the caller cannot name included (`AdapterConfig.mcp.accountConnections`).
+   * Set only for a CLI whose connections are servers of their own; the rest are
+   * switched off by name in {@link mcpDisabled}. Part of
+   * `AgentAdapter.sessionKey`.
+   */
+  accountConnectionsOff?: boolean;
   /**
    * The ONLY MCP servers of the user's this turn loads — a team member's allow
    * list (`TeamMember.mcpAllowed`) — each with the target the CLI's own listing
@@ -5639,6 +5657,24 @@ export interface AdapterConfig {
      * it has none.
      */
     readonly accountConnectorPrefix: string | null;
+    /**
+     * The connections this CLI takes from the account it is signed in to, which
+     * Geniro can keep out of every turn, or null when it has none or Geniro can
+     * neither read nor stop them.
+     *
+     * `account` is the account's name in the user's words. `single` is the one
+     * server that carries them all, for a CLI that switches them only together;
+     * null when each is a server of its own under
+     * {@link accountConnectorPrefix} and {@link AgentTurnInput.accountConnectionsOff}
+     * stops them all.
+     */
+    readonly accountConnections: {
+      readonly account: string;
+      readonly single: {
+        readonly server: string;
+        readonly label: string;
+      } | null;
+    } | null;
     /**
      * What this CLI loads in its OWN interactive session that a headless turn
      * never gets — the sentence the panel shows under the rows — or null when

@@ -3,6 +3,195 @@
 /**
  * 
  * @export
+ * @interface AccountConnection
+ */
+export interface AccountConnection {
+    /**
+     * As the agent app names it; what a switch sends
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    name: string;
+    /**
+     * The same name without the account before it
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    label: string;
+    /**
+     * Switched off by itself for every agent
+     * @type {boolean}
+     * @memberof AccountConnection
+     */
+    off: boolean;
+    /**
+     * Health as the CLI reported it; `pending` is a configured but unapproved server, `loading` one the CLI was still dialling when it answered, `disabled` one switched off in the CLI’s own config, `needs_auth` an OAuth server nobody has signed in to yet
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    status: AccountConnectionStatusEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnection
+     */
+    detail: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const AccountConnectionStatusEnum = {
+    Connected: 'connected',
+    Failed: 'failed',
+    Pending: 'pending',
+    Loading: 'loading',
+    Disabled: 'disabled',
+    NeedsAuth: 'needs_auth',
+    Unknown: 'unknown'
+} as const;
+export type AccountConnectionStatusEnum = typeof AccountConnectionStatusEnum[keyof typeof AccountConnectionStatusEnum];
+
+/**
+ * 
+ * @export
+ * @interface AccountConnectionGroup
+ */
+export interface AccountConnectionGroup {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountConnectionGroup
+     */
+    agent: AgentKind;
+    /**
+     * The account in the user’s words
+     * @type {string}
+     * @memberof AccountConnectionGroup
+     */
+    account: string;
+    /**
+     * The account’s connections share one switch, so there is one entry and no switch for all
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    single: boolean;
+    /**
+     * Every connection is off for every agent, one connected later included
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    allOff: boolean;
+    /**
+     * 
+     * @type {Array<AccountConnection>}
+     * @memberof AccountConnectionGroup
+     */
+    connections: Array<AccountConnection>;
+    /**
+     * Whether a turn or a listing has said what is connected; false, the list may miss some
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    read: boolean;
+    /**
+     * The agent app is still being asked; ask again
+     * @type {boolean}
+     * @memberof AccountConnectionGroup
+     */
+    pending: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnectionGroup
+     */
+    unavailableReason: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface AccountConnectionSwitchDto
+ */
+export interface AccountConnectionSwitchDto {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountConnectionSwitchDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnectionSwitchDto
+     */
+    name: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AccountConnectionSwitchDto
+     */
+    off: boolean;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface AccountConnectionsDto
+ */
+export interface AccountConnectionsDto {
+    /**
+     * The record of what is off cannot be read, so every one is off until a switch writes a new one
+     * @type {boolean}
+     * @memberof AccountConnectionsDto
+     */
+    unreadable: boolean;
+    /**
+     * One entry per installed agent app whose account brings connections Geniro can keep off
+     * @type {Array<AccountConnectionGroup>}
+     * @memberof AccountConnectionsDto
+     */
+    accounts: Array<AccountConnectionGroup>;
+    /**
+     * Installed agent apps, by name, whose own connections Geniro can neither list nor switch off
+     * @type {Array<string>}
+     * @memberof AccountConnectionsDto
+     */
+    notSwitchable: Array<string>;
+}
+/**
+ * 
+ * @export
+ * @interface AccountConnectionsOff
+ */
+export interface AccountConnectionsOff {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AccountConnectionsOff
+     */
+    agent: AgentKind;
+    /**
+     * The connections switched off by themselves
+     * @type {Array<string>}
+     * @memberof AccountConnectionsOff
+     */
+    names: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AccountConnectionsOff
+     */
+    allPrefix: string | null;
+}
+
+
+/**
+ * 
+ * @export
  * @interface AccountReading
  */
 export interface AccountReading {
@@ -1281,12 +1470,30 @@ export interface AgentMcpListingDto {
      */
     interactiveOnlyNote: string | null;
     /**
+     * 
+     * @type {string}
+     * @memberof AgentMcpListingDto
+     */
+    toggleReach?: AgentMcpListingDtoToggleReachEnum | null;
+    /**
      * The installed plugins behind that gap, each server copyable into the config the turns read
      * @type {Array<AgentMcpPlugin>}
      * @memberof AgentMcpListingDto
      */
     plugins: Array<AgentMcpPlugin>;
 }
+
+
+/**
+ * @export
+ */
+export const AgentMcpListingDtoToggleReachEnum = {
+    Folder: 'folder',
+    Repository: 'repository',
+    Everywhere: 'everywhere'
+} as const;
+export type AgentMcpListingDtoToggleReachEnum = typeof AgentMcpListingDtoToggleReachEnum[keyof typeof AgentMcpListingDtoToggleReachEnum];
+
 /**
  * 
  * @export
@@ -15192,6 +15399,50 @@ export interface LocalImageDto {
 /**
  * 
  * @export
+ * @interface LocalImageSize
+ */
+export interface LocalImageSize {
+    /**
+     * the reference exactly as the agent wrote it
+     * @type {string}
+     * @memberof LocalImageSize
+     */
+    path: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof LocalImageSize
+     */
+    width: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof LocalImageSize
+     */
+    height: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalImageSize
+     */
+    refusal: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface LocalImageSizesDto
+ */
+export interface LocalImageSizesDto {
+    /**
+     * 
+     * @type {Array<LocalImageSize>}
+     * @memberof LocalImageSizesDto
+     */
+    images: Array<LocalImageSize>;
+}
+/**
+ * 
+ * @export
  * @interface LoginCodeBodyDto
  */
 export interface LoginCodeBodyDto {
@@ -16711,6 +16962,12 @@ export interface McpRegistryListDto {
      * @memberof McpRegistryListDto
      */
     redirectUri: string | null;
+    /**
+     * What is off for every agent, one entry per agent app whose account connections Geniro can keep off
+     * @type {Array<AccountConnectionsOff>}
+     * @memberof McpRegistryListDto
+     */
+    accountConnections: Array<AccountConnectionsOff>;
 }
 /**
  * 
@@ -23848,6 +24105,19 @@ export interface QueuedTask {
 /**
  * 
  * @export
+ * @interface ReadLocalImageSizesDto
+ */
+export interface ReadLocalImageSizesDto {
+    /**
+     * image references as the agent wrote them
+     * @type {Array<string>}
+     * @memberof ReadLocalImageSizesDto
+     */
+    paths: Array<string>;
+}
+/**
+ * 
+ * @export
  * @interface RecheckMcpServerDto
  */
 export interface RecheckMcpServerDto {
@@ -26815,6 +27085,31 @@ export type RunProcessLinkEnum = typeof RunProcessLinkEnum[keyof typeof RunProce
 /**
  * 
  * @export
+ * @interface RunProcessPlace
+ */
+export interface RunProcessPlace {
+    /**
+     * 
+     * @type {number}
+     * @memberof RunProcessPlace
+     */
+    pid: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunProcessPlace
+     */
+    folder: string | null;
+    /**
+     * the TCP ports it listens on
+     * @type {Array<number>}
+     * @memberof RunProcessPlace
+     */
+    ports: Array<number>;
+}
+/**
+ * 
+ * @export
  * @interface RunProcessTree
  */
 export interface RunProcessTree {
@@ -26906,6 +27201,18 @@ export interface RunProcessesDto {
      */
     monitors: Array<RunMonitor>;
     /**
+     * what archiving the run does to `detached`: `ended` stops them all; `kept` leaves them running, since more matched than one run can own; `unread` means they could not be read, so `detached` may miss some
+     * @type {string}
+     * @memberof RunProcessesDto
+     */
+    onArchive: RunProcessesDtoOnArchiveEnum;
+    /**
+     * where each process listed runs, for a `fresh` reading alone; a process that could not be read is left out
+     * @type {Array<RunProcessPlace>}
+     * @memberof RunProcessesDto
+     */
+    places: Array<RunProcessPlace>;
+    /**
      * every process listed, the trees, `detached` and `monitors` together
      * @type {number}
      * @memberof RunProcessesDto
@@ -26930,6 +27237,18 @@ export interface RunProcessesDto {
      */
     unavailableReason: string | null;
 }
+
+
+/**
+ * @export
+ */
+export const RunProcessesDtoOnArchiveEnum = {
+    Ended: 'ended',
+    Kept: 'kept',
+    Unread: 'unread'
+} as const;
+export type RunProcessesDtoOnArchiveEnum = typeof RunProcessesDtoOnArchiveEnum[keyof typeof RunProcessesDtoOnArchiveEnum];
+
 /**
  * 
  * @export
@@ -33793,6 +34112,31 @@ export interface TaskDtoStartRequest {
 /**
  * 
  * @export
+ * @interface TaskExistingFolder
+ */
+export interface TaskExistingFolder {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskExistingFolder
+     */
+    folder: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskExistingFolder
+     */
+    worktreeOf: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskExistingFolder
+     */
+    branch: string | null;
+}
+/**
+ * 
+ * @export
  * @interface TaskFile
  */
 export interface TaskFile {
@@ -34082,6 +34426,12 @@ export interface TaskWorkplaceDto {
      * @memberof TaskWorkplaceDto
      */
     workingThreads: Array<WorkingThread>;
+    /**
+     * 
+     * @type {TaskExistingFolder}
+     * @memberof TaskWorkplaceDto
+     */
+    existing: TaskExistingFolder | null;
 }
 
 
@@ -34448,6 +34798,86 @@ export interface TeamDeletedDto {
 /**
  * 
  * @export
+ * @interface TeamDifferences
+ */
+export interface TeamDifferences {
+    /**
+     * How many other accounts its agents work on, among those that kept their app
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    accounts: number;
+    /**
+     * Agents that run on another app, by that app
+     * @type {Array<AgentCount>}
+     * @memberof TeamDifferences
+     */
+    apps: Array<AgentCount>;
+    /**
+     * Agents that run another model of the same app
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    models: number;
+    /**
+     * 
+     * @type {TeamDifferencesBackups}
+     * @memberof TeamDifferences
+     */
+    backups: TeamDifferencesBackups | null;
+    /**
+     * Agents with another setting, or a text of their own here
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    otherwise: number;
+    /**
+     * Names of the agents only here
+     * @type {Array<string>}
+     * @memberof TeamDifferences
+     */
+    added: Array<string>;
+    /**
+     * Names of the agents left out here
+     * @type {Array<string>}
+     * @memberof TeamDifferences
+     */
+    leftOut: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamDifferences
+     */
+    lead: string | null;
+    /**
+     * Instruction blocks written, changed or turned off here
+     * @type {number}
+     * @memberof TeamDifferences
+     */
+    instructions: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamDifferencesBackups
+ */
+export interface TeamDifferencesBackups {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamDifferencesBackups
+     */
+    fewest: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamDifferencesBackups
+     */
+    most: number;
+}
+/**
+ * 
+ * @export
  * @interface TeamFiguresDto
  */
 export interface TeamFiguresDto {
@@ -34542,6 +34972,12 @@ export interface TeamFileDto {
      * @memberof TeamFileDto
      */
     changes: TeamChanges | null;
+    /**
+     * 
+     * @type {TeamDifferences}
+     * @memberof TeamFileDto
+     */
+    differences: TeamDifferences | null;
     /**
      * 
      * @type {TeamFileDtoUnder}
@@ -36449,6 +36885,18 @@ export interface TeamSummaryDto {
      * @memberof TeamSummaryDto
      */
     insteadOf: string | null;
+    /**
+     * What it is called where its project is said already: the name of the team it follows, unless it has one of its own
+     * @type {string}
+     * @memberof TeamSummaryDto
+     */
+    shownName: string;
+    /**
+     * 
+     * @type {TeamDifferences}
+     * @memberof TeamSummaryDto
+     */
+    differences: TeamDifferences | null;
 }
 /**
  * 
@@ -38572,6 +39020,18 @@ export interface UnreadableTeamDto {
      * @memberof UnreadableTeamDto
      */
     updatedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    projectId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof UnreadableTeamDto
+     */
+    basedOn: string | null;
 }
 /**
  * 

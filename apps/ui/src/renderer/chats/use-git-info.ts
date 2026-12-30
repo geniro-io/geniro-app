@@ -5,6 +5,7 @@ import type { BannerTone } from '../components/error-banner';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { reportRendererIssue } from '../debug/report-ui-errors';
 import { type FolderHost, THIS_COMPUTER } from '../folder-host';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { sameJson } from '../same-json';
 import { failureCause, stripFailureOf } from '../strip-failure';
 
@@ -134,6 +135,9 @@ export function useGitInfo(
         );
       }
     } catch (err) {
+      if (err instanceof RemoteChannelDeniedError) {
+        return;
+      }
       reportRendererIssue("could not read the folder's branch", {
         error: String(err),
       });

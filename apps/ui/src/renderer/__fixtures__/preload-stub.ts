@@ -470,6 +470,7 @@ export function createPreloadStub(
           mainBranch: true,
           workingThreads: [],
           changedFiles: 0,
+          existing: null,
         },
       });
     },

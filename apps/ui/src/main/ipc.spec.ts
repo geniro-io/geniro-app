@@ -1238,10 +1238,19 @@ describe('registerIpc remote-access channels', () => {
 
   describe('the settings files of a folder', () => {
     let work: string;
+    let channels: ReturnType<typeof registerIpc>;
     const asked = (channel: string, ...args: unknown[]) =>
-      asRemoteCaller({ owner: false }, async () =>
-        handler(channel)({}, ...args),
-      );
+      asRemoteCaller({ owner: false }, async () => {
+        const policy = channels.get(channel)?.policy;
+        const refusal =
+          policy?.remote === 'allow'
+            ? await policy.refuseRemoteArgs?.(args)
+            : null;
+        if (typeof refusal === 'string') {
+          throw new Error(refusal);
+        }
+        return handler(channel)({}, ...args);
+      });
 
     beforeEach(() => {
       work = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-guest-')));
@@ -1269,7 +1278,7 @@ describe('registerIpc remote-access channels', () => {
           ),
         ),
       );
-      registerIpc({
+      channels = registerIpc({
         supervisor: {
           getHandle: () => ({ host: '127.0.0.1', port: 1, token: 't' }),
         } as unknown as DaemonSupervisor,
@@ -1303,14 +1312,12 @@ describe('registerIpc remote-access channels', () => {
         projectFolder: join(work, name),
         recentFolders: [join(work, name)],
       });
-      for (const [channel, ...more] of [
-        [IPC.getMachineFiles],
-        [IPC.allowMachineFiles, true],
-      ] as const) {
-        await expect(asked(channel, join(work, name), ...more)).rejects.toThrow(
-          'No chat of Geniro works in that folder',
-        );
-      }
+      await expect(
+        asked(IPC.getMachineFiles, join(work, name)),
+      ).rejects.toThrow('reads a folder no thread works in');
+      await expect(
+        asked(IPC.allowMachineFiles, join(work, name), true),
+      ).rejects.toThrow('No chat of Geniro works in that folder');
       expect(mocks.updateSettings).not.toHaveBeenCalled();
     });
 

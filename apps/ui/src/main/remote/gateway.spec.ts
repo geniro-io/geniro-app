@@ -37,6 +37,8 @@ function rawRequest(
     method?: string;
     host?: string;
     acceptEncoding?: string;
+    headers?: Record<string, string>;
+    body?: string;
   },
 ): Promise<RawResponse & { bytes: Buffer }> {
   return new Promise((resolve, reject) => {
@@ -51,6 +53,7 @@ function rawRequest(
           ...(options.acceptEncoding !== undefined
             ? { 'accept-encoding': options.acceptEncoding }
             : {}),
+          ...options.headers,
         },
       },
       (res) => {
@@ -68,7 +71,7 @@ function rawRequest(
       },
     );
     req.on('error', reject);
-    req.end();
+    req.end(options.body);
   });
 }
 
@@ -1378,6 +1381,56 @@ describe('RemoteGateway: a proxied /ws that stays open', () => {
       stolenSocket.socket.destroy();
       keptSocket.socket.destroy();
     }
+  });
+});
+
+describe('RemoteGateway: a large bridge answer', () => {
+  it('goes out compressed to a phone that accepts it, and whole to one that does not', async () => {
+    const pairing = new Pairing();
+    const deviceRegistry = new DeviceRegistry({
+      filePath: join(
+        mkdtempSync(join(tmpdir(), 'geniro-gateway-registry-')),
+        'remote-devices.json',
+      ),
+    });
+    const token = pairing.mintSessionToken();
+    deviceRegistry.add({ token, label: 'Phone' });
+    const ipcRegistry = new IpcRegistry();
+    const value = Array.from({ length: 400 }, (_, i) => ({
+      path: `src/file-${i}.ts`,
+      diff: '+ одна строка',
+    }));
+    ipcRegistry.register('changes', ALLOW_REMOTELY, () => value);
+    const gateway = new RemoteGateway(
+      makeGatewayOptions(tmpdir(), { pairing, deviceRegistry, ipcRegistry }),
+    );
+    gateways.push(gateway);
+    await gateway.start();
+    const port = gateway.port()!;
+    const ask = (acceptEncoding?: string) =>
+      rawRequest(port, {
+        path: REMOTE_ROUTE_BRIDGE,
+        method: 'POST',
+        host: `${ALLOWED_HOST_NAME}:${port}`,
+        acceptEncoding,
+        headers: {
+          'content-type': 'application/json',
+          cookie: `${REMOTE_SESSION_COOKIE}=${token}`,
+          [REMOTE_CSRF_HEADER]: '1',
+        },
+        body: JSON.stringify({ channel: 'changes', args: [] }),
+      });
+
+    const packed = await ask('gzip, br');
+    const plain = await ask();
+
+    expect(packed.headers['content-encoding']).toBe('br');
+    expect(packed.bytes.length).toBeLessThan(plain.bytes.length / 4);
+    expect(
+      JSON.parse(brotliDecompressSync(packed.bytes).toString('utf8')),
+    ).toEqual({ value });
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(JSON.parse(plain.body)).toEqual({ value });
   });
 });
 

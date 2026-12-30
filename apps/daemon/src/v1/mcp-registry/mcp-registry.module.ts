@@ -10,6 +10,7 @@ import { ProjectsModule } from '../projects/projects.module';
 import { McpOAuthCallbackController } from './controllers/mcp-oauth-callback.controller';
 import { McpRegistryController } from './controllers/mcp-registry.controller';
 import { MCP_SECRETS_PLACE } from './mcp-registry.types';
+import { AccountConnectionsListService } from './services/account-connections-list.service';
 import { McpAgentToolsService } from './services/mcp-agent-tools.service';
 import { McpClientPool } from './services/mcp-client-pool.service';
 import { McpDiscoveryService } from './services/mcp-discovery.service';
@@ -56,6 +57,7 @@ import { McpTravel } from './services/mcp-travel.service';
     },
     McpSecretsService,
     McpDiscoveryService,
+    AccountConnectionsListService,
     McpServerProcesses,
     McpClientPool,
     McpOAuthService,

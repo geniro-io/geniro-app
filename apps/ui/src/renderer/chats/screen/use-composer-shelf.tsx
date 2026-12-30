@@ -282,6 +282,7 @@ export function useComposerShelf({
         steerInterrupts={steerInterrupts}
         steerOutcomes={steerOutcomes}
         onEdit={messageQueue.edit}
+        onEditing={messageQueue.setEditingId}
         onRemove={messageQueue.remove}
         onReorder={messageQueue.reorder}
         onSteer={(id) => void messageQueue.steer(id)}

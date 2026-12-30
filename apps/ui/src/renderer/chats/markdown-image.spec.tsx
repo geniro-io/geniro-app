@@ -7,10 +7,12 @@ import type { GeniroApi } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { pngOfSize, stubClientSize } from '../__tests__/png-of-size';
 import { stubReconnects } from '../__tests__/reconnects';
+import { stubNearScreen } from '../__tests__/stub-near-screen';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { ReconnectContext } from '../components/use-retried-read';
 import { ApprovalCard } from './approval-card';
 import {
+  type KnownImage,
   KnownImageContext,
   type LocalImageLoader,
   LocalImageLoaderContext,
@@ -259,9 +261,7 @@ describe('a block drawn again with another text', () => {
       return urlOf(path);
     };
     const known = (path: string) =>
-      read.has(path)
-        ? { url: urlOf(path), refusal: null, framed: false }
-        : null;
+      read.has(path) ? { url: urlOf(path), refusal: null, size: null } : null;
     return async (element) => {
       await act(async () => {
         root.render(
@@ -428,33 +428,46 @@ describe('the box a picture stands in', () => {
     same();
   });
 
-  it('is the picture’s own when it was read before the thread was drawn, and the frame again when it was not', async () => {
+  it('is the picture’s own when its size was known before the thread was drawn, and the frame again when it was not', async () => {
     const load = vi.fn(async () => PNG_300_BY_200);
-    const draw = async (framed: boolean): Promise<void> => {
+    const draw = async (size: KnownImage['size']): Promise<void> => {
       await act(async () => root.render(null));
       await act(async () => {
         root.render(
           <LocalImageLoaderContext.Provider value={load}>
             <KnownImageContext.Provider
-              value={() => ({ url: PNG_300_BY_200, refusal: null, framed })}>
+              value={() => ({ url: PNG_300_BY_200, refusal: null, size })}>
               <MarkdownContent content="![shot](/tmp/a.png)" />
             </KnownImageContext.Provider>
           </LocalImageLoaderContext.Provider>,
         );
       });
     };
-    await draw(false);
+    await draw({ width: 300, height: 200 });
     expect(frame()).toBeNull();
     expect(
       container
         .querySelector('[data-slot="markdown-image"]')
         ?.getAttribute('height'),
     ).toBe('200');
-    await draw(true);
+    await draw(null);
     expect(
       frame()?.querySelector('[data-slot="markdown-image"]'),
     ).not.toBeNull();
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('stays a frame for a low picture read above the text on screen, which leaving it would move', async () => {
+    const undo = stubClientSize(358, 268);
+    const above = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ top: -400 } as DOMRect);
+    await render('![shot](/tmp/a.png)', async () => pngOfSize(1200, 90));
+    undo();
+    above.mockRestore();
+
+    expect(src()).toBe(pngOfSize(1200, 90));
+    expect(frame()).not.toBeNull();
   });
 
   describe('once the picture is read', () => {
@@ -493,6 +506,51 @@ describe('the box a picture stands in', () => {
     });
   });
 
+  it('of a known low picture has room for its Retry from the first frame, and keeps it once the picture is there', async () => {
+    const boxOf = async (
+      size: NonNullable<KnownImage['size']>,
+    ): Promise<{ failed: string; read: string; retry: HTMLElement }> => {
+      await act(async () => root.render(null));
+      let down = true;
+      const box = (): HTMLElement =>
+        container
+          .querySelector('[data-slot="markdown-image"]')!
+          .parentElement!.closest('[data-slot^="picture-"]')!;
+      await act(async () => {
+        root.render(
+          <LocalImageLoaderContext.Provider
+            value={async () => {
+              if (down) {
+                throw new Error('offline');
+              }
+              return pngOfSize(size.width, size.height);
+            }}>
+            <KnownImageContext.Provider
+              value={() => ({ url: null, refusal: null, size })}>
+              <MarkdownContent content="![shot](/tmp/a.png)" />
+            </KnownImageContext.Provider>
+          </LocalImageLoaderContext.Provider>,
+        );
+      });
+      const failed = box().className;
+      const retry = container.querySelector<HTMLElement>(
+        '[data-slot="unread-picture"]',
+      )!;
+      down = false;
+      await act(async () => retry.click());
+      expect(src()).toBe(pngOfSize(size.width, size.height));
+      return { failed, read: box().className, retry };
+    };
+
+    const low = await boxOf({ width: 1200, height: 20 });
+    expect(low.failed).toContain('min-h-[24px]');
+    expect(low.read).toBe(low.failed);
+    expect(low.retry.textContent).toContain('Retry');
+    const usual = await boxOf({ width: 600, height: 400 });
+    expect(usual.failed).not.toContain('min-h');
+    expect(usual.read).toBe(usual.failed);
+  });
+
   it('is one line for a file the daemon had already refused', async () => {
     const load = vi.fn(async () => PNG_300_BY_200);
     await act(async () => {
@@ -502,7 +560,7 @@ describe('the box a picture stands in', () => {
             value={() => ({
               url: null,
               refusal: 'file not found',
-              framed: false,
+              size: null,
             })}>
             <MarkdownContent content="![shot](/tmp/gone.png)" />
           </KnownImageContext.Provider>
@@ -512,5 +570,45 @@ describe('the box a picture stands in', () => {
     expect(frame()).toBeNull();
     expect(unavailable()).toBe('shot — file not found (/tmp/gone.png)');
     expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe('a picture far from the screen', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is not read until its place comes near, and keeps that place throughout', async () => {
+    const screen = stubNearScreen();
+    const load = vi.fn(async (_path: string) => pngOfSize(600, 1200));
+    const known = (path: string): KnownImage | null =>
+      path === '/tmp/known.png'
+        ? { url: null, refusal: null, size: { width: 600, height: 1200 } }
+        : null;
+    await act(async () => {
+      root.render(
+        <LocalImageLoaderContext.Provider value={load}>
+          <KnownImageContext.Provider value={known}>
+            <MarkdownContent
+              content={'![known](/tmp/known.png)\n\n![new](/tmp/new.png)'}
+            />
+          </KnownImageContext.Provider>
+        </LocalImageLoaderContext.Provider>,
+      );
+    });
+    const place = container.querySelector('[data-slot="picture-place"]')!;
+    const blank = place.querySelector('img')!;
+
+    expect(load).not.toHaveBeenCalled();
+    expect(place.textContent).toBe('Loading known…');
+
+    await screen.bring(place);
+    expect(load.mock.calls).toEqual([['/tmp/known.png']]);
+    const drawn = container.querySelector('img')!;
+    expect(drawn.src).toBe(pngOfSize(600, 1200));
+    for (const attribute of ['width', 'height', 'class']) {
+      expect(drawn.getAttribute(attribute)).toBe(blank.getAttribute(attribute));
+    }
+
+    await screen.bring(container);
+    expect(load.mock.calls).toEqual([['/tmp/known.png'], ['/tmp/new.png']]);
   });
 });

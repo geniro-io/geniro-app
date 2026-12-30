@@ -160,15 +160,16 @@ describe('isThreadFolder', () => {
       },
       { ...run('c', '/there/own'), location: 'machine:dev', machine: null },
     ];
-    const held = (folder: string) =>
-      isThreadFolder(
-        handle,
-        folder,
-        answering({
-          '/v1/chats': [chats],
-          '/v1/projects': [[{ folder: '/work/saved' }]],
-        }),
+    const daemon = vi.fn<typeof fetch>(async (input) => {
+      const { pathname, searchParams } = new URL(String(input));
+      const cwd = searchParams.get('cwd');
+      return Response.json(
+        pathname === '/v1/chats'
+          ? chats.filter((chat) => cwd === null || chat.cwd === cwd)
+          : [],
       );
+    });
+    const held = (folder: string) => isThreadFolder(handle, folder, daemon);
 
     expect(await held('/work/a')).toBe(true);
     expect(await held('/work/b')).toBe(true);

@@ -131,7 +131,10 @@ function setup(
               target={target}
               onClose={() => {}}
               runId={RUN}
-              api={{ listRunItems }}
+              api={{
+                listRunItems,
+                readLocalImageSizes: () => Promise.resolve({ images: [] }),
+              }}
               client={client}
               collapseToolSteps={false}
               onShowInChat={() => {}}

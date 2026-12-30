@@ -1,20 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { teamSummary } from '../__fixtures__/team-files';
 import { inHeldOrder, type LibraryEntry } from './library-order';
 
-const team = (slug: string, updatedAt: string): LibraryEntry => ({
-  slug,
-  name: slug,
-  description: null,
-  memberCount: 1,
-  stageCount: 0,
-  agentCounts: [],
-  portrait: [],
-  updatedAt,
-  projectId: null,
-  basedOn: null,
-  insteadOf: null,
-});
+const team = (slug: string, updatedAt: string): LibraryEntry =>
+  teamSummary(slug, slug, { updatedAt });
 const broken = (slug: string, updatedAt: string): LibraryEntry => ({
   slug,
   name: slug,
@@ -22,6 +12,8 @@ const broken = (slug: string, updatedAt: string): LibraryEntry => ({
   nameUsable: true,
   reason: 'members: Required',
   updatedAt,
+  projectId: null,
+  basedOn: null,
 });
 const slugs = (entries: readonly LibraryEntry[]): string[] =>
   entries.map((entry) => entry.slug);

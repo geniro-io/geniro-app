@@ -980,6 +980,50 @@ export type LegacyTeamGraph = z.infer<typeof LegacyTeamGraphSchema>;
 export type LegacyAgentNode = z.infer<typeof LegacyAgentNodeSchema>;
 export type LegacyStage = z.infer<typeof LegacyStageSchema>;
 
+const AgentCountSchema = z
+  .object({ kind: AgentKindSchema, count: z.number().int() })
+  .meta({ id: 'AgentCount' });
+
+/** What a team based on another runs differently from it, counted for a line in a list. */
+export const TeamDifferencesSchema = z
+  .object({
+    accounts: z
+      .number()
+      .int()
+      .describe(
+        'How many other accounts its agents work on, among those that kept their app',
+      ),
+    apps: z
+      .array(AgentCountSchema)
+      .describe('Agents that run on another app, by that app'),
+    models: z
+      .number()
+      .int()
+      .describe('Agents that run another model of the same app'),
+    backups: z
+      .object({ fewest: z.number().int(), most: z.number().int() })
+      .nullable()
+      .describe(
+        'How many backups the agents with other backups have; null when none has',
+      ),
+    otherwise: z
+      .number()
+      .int()
+      .describe('Agents with another setting, or a text of their own here'),
+    added: z.array(z.string()).describe('Names of the agents only here'),
+    leftOut: z.array(z.string()).describe('Names of the agents left out here'),
+    lead: z
+      .string()
+      .nullable()
+      .describe('Who takes the first message here, when that differs'),
+    instructions: z
+      .number()
+      .int()
+      .describe('Instruction blocks written, changed or turned off here'),
+  })
+  .meta({ id: 'TeamDifferences' });
+export type TeamDifferences = z.infer<typeof TeamDifferencesSchema>;
+
 /**
  * A team as listed over the wire: `slug` is the library file name without
  * the `.team.yaml` suffix and is the stable id the UI runs/edits by. The
@@ -998,11 +1042,7 @@ export const TeamSummarySchema = z.object({
    * `TEAM_AGENT_KINDS` so the card badges keep a stable order.
    */
   agentCounts: z
-    .array(
-      z
-        .object({ kind: AgentKindSchema, count: z.number().int() })
-        .meta({ id: 'AgentCount' }),
-    )
+    .array(AgentCountSchema)
     .describe('Per-agent-kind member counts, only kinds present, stable order'),
   portrait: z
     .array(
@@ -1022,8 +1062,19 @@ export const TeamSummarySchema = z.object({
     .describe('The one project it lives in; null = every project'),
   basedOn: z.string().nullable().describe('Slug of the team it is based on'),
   insteadOf: z.string().nullable(),
+  shownName: z
+    .string()
+    .describe(
+      'What it is called where its project is said already: the name of the team it follows, unless it has one of its own',
+    ),
+  differences: TeamDifferencesSchema.nullable().describe(
+    'What it runs differently from the team it is based on; null for a team of its own',
+  ),
 });
 export type TeamSummary = z.infer<typeof TeamSummarySchema>;
+
+/** A team as its files say it, before anything knows the projects' names. */
+export type StoredTeamSummary = Omit<TeamSummary, 'shownName'>;
 
 /** A library file that does not load as a team; the list of teams leaves it out. */
 export const UnreadableTeamSchema = z.object({
@@ -1039,6 +1090,14 @@ export const UnreadableTeamSchema = z.object({
     ),
   reason: z.string().describe('Why it does not load'),
   updatedAt: z.string().describe('Last write of the file, ISO-8601'),
+  projectId: z
+    .string()
+    .nullable()
+    .describe('The project the file names, as far as it can still be told'),
+  basedOn: z
+    .string()
+    .nullable()
+    .describe('The team the file follows, as far as it can still be told'),
 });
 export type UnreadableTeam = z.infer<typeof UnreadableTeamSchema>;
 
@@ -1088,6 +1147,9 @@ export const TeamWireSchema = z.object({
     .describe('What differs about a member in this team, by member id'),
   changes: TeamChangesSchema.nullable().describe(
     'Everything a team based on another keeps of its own; null for a team of its own',
+  ),
+  differences: TeamDifferencesSchema.nullable().describe(
+    'What `changes` come to, counted; null for a team of its own',
   ),
   under: z
     .object({

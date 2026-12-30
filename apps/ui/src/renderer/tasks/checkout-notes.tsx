@@ -60,7 +60,7 @@ function WorkingChats({
           className="shrink-0"
           triggerClassName={cn(
             PHONE_TOUCH_REACH_ABOVE_CLASS,
-            'rounded-sm px-[2px] font-medium underline-offset-2 is-hover:underline',
+            'rounded-sm px-[2px] text-[12px] leading-[17px] font-medium underline-offset-2 is-hover:underline',
           )}
           panelClassName={HINT_PANEL_CLASS}
           trigger="Details">

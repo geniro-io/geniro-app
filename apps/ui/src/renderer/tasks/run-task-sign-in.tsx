@@ -1,4 +1,4 @@
-import { TriangleAlert } from 'lucide-react';
+import { Smartphone, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -28,19 +28,26 @@ import {
 import { useProjectCode } from '../code-accounts/use-project-code';
 import { ActionMenu } from '../components/action-menu';
 import { Button } from '../components/ui/button';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { NoticeLine } from './checkout-notes';
 
 export interface RunTaskSignIn {
   /** The one line that says a pull request cannot be opened, with the press that fixes it. */
   warning: React.JSX.Element | null;
+  /** Said in its place where nothing could be checked. */
+  note: React.JSX.Element | null;
   /** The sign-in that press started. */
   steps: React.JSX.Element | null;
 }
 
+const NOTHING: RunTaskSignIn = { warning: null, note: null, steps: null };
+
 /**
  * Says before a run that agents have no login where the folder's code lives, or
  * one that cannot push there, and offers the press that fixes it; silent on
- * anything less certain. It never holds the run.
+ * anything less certain. It never holds the run. A phone is told where code
+ * lives only for a folder some thread works in; for any other it says so, since
+ * the accounts alone never tell which one a repository needs.
  */
 export function useRunTaskSignIn(
   api: CodeAccountsClient | null,
@@ -86,11 +93,15 @@ export function useRunTaskSignIn(
   if (signIn !== null) {
     return {
       warning: null,
+      note: null,
       steps: <Steps signing={signing} signIn={signIn} />,
     };
   }
+  if (!quiet && read?.place === 'unread' && isRemoteRuntime()) {
+    return { warning: null, note: <NotChecked />, steps: null };
+  }
   if (quiet || code.accounts === null) {
-    return { warning: null, steps: null };
+    return NOTHING;
   }
   const used = account.own ?? defaultLogin(code.accounts);
   if (missing === null) {
@@ -101,7 +112,7 @@ export function useRunTaskSignIn(
       using === undefined ||
       access(using.login) !== 'no'
     ) {
-      return { warning: null, steps: null };
+      return NOTHING;
     }
     const { tool } = code.accounts.github;
     const able = accounts
@@ -109,6 +120,7 @@ export function useRunTaskSignIn(
       .filter((login) => access(login) === 'yes');
     return {
       steps: null,
+      note: null,
       warning: (
         <Warning
           error={chooseError}
@@ -150,6 +162,7 @@ export function useRunTaskSignIn(
     });
   return {
     steps: null,
+    note: null,
     warning: (
       <Warning
         error={
@@ -273,6 +286,16 @@ function Warning({
         </NoticeLine>
       </div>
       {action}
+    </div>
+  );
+}
+
+function NotChecked(): React.JSX.Element {
+  return (
+    <div role="status" data-slot="run-task-not-checked">
+      <NoticeLine icon={Smartphone} iconClassName="text-muted-foreground">
+        A phone can’t check here whether agents can push code. Your Mac can.
+      </NoticeLine>
     </div>
   );
 }

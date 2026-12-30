@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { fakeAccounts, fakeTools } from '../__tests__/fake-tools';
 
-const signedIn = (login: string, active: boolean, scopes: string): string =>
-  `  ✓ Logged in to github.com account ${login} (keyring)
+const signedIn = (
+  login: string,
+  active: boolean,
+  scopes: string,
+  source = 'keyring',
+): string =>
+  `  ✓ Logged in to github.com account ${login} (${source})
   - Active account: ${active}
   - Git operations protocol: ssh
   - Token: gho_************************************
@@ -39,20 +44,22 @@ async function githubAccounts(
 }
 
 describe('CodeAccountsService: GitHub', () => {
-  it('lists every account with the active one and its right to change Actions files', async () => {
+  it('lists every account with the active one, where its login is kept and its right to change Actions files', async () => {
     const { accounts } = await githubAccounts({
-      stdout: `github.com\n${signedIn('alex-rivera', true, "'gist', 'read:org', 'repo'")}\n${signedIn('arivera-acme', false, "'gist', 'read:org', 'repo', 'workflow'")}`,
+      stdout: `github.com\n${signedIn('alex-rivera', true, "'gist', 'read:org', 'repo'")}\n${signedIn('arivera-acme', false, "'gist', 'read:org', 'repo', 'workflow'", '/Users/alex/My (old) settings/gh/hosts.yml')}`,
     });
     expect(accounts).toEqual([
       {
         login: 'alex-rivera',
         active: true,
+        inFile: false,
         state: 'signed-in',
         workflowScope: false,
       },
       {
         login: 'arivera-acme',
         active: false,
+        inFile: true,
         state: 'signed-in',
         workflowScope: true,
       },

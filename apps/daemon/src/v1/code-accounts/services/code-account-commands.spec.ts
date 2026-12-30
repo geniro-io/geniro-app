@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,7 +11,10 @@ import type { GeniroToolsModeService } from '../../agents/services/geniro-tools-
 import { MonitorBroker } from '../../agents/services/monitor.broker';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
 import { ProcessRegistry } from '../../agents/services/process-registry';
-import { KILL_GUARD_USER_ZDOTDIR_ENV } from '../../agents/utils/child-kill-guard';
+import {
+  installChildKillGuard,
+  KILL_GUARD_USER_ZDOTDIR_ENV,
+} from '../../agents/utils/child-kill-guard';
 import type { ScriptCallScope } from '../../mcp/code-mode/script-capability';
 import { ShellCapability } from '../../mcp/code-mode/shell/shell.capability';
 import { chosenAccount, unreadableAccount } from '../__tests__/chosen-account';
@@ -22,6 +26,7 @@ const AS_ITS_TURN = '/data/turn-agent|';
 /** The commands Geniro itself runs for a thread's agent, each as a real process. */
 describe('a command run for an agent acts as the GitHub account its turn was started as', () => {
   let dir: string;
+  let uninstall: () => void;
   const processes = new ProcessRegistry();
 
   beforeEach(() => {
@@ -30,9 +35,11 @@ describe('a command run for an agent acts as the GitHub account its turn was sta
     vi.stubEnv('ZDOTDIR', dir);
     vi.stubEnv(KILL_GUARD_USER_ZDOTDIR_ENV, undefined);
     vi.stubEnv('GH_TOKEN', 'of-the-active-account');
+    uninstall = installChildKillGuard(join(dir, 'kill-guard'));
   });
 
   afterEach(() => {
+    uninstall();
     vi.unstubAllEnvs();
   });
 

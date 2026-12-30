@@ -32,7 +32,14 @@ export async function readProjectCode(dir: string): Promise<ProjectCode> {
   let addresses: string[];
   try {
     const remotes = (await git(dir, ['remote'])).split('\n');
-    const remote = remotes.includes('origin') ? 'origin' : (remotes[0] ?? '');
+    // Exits 1 where it is not set.
+    const chosen = await git(dir, ['config', 'remote.pushDefault']).catch(
+      () => '',
+    );
+    const remote =
+      [chosen, 'origin'].find((name) => remotes.includes(name)) ??
+      remotes[0] ??
+      '';
     if (remote === '') {
       return { place: 'local' };
     }

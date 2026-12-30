@@ -38,6 +38,8 @@ export const GithubAccountSchema = z
     /** The account `gh` uses in Terminal and for every agent. */
     active: z.boolean(),
     state: CodeAccountStateSchema,
+    /** `gh` keeps its login in a file and not in the Keychain, so it cannot be chosen. */
+    inFile: z.boolean(),
     /** Whether it may change GitHub Actions files; null when `gh` does not say. */
     workflowScope: z.boolean().nullable(),
   })

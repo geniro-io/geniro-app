@@ -205,6 +205,25 @@ describe('CodeAccountRow', () => {
     expect(onPick).toHaveBeenLastCalledWith('arivera-acme');
   });
 
+  it('lets no account be picked whose login gh keeps in a file', async () => {
+    await open(
+      ON_GITHUB,
+      codeAccounts({
+        github: {
+          accounts: [
+            githubAccount('alex-rivera', { active: true }),
+            githubAccount('arivera-acme', { inFile: true }),
+          ],
+        },
+      }),
+    );
+    onPick.mockClear();
+    await openMenu();
+    expect(items().join('\n')).toContain('arivera-acmeKept in a file');
+    await pick('arivera-acme');
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
   it('goes back to the default one as no choice at all', async () => {
     await open(ON_GITHUB, TWO, { githubAccount: 'arivera-acme' });
     await openMenu();

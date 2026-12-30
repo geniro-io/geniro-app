@@ -88,12 +88,14 @@ function shellWord(value: string): string {
  * The `gh` an account's processes and git run: the one Geniro checked, whatever
  * else is on PATH. It asks for the account's own token by name before every
  * call, since `gh` answers for an account without one with the active account's;
- * the token itself is thrown away.
+ * the token itself is thrown away. Looking never renews it, which the call
+ * itself does when it has to; a `gh` that knows no such flag is asked without.
  */
 function ghScript(
   { login, folder }: Pick<CodeAccount, 'login' | 'folder'>,
   gh: string | null,
 ): string {
+  const ask = `${shellWord(gh ?? '')} auth token --hostname github.com --user ${shellWord(login)}`;
   const refuse = (why: string): string =>
     `printf '%s\\n' ${shellWord(`geniro: ${why}`)} >&2; exit 1`;
   return [
@@ -102,12 +104,19 @@ function ghScript(
       ? [refuse('gh is not installed')]
       : [
           `export GH_CONFIG_DIR=${shellWord(folder)} GH_TOKEN= GITHUB_TOKEN=`,
-          `${shellWord(gh)} auth token --hostname github.com --user ${shellWord(login)} >/dev/null 2>&1 || { ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; }`,
+          `${ask} --no-refresh >/dev/null 2>&1 || ${ask} >/dev/null 2>&1 || { ${refuse(`the GitHub account ${login} is signed out, so gh was not run`)}; }`,
           `exec ${shellWord(gh)} "$@"`,
         ]),
     '',
   ].join('\n');
 }
+
+/**
+ * Asked only when the helper before it gave no login, and ends git there: it
+ * would otherwise go on to an askpass program or a prompt, which may answer
+ * with another account.
+ */
+const QUIT_HELPER = '!echo quit=true;:';
 
 const HTTPS = 'https://github.com/';
 const SSH_ADDRESSES = [
@@ -150,6 +159,10 @@ export function codeAccountFiles(
         // An empty value drops every helper named before it.
         '\thelper =',
         `\thelper = ${gitValue(helper)}`,
+        `\thelper = ${gitValue(QUIT_HELPER)}`,
+        // Asks the helper first: git would else send a login from ~/.netrc.
+        `[http "${host}"]`,
+        '\tproactiveAuth = basic',
       ]),
       // An SSH key is an account of its own, so its addresses go over https too.
       `[url "${HTTPS}"]`,

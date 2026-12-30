@@ -15,6 +15,7 @@ import {
   codeAccountFiles,
 } from '../../agents/utils/code-account-env';
 import { ProjectDao } from '../../projects/dao/project.dao';
+import { ProjectsService } from '../../projects/services/projects.service';
 import {
   type CodePushAccess,
   GITHUB_HOST,
@@ -60,6 +61,7 @@ export class GithubAccountService implements OnModuleInit {
     private readonly projects: ProjectDao,
     private readonly tools: CodeToolsService,
     private readonly runs: CodeAccountService,
+    private readonly projectChanges: ProjectsService,
   ) {}
 
   onModuleInit(): void {
@@ -68,6 +70,9 @@ export class GithubAccountService implements OnModuleInit {
       anyChosen: () => this.anyChosen(),
       prepare: (login) => this.prepare(login),
     });
+    this.projectChanges.useAccountCheck((login) =>
+      this.refuseLoginInFile(login),
+    );
   }
 
   /** A file that is there and cannot be read refuses, or a chosen account would silently become the active one. */
@@ -89,12 +94,29 @@ export class GithubAccountService implements OnModuleInit {
   }
 
   async setDefaultLogin(login: string | null): Promise<void> {
+    if (login !== null) {
+      await this.refuseLoginInFile(login);
+    }
     await mkdir(this.folder, { recursive: true, mode: 0o700 });
     await atomicWrite(
       this.choicePath(),
       `${JSON.stringify({ github: { default: login } })}\n`,
       { preserveTarget: { fallbackMode: 0o600 } },
     );
+  }
+
+  /** Refuses to choose an account whose login `gh` keeps in a file: its processes would be refused by GitHub (`holdsToken`). */
+  private async refuseLoginInFile(login: string): Promise<void> {
+    if (
+      this.tools.find('gh') !== null &&
+      !(await this.holdsToken(login, await this.noAccountFolder())) &&
+      (await this.holdsToken(login))
+    ) {
+      throw new BadRequestException(
+        'CODE_ACCOUNT_IN_FILE',
+        `gh keeps the login of ${login} in a file, not in the Keychain, so Geniro can’t choose it. Sign in to it again in Settings → GitHub and GitLab.`,
+      );
+    }
   }
 
   async chosenFor(projectId: string | null): Promise<string | null> {
@@ -234,8 +256,7 @@ export class GithubAccountService implements OnModuleInit {
    * be missing here, and `gh` would then answer with the active account's.
    */
   private async holdsToken(login: string, settings?: string): Promise<boolean> {
-    const { code } = await this.tools.run(
-      'gh',
+    const { code } = await this.tools.readLogin(
       ['auth', 'token', '--hostname', GITHUB_HOST, '--user', login],
       {
         discardStdout: true,

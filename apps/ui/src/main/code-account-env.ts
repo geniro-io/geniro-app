@@ -15,7 +15,7 @@ const ACCOUNT_FOLDER = '__GENIRO_CODE_ACCOUNT_FOLDER';
 export const ACCOUNT_UNKNOWN_REASON =
   'Geniro can’t tell which GitHub account to use here, try again';
 
-/** The daemon asks `gh` whether the account is still signed in, which may renew its token first. */
+/** The daemon asks `gh` whether the account is still signed in. */
 const RESOLVE_TIMEOUT_MS = 30_000;
 
 const answerSchema = z.object({

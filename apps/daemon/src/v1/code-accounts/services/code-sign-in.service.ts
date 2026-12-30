@@ -57,6 +57,8 @@ interface SignInRun {
 export class CodeSignInService {
   private readonly logger = new Logger(CodeSignInService.name);
   private readonly runs = new Map<string, SignInRun>();
+  /** By server, the last token sign-in there: the next one starts from what it left. */
+  private readonly tokenSignIns = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly tools: CodeToolsService,
@@ -115,7 +117,8 @@ export class CodeSignInService {
    * Signs in to a server that gives no code. The token goes to `glab` on stdin
    * and is kept nowhere. `glab` drops the login it has there and stores the new
    * one before it asks the server, so a login that works, or may work, is never
-   * replaced, and what `glab` made of the token is read back.
+   * replaced, and what `glab` made of the token is read back. One at a time
+   * for a server, or two could both find it empty and one undo the other.
    */
   async signInWithToken({
     server,
@@ -125,6 +128,24 @@ export class CodeSignInService {
     if (!/^[\w.=-]{8,512}$/u.test(token)) {
       return { ok: false, message: 'That does not look like an access token.' };
     }
+    const signIn = (this.tokenSignIns.get(server) ?? Promise.resolve()).then(
+      () => this.takeToken(server, token),
+    );
+    const settled = signIn.catch(() => undefined);
+    this.tokenSignIns.set(server, settled);
+    try {
+      return await signIn;
+    } finally {
+      if (this.tokenSignIns.get(server) === settled) {
+        this.tokenSignIns.delete(server);
+      }
+    }
+  }
+
+  private async takeToken(
+    server: string,
+    token: string,
+  ): Promise<CodeActionResult> {
     const held = await this.accounts.gitlabServers();
     if (!Array.isArray(held)) {
       return {
@@ -252,17 +273,26 @@ export class CodeSignInService {
       // Switched in Terminal since: that choice is newer than this sign-in.
       return null;
     }
-    if (!(await this.makeActive(before)) && !(await this.makeActive(before))) {
+    if (!(await this.makeActive(before))) {
       return `You are signed in, but gh in Terminal now works as ${signedInAs ?? 'the new account'}. To go back, run gh auth switch --user ${before} there.`;
     }
-    if (signedInAs !== null && (await this.accounts.activeIsRefused())) {
-      await this.makeActive(signedInAs);
+    if (
+      signedInAs !== null &&
+      (await this.accounts.activeIsRefused()) &&
+      !(await this.makeActive(signedInAs))
+    ) {
+      return `You are signed in, but gh in Terminal still works as ${before}, which GitHub refuses. To use ${signedInAs}, run gh auth switch --user ${signedInAs} there.`;
     }
     return null;
   }
 
-  /** Whether `gh` then works as `login`, read back rather than taken from its word. */
+  /** Whether `gh` then works as `login`; tried twice. */
   private async makeActive(login: string): Promise<boolean> {
+    return (await this.switchTo(login)) || this.switchTo(login);
+  }
+
+  /** Whether `gh` works as `login` after a switch, read back rather than taken from its word. */
+  private async switchTo(login: string): Promise<boolean> {
     const { code, stderr } = await this.tools.run('gh', [
       'auth',
       'switch',

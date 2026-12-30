@@ -60,20 +60,24 @@ function accessWords(
 
 /** One account in the menu: whether it is the default, and whether it can push here. */
 function accountItem(
-  { name, state, isDefault }: CodeEntry,
+  { name, state, inFile, isDefault }: CodeEntry,
   access: PushAccess,
   repository: string | null,
 ): MenuItem {
   const words: Pick<MenuItem, 'subLabel' | 'subTone'> =
     state === 'signed-out'
       ? { subLabel: 'Signed out', subTone: 'attention' }
-      : repository === null
-        ? {}
-        : accessWords(access, repository);
+      : inFile && !isDefault
+        ? { subLabel: 'Kept in a file. Sign in again to choose it' }
+        : repository === null
+          ? {}
+          : accessWords(access, repository);
   const { subLabel } = words;
   return {
     value: name,
     label: name,
+    // Choosing the default is choosing none, which leaves it to `gh`.
+    disabled: inFile && !isDefault,
     ...words,
     ...(isDefault
       ? {
@@ -192,6 +196,7 @@ function GithubAccountRow({
           {
             name: own,
             state: 'signed-out' as const,
+            inFile: false,
             login: null,
             isDefault: false,
           },

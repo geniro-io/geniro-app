@@ -76,6 +76,11 @@ describe('where a project keeps its code', () => {
     });
     pushTo('--add', 'origin', 'git@gitlab.com:acme/web.git');
     expect(await readProjectCode(dir)).toMatchObject({ host: null });
+    runGit(dir, ['remote', 'add', 'mine', 'https://github.com/sam/web.git']);
+    runGit(dir, ['config', 'remote.pushDefault', 'mine']);
+    expect(await readProjectCode(dir)).toMatchObject({
+      repository: 'sam/web',
+    });
   });
 
   it('tells a repository without a server, a plain folder and a folder that is gone apart', async () => {

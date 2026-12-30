@@ -770,6 +770,19 @@ describe('the installed guard', () => {
     expect(env).toEqual({ HOME: home, PATH: tools });
   });
 
+  it('starts nothing under a chosen GitHub account when the guard cannot be written', () => {
+    const plainFile = join(root, 'plain-file');
+    writeFileSync(plainFile, '');
+    uninstall = installChildKillGuard(join(plainFile, 'guard'), kills);
+
+    expect(() =>
+      withChildKillGuard({
+        PATH: tools,
+        ...codeAccountEnv({ folder: join(root, 'accounts', 'work') }, {}),
+      }),
+    ).toThrow('was not started');
+  });
+
   it('leaves the env as it was, warning once, when a removed guard cannot be rewritten', () => {
     guardedEnv();
     rmSync(guardDir, { recursive: true, force: true });

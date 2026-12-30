@@ -39,6 +39,9 @@ const STORED_LOGINS_ONLY = {
   NO_COLOR: '1',
 };
 
+/** What a `gh` too old to renew tokens says of the flag that stops it renewing them. */
+const UNKNOWN_FLAG = /unknown flag/iu;
+
 /** The first `gh` that reads an account's own token by its name rather than the active one's. */
 const GH_WITH_ACCOUNTS = [2, 75] as const;
 
@@ -80,6 +83,17 @@ export class CodeToolsService {
       args,
       env: { ...STORED_LOGINS_ONLY, ...options.env },
     });
+  }
+
+  /** Reads a login `gh` holds without renewing its token. */
+  async readLogin(
+    args: string[],
+    options: CodeToolRunOptions = {},
+  ): Promise<ManagedCommandResult> {
+    const said = await this.run('gh', [...args, '--no-refresh'], options);
+    return UNKNOWN_FLAG.test(said.stderr)
+      ? this.run('gh', args, options)
+      : said;
   }
 
   async describe(tool: CodeToolName): Promise<CodeTool> {

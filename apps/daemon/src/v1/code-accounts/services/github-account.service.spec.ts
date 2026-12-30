@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -33,6 +34,7 @@ import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import type { ProjectRootsService } from '../../projects/services/project-roots.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
+import type { ProjectsService } from '../../projects/services/projects.service';
 import { PullRequestFollow } from '../../runs/entity/pull-request-follow.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
@@ -63,10 +65,14 @@ let signedIn: Set<string>;
 let inFile: Set<string>;
 let version: string;
 let ghPath: string | null;
+/** A `gh` from before tokens were renewed. */
+let oldFlags: boolean;
 let calls: ToolCall[];
 let service: GithubAccountService;
 let listing: CodeAccountsService;
 let accounts: CodeAccountService;
+/** What a project asks before it keeps an account. */
+let checkChoice: (login: string) => Promise<void>;
 
 beforeEach(async () => {
   data.dir = tempDir('code-accounts-');
@@ -74,6 +80,7 @@ beforeEach(async () => {
   inFile = new Set();
   version = 'gh version 2.108.0 (2026-12-16)';
   ghPath = '/opt/tools/gh';
+  oldFlags = false;
   orm = await MikroORM.init(
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
@@ -90,10 +97,15 @@ beforeEach(async () => {
   const fake = fakeTools(
     ({ line }) => (line === '--version' ? { stdout: version } : undefined),
     ({ line, env }) => {
-      if (!line.startsWith('auth token --hostname github.com --user ')) {
+      const login = /^auth token --hostname github\.com --user (\S+)/u.exec(
+        line,
+      )?.[1];
+      if (login === undefined) {
         return undefined;
       }
-      const login = line.split(' ').at(-1) ?? '';
+      if (oldFlags && line.endsWith('--no-refresh')) {
+        return { code: 1, stderr: 'unknown flag: --no-refresh' };
+      }
       const found =
         signedIn.has(login) ||
         (env?.GH_CONFIG_DIR === undefined && inFile.has(login));
@@ -131,6 +143,11 @@ beforeEach(async () => {
     new ProjectDao(em),
     fake.tools,
     accounts,
+    {
+      useAccountCheck: (check: typeof checkChoice) => {
+        checkChoice = check;
+      },
+    } as unknown as ProjectsService,
   );
   service.onModuleInit();
   listing = new CodeAccountsService(fake.tools, service, accounts);
@@ -260,6 +277,23 @@ describe('which account an agent of a project acts as', () => {
     ).toBe('arivera-acme');
     expect(await accounts.loginOfFolder('/repo/blog')).toBe('alex-rivera');
   });
+
+  it.each([{ taskId: 'gone' }, { projectId: 'gone' }])(
+    'names no account for a copy whose %j is gone, rather than guess by the folder',
+    async (owner) => {
+      await projectWith('blog', 'alex-rivera');
+      expect(await accounts.loginOfFolder('/repo/blog', owner)).toBe(
+        LOGIN_UNKNOWN,
+      );
+      expect(
+        await listing.resolve({
+          kind: 'folder',
+          folder: '/repo/blog',
+          ...owner,
+        }),
+      ).toEqual([null]);
+    },
+  );
 });
 
 describe('an account that cannot be used', () => {
@@ -313,6 +347,30 @@ describe('an account that cannot be used', () => {
       expect(accounts.warningFor(run, account)).toBeNull();
     },
   );
+
+  it('cannot be chosen for a project or by default while its login is in a file', async () => {
+    signedIn.delete('arivera-acme');
+    inFile.add('arivera-acme');
+    await expect(checkChoice('arivera-acme')).rejects.toThrow('in a file');
+    await expect(service.setDefaultLogin('arivera-acme')).rejects.toThrow(
+      'in a file',
+    );
+    expect(await service.defaultLogin()).toBeNull();
+    await checkChoice('alex-rivera');
+    await service.setDefaultLogin('alex-rivera');
+    expect(await service.defaultLogin()).toBe('alex-rivera');
+  });
+
+  it('is looked for without renewing its token, also by a gh that knows no such flag', async () => {
+    expect((await service.prepare('arivera-acme')).problem).toBeNull();
+    const asked = (): string[] =>
+      calls
+        .map(({ line }) => line)
+        .filter((line) => line.startsWith('auth token'));
+    expect(asked().every((line) => line.endsWith('--no-refresh'))).toBe(true);
+    oldFlags = true;
+    expect((await service.prepare('arivera-acme')).problem).toBeNull();
+  });
 
   it('works again once it is signed in again', async () => {
     const run = await projectWith('storefront', 'arivera-acme');
@@ -489,7 +547,7 @@ describe('whether an account may push', () => {
  * account's.
  */
 describe('git under a chosen account', () => {
-  function world(userConfig: string) {
+  function world(userConfig: string, { answers = true } = {}) {
     const root = tempDir('code-account-git-');
     const gh = join(root, "Sam's tools", 'gh');
     const keychain = join(root, 'keychain');
@@ -501,9 +559,10 @@ describe('git under a chosen account', () => {
       `#!/bin/sh
 keychain='${keychain}'
 if [ "$2" = token ]; then
+  [ "$7" = --no-refresh ] || echo renewed >> '${root}/renewed'
   [ -e "$keychain/$6" ]; exit
 fi
-[ "$3" = get ] || exit 0
+[ "$3" = get ] && ${answers} || exit 0
 user=$(sed -n "s/^    user: //p" "$GH_CONFIG_DIR/hosts.yml")
 [ -e "$keychain/$user" ] || user=active
 printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
@@ -518,9 +577,12 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
       writeFileSync(join(folder, name), text, { mode: 0o700 });
     }
     writeFileSync(join(root, 'gitconfig'), userConfig);
+    const askpass = join(root, 'askpass');
+    writeFileSync(askpass, '#!/bin/sh\necho somebody-else\n', { mode: 0o700 });
     const env = {
       HOME: root,
       PATH: process.env.PATH,
+      GIT_ASKPASS: askpass,
       GIT_CONFIG_GLOBAL: join(root, 'gitconfig'),
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_TERMINAL_PROMPT: '0',
@@ -545,6 +607,7 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
       git,
       run,
       signOut: () => rmSync(join(keychain, 'arivera-acme')),
+      renewed: () => existsSync(join(root, 'renewed')),
     };
   }
 
@@ -556,18 +619,39 @@ printf "username=%s\\npassword=of-%s\\n" "$user" "$user"
       'protocol=https\nhost=github.com\n\n',
     );
     expect(status).not.toBe(0);
-    expect(stdout).not.toContain('of-active');
+    expect(stdout).toBe('');
     expect(stderr).toContain('arivera-acme is signed out');
   });
 
+  it('ends git where gh gives no login, and asks no askpass program for another', () => {
+    const { status, stdout } = world('', { answers: false }).run(
+      ['credential', 'fill'],
+      'protocol=https\nhost=github.com\n\n',
+    );
+    expect(status).not.toBe(0);
+    expect(stdout).toBe('');
+  });
+
+  it('asks for the login before the first request, which would else carry one from ~/.netrc', () => {
+    expect(
+      world('').git([
+        'config',
+        '--get-urlmatch',
+        'http.proactiveAuth',
+        'https://github.com/acme/storefront.git',
+      ]),
+    ).toBe('basic\n');
+  });
+
   it('asks gh for the login in place of every helper the user has, and keeps the user’s own settings', () => {
-    const { git } = world(
+    const { git, renewed } = world(
       '[credential]\n\thelper = "!echo password=of-somebody-else"\n[credential "https://github.com"]\n\thelper = "!echo password=of-somebody-else"\n',
     );
     expect(
       git(['credential', 'fill'], 'protocol=https\nhost=github.com\n\n'),
     ).toContain('username=arivera-acme\npassword=of-arivera-acme');
     expect(git(['config', 'user.name'])).toBe('Sam User\n');
+    expect(renewed()).toBe(false);
   });
 
   it.each([

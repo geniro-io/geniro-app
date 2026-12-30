@@ -122,6 +122,13 @@ export class ProjectsService {
     this.memoryRemoval = participant;
   }
 
+  private accountCheck: ((login: string) => Promise<void>) | null = null;
+
+  /** What refuses a GitHub account a project cannot use, registered by the code accounts module. */
+  useAccountCheck(check: NonNullable<typeof this.accountCheck>): void {
+    this.accountCheck = check;
+  }
+
   private boardRemoval:
     | ((
         removed: { projectId: string; taskIds: readonly string[] },
@@ -416,6 +423,9 @@ export class ProjectsService {
     }
     if (patch.groupId !== undefined && patch.groupId !== null) {
       await this.refuseUnknownGroup(patch.groupId, em);
+    }
+    if (patch.githubAccount && patch.githubAccount !== project.githubAccount) {
+      await this.accountCheck?.(patch.githubAccount);
     }
     return folder;
   }

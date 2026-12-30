@@ -11,6 +11,8 @@ export interface CodeEntry {
   /** The account at GitHub, the server at GitLab: what a sign-in renews. */
   name: string;
   state: 'signed-in' | 'signed-out' | 'unread';
+  /** A GitHub account whose login `gh` keeps in a file: it cannot be chosen. */
+  inFile: boolean;
   /** Who is signed in to a GitLab server. */
   login: string | null;
   /** The account of every project that chose none: the one chosen in Settings, else the one `gh` uses in Terminal. */
@@ -48,9 +50,10 @@ export function codeEntries(
       defaultLogin: chosen,
       defaultUnread,
     } = accounts.github;
-    const entries = held?.map(({ login, state }) => ({
+    const entries = held?.map(({ login, state, inFile }) => ({
       name: login,
       state,
+      inFile,
       login: null,
       isDefault: sameLogin(login, defaultLogin(accounts)),
     }));
@@ -62,7 +65,13 @@ export function codeEntries(
     ) {
       return [
         ...entries,
-        { name: chosen, state: 'signed-out', login: null, isDefault: true },
+        {
+          name: chosen,
+          state: 'signed-out',
+          inFile: false,
+          login: null,
+          isDefault: true,
+        },
       ];
     }
     return entries ?? null;
@@ -71,6 +80,7 @@ export function codeEntries(
     accounts.gitlab.servers?.map((server) => ({
       name: server.host,
       state: server.state,
+      inFile: false,
       login: server.login,
       isDefault: false,
     })) ?? null

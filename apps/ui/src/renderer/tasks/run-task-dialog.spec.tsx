@@ -28,8 +28,15 @@ import {
   READY,
   session,
 } from '../code-accounts/__tests__/fake-code-api';
+import type * as RemoteSession from '../remote/remote-session';
 import { aTask } from './__tests__/fixtures';
 import { RunTaskDialog } from './run-task-dialog';
+
+const runtime = vi.hoisted(() => ({ remote: false }));
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof RemoteSession>()),
+  isRemoteRuntime: () => runtime.remote,
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -40,6 +47,7 @@ let root: Root | null = null;
 const openRoot = mountRoots();
 
 beforeEach(() => {
+  runtime.remote = false;
   window.geniro = createPreloadStub();
 });
 
@@ -795,6 +803,68 @@ describe('RunTaskDialog where the code host has no login', () => {
   ])('says nothing where %s', async (_case, code, accounts) => {
     await openOver(code, accounts);
     expect(warned()).toBe(false);
+  });
+
+  describe('on a paired phone, told only of a folder some thread works in', () => {
+    const COPY = '/data/worktrees/card-1';
+    const openOnPhone = async (existing: TaskStartPlace['existing']) => {
+      runtime.remote = true;
+      window.geniro = createPreloadStub({
+        readProjectCode: async (folder) => {
+          if (folder !== COPY) {
+            throw new Error('reads a folder no thread works in');
+          }
+          return GITHUB;
+        },
+        getTaskStartPlace: async () => ({
+          ok: true,
+          place: {
+            place: 'worktree',
+            folder: '/code/web',
+            repository: true,
+            branch: 'feature',
+            mainBranch: false,
+            workingThreads: [],
+            changedFiles: 0,
+            existing,
+          },
+        }),
+      });
+      root = openRoot().root;
+      await act(async () => {
+        root!.render(
+          <RunTaskDialog
+            open
+            task={aTask({ folder: '/code/web' })}
+            codeAccounts={fakeCodeApi(SIGNED_OUT).api}
+            onClose={() => {}}
+            onRun={onRun}
+          />,
+        );
+      });
+    };
+    const notChecked = (): boolean =>
+      document.body.querySelector('[data-slot="run-task-not-checked"]') !==
+      null;
+
+    it('says that the first run was not checked, and lets it go', async () => {
+      onRun.mockClear();
+      await openOnPhone(null);
+      expect(notChecked()).toBe(true);
+      expect(warned()).toBe(false);
+      await act(async () => button('Run task')!.click());
+      expect(onRun).toHaveBeenCalled();
+    });
+
+    it('checks a later run by the copy the task already has', async () => {
+      await openOnPhone({
+        folder: COPY,
+        worktreeOf: '/code/web',
+        branch: 'geniro/task-1',
+      });
+      expect(notChecked()).toBe(false);
+      expect(warned()).toBe(true);
+    });
   });
 });
 

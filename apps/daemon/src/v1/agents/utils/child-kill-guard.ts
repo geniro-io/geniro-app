@@ -490,11 +490,19 @@ function withBinFirst(
 /**
  * `env` with the installed guard's ZDOTDIR, BASH_ENV and PATH prefix, and
  * the user's own ZDOTDIR and BASH_ENV carried beside them; `env` itself when
- * no guard is installed or its files cannot be written.
+ * no guard is installed or its files cannot be written. The guard is also what
+ * holds a process to its project's GitHub account through the user's startup
+ * files, so without it such a process is not started.
  */
 export function withChildKillGuard(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const guard = presentGuard();
+  const account = env[CODE_ACCOUNT_FOLDER_ENV];
   if (guard === null) {
+    if (account !== undefined) {
+      throw new Error(
+        'Geniro could not hold it to the GitHub account of its project (its kill-guard folder cannot be written), so it was not started',
+      );
+    }
     return env;
   }
   const userZdotdir = userValue(
@@ -512,7 +520,6 @@ export function withChildKillGuard(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     ZDOTDIR: guard.dir,
     BASH_ENV: join(guard.dir, BASH_ENV_FILE),
   };
-  const account = env[CODE_ACCOUNT_FOLDER_ENV];
   const path = withBinFirst(
     account === undefined
       ? env.PATH

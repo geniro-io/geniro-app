@@ -175,6 +175,20 @@ describe('CodeSignInService: a one-time code', () => {
       ]);
     });
 
+    it('says so when gh would not take the new account then', async () => {
+      const { service, succeed, switches } = world('alex-rivera', {
+        status,
+        api: { code: 1, stderr: 'gh: Bad credentials (HTTP 401)' },
+        switchTo: (login) => (login === 'alex-rivera' ? login : null),
+      });
+      const { id } = await service.start({ host: 'github' });
+      succeed('arivera-acme');
+      const session = await settled(service, id);
+      expect(session.status).toBe('done');
+      expect(session.message).toContain('gh auth switch --user arivera-acme');
+      expect(switches()).toHaveLength(3);
+    });
+
     it('still gives gh back the old one while GitHub does not answer', async () => {
       const { service, succeed, switches } = world('alex-rivera', {
         status,
@@ -314,6 +328,34 @@ describe('CodeSignInService: a GitLab access token', () => {
     const { result, lines } = await signIn(before);
     expect(result.ok).toBe(false);
     expect(lines.filter((line) => !line.startsWith('auth status'))).toEqual([]);
+  });
+
+  it('takes one token at a time for a server, so a second never undoes the first', async () => {
+    let row: Row | null = null;
+    const { tools, calls } = fakeTools(({ line }) => {
+      if (line.startsWith('auth login')) {
+        row = WORKS;
+      }
+      return line.startsWith('auth status')
+        ? row === null
+          ? {
+              code: 1,
+              stderr:
+                'No GitLab instances have been authenticated with glab. Run `glab auth login`.',
+            }
+          : {
+              stdout: JSON.stringify({
+                hosts: [{ host: 'gitlab.acme.com', ...row }],
+              }),
+            }
+        : {};
+    });
+    const service = fakeAccounts(tools).signIns;
+    const ask = () =>
+      service.signInWithToken({ server: 'gitlab.acme.com', token: TOKEN });
+    const answers = await Promise.all([ask(), ask()]);
+    expect(answers.map(({ ok }) => ok)).toEqual([true, false]);
+    expect(calls.filter(({ line }) => line === LOGIN)).toHaveLength(1);
   });
 
   it('takes a token the server refuses out of glab again, and never repeats it', async () => {

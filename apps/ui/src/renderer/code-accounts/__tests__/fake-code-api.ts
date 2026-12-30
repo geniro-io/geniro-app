@@ -24,6 +24,7 @@ export function githubAccount(
   return {
     login,
     active: false,
+    inFile: false,
     state: 'signed-in',
     workflowScope: true,
     ...over,

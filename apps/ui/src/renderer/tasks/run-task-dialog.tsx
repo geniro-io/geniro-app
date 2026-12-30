@@ -167,7 +167,9 @@ export function RunTaskDialog({
   const refusedHere = refused && (refusal === null || refusal !== uncheckedWhy);
   const signIn = useRunTaskSignIn(
     codeAccounts,
-    open && task !== null && !leavesNoPullRequest(found) ? where : null,
+    open && task !== null && !leavesNoPullRequest(found)
+      ? (found?.existing?.folder ?? where)
+      : null,
     refusedHere || uncheckedWhy !== null || checking,
     { own: projectGithubAccount, choose: onChooseAccount },
   );
@@ -294,7 +296,7 @@ export function RunTaskDialog({
                     </Button>
                   </div>
                 )}
-                {signIn.warning}
+                {signIn.warning ?? signIn.note}
                 {found === null ? null : <CheckoutNotes place={found} />}
               </div>
 

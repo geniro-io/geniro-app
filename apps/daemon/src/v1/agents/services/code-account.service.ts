@@ -64,17 +64,20 @@ export class CodeAccountService {
     );
   }
 
-  /** The account of the work done in `folder`: its card's or its schedule's project, which may use a folder of another one, else the folder's own. */
+  /** The account of the work done in `folder`: its card's or its schedule's project, which may use a folder of another one, else the folder's own. Unknown once the card or project it was named for is gone. */
   async loginOfFolder(
     folder: string,
-    owner: { taskId?: string; projectId?: string } = {},
-  ): Promise<string | null> {
+    { taskId, projectId }: { taskId?: string; projectId?: string } = {},
+  ): Promise<string | null | typeof LOGIN_UNKNOWN> {
+    const owned = taskId !== undefined || projectId !== undefined;
     const { project } = await this.projects.projectOf({
-      taskId: owner.taskId ?? null,
-      cwd: folder,
-      ...(owner.projectId === undefined ? {} : { projectId: owner.projectId }),
+      taskId: taskId ?? null,
+      cwd: owned ? null : folder,
+      ...(projectId === undefined ? {} : { projectId }),
     });
-    return this.loginOfProject(project?.id ?? null);
+    return owned && project === null
+      ? LOGIN_UNKNOWN
+      : this.loginOfProject(project?.id ?? null);
   }
 
   /** The account a pull request the run just opened is most likely by: its turns', as far as they agree. */

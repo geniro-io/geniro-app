@@ -22,9 +22,6 @@ import { parseGitlabStatus } from '../utils/gitlab-status';
 import { CodeToolsService } from './code-tools.service';
 import { GithubAccountService } from './github-account.service';
 
-/** What a `gh` too old to renew tokens says of the flag that stops it renewing them. */
-const UNKNOWN_FLAG = /unknown flag/iu;
-
 /** `gh auth status` saying that it holds no account, the one answer that names none. */
 const NO_ACCOUNTS = /not logged in ?to any/iu;
 
@@ -161,12 +158,13 @@ export class CodeAccountsService {
   }
 
   async githubAccounts(): Promise<GithubAccount[] | null> {
-    const ask = ['auth', 'status', '--hostname', GITHUB_HOST];
-    let said = await this.tools.run('gh', [...ask, '--no-refresh']);
-    if (UNKNOWN_FLAG.test(said.stderr)) {
-      said = await this.tools.run('gh', ask);
-    }
-    const output = `${said.stdout}\n${said.stderr}`;
+    const { stdout, stderr } = await this.tools.readLogin([
+      'auth',
+      'status',
+      '--hostname',
+      GITHUB_HOST,
+    ]);
+    const output = `${stdout}\n${stderr}`;
     const accounts = parseGithubStatus(output);
     if (accounts.length === 0 && !NO_ACCOUNTS.test(output)) {
       return null;

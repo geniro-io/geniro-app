@@ -5292,11 +5292,12 @@ describe('App — the menu bar’s Claude Code commands', () => {
     const pickTeams = async (): Promise<void> => {
       await act(async () => {
         menuRow('agents').dispatchEvent(
-          new PointerEvent('pointermove', {
+          new PointerEvent('pointerdown', {
             bubbles: true,
-            pointerType: 'mouse',
+            pointerType: 'touch',
           }),
         );
+        menuRow('agents').click();
       });
       await waitUntil(() => over() !== null);
       await act(async () =>

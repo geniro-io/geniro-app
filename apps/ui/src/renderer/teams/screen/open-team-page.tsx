@@ -275,16 +275,6 @@ export function OpenTeamPage({
               <Plus aria-hidden="true" />
               <span className="max-sm:sr-only">Add block</span>
             </Button>
-          ) : section === 'based' ? (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setBasedDialog(true)}>
-              <Plus aria-hidden="true" />
-              <span className="max-sm:sr-only">
-                Make a copy that follows it
-              </span>
-            </Button>
           ) : section === 'knowledge' && apis !== null && homeSlug !== null ? (
             <AddTeamDocument
               apis={apis}

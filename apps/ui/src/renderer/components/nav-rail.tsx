@@ -172,7 +172,6 @@ export function NavRow({
   current = false,
   leads = false,
   nested = false,
-  aimedAt = null,
   count = 0,
   detail,
   onSelect,
@@ -186,8 +185,6 @@ export function NavRow({
   leads?: boolean;
   /** A page under its section. */
   nested?: boolean;
-  /** The view the mouse points at though it lies elsewhere: its row alone reads as hovered. */
-  aimedAt?: AppView | null;
   count?: number;
   detail?: string;
   onSelect: (view: AppView) => void;
@@ -198,11 +195,7 @@ export function NavRow({
     <div
       className={cn(
         'relative flex h-[30px] shrink-0 items-center rounded-control transition-colors duration-fast ease-standard',
-        current
-          ? 'bg-foreground/10'
-          : aimedAt === null
-            ? 'is-hover:bg-foreground/5'
-            : aimedAt === item.view && 'bg-foreground/5',
+        current ? 'bg-foreground/10' : 'is-hover:bg-foreground/5',
       )}>
       <button
         type="button"

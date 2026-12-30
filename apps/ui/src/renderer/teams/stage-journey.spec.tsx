@@ -106,7 +106,7 @@ describe('StageJourney', () => {
     expect(onAddStage).toHaveBeenCalledTimes(1);
   });
 
-  it('says how many stages there are only where none is an alternative to another', () => {
+  it('says how many stages there are and which stand in for one another', () => {
     const labels = (stages: TeamStage[]): string[] => {
       const columns = layoutStages(stages);
       return columns.flat().map((placed) => stagePlaceLabel(placed, columns));
@@ -125,11 +125,38 @@ describe('StageJourney', () => {
     expect(
       labels([step('a', 'b', 'c'), step('b', 'd'), step('c', 'd'), step('d')]),
     ).toEqual([
-      'Stage 1',
-      'Stage 2a, alternative to 2b',
-      'Stage 2b, alternative to 2a',
-      'Stage 3',
+      'Stage 1 of 4',
+      'Stage 2 of 4, alternative to 3',
+      'Stage 3 of 4, alternative to 2',
+      'Stage 4 of 4',
     ]);
+  });
+
+  it('keeps the rows in the list’s order when one alternative leads on to another', () => {
+    const step = (id: string, ...next: string[]): TeamStage => ({
+      id,
+      title: id,
+      goal: id,
+      next,
+    });
+    draw({
+      stages: [
+        step('triage', 'build', 'answer'),
+        step('build', 'close'),
+        step('answer', 'build', 'close'),
+        step('close'),
+      ],
+    });
+
+    expect(
+      [...container.querySelectorAll('[data-slot="stage-card"]')].map(
+        (row) =>
+          row.querySelector('[data-slot="chain-node"]')!.textContent +
+          row.getAttribute('data-stage-id'),
+      ),
+    ).toEqual(['1triage', '2build', '3answer', '4close']);
+    expect(stageRow('triage').textContent).toContain('Then 2 or 3');
+    expect(stageRow('build').textContent).not.toContain('Then');
   });
 
   it('branches a fork’s alternatives off the rail and keeps the stages around them on it', () => {
@@ -210,12 +237,14 @@ function numberOf(id: string): string | null | undefined {
 }
 
 describe('StagePath', () => {
-  it('numbers the stages in order, with 2a and 2b on a fork', () => {
+  it('numbers the stages in the order they are kept, a fork’s too', () => {
     drawPath();
-    expect(numberOf('plan')).toBe('1');
-    expect(numberOf('alpha')).toBe('2a');
-    expect(numberOf('beta')).toBe('2b');
-    expect(numberOf('close')).toBe('3');
+    expect(['plan', 'alpha', 'beta', 'close'].map(numberOf)).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+    ]);
   });
 
   it('opens How to work on press, and shows it while open', () => {

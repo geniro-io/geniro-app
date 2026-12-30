@@ -16,7 +16,6 @@ import { useSectionFocus } from '../components/use-section-focus';
 
 /** A part of a team that opens as a page of its own from its row. */
 export type TeamSection =
-  | 'based'
   | 'triggers'
   | 'instructions'
   | 'knowledge'
@@ -41,7 +40,6 @@ export function parentSectionOf(section: TeamSection): TeamSection | null {
 }
 
 export const TEAM_SECTION_TITLE: Record<TeamSection, string> = {
-  based: 'Followed by',
   triggers: 'Triggers',
   instructions: 'Instructions',
   knowledge: 'Knowledge',

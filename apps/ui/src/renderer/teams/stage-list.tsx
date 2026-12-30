@@ -264,10 +264,10 @@ export function StageList({
         tone: 'text-attention',
       };
     }
-    const next = (stage.next ?? []).flatMap((id) => {
-      const entry = placed.get(id);
-      return entry === undefined ? [] : shortNumber(entry);
-    });
+    const next = (stage.next ?? [])
+      .flatMap((id) => placed.get(id) ?? [])
+      .sort((a, b) => a.number - b.number)
+      .map(shortNumber);
     return {
       text: next.length > 1 ? `Then ${next.join(' or ')}` : stage.goal.trim(),
     };

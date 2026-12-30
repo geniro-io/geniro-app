@@ -42,6 +42,16 @@ function Listed({
 }): React.JSX.Element {
   window.geniro = createPreloadStub({
     listMachines: () => Promise.resolve(list),
+    removeMachine: () =>
+      Promise.resolve({
+        accessCommand: null,
+        keyKept: null,
+        signInsLeft: false,
+        signInsStay: false,
+        signInsProblem: null,
+        notErased: [],
+        unreturned: ['3 memory entries', '1 document'],
+      }),
   });
   return (
     <div className="max-w-[720px] p-4">
@@ -59,5 +69,24 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Two: Story = { args: { list: MACHINES } };
+/** One takes this Mac's version now, one could not start it. Removing either names what this Mac did not get. */
+export const Updates: Story = {
+  args: {
+    list: [
+      { ...MACHINES[0]!, status: 'updating' },
+      {
+        ...MACHINES[0]!,
+        id: 'm-3',
+        name: 'Build box',
+        address: 'geniro@build-box',
+        status: 'needs-update',
+        version: '1.4.0',
+        problem:
+          'Geniro there was not updated to 1.5.0: Geniro 1.5.0 did not start, so 1.4.0 runs again.',
+        fix: 'curl -fsSL https://github.com/geniro-io/geniro-app/releases/download/v1.5.0/install.sh | bash -s -- --version 1.5.0',
+      },
+    ],
+  },
+};
 export const Phone: Story = { args: { list: MACHINES, remote: true } };
 export const Empty: Story = { args: { list: [] } };

@@ -194,7 +194,7 @@ describe('what is news to a reader who was away', () => {
     ).toBe(true);
   });
 
-  it('is not the reader’s own message, a turn’s end, a standing status, a compaction’s row or step, a row at or before the mark, or a live row', () => {
+  it('is not the reader’s own message, a row that only records what became of a turn, a card, a call or a message, a compaction’s row or step, a row at or before the mark, or a live row', () => {
     expect(isNewToReader(row(5, 'user'), 4)).toBe(false);
     expect(
       isNewToReader(
@@ -206,9 +206,23 @@ describe('what is news to a reader who was away', () => {
         4,
       ),
     ).toBe(false);
+    for (const kind of [
+      'turn_complete',
+      'approval_verdict',
+      'unanswerable',
+      'await_collected',
+    ] as const) {
+      expect(
+        isNewToReader(at(5, { kind, role: null, payload: { id: 'q' } }), 4),
+      ).toBe(false);
+    }
     expect(
       isNewToReader(
-        at(5, { kind: 'turn_complete', role: null, payload: { usage: null } }),
+        at(5, {
+          kind: 'system',
+          role: null,
+          payload: { message: 'Delivered', messageDeliveryNotices: [] },
+        }),
         4,
       ),
     ).toBe(false);

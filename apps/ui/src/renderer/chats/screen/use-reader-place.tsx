@@ -76,7 +76,6 @@ export function useReaderPlace({ screen }: { screen: ChatsScreen }) {
   /** The thread opened at the place the reader left it, until they move: rows that come in its opening still land on the line. */
   const openedAtKeptPlaceRef = useRef<string | null>(null);
   const landingHeldRef = useRef<LandingHold | null>(null);
-  const onReaderMoveRef = useRef<() => void>(() => {});
   /** Whether the open thread's opening has read all its rows, so a landing may let go. */
   const landingSettledRef = useRef(false);
   /**
@@ -109,7 +108,6 @@ export function useReaderPlace({ screen }: { screen: ChatsScreen }) {
     settlingRef,
     openedAtKeptPlaceRef,
     landingHeldRef,
-    onReaderMoveRef,
     lastScrollTopRef,
     setAboveTail,
     upwardIntentRef,

@@ -24,6 +24,8 @@ import { useNodeMcp } from './use-node-mcp';
 export interface MemberFix {
   label: string;
   run: () => void;
+  /** The press signs in: a button may carry it, a warning on a card may not. */
+  signsIn?: true;
 }
 
 /** The switches a member or a pool member lays over its CLI servers, with its Geniro servers. */
@@ -42,14 +44,6 @@ interface McpTarget extends McpWindowParts {
 interface McpRequest {
   problem: MemberProblem;
   agent: CliKind;
-}
-
-/** A request to open a member's own MCP window, with the sign-in of a named server when there is one. */
-export interface MemberMcpOpen {
-  memberId: string;
-  agent: CliKind;
-  configDir: string | null;
-  server: string | null;
 }
 
 function McpFixDialog({
@@ -179,8 +173,8 @@ export function useMemberFixes({
   openAgentSettings: () => void;
   /** Opens the MCP servers page, where Geniro's own servers are fixed. */
   openMcpServers: () => void;
-  /** Opens the member's own MCP window on its screen; a named server's sign-in starts there. */
-  openMemberMcp: (request: MemberMcpOpen) => void;
+  /** Opens the member's own MCP window on its screen. */
+  openMemberMcp: (memberId: string) => void;
   /** The switches and Geniro servers of the pool member a problem belongs to. */
   poolMcpWindowOf: (problem: MemberProblem) => McpWindowParts;
   onFixed: () => void;
@@ -215,27 +209,11 @@ export function useMemberFixes({
     onFixed();
   }, [endSignIn, onFixed]);
 
-  const openMcp = (
-    problem: MemberProblem,
-    agent: CliKind,
-    server: string | null,
-  ): void => {
+  const openMcp = (problem: MemberProblem, agent: CliKind): void => {
     if (problem.poolMember === null) {
-      openMemberMcp({
-        memberId: problem.memberId,
-        agent,
-        configDir: problem.configDir,
-        server,
-      });
-      return;
-    }
-    setMcpTarget({ problem, agent });
-    if (server !== null) {
-      void login.startMcp({
-        kind: agent,
-        server,
-        configDir: problem.configDir,
-      });
+      openMemberMcp(problem.memberId);
+    } else {
+      setMcpTarget({ problem, agent });
     }
   };
 
@@ -244,28 +222,13 @@ export function useMemberFixes({
     switch (problem.kind) {
       case 'mcp_failed':
       case 'mcp_disconnected':
-        return agent === null || apis === null
-          ? undefined
-          : {
-              label: 'Open Connections',
-              run: () => openMcp(problem, agent, null),
-            };
       case 'mcp_needs_auth':
-        return agent === null || apis === null
-          ? undefined
-          : {
-              label:
-                problem.server === null
-                  ? 'Open Connections'
-                  : `Sign in to ${problem.server}`,
-              run: () => openMcp(problem, agent, problem.server),
-            };
       case 'mcp_duplicate':
         return agent === null || apis === null
           ? undefined
           : {
               label: 'Open Connections',
-              run: () => openMcp(problem, agent, problem.server),
+              run: () => openMcp(problem, agent),
             };
       case 'mcp_geniro_problem':
         return { label: 'Open Connections', run: openMcpServers };
@@ -279,6 +242,7 @@ export function useMemberFixes({
           : {
               label: `Sign in to ${agentLabelOf(agent)}`,
               run: () => void login.start(agent, problem.configDir),
+              signsIn: true,
             };
       case 'cli_missing':
       case 'cli_unknown':

@@ -9,7 +9,7 @@ import type {
   PullRequestUnread,
 } from '../shared/contracts';
 import { GITHUB_HOST, type PullRequestRef } from '../shared/pull-request-ref';
-import { boundedDiff } from './git-changes';
+import { boundedDiff } from './git-patch';
 import {
   collectCommits,
   COMMITS_PER_PAGE,

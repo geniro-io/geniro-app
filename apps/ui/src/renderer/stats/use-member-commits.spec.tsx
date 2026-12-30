@@ -253,10 +253,7 @@ describe('useMemberCommits', () => {
       ],
     });
     const listWorktrees = vi.fn(async () => [WORKTREE, '/work/someone-else']);
-    const getChangesSince = vi.fn(async (dir: string) => ({
-      ...(await createPreloadStub().getChangesSince(dir, START)),
-      baseSha: WORKTREE_BASE,
-    }));
+    const getChangesBase = vi.fn(async () => WORKTREE_BASE);
     readRunNamedPaths.mockResolvedValue({ named: [WORKTREE] });
     listCommits.mockImplementation(async (dir) =>
       dir === WORKTREE
@@ -266,7 +263,7 @@ describe('useMemberCommits', () => {
     window.geniro = createPreloadStub({
       listCommits,
       listWorktrees,
-      getChangesSince,
+      getChangesBase,
     });
     await mount();
     await turnEnds();
@@ -280,11 +277,7 @@ describe('useMemberCommits', () => {
       runId: 'run-a',
       namedPathsDto: { paths: [WORKTREE, '/work/someone-else'] },
     });
-    expect(getChangesSince).toHaveBeenCalledExactlyOnceWith(
-      WORKTREE,
-      START,
-      true,
-    );
+    expect(getChangesBase).toHaveBeenCalledExactlyOnceWith(WORKTREE, START);
     expect(listCommits.mock.calls).toEqual([
       ['/work/shop', START],
       [WORKTREE, WORKTREE_BASE],

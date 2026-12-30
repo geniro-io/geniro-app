@@ -1,5 +1,6 @@
 import { useContext, useRef, useState } from 'react';
 
+import { textHash } from '../../shared/text-hash';
 import type {
   SendMessageDto,
   SendMessageDtoImagesInner,
@@ -12,7 +13,6 @@ import {
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { textHash } from '../text-hash';
 import { AttachmentStrip } from './attachment-strip';
 import { ExpiredNote } from './expired-note';
 import {

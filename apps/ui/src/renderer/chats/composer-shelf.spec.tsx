@@ -91,8 +91,10 @@ function local(
   return {
     summary,
     partial: false,
+    approximate: false,
     note: null,
     parts: [],
+    merged: null,
     pullRequests: 0,
     folders: 1,
     noun: 'pull request',
@@ -211,6 +213,22 @@ describe('FolderChangesChip', () => {
   const chipOf = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="folder-changes-chip"]')!;
 
+  it('names the merged pull requests where they are all there is, so they stay one press away', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          reading={local(
+            { files: 0, added: 0, removed: 0 },
+            { merged: 'Merged · 3' },
+          )}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.textContent).toBe('ChangesMerged · 3');
+  });
+
   it('says a cut read is a floor in its name', () => {
     const chip = chipOf(
       mount(
@@ -221,8 +239,7 @@ describe('FolderChangesChip', () => {
       ),
     );
 
-    expect(chip.getAttribute('aria-label')).toContain('More than 500 files');
-    expect(chip.getAttribute('title')).toContain('line counts cover only');
+    expect(chip.getAttribute('aria-label')).toContain('At least 500 files');
   });
 
   it('marks the file count of a cut read as a floor where it has no line counts', () => {
@@ -239,6 +256,38 @@ describe('FolderChangesChip', () => {
     );
 
     expect(chip.textContent).toContain('500+ files');
+  });
+
+  it('says a count that may hold files twice is about that many, in files alone', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          reading={local(summary, { approximate: true, note: 'Why.' })}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.textContent).toBe('Changes≈500 files');
+    expect(chip.getAttribute('aria-label')).toContain('About 500 files');
+    expect(chip.getAttribute('aria-label')).toContain('Why.');
+  });
+
+  it('calls a count short of a folder and maybe doubled what was read, with the total unknown, and no estimate', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          reading={local(summary, { partial: true, approximate: true })}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.textContent).toBe('Changes500 files read · total unknown');
+    expect(chip.getAttribute('aria-label')).toContain(
+      'The total is unknown: 500 files read so far, changed since this chat started',
+    );
+    expect(chip.getAttribute('aria-label')).not.toContain('About');
   });
 
   it('counts the review comments as a glyph and a figure in the attention hue while any is not sent, its words in the name only', () => {

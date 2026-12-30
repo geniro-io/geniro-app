@@ -49,7 +49,7 @@ import { notifyDaemonStarting } from './daemon-ready-notify';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import { finishedOracles } from './finished-oracles';
 import {
-  readChangesSince,
+  readChangesBase,
   readChangesTotals,
   readLinkedWorktrees,
 } from './git-changes';
@@ -91,7 +91,7 @@ import {
   browserTabIdSchema,
   browserTabLabelSchema,
   cardPressSchema,
-  changesPullRequestsSchema,
+  changeTextRequestSchema,
   chatExportSaveSchema,
   cliKindSchema,
   commitShaSchema,
@@ -134,11 +134,11 @@ import {
   terminalIdSchema,
   terminalRowsSchema,
   terminalWriteDataSchema,
+  threadChangesRequestSchema,
   typedPathSchema,
   unendedSignInIdSchema,
   unsavedEditsSchema,
   voiceInputEnabledSchema,
-  workFolderFlagSchema,
 } from './ipc-schemas';
 import {
   flushWindowsThen,
@@ -209,6 +209,7 @@ import {
   startEpicPress,
 } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
+import { ThreadChangesReader } from './thread-changes';
 import { unsavedEdits } from './unsaved-edits';
 import { openUpdateLog } from './update-log';
 import type { UpdateService } from './update-service';
@@ -337,6 +338,10 @@ export interface VoiceInputDeps {
   askMicrophoneAccess: () => Promise<MicrophoneAccess>;
   openMicrophoneSettings: () => Promise<void>;
 }
+
+/** Resolved, as git names worktrees by their real path. */
+const tasksRoot = (): Promise<string> =>
+  realpath(worktreesRoot()).catch(() => worktreesRoot());
 
 /** What the channels act through. What a Geniro without a window has none of is left out. */
 export interface IpcDeps {
@@ -1014,22 +1019,25 @@ export function registerIpc({
   handle(IPC.getGitStamp, ALLOW_REMOTELY, (_event, dir: unknown) =>
     readGitStamp(gitDirSchema.parse(dir)),
   );
+  // A paired phone names the thread; which folders that is, main finds itself.
+  const threadChanges = new ThreadChangesReader(
+    () => supervisor.getHandle(),
+    tasksRoot,
+  );
+  handle(IPC.getThreadChanges, ALLOW_REMOTELY, (_event, request: unknown) =>
+    threadChanges.changes(threadChangesRequestSchema.parse(request)),
+  );
+  handle(IPC.getChangeTexts, ALLOW_REMOTELY, (_event, request: unknown) =>
+    threadChanges.texts(changeTextRequestSchema.parse(request)),
+  );
+  const memberCommitsDeny = denyGuests(
+    'reads any folder of the computer running geniro for the desktop window’s commit figures — a remote device does not count them',
+  );
   handle(
-    IPC.getChangesSince,
-    ALLOW_REMOTELY,
-    (
-      _event,
-      dir: unknown,
-      sha: unknown,
-      workFolder: unknown,
-      pullRequests: unknown,
-    ) =>
-      readChangesSince(
-        gitDirSchema.parse(dir),
-        commitShaSchema.parse(sha),
-        workFolderFlagSchema.parse(workFolder) === true,
-        changesPullRequestsSchema.parse(pullRequests),
-      ),
+    IPC.getChangesBase,
+    memberCommitsDeny,
+    (_event, dir: unknown, sha: unknown) =>
+      readChangesBase(gitDirSchema.parse(dir), commitShaSchema.parse(sha)),
   );
   handle(
     IPC.readFileLines,
@@ -1039,16 +1047,14 @@ export function registerIpc({
     (_event, request: unknown) =>
       readFileLines(fileLinesRequestSchema.parse(request)),
   );
-  // The candidates `getChangesSince` above is then asked about, so it reaches as far.
   handle(
     IPC.listWorktrees,
-    ALLOW_REMOTELY,
+    memberCommitsDeny,
     async (_event, dir: unknown, startedAt: unknown) =>
-      readLinkedWorktrees(gitDirSchema.parse(dir), {
+      (await readLinkedWorktrees(gitDirSchema.parse(dir), {
         createdAfterMs: epochMsSchema.parse(startedAt),
-        // Resolved, as git names worktrees by their real path.
-        tasksRoot: await realpath(worktreesRoot()).catch(() => worktreesRoot()),
-      }),
+        tasksRoot: await tasksRoot(),
+      })) ?? [],
   );
   // The line measurement's two reads are a desktop window's alone, this Mac's or another's that
   // shows a chat of this machine: a total reads every untracked file in the tree, which a paired

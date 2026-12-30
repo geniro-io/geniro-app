@@ -189,8 +189,13 @@ export function ChatDialogs({
   const { archiveDialog, confirmDelete, resumeSession, deletingCopyWords } =
     lifecycle;
   const { chatAgentName, runState } = requestCards;
-  const { activeMerge, chatChanges, changesPlan, readChangesNow } =
-    threadChanges;
+  const {
+    activeMerge,
+    chatChanges,
+    changesPlan,
+    changesReading,
+    readChangesNow,
+  } = threadChanges;
   const {
     captureCurrentRunConfig,
     applyRunConfigToComposer,
@@ -518,10 +523,10 @@ export function ChatDialogs({
             threadName={rosterReview.group.name}
             chatTitle={rosterReview.group.name}
             startSha={null}
-            baseSha={null}
             review={rosterReviewComments}
             plan={rosterReviewPlan}
             truncated={false}
+            unreadFolders={[]}
             unavailableReason={null}
             error={null}
             loading={false}
@@ -538,7 +543,6 @@ export function ChatDialogs({
           chatTitle={openThreadLabel(activeRun)}
           code={bringCode}
           startSha={activeRun.startSha}
-          baseSha={chatChanges.baseSha}
           review={review}
           readFileLines={
             isRemoteRuntime()
@@ -550,11 +554,14 @@ export function ChatDialogs({
             activeRun.archivedAt !== null && activeRun.archivedAt !== undefined
           }
           plan={changesPlan}
+          reading={changesReading}
           truncated={chatChanges.truncated}
+          unreadFolders={chatChanges.unreadFolders}
+          outOfDate={chatChanges.error !== null}
           unavailableReason={chatChanges.unavailableReason}
           movedOffStart={chatChanges.movedOffStart}
           upstreamBase={chatChanges.upstreamBase}
-          error={chatChanges.error}
+          error={chatChanges.error ?? chatChanges.incomplete}
           loading={chatChanges.loading}
           onRefresh={readChangesNow}
           onClose={closeChatChanges}

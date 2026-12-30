@@ -6,11 +6,10 @@ import { useMarkedAnswers } from '../answer-mark';
 import { runOutcomesOf } from '../run-outcome';
 import { useStoppedBills } from '../stopped-bill';
 import { isSystemChat } from '../system-chat';
-import { changesPlanOf, changesReadingOf } from '../use-changes-source';
+import { useChangesReading } from '../use-changes-reading';
 import { useChatChanges } from '../use-chat-changes';
 import { usePullRequestFollows } from '../use-pull-request-follows';
 import { usePullRequestMerge } from '../use-pull-request-merge';
-import { useRunWorkFolders } from '../use-run-work-folders';
 import {
   changesPullRequestsOf,
   rowPullRequestOf,
@@ -39,7 +38,7 @@ export function useThreadChanges({
   requestCards: RequestCardsPart;
 }) {
   const { hosted, client } = screen;
-  const { isHosted, apis, chatApi } = shell;
+  const { isHosted, apis } = shell;
   const { runs, activeRunId, streaming } = openRun;
   const { activeRun, folderHost, machineSilentSince } = threadSearch;
   const { transcriptRows } = requestCards;
@@ -142,53 +141,26 @@ export function useThreadChanges({
   // feeding the header's changes chip AND the dialog behind it. Kept here
   // rather than inside the dialog because the chip states the figures without
   // anything being opened — see `useChatChanges`.
-  const workFolders = useRunWorkFolders(
-    chatApi,
+  const chatChanges = useChatChanges(
     activeRunId,
     activeRun?.cwd ?? null,
-    activeRun?.createdAt ?? null,
-    streaming,
-    folderHost,
-  );
-  const chatChanges = useChatChanges(
-    activeRun?.cwd ?? null,
     activeRun?.startSha ?? null,
-    workFolders.folders,
     changesPullRequestsOf(openedByActiveThread),
     folderHost,
   );
   const refreshChatChanges = chatChanges.refresh;
-  const changesPlan = useMemo(
-    () =>
-      changesPlanOf({
-        folders: chatChanges.folders,
-        pullRequests: activeRun?.pullRequests,
-        byKey: resolvedThreadPullRequests,
-      }),
-    [chatChanges.folders, activeRun?.pullRequests, resolvedThreadPullRequests],
-  );
-  const hasFolder = Boolean(activeRun?.cwd && activeRun.startSha);
-  const changesReading = useMemo(
-    () =>
-      changesReadingOf({
-        plan: changesPlan,
-        hasFolder,
-        folderSettled: chatChanges.settled && workFolders.settled,
-        truncated: chatChanges.truncated,
-      }),
-    [
-      changesPlan,
-      hasFolder,
-      chatChanges.settled,
-      chatChanges.truncated,
-      workFolders.settled,
-    ],
-  );
+  const { plan: changesPlan, reading: changesReading } = useChangesReading({
+    runId: activeRunId,
+    hasFolder: Boolean(activeRun?.cwd && activeRun.startSha),
+    changes: chatChanges,
+    pullRequests: activeRun?.pullRequests,
+    byKey: resolvedThreadPullRequests,
+  });
   // What the DIALOG asks for when it opens: past the freshness floor, because
   // the reader is looking at it now — which is exactly the distinction the floor
   // exists to draw against the ambient turn-settle refresh below.
   const readChangesNow = useLatestCallback(
-    (): void => refreshChatChanges(true),
+    (): Promise<void> => refreshChatChanges(true),
     [refreshChatChanges],
   );
 
@@ -198,7 +170,7 @@ export function useThreadChanges({
   // continuation turn of its own) does not spend its life running `git diff`.
   useEffect(() => {
     if (!streaming && machineSilentSince === null) {
-      refreshChatChanges();
+      void refreshChatChanges();
     }
   }, [streaming, machineSilentSince, refreshChatChanges]);
 

@@ -63,14 +63,10 @@ async function commitFoldersOf(
       run.id,
       run.cwd,
       startedAtMs,
-      [],
       host,
     );
     const bases = await Promise.all(
-      named.map(
-        async (folder) =>
-          (await host.getChangesSince(folder, run.startSha, true)).baseSha,
-      ),
+      named.map((folder) => host.getChangesBase(folder, run.startSha)),
     );
     return [
       own,

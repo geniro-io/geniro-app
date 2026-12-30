@@ -25,18 +25,25 @@ import {
   vi,
 } from 'vitest';
 
+import type { ChangeText } from '../shared/contracts';
 import {
   addBareOrigin,
   commitFileIn,
   initGitRepo,
+  listedFile,
   makeRepoDir,
+  readWithTexts,
   removeRepoDir,
   runGit,
+  withFakeGit,
   withGitShim,
 } from './__tests__/git-changes-repo';
 import {
+  type ListedFile,
+  MAX_FOLDER_CHANGES,
   readChangesSince,
   readChangesTotals,
+  readChangeTexts,
   readLinkedWorktrees,
   worktreeMadeAt,
 } from './git-changes';
@@ -70,7 +77,7 @@ describe('readChangesSince — more than one call may return', () => {
     writeFileSync(join(dir, 'z.ts'), 'z\n');
     run(['add', '.']);
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
 
     expect(
       changes
@@ -78,7 +85,7 @@ describe('readChangesSince — more than one call may return', () => {
         .map(({ path, added, diff }) => [path, added, diff !== null]),
     ).toEqual([
       ['a.ts', 1, true],
-      ['bundle.js', null, false],
+      ['bundle.js', 1, false],
       ['README.md', 1, true],
       ['z.ts', 1, true],
     ]);
@@ -100,7 +107,7 @@ describe('readChangesSince — a server’s token file', () => {
       const sha = initRepo();
       writeFileSync(file, 'TOKEN=synthetic-token-marker\n');
 
-      const answer = await readChangesSince(dir, sha);
+      const answer = await readWithTexts(dir, sha);
 
       expect(answer.changes).toMatchObject([
         { path: 'server.env', diff: null },
@@ -155,7 +162,7 @@ describe('readChangesSince — a server’s token file', () => {
         hidden.push('notes.txt');
       }
 
-      const { changes } = await readChangesSince(dir, sha);
+      const { changes } = await readWithTexts(dir, sha);
 
       const told = changes
         .filter(({ diff }) => diff?.includes('synthetic-key-marker'))
@@ -173,7 +180,7 @@ describe('readChangesSince — a server’s token file', () => {
     const sha = initRepo();
     writeFileSync(join(dir, 'notes.md'), 'of a chat\n');
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
 
     expect(changes[0]?.diff).toContain('of a chat');
   });
@@ -192,7 +199,7 @@ describe('readChangesSince — a server’s token file', () => {
     run(['mv', 'server.env', 'old.env']);
     writeFileSync(join(dir, 'old.env'), '# a note\n'.repeat(20));
 
-    const answer = await readChangesSince(dir, sha);
+    const answer = await readWithTexts(dir, sha);
 
     expect(answer.changes).toMatchObject([
       { path: 'old.env', oldPath: 'server.env', diff: null },
@@ -222,7 +229,7 @@ describe('readChangesSince', () => {
     writeFileSync(join(dir, 'README.md'), 'hello\nworld\n');
     writeFileSync(join(dir, 'notes.md'), 'a new file\n');
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
 
     expect(changes.map(({ path, added }) => [path, added])).toEqual([
       ['notes.md', 1],
@@ -249,19 +256,19 @@ describe('readChangesSince', () => {
     const bundle = join(dir, 'bundle.js');
     writeFileSync(bundle, 'x'.repeat(9 * 1024 * 1024));
     run(['add', '.']);
-    const stampNow = async (): Promise<string | undefined> => {
-      const { changes } = await readChangesSince(dir, sha);
+    const hashNow = async (): Promise<string | undefined> => {
+      const { changes } = await readWithTexts(dir, sha);
       const change = changes.find(({ path }) => path === 'bundle.js');
       expect(change?.diff).toBeNull();
-      return change?.stamp;
+      return change?.hash;
     };
 
-    const before = await stampNow();
-    expect(await stampNow()).toBe(before);
+    const before = await hashNow();
+    expect(await hashNow()).toBe(before);
     writeFileSync(bundle, 'y'.repeat(9 * 1024 * 1024 + 1));
 
     expect(before).toBeDefined();
-    expect(await stampNow()).not.toBe(before);
+    expect(await hashNow()).not.toBe(before);
   });
 
   it('lists a file that was created and never `git add`ed', async () => {
@@ -271,7 +278,7 @@ describe('readChangesSince', () => {
     const sha = initRepo();
     writeFileSync(join(dir, 'notes.md'), 'a new file\n');
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
 
     const notes = changes.find((change) => change.path === 'notes.md');
     expect(notes?.status).toBe('untracked');
@@ -287,7 +294,7 @@ describe('readChangesSince', () => {
     const sha = initRepo();
     writeFileSync(join(dir, 'README.md'), 'hello again\n');
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
 
     expect(changes).toHaveLength(1);
     expect(changes[0]!.status).toBe('modified');
@@ -329,7 +336,7 @@ describe('readChangesSince', () => {
     writeFileSync(join(dir, 'second.txt'), 'second change\n');
     run(['add', 'second.txt']);
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
 
     const readme = changes.find((change) => change.path === 'README.md');
     const second = changes.find((change) => change.path === 'second.txt');
@@ -356,7 +363,7 @@ describe('readChangesSince', () => {
     writeFileSync(join(dir, 'sub', 'new-here.txt'), 'inside the run folder\n');
     writeFileSync(join(dir, 'new-above.txt'), 'elsewhere in the repo\n');
 
-    const { changes } = await readChangesSince(join(dir, 'sub'), afterSub);
+    const { changes } = await readWithTexts(join(dir, 'sub'), afterSub);
     const paths = changes.map((change) => change.path);
 
     // Repo-root-relative on BOTH halves — never a bare `new-here.txt`.
@@ -386,7 +393,7 @@ describe('readChangesSince', () => {
     run(['config', 'diff.external', '/bin/false']);
     writeFileSync(join(dir, 'README.md'), 'edited\n');
 
-    const { changes, unavailableReason } = await readChangesSince(dir, sha);
+    const { changes, unavailableReason } = await readWithTexts(dir, sha);
 
     expect(unavailableReason).toBeNull();
     expect(changes[0]!.diff).toContain('+edited');
@@ -422,7 +429,7 @@ describe('readChangesSince', () => {
       expect(existsSync(marker)).toBe(true);
       rmSync(marker);
 
-      const { changes, unavailableReason } = await readChangesSince(dir, sha);
+      const { changes, unavailableReason } = await readWithTexts(dir, sha);
 
       expect(existsSync(marker)).toBe(false);
       expect(unavailableReason).toBeNull();
@@ -447,7 +454,7 @@ describe('readChangesSince', () => {
     const sha = initRepo();
     writeFileSync(join(dir, 'café.ts'), 'const x = 1;\n');
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
 
     const row = changes.find((change) => change.path === 'café.ts');
     expect(row).toBeDefined();
@@ -465,7 +472,7 @@ describe('readChangesSince', () => {
       `${Array.from({ length: 5_000 }, (_, i) => `line ${i}`).join('\n')}\n`,
     );
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
     const body = changes[0]!.diff!;
 
     expect(body.split('\n').length).toBeLessThan(2_100);
@@ -483,7 +490,7 @@ describe('readChangesSince', () => {
       `${Array.from({ length: 5_000 }, (_, i) => `const x${i} = ${i};`).join('\n')}\n`,
     );
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
     const body = changes.find((change) => change.path === 'bundle.js')!.diff!;
 
     expect(body.split('\n').length).toBeLessThan(2_100);
@@ -529,7 +536,7 @@ describe('readChangesSince', () => {
     writeFileSync(join(dir, 'README.md'), lines(3_000));
     writeFileSync(join(dir, 'fresh.txt'), lines(3_000));
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
     const tracked = changes.find((change) => change.path === 'README.md');
     const untracked = changes.find((change) => change.path === 'fresh.txt');
 
@@ -555,15 +562,14 @@ describe('readChangesSince', () => {
     );
   });
 
-  it('counts every untracked file, past the few whose bodies it reads', async () => {
+  it('counts every untracked file, past the few it tells apart by their text', async () => {
     const sha = initRepo();
     for (let i = 0; i < 30; i += 1) {
       writeFileSync(join(dir, `n${String(i).padStart(2, '0')}.txt`), 'new\n');
     }
 
-    const { changes } = await readChangesSince(dir, sha);
+    const { changes } = await readWithTexts(dir, sha);
 
-    expect(changes.filter((change) => change.diff !== null)).toHaveLength(25);
     expect(changes.every((change) => change.added === 1)).toBe(true);
     expect(changes.every((change) => change.removed === 0)).toBe(true);
   });
@@ -624,36 +630,110 @@ describe('readChangesSince', () => {
     );
   });
 
-  it('caps the LIST, and says it did', async () => {
-    // `MAX_CHANGES` counts files, and past it the list stops being something a
-    // person reads. Saying so is the whole of the flag: a silently truncated
-    // list reads as a complete one.
+  it('lists every file of a branch of hundreds, and says when it stops', async () => {
     const sha = initRepo();
-    for (let i = 0; i < 520; i += 1) {
+    for (let i = 0; i <= MAX_FOLDER_CHANGES; i += 1) {
       writeFileSync(join(dir, `f${String(i).padStart(4, '0')}.txt`), 'x\n');
     }
+    const all = await readChangesSince(dir, sha);
+    unlinkSync(join(dir, 'f0000.txt'));
+    const less = await readChangesSince(dir, sha);
 
-    const { changes, truncated } = await readChangesSince(dir, sha);
-
-    expect(changes).toHaveLength(500);
-    expect(truncated).toBe(true);
+    expect([all.changes.length, all.truncated]).toEqual([
+      MAX_FOLDER_CHANGES,
+      true,
+    ]);
+    expect(all.rest?.files).toBe(1);
+    expect(less.rest).toBeUndefined();
+    expect([less.changes.length, less.truncated]).toEqual([
+      MAX_FOLDER_CHANGES,
+      false,
+    ]);
   });
 
-  it('gives only the first few NEW files a body, and still lists the rest', async () => {
-    // Each untracked body costs its own git call, so they are capped well below
-    // the list — but the cap must cost the BODY and never the row: a tree with
-    // thirty new files in it has thirty new files in it.
-    const sha = initRepo();
-    for (let i = 0; i < 30; i += 1) {
-      writeFileSync(join(dir, `n${String(i).padStart(2, '0')}.txt`), 'new\n');
+  it('leaves out what git ignores, wherever it is told to, and keeps a tracked file that matches', async () => {
+    const elsewhere = makeRepoDir();
+    try {
+      mkdirSync(join(dir, 'dist'));
+      mkdirSync(join(dir, 'app'));
+      writeFileSync(join(dir, '.gitignore'), 'dist/\n');
+      writeFileSync(join(dir, 'app', '.gitignore'), '*.local\n');
+      writeFileSync(join(dir, 'dist', 'kept.js'), '1\n');
+      initRepo();
+      run(['add', '-f', 'dist/kept.js']);
+      run(['commit', '-q', '-m', 'keep one build file']);
+      const sha = run(['rev-parse', 'HEAD']);
+      writeFileSync(join(dir, '.git', 'info', 'exclude'), 'scratch.txt\n');
+      writeFileSync(join(elsewhere, 'ignore'), '*.swp\n');
+      run(['config', 'core.excludesFile', join(elsewhere, 'ignore')]);
+      for (const path of [
+        'dist/kept.js',
+        'dist/bundle.js',
+        'app/settings.local',
+        'scratch.txt',
+        'notes.swp',
+        'fresh.ts',
+      ]) {
+        writeFileSync(join(dir, path), '2\n');
+      }
+
+      const { changes } = await readChangesSince(dir, sha);
+      const totals = await readChangesTotals(dir, sha);
+
+      expect(changes.map(({ path, status }) => [path, status])).toEqual([
+        ['dist/kept.js', 'modified'],
+        ['fresh.ts', 'untracked'],
+      ]);
+      expect(totals).toEqual({
+        linesAdded: 2,
+        linesRemoved: 1,
+        partial: false,
+      });
+    } finally {
+      removeRepoDir(elsewhere);
     }
-
-    const { changes, truncated } = await readChangesSince(dir, sha);
-
-    expect(changes).toHaveLength(30);
-    expect(truncated).toBe(false);
-    expect(changes.filter((change) => change.diff !== null)).toHaveLength(25);
   });
+
+  it('says git gave no answer this time, but not of a folder that is gone', async () => {
+    const sha = initRepo();
+    const failing = await withFakeGit(
+      (_bin, realGit) => [
+        'case "$*" in *is-ancestor*) exit 128;; esac',
+        `exec ${realGit} "$@"`,
+      ],
+      () => readChangesSince(dir, sha),
+    );
+    const gone = await readChangesSince(join(dir, 'never-there'), sha);
+
+    expect(failing.failed).toBe(true);
+    expect(gone.failed).toBeUndefined();
+    expect(gone.unavailableReason).not.toBeNull();
+  });
+
+  it.each([
+    ['what the folder is', '--show-toplevel'],
+    ['the default branch', 'refs/remotes/origin/HEAD'],
+    ['the commits shared with it', 'merge-base --all'],
+  ])(
+    'is no answer while git was cut off asking for %s',
+    async (_what, asked) => {
+      const sha = initRepo();
+      addOrigin();
+      run(['push', '-q', 'origin', 'main']);
+      commitFile('mine.ts', '1\n', 'mine');
+
+      const read = await withFakeGit(
+        (_bin, realGit) => [
+          `case "$*" in *"${asked}"*) kill -KILL $$;; esac`,
+          `exec ${realGit} "$@"`,
+        ],
+        () => readChangesSince(dir, sha),
+      );
+
+      expect(read).toMatchObject({ failed: true, changes: [], baseSha: null });
+      expect((await readChangesSince(dir, sha)).failed).toBeUndefined();
+    },
+  );
 
   it('lists only what is uncommitted once the checkout LEFT the start commit', async () => {
     // REPORTED as "500 files that were not changed at all": a review chat that
@@ -888,6 +968,22 @@ describe('readChangesSince', () => {
 });
 
 describe('readLinkedWorktrees', () => {
+  it('is no answer, rather than no worktrees, while git was cut off', async () => {
+    initRepo();
+    run(['worktree', 'add', '-q', '-b', 'cw-1', '.worktrees/cw-1']);
+
+    const listed = await withFakeGit(
+      (_bin, realGit) => [
+        'case "$*" in *--show-toplevel*) kill -KILL $$;; esac',
+        `exec ${realGit} "$@"`,
+      ],
+      () => readLinkedWorktrees(dir),
+    );
+
+    expect(listed).toBeNull();
+    expect(await readLinkedWorktrees(join(dir, 'never-there'))).toEqual([]);
+  });
+
   it('lists a worktree an agent nested under the checkout, by its real path, and not the checkout itself', async () => {
     // The shape a team agent leaves: `git worktree add` under a gitignored
     // folder of the run's own checkout. git prints real paths, and the temp dir
@@ -1040,7 +1136,7 @@ describe('readChangesSince — what it asks of git', () => {
         call.split(' ').includes('diff') && !call.includes('--no-index'),
     );
 
-  it('reads the tracked half with one git diff, for the names and the bodies together', async () => {
+  it('reads the tracked half with one git diff, for the names and the figures together', async () => {
     const sha = initRepo();
     writeFileSync(join(dir, 'README.md'), 'hello again\n');
     writeFileSync(join(dir, 'second.txt'), 'second\n');
@@ -1048,20 +1144,19 @@ describe('readChangesSince — what it asks of git', () => {
 
     const calls = await withGitShim(async (shim) => {
       const { changes } = await readChangesSince(dir, sha);
-      expect(changes.map((change) => change.path).sort()).toEqual([
-        'README.md',
-        'second.txt',
+      expect(
+        changes.map(({ path, added, removed }) => [path, added, removed]),
+      ).toEqual([
+        ['README.md', 1, 1],
+        ['second.txt', 1, 0],
       ]);
-      expect(changes.find((c) => c.path === 'README.md')?.diff).toContain(
-        '+hello again',
-      );
       return shim.calls();
     });
 
     expect(trackedDiffs(calls)).toHaveLength(1);
   });
 
-  it('asks for the names alone, then for the files in parts, when the bodies overflow what one git call may return', async () => {
+  it('counts a change larger than one call may return, and leaves out its text alone', async () => {
     const sha = initRepo();
     writeFileSync(
       join(dir, 'README.md'),
@@ -1071,24 +1166,20 @@ describe('readChangesSince — what it asks of git', () => {
     writeFileSync(join(dir, 'tab\tname.txt'), 'tabbed\n');
     run(['add', 'second.txt', 'tab\tname.txt']);
 
-    const { calls, changes } = await withGitShim(async (shim) => ({
-      changes: (await readChangesSince(dir, sha)).changes,
-      calls: shim.calls(),
-    }));
+    const calls = await withGitShim(async (shim) => {
+      await readChangesSince(dir, sha);
+      return shim.calls();
+    });
+    const { changes } = await readWithTexts(dir, sha);
 
-    expect(changes.map((change) => [change.path, change.status])).toEqual([
-      ['README.md', 'modified'],
-      ['second.txt', 'added'],
-      ['tab\tname.txt', 'added'],
+    expect(trackedDiffs(calls)).toHaveLength(1);
+    expect(
+      changes.map(({ path, added, diff }) => [path, added, diff !== null]),
+    ).toEqual([
+      ['README.md', 90_000, false],
+      ['second.txt', 1, true],
+      ['tab\tname.txt', 1, true],
     ]);
-    expect(changes.map((change) => change.diff !== null)).toEqual([
-      false,
-      true,
-      true,
-    ]);
-    const diffs = trackedDiffs(calls);
-    expect(diffs[1]).toContain('--name-status');
-    expect(diffs[0]).not.toContain('--name-status');
   });
 
   it('reads renames, tabs, quotes, non-ASCII, binary and empty files as git names them', async () => {
@@ -1108,7 +1199,7 @@ describe('readChangesSince — what it asks of git', () => {
     writeFileSync(join(dir, 'empty.txt'), '');
     run(['add', '-A']);
 
-    const { changes } = await readChangesSince(dir, base);
+    const { changes } = await readWithTexts(dir, base);
     const row = (path: string) =>
       changes.find((change) => change.path === path);
 
@@ -1168,7 +1259,7 @@ describe('readChangesSince — what it asks of git', () => {
       writeFileSync(join(dir, name), newText(index)),
     );
 
-    const { changes } = await readChangesSince(dir, base);
+    const { changes } = await readWithTexts(dir, base);
     const numstat = new Map(
       run(['diff', '--numstat', '-z', base])
         .split('\0')
@@ -1211,7 +1302,7 @@ describe('readChangesSince — what it asks of git', () => {
     writeFileSync(join(dir, 'new"name.txt'), 'one\ntwo\nthree\nfive\n');
     run(['add', '-A']);
 
-    const { changes } = await readChangesSince(dir, base);
+    const { changes } = await readWithTexts(dir, base);
 
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({
@@ -1233,7 +1324,7 @@ describe('readChangesSince — what it asks of git', () => {
       writeFileSync(join(dir, 'tab\tname.txt'), 'x\n');
       run(['add', 'tab\tname.txt']);
 
-      const { changes } = await readChangesSince(dir, sha);
+      const { changes } = await readWithTexts(dir, sha);
 
       expect(changes.map((change) => [change.path, change.added])).toEqual([
         ['README.md', 1],
@@ -1243,6 +1334,117 @@ describe('readChangesSince — what it asks of git', () => {
       expect(changes[1]?.diff).toContain('+x');
     },
   );
+});
+
+describe('readChangeTexts', () => {
+  const listed = async (sha: string): Promise<ListedFile[]> =>
+    (await readChangesSince(dir, sha)).changes.map(listedFile);
+  const kindOf = (text: ChangeText): string =>
+    text.unread ?? (text.diff === null ? 'too large' : 'text');
+
+  it('has no text for a file that changed, or changed back, since it was listed', async () => {
+    writeFileSync(join(dir, 'b.txt'), 'one\n');
+    const sha = initRepo();
+    writeFileSync(join(dir, 'README.md'), 'listed\n');
+    writeFileSync(join(dir, 'b.txt'), 'listed\n');
+    const files = await listed(sha);
+    writeFileSync(join(dir, 'README.md'), 'hello\n');
+    writeFileSync(join(dir, 'b.txt'), 'another\n');
+
+    expect((await readChangeTexts(dir, sha, files)).map(kindOf)).toEqual([
+      'changed',
+      'changed',
+    ]);
+  });
+
+  it('never opens a new file that became ignored since it was listed', async () => {
+    const sha = initRepo();
+    writeFileSync(join(dir, 'secret.txt'), 'secret\n');
+    writeFileSync(join(dir, 'fresh.txt'), 'fresh\n');
+    const files = await listed(sha);
+    writeFileSync(join(dir, '.gitignore'), 'secret.txt\n');
+
+    await withGitShim(async (shim) => {
+      const texts = await readChangeTexts(dir, sha, files);
+
+      expect(texts.map(({ path }) => path)).toEqual([
+        'fresh.txt',
+        'secret.txt',
+      ]);
+      expect(texts.map(kindOf)).toEqual(['text', 'changed']);
+      const opened = shim.calls().filter((call) => call.includes('--no-index'));
+      expect(opened).toHaveLength(1);
+      expect(opened[0]).toContain('fresh.txt');
+    });
+  });
+
+  it('reads a new file listed by its stamp alone, until it is touched', async () => {
+    const sha = initRepo();
+    for (let at = 0; at < 30; at += 1) {
+      writeFileSync(
+        join(dir, `new-${String(at).padStart(2, '0')}.txt`),
+        `${at}\n`,
+      );
+    }
+    const last = (await listed(sha)).slice(-1);
+
+    expect((await readChangeTexts(dir, sha, last))[0]!.diff).toContain('+29');
+    writeFileSync(join(dir, 'new-29.txt'), '92\n');
+    expect((await readChangeTexts(dir, sha, last)).map(kindOf)).toEqual([
+      'changed',
+    ]);
+  });
+
+  it('bounds an answer and a file in bytes: the rest comes later, and one file too large says so', async () => {
+    const sha = initRepo();
+    for (const name of ['a.js', 'b.js', 'c.js']) {
+      writeFileSync(join(dir, name), 'x'.repeat(4_000));
+    }
+    writeFileSync(join(dir, 'd.js'), 'x'.repeat(20_000));
+    run(['add', 'a.js', 'b.js']);
+    const files = await listed(sha);
+    const limits = { answerBytes: 9_000, fileBytes: 10_000, answerMs: 15_000 };
+
+    const first = await readChangeTexts(dir, sha, files, limits);
+    expect(first.map(kindOf)).toEqual(['text', 'text', 'later', 'too large']);
+
+    const rest = await readChangeTexts(dir, sha, [files[2]!], limits);
+    expect(rest.map(kindOf)).toEqual(['text']);
+  });
+
+  it('gives up on git that does not answer in time and says the file may be asked for again', async () => {
+    const sha = initRepo();
+    writeFileSync(join(dir, 'README.md'), 'changed\n');
+    const files = await listed(sha);
+
+    await withGitShim(async (shim) => {
+      const texts = await readChangeTexts(dir, sha, files, {
+        answerBytes: 1_000_000,
+        fileBytes: 1_000_000,
+        answerMs: 200,
+      });
+
+      expect(texts.map(kindOf)).toEqual(['failed']);
+      expect(
+        shim.calls().filter((call) => call.includes('--raw')),
+      ).toHaveLength(1);
+    }, 5);
+  });
+
+  it('answers two calls at a time, however many are asked for together', async () => {
+    const sha = initRepo();
+    writeFileSync(join(dir, 'README.md'), 'changed\n');
+    const files = await listed(sha);
+
+    const peak = await withGitShim(async (shim) => {
+      await Promise.all(
+        Array.from({ length: 5 }, () => readChangeTexts(dir, sha, files)),
+      );
+      return shim.peakDiffs();
+    }, 0.3);
+
+    expect(peak).toBe(2);
+  });
 });
 
 describe('readChangesSince — folders read at once', () => {

@@ -183,7 +183,7 @@ describe('MachineSync', () => {
     }
     await pass(5_000);
     await vi.waitFor(() => expect(there.get('first')).toEqual(['one', 'two']));
-    expect(looks).toEqual(['first', 'second']);
+    expect(looks).toEqual(['first']);
   });
 
   it('goes on where it stopped when the machine is back', async () => {
@@ -295,7 +295,7 @@ describe('MachineSync', () => {
     await pass(4 * 60_000);
     expect(looks).toEqual([]);
     await pass(62_000);
-    await vi.waitFor(() => expect(looks).toEqual(['first', 'second']));
+    await vi.waitFor(() => expect(looks).toEqual(['second']));
   });
 
   it('is silent to its listeners while nothing they see changes', async () => {

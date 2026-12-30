@@ -219,7 +219,7 @@ function Step({
   );
 }
 
-/** What of a step works on this Mac alone: how much of it, and why on a press. */
+/** Where a machine is not as this Mac is: how many things, and which on a press. */
 function Stays({ lines }: { lines: readonly string[] }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const listId = useId();
@@ -231,7 +231,7 @@ function Stays({ lines }: { lines: readonly string[] }): React.JSX.Element {
         aria-controls={listId}
         onClick={() => setOpen(!open)}
         className="flex min-h-[24px] cursor-pointer items-center gap-[4px] rounded-sm text-left text-[12px] leading-[17px] text-muted-foreground hover:text-foreground max-sm:min-h-[40px] max-sm:text-[13px] max-sm:leading-[18px]">
-        {`${lines.length} ${lines.length === 1 ? 'thing stays' : 'things stay'} on this Mac`}
+        {`${lines.length} ${lines.length === 1 ? 'difference' : 'differences'} from this Mac`}
         <FoldChevron open={open} className="size-[12px]" />
       </button>
       <Expand open={open} id={listId}>

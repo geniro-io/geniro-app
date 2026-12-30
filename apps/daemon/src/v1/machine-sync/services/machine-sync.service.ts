@@ -69,9 +69,11 @@ interface Machine {
   running: Round | null;
   /** Asked for while one runs: it may have passed what changed since. */
   next: Round | null;
+  /** The parts the next look is for, by id. */
+  due: Set<string>;
   soon: NodeJS.Timeout | null;
-  /** For what was given there and ends by itself. */
-  later: NodeJS.Timeout | null;
+  /** For what was given there and ends by itself, by part. */
+  later: Map<string, NodeJS.Timeout>;
 }
 
 /**
@@ -102,7 +104,9 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
   onApplicationBootstrap(): void {
     this.stops.push(
       this.links.onChanged(() => this.linksChanged()),
-      ...this.parts.map((part) => part.onChanged(() => this.changedHere())),
+      ...this.parts.map((part) =>
+        part.onChanged(() => this.changedHere([part.id])),
+      ),
     );
     const timer = setInterval(() => this.changedHere(), LOOK_AGAIN_MS);
     timer.unref();
@@ -161,14 +165,18 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Looks a moment later, once for all that is told of meanwhile. */
-  soon(machineId: string): void {
+  soon(machineId: string, parts = this.ids()): void {
     const machine = this.machines.get(machineId);
-    if (machine === undefined || machine.soon !== null) {
+    if (machine === undefined) {
       return;
     }
-    machine.soon = setTimeout(() => {
+    parts.forEach((id) => machine.due.add(id));
+    machine.soon ??= setTimeout(() => {
       machine.soon = null;
-      void this.again(machineId);
+      const link = this.links.open(machineId);
+      if (link !== null) {
+        void this.round(link, []);
+      }
     }, SOON_MS);
     machine.soon.unref();
   }
@@ -210,10 +218,14 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  private changedHere(): void {
+  private changedHere(parts = this.ids()): void {
     for (const id of this.machines.keys()) {
-      this.soon(id);
+      this.soon(id, parts);
     }
+  }
+
+  private ids(): string[] {
+    return this.parts.map(({ id }) => id);
   }
 
   private machineOf(machineId: string): Machine {
@@ -227,16 +239,18 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
       starting: new Set(),
       running: null,
       next: null,
+      due: new Set(),
       soon: null,
-      later: null,
+      later: new Map(),
     };
     this.machines.set(machineId, machine);
     return machine;
   }
 
-  /** One round that begins after this call; never rejects. */
-  private round(link: OpenLink): Promise<void> {
+  /** One round that begins after this call, for these parts and those due; never rejects. */
+  private round(link: OpenLink, parts = this.ids()): Promise<void> {
     const machine = this.machineOf(link.id);
+    parts.forEach((id) => machine.due.add(id));
     if (machine.running === null) {
       const running = {
         promise: this.look(link, machine).finally(() => {
@@ -252,14 +266,15 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
       promise: machine.running.promise.then(() => {
         machine.next = null;
         const now = this.links.open(link.id);
-        return now === null ? undefined : this.round(now);
+        return now === null ? undefined : this.round(now, []);
       }),
     };
     return machine.next.promise;
   }
 
   private async look(link: OpenLink, machine: Machine): Promise<void> {
-    const states = machine.states;
+    const { states, due } = machine;
+    machine.due = new Set();
     for (const { id } of this.parts) {
       if (!states.has(id)) {
         states.set(id, NOT_YET);
@@ -268,12 +283,12 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
     try {
       const home = await this.profile.ownId();
       const about = await this.describe(link, machine);
-      let again: number | null = null;
       for (const part of this.parts) {
-        const at = await this.lookAt(part, link, home, about, states);
-        again = at === null ? again : Math.min(again ?? at, at);
+        if (due.has(part.id)) {
+          const again = await this.lookAt(part, link, home, about, states);
+          this.lookAgainAt(again, part.id, link.id, machine);
+        }
       }
-      this.lookAgainAt(again, link.id, machine);
     } catch (error) {
       this.logger.warn(`a machine was not looked at: ${wordsOf(error)}`);
     }
@@ -340,20 +355,17 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
 
   private lookAgainAt(
     at: number | null,
+    partId: string,
     machineId: string,
-    machine: Machine,
+    { later }: Machine,
   ): void {
-    if (machine.later !== null) {
-      clearTimeout(machine.later);
+    clearTimeout(later.get(partId));
+    later.delete(partId);
+    if (at !== null) {
+      const wait = Math.min(Math.max(at - Date.now(), 0), LOOK_AGAIN_MS);
+      const timer = setTimeout(() => this.soon(machineId, [partId]), wait);
+      later.set(partId, timer.unref());
     }
-    machine.later =
-      at === null
-        ? null
-        : setTimeout(
-            () => this.soon(machineId),
-            Math.min(Math.max(at - Date.now(), 0), LOOK_AGAIN_MS),
-          );
-    machine.later?.unref();
   }
 
   private async describe(
@@ -403,10 +415,8 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
 }
 
 function stopWaiting({ soon, later }: Machine): void {
-  for (const timer of [soon, later]) {
-    if (timer !== null) {
-      clearTimeout(timer);
-    }
+  for (const timer of [soon, ...later.values()]) {
+    clearTimeout(timer ?? undefined);
   }
 }
 

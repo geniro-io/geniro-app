@@ -361,7 +361,7 @@ describe('Settings → Machines', () => {
     });
   });
 
-  it('says how much of a step stays on this Mac, and which on a press', async () => {
+  it('says in how much of a step the server differs from this Mac, and in what on a press', async () => {
     const line = 'figma answers at 127.0.0.1, an address of this Mac’s own.';
     setups = [
       {
@@ -371,11 +371,11 @@ describe('Settings → Machines', () => {
     ];
     await show();
     await choose('Setup and sign-ins');
-    const more = button('1 thing stays on this Mac')!;
+    const more = button('1 difference from this Mac')!;
     const list = document.getElementById(more.getAttribute('aria-controls')!)!;
     expect(list.textContent).toContain(line);
     expect(list.hasAttribute('inert')).toBe(true);
-    await press('1 thing stays on this Mac');
+    await press('1 difference from this Mac');
     expect(list.hasAttribute('inert')).toBe(false);
   });
 

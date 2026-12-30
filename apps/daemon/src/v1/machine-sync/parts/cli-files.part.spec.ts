@@ -130,7 +130,7 @@ const sync = (mac: Computer, server: Computer, home = HOME) =>
   inStep(mac.part, server.part, home);
 
 /** Waits for the plugin commands a request left behind it. */
-const installsDone = (server: Computer) => server.part.erase(randomUUID());
+const installsDone = (server: Computer) => server.part.reconcileAll();
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -374,7 +374,12 @@ describe('the CLI files a server gets', () => {
         statusLine: { command: 'x' },
         apiKeyHelper: 'cat key',
         permissions: {
-          allow: ['Bash(ls)', 'Bash(git status)', 'Read(//Users/me/x/**)'],
+          allow: [
+            'Bash(ls)',
+            'Bash(git status)',
+            'Read(//Users/me/x/**)',
+            `Bash(curl -H "Authorization: Bearer ghp_${'a1B2'.repeat(9)}" api.test)`,
+          ],
           deny: ['Bash(rm:*)', `Edit(${mac.home}/x)`],
           additionalDirectories: ['/Users/me'],
           defaultMode: 'bypassPermissions',
@@ -384,7 +389,7 @@ describe('the CLI files a server gets', () => {
 
     const first = await look(mac.part, server.part, HOME);
     expect(JSON.stringify(first.gives)).not.toMatch(
-      /sk-1|hooks|statusLine|apiKeyHelper|additionalDirectories|bypass|Users/,
+      /sk-1|ghp_|hooks|statusLine|apiKeyHelper|additionalDirectories|bypass|Users/,
     );
     await first.give();
 
@@ -485,6 +490,7 @@ describe('the CLI files a server gets', () => {
     expect(stayed).toContain('here@folder stayed');
     expect(stayed).toContain('bad@market was not installed');
     expect(stayed).toContain('no access to it');
+    expect(answer.again).toBeNull();
 
     await server.part.read(HOME);
     await installsDone(server);
@@ -497,6 +503,43 @@ describe('the CLI files a server gets', () => {
 
     server.claude.calls.length = 0;
     await server.part.erase(HOME);
+    await installsDone(server);
+    expect(server.claude.calls).toEqual([
+      'plugin uninstall good@market',
+      'plugin marketplace remove market',
+    ]);
+  });
+
+  it('takes out after a restart the plugin whose removal a stop cut off, though no Mac asks any more', async () => {
+    const mac = computer();
+    const server = computer();
+    mac.put(
+      '.claude/settings.json',
+      JSON.stringify({ enabledPlugins: { 'good@market': true } }),
+    );
+    mac.put(
+      '.claude/plugins/installed_plugins.json',
+      JSON.stringify({ plugins: { 'good@market': [{ scope: 'user' }] } }),
+    );
+    mac.put(
+      '.claude/plugins/known_marketplaces.json',
+      JSON.stringify({
+        market: { source: { source: 'github', repo: 'org/market' } },
+      }),
+    );
+    const { gives, again } = await answerOf(mac, server);
+    expect(again).toBeGreaterThan(Date.now());
+    for (const given of gives) {
+      await server.part.take(HOME, given);
+    }
+    await installsDone(server);
+
+    vi.spyOn(server.part, 'reconcileAll').mockResolvedValue();
+    await server.part.erase(HOME);
+    server.claude.calls.length = 0;
+    const restarted = server.start();
+    restarted.onApplicationBootstrap();
+    await restarted.reconcileAll();
     expect(server.claude.calls).toEqual([
       'plugin uninstall good@market',
       'plugin marketplace remove market',

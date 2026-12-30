@@ -1,7 +1,12 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  Optional,
+} from '@nestjs/common';
 import { z } from 'zod';
 
 import { environment } from '../../../environments';
@@ -21,6 +26,7 @@ import {
   SyncedPart,
 } from '../../machines/adapters/synced-part';
 import { markOf } from '../../machines/utils/given-rows';
+import { looksLikeCredential } from '../../mcp-registry/utils/secret-like';
 import {
   fileThere,
   isThroughLink,
@@ -42,6 +48,7 @@ import {
 const FOLDER = 'cli-files';
 /** A plugin that failed is asked for again after this, or once the list changes. */
 const RETRY_AFTER_MS = 60 * 60_000;
+const INSTALLING_LOOK_MS = 15_000;
 /** Names shown in one sentence before the rest are only counted. */
 const NAMED = 3;
 const NOUN_ORDER = [
@@ -141,7 +148,10 @@ type Given = z.infer<typeof givenSchema>;
  * where it lies is each CLI's own fact; this knows the order and the ledger.
  */
 @Injectable()
-export class CliFilesPart extends SyncedPart<There, Given> {
+export class CliFilesPart
+  extends SyncedPart<There, Given>
+  implements OnApplicationBootstrap
+{
   readonly id = 'cli-files';
   readonly title = 'Rules, skills and plugins';
   readonly thereSchema = thereSchema;
@@ -166,6 +176,11 @@ export class CliFilesPart extends SyncedPart<There, Given> {
       folder ?? join(environment.userDataDir, FOLDER),
     );
     this.home = home ?? homedir();
+  }
+
+  /** What a stop cut off goes on, though no Mac may ask any more. */
+  onApplicationBootstrap(): void {
+    void this.reconcileAll();
   }
 
   read(home: string): Promise<There> {
@@ -279,7 +294,8 @@ export class CliFilesPart extends SyncedPart<There, Given> {
       }
       await this.ledger.save(doc);
     });
-    await this.reconcileAll();
+    // A plugin may take minutes to go, and the Mac waits for the answer.
+    void this.reconcileAll();
   }
 
   async answer(
@@ -356,6 +372,10 @@ export class CliFilesPart extends SyncedPart<There, Given> {
       gives,
       holds: heldWords(standing, settings.count, plugins.count),
       stayed,
+      again:
+        plugins.coming || plugins.gives.length > 0
+          ? Date.now() + INSTALLING_LOOK_MS
+          : null,
     };
   }
 
@@ -380,6 +400,16 @@ export class CliFilesPart extends SyncedPart<There, Given> {
         continue;
       }
       stayed.push(...mine.stayed);
+      let withKeys = 0;
+      for (const [key, items] of Object.entries(mine.lists)) {
+        mine.lists[key] = items.filter((item) => !carriesKey(item));
+        withKeys += items.length - mine.lists[key].length;
+      }
+      if (withKeys > 0) {
+        stayed.push(
+          `${counted(withKeys, 'rule')} in ${own.file} with a key written in stayed on this Mac.`,
+        );
+      }
       const size =
         Object.keys(mine.values).length +
         Object.values(mine.lists).reduce((sum, list) => sum + list.length, 0);
@@ -405,9 +435,10 @@ export class CliFilesPart extends SyncedPart<There, Given> {
   private async pluginsAnswer(
     there: There,
     stayed: string[],
-  ): Promise<{ gives: Given['plugins']; count: number }> {
+  ): Promise<{ gives: Given['plugins']; count: number; coming: boolean }> {
     const gives: Given['plugins'] = [];
     let count = 0;
+    let installing = false;
     for (const own of this.plugins()) {
       const at = there.plugins.find(({ id }) => id === own.id);
       let mine;
@@ -436,6 +467,7 @@ export class CliFilesPart extends SyncedPart<There, Given> {
         wanted.has(plugin),
       ).length;
       if (coming > 0) {
+        installing = true;
         stayed.push(
           `${counted(coming, 'plugin')} still being installed on the server.`,
         );
@@ -448,7 +480,7 @@ export class CliFilesPart extends SyncedPart<There, Given> {
         }
       }
     }
-    return { gives, count };
+    return { gives, count, coming: installing };
   }
 
   private async takeSettings(
@@ -500,7 +532,8 @@ export class CliFilesPart extends SyncedPart<There, Given> {
     };
   }
 
-  private reconcileAll(): Promise<void> {
+  /** Ends once the plugin commands known of now are through. */
+  reconcileAll(): Promise<void> {
     for (const own of this.plugins()) {
       this.installs = this.installs
         .then(() => this.reconcile(own))
@@ -640,6 +673,11 @@ export class CliFilesPart extends SyncedPart<There, Given> {
     this.turns = mine.catch(() => undefined);
     return mine;
   }
+}
+
+/** A command allowed once is kept as it was run, a token in it included. */
+function carriesKey(rule: string): boolean {
+  return rule.split(/[\s"'=(),]+/).some(looksLikeCredential);
 }
 
 function noPlugins(): LaidPlugins {

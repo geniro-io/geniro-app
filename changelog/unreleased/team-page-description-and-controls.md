@@ -7,3 +7,4 @@
 
 - A team's description is shown formatted, lists and bold text included, and its card shows it as plain words
 - Switching a connection off or on leaves its row where it is instead of jumping to another group
+- A team's stages are numbered in the order they are listed, the same way your agents count them

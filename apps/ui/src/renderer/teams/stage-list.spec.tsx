@@ -75,22 +75,50 @@ const lines = (): (string | null)[] =>
   );
 
 describe('StageList', () => {
-  it('numbers a fork 2a and 2b, says what may follow it, and names its people', () => {
+  it('numbers a fork like any other rows, says what may follow it, and names its people', () => {
     draw(FORKED);
 
     expect(rows().map((row) => row.getAttribute('aria-label'))).toEqual([
-      'Stage 1: Plan',
-      'Stage 2a, alternative to 2b: Build',
-      'Stage 2b, alternative to 2a: Fix',
-      'Stage 3: Review',
+      'Stage 1 of 4: Plan',
+      'Stage 2 of 4, alternative to 3: Build',
+      'Stage 3 of 4, alternative to 2: Fix',
+      'Stage 4 of 4: Review',
     ]);
     expect(lines()).toEqual([
-      'Then 2a or 2b',
+      'Then 2 or 3',
       'The suite is green',
       'One commit',
       'No findings',
     ]);
     expect(rows()[1]!.textContent).toContain('Linus +2');
+  });
+
+  it('numbers the rows in the order they stand, whatever leads to what', () => {
+    draw([
+      { id: 'triage', title: 'Triage', goal: 'Routed', next: ['build', 'answer'] },
+      { id: 'build', title: 'Build', goal: 'Built', next: ['review'] },
+      {
+        id: 'answer',
+        title: 'Answer',
+        goal: 'Answered',
+        next: ['close', 'build'],
+      },
+      { id: 'review', title: 'Review', goal: 'Reviewed', next: ['close'] },
+      { id: 'close', title: 'Close', goal: 'Closed' },
+    ]);
+
+    expect(
+      rows().map(
+        (row) => row.querySelector('[data-slot="stage-node"]')!.textContent,
+      ),
+    ).toEqual(['1', '2', '3', '4', '5']);
+    expect(lines()).toEqual([
+      'Then 2 or 3',
+      'Built',
+      'Then 2 or 5',
+      'Reviewed',
+      'Closed',
+    ]);
   });
 
   it('draws one stage as number 1', () => {

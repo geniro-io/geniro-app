@@ -27,12 +27,12 @@ export interface JourneyMember {
 /** One stage placed on the journey: its column, and its place among forks. */
 export interface PlacedStage {
   stage: TeamStage;
+  /** Its place in the team's list, from 1: what every surface and the agents count by. */
+  number: number;
   column: number;
   branch: number;
   branches: number;
 }
-
-const BRANCH_LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 
 /**
  * Lays the stages out left to right: a stage's column is the longest path to
@@ -68,16 +68,16 @@ export function layoutStages(stages: readonly TeamStage[]): PlacedStage[][] {
     depth.set(id, value);
     return value;
   };
-  const columns: TeamStage[][] = [];
-  for (const stage of stages) {
+  const columns: { stage: TeamStage; number: number }[][] = [];
+  for (const [index, stage] of stages.entries()) {
     const column = depthOf(stage.id, new Set());
-    (columns[column] ??= []).push(stage);
+    (columns[column] ??= []).push({ stage, number: index + 1 });
   }
   return columns
     .filter((column) => column !== undefined)
     .map((column, index) =>
-      column.map((stage, branch) => ({
-        stage,
+      column.map((entry, branch) => ({
+        ...entry,
         column: index,
         branch,
         branches: column.length,
@@ -85,18 +85,22 @@ export function layoutStages(stages: readonly TeamStage[]): PlacedStage[][] {
     );
 }
 
-/** "Stage 2 of 4", or "Stage 2a" where the stages fork: there the last number is not how many there are. */
+/** The placed stages in the list's own order, which is the order rows are drawn in. */
+function inListOrder(
+  columns: readonly (readonly PlacedStage[])[],
+): PlacedStage[] {
+  return columns.flat().sort((a, b) => a.number - b.number);
+}
+
+/** "Stage 2 of 4". */
 export function stagePlace(
   placed: PlacedStage,
   columns: readonly (readonly PlacedStage[])[],
 ): string {
-  const number = `Stage ${shortNumber(placed)}`;
-  return columns.some((column) => column.length > 1)
-    ? number
-    : `${number} of ${columns.length}`;
+  return `Stage ${shortNumber(placed)} of ${columns.flat().length}`;
 }
 
-/** "Stage 2a, alternative to 2b" — what a screen reader hears. */
+/** "Stage 2 of 4, alternative to 3" — what a screen reader hears. */
 export function stagePlaceLabel(
   placed: PlacedStage,
   columns: readonly (readonly PlacedStage[])[],
@@ -110,11 +114,9 @@ export function stagePlaceLabel(
   ].join(', ');
 }
 
-/** A stage's number as the rows draw it: "2", or "2a" among alternatives. */
+/** A stage's number as the rows draw it. */
 export function shortNumber(placed: PlacedStage): string {
-  return placed.branches < 2
-    ? String(placed.column + 1)
-    : `${placed.column + 1}${BRANCH_LETTERS[placed.branch] ?? ''}`;
+  return String(placed.number);
 }
 
 /** Each stage's number as the Stages rows draw it, keyed by stage id. */
@@ -404,15 +406,11 @@ export function StageJourney({
   onAddStage: () => void;
 }): React.JSX.Element {
   const columns = layoutStages(stages);
-  const placed = columns.flat();
-  const labelOf = new Map(
-    placed.map((entry) => [
-      entry.stage.id,
-      `${shortNumber(entry)} ${stageTitle(entry.stage)}`,
-    ]),
-  );
+  const placed = inListOrder(columns);
   const nextLabelsOf = (stage: TeamStage): string[] =>
-    (stage.next ?? []).flatMap((id) => labelOf.get(id) ?? []);
+    placed
+      .filter((entry) => stage.next?.includes(entry.stage.id))
+      .map((entry) => `${shortNumber(entry)} ${stageTitle(entry.stage)}`);
   return (
     <div data-slot="stage-journey" className="flex flex-col">
       <SettingsList
@@ -558,7 +556,7 @@ function NextWords({
 
 /**
  * A team's stages as a read-only path for a card: "Starts with → member",
- * then each stage with its number (2a / 2b on a fork), title, mark, the faces
+ * then each stage with its number, title, mark, the faces
  * and names of who answers for it, its goal, what a change sets and where it
  * goes next. A rail joins the badges. A stage with a What to do opens it in
  * place. `shown` limits which stages are drawn (null: all); stages a change
@@ -593,7 +591,7 @@ export function StagePath({
   footer?: React.ReactNode;
 }): React.JSX.Element {
   const columns = layoutStages(stages);
-  const placed = columns.flat();
+  const placed = inListOrder(columns);
   const titleOf = new Map(stages.map((stage) => [stage.id, stageTitle(stage)]));
   const handler =
     members.find((member) => member.id === triggerMemberId) ?? null;

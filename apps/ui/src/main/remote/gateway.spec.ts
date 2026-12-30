@@ -848,6 +848,11 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
       filePath: join(dir, 'remote-devices.json'),
     });
     deviceRegistry.add({ token: 'origin-session', label: 'phone' });
+    deviceRegistry.add({
+      token: 'link-session',
+      label: 'phone',
+      address: { host: 'abc.trycloudflare.com', home: false },
+    });
 
     const staticRoot = mkdtempSync(join(tmpdir(), 'geniro-gateway-static-'));
     writeFileSync(join(staticRoot, 'index.html'), '<html></html>');
@@ -1001,6 +1006,7 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
   it('admits /v1 from the gateway’s own origin, from an open tunnel’s public origin, and with no Origin at all', async () => {
     const { port, daemonRequests } = await pairedGatewayWithDaemon({
       extraAllowedHosts: () => ['*.trycloudflare.com'],
+      publicHost: () => 'abc.trycloudflare.com',
     });
     const cookie = 'geniro_remote=origin-session';
 
@@ -1015,7 +1021,7 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
     const tunnel = await requestWithCookie(port, {
       path: '/v1/chats',
       host: 'abc.trycloudflare.com',
-      cookie,
+      cookie: 'geniro_remote=link-session',
       origin: 'https://abc.trycloudflare.com',
     });
     // A same-origin GET sends no Origin, which is every read the page makes.

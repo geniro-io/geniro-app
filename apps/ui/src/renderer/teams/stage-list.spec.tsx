@@ -51,7 +51,13 @@ const FORKED: TeamStage[] = [
   { id: 'review', title: 'Review', goal: 'No findings' },
 ];
 
-function draw(stages: TeamStage[], addRow = false): void {
+function draw(
+  stages: TeamStage[],
+  addRow = false,
+  wrong: Partial<
+    Pick<Parameters<typeof StageList>[0], 'problems' | 'warningStageIds'>
+  > = {},
+): void {
   act(() => {
     root.render(
       <StageList
@@ -60,6 +66,7 @@ function draw(stages: TeamStage[], addRow = false): void {
         triggerMemberId="ada"
         onPickTrigger={() => undefined}
         onOpenStage={() => undefined}
+        {...wrong}
         {...(addRow ? { onAddStage: () => undefined } : {})}
       />,
     );
@@ -69,9 +76,11 @@ function draw(stages: TeamStage[], addRow = false): void {
 const rows = (): HTMLElement[] => [
   ...container.querySelectorAll<HTMLElement>('[data-slot="stage-card"]'),
 ];
-const lines = (): (string | null)[] =>
-  rows().map(
-    (row) => row.querySelector('[data-slot="stage-line"]')!.textContent,
+const lines = (): (string | null)[][] =>
+  rows().map((row) =>
+    [...row.querySelectorAll('[data-slot="stage-line"]')].map(
+      (line) => line.textContent,
+    ),
   );
 
 describe('StageList', () => {
@@ -85,10 +94,10 @@ describe('StageList', () => {
       'Stage 4 of 4: Review',
     ]);
     expect(lines()).toEqual([
-      'Then 2 or 3',
-      'The suite is green',
-      'One commit',
-      'No findings',
+      ['A plan', 'Then 2 or 3'],
+      ['The suite is green'],
+      ['One commit'],
+      ['No findings'],
     ]);
     expect(rows()[1]!.textContent).toContain('Linus +2');
   });
@@ -118,11 +127,90 @@ describe('StageList', () => {
       ),
     ).toEqual(['1', '2', '3', '4', '5']);
     expect(lines()).toEqual([
-      'Then 2 or 3',
-      'Built',
-      'Then 2 or 5',
-      'Reviewed',
-      'Closed',
+      ['Routed', 'Then 2 or 3'],
+      ['Built'],
+      ['Answered', 'Then 2 or 5'],
+      ['Reviewed'],
+      ['Closed'],
+    ]);
+  });
+
+  it('keeps the goal and what follows it on a phone', () => {
+    draw(FORKED);
+
+    const shown = container.querySelectorAll('[data-slot="stage-line"]');
+    expect(shown).toHaveLength(5);
+    for (const line of shown) {
+      expect(line.classList).not.toContain('max-sm:hidden');
+    }
+  });
+
+  it('keeps the goal above what is wrong, one reason by priority, and says only the reason without a goal', () => {
+    draw(
+      [
+        { id: 'plan', title: 'Plan', goal: 'A plan', next: ['build', 'fix'] },
+        { id: 'build', title: 'Build', goal: 'Built' },
+        { id: 'fix', title: 'Fix', goal: '' },
+      ],
+      false,
+      {
+        warningStageIds: new Set(['plan', 'build']),
+        problems: new Map([
+          [
+            'build',
+            { code: 'STAGE_TITLE_TOO_LONG', message: 'The title is too long' },
+          ],
+          [
+            'fix',
+            { code: 'STAGE_GOAL_REQUIRED', message: 'A stage needs a goal' },
+          ],
+        ]),
+      },
+    );
+
+    expect(lines()).toEqual([
+      ['A plan', 'One of its agents is no longer in the team'],
+      ['Built', 'The title is too long'],
+      ['No goal yet, so it is not saved'],
+    ]);
+  });
+
+  it('cuts a long goal but never what is wrong or what follows, which a phone would otherwise lose mid-sentence', () => {
+    draw(FORKED, false, {
+      warningStageIds: new Set(['build']),
+      problems: new Map([
+        [
+          'fix',
+          { code: 'STAGE_TITLE_TOO_LONG', message: 'The title is too long' },
+        ],
+      ]),
+    });
+
+    const cut = rows().map((row) =>
+      [...row.querySelectorAll('[data-slot="stage-line"]')].map((line) =>
+        [...line.classList].some((name) =>
+          /(^|:)(line-clamp-|truncate$)/.test(name),
+        ),
+      ),
+    );
+    expect(cut).toEqual([[true, false], [true, false], [true, false], [true]]);
+  });
+
+  it('tells a screen reader the goal, what follows it and every agent', () => {
+    draw(FORKED);
+
+    expect(
+      rows().map((row) =>
+        (row.getAttribute('aria-describedby') ?? '')
+          .split(' ')
+          .map((id) => document.getElementById(id)?.textContent ?? '')
+          .join(' | '),
+      ),
+    ).toEqual([
+      'A plan | Then 2 or 3 | Agents: Ada',
+      'The suite is green | Agents: Linus, Margaret, Grace',
+      'One commit',
+      'No findings',
     ]);
   });
 

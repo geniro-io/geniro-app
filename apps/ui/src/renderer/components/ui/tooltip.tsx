@@ -105,6 +105,23 @@ const TITLED = `[title]:not([title=""]):not(iframe), [${PARKED_ATTR}]`;
  */
 const FOCUS_TIP = '[data-focus-tip]';
 
+/** A panel, menu or window that stands over the page. */
+const LAYER =
+  '[popover], [data-slot="popover-panel"], [data-slot="menu-panel"]';
+
+/** Whether something opened above `anchor` covers the point its tip would name. */
+function isCovered(anchor: Element, box: DOMRect): boolean {
+  if (typeof document.elementFromPoint !== 'function') {
+    return false;
+  }
+  const hit = document.elementFromPoint(
+    box.left + box.width / 2,
+    box.top + box.height / 2,
+  );
+  const layer = hit === null ? null : hit.closest(LAYER);
+  return layer !== null && !layer.contains(anchor);
+}
+
 function titledElement(node: EventTarget | null): Element | null {
   if (!(node instanceof Element)) {
     return null;
@@ -113,7 +130,7 @@ function titledElement(node: EventTarget | null): Element | null {
 }
 
 function titledBeneath(hit: Element, x: number, y: number): Element | null {
-  const layer = hit.closest('[popover]');
+  const layer = hit.closest(LAYER);
   let scope: Element | null = hit;
   for (let depth = 0; scope !== null && depth < 3; depth += 1) {
     let best: Element | null = null;
@@ -480,8 +497,13 @@ export function TooltipLayer(): React.JSX.Element | null {
           height: element.offsetHeight,
         };
         const beside = tip.anchor.closest(RIGHT_SIDE);
+        const box = (beside ?? tip.anchor).getBoundingClientRect();
+        if (isCovered(tip.anchor, box)) {
+          setTip(null);
+          return;
+        }
         const next = placeTooltip(
-          (beside ?? tip.anchor).getBoundingClientRect(),
+          box,
           size,
           { width: window.innerWidth, height: window.innerHeight },
           beside === null ? undefined : 'right',

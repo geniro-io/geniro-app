@@ -8,6 +8,8 @@ import {
   MOVE_TO_PROJECT_PROPOSAL,
   NEW_PICTURED_PROPOSAL,
   OVERLAY_ONLY_PROPOSAL,
+  OVERLAY_PARTLY_STATED_PROPOSAL,
+  OVERLAY_VIEW_PROPOSAL,
   PICTURE_AND_PROFILE_PROPOSAL,
   PICTURE_PROPOSAL,
   RECORDED_NEW_PROPOSAL,
@@ -64,6 +66,11 @@ export const PendingReplaceWithOverlay: Story = {
 /** Only the project's overlay changes; the shared team section is left out. */
 export const PendingOverlayOnly: Story = {
   args: { input: OVERLAY_ONLY_PROPOSAL },
+};
+
+/** The same, with the change stated by block and agent. */
+export const PendingOverlayStated: Story = {
+  args: { input: OVERLAY_VIEW_PROPOSAL },
 };
 
 /** Text moves from the team into a project's instructions, written by the same Approve. */
@@ -213,6 +220,12 @@ export const PhoneNew: Story = {
 export const PhoneChange: Story = {
   args: { input: BIG_TEAM_CHANGE },
   decorators: [(story) => <div className="w-[390px]">{story()}</div>],
+};
+
+/** A project team's change, one part of it only in the file's exact diff. */
+export const PhoneOverlayPartlyStated: Story = {
+  args: { input: OVERLAY_PARTLY_STATED_PROPOSAL },
+  decorators: [(story) => <div className="w-[358px]">{story()}</div>],
 };
 
 export const PhoneRunStart: Story = {

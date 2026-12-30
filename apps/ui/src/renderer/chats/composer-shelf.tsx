@@ -6,8 +6,9 @@ import {
   GitCompare,
   GitPullRequest,
   NotebookPen,
+  TriangleAlert,
 } from 'lucide-react';
-import { useContext, useRef } from 'react';
+import { useContext, useRef, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import {
@@ -43,6 +44,7 @@ import {
   PullRequestListFixHeader,
 } from './pull-request-entry';
 import {
+  FAILING_CHECKS_WORD,
   failingChecks,
   PullRequestChipFace,
   pullRequestChipLabel,
@@ -60,6 +62,10 @@ import {
   threadStatusPhrase,
   type ThreadStatusReading,
 } from './run-status';
+import {
+  isSettledPullRequest,
+  SettledPullRequestsToggle,
+} from './settled-pull-requests';
 import {
   SHELF_CHIP_WRAPPER_CLASS,
   SHELF_COUNTER_TRIGGER_CLASS,
@@ -607,11 +613,65 @@ function openFirst(
   ];
 }
 
+/**
+ * A list of pull requests with the settled ones behind one line, shut each time
+ * the list opens.
+ */
+function FoldedPullRequests({
+  results,
+  className,
+  children,
+}: {
+  results: readonly PullRequestRefResult[];
+  className: string;
+  children: (result: PullRequestRefResult) => React.ReactNode;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const rows = openFirst(results);
+  const settled = rows.filter(isSettledPullRequest);
+  return (
+    <div className={className}>
+      {rows.filter((row) => !settled.includes(row)).map(children)}
+      {settled.length === 0 ? null : (
+        <div>
+          <SettledPullRequestsToggle
+            settled={settled}
+            open={open}
+            onToggle={() => setOpen((wasOpen) => !wasOpen)}
+            className="h-[30px] w-full justify-start gap-[7px] rounded-md px-2 text-[12.5px] font-normal focus-outline-inset hover:text-foreground max-sm:h-touch [&>svg]:mx-px"
+          />
+        </div>
+      )}
+      {open ? settled.map(children) : null}
+    </div>
+  );
+}
+
+const MAX_TROUBLES_NAMED = 3;
+const NO_CALLS: ReadonlySet<PullRequestRefResult> = new Set();
+
+function troublesPhrase(troubles: readonly string[]): string {
+  const named = troubles.slice(0, MAX_TROUBLES_NAMED).join(', ');
+  const rest = troubles.length - MAX_TROUBLES_NAMED;
+  return rest > 0 ? `${named} and ${rest} more` : named;
+}
+
+const checksTrouble = (result: PullRequestRefResult): string | null =>
+  failingChecks(result) ? FAILING_CHECKS_WORD : null;
+
+const hostTrouble = (result: PullRequestRefResult): string | null =>
+  checksTrouble(result) ??
+  (result.pullRequest?.state === 'open' &&
+  result.pullRequest.landing?.conflict === true
+    ? 'conflict'
+    : null);
+
 function PullRequestListChip({
   results,
   onOpen,
   face,
-  tone = results.some(failingChecks) ? 'destructive' : 'neutral',
+  calls = NO_CALLS,
+  troubleOf = hostTrouble,
   children,
 }: {
   results: readonly PullRequestRefResult[];
@@ -619,7 +679,10 @@ function PullRequestListChip({
   onOpen?: () => void;
   /** What the chip draws and says in place of the count: one pull request's own. */
   face?: { trigger: React.ReactNode; label: string };
-  tone?: 'neutral' | 'attention' | 'destructive';
+  /** The ones that wait for the user: named first, and the mark takes the attention tone. */
+  calls?: ReadonlySet<PullRequestRefResult>;
+  /** What is wrong with one of them, in a word or two; the chip then carries the warning mark and names it. */
+  troubleOf?: (result: PullRequestRefResult) => string | null;
   children: (close: () => void, showRepo: boolean) => React.ReactNode;
 }): React.JSX.Element {
   const reportOpen = useLatestCallback((opened: boolean): void => {
@@ -633,42 +696,70 @@ function PullRequestListChip({
   const summary = open === 0 ? count : `${count} · ${open} open`;
   const showRepo =
     new Set(results.map((row) => pullRequestRepositoryKey(row.ref))).size > 1;
+  const named = [
+    ...results.filter((row) => calls.has(row)),
+    ...results.filter((row) => !calls.has(row)),
+  ].flatMap((row) => {
+    const word = troubleOf(row);
+    return word === null
+      ? []
+      : [
+          face === undefined
+            ? `${pullRequestLabel(row.ref, showRepo)} ${word}`
+            : word,
+        ];
+  });
+  const troubles = [...new Set(named)];
+  const troubled = troubles.length > 0;
+  const trouble = troublesPhrase(troubles);
+  const name = face?.label ?? summary;
+  const title =
+    face?.label ?? `Pull requests · ${open} open of ${results.length}`;
   return (
     <HoverPopover
       slot={face === undefined ? 'thread-pull-requests' : 'pull-request-chip'}
       openOn="click"
       onOpenChange={reportOpen}
-      label={`${face?.label ?? summary} — show the list`}
-      title={face?.label ?? `Pull requests · ${open} open of ${results.length}`}
+      label={`${troubled ? `${name} · ${trouble}` : name} — show the list`}
+      title={troubled ? `${title}\n${trouble}` : title}
       panelLabel="Pull requests"
       sheetTitle={summary}
       side="top"
       align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
-      triggerClassName={shelfChip({
-        role: 'counter',
-        tone,
-        className: 'shrink-0',
-      })}
+      triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[24rem] max-w-[calc(100vw-2rem)] p-1.5"
       trigger={
-        face?.trigger ?? (
-          <>
-            <GitPullRequest
+        <>
+          {face?.trigger ?? (
+            <>
+              <GitPullRequest
+                aria-hidden="true"
+                className={cn(
+                  'size-3.5 shrink-0',
+                  open > 0 ? 'text-info' : 'text-muted-foreground',
+                )}
+              />
+              <span className="tabular-nums">
+                {results.length}
+                <span className={SHELF_FIRST_TO_GO_CLASS}>
+                  {count.slice(String(results.length).length)}
+                </span>
+              </span>
+            </>
+          )}
+          {troubled ? (
+            <TriangleAlert
               aria-hidden="true"
+              data-slot="pull-request-trouble"
+              data-shelf-needs-user=""
               className={cn(
-                'size-3.5 shrink-0',
-                open > 0 ? 'text-info' : 'text-muted-foreground',
+                'size-3.5 shrink-0 in-data-shelf-compact:-ml-[3px] in-data-shelf-compact:size-[12px]!',
+                calls.size > 0 ? 'text-attention' : 'text-destructive',
               )}
             />
-            <span className="tabular-nums">
-              {results.length}
-              <span className={SHELF_FIRST_TO_GO_CLASS}>
-                {count.slice(String(results.length).length)}
-              </span>
-            </span>
-          </>
-        )
+          ) : null}
+        </>
       }>
       {(close) => (
         <div
@@ -759,8 +850,10 @@ export function ThreadPullRequestChips({
                       )}
                     </span>
                   </SectionLabel>
-                  <div className="flex flex-col gap-0.5">
-                    {openFirst(group.results).map((result) =>
+                  <FoldedPullRequests
+                    results={group.results}
+                    className="flex flex-col gap-0.5">
+                    {(result) =>
                       onReview === undefined ? (
                         <PullRequestListRow
                           key={result.ref.url}
@@ -795,9 +888,9 @@ export function ThreadPullRequestChips({
                             />
                           </Button>
                         </div>
-                      ),
-                    )}
-                  </div>
+                      )
+                    }
+                  </FoldedPullRequests>
                 </section>
               );
             })}
@@ -817,18 +910,24 @@ export function ThreadPullRequestChips({
       ? null
       : (lineOfResult(result, fixing, now)?.chip ?? null),
   );
-  const tone = chips.some((chip) => chip?.tone === 'attention')
-    ? 'attention'
-    : chips.some((chip) => chip?.tone === 'destructive') ||
-        results.some(failingChecks)
-      ? 'destructive'
-      : 'neutral';
+  const troubleOf = (result: PullRequestRefResult): string | null => {
+    const chip = chips[results.indexOf(result)] ?? null;
+    if (chip === null || chip.tone === 'neutral') {
+      return checksTrouble(result);
+    }
+    return chip.reason === undefined
+      ? chip.word
+      : `${chip.word}: ${chip.reason}`;
+  };
   const single = results.length === 1;
   return (
     <PullRequestListChip
       results={results}
       onOpen={onOpen}
-      tone={tone}
+      calls={
+        new Set(results.filter((_, at) => chips[at]?.tone === 'attention'))
+      }
+      troubleOf={troubleOf}
       face={
         single
           ? {
@@ -848,14 +947,15 @@ export function ThreadPullRequestChips({
           {fixing === undefined ? null : (
             <PullRequestListFixHeader results={results} fixing={fixing} />
           )}
-          <div
+          <FoldedPullRequests
+            results={results}
             className={cn(
               'flex flex-col sm:overflow-y-auto sm:overscroll-contain',
               fixing === undefined
                 ? 'gap-0.5 sm:max-h-80'
                 : 'divide-y divide-border sm:max-h-[26rem]',
             )}>
-            {openFirst(results).map((result) =>
+            {(result) =>
               fixing === undefined ? (
                 <PullRequestListRow
                   key={result.ref.url}
@@ -871,9 +971,9 @@ export function ThreadPullRequestChips({
                   outcome={outcomeOf(result)}
                   fixing={fixing}
                 />
-              ),
-            )}
-          </div>
+              )
+            }
+          </FoldedPullRequests>
           <div className="mt-1 border-t border-border/60 pt-1">
             <Button
               type="button"
@@ -1247,10 +1347,8 @@ export function TaskListChip({
       // bound of its own — three agents' blocks stack past the top of the
       // window otherwise. Flat, the single block already bounds itself and a
       // second scroller over it would be one nested inside another.
-      panelClassName={cn(
-        'w-[20rem]',
-        groups && 'max-h-[26rem] overflow-y-auto',
-      )}
+      panelClassName={cn('w-[20rem]', groups && 'max-h-[26rem]')}
+      contentScrolls
       trigger={
         <>
           <TaskIcon className="size-3.5" />
@@ -1280,7 +1378,11 @@ export function TaskListChip({
           {groups === undefined ? (
             <TaskScrollRows tasks={tasks} live={live} />
           ) : (
-            <TaskGroupRows groups={groups} live={live} />
+            <div
+              data-slot="task-groups-scroller"
+              className="-mx-2.5 min-h-0 overflow-y-auto px-2.5">
+              <TaskGroupRows groups={groups} live={live} />
+            </div>
           )}
         </>
       )}

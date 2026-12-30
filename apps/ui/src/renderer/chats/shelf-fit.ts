@@ -182,6 +182,7 @@ export function useShelfFit(
         }
         box.scrollLeft = scrolled;
       }
+      turnWhile(box.scrollWidth > box.clientWidth);
       publish(chip);
     };
     const scrolled = (): void => publish(focusedChip(shelf));
@@ -194,13 +195,26 @@ export function useShelfFit(
       // A chip's open panel stays a child of the row and scrolls itself.
       if (
         (panel !== null && area.contains(panel)) ||
-        box.scrollWidth <= box.clientWidth ||
         Math.abs(event.deltaY) <= Math.abs(event.deltaX)
       ) {
         return;
       }
       box.scrollLeft += event.deltaY;
       event.preventDefault();
+    };
+    let turning = false;
+    // A listener that may cancel the wheel holds every scroll of the open panels
+    // inside this area for the main thread, so it stands only while it is needed.
+    const turnWhile = (overflows: boolean): void => {
+      if (overflows === turning) {
+        return;
+      }
+      turning = overflows;
+      if (overflows) {
+        area.addEventListener('wheel', turn, { passive: false });
+      } else {
+        area.removeEventListener('wheel', turn);
+      }
     };
     const resize =
       typeof ResizeObserver === 'function'
@@ -231,14 +245,13 @@ export function useShelfFit(
       attributeFilter: ['class'],
     });
     box.addEventListener('scroll', scrolled, { passive: true });
-    area.addEventListener('wheel', turn, { passive: false });
     watch();
     measure();
     return () => {
       mutations.disconnect();
       resize?.disconnect();
       box.removeEventListener('scroll', scrolled);
-      area.removeEventListener('wheel', turn);
+      turnWhile(false);
       for (const attr of FIT_ATTRS) {
         shelf.removeAttribute(attr);
       }

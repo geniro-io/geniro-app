@@ -3491,6 +3491,20 @@ describe('App — a task’s own address', () => {
       expect(await back()).toBe(LIST);
     });
 
+    it('does so again for a task opened after an earlier chain was left', async () => {
+      await start('#/tasks');
+      await press('t1');
+      await link('#/tasks/p1/t2');
+      expect(await back()).toBe(ALPHA);
+      expect(await back()).toBe(LIST);
+
+      await press('t1');
+      await link('#/tasks/p1/t2');
+
+      expect(await back()).toBe(ALPHA);
+      expect(await back()).toBe(LIST);
+    });
+
     it('keeps the initiative under the tasks a link leads through', async () => {
       await start('#/tasks');
       await press('e1');

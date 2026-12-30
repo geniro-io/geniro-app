@@ -70,8 +70,11 @@ function underAddressesOf(state: EntryState): unknown[] {
 function stateAbove(current: EntryState, token: string): EntryState {
   const addresses = underAddressesOf(current);
   const stack = stackOf(current);
+  const own: Record<string, unknown> = { ...current };
+  // The copied entry may have been under a page since closed; this one is not.
+  Reflect.deleteProperty(own, UNDER);
   return {
-    ...current,
+    ...own,
     [PAGE]: token,
     [STACK]: [...stack, token],
     [UNDER_ADDRESSES]: [

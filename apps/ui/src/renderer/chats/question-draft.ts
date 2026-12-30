@@ -40,6 +40,16 @@ interface OpenDraft {
   store: LiveValue<QuestionDraft>;
   requestIds: Set<string>;
   stored: boolean;
+  /** The answers pressed for the newest request. */
+  pressed: PressedAnswer | null;
+}
+
+interface PressedAnswer {
+  /** The content of the first press, which may have arrived though its reply was lost. */
+  first: string;
+  last: string;
+  /** The last press as it was sent. */
+  lastAnswer: string;
 }
 
 const DRAFTS_KEY = 'geniro.questionDrafts';
@@ -64,7 +74,12 @@ function followOtherWindows({ key, oldValue, newValue }: StorageEvent): void {
   const before = storedKeys(oldValue);
   const after = storedKeys(newValue);
   for (const [id, open] of openDrafts) {
-    if (open.stored && before.has(id) && !after.has(id)) {
+    if (
+      open.stored &&
+      before.has(id) &&
+      !after.has(id) &&
+      !changedSincePressed(open)
+    ) {
       dropDraft(open);
     }
   }
@@ -79,6 +94,7 @@ function storedKeys(value: string | null): ReadonlySet<string> {
 }
 
 function dropDraft(open: OpenDraft): void {
+  open.pressed = null;
   open.requestIds.clear();
   open.store.set(EMPTY_DRAFT);
 }
@@ -185,6 +201,7 @@ function openDraftOf(key: string, stored: boolean): OpenDraft {
     ),
     requestIds: new Set(saved?.requestIds),
     stored,
+    pressed: null,
   };
   let writtenImages = images;
   open.store.subscribe(() => {
@@ -203,12 +220,84 @@ function openDraftOf(key: string, stored: boolean): OpenDraft {
 function noteRequest(open: OpenDraft, requestId: string): void {
   if (!open.requestIds.has(requestId)) {
     open.requestIds.add(requestId);
+    open.pressed = null;
     // A new value, so a closed card that held this answer hears it has moved.
     open.store.set((draft) => ({ ...draft }));
   }
 }
 
-function settleRequest(key: string, stored: boolean, requestId: string): void {
+const contentOf = ({ picked, texts, images }: QuestionDraft): string =>
+  JSON.stringify([picked, texts, images.map((image) => image.key)]);
+
+function changedSincePressed({ stored, store, pressed }: OpenDraft): boolean {
+  return (
+    stored &&
+    pressed !== null &&
+    !isEmpty(store.get()) &&
+    contentOf(store.get()) !== pressed.first
+  );
+}
+
+/** Whether `recorded` is this answer, on its own or with the note about pictures sent beside it. */
+const isRecordOfAnswer = (recorded: string, answer: string): boolean =>
+  recorded.trim() === answer.trim() || recorded.startsWith(`${answer}\n(`);
+
+/** Whether the draft was changed into another answer than the one its thread recorded; null, it recorded no words. */
+function outlives(open: OpenDraft, recorded: string | null): boolean {
+  const { pressed } = open;
+  return (
+    recorded !== null &&
+    pressed !== null &&
+    changedSincePressed(open) &&
+    !(
+      contentOf(open.store.get()) === pressed.last &&
+      isRecordOfAnswer(recorded, pressed.lastAnswer)
+    )
+  );
+}
+
+const openDraftFor = (
+  runId: string,
+  requestId: string,
+): OpenDraft | undefined =>
+  [...openDrafts].find(
+    ([key, open]) =>
+      key.startsWith(`${runId}:`) && open.requestIds.has(requestId),
+  )?.[1];
+
+/** The card's answer is on its way as `answer`; null when the user skips the question and drops it. */
+export function notePressedAnswer(
+  runId: string,
+  requestId: string,
+  answer: string | null,
+): void {
+  const open = openDraftFor(runId, requestId);
+  if (open === undefined) {
+    return;
+  }
+  const last = contentOf(open.store.get());
+  open.pressed =
+    answer === null
+      ? null
+      : { first: open.pressed?.first ?? last, last, lastAnswer: answer };
+}
+
+/** Whether a card holds an answer the user changed after pressing it, and `recorded` is not that one. */
+export function holdsChangedAnswer(
+  runId: string,
+  requestId: string,
+  recorded: string | null,
+): boolean {
+  const open = openDraftFor(runId, requestId);
+  return open !== undefined && outlives(open, recorded);
+}
+
+function settleRequest(
+  key: string,
+  stored: boolean,
+  requestId: string,
+  recorded: string | null,
+): void {
   if (
     !openDrafts.has(key) &&
     !(key in readRunRecords(DRAFTS_KEY, isStoredDraft))
@@ -216,17 +305,16 @@ function settleRequest(key: string, stored: boolean, requestId: string): void {
     return;
   }
   const open = openDraftOf(key, stored);
-  if (open.requestIds.has(requestId)) {
+  if (open.requestIds.has(requestId) && !outlives(open, recorded)) {
     dropDraft(open);
   }
 }
 
-/** Drops the answer to `requestId` once the daemon has it, for a surface whose card leaves before it could show the verdict. */
+/** Drops the answer to `requestId` once the daemon has it, for a surface whose card leaves before it could show the verdict, or once the user is done with it. */
 export function settleQuestionDraft(runId: string, requestId: string): void {
-  for (const [key, open] of openDrafts) {
-    if (key.startsWith(`${runId}:`) && open.requestIds.has(requestId)) {
-      dropDraft(open);
-    }
+  const open = openDraftFor(runId, requestId);
+  if (open !== undefined) {
+    dropDraft(open);
   }
 }
 
@@ -378,12 +466,15 @@ export function useQuestionDraft({
   requestId,
   questions,
   verdict,
+  answer,
   expired,
 }: {
   runId: string | null;
   requestId: string | null;
   questions: readonly { secret: boolean }[];
   verdict: boolean | null;
+  /** The words the verdict recorded. */
+  answer: string | null;
   expired: boolean;
 }): LiveValue<QuestionDraft> {
   const own = useOwnLiveValue<QuestionDraft>(EMPTY_DRAFT);
@@ -395,11 +486,11 @@ export function useQuestionDraft({
       return;
     }
     if (verdict !== null) {
-      settleRequest(key, stored, requestId);
+      settleRequest(key, stored, requestId, answer);
     } else if (!expired) {
       noteRequest(openDraftOf(key, stored), requestId);
     }
-  }, [key, stored, requestId, verdict, expired]);
+  }, [key, stored, requestId, verdict, answer, expired]);
   return key === null || verdict !== null || expired
     ? own
     : openDraftOf(key, stored).store;

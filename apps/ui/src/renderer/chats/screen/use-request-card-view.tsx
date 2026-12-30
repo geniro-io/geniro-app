@@ -89,6 +89,7 @@ export function useRequestCardView({
             (requestId !== null &&
             (toldClosed ||
               closedUnseen ||
+              unsent?.refusal?.closed === true ||
               deadRequestKeys.has(`${item.runId}:${requestId}`))
               ? 'closed'
               : 'turn-ended')
@@ -125,6 +126,7 @@ export function useRequestCardView({
               requestId !== null &&
               (toldClosed ||
                 closedUnseen ||
+                unsent?.refusal?.closed === true ||
                 (unsent === undefined &&
                   (unanswerableIds.has(requestId) ||
                     // A DIFFERENT plane, deliberately kept: the live verdict_ack

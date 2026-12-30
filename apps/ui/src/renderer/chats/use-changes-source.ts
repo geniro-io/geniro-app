@@ -29,6 +29,8 @@ export interface FolderReading {
   /** The files it holds past those listed. */
   rest?: GitChanges['rest'];
   upstreamBase: GitChanges['upstreamBase'];
+  /** The ended pull requests whose files it may count again ({@link GitChanges.mayRepeat}). */
+  mayRepeat?: readonly string[];
   /** The commit this folder is measured from, where its commits begin. */
   baseSha?: string | null;
   pullRequest: GitChangesPullRequest | null;
@@ -289,6 +291,8 @@ export interface ChangesReading {
   summary: ChangesSummary | null;
   /** Something is missing from the count, so its files are a floor. */
   partial: boolean;
+  /** Some files may be counted twice, so the count is neither exact nor a floor. */
+  approximate: boolean;
   note: string | null;
   parts: readonly string[];
   /** The merged pull requests, which the figures leave out: "Merged · 3", or null. */
@@ -298,8 +302,36 @@ export interface ChangesReading {
   noun: string;
 }
 
-function figuresText(summary: ChangesSummary): string {
-  const files = `${summary.files} ${summary.files === 1 ? 'file' : 'files'}`;
+/** "12 files", "12+ files" for a floor, "≈12 files" where some may be counted twice. */
+export function fileCountText(
+  files: number,
+  { partial = false, approximate = false }: Partial<ChangesReading> = {},
+): string {
+  return `${approximate ? '≈' : ''}${files}${partial && !approximate ? '+' : ''} ${files === 1 ? 'file' : 'files'}`;
+}
+
+const repeatsOf = (root: ChangesRoot): readonly string[] =>
+  root.kind === 'folder' ? (root.reading.mayRepeat ?? []) : [];
+
+/** Whether a root may count files a second time. */
+export const isApproximate = (root: ChangesRoot): boolean =>
+  repeatsOf(root).length > 0;
+
+/** Why the count may be too high; null when it is not. */
+export function mayRepeatText(plan: ChangesPlan): string | null {
+  const branches = [...new Set(plan.roots.flatMap(repeatsOf))];
+  if (branches.length === 0) {
+    return null;
+  }
+  const [commits, nouns] =
+    branches.length === 1
+      ? ['commit', planNounOf(plan)]
+      : ['commits', `${planNounOf(plan)}s`];
+  return `The last ${commits} of the ended ${nouns} ${branches.join(', ')} ${branches.length === 1 ? 'is' : 'are'} not on this Mac, so some files may be counted twice.`;
+}
+
+function figuresText(summary: ChangesSummary, approximate: boolean): string {
+  const files = fileCountText(summary.files, { approximate });
   return summary.added === null || summary.removed === null
     ? files
     : `${files}, +${summary.added} −${summary.removed}`;
@@ -326,6 +358,7 @@ export function changesReadingOf({
     one.summary === null ? [] : [one.summary],
   );
   const uncounted = figures.find((one) => one.why !== null);
+  const repeats = mayRepeatText(plan);
   const noun = planNounOf(plan);
   const merged =
     plan.merged.length === 0
@@ -344,6 +377,7 @@ export function changesReadingOf({
     stale === null ? null : `These are the last figures read. ${stale}`,
     incomplete,
     uncounted?.why ?? null,
+    repeats,
   ].filter((note) => note !== null);
   return {
     summary:
@@ -358,6 +392,7 @@ export function changesReadingOf({
       plan.omitted > 0 ||
       incomplete !== null ||
       (counted.length > 0 && uncounted !== undefined),
+    approximate: repeats !== null,
     note: notes.length === 0 ? null : notes.join(' '),
     parts:
       plan.roots.length < 2 && plan.omitted === 0 && merged === null
@@ -365,7 +400,7 @@ export function changesReadingOf({
         : [
             ...plan.roots.map((root, index) => {
               const one = figures[index]!;
-              return `${rootTitleOf(root)}: ${one.summary === null ? 'not counted' : figuresText(one.summary)}`;
+              return `${rootTitleOf(root)}: ${one.summary === null ? 'not counted' : figuresText(one.summary, isApproximate(root))}`;
             }),
             ...(plan.omitted === 0
               ? []

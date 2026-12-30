@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdtempSync,
   realpathSync,
   rmSync,
@@ -301,6 +302,48 @@ describe('what a paired phone may read of the Mac’s folders', () => {
     expect(JSON.stringify(answer)).not.toContain('secret');
   });
 
+  it.each(['deleted', 'out of the folder'] as const)(
+    'gives no text git was still reading when the thread was %s',
+    async (how) => {
+      const mine = join(trees, 'mine');
+      runGit(repo, ['worktree', 'add', '-q', '--detach', mine]);
+      writeFileSync(join(mine, 'README.md'), 'secret\n');
+      named = [mine];
+      const { path, status, hash } = (await listed())[1]!.result.changes[0]!;
+
+      const answer = await withFakeGit(
+        (bin, realGit) => [
+          `case "$*" in *"(top,literal)"*) ${realGit} "$@"; status=$?; : > "${bin}/read"; while [ ! -e "${bin}/go" ]; do sleep 0.05; done; exit $status;; esac`,
+          `exec ${realGit} "$@"`,
+        ],
+        async (bin) => {
+          const asked = bridge(IPC.getChangeTexts, {
+            runId: RUN,
+            folder: mine,
+            files: [{ path, status, hash }],
+          });
+          await vi.waitFor(() =>
+            expect(existsSync(join(bin, 'read'))).toBe(true),
+          );
+          if (how === 'deleted') {
+            deleted = true;
+          } else {
+            named = [];
+          }
+          writeFileSync(join(bin, 'go'), '');
+          return asked;
+        },
+      );
+
+      expect(JSON.stringify(answer)).not.toContain('secret');
+      if (how === 'deleted') {
+        expect(answer).toHaveProperty('error');
+      } else {
+        expect(valueOf(answer)).toEqual([{ path, status, unread: 'changed' }]);
+      }
+    },
+  );
+
   it('gives each of two versions asked for together its own answer', async () => {
     writeFileSync(join(repo, 'README.md'), 'first\n');
     const first = fileIn(await listed(), 'README.md');
@@ -331,27 +374,36 @@ describe('what a paired phone may read of the Mac’s folders', () => {
     }
   });
 
-  it('still gives the texts of the last whole list after git failed for a folder many times', async () => {
-    const mine = join(trees, 'mine');
-    runGit(repo, ['worktree', 'add', '-q', '--detach', mine]);
-    writeFileSync(join(mine, 'README.md'), 'mine\n');
-    named = [mine];
-    const change = (await listed())[1]!.result.changes[0]!;
+  it.each([
+    ['refused', 'exit 128'],
+    [
+      'was cut off asking what the folder is',
+      'case "$*" in *--show-toplevel*) kill -KILL $$;; esac',
+    ],
+  ])(
+    'still gives the texts of the last whole list after git %s many times',
+    async (_what, script) => {
+      const mine = join(trees, 'mine');
+      runGit(repo, ['worktree', 'add', '-q', '--detach', mine]);
+      writeFileSync(join(mine, 'README.md'), 'mine\n');
+      named = [mine];
+      const change = (await listed())[1]!.result.changes[0]!;
 
-    await withFakeGit(
-      (_bin, realGit) => [
-        `case "$PWD" in "${mine}") exit 128;; esac`,
-        `exec ${realGit} "$@"`,
-      ],
-      async () => {
-        for (let at = 0; at < 4; at += 1) {
-          expect((await listed())[1]!.result.failed).toBe(true);
-        }
-      },
-    );
+      await withFakeGit(
+        (_bin, realGit) => [
+          `if [ "$PWD" = "${mine}" ]; then ${script}; fi`,
+          `exec ${realGit} "$@"`,
+        ],
+        async () => {
+          for (let at = 0; at < 4; at += 1) {
+            expect((await listed())[1]!.result.failed).toBe(true);
+          }
+        },
+      );
 
-    expect((await textOf(change, mine)).diff).toContain('+mine');
-  });
+      expect((await textOf(change, mine)).diff).toContain('+mine');
+    },
+  );
 
   it('fails the read rather than passing the folder alone off as the thread when its folders cannot be found', async () => {
     down = true;

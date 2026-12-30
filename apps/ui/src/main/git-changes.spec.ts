@@ -584,6 +584,31 @@ describe('readChangesSince', () => {
     expect(gone.unavailableReason).not.toBeNull();
   });
 
+  it.each([
+    ['what the folder is', '--show-toplevel'],
+    ['the default branch', 'refs/remotes/origin/HEAD'],
+    ['the commits shared with it', 'merge-base --all'],
+  ])(
+    'is no answer while git was cut off asking for %s',
+    async (_what, asked) => {
+      const sha = initRepo();
+      addOrigin();
+      run(['push', '-q', 'origin', 'main']);
+      commitFile('mine.ts', '1\n', 'mine');
+
+      const read = await withFakeGit(
+        (_bin, realGit) => [
+          `case "$*" in *"${asked}"*) kill -KILL $$;; esac`,
+          `exec ${realGit} "$@"`,
+        ],
+        () => readChangesSince(dir, sha),
+      );
+
+      expect(read).toMatchObject({ failed: true, changes: [], baseSha: null });
+      expect((await readChangesSince(dir, sha)).failed).toBeUndefined();
+    },
+  );
+
   it('lists only what is uncommitted once the checkout LEFT the start commit', async () => {
     // REPORTED as "500 files that were not changed at all": a review chat that
     // checked out the pull request it was reviewing. Its start commit was then
@@ -817,6 +842,22 @@ describe('readChangesSince', () => {
 });
 
 describe('readLinkedWorktrees', () => {
+  it('is no answer, rather than no worktrees, while git was cut off', async () => {
+    initRepo();
+    run(['worktree', 'add', '-q', '-b', 'cw-1', '.worktrees/cw-1']);
+
+    const listed = await withFakeGit(
+      (_bin, realGit) => [
+        'case "$*" in *--show-toplevel*) kill -KILL $$;; esac',
+        `exec ${realGit} "$@"`,
+      ],
+      () => readLinkedWorktrees(dir),
+    );
+
+    expect(listed).toBeNull();
+    expect(await readLinkedWorktrees(join(dir, 'never-there'))).toEqual([]);
+  });
+
   it('lists a worktree an agent nested under the checkout, by its real path, and not the checkout itself', async () => {
     // The shape a team agent leaves: `git worktree add` under a gitignored
     // folder of the run's own checkout. git prints real paths, and the temp dir

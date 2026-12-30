@@ -66,6 +66,7 @@ const step = (id: string, status: AgentTaskRow['status']): AgentTaskRow => ({
 const CHANGED: ChangesReading = {
   summary: { files: 3, added: 40, removed: 2 },
   partial: false,
+  approximate: false,
   note: null,
   parts: [],
   merged: null,

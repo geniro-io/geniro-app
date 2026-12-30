@@ -91,7 +91,7 @@ import { isActiveTeamNote, teamNoteCount } from './team-note-count';
 import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
 import { teamNoteSubjectLabels } from './team-note-subject';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
-import type { ChangesReading } from './use-changes-source';
+import { type ChangesReading, fileCountText } from './use-changes-source';
 import { useMinuteNow } from './use-minute-clock';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
@@ -436,10 +436,11 @@ const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
 
 /** How big the chat's changes are: their lines, or the files alone where not every line is counted. */
 export function ChangesFigures({
-  reading: { summary, partial, merged },
+  reading,
 }: {
   reading: ChangesReading;
 }): React.JSX.Element | null {
+  const { summary, partial, approximate, merged } = reading;
   if (summary === null || (summary.files === 0 && merged !== null)) {
     return merged === null ? null : (
       <span className="shrink-0 text-muted-foreground tabular-nums">
@@ -448,10 +449,9 @@ export function ChangesFigures({
     );
   }
   const { files, added, removed } = summary;
-  return partial || linesPhrase(added, removed) === null ? (
+  return partial || approximate || linesPhrase(added, removed) === null ? (
     <span className="shrink-0 text-muted-foreground tabular-nums">
-      {files}
-      {partial ? '+' : ''} {files === 1 ? 'file' : 'files'}
+      {fileCountText(files, reading)}
     </span>
   ) : (
     <DiffFigures added={added} removed={removed} />
@@ -502,12 +502,16 @@ export function FolderChangesChip({
   ) {
     return null;
   }
-  const floor = reading.partial;
+  const lead = reading.approximate
+    ? 'About '
+    : reading.partial
+      ? 'At least '
+      : '';
   const lines =
     figures === null ? null : linesPhrase(figures.added, figures.removed);
   const parts =
     reading.parts.length === 0 ? '' : `\n${reading.parts.join('\n')}`;
-  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
+  const label = `${changesSentence(figures, lead, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''}${reviewWaiting ? ', the review goes out when the turn ends' : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
   return (
     <button
       type="button"
@@ -542,11 +546,11 @@ export function FolderChangesChip({
 
 function changesSentence(
   figures: ChangesSummary | null,
-  floor: boolean,
+  lead: string,
   reading: ChangesReading,
 ): string {
   const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
-  if (figures === null && reading.pullRequests === 0 && floor) {
+  if (figures === null && reading.pullRequests === 0 && reading.partial) {
     return 'This chat’s changes are not counted';
   }
   if (reading.merged !== null && (figures === null || figures.files === 0)) {
@@ -563,9 +567,9 @@ function changesSentence(
         : reading.pullRequests === 1
           ? `in this chat’s ${requests}`
           : `in this chat’s ${reading.pullRequests} ${requests}`;
-    return `${floor ? 'At least ' : ''}${count} changed ${where}`;
+    return `${lead}${count} changed ${where}`;
   }
-  return `${floor ? 'At least ' : ''}${count} changed since this chat started`;
+  return `${lead}${count} changed since this chat started`;
 }
 
 function linesPhrase(

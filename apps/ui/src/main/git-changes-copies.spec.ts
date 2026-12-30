@@ -166,6 +166,42 @@ describe('readChangesSince — copies of one branch', () => {
     ).toEqual(['after.ts']);
   });
 
+  it('names the ended pull requests whose files a folder may count again, and only on the folders that hold their commits', async () => {
+    const work = worktree('work', '-b', 'fix/one', start);
+    const local = commitFileIn(work, 'one.ts', '1\n', 'one');
+    const reviewed = worktree('reviewed', '--detach', local);
+    const stacked = worktree('stacked', '-b', 'feat/two', local);
+    commitFileIn(stacked, 'two.ts', '2\n', 'two');
+    const other = worktree('other', '-b', 'feat/other', start);
+    commitFileIn(other, 'other.ts', '3\n', 'other');
+    const idle = worktree('idle', '--detach', start);
+    const repeats = async (head: string): Promise<unknown[]> =>
+      Promise.all(
+        [work, reviewed, stacked, other, idle].map(
+          async (folder) =>
+            (
+              await readChangesSince(folder, start, true, [
+                pullRequest('fix/one', head, 'merged'),
+              ])
+            ).mayRepeat,
+        ),
+      );
+
+    // The host merged a commit of its own on top, which this clone never fetched.
+    expect(await repeats('d'.repeat(40))).toEqual([
+      ['fix/one'],
+      ['fix/one'],
+      ['fix/one'],
+      undefined,
+      undefined,
+    ]);
+    expect(await repeats(local)).toEqual(Array(5).fill(undefined));
+
+    runGit(work, ['checkout', '-q', '-b', 'renamed']);
+    runGit(dir, ['branch', '-D', 'fix/one']);
+    expect((await repeats('d'.repeat(40)))[1]).toEqual(['fix/one']);
+  });
+
   it('counts a commit in the copy that is left once the older folder is gone from the disk', async () => {
     const older = worktree('older', '-b', 'work', start);
     const tip = commitFileIn(older, 'one.ts', '1\n', 'one');

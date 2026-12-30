@@ -114,13 +114,18 @@ export class ThreadChangesReader {
       const change = listed?.files.get(fileKey(file));
       return change === undefined ? [] : [{ ...change, hash: file.hash }];
     });
-    const read =
-      listed === undefined ||
-      known.length === 0 ||
-      !(await this.holds(runId, folder))
-        ? []
-        : await readChangeTexts(folder, listed.base, known);
-    const texts = new Map(read.map((text, at) => [fileKey(known[at]!), text]));
+    const texts = new Map<string, ChangeText>();
+    if (
+      listed !== undefined &&
+      known.length > 0 &&
+      (await this.holds(runId, folder))
+    ) {
+      const read = await readChangeTexts(folder, listed.base, known);
+      // The thread may have been deleted, or have left the folder, while git read.
+      if (await this.holds(runId, folder)) {
+        read.forEach((text, at) => texts.set(fileKey(known[at]!), text));
+      }
+    }
     return files.map(
       (file) =>
         texts.get(fileKey(file)) ?? {

@@ -552,6 +552,7 @@ const MADE = {
     reading: {
       summary: { files: 6, added: 142, removed: 31 },
       partial: false,
+      approximate: false,
       note: null,
       parts: [],
       merged: null,

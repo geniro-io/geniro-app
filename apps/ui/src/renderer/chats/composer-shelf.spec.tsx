@@ -91,6 +91,7 @@ function local(
   return {
     summary,
     partial: false,
+    approximate: false,
     note: null,
     parts: [],
     merged: null,
@@ -255,6 +256,21 @@ describe('FolderChangesChip', () => {
     );
 
     expect(chip.textContent).toContain('500+ files');
+  });
+
+  it('says a count that may hold files twice is about that many, in files alone', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          reading={local(summary, { approximate: true, note: 'Why.' })}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(chip.textContent).toBe('Changes≈500 files');
+    expect(chip.getAttribute('aria-label')).toContain('About 500 files');
+    expect(chip.getAttribute('aria-label')).toContain('Why.');
   });
 
   it('counts the review comments as a glyph and a figure in the attention hue while any is not sent, its words in the name only', () => {

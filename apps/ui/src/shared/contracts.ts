@@ -2070,6 +2070,12 @@ export interface GitChanges {
    */
   upstreamBase: GitUpstreamBase | null;
   /**
+   * The head branches of ended pull requests whose files `changes` may hold
+   * again: the commit one ended at is not on this Mac, so nothing tells what it
+   * brought in from what came after. Absent when there is none.
+   */
+  mayRepeat?: readonly string[];
+  /**
    * The full sha of the commit `changes` is measured against: the start, the
    * upstream base, the fork point or HEAD. Null when the list could not be read.
    */

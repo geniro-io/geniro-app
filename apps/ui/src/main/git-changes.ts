@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn } from 'node:child_process';
 import { constants as fsConstants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
@@ -97,12 +98,40 @@ const SAFE_DIFF = ['--no-ext-diff', '--no-textconv', '--no-color'];
 /** git's exit status for "the inputs differ" — an outcome, not a failure. */
 const EXIT_DIFFERENT = 1;
 
-/** One git command, tolerating the exit status `diff` uses to mean "differs". */
+/** Whether a git command of the read in progress was cut off. */
+const reading = new AsyncLocalStorage<{ cutOff: boolean }>();
+
+/**
+ * Runs one read of a folder. Null when a git command in it was cut off (a
+ * timeout, a kill, no process to be had): each step takes a command's silence
+ * for "there is none", so what the read came to is no answer.
+ */
+async function answered<T>(read: () => Promise<T>): Promise<T | null> {
+  const state = { cutOff: false };
+  const value = await reading.run(state, read);
+  return state.cutOff ? null : value;
+}
+
+/** Tells the read in progress of a command that ended without an exit status. */
+function noteCutOff(error: unknown): void {
+  const { code } = error as { code?: unknown };
+  const state = reading.getStore();
+  if (
+    state !== undefined &&
+    typeof code !== 'number' &&
+    // Too much output is an answer, and a folder that is gone is another.
+    code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' &&
+    code !== 'ENOENT'
+  ) {
+    state.cutOff = true;
+  }
+}
+
+/** What one git command printed, or null when it failed. */
 export async function git(
   dir: string,
   args: string[],
   config: readonly string[],
-  tolerateDifferent = false,
 ): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync('git', [...config, ...args], {
@@ -113,21 +142,7 @@ export async function git(
     });
     return stdout;
   } catch (error) {
-    // `git diff --no-index` exits 1 when the inputs DIFFER, which is the
-    // ordinary outcome for the caller that asks — and the output we want is on
-    // the error. ONLY that status: 128 is a genuine git failure (a bad object, a
-    // missing file) whose partial stdout would be read here as a real answer.
-    if (
-      tolerateDifferent &&
-      error instanceof Error &&
-      'code' in error &&
-      (error as { code?: unknown }).code === EXIT_DIFFERENT
-    ) {
-      const stdout = (error as { stdout?: unknown }).stdout;
-      if (typeof stdout === 'string') {
-        return stdout;
-      }
-    }
+    noteCutOff(error);
     return null;
   }
 }
@@ -151,6 +166,7 @@ async function gitExitCode(
     });
     return 0;
   } catch (error) {
+    noteCutOff(error);
     const code =
       error instanceof Error && 'code' in error
         ? (error as { code?: unknown }).code
@@ -220,9 +236,16 @@ export async function openRepository(
  * made during the thread is what stands in for it. They come oldest first, so
  * the folder a branch was made in is the one its commits are counted in.
  */
-export async function readLinkedWorktrees(
+export function readLinkedWorktrees(
   dir: string,
-  { createdAfterMs, tasksRoot }: WorktreeFilter = {},
+  filter: WorktreeFilter = {},
+): Promise<string[] | null> {
+  return answered(() => linkedWorktrees(dir, filter));
+}
+
+async function linkedWorktrees(
+  dir: string,
+  { createdAfterMs, tasksRoot }: WorktreeFilter,
 ): Promise<string[] | null> {
   const repository = await openRepository(dir);
   if (typeof repository === 'string') {
@@ -489,9 +512,13 @@ export async function readThreadFolders(
   dir: string,
   paths: readonly string[],
 ): Promise<ThreadFolder[] | null> {
-  if (paths.length < 2) {
-    return [];
-  }
+  return paths.length < 2 ? [] : answered(() => threadFolders(dir, paths));
+}
+
+async function threadFolders(
+  dir: string,
+  paths: readonly string[],
+): Promise<ThreadFolder[] | null> {
   const repository = await openRepository(dir);
   if (typeof repository === 'string') {
     return null;
@@ -569,7 +596,8 @@ interface CountedCommit {
  *
  * A pull request that is over holds what its host says it ended at and nothing
  * pushed to its branch since. While that commit is not in this repository nothing
- * tells the two apart, so the folder counts both rather than hide new work.
+ * tells the two apart, so the folder counts both rather than hide new work, and
+ * the pull request is one of `unplaced`.
  */
 async function countedElsewhere(
   dir: string,
@@ -577,7 +605,7 @@ async function countedElsewhere(
   pullRequests: readonly ChangesPullRequest[],
   folders: readonly ThreadFolder[],
   config: readonly string[],
-): Promise<CountedCommit[]> {
+): Promise<{ counted: CountedCommit[]; unplaced: ChangesPullRequest[] }> {
   const heads = pullRequests.flatMap(({ headRefOid, headRefName }) =>
     headRefOid === undefined ? [] : [{ sha: headRefOid, ref: headRefName }],
   );
@@ -647,7 +675,58 @@ async function countedElsewhere(
       counted.push({ sha: folder.head, ref: basename(folder.path) });
     }
   }
-  return counted;
+  return {
+    counted,
+    unplaced: pullRequests.filter(
+      ({ state, headRefOid }) =>
+        (state ?? 'open') !== 'open' && !present.has(headRefOid ?? ''),
+    ),
+  };
+}
+
+/**
+ * Which of `unplaced` a folder may count again: those whose branch, as this
+ * repository still has it, shares commits with the folder past `base`. A
+ * detached folder with commits of its own may hold one whose branch is gone.
+ */
+async function mayRepeatOf(
+  dir: string,
+  base: string,
+  unplaced: readonly ChangesPullRequest[],
+  config: readonly string[],
+): Promise<string[]> {
+  const pastBase = async (commit: string): Promise<boolean> =>
+    (await gitExitCode(
+      dir,
+      ['merge-base', '--is-ancestor', commit, base],
+      config,
+    )) === EXIT_NO;
+  const repeated = new Set<string>();
+  for (const { headRefName } of unplaced) {
+    const tips: string[] = [];
+    for (const ref of [
+      `refs/heads/${headRefName}`,
+      `refs/remotes/origin/${headRefName}`,
+    ]) {
+      if (await refExists(dir, ref, config)) {
+        tips.push(ref);
+      }
+    }
+    const shared =
+      tips.length > 0
+        ? await Promise.all(
+            tips.map((tip) => git(dir, ['merge-base', 'HEAD', tip], config)),
+          )
+        : (await git(dir, ['symbolic-ref', '-q', 'HEAD'], config)) === null
+          ? ['HEAD']
+          : [];
+    for (const commit of shared) {
+      if (commit !== null && (await pastBase(commit.trim()))) {
+        repeated.add(headRefName);
+      }
+    }
+  }
+  return [...repeated];
 }
 
 /**
@@ -838,8 +917,11 @@ export function readChangesSince(
   pullRequests: readonly ChangesPullRequest[] = [],
   folders: readonly ThreadFolder[] = [],
 ): Promise<GitChanges> {
-  return folderReads(() =>
-    readChanges(dir, sha, workFolder, pullRequests, folders),
+  return folderReads(
+    async () =>
+      (await answered(() =>
+        readChanges(dir, sha, workFolder, pullRequests, folders),
+      )) ?? unreadable({ unavailableReason: GIT_FAILED, failed: true }),
   );
 }
 
@@ -855,6 +937,7 @@ interface FolderBase {
   movedOffStart: boolean;
   /** The open pull request the folder is read for. */
   pullRequest: ChangesPullRequest | null;
+  mayRepeat: string[];
 }
 
 async function folderBase(
@@ -895,6 +978,7 @@ async function folderBase(
       upstreamBase: null,
       movedOffStart: true,
       pullRequest: null,
+      mayRepeat: [],
     };
   }
   const origin =
@@ -907,20 +991,36 @@ async function folderBase(
     on !== null && (await holdsPullRequest(dir, on, folders, config))
       ? on
       : null;
-  const upstreamBase =
-    pullRequest === null
-      ? await sharedBaseSince(
-          dir,
-          start,
-          await countedElsewhere(dir, sha, own, folders, config),
-          config,
-        )
-      : await upstreamBaseSince(dir, start, config, pullRequest);
+  if (pullRequest !== null) {
+    const upstreamBase = await upstreamBaseSince(
+      dir,
+      start,
+      config,
+      pullRequest,
+    );
+    return {
+      base: upstreamBase?.sha ?? start,
+      upstreamBase,
+      movedOffStart: false,
+      pullRequest,
+      mayRepeat: [],
+    };
+  }
+  const { counted, unplaced } = await countedElsewhere(
+    dir,
+    sha,
+    own,
+    folders,
+    config,
+  );
+  const upstreamBase = await sharedBaseSince(dir, start, counted, config);
+  const base = upstreamBase?.sha ?? start;
   return {
-    base: upstreamBase?.sha ?? start,
+    base,
     upstreamBase,
     movedOffStart: false,
-    pullRequest,
+    pullRequest: null,
+    mayRepeat: await mayRepeatOf(dir, base, unplaced, config),
   };
 }
 
@@ -938,6 +1038,18 @@ export async function readChangesBase(
   return 'base' in measured ? commitOf(dir, measured.base, config) : null;
 }
 
+const unreadable = (
+  why: Pick<GitChanges, 'unavailableReason' | 'failed'>,
+): GitChanges => ({
+  changes: [],
+  truncated: false,
+  movedOffStart: false,
+  upstreamBase: null,
+  baseSha: null,
+  pullRequest: null,
+  ...why,
+});
+
 async function readChanges(
   dir: string,
   sha: string,
@@ -945,17 +1057,6 @@ async function readChanges(
   pullRequests: readonly ChangesPullRequest[],
   folders: readonly ThreadFolder[],
 ): Promise<GitChanges> {
-  const unreadable = (
-    why: Pick<GitChanges, 'unavailableReason' | 'failed'>,
-  ): GitChanges => ({
-    changes: [],
-    truncated: false,
-    movedOffStart: false,
-    upstreamBase: null,
-    baseSha: null,
-    pullRequest: null,
-    ...why,
-  });
   const repository = await openRepository(dir);
   if (repository === 'unsafe') {
     return unreadable({
@@ -978,7 +1079,8 @@ async function readChanges(
   if ('unavailableReason' in measured) {
     return unreadable(measured);
   }
-  const { base, upstreamBase, movedOffStart, pullRequest } = measured;
+  const { base, upstreamBase, movedOffStart, pullRequest, mayRepeat } =
+    measured;
 
   // Both halves must speak the SAME path language over the SAME scope, and by
   // default they do not: `diff` reports repo-root-relative paths for the whole
@@ -1054,6 +1156,7 @@ async function readChanges(
     unavailableReason: null,
     movedOffStart,
     upstreamBase,
+    ...(mayRepeat.length === 0 ? {} : { mayRepeat }),
     baseSha,
     pullRequest:
       pullRequest === null
@@ -1114,7 +1217,12 @@ async function untrackedText(
   path: string,
   config: readonly string[],
 ): Promise<string | null> {
-  return boundedDiff(await git(root, newFileArgs(path), config, true));
+  const read = await gitText(
+    root,
+    [...config, ...newFileArgs(path)],
+    Date.now() + DIFF_TIMEOUT_MS,
+  );
+  return boundedDiff('text' in read ? read.text : null);
 }
 
 /** How much text one answer carries; what does not fit is asked for again. */

@@ -28,6 +28,7 @@ function chipReading(
   return {
     summary,
     partial: false,
+    approximate: false,
     note: null,
     parts: [],
     merged: null,
@@ -288,6 +289,22 @@ export const ChangesCutShort: Story = {
           reading={chipReading(
             { files: 500, added: 41_547, removed: 12_146 },
             { partial: true },
+          )}
+          onOpen={() => {}}
+        />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+export const ChangesMaybeCountedTwice: Story = {
+  render: () => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf>
+        <FolderChangesChip
+          reading={chipReading(
+            { files: 12, added: 340, removed: 51 },
+            { approximate: true },
           )}
           onOpen={() => {}}
         />

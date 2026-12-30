@@ -1767,6 +1767,42 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
 });
 
 describe('ChangesReviewDialog — what the list is measured against', () => {
+  it.each([false, true])(
+    'says above the files why the count may be too high, on a phone too (phone: %s)',
+    async (phone) => {
+      stubViewport(phone);
+      await mount(
+        screen({
+          plan: changesPlanOf({
+            folders: [
+              {
+                folder: FOLDER,
+                primary: true,
+                changes: [FILE_A],
+                upstreamBase: null,
+                pullRequest: null,
+                mayRepeat: ['fix/one'],
+              },
+            ],
+            pullRequests: [],
+            byKey: new Map(),
+          }),
+        }),
+      );
+
+      expect(
+        document.querySelector('[data-slot="review-figures"]')!.textContent,
+      ).toBe('≈1 file');
+      const why = document.querySelector('[data-slot="review-may-repeat"]')!;
+      expect(why.textContent).toContain('some files may be counted twice');
+      expect(
+        why.compareDocumentPosition(
+          document.querySelector('[data-slot="review-group"]')!,
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
+
   it('names the base it measured against and the ref it came from, not the start', async () => {
     await mount(
       screen({ upstreamBase: { sha: 'c'.repeat(40), ref: 'origin/master' } }),

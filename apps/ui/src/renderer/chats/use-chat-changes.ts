@@ -274,6 +274,7 @@ function readingOf(
     primary,
     changes: result?.changes ?? NO_CHANGES,
     ...(result?.rest === undefined ? {} : { rest: result.rest }),
+    ...(result?.mayRepeat === undefined ? {} : { mayRepeat: result.mayRepeat }),
     upstreamBase: result?.upstreamBase ?? null,
     baseSha: result?.baseSha ?? null,
     pullRequest: result?.pullRequest ?? null,

@@ -144,6 +144,24 @@ describe('what a thread’s folders come to', () => {
     ]);
   });
 
+  it('is approximate while a folder may count an ended pull request’s files again', async () => {
+    const thread = open(async () =>
+      answerOf([
+        [OWN, holding([])],
+        [
+          WORKTREE,
+          holding([change('one.ts', 1, 0)], { mayRepeat: ['fix/one'] }),
+        ],
+      ]),
+    );
+    await thread.show();
+
+    expect(thread.now().reading).toMatchObject({
+      summary: { files: 1 },
+      approximate: true,
+    });
+  });
+
   it('counts one change once in two worktrees, and one path changed differently twice', async () => {
     const same = change('case-page.tsx', 10, 4);
     const thread = open(async () =>

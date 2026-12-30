@@ -106,7 +106,10 @@ import {
   type ChangesReading,
   changesReadingOf,
   type ChangesRoot,
+  fileCountText,
   hostNameOf,
+  isApproximate,
+  mayRepeatText,
   planNounOf,
   pullRequestHeading,
   requestNounOf,
@@ -1232,6 +1235,7 @@ function ReviewScreen({
   };
 
   const counted = reading === undefined ? changesReadingOf({ plan }) : reading;
+  const repeats = mayRepeatText(plan);
   const pullRequestCount = plan.roots.filter(
     (root) => root.kind === 'pull-request',
   ).length;
@@ -1336,8 +1340,9 @@ function ReviewScreen({
       <span
         data-slot="review-figures"
         className="shrink-0 text-[12.5px] font-normal text-muted-foreground tabular-nums max-sm:text-[13px]">
-        {`${counted.summary.files}${counted.partial ? '+' : ''} ${counted.summary.files === 1 ? 'file' : 'files'}`}
+        {fileCountText(counted.summary.files, counted)}
         {counted.partial ||
+        counted.approximate ||
         counted.summary.added === null ||
         counted.summary.removed === null ? null : (
           <>
@@ -1573,6 +1578,13 @@ function ReviewScreen({
                   {!plan.hasPullRequests && reason && plan.roots.length > 1 ? (
                     <EmptyState>{reason}</EmptyState>
                   ) : null}
+                  {repeats === null ? null : (
+                    <p
+                      data-slot="review-may-repeat"
+                      className="type-meta text-muted-foreground max-sm:px-[16px] max-sm:pt-[12px]">
+                      {repeats}
+                    </p>
+                  )}
                   {narrow ? (
                     <PhoneFiles
                       filter={filter}
@@ -2248,7 +2260,9 @@ function GroupHeading({
       )}
       {figures === null ? null : (
         <span className="flex shrink-0 items-center gap-[6px] text-[12px] font-normal text-muted-foreground tabular-nums">
-          {`${figures.files} ${figures.files === 1 ? 'file' : 'files'}`}
+          {fileCountText(figures.files, {
+            approximate: isApproximate(root),
+          })}
           <DiffFigures
             added={figures.added}
             removed={figures.removed}

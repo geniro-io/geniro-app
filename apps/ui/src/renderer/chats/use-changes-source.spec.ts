@@ -384,6 +384,29 @@ describe('changesReadingOf', () => {
     });
   });
 
+  it('is approximate, with the reason and the folder named, while a folder may hold the files of an ended pull request', () => {
+    const result = reading({
+      pullRequests: [],
+      folders: [
+        folder({ changes: [change('a.ts')] }),
+        folder({
+          folder: '/work/two',
+          primary: false,
+          changes: [change('b.ts'), change('c.ts')],
+          mayRepeat: ['fix/one'],
+        }),
+      ],
+    });
+
+    expect(result).toMatchObject({
+      summary: { files: 3 },
+      partial: false,
+      approximate: true,
+      note: 'The last commit of the ended pull request fix/one is not on this Mac, so some files may be counted twice.',
+      parts: ['This chat’s folder: 1 file, +1 −0', 'two: ≈2 files, +2 −0'],
+    });
+  });
+
   it('states a floor and why when one pull request has no figures', () => {
     const second = row(2);
     const result = reading({

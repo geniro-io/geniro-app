@@ -230,7 +230,7 @@ function Stays({ lines }: { lines: readonly string[] }): React.JSX.Element {
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen(!open)}
-        className="-mb-[3px] flex min-h-[24px] cursor-pointer items-center gap-[4px] rounded-sm text-left text-[12px] leading-[17px] text-muted-foreground hover:text-foreground max-sm:-mb-[11px] max-sm:min-h-[40px] max-sm:text-[13px] max-sm:leading-[18px]">
+        className="relative -mb-[3px] flex min-h-[24px] cursor-pointer items-center gap-[4px] rounded-sm text-left text-[12px] leading-[17px] text-muted-foreground hover:text-foreground max-sm:-mt-[4px] max-sm:-mb-[13px] max-sm:min-h-[44px] max-sm:text-[13px] max-sm:leading-[18px]">
         {`${lines.length} ${lines.length === 1 ? 'difference' : 'differences'} from this Mac`}
         <FoldChevron open={open} className="size-[12px]" />
       </button>

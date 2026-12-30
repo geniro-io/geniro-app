@@ -522,7 +522,12 @@ function Unended({
             </a>
           )}
           {onDone === null ? null : (
-            <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className={cn(page === null && '-ml-[8px]')}
+              onClick={onDone}>
               Done
             </Button>
           )}

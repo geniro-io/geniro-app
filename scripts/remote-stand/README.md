@@ -45,6 +45,12 @@ node scripts/remote-stand/setup-flow.mjs release/server/geniro-server-0.1.0-linu
 The setup of two servers by one Mac: agent apps, git name, clock and every sign-in. The first asks for Claude and ChatGPT in the browser, the second for nothing, and the real Claude Code and Codex answer on both. An installer and a sign-in fail and are tried again, one server is signed in to by itself, the Mac goes away while a ChatGPT session renews, no token is found on a disk, in a log or in an argument, and Remove takes everything back. The vendors are `fake-vendors.mjs` and `fake-openai.mjs`; the installers of Cursor and Grok bring stubs. No sign-in, Keychain or `gh` of yours is read. Run it after a change to the daemon's `machine-setup/`, to a `*-machine-login.ts` or to `v1/auth`.
 
 ```bash
+node scripts/remote-stand/share-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
+```
+
+What a server shares with the Mac: memory, a document, rules, a skill, a plugin, settings and an MCP server with its key go there by themselves, the real Claude Code works with them, what its agent writes down comes back, also to a Mac that was away, a new rule and a new key follow, no key is found on a disk or in a log, and Remove leaves the server as it was. The Mac's rules stand in the stand's own home, never yours. Run it after a change to the daemon's `machine-sync/`, to a `*-own-files.ts` or to `mcp-travel.service.ts`.
+
+```bash
 node scripts/remote-stand/program-flow.mjs release/server/geniro-server-0.1.0-linux-arm64.tar.gz
 ```
 
@@ -88,6 +94,7 @@ A message drives the model, one line a step:
 | `@@ Bash {"command":"ls"}` | calls that tool with that input       |
 | `@@ execute {"code":"…"}`  | calls a tool of Geniro's the same way |
 | `@@ say Done.`             | answers with those words              |
+| `@@ heard Be brief.`       | says whether it was sent those words  |
 | `@@ slow 120`              | writes 120 words, one a second        |
 | `@@ fail 529`              | answers the call with that status     |
 

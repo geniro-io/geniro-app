@@ -5253,6 +5253,12 @@ export interface CodeAccountsDtoGithub {
      * @memberof CodeAccountsDtoGithub
      */
     defaultLogin: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeAccountsDtoGithub
+     */
+    defaultUnread: boolean;
 }
 /**
  * 

@@ -58,6 +58,25 @@ describe('MonitorRows', () => {
     expect(isBusyButton(first)).toBe(false);
   });
 
+  it('opens a command too long for its row, so two alike ones can be told apart', async () => {
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(100);
+    const command = `until gh run view ${'9'.repeat(120)} --exit-status; do sleep 5; done`;
+    ({ root } = openRoot());
+    await act(async () => {
+      root!.render(<MonitorRows monitors={[{ ...monitor('m1'), command }]} />);
+    });
+    const text = document.querySelector('[data-slot="monitor-command"]')!;
+    const more = document.querySelector<HTMLButtonElement>(
+      '[data-slot="monitor-row"] button[aria-expanded="false"]',
+    )!;
+    expect(text.textContent).toBe(command);
+
+    await act(async () => more.click());
+
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(text.className).not.toContain('line-clamp');
+  });
+
   it('says a refused Stop under the row it was pressed in, until the next press', async () => {
     const onStop = vi
       .fn<(monitor: OpenMonitor) => Promise<void>>()

@@ -305,7 +305,12 @@ export const MAX_KEPT_SESSION_LIMIT = 64;
 export const MAX_AGENTS_AT_ONCE = 64;
 
 /** The onboarding steps, in the order they are walked. */
-export const ONBOARDING_STEP_IDS = ['agents', 'settings', 'start'] as const;
+export const ONBOARDING_STEP_IDS = [
+  'agents',
+  'code',
+  'settings',
+  'start',
+] as const;
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number];
 
 export const ONBOARDING_ROUTES = [
@@ -2524,9 +2529,6 @@ export interface PullRequestAccess {
   command: string[] | null;
 }
 
-/** Whether the user's own CLI is signed in to a code host: what is missing and its fix, or `unread` when nothing answered. */
-export type CodeHostSignIn = 'signed-in' | 'unread' | PullRequestAccess;
-
 /** Where a project's folder keeps its code; `local` is a repository with no server behind it. */
 export type ProjectCode =
   | { place: 'unread' | 'no-repository' | 'local' }
@@ -2534,9 +2536,6 @@ export type ProjectCode =
       place: 'host';
       /** Null for a remote address that names no host. */
       host: string | null;
-      /** Null for a host neither `gh` nor `glab` is known to serve: never signed in, never signed out. */
-      forge: 'github' | 'gitlab' | null;
-      signIn: CodeHostSignIn;
     };
 
 /**
@@ -2969,7 +2968,7 @@ export interface GeniroApi {
   askMicrophoneAccess(): Promise<MicrophoneAccess>;
   /** Open the macOS Microphone privacy pane. */
   openMicrophoneSettings(): Promise<void>;
-  /** Read where a project's code lives and whether its host's CLI is signed in. */
+  /** Read where a project's code lives. */
   readProjectCode(dir: string): Promise<ProjectCode>;
   /** Read a folder's git state (repo? branch? branches? dirty?). */
   getGitInfo(dir: string): Promise<GitInfo>;

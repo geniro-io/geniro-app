@@ -3,7 +3,6 @@ import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 
 import {
-  type CodeHostSignIn,
   type GitChange,
   MAX_PULL_REQUEST_REPOSITORIES,
   type PullRequestAccess,
@@ -71,7 +70,7 @@ export interface ProviderChanges {
 export interface PullRequestProvider {
   kind: PullRequestHostKind;
   /** What to say when this provider's CLI is not on the machine. */
-  missing: (on: Pick<ParsedPullRequestRef, 'host'>) => PullRequestAccess;
+  missing: (ref: ParsedPullRequestRef) => PullRequestAccess;
   /** One answer per ref, in the order given. */
   read: (
     refs: readonly ParsedPullRequestRef[],
@@ -85,8 +84,6 @@ export interface PullRequestProvider {
     refs: readonly ParsedPullRequestRef[],
     context: ProviderContext,
   ) => Promise<ProviderCommits[]>;
-  /** Whether the CLI is signed in to `host`; what was only not answered is `unread`, never signed out. */
-  signIn: (host: string, context: ProviderContext) => Promise<CodeHostSignIn>;
   /** Asked before {@link readFollowed} where the CLI would query a host it is not signed in to. */
   followLogin?: (
     host: string,
@@ -145,19 +142,6 @@ export function followTargetOf(kind: PullRequestHostKind): FollowTarget {
   return entry === undefined || binary === null
     ? { missing: entry?.cli ?? kind }
     : { provider: entry.provider, run: cliRunner(binary) };
-}
-
-/** Whether the user's own CLI for `kind` is signed in to `host`. */
-export async function readSignIn(
-  kind: PullRequestHostKind,
-  host: string,
-): Promise<CodeHostSignIn> {
-  const target = followTargetOf(kind);
-  if ('provider' in target) {
-    return target.provider.signIn(host, { run: target.run });
-  }
-  const { missing } = kind === 'github' ? GITHUB_PROVIDER : GITLAB_PROVIDER;
-  return missing({ host });
 }
 
 /** `run` reads and `write` carries the one merge command, which a host may take longer over. */

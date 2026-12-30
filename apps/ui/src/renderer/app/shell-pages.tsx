@@ -476,6 +476,7 @@ export function ShellPages({
             <SectionPage view="settings">
               <Settings
                 handle={handle}
+                active={view === 'settings'}
                 client={client}
                 memoryFocus={settingsSection === 'memory' ? memoryFocus : null}
                 onMemoryFocusDone={() => setMemoryFocus(null)}

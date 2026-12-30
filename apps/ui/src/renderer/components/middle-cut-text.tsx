@@ -34,12 +34,9 @@ export function cutMiddle(
 export function MiddleCutText({
   text,
   className,
-  whenCut,
 }: {
   text: string;
   className?: string;
-  /** Drawn after the line only while it is cut: a press that shows the whole text, for a phone and the keyboard, which have no tooltip. */
-  whenCut?: React.ReactNode;
 }): React.JSX.Element {
   const [measure, { width }, element] = useElementSize<HTMLSpanElement>();
   const shown = useMemo(() => {
@@ -47,20 +44,17 @@ export function MiddleCutText({
     return fits === null ? text : cutMiddle(text, fits);
   }, [element, width, text]);
   return (
-    <>
-      {/* The hidden copy of the whole text sizes the box, so cutting never narrows it. */}
-      <span
-        ref={measure}
-        data-slot="middle-cut-text"
-        data-full={text}
-        title={text}
-        className={cn(
-          'block max-w-full min-w-0 overflow-hidden text-ellipsis whitespace-pre before:invisible before:block before:h-0 before:overflow-hidden before:content-[attr(data-full)]',
-          className,
-        )}>
-        {shown}
-      </span>
-      {shown === text ? null : whenCut}
-    </>
+    // The hidden copy of the whole text sizes the box, so cutting never narrows it.
+    <span
+      ref={measure}
+      data-slot="middle-cut-text"
+      data-full={text}
+      title={text}
+      className={cn(
+        'block max-w-full min-w-0 overflow-hidden text-ellipsis whitespace-pre before:invisible before:block before:h-0 before:overflow-hidden before:content-[attr(data-full)]',
+        className,
+      )}>
+      {shown}
+    </span>
   );
 }

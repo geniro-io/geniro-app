@@ -1,5 +1,5 @@
 ### New
 
-- **Projects:** a project's page and the **Run task** window tell you when you are not signed in where the code lives
+- **GitHub and GitLab:** sign in to your accounts inside Geniro, with several GitHub accounts side by side
 
-  You see before the work starts that opening a pull request may fail: a project's page names the host and your sign-in there, and **Run task** warns when there is none or when `gh` or `glab` is missing. A button opens the fix in your Terminal, and a paired phone says what to do on your Mac. A host Geniro does not know is named without a claim about your sign-in, and no run is blocked.
+  Setup has a step for it, and Settings → GitHub and GitLab lists every account and server. You type a one-time code on GitHub's or GitLab's page, on your Mac or your phone, with no terminal, and accounts you already use there show by themselves. When `gh` or `glab` is missing, one press installs it and signs you in. **Run task** tells you before the work starts when a pull request could not be opened, with the sign-in right there.

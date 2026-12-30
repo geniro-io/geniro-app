@@ -5163,6 +5163,82 @@ export interface CloseRunGoalDtoGoalSeen {
 /**
  * 
  * @export
+ * @interface CodeAccountsDto
+ */
+export interface CodeAccountsDto {
+    /**
+     * 
+     * @type {CodeAccountsDtoGithub}
+     * @memberof CodeAccountsDto
+     */
+    github: CodeAccountsDtoGithub;
+    /**
+     * 
+     * @type {CodeAccountsDtoGitlab}
+     * @memberof CodeAccountsDto
+     */
+    gitlab: CodeAccountsDtoGitlab;
+}
+/**
+ * 
+ * @export
+ * @interface CodeAccountsDtoGithub
+ */
+export interface CodeAccountsDtoGithub {
+    /**
+     * 
+     * @type {CodeTool}
+     * @memberof CodeAccountsDtoGithub
+     */
+    tool: CodeTool;
+    /**
+     * 
+     * @type {Array<GithubAccount>}
+     * @memberof CodeAccountsDtoGithub
+     */
+    accounts: Array<GithubAccount> | null;
+}
+/**
+ * 
+ * @export
+ * @interface CodeAccountsDtoGitlab
+ */
+export interface CodeAccountsDtoGitlab {
+    /**
+     * 
+     * @type {CodeTool}
+     * @memberof CodeAccountsDtoGitlab
+     */
+    tool: CodeTool;
+    /**
+     * 
+     * @type {Array<GitlabServer>}
+     * @memberof CodeAccountsDtoGitlab
+     */
+    servers: Array<GitlabServer> | null;
+}
+/**
+ * 
+ * @export
+ * @interface CodeActionResultDto
+ */
+export interface CodeActionResultDto {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeActionResultDto
+     */
+    ok: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeActionResultDto
+     */
+    message: string | null;
+}
+/**
+ * 
+ * @export
  * @interface CodeModeBridges
  */
 export interface CodeModeBridges {
@@ -5185,6 +5261,132 @@ export interface CodeModeBridges {
      */
     edits?: boolean;
 }
+/**
+ * 
+ * @export
+ * @interface CodeSignInSessionDto
+ */
+export interface CodeSignInSessionDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    host: CodeSignInSessionDtoHostEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    server: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    status: CodeSignInSessionDtoStatusEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    code: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    url: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignInSessionDto
+     */
+    message: string | null;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeSignInSessionDto
+     */
+    needsToken: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const CodeSignInSessionDtoHostEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type CodeSignInSessionDtoHostEnum = typeof CodeSignInSessionDtoHostEnum[keyof typeof CodeSignInSessionDtoHostEnum];
+
+/**
+ * @export
+ */
+export const CodeSignInSessionDtoStatusEnum = {
+    Waiting: 'waiting',
+    Done: 'done',
+    Cancelled: 'cancelled',
+    TimedOut: 'timed-out',
+    Failed: 'failed'
+} as const;
+export type CodeSignInSessionDtoStatusEnum = typeof CodeSignInSessionDtoStatusEnum[keyof typeof CodeSignInSessionDtoStatusEnum];
+
+/**
+ * 
+ * @export
+ * @interface CodeSignOutDto
+ */
+export interface CodeSignOutDto {
+    /**
+     * 
+     * @type {CodeSignOutDtoTarget}
+     * @memberof CodeSignOutDto
+     */
+    target: CodeSignOutDtoTarget;
+}
+/**
+ * @type CodeSignOutDtoTarget
+ * 
+ * @export
+ */
+export type CodeSignOutDtoTarget = CodeSignOutDtoTargetOneOf | StartCodeSignInDtoTargetOneOf1;
+/**
+ * 
+ * @export
+ * @interface CodeSignOutDtoTargetOneOf
+ */
+export interface CodeSignOutDtoTargetOneOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignOutDtoTargetOneOf
+     */
+    host: CodeSignOutDtoTargetOneOfHostEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeSignOutDtoTargetOneOf
+     */
+    login: string;
+}
+
+
+/**
+ * @export
+ */
+export const CodeSignOutDtoTargetOneOfHostEnum = {
+    Github: 'github'
+} as const;
+export type CodeSignOutDtoTargetOneOfHostEnum = typeof CodeSignOutDtoTargetOneOfHostEnum[keyof typeof CodeSignOutDtoTargetOneOfHostEnum];
+
 
 /**
  * 
@@ -5199,6 +5401,81 @@ export const CodeStampNote = {
 } as const;
 export type CodeStampNote = typeof CodeStampNote[keyof typeof CodeStampNote];
 
+/**
+ * 
+ * @export
+ * @interface CodeTokenSignInDto
+ */
+export interface CodeTokenSignInDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeTokenSignInDto
+     */
+    server: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeTokenSignInDto
+     */
+    token: string;
+}
+/**
+ * 
+ * @export
+ * @interface CodeTool
+ */
+export interface CodeTool {
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeTool
+     */
+    state: CodeToolStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeTool
+     */
+    canInstall: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof CodeTool
+     */
+    installing: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof CodeTool
+     */
+    installError: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const CodeToolStateEnum = {
+    Ready: 'ready',
+    Missing: 'missing',
+    Outdated: 'outdated'
+} as const;
+export type CodeToolStateEnum = typeof CodeToolStateEnum[keyof typeof CodeToolStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface CodeToolInstallDto
+ */
+export interface CodeToolInstallDto {
+    /**
+     * 
+     * @type {CodeTool}
+     * @memberof CodeToolInstallDto
+     */
+    tool: CodeTool;
+}
 /**
  * 
  * @export
@@ -9962,6 +10239,86 @@ export const GeniroToolsMode = {
     Classic: 'classic'
 } as const;
 export type GeniroToolsMode = typeof GeniroToolsMode[keyof typeof GeniroToolsMode];
+
+/**
+ * 
+ * @export
+ * @interface GithubAccount
+ */
+export interface GithubAccount {
+    /**
+     * 
+     * @type {string}
+     * @memberof GithubAccount
+     */
+    login: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof GithubAccount
+     */
+    active: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof GithubAccount
+     */
+    state: GithubAccountStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof GithubAccount
+     */
+    workflowScope: boolean | null;
+}
+
+
+/**
+ * @export
+ */
+export const GithubAccountStateEnum = {
+    SignedIn: 'signed-in',
+    SignedOut: 'signed-out',
+    Unread: 'unread'
+} as const;
+export type GithubAccountStateEnum = typeof GithubAccountStateEnum[keyof typeof GithubAccountStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface GitlabServer
+ */
+export interface GitlabServer {
+    /**
+     * 
+     * @type {string}
+     * @memberof GitlabServer
+     */
+    host: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof GitlabServer
+     */
+    login: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof GitlabServer
+     */
+    state: GitlabServerStateEnum;
+}
+
+
+/**
+ * @export
+ */
+export const GitlabServerStateEnum = {
+    SignedIn: 'signed-in',
+    SignedOut: 'signed-out',
+    Unread: 'unread'
+} as const;
+export type GitlabServerStateEnum = typeof GitlabServerStateEnum[keyof typeof GitlabServerStateEnum];
 
 /**
  * 
@@ -29277,6 +29634,77 @@ export interface StalledCallSettledDto {
      */
     callId: string;
 }
+/**
+ * 
+ * @export
+ * @interface StartCodeSignInDto
+ */
+export interface StartCodeSignInDto {
+    /**
+     * 
+     * @type {StartCodeSignInDtoTarget}
+     * @memberof StartCodeSignInDto
+     */
+    target: StartCodeSignInDtoTarget;
+}
+/**
+ * @type StartCodeSignInDtoTarget
+ * 
+ * @export
+ */
+export type StartCodeSignInDtoTarget = StartCodeSignInDtoTargetOneOf | StartCodeSignInDtoTargetOneOf1;
+/**
+ * 
+ * @export
+ * @interface StartCodeSignInDtoTargetOneOf
+ */
+export interface StartCodeSignInDtoTargetOneOf {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartCodeSignInDtoTargetOneOf
+     */
+    host: StartCodeSignInDtoTargetOneOfHostEnum;
+}
+
+
+/**
+ * @export
+ */
+export const StartCodeSignInDtoTargetOneOfHostEnum = {
+    Github: 'github'
+} as const;
+export type StartCodeSignInDtoTargetOneOfHostEnum = typeof StartCodeSignInDtoTargetOneOfHostEnum[keyof typeof StartCodeSignInDtoTargetOneOfHostEnum];
+
+/**
+ * 
+ * @export
+ * @interface StartCodeSignInDtoTargetOneOf1
+ */
+export interface StartCodeSignInDtoTargetOneOf1 {
+    /**
+     * 
+     * @type {string}
+     * @memberof StartCodeSignInDtoTargetOneOf1
+     */
+    host: StartCodeSignInDtoTargetOneOf1HostEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof StartCodeSignInDtoTargetOneOf1
+     */
+    server: string;
+}
+
+
+/**
+ * @export
+ */
+export const StartCodeSignInDtoTargetOneOf1HostEnum = {
+    Gitlab: 'gitlab'
+} as const;
+export type StartCodeSignInDtoTargetOneOf1HostEnum = typeof StartCodeSignInDtoTargetOneOf1HostEnum[keyof typeof StartCodeSignInDtoTargetOneOf1HostEnum];
+
 /**
  * 
  * @export

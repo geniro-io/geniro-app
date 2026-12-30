@@ -1377,6 +1377,7 @@ export function Tasks({
         }
         projectCreatesWorktree={runProject?.createWorktree ?? true}
         projectFolder={runProject?.folder ?? null}
+        codeAccounts={apis?.codeAccounts ?? null}
         teams={teams}
         agents={agents}
         starting={runTaskId !== null && board.startingTaskIds.has(runTaskId)}

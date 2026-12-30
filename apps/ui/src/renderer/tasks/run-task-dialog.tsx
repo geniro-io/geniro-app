@@ -8,6 +8,7 @@ import { shortenPath } from '../chats/directory-select';
 import { savedAgentFace } from '../chats/target-list';
 import { targetInProject } from '../chats/target-options';
 import type { TargetTeam } from '../chats/target-select';
+import type { CodeAccountsClient } from '../code-accounts/use-code-accounts';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
 import { useOwnLiveValue } from '../components/live-value';
@@ -22,7 +23,7 @@ import {
   CheckoutNotes,
   leavesNoPullRequest,
 } from './checkout-notes';
-import { RunTaskSignIn } from './run-task-sign-in';
+import { useRunTaskSignIn } from './run-task-sign-in';
 import { runTargetOf } from './task-fields';
 import { taskIdentifier } from './task-identifier';
 import { targetLabel } from './task-target';
@@ -59,6 +60,7 @@ export function RunTaskDialog({
   refusal = null,
   teams = [],
   agents = [],
+  codeAccounts = null,
 }: {
   open: boolean;
   /** The card being run, or null while none is. */
@@ -86,6 +88,8 @@ export function RunTaskDialog({
   /** The team library, so a team reads by its name rather than its slug. */
   teams?: readonly TargetTeam[];
   agents?: readonly SavedAgentWire[];
+  /** Where the sign-in at the task's code host is read and made. */
+  codeAccounts?: CodeAccountsClient | null;
 }): React.JSX.Element {
   const prompt = useOwnLiveValue('');
   const identities = useContext(AgentIdentityContext);
@@ -147,6 +151,11 @@ export function RunTaskDialog({
   const found = error === null ? place : null;
   const needsConfirm = found !== null && checkoutNeedsConfirm(found);
   const refusedHere = refused && (refusal === null || refusal !== uncheckedWhy);
+  const signIn = useRunTaskSignIn(
+    codeAccounts,
+    open && task !== null && !leavesNoPullRequest(found) ? where : null,
+    refusedHere || uncheckedWhy !== null || checking,
+  );
 
   const run = async (): Promise<void> => {
     if (task === null) {
@@ -258,14 +267,11 @@ export function RunTaskDialog({
               </Button>
             </div>
           )}
-          {refusedHere ||
-          uncheckedWhy !== null ||
-          checking ||
-          leavesNoPullRequest(found) ? null : (
-            <RunTaskSignIn folder={open && task !== null ? where : null} />
-          )}
+          {signIn.warning}
           {found === null ? null : <CheckoutNotes place={found} />}
         </div>
+
+        {signIn.steps}
 
         <div
           data-keyboard-actions=""

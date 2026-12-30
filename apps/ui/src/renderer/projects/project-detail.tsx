@@ -70,7 +70,6 @@ import { ProjectDot } from '../teams/project-mark';
 import { FolderPath } from './folder-path';
 import { ProjectAbout } from './project-about';
 import { ProjectAutopilotRows } from './project-autopilot-rows';
-import { ProjectCodeRow } from './project-code-row';
 import { ProjectDetailsDialog } from './project-details-dialog';
 import { ProjectInstructionSizes } from './project-instruction-sizes';
 import {
@@ -538,11 +537,6 @@ export function ProjectDetail({
         onOpenOwnAgents={() => setSection('own-agents')}
         onNewAgent={() => onNewAgent(project.id)}
       />
-      <section aria-label="The project’s code">
-        <ValueRows>
-          <ProjectCodeRow folder={project.folder} />
-        </ValueRows>
-      </section>
       <section aria-label="What agents know and use">
         <ValueRows>
           <ValueRow

@@ -12,6 +12,7 @@ paths:
   - "apps/daemon/src/v1/shares/**"
   - "apps/daemon/src/v1/plugins/**"
   - "apps/daemon/src/v1/browser/**"
+  - "apps/daemon/src/v1/code-accounts/**"
   - "apps/daemon/src/v1/agents/adapters/cursor-acp/**"
   - "apps/daemon/src/v1/agents/services/polled-spend*"
   - "apps/daemon/src/v1/agents/utils/polled-spend*"
@@ -42,7 +43,7 @@ No geniro backend, telemetry, account or sync. geniro never holds a credential o
 ## 1. The user's own login, the user's own data
 
 - Pull requests: the user's `gh` (GitHub) and `glab` (GitLab, gitlab.com or self-hosted) CLIs. geniro holds no token and reads no CLI config. `glab` is asked only about hosts its own `glab auth status` reports signed in; a host without a login is never queried. A missing CLI, login or access is explained beside the row with the command that fixes it, run in Terminal only on the user's press.
-  - Whether a project's host is signed in (`project-code.ts`): `gh api user` for github.com alone, `glab auth status --hostname` for any other host, when the user opens the project's page or **Run task**, and again on return to the window only while something is missing. The command that fixes it runs in Terminal on the user's press. Only the host leaves main, never the remote's address, which can hold a password.
+  - The logins themselves (`v1/code-accounts`): `gh auth status` and `glab auth status` list them while setup's code step, Settings → GitHub and GitLab or **Run task** is open, and again on return to the window. A sign-in by a one-time code runs only on the user's press, on the Mac or a paired device, inside the app and never in Terminal; it gives `gh` back the account that was active, unless GitHub is known to refuse it. Signing out is the Mac's alone (user decision 2026-12-25), and so is an access token typed for a GitLab server that gives no code: it is handed to `glab` once, on stdin, and never kept, logged or echoed. For **Run task** only the repository's host leaves main (`project-code.ts`), never the remote's address, which can hold a password.
   - The review screen reads files and patches of pull requests no folder has checked out only while it is open.
   - States for team notes (`main/pull-request-state-watcher.ts`): only pull requests named by a thread whose notes were read within the last hour, each at most every 5 minutes, never again once merged, kept in memory only.
   - Followed pull requests (`pull-request-follow-reader.ts`): only those a thread of this profile opened under the user's own login, while open, at most 30 a minute over all hosts, through the user's own `gh` and `glab`; a GitLab server only while `glab` is signed in to it. One by another author is read once and then dropped. How many review threads are open is read, never their text. A GitHub branch's rules and protection are read only for the merge dialog.
@@ -80,6 +81,7 @@ No geniro backend, telemetry, account or sync. geniro never holds a credential o
 ## 5. A CLI vendor's installer, on the user's press
 
 - `curl -fsSL <url> | <shell>` with the one constant script URL of the CLI's descriptor (`main/agents/<cli>.ts` → `installer`). Never unasked.
+- `brew install` and `brew upgrade` of `gh` and `glab`, those two names alone (`CodeToolsService`; user decision 2026-12-30), on the press of a button that names the tool, on the Mac or a paired device. Homebrew itself is never installed: without it the button opens the tool's own page.
 
 ## 6. An encrypted artifact page, through the user's own CLI
 

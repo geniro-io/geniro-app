@@ -32,8 +32,6 @@ export interface ValueRowContent {
   ink?: boolean;
   /** Two lines of a longer text under the label, in place of a value. */
   text?: string;
-  /** A `HelpHint` after the label. */
-  hint?: React.ReactNode;
   /** What a press does: opens a page, or a menu in place. */
   opens?: 'page' | 'menu' | 'none';
 }
@@ -71,7 +69,6 @@ export function ValueRowBody({
   value,
   ink = false,
   text,
-  hint,
   opens,
 }: ValueRowContent): React.JSX.Element {
   const hasText = text !== undefined && text.trim() !== '';
@@ -103,7 +100,6 @@ export function ValueRowBody({
           </span>
         ) : null}
       </span>
-      {hint}
       {value === undefined || value === null ? null : (
         <span data-slot="value-row-value" className={valueVariants({ ink })}>
           {typeof value === 'string' ? (
@@ -161,19 +157,14 @@ export function ValueRow({
   );
 }
 
-/** A value row that only states a fact: the row itself is nothing to press. */
+/** A value row that only states a fact: nothing to press. */
 export function ValueRowFact({
   label,
-  icon,
   value,
-  hint,
-}: Pick<
-  ValueRowContent,
-  'label' | 'icon' | 'value' | 'hint'
->): React.JSX.Element {
+}: Pick<ValueRowContent, 'label' | 'value'>): React.JSX.Element {
   return (
     <div data-slot="value-row" className={VALUE_ROW_CLASS}>
-      <ValueRowBody label={label} icon={icon} value={value} hint={hint} />
+      <ValueRowBody label={label} value={value} />
     </div>
   );
 }
@@ -186,9 +177,11 @@ export function ValueRowControl({
   htmlFor,
   hint,
   className,
-}: Pick<ValueRowContent, 'label' | 'icon' | 'hint'> & {
+}: Pick<ValueRowContent, 'label' | 'icon'> & {
   children: React.ReactNode;
   htmlFor?: string;
+  /** A `HelpHint` after the label. */
+  hint?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
   return (
@@ -204,8 +197,8 @@ export function ValueRowControl({
             </label>
           )
         }
-        hint={hint}
       />
+      {hint}
       <span className="ml-auto flex shrink-0 items-center">{children}</span>
     </div>
   );

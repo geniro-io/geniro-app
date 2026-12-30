@@ -278,6 +278,7 @@ describe('Onboarding', () => {
 
     await click(footerButton('Continue'));
     await click(footerButton('Continue'));
+    await click(footerButton('Continue'));
     await click(buttonByText('Start a chat'));
     await click(footerButton('Start'));
 
@@ -295,6 +296,7 @@ describe('Onboarding', () => {
 
   /** From the first step to the last one. */
   async function reachWhereToStart(): Promise<void> {
+    await click(footerButton('Continue'));
     await click(footerButton('Continue'));
     await click(footerButton('Continue'));
   }
@@ -318,6 +320,7 @@ describe('Onboarding', () => {
     expect(footerButton('Continue').disabled).toBe(true);
     await click(footerButton('Later'));
     await click(footerButton('Continue'));
+    await click(footerButton('Continue'));
     await click(buttonByText('Start a chat'));
     expect(footerButton('Start').disabled).toBe(true);
     await click(buttonByText('Look around'));
@@ -329,6 +332,7 @@ describe('Onboarding', () => {
 
   it('keeps the field typed in on screen when the phone’s keyboard takes the lower half', async () => {
     await mount();
+    await click(footerButton('Continue'));
     await click(footerButton('Continue'));
     const field = container.querySelector<HTMLInputElement>(
       '#onboarding-reply-language',
@@ -357,6 +361,7 @@ describe('Onboarding', () => {
 
     await click(footerButton('Later'));
     await click(footerButton('Later'));
+    await click(footerButton('Later'));
     expect(onDone).not.toHaveBeenCalled();
     await click(footerButton('Later'));
 
@@ -369,7 +374,7 @@ describe('Onboarding', () => {
     window.geniro = createPreloadStub({ ...geniro, patchSettings });
     vi.useFakeTimers();
     await mount();
-    for (const name of ['Continue', 'Continue', 'Start']) {
+    for (const name of ['Continue', 'Continue', 'Continue', 'Start']) {
       await click(footerButton(name));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(400);
@@ -402,6 +407,7 @@ describe('Onboarding', () => {
     expect(pathInput('claude')?.value).toBe('/custom/claude');
     await click(footerButton('Continue'));
     await click(footerButton('Continue'));
+    await click(footerButton('Continue'));
     expect(buttonByText('Make a team').getAttribute('aria-pressed')).toBe(
       'true',
     );
@@ -420,6 +426,7 @@ describe('Onboarding', () => {
       new Error('Could not save setup'),
     );
     await mount();
+    await click(footerButton('Continue'));
     await click(footerButton('Continue'));
     await click(footerButton('Continue'));
     await click(buttonByText('Start a chat'));
@@ -450,7 +457,7 @@ describe('Onboarding', () => {
     });
     expect(geniro.updateSettings).toHaveBeenCalledTimes(1);
     expect(geniro.updateSettings).toHaveBeenCalledWith({
-      onboardingProgress: expect.objectContaining({ step: 'settings' }),
+      onboardingProgress: expect.objectContaining({ step: 'code' }),
     });
   });
 
@@ -466,6 +473,7 @@ describe('Onboarding', () => {
       '/typed/cla is not a program Geniro can run.',
     );
 
+    await click(footerButton('Continue'));
     await click(footerButton('Continue'));
     await click(footerButton('Continue'));
     await click(buttonByText('Start a chat'));
@@ -538,6 +546,7 @@ describe('Onboarding', () => {
 
       await click(footerButton('Continue'));
       await click(footerButton('Continue'));
+      await click(footerButton('Continue'));
       await click(buttonByText('Start a chat'));
       await click(footerButton('Start'));
       expect(geniro.completeOnboarding).toHaveBeenCalledWith({
@@ -568,6 +577,7 @@ describe('Onboarding', () => {
 
     it('finishes on the Mac through completeOnboarding, as the first run does', async () => {
       await mount({ rerun: true });
+      await click(footerButton('Continue'));
       await click(footerButton('Continue'));
       await click(footerButton('Continue'));
       await click(buttonByText('Start a chat'));
@@ -602,6 +612,7 @@ describe('Onboarding', () => {
 
       it('finishes by clearing the saved step, never through completeOnboarding', async () => {
         await mount({ rerun: true });
+        await click(footerButton('Continue'));
         await click(footerButton('Continue'));
         await click(footerButton('Continue'));
         await click(footerButton('Start'));

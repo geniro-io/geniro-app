@@ -16,7 +16,7 @@ import {
   CLAUDE_SETTINGS_FLAG,
 } from '../claude.const';
 import { codeModeEnv } from './claude-code-mode.utils';
-import { wantsFastMode } from './claude-fast-mode.utils';
+import { chosenFastMode } from './claude-fast-mode.utils';
 
 /** What one turn hands the CLI's settings layer. */
 export interface ClaudeTurnSettings {
@@ -67,8 +67,9 @@ export function claudeSettingsArgs(settings: ClaudeTurnSettings): string[] {
   const value: Record<string, unknown> = {
     [CLAUDE_CROSS_SESSION_INBOUND_KEY]: CLAUDE_CROSS_SESSION_INBOUND_REFUSE,
   };
-  if (wantsFastMode(settings.modelParameters)) {
-    value[CLAUDE_FAST_MODE_PARAMETER_ID] = true;
+  const fastMode = chosenFastMode(settings.modelParameters);
+  if (fastMode !== null) {
+    value[CLAUDE_FAST_MODE_PARAMETER_ID] = fastMode;
   }
   const language = settings.replyLanguage?.trim();
   if (language) {

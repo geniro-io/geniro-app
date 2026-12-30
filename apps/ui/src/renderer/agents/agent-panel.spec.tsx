@@ -35,7 +35,44 @@ const silent = (): unknown =>
 
 const openRoot = mountRoots();
 
-async function open(): Promise<{
+/** Grace, whose commits carry an address of her own. */
+const GRACE: SavedAgentWire = {
+  ...wire('g1'),
+  id: 'grace',
+  agent: {
+    name: 'Grace',
+    agent: 'claude',
+    approval: 'auto',
+    commitEmail: 'grace@example.com',
+  },
+};
+
+async function typeIn(
+  field: HTMLInputElement | HTMLTextAreaElement,
+  text: string,
+): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(field) as object,
+      'value',
+    )!.set!.call(field, text);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+const commitEmail = (): HTMLInputElement =>
+  document.querySelector<HTMLInputElement>('#agent-commit-email')!;
+
+async function open({
+  first = wire('h1'),
+  base = null,
+  view = 'instructions',
+}: {
+  first?: SavedAgentWire;
+  base?: SavedAgentWire | null;
+  /** The page inside the panel; null stays on the panel itself. */
+  view?: string | null;
+} = {}): Promise<{
   save: ReturnType<typeof vi.fn>;
   leave: () => Promise<boolean>;
   redraw: (next: SavedAgentWire) => Promise<void>;
@@ -61,7 +98,7 @@ async function open(): Promise<{
           apis={apis}
           client={null}
           wire={next}
-          base={null}
+          base={base}
           projects={[]}
           active
           fullScreen={false}
@@ -77,10 +114,12 @@ async function open(): Promise<{
       );
     });
   };
-  await redraw(wire('h1'));
-  await act(async () => {
-    document.querySelector<HTMLElement>('[data-view="instructions"]')!.click();
-  });
+  await redraw(first);
+  if (view !== null) {
+    await act(async () => {
+      document.querySelector<HTMLElement>(`[data-view="${view}"]`)!.click();
+    });
+  }
   const field = (): HTMLTextAreaElement =>
     document.querySelector<HTMLTextAreaElement>('#member-instructions')!;
   return {
@@ -94,15 +133,7 @@ async function open(): Promise<{
       });
       return written;
     },
-    type: async (text) => {
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(
-          HTMLTextAreaElement.prototype,
-          'value',
-        )!.set!.call(field(), text);
-        field().dispatchEvent(new Event('input', { bubbles: true }));
-      });
-    },
+    type: (text) => typeIn(field(), text),
   };
 }
 
@@ -157,5 +188,58 @@ describe('an agent’s panel', () => {
     await redraw(wire('h9', 'Written in another window.'));
 
     expect(field().value).toBe('Half a sent');
+  });
+
+  it('saves the email on commits typed in the panel itself, trimmed, and drops it once emptied', async () => {
+    const { save, leave } = await open({ view: null });
+
+    await typeIn(commitEmail(), '  rosa@example.com ');
+    await leave();
+    expect(save.mock.lastCall?.[0].saveSavedAgentDto.agent).toMatchObject({
+      commitEmail: 'rosa@example.com',
+    });
+
+    await typeIn(commitEmail(), '');
+    await leave();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.lastCall?.[0].saveSavedAgentDto.agent).not.toHaveProperty(
+      'commitEmail',
+    );
+  });
+
+  it('has its reset in place, off, before the first difference is typed, so the foot of the panel never grows under the field', async () => {
+    const { leave } = await open({
+      first: { ...wire('h1'), basedOn: 'grace', changes: {} },
+      base: GRACE,
+      view: null,
+    });
+    const reset = (): HTMLButtonElement =>
+      document.querySelector<HTMLButtonElement>(
+        '[data-slot="side-sheet-footer"] button',
+      )!;
+    expect(reset().disabled).toBe(true);
+
+    await typeIn(commitEmail(), 'not an address');
+    await leave();
+    expect(reset().disabled).toBe(false);
+  });
+
+  it('keeps the email of the agent it follows apart from its own, and goes back to it once emptied', async () => {
+    const { save, leave } = await open({
+      first: {
+        ...wire('h1'),
+        basedOn: 'grace',
+        changes: { commitEmail: 'rosa@example.com' },
+      },
+      base: GRACE,
+      view: null,
+    });
+    expect(commitEmail().value).toBe('rosa@example.com');
+
+    await typeIn(commitEmail(), '');
+    expect(commitEmail().value).toBe('');
+    expect(commitEmail().placeholder).toBe('grace@example.com');
+    await leave();
+    expect(save.mock.lastCall?.[0].saveSavedAgentDto.changes).toEqual({});
   });
 });

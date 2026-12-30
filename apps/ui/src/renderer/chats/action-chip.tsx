@@ -114,6 +114,10 @@ export function ActionGlyph({
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }
 
+/** The label is never cut: past the line's width it wraps and the chip grows with it. */
+const WHOLE_LABEL_CLASS =
+  'h-auto min-h-[24px] max-w-full py-[3px] text-left whitespace-normal max-sm:in-data-[slot=composer-line]:h-auto max-sm:in-data-[slot=composer-line]:min-h-[32px]';
+
 /** One agent-published button: a chip on the composer shelf, a `Button` on its own card. */
 export function ActionChip({
   action,
@@ -162,7 +166,8 @@ export function ActionChip({
   }
   const className = cn(
     SHELF_ACTION_CLASS,
-    'shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+    'cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+    WHOLE_LABEL_CLASS,
     busy && 'cursor-default',
   );
   // At rest the folded chip reads as the buttons' bolt: the kind glyphs repeat
@@ -170,8 +175,12 @@ export function ActionChip({
   // its own glyph, so a failure stays on the row.
   const resting = !busy && phase?.kind !== 'done' && phase?.kind !== 'error';
   const face = (
-    <>
-      <span className={cn('contents', resting && SHELF_WIDE_ONLY_CLASS)}>
+    <span className="flex min-w-0 items-start gap-[5px]">
+      <span
+        className={cn(
+          'flex h-lh shrink-0 items-center',
+          resting && SHELF_WIDE_ONLY_CLASS,
+        )}>
         <ActionGlyph action={action} phase={phase} />
       </span>
       {resting ? (
@@ -181,20 +190,18 @@ export function ActionChip({
           className={cn('size-3.5 shrink-0', SHELF_COMPACT_ONLY_CLASS)}
         />
       ) : null}
-      <span
-        className={cn('flex min-w-0 items-center gap-1.5', SHELF_LABEL_CLASS)}>
-        <span className="max-w-32 min-w-0 truncate font-medium">
-          {label ?? action.label}
-        </span>
+      <span className={cn('min-w-0 wrap-anywhere', SHELF_LABEL_CLASS)}>
+        {label ?? action.label}
         {action.publisher.agentLabel === undefined ? null : (
-          <span
-            data-slot="action-agent"
-            className="max-w-24 min-w-0 truncate text-muted-foreground">
-            · {action.publisher.agentLabel}
-          </span>
+          <>
+            {' '}
+            <span data-slot="action-agent" className="text-muted-foreground">
+              {`·\u00a0${action.publisher.agentLabel}`}
+            </span>
+          </>
         )}
       </span>
-    </>
+    </span>
   );
   const wide = (
     <button {...press} className={className}>
@@ -309,7 +316,7 @@ export function ActionRow({
         }}>
         <ActionGlyph action={action} phase={phase} />
         <span className="flex min-w-0 flex-col">
-          <span className="truncate font-medium">{action.label}</span>
+          <span className="font-medium wrap-anywhere">{action.label}</span>
           {action.publisher.agentLabel === undefined ? null : (
             <span className="truncate text-muted-foreground">
               From {action.publisher.agentLabel}
@@ -374,7 +381,9 @@ export function ActionOverflow({
           ) : (
             <Zap aria-hidden="true" className="size-3.5 shrink-0" />
           )}
-          <span className="font-medium tabular-nums">{actions.length}</span>
+          <span className="font-medium tabular-nums">
+            {actions.length} actions
+          </span>
         </>
       }>
       {actions.map((action) => (
@@ -413,9 +422,9 @@ function announcementOf(
 }
 
 /**
- * The run's agent-published buttons on the composer shelf, set off from the
- * readings by a divider: a lone button is its own chip, several are one chip
- * with their count and the list behind it.
+ * The run's agent-published buttons, on a line of their own over the composer
+ * shelf: a lone button is its own chip, several are one chip with their count
+ * and the list behind it.
  */
 export function ChatActionChips({
   actions,
@@ -437,7 +446,7 @@ export function ChatActionChips({
       role="group"
       aria-label="Chat actions"
       data-slot="chat-actions"
-      className="flex min-w-min items-center gap-1.5 border-l border-border pl-1.5">
+      className="flex min-w-0 items-center">
       {actions.length === 1 ? (
         <ActionChip
           action={first}

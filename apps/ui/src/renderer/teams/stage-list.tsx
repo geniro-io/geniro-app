@@ -29,7 +29,7 @@ const OWNERS =
   'flex max-w-[55%] min-w-0 items-center gap-[8px] text-muted-foreground @min-[900px]/team:w-[160px] @min-[900px]/team:shrink-0';
 const OWNER_WORDS = 'min-w-0 truncate max-sm:hidden @max-[900px]/team:hidden';
 const STAGE_LINE =
-  'line-clamp-1 leading-[18px] wrap-anywhere text-muted-foreground max-sm:line-clamp-2 max-sm:text-[13px]';
+  'leading-[18px] wrap-anywhere text-muted-foreground max-sm:text-[13px]';
 
 /** "Ada", "Linus, Margaret", "Tomas +2". */
 function ownerWords(names: readonly string[]): string {
@@ -361,7 +361,10 @@ export function StageList({
                   <span
                     id={goalId}
                     data-slot="stage-line"
-                    className={STAGE_LINE}>
+                    className={cn(
+                      STAGE_LINE,
+                      'line-clamp-1 max-sm:line-clamp-2',
+                    )}>
                     {goal}
                   </span>
                 )}

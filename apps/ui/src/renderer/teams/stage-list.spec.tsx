@@ -175,6 +175,27 @@ describe('StageList', () => {
     ]);
   });
 
+  it('cuts a long goal but never what is wrong or what follows, which a phone would otherwise lose mid-sentence', () => {
+    draw(FORKED, false, {
+      warningStageIds: new Set(['build']),
+      problems: new Map([
+        [
+          'fix',
+          { code: 'STAGE_TITLE_TOO_LONG', message: 'The title is too long' },
+        ],
+      ]),
+    });
+
+    const cut = rows().map((row) =>
+      [...row.querySelectorAll('[data-slot="stage-line"]')].map((line) =>
+        [...line.classList].some((name) =>
+          /(^|:)(line-clamp-|truncate$)/.test(name),
+        ),
+      ),
+    );
+    expect(cut).toEqual([[true, false], [true, false], [true, false], [true]]);
+  });
+
   it('tells a screen reader the goal, what follows it and every agent', () => {
     draw(FORKED);
 

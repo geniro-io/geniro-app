@@ -4990,6 +4990,7 @@ describe('Chats transcript auto-scroll', () => {
         container: HTMLElement,
         readTo: (seq: number) => Promise<void>,
         viewTop: (seq: number) => number,
+        comes: (item: ChatItem) => Promise<void>,
       ) => Promise<void>,
     ): Promise<void> => {
       api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 2 }]);
@@ -4997,7 +4998,7 @@ describe('Chats transcript auto-scroll', () => {
         [1, 2, 3, 4, 5, 6].map((seq) => msg(seq, 'assistant', `row ${seq}`)),
       );
       await withResizeObserverStub(async (resize) => {
-        const { client, emitRunStatus } = makeClient();
+        const { client, emitItem, emitRunStatus } = makeClient();
         const container = await mount(client);
         await showUnread(container, 'My chat');
         vi.mocked(document.hasFocus).mockReturnValue(false);
@@ -5006,6 +5007,7 @@ describe('Chats transcript auto-scroll', () => {
         wireScroller(scroller, state);
         await withLayoutModel(container, scroller, state, async (viewTop) => {
           expect(rowAfterLine(container)).toContain('row 3');
+          scrollToCalls().mockClear();
           await body(
             container,
             async (seq) => {
@@ -5019,6 +5021,12 @@ describe('Chats transcript auto-scroll', () => {
               await resize();
             },
             viewTop,
+            async (item) => {
+              await act(async () => {
+                emitItem(item);
+              });
+              await resize();
+            },
           );
         });
       });
@@ -5063,7 +5071,35 @@ describe('Chats transcript auto-scroll', () => {
         expect(newMessagesLine(container)).toBeNull();
         expect(viewTop(2)).toBe(second);
         expect(viewTop(3)).toBe(third - 44);
+        expect(scrollToCalls()).not.toHaveBeenCalled();
       });
+    });
+
+    it('keeps a reader the opening left at the line where they are when another device reads on past their screen', async () => {
+      await whileReadElsewhere(120, async (container, readTo, viewTop) => {
+        const before = viewTop(3);
+
+        await readTo(5);
+
+        expect(rowAfterLine(container)).toContain('row 6');
+        expect(viewTop(3)).toBe(before);
+        expect(scrollToCalls()).not.toHaveBeenCalled();
+      });
+    });
+
+    it('stays at the line when the reader’s own message comes from another device', async () => {
+      await whileReadElsewhere(
+        192,
+        async (container, _readTo, viewTop, comes) => {
+          const before = viewTop(3);
+
+          await comes(msg(7, 'user', 'sent from the Mac'));
+
+          expect(newMessagesLine(container)).toBeNull();
+          expect(viewTop(3)).toBe(before);
+          expect(scrollToCalls()).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it('puts a reader who was above the tail exactly back when a tab shown again lays the scroller out collapsed first and at its size later, whatever came meanwhile', async () => {

@@ -347,10 +347,14 @@ export function useNewMessagesLine({
   const catchingUpRef = useRef(catchingUp);
   catchingUpRef.current = catchingUp;
   landingSettledRef.current = settled;
+  /** Moves where "new" starts under a reader who stays where they are, so a landing that still held the line is over. */
   const moveNewFrom = useLatestCallback((seq: number, flat = false): void => {
     const scroller = transcriptEndRef.current?.parentElement;
     placeRef.current =
       settlingRef.current ?? (scroller ? readReadingPlace(scroller) : null);
+    if (landingHeldRef.current !== null) {
+      letGoOfLanding(settled);
+    }
     setReadFrom((held) => {
       const opening = readOpeningRef.current.opening;
       return {
@@ -495,15 +499,12 @@ export function useNewMessagesLine({
    * Another device read further than this window did: "new" starts past what
    * it read, however late the news lands. A line taken from above the view to a
    * place in it is drawn there without room of its own, so no row on screen
-   * moves, and an opening's landing, which would scroll to it, is over.
+   * moves.
    */
   const followOtherDevice = useLatestCallback((seq: number): void => {
     const scroller = transcriptEndRef.current?.parentElement;
     const inView =
       settled && !!scroller && lastSeqOnScreen(scroller, items) > seq;
-    if (inView && landingHeldRef.current !== null) {
-      letGoOfLanding(true);
-    }
     moveNewFrom(seq, inView && (newMessagesLineOffset(scroller) ?? 0) < 0);
   }, []);
   useEffect(() => {

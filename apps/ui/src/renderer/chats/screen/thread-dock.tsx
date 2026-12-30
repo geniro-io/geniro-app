@@ -1,9 +1,8 @@
-import { ArrowUp, Square } from 'lucide-react';
+import { ArrowUp } from 'lucide-react';
 
 import { Button } from '../../components/ui/button';
 import { hasEscapeLayer } from '../../components/ui/escape-layers';
 import { PHONE_TOUCH_REACH_CLASS } from '../../components/ui/touch-reach';
-import { cn } from '../../components/ui/utils';
 import { ArchivedBar } from '../archived-bar';
 import { DOCK_COLUMN_GUTTER } from '../chat-column';
 import { ComposerAddButton } from '../composer-add-button';
@@ -18,7 +17,12 @@ import { MessageComposer } from '../message-composer';
 import { withModelParameter } from '../model-parameters';
 import { awaitingKindOf } from '../pinned-requests';
 import { RunMemberChip } from '../run-member-chip';
-import { QueueButton, SendButton } from '../send-button';
+import {
+  QueueButton,
+  SendButton,
+  STOP_BUTTON_CLASS,
+  StopGlyph,
+} from '../send-button';
 import { SkillMenu } from '../skill-menu';
 import { isTeamThread } from '../thread-row-parts';
 import { WhoChip } from '../who-chip';
@@ -332,14 +336,11 @@ export function ThreadDock({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className={cn(
-                    'size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive',
-                    PHONE_TOUCH_REACH_CLASS,
-                  )}
+                  className={STOP_BUTTON_CLASS}
                   aria-label="Stop"
                   title="Stop the current turn"
                   onClick={() => void cancel()}>
-                  <Square className="size-[12px] shrink-0 fill-current" />
+                  <StopGlyph />
                 </Button>
               ) : null
             }>

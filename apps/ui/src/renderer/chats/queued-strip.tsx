@@ -42,6 +42,10 @@ export interface QueuedStripMessage {
   firstSent?: true;
 }
 
+/** `QueueSummary`'s `flowingNote` over a queue that only its open editor holds. */
+export const DUE_ONCE_EDITED_NOTE =
+  'the next goes out as soon as you save or cancel your edit';
+
 /** `postingIds` for a caller that never reports one — one instance, not one per render. */
 const NONE_POSTING: ReadonlySet<string> = new Set();
 
@@ -91,6 +95,7 @@ export function QueuedStrip({
   onReorder,
   onSteer,
   advancing = true,
+  dueOnceEdited = false,
   awaitsAnswer = false,
   postingIds = NONE_POSTING,
   failedId = null,
@@ -170,6 +175,8 @@ export function QueuedStrip({
    * caller whose queue moves on a schedule of its own.
    */
   advancing?: boolean;
+  /** The head's turn came while its editor was open: closing the editor sends it. */
+  dueOnceEdited?: boolean;
   /** A card waits on the user: the head goes out after its answer, turn running or not. */
   awaitsAnswer?: boolean;
   /**
@@ -396,9 +403,11 @@ export function QueuedStrip({
                 <span className="flex items-center gap-1.5">
                   <Clock aria-hidden="true" className="size-3 shrink-0" />
                   Editing message {position} —{' '}
-                  {paused || !goesByItself(message)
+                  {rowWaits
                     ? 'it waits for you to send it'
-                    : 'it waits while you edit'}
+                    : dueOnceEdited && isHead
+                      ? 'sends on Save or Cancel'
+                      : 'it waits while you edit'}
                 </span>
                 <div ref={editorRef} className="flex flex-col gap-2">
                   <FieldDictationNotice view={voice} />

@@ -12,6 +12,7 @@ import {
 } from './queued-message-store';
 import type { QueuedStripMessage } from './queued-strip';
 import { sendFailureOf } from './send-failure';
+import { useHeldQueues } from './use-held-queues';
 import { FIRST_WORDING_SENT } from './use-message-queue';
 
 /** Which call a message is addressed to. */
@@ -98,6 +99,8 @@ export interface CallMessageQueues {
   togglePause: (target: CallTarget) => void;
   /** Keep a message in the queue while its editor is open; the answer releases it. */
   holdForEditor: (target: CallTarget, id: string) => () => void;
+  /** Whether the next message was already due, so closing its editor sends it. */
+  dueOnceEdited: (target: CallTarget) => boolean;
   /** The field has taken the returned message back, or the user dropped it. */
   clearReturned: (target: CallTarget) => void;
   /** Drop every queue of a thread that no longer exists. */
@@ -245,7 +248,7 @@ export function useCallMessageQueues(
   const forceRequested = useRef(new Map<string, string>());
   const openEditors = useRef(new Set<{ id: string }>());
   /** The calls whose next message was due while its editor was open. */
-  const heldByEditor = useRef(new Set<string>());
+  const heldByEditor = useHeldQueues();
 
   // `change` runs twice, on this window's copy and on the stored one, so it
   // makes no id of its own.
@@ -301,7 +304,7 @@ export function useCallMessageQueues(
             return;
           }
           if ([...openEditors.current].some(({ id }) => id === head.id)) {
-            heldByEditor.current.add(key);
+            heldByEditor.hold(key, true);
             return;
           }
           const { lostImages: _lost, ...message } = head;
@@ -467,12 +470,17 @@ export function useCallMessageQueues(
       openEditors.current.add(editor);
       return () => {
         openEditors.current.delete(editor);
-        if (heldByEditor.current.delete(keyOf(target))) {
+        if (heldByEditor.hold(keyOf(target), false)) {
           void run(target, null);
         }
       };
     },
     [run],
+  );
+
+  const dueOnceEdited = useLatestCallback(
+    (target: CallTarget): boolean => heldByEditor.shown.has(keyOf(target)),
+    [heldByEditor.shown],
   );
 
   const remove = useLatestCallback(
@@ -549,6 +557,7 @@ export function useCallMessageQueues(
       reorder,
       togglePause,
       holdForEditor,
+      dueOnceEdited,
       clearReturned,
       forgetRun,
     }),
@@ -562,6 +571,7 @@ export function useCallMessageQueues(
       reorder,
       togglePause,
       holdForEditor,
+      dueOnceEdited,
       clearReturned,
       forgetRun,
     ],

@@ -19718,9 +19718,9 @@ describe('Chats queued messages', () => {
         ([sent]) =>
           (sent as { sendMessageDto: { text: string } }).sendMessageDto.text,
       );
-    const editFirstOfTwo = async () => {
+    const startEditingFirstOfTwo = async () => {
       api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'sent'));
-      const { client, emitItem } = makeClient();
+      const { client, emitItem, emitRunStatus } = makeClient();
       const container = await mount(client);
       await clickRun(container, 'My chat');
       await type(container, 'first');
@@ -19729,9 +19729,19 @@ describe('Chats queued messages', () => {
       await clickButton(container, 'Queue');
       await clickButton(container, 'Edit queued message 1');
       await rewrite(container, 'first, reworded');
-      await act(async () => {
-        emitItem(terminal(5));
-      });
+      return {
+        container,
+        endTurn: () => act(async () => emitItem(terminal(5))),
+        stopTurn: () =>
+          act(async () => {
+            emitItem(cancelled(5));
+            emitRunStatus({ runId: 'r1', status: 'cancelled' });
+          }),
+      };
+    };
+    const editFirstOfTwo = async (): Promise<HTMLElement> => {
+      const { container, endTurn } = await startEditingFirstOfTwo();
+      await endTurn();
       return container;
     };
 
@@ -19743,6 +19753,27 @@ describe('Chats queued messages', () => {
 
       await pressInEditor(container, 'Save');
       expect(sentTexts()).toEqual(['first, reworded']);
+    });
+
+    it('says that closing the editor sends the message, only once it would', async () => {
+      const { container, endTurn } = await startEditingFirstOfTwo();
+      expect(queueText(container)).toContain('it waits while you edit');
+      expect(queueText(container)).toContain('when this turn ends');
+
+      await endTurn();
+      expect(queueText(container)).toContain('sends on Save or Cancel');
+      expect(queueText(container)).toContain('as soon as you save or cancel');
+      expect(queueText(container)).not.toContain('waits for you to send it');
+    });
+
+    it('says the message waits for a press once the turn is stopped, and Save sends nothing', async () => {
+      const { container, stopTurn } = await startEditingFirstOfTwo();
+      await stopTurn();
+      expect(queueText(container)).toContain('it waits for you to send it');
+      expect(queueText(container)).not.toContain('Save or Cancel');
+
+      await pressInEditor(container, 'Save');
+      expect(sentTexts()).toEqual([]);
     });
 
     it('sends the message as it was once the edit is cancelled after the turn ended', async () => {

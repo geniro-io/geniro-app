@@ -24,6 +24,7 @@ import {
   type RestoredQueueState,
   writeStoredQueueState,
 } from './queued-message-store';
+import { useHeldQueues } from './use-held-queues';
 
 /**
  * Backoff for a queued send that hits RUN_BUSY. The run's terminal item is
@@ -563,7 +564,7 @@ export function useMessageQueue({
     (runId: string, status: RunDto['status'] | null): boolean => {
       stoppingRef.current.delete(runId);
       refusedByTurnRef.current.delete(runId);
-      heldByEditorRef.current.delete(runId);
+      holdForEditor(runId, false);
       settlesRef.current.set(runId, (settlesRef.current.get(runId) ?? 0) + 1);
       return settleReleasesQueue(status) || owedAfterStop(runId);
     },
@@ -667,7 +668,11 @@ export function useMessageQueue({
   const [editingId, showEditing] = useState<string | null>(null);
   const editingRef = useRef<string | null>(null);
   /** Runs whose next message was due while its editor was open: it goes once that closes. */
-  const heldByEditorRef = useRef<Set<string>>(new Set());
+  const {
+    now: heldByEditorRef,
+    shown: heldByEditor,
+    hold: holdForEditor,
+  } = useHeldQueues();
   const setEditingId = useLatestCallback((id: string | null): void => {
     editingRef.current = id;
     showEditing(id);
@@ -676,7 +681,7 @@ export function useMessageQueue({
     }
     const { activeRunId, agentBusy } = handlersRef.current;
     for (const runId of [...heldByEditorRef.current]) {
-      heldByEditorRef.current.delete(runId);
+      holdForEditor(runId, false);
       if (runId !== activeRunId()) {
         void goOnIfSettled(runId);
       } else if (agentBusy?.() !== true) {
@@ -736,7 +741,7 @@ export function useMessageQueue({
         return;
       }
       if (next.id === editingRef.current) {
-        heldByEditorRef.current.add(runId);
+        holdForEditor(runId, true);
         return;
       }
       // The pause, gated HERE rather than at every place a drain is fired from —
@@ -780,7 +785,7 @@ export function useMessageQueue({
             return;
           }
           if (current.id === editingRef.current) {
-            heldByEditorRef.current.add(runId);
+            holdForEditor(runId, true);
             return;
           }
           const signInChanges = signInChangesRef.current;
@@ -1311,6 +1316,7 @@ export function useMessageQueue({
     leaveShown,
     editingId,
     setEditingId,
+    heldByEditor,
     edit,
     remove,
     forgetRun,

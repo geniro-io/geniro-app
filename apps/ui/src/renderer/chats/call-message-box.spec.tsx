@@ -692,6 +692,16 @@ describe('messaging a call’s callee directly', () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(editor()?.value).toBe('second, reworded');
+    expect(
+      container.querySelector('[data-slot="queued-rows"]')!.textContent,
+    ).toContain('sends on Save or Cancel');
+    expect(
+      container
+        .querySelector('[data-slot="queue-summary"]')!
+        .getAttribute('title'),
+    ).toBe(
+      '1 message queued — the next goes out as soon as you save or cancel your edit',
+    );
 
     act(() =>
       [...container.querySelectorAll('button')]

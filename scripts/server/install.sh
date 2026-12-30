@@ -184,13 +184,20 @@ undo() {
 }
 trap undo EXIT
 
-# The service itself says when no agent works, and starts none after that.
+# The service itself says when no agent works, and starts none after that. While
+# it runs, only its own yes counts as one.
 make_way() {
   tries=${GENIRO_INSTALL_TRIES:-300}
-  while [ "$tries" -gt 0 ]; do
+  until=$(($(date +%s) + 300))
+  while [ "$tries" -gt 0 ] && [ "$(date +%s)" -lt "$until" ]; do
     code=0
     as_user "$target/current/bin/geniro" give-way >/dev/null 2>&1 || code=$?
-    [ "$code" = 75 ] || return 0
+    if [ "$code" = 0 ]; then
+      return 0
+    fi
+    if [ "$code" != 75 ] && ! as_root systemctl is-active --quiet geniro; then
+      return 0
+    fi
     tries=$((tries - 1))
     sleep 1
   done
@@ -199,6 +206,10 @@ make_way() {
 if [ -n "${GENIRO_MAKE_WAY:-}" ] && [ -n "$previous" ] && ! make_way; then
   confirmed=yes
   as_root rm -rf "$next"
+  if [ "$code" != 75 ]; then
+    echo "error: Geniro on this server did not say whether an agent works, so it was left running and $version was not installed." >&2
+    exit 1
+  fi
   echo "An agent works here, so Geniro $version was not installed now." >&2
   exit 75
 fi

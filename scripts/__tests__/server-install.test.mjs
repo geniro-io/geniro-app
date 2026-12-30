@@ -44,6 +44,7 @@ echo "$2" >> "$MACHINE/loaded"`,
     echo "$1 $(cat "$package/VERSION")" >> "$MACHINE/starts"
     grep -q migrates "$package/behaviour" && echo 2 > "$MACHINE/data" || true ;;
   stop) rm -f "$MACHINE/running" ;;
+  is-active) [ -e "$MACHINE/running" ] ;;
   enable) echo "$*" >> "$MACHINE/enabled" ;;
 esac`,
 };
@@ -53,6 +54,7 @@ const GENIRO = `[ "$(cat "$(dirname "$0")/../behaviour")" != dead ] || exit 1
 case "$1" in
   data-version) cat "$MACHINE/data" ;;
   give-way)
+    [ ! -e "$MACHINE/mute" ] || { echo "Geniro does not answer" >&2; exit 1; }
     left=$(cat "$MACHINE/turns" 2>/dev/null || echo 0)
     [ "$left" = 0 ] || { echo $((left - 1)) > "$MACHINE/turns"; exit 75; }
     echo "gave way $(cat "$(dirname "$0")/../VERSION")" >> "$MACHINE/starts" ;;
@@ -210,6 +212,9 @@ exec "$next/install.sh"`,
     },
     /** An agent works for the next `asks` times the service is asked to make way. */
     work: (asks) => writeFileSync(join(dir, 'turns'), String(asks)),
+    /** The service says nothing when it is asked to make way. */
+    mute: () => writeFileSync(join(dir, 'mute'), ''),
+    stop: () => rmSync(join(dir, 'running')),
     refuseKeys: () => writeFileSync(join(dir, 'no-way-in'), ''),
     /** An Ubuntu that stops the sandbox until a profile for it is loaded. */
     restrictSandbox: () => {
@@ -425,6 +430,33 @@ describe('an update its Mac asked for', () => {
     assert.equal(box.current(), '1.0.0');
     assert.equal(box.kept(), 1);
     assert.deepEqual(box.starts(), ['restart 1.0.0']);
+  });
+
+  it('leaves a version alone that runs and does not say whether an agent works', () => {
+    const box = updated();
+    box.pack('2.0.0', 'healthy');
+    box.mute();
+    const { status, answer } = box.update('2.0.0');
+
+    assert.equal(status, 1);
+    assert.equal(answer.state, 'failed');
+    assert.match(answer.problem, /did not say whether an agent works/);
+    assert.equal(box.current(), '1.0.0');
+    assert.equal(box.runs(), '1.0.0');
+    assert.equal(box.kept(), 1);
+    assert.deepEqual(box.starts(), ['restart 1.0.0']);
+  });
+
+  it('asks nobody to make way where the version before does not run', () => {
+    const box = updated();
+    box.pack('2.0.0', 'healthy');
+    box.mute();
+    box.stop();
+    const { status, answer, said } = box.update('2.0.0');
+
+    assert.equal(status, 0, said);
+    assert.equal(answer.state, 'done');
+    assert.equal(box.runs(), '2.0.0');
   });
 
   it('puts the version before back when the new one does not start, and says why', () => {

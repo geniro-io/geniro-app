@@ -1,17 +1,63 @@
+import { takesTyping } from '../use-soft-keyboard-open';
+
+const NAVIGATION_KEYS = new Set([
+  'Tab',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+]);
+
 let pointerLast = false;
+let keyHeldInField = false;
+
+function setKeyboardNavigation(on: boolean): void {
+  document.documentElement.toggleAttribute('data-keyboard-nav', on);
+}
 
 if (typeof document !== 'undefined') {
   document.addEventListener(
     'pointerdown',
     () => {
       pointerLast = true;
+      keyHeldInField = false;
+      setKeyboardNavigation(false);
     },
     true,
   );
   document.addEventListener(
     'keydown',
-    () => {
+    (event) => {
       pointerLast = false;
+      const navigates =
+        NAVIGATION_KEYS.has(event.key) && !event.metaKey && !event.ctrlKey;
+      keyHeldInField =
+        navigates &&
+        takesTyping(event.target instanceof Element ? event.target : null);
+      if (navigates && !keyHeldInField) {
+        setKeyboardNavigation(true);
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    'keyup',
+    () => {
+      keyHeldInField = false;
+    },
+    true,
+  );
+  // In a field these keys move the caret or take a suggestion, so there only one that moves the focus navigates.
+  document.addEventListener(
+    'focusin',
+    () => {
+      if (keyHeldInField) {
+        setKeyboardNavigation(true);
+      }
     },
     true,
   );

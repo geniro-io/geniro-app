@@ -1632,6 +1632,30 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     expect(left).toBe(80);
   });
 
+  it('listens to the wheel only while the row scrolls, or every scroll of an open panel waits for the page', () => {
+    const wheelListeners = (): number =>
+      vi
+        .mocked(HTMLElement.prototype.addEventListener)
+        .mock.calls.filter(
+          ([type, , options]) =>
+            type === 'wheel' &&
+            typeof options === 'object' &&
+            options.passive === false,
+        ).length;
+    vi.spyOn(HTMLElement.prototype, 'addEventListener');
+
+    mount(<ComposerShelf>{item('changes', 100, 50)}</ComposerShelf>);
+    expect(wheelListeners()).toBe(0);
+
+    mount(
+      <ComposerShelf>
+        {item('changes', 300, 250)}
+        {item('project', 300, 250)}
+      </ComposerShelf>,
+    );
+    expect(wheelListeners()).toBe(1);
+  });
+
   it('leaves the wheel to a chip’s open panel over the scrolled row', async () => {
     const el = mount(
       <ComposerShelf>

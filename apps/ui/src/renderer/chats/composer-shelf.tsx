@@ -1233,10 +1233,8 @@ export function TaskListChip({
       // bound of its own — three agents' blocks stack past the top of the
       // window otherwise. Flat, the single block already bounds itself and a
       // second scroller over it would be one nested inside another.
-      panelClassName={cn(
-        'w-[20rem]',
-        groups && 'max-h-[26rem] overflow-y-auto',
-      )}
+      panelClassName={cn('w-[20rem]', groups && 'max-h-[26rem]')}
+      contentScrolls
       trigger={
         <>
           <TaskIcon className="size-3.5" />
@@ -1266,7 +1264,11 @@ export function TaskListChip({
           {groups === undefined ? (
             <TaskScrollRows tasks={tasks} live={live} />
           ) : (
-            <TaskGroupRows groups={groups} live={live} />
+            <div
+              data-slot="task-groups-scroller"
+              className="-mx-2.5 min-h-0 overflow-y-auto px-2.5">
+              <TaskGroupRows groups={groups} live={live} />
+            </div>
           )}
         </>
       )}

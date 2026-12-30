@@ -699,6 +699,33 @@ describe('ChangesReviewDialog — thousands of files', () => {
     },
   );
 
+  it('keeps the phone press box of a line’s + inside its own line, short of the code', async () => {
+    stubViewport(true);
+    await mount(screen({ changes: [listed(0)] }));
+    await comesNear([...watched.keys()].at(-1)!);
+    await press(
+      document.querySelector<HTMLElement>('[data-slot="review-file-row"]')!,
+    );
+
+    const pluses = [
+      ...document.querySelectorAll('[data-slot="review-line-add"]'),
+    ];
+    expect(pluses.length).toBeGreaterThan(1);
+    for (const plus of pluses) {
+      expect(
+        plus.className
+          .split(/\s+/)
+          .filter((name) => name.startsWith('max-sm:after:'))
+          .toSorted(),
+      ).toEqual([
+        'max-sm:after:absolute',
+        'max-sm:after:inset-y-0',
+        'max-sm:after:right-0',
+        'max-sm:after:w-touch',
+      ]);
+    }
+  });
+
   it('lists the changes again by itself for a file that changed before it was read, and once only', async () => {
     getChangeTexts.mockImplementation(async ({ files }) =>
       files.map(({ path, status }) => ({ path, status, unread: 'changed' })),

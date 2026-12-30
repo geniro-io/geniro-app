@@ -26,7 +26,7 @@ import { Button } from '../components/ui/button';
 import { languageForPath } from '../components/ui/code-language';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
-import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
+import { PHONE_TOUCH_REACH_LINE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { DIFF_ROW_LIMIT } from './diff-view';
 import { foldOnPress } from './fold-press';
@@ -1185,7 +1185,7 @@ function FileBody({
         aria-label={`Add a comment on ${side} line ${line}`}
         title="Add a comment — Shift-click another line to cover a range"
         className={cn(
-          PHONE_TOUCH_REACH_CLASS,
+          PHONE_TOUCH_REACH_LINE_CLASS,
           'absolute top-[0.625rem] -left-[6px] z-[1] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
           shown && 'opacity-100',
         )}

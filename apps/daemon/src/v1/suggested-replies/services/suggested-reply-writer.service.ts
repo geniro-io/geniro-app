@@ -78,7 +78,7 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     this.vocabulary.onChanged(() => this.review());
   }
 
-  /** Told each time {@link status} answers something else. */
+  /** Told each time {@link status} answers something else, or the settings themselves change. */
   onStatusChanged(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -137,7 +137,13 @@ export class SuggestedReplyWriterService implements OnModuleInit {
     }
     return this.signIns.isSignedOut(speaker.agent, speaker.configDir)
       ? 'signed_out'
-      : { agent: speaker.agent, model, configDir: speaker.configDir };
+      : {
+          agent: speaker.agent,
+          model,
+          effort: null,
+          modelParameters: {},
+          configDir: speaker.configDir,
+        };
   }
 
   /** Whether this writer failed so recently that it is left alone for now. */
@@ -311,7 +317,7 @@ export class SuggestedReplyWriterService implements OnModuleInit {
   }
 
   private review(): void {
-    const now = JSON.stringify(this.status());
+    const now = JSON.stringify([this.status(), this.config.config]);
     if (now === this.announced) {
       return;
     }
@@ -326,11 +332,19 @@ function isInstalled(agent: AgentKind): boolean {
   return isExecutableOnPath(resolveAgentBinary(agent));
 }
 
-/** Equal for two writers only when they are the same CLI, model and account. */
+/** Equal for two writers only when they are the same CLI, model, run settings and account. */
 export function writerKey({
   agent,
   model,
+  effort,
+  modelParameters,
   configDir,
 }: SuggestedReplyWriter): string {
-  return [agent, model, configDir ?? ''].join('\u0000');
+  return [
+    agent,
+    model,
+    effort ?? '',
+    JSON.stringify(Object.entries(modelParameters).sort()),
+    configDir ?? '',
+  ].join('\u0000');
 }

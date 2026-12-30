@@ -50,6 +50,7 @@ let readProjectQueue: ReturnType<
 let taskListeners: ((event: TaskChangedEvent) => void)[];
 let projectListeners: ((event: ProjectsChangedEvent) => void)[];
 let reconnectListeners: (() => void)[];
+let retryQueue: (projectId: string) => void;
 let held: ReadonlyMap<string, ProjectQueueReading>[];
 let apis: DaemonApis;
 let client: DaemonClient;
@@ -74,15 +75,16 @@ const makeClient = (): DaemonClient =>
   }) as unknown as DaemonClient;
 
 function Figures({ ids }: { ids: string[] }): React.JSX.Element {
-  const queues = useProjectQueues(apis, client, ids);
+  const { queues, failures, retry } = useProjectQueues(apis, client, ids);
   held.push(queues);
+  retryQueue = retry;
   return (
     <p>
       {ids
         .map((id) => {
           const read = queues.get(id);
           return read === undefined
-            ? `${id}:-`
+            ? `${id}:${failures.get(id) ?? '-'}`
             : `${id}:${read.running}/${read.waiting}`;
         })
         .join(' ')}
@@ -144,7 +146,7 @@ async function mount(ids: string[]): Promise<HTMLDivElement> {
 describe('useProjectQueues', () => {
   it('reads each project’s queue and leaves out one that cannot be read', async () => {
     const el = await mount(['p-app', 'p-gone']);
-    expect(el.textContent).toBe('p-app:1/3 p-gone:-');
+    expect(el.textContent).toBe('p-app:1/3 p-gone:gone');
   });
 
   it('reads again once after a burst of one project’s task changes, that project only, and not for a text edit', async () => {
@@ -280,6 +282,35 @@ describe('useProjectQueues', () => {
     });
     await afterReread();
 
-    expect(el.textContent).toBe('p-app:-');
+    expect(el.textContent).toBe('p-app:gone');
+  });
+
+  it('says a queue could not be read while another project’s answer is still out, and reads that one alone on a retry', async () => {
+    readProjectQueue.mockImplementation(({ projectId }) =>
+      projectId === 'p-slow'
+        ? new Promise<ProjectQueueDto>(() => {})
+        : Promise.reject(new Error('boom')),
+    );
+    const el = await mount(['p-slow', 'p-app']);
+    expect(el.textContent).toBe('p-slow:- p-app:boom');
+
+    readProjectQueue.mockReset();
+    let answer: (read: ProjectQueueDto) => void = () => undefined;
+    readProjectQueue.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    act(() => {
+      retryQueue('p-app');
+    });
+    expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-app' }]]);
+    expect(el.textContent).toBe('p-slow:- p-app:-');
+
+    await act(async () => {
+      answer(queue('p-app', { waiting: 3 }));
+    });
+    await settle();
+    expect(el.textContent).toBe('p-slow:- p-app:0/3');
   });
 });

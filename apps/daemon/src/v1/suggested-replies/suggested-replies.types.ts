@@ -26,6 +26,10 @@ export const SuggestedRepliesConfigSchema = z.strictObject({
     .strictObject({
       agent: AgentKindSchema,
       model: z.string().min(1).max(200).nullable(),
+      effort: z.string().min(1).max(50).nullable().default(null),
+      modelParameters: z
+        .record(z.string().max(100), z.string().max(200))
+        .default({}),
       configDir: z
         .string()
         .min(1)
@@ -39,10 +43,12 @@ export type SuggestedRepliesConfig = z.infer<
   typeof SuggestedRepliesConfigSchema
 >;
 
-/** The one agent, model and profile a request runs as. */
+/** The one agent, model, run settings and profile a request runs as; a null effort is the CLI's own. */
 export interface SuggestedReplyWriter {
   agent: z.infer<typeof AgentKindSchema>;
   model: string;
+  effort: string | null;
+  modelParameters: Record<string, string>;
   configDir: string | null;
 }
 
@@ -101,6 +107,7 @@ export const SUGGESTED_REPLY_NONE_REASONS = [
   'unsupported_agent',
   'near_limit',
   'capped',
+  'busy',
   'resting',
   'low_chance',
   'nothing',

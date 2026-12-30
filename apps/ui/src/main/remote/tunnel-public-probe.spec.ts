@@ -106,9 +106,9 @@ describe('createPublicProbe', () => {
     expect(answersAsAuthority).toHaveBeenCalledTimes(2);
   });
 
-  it('says not yet while the name is not in DNS, without requesting the address', async () => {
+  it('says the name is unpublished while it is not in DNS, without requesting the address', async () => {
     const d = deps({ resolveAt: vi.fn(async () => 'missing' as const) });
-    expect(await createPublicProbe(d)(URL_A)).toBe('not-yet');
+    expect(await createPublicProbe(d)(URL_A)).toBe('unpublished');
     expect(d.reachesGateway).not.toHaveBeenCalled();
   });
 

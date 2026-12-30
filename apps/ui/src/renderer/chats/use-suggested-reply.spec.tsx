@@ -139,7 +139,9 @@ describe('useSuggestedReply', () => {
     set({ runId: 'r2' });
     await wait();
 
-    expect(suggestReply.mock.calls).toEqual([[{ runId: 'r2' }]]);
+    expect(suggestReply.mock.calls).toEqual([
+      [{ runId: 'r2' }, { signal: expect.any(AbortSignal) }],
+    ]);
   });
 
   it('drops an answer that comes after the agent went back to work, or in another thread', async () => {

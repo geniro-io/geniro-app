@@ -10,6 +10,18 @@ describe('the globals a spec file starts on', () => {
     vi.useRealTimers();
   });
 
+  it('stops a frame the file before it was still waiting for', async () => {
+    const frame = vi.fn();
+    window.requestAnimationFrame(frame);
+
+    await startOnFreshGlobals();
+    await new Promise((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(resolve));
+    });
+
+    expect(frame).not.toHaveBeenCalled();
+  });
+
   it('drops what the file before it left on window, the page and the storages', async () => {
     const previousDocument = document;
     Object.assign(window, { [LEFT_BEHIND]: true });

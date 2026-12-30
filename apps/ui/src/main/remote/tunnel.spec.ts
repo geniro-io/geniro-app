@@ -6,8 +6,11 @@ import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  TUNNEL_CONNECT_WAIT_MS,
   TUNNEL_EXPIRED_AFTER_MS,
   TUNNEL_EXPIRY_CONFIRM_MS,
+  TUNNEL_PUBLISH_WAIT_MS,
+  TUNNEL_UNCHECKED_SHOW_AFTER_MS,
 } from './remote.types';
 import {
   probeReady,
@@ -563,7 +566,7 @@ describe('RemoteTunnel', () => {
       expect(tunnel.state()).toMatchObject({
         status: 'starting',
         url: null,
-        detail: 'waiting for the public address to answer',
+        detail: 'Checking that the link opens…',
       });
       expect(probePublic).toHaveBeenCalledWith(
         'https://late-name.trycloudflare.com',
@@ -595,7 +598,6 @@ describe('RemoteTunnel', () => {
       const state = await started;
       expect(state.status).toBe('error');
       expect(state.error).toContain('did not answer');
-      expect(state.error).toContain('get a new address');
       expect(tunnel.allowedHosts()).toEqual([]);
       expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     });
@@ -611,10 +613,10 @@ describe('RemoteTunnel', () => {
       expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     });
 
-    it('says the client could not connect, in its own words, and offers a new address when it never connected', async () => {
+    it('says the client could not connect when it never did, though its name is not published either', async () => {
       const { tunnel, child } = harness({
         connectWaitMs: 30,
-        probePublic: async () => 'not-yet',
+        probePublic: async () => 'unpublished',
       });
       const started = tunnel.start(47616);
       child.stderr.push('INF |  https://abc.trycloudflare.com  |\n');
@@ -623,8 +625,100 @@ describe('RemoteTunnel', () => {
       expect(state.status).toBe('error');
       expect(state.error).toContain('cloudflared could not connect');
       expect(state.error).toContain('it reported no error');
-      expect(state.error).toContain('get a new address');
       expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    });
+
+    describe('whose name the provider is slow to publish', () => {
+      function slowPublisher(first: PublicProbeOutcome = 'unpublished') {
+        vi.useFakeTimers();
+        const child = fakeChild();
+        const outcome = { now: first };
+        const spawnProcess = vi.fn(() => child);
+        const tunnel = new RemoteTunnel({
+          spawnProcess: spawnProcess as never,
+          resolveBin: (name) => `/opt/homebrew/bin/${name}`,
+          probePublic: async () => outcome.now,
+        });
+        const started = tunnel.start(47616);
+        child.stderr.push('INF |  https://abc.trycloudflare.com  |\n');
+        child.stderr.push(REGISTERED);
+        return { child, outcome, spawnProcess, tunnel, started };
+      }
+
+      it('keeps the same client past the connect wait and opens its address once published', async () => {
+        const { child, outcome, spawnProcess, tunnel, started } =
+          slowPublisher();
+        await vi.advanceTimersByTimeAsync(20 * 60_000);
+
+        expect(tunnel.state()).toMatchObject({ status: 'starting', url: null });
+        expect(child.kill).not.toHaveBeenCalled();
+
+        outcome.now = 'answers';
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(await started).toMatchObject({
+          status: 'open',
+          url: 'https://abc.trycloudflare.com',
+          unchecked: false,
+        });
+        expect(spawnProcess).toHaveBeenCalledOnce();
+      });
+
+      it('gives a name published at the end of the connect wait time to answer', async () => {
+        const { outcome, tunnel, started } = slowPublisher();
+        await vi.advanceTimersByTimeAsync(TUNNEL_CONNECT_WAIT_MS - 2_000);
+        outcome.now = 'not-yet';
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(tunnel.state().status).toBe('starting');
+
+        outcome.now = 'answers';
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect((await started).status).toBe('open');
+        await tunnel.stop();
+      });
+
+      it('says who is slow, how long it has been and when the wait ends', async () => {
+        const { tunnel } = slowPublisher();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(tunnel.state().detail).toBe(
+          'Waiting for Cloudflare to publish the link…',
+        );
+
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+        expect(tunnel.state().detail).toBe(
+          'Waiting for Cloudflare: 4\u00a0min so far, up to 30. You can leave this page.',
+        );
+        await tunnel.stop();
+      });
+
+      it('ends the wait with who failed and what to do, and reaps the client', async () => {
+        const { child, tunnel, started } = slowPublisher();
+        await vi.advanceTimersByTimeAsync(TUNNEL_PUBLISH_WAIT_MS + 1_000);
+
+        const state = await started;
+        expect(state.status).toBe('error');
+        expect(state.error).toContain(
+          'Cloudflare did not publish the link within 30 minutes',
+        );
+        expect(state.error).toContain('Try again later');
+        expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+        expect(tunnel.allowedHosts()).toEqual([]);
+      });
+
+      it('keeps an address known to be unpublished off the screen through a short network outage', async () => {
+        const { outcome, tunnel } = slowPublisher();
+        await vi.advanceTimersByTimeAsync(2 * 60_000);
+
+        outcome.now = 'cannot-check';
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(tunnel.state()).toMatchObject({ status: 'starting', url: null });
+
+        await vi.advanceTimersByTimeAsync(TUNNEL_UNCHECKED_SHOW_AFTER_MS);
+        expect(tunnel.state()).toMatchObject({
+          status: 'open',
+          unchecked: true,
+        });
+        await tunnel.stop();
+      });
     });
 
     it('shows a connected address with a warning once this Mac has only been unable to check it, past the wait', async () => {
@@ -749,13 +843,13 @@ describe('RemoteTunnel', () => {
       child.stderr.push('INF |  https://abc.trycloudflare.com  |\n');
       child.stderr.push(`2026-11-08T12:30:40Z ERR ${FEATURES_TIMEOUT}\n`);
       await delivered();
-      expect(tunnel.state().detail).toBe(FEATURES_TIMEOUT);
+      expect(tunnel.state().detail).toBe(`cloudflared: ${FEATURES_TIMEOUT}`);
 
       child.stderr.push(
         '2026-11-08T12:32:40Z ERR Cannot determine default origin certificate path. No file cert.pem\n',
       );
       await delivered();
-      expect(tunnel.state().detail).toBe(FEATURES_TIMEOUT);
+      expect(tunnel.state().detail).toBe(`cloudflared: ${FEATURES_TIMEOUT}`);
 
       child.stderr.push(REGISTERED);
       expect((await started).detail).toBeNull();

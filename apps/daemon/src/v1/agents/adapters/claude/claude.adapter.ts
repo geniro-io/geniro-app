@@ -135,6 +135,7 @@ import {
   CLAUDE_DISALLOWED_TOOLS_FLAG,
   CLAUDE_EFFORT_FLAG,
   CLAUDE_EMPTY_MCP_CONFIG,
+  CLAUDE_FAST_MODE_PARAMETER_ID,
   CLAUDE_HOME_SETTINGS_FILE,
   CLAUDE_HOOKED_TOOL_NAMES,
   CLAUDE_INSTALLED_PLUGINS_FILE,
@@ -626,6 +627,7 @@ export class ClaudeAdapter extends AgentAdapter {
       /** Null: the list above is non-empty, so there is nothing to explain. */
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason: null,
+      oneOffParameters: [CLAUDE_FAST_MODE_PARAMETER_ID],
       agentStepUnavailableReason: null,
       options: [
         {

@@ -1,39 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-
-import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
-const STYLES_DIR = __dirname;
-const require = createRequire(join(STYLES_DIR, 'global.css'));
-
-/**
- * jsdom evaluates neither media nor container queries, so what `compact:`,
- * `roomy:` and `tight:` mean is read from the stylesheet Tailwind builds out
- * of `global.css`: which conditions wrap each utility, not how Tailwind prints
- * them.
- */
-async function utilitiesFor(candidates: string[]): Promise<string> {
-  const compiler = await compile(
-    readFileSync(join(STYLES_DIR, 'global.css'), 'utf8'),
-    {
-      base: STYLES_DIR,
-      loadStylesheet: async (id, base) => {
-        const path =
-          id === 'tailwindcss'
-            ? require.resolve('tailwindcss/index.css')
-            : join(base, id);
-        return {
-          path,
-          base: dirname(path),
-          content: readFileSync(path, 'utf8'),
-        };
-      },
-    },
-  );
-  return compiler.build(candidates);
-}
+import { compiledStyles } from '../__tests__/compiled-styles';
 
 interface StyleRule {
   selector: string;
@@ -116,9 +83,15 @@ function shapes(rules: StyleRule[]): string[] {
   );
 }
 
+/**
+ * jsdom evaluates neither media nor container queries, so what `compact:`,
+ * `roomy:` and `tight:` mean is read from the stylesheet Tailwind builds out
+ * of `global.css`: which conditions wrap each utility, not how Tailwind prints
+ * them.
+ */
 describe('the column fit variants', () => {
   it('draws compact: below sm, or inside a work block under 480px', async () => {
-    const css = await utilitiesFor(['compact:flex']);
+    const css = await compiledStyles(['compact:flex']);
     expect(shapes(rulesOf(css, 'compact:flex')).sort()).toEqual([
       'block<480',
       'window<sm',
@@ -126,7 +99,7 @@ describe('the column fit variants', () => {
   });
 
   it('draws roomy: from sm up, outside a block that judges its column or inside one from 480px', async () => {
-    const css = await utilitiesFor(['roomy:hidden']);
+    const css = await compiledStyles(['roomy:hidden']);
     const rules = rulesOf(css, 'roomy:hidden');
     expect(shapes(rules).sort()).toEqual([
       'window>=sm & block>=480',
@@ -139,7 +112,7 @@ describe('the column fit variants', () => {
   });
 
   it('draws tight: only inside a work block under 320px, after compact: so it wins', async () => {
-    const css = await utilitiesFor(['tight:h-auto', 'compact:h-[16px]']);
+    const css = await compiledStyles(['tight:h-auto', 'compact:h-[16px]']);
     const tight = rulesOf(css, 'tight:h-auto');
     expect(shapes(tight)).toEqual(['block<320']);
     const compact = rulesOf(css, 'compact:h-[16px]');

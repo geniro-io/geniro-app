@@ -6,8 +6,6 @@ import { useMinuteNow } from './use-minute-clock';
 
 export const NEW_MESSAGES_DIVIDER_SLOT = 'new-messages-divider';
 
-export const NEW_MESSAGES_SPACE_SLOT = 'new-messages-space';
-
 export const NEW_MESSAGES_FLAT_SLOT = 'new-messages-flat';
 
 /** Over the entry `key` names or, when that block began before `from`, between its own rows. */
@@ -17,22 +15,20 @@ export interface NewMessagesPlace {
   from: number;
 }
 
-/**
- * Where the line stands, and the places a line in view was taken from: they
- * keep its room, since closing it would move the rows on one side of it.
- */
+/** Where the line stands. */
 export interface NewMessagesMarks {
   /** `at` is when the first row under the line was written. */
   line: (NewMessagesPlace & { at: string }) | null;
   /** The line came between rows already on screen, so it takes no room of its own. */
   flat: boolean;
-  spaces: readonly NewMessagesPlace[];
+  /** Rows that are no news though they came since (`quietRowIds`). */
+  quiet: ReadonlySet<string>;
 }
 
 export const NO_NEW_MESSAGES: NewMessagesMarks = {
   line: null,
   flat: false,
-  spaces: [],
+  quiet: new Set(),
 };
 
 export const NewMessagesContext =
@@ -49,14 +45,14 @@ const FOOTPRINT = 'h-[calc(44px-0.625rem)] shrink-0';
  * pixel when the line appears or goes above the view. The list is a flex column
  * whose items give way by default, so the line must not.
  *
- * With no `from` it has no room of its own: it is drawn over the list's gap and
- * gives that gap back, so the rows around it stand where they stood without it.
+ * A `flat` one has no room of its own: it is drawn over the list's gap and gives
+ * that gap back, so the rows around it stand where they stood without it.
  */
 export function NewMessagesDivider({
-  from,
+  flat = false,
   at = '',
 }: {
-  from?: number;
+  flat?: boolean;
   at?: string;
 }): React.JSX.Element {
   const time = formatDayAndClock(at, useMinuteNow());
@@ -65,18 +61,17 @@ export function NewMessagesDivider({
     <TranscriptDivider
       tone="info"
       className={
-        from === undefined
+        flat
           ? 'absolute inset-x-0 -top-[0.3125rem] -translate-y-1/2'
           : FOOTPRINT
       }
       data-slot={NEW_MESSAGES_DIVIDER_SLOT}
-      data-new-from={from}
       role="separator"
       aria-label={label}>
       {label}
     </TranscriptDivider>
   );
-  return from === undefined ? (
+  return flat ? (
     <div
       data-slot={NEW_MESSAGES_FLAT_SLOT}
       className="pointer-events-none relative -mb-2.5 h-0 shrink-0">
@@ -87,7 +82,7 @@ export function NewMessagesDivider({
   );
 }
 
-/** What `marks` draw in front of `holds`' rows: the line, else the room one left. */
+/** The line, in front of the rows it stands over. */
 export function NewMessagesMark({
   marks,
   holds,
@@ -95,21 +90,7 @@ export function NewMessagesMark({
   marks: NewMessagesMarks;
   holds: (place: NewMessagesPlace) => boolean;
 }): React.JSX.Element | null {
-  const space = marks.spaces.find(holds);
-  if (marks.line !== null && holds(marks.line)) {
-    return (
-      <NewMessagesDivider
-        from={space?.from ?? (marks.flat ? undefined : marks.line.from)}
-        at={marks.line.at}
-      />
-    );
-  }
-  return space === undefined ? null : (
-    <div
-      aria-hidden
-      className={FOOTPRINT}
-      data-slot={NEW_MESSAGES_SPACE_SLOT}
-      data-new-from={space.from}
-    />
-  );
+  return marks.line !== null && holds(marks.line) ? (
+    <NewMessagesDivider flat={marks.flat} at={marks.line.at} />
+  ) : null;
 }

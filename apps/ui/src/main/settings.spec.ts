@@ -955,6 +955,33 @@ describe('sharing settings', () => {
 });
 
 describe('suggested replies settings', () => {
+  it('keep a chosen writer saved before it had run settings, and the ones picked since', () => {
+    const chosen = {
+      agent: 'claude',
+      model: 'haiku',
+      modelName: 'Haiku 5.5',
+      configDir: '/work',
+    };
+    writeRaw({
+      suggestedReplies: { enabled: true, writer: 'chosen', chosen },
+    });
+    expect(readSettings().suggestedReplies.chosen).toEqual({
+      ...chosen,
+      effort: null,
+      modelParameters: {},
+    });
+
+    const tuned = {
+      ...chosen,
+      effort: 'high',
+      modelParameters: { fastMode: 'on' },
+    };
+    writeRaw({
+      suggestedReplies: { enabled: true, writer: 'chosen', chosen: tuned },
+    });
+    expect(readSettings().suggestedReplies.chosen).toEqual(tuned);
+  });
+
   it('keep the choices they can read beside one they cannot', () => {
     const chosen = { agent: 'claude', model: 'haiku', configDir: null };
     writeRaw({
@@ -963,7 +990,12 @@ describe('suggested replies settings', () => {
     expect(readSettings().suggestedReplies).toEqual({
       enabled: null,
       writer: 'chosen',
-      chosen: { ...chosen, modelName: null },
+      chosen: {
+        ...chosen,
+        modelName: null,
+        effort: null,
+        modelParameters: {},
+      },
     });
     writeRaw({
       suggestedReplies: { enabled: false, writer: 'newest', chosen: 'haiku' },

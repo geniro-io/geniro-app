@@ -90,10 +90,16 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Two newest in the row, every one behind `All 4`. */
+/** Several are one chip with their count; a press lists them. */
 export const Overflowing: Story = {};
 
 export const Single: Story = { args: { initial: [LIVE[0]!] } };
+
+/** The longest label a publish may carry, in a narrow chat: whole, on two lines. */
+export const LongLabel: Story = {
+  args: { initial: [action(8, 'Confirm the release and tell the channel')] },
+  decorators: [(story) => <div className="w-[13rem]">{story()}</div>],
+};
 
 /** A command: its tooltip names the argv and folder; a press opens the confirmation. */
 export const Command: Story = { args: { initial: [LIVE[2]!] } };

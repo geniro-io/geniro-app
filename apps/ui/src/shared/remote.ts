@@ -83,7 +83,7 @@ export interface RemoteTunnelState {
   url: string | null;
   /** Why it is not open, only in `error`. */
   error: string | null;
-  /** The client's latest complaint while it connects, only in `starting`. */
+  /** What the wait is for, as shown to the user, only in `starting`. */
   detail: string | null;
   /** In `open`: shown without this Mac having seen it answer, because it could not check. */
   unchecked: boolean;

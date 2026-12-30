@@ -73,7 +73,7 @@ export function zoomControlState(scale: number): {
  * leaves a keyboard user with no visible focus at all.
  */
 export const ZOOMABLE_TRIGGER_CLASS =
-  'cursor-zoom-in outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset';
+  'picture-opener cursor-zoom-in outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset';
 
 /**
  * The zoom controls, and the live magnification.

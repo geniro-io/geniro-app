@@ -913,6 +913,12 @@ export interface AgentIdentityCapability {
      * @memberof AgentIdentityCapability
      */
     answersOneOff: boolean;
+    /**
+     * The model parameter ids such a question passes to this CLI; a surface that sets one up offers no other parameter
+     * @type {Array<string>}
+     * @memberof AgentIdentityCapability
+     */
+    oneOffParameters: Array<string>;
 }
 
 
@@ -4044,6 +4050,43 @@ export interface ChatDeletedDto {
      * @memberof ChatDeletedDto
      */
     deleted: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ChatEndings
+ */
+export interface ChatEndings {
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    done: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    partial: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    failed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    abandoned: number;
+    /**
+     * no outcome recorded and no goals to tell it
+     * @type {number}
+     * @memberof ChatEndings
+     */
+    none: number;
 }
 /**
  * 
@@ -10775,6 +10818,185 @@ export const ImportMemoriesDtoRowsInnerTypeEnum = {
 } as const;
 export type ImportMemoriesDtoRowsInnerTypeEnum = typeof ImportMemoriesDtoRowsInnerTypeEnum[keyof typeof ImportMemoriesDtoRowsInnerTypeEnum];
 
+/**
+ * 
+ * @export
+ * @interface ImprovementCost
+ */
+export interface ImprovementCost {
+    /**
+     * all the chats with an accepted pull request ever cost
+     * @type {number}
+     * @memberof ImprovementCost
+     */
+    usd: number;
+    /**
+     * their accepted pull requests
+     * @type {number}
+     * @memberof ImprovementCost
+     */
+    accepted: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementCost
+     */
+    value: number | null;
+    /**
+     * part of the cost is an estimate
+     * @type {boolean}
+     * @memberof ImprovementCost
+     */
+    estimated: boolean;
+    /**
+     * too few to say anything: the figure is not shown
+     * @type {boolean}
+     * @memberof ImprovementCost
+     */
+    few: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementMeasures
+ */
+export interface ImprovementMeasures {
+    /**
+     * pull requests sent back at least once, of those accepted or sent back
+     * @type {ImprovementShare}
+     * @memberof ImprovementMeasures
+     */
+    sentBack: ImprovementShare;
+    /**
+     * completed and skipped stages opened again since, of all of them
+     * @type {ImprovementShare}
+     * @memberof ImprovementMeasures
+     */
+    reopened: ImprovementShare;
+    /**
+     * 
+     * @type {ImprovementCost}
+     * @memberof ImprovementMeasures
+     */
+    cost: ImprovementCost;
+    /**
+     * goals a passed check or the user closed, of the closed ones that had a check
+     * @type {ImprovementShare}
+     * @memberof ImprovementMeasures
+     */
+    proven: ImprovementShare;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementShare
+ */
+export interface ImprovementShare {
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementShare
+     */
+    part: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementShare
+     */
+    whole: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementShare
+     */
+    value: number | null;
+    /**
+     * too few to say anything: the figure is not shown
+     * @type {boolean}
+     * @memberof ImprovementShare
+     */
+    few: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementWeek
+ */
+export interface ImprovementWeek {
+    /**
+     * pull requests sent back at least once, of those accepted or sent back
+     * @type {ImprovementShare}
+     * @memberof ImprovementWeek
+     */
+    sentBack: ImprovementShare;
+    /**
+     * completed and skipped stages opened again since, of all of them
+     * @type {ImprovementShare}
+     * @memberof ImprovementWeek
+     */
+    reopened: ImprovementShare;
+    /**
+     * 
+     * @type {ImprovementCost}
+     * @memberof ImprovementWeek
+     */
+    cost: ImprovementCost;
+    /**
+     * goals a passed check or the user closed, of the closed ones that had a check
+     * @type {ImprovementShare}
+     * @memberof ImprovementWeek
+     */
+    proven: ImprovementShare;
+    /**
+     * its first day in the period
+     * @type {string}
+     * @memberof ImprovementWeek
+     */
+    week: string;
+    /**
+     * false while the week still runs
+     * @type {boolean}
+     * @memberof ImprovementWeek
+     */
+    over: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementWindow
+ */
+export interface ImprovementWindow {
+    /**
+     * pull requests sent back at least once, of those accepted or sent back
+     * @type {ImprovementShare}
+     * @memberof ImprovementWindow
+     */
+    sentBack: ImprovementShare;
+    /**
+     * completed and skipped stages opened again since, of all of them
+     * @type {ImprovementShare}
+     * @memberof ImprovementWindow
+     */
+    reopened: ImprovementShare;
+    /**
+     * 
+     * @type {ImprovementCost}
+     * @memberof ImprovementWindow
+     */
+    cost: ImprovementCost;
+    /**
+     * goals a passed check or the user closed, of the closed ones that had a check
+     * @type {ImprovementShare}
+     * @memberof ImprovementWindow
+     */
+    proven: ImprovementShare;
+    /**
+     * chats started in it
+     * @type {number}
+     * @memberof ImprovementWindow
+     */
+    chats: number;
+}
 /**
  * 
  * @export
@@ -30352,10 +30574,10 @@ export interface SuggestedRepliesConfigAckDto {
     writer: SuggestedRepliesConfigAckDtoWriterEnum | null;
     /**
      * 
-     * @type {SuggestedRepliesConfigDtoChosen}
+     * @type {SuggestedRepliesConfigAckDtoChosen}
      * @memberof SuggestedRepliesConfigAckDto
      */
-    chosen: SuggestedRepliesConfigDtoChosen | null;
+    chosen: SuggestedRepliesConfigAckDtoChosen | null;
 }
 
 
@@ -30368,6 +30590,45 @@ export const SuggestedRepliesConfigAckDtoWriterEnum = {
     Light: 'light'
 } as const;
 export type SuggestedRepliesConfigAckDtoWriterEnum = typeof SuggestedRepliesConfigAckDtoWriterEnum[keyof typeof SuggestedRepliesConfigAckDtoWriterEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigAckDtoChosen
+ */
+export interface SuggestedRepliesConfigAckDtoChosen {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    modelParameters: { [key: string]: string; };
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    configDir: string | null;
+}
+
 
 /**
  * 
@@ -30424,6 +30685,18 @@ export interface SuggestedRepliesConfigDtoChosen {
      * @memberof SuggestedRepliesConfigDtoChosen
      */
     model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    effort?: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    modelParameters?: { [key: string]: string; };
     /**
      * 
      * @type {string}
@@ -30559,6 +30832,7 @@ export const SuggestedReplyDtoReasonEnum = {
     UnsupportedAgent: 'unsupported_agent',
     NearLimit: 'near_limit',
     Capped: 'capped',
+    Busy: 'busy',
     Resting: 'resting',
     LowChance: 'low_chance',
     Nothing: 'nothing'
@@ -32305,7 +32579,7 @@ export interface TeamFiguresDto {
      */
     slug: string;
     /**
-     * every thread row of the team
+     * thread rows of the team that started in it
      * @type {number}
      * @memberof TeamFiguresDto
      */
@@ -32322,6 +32596,12 @@ export interface TeamFiguresDto {
      * @memberof TeamFiguresDto
      */
     workedMs: number | null;
+    /**
+     * on the card of its newest analysis, not answered yet
+     * @type {number}
+     * @memberof TeamFiguresDto
+     */
+    waitingSuggestions: number;
 }
 /**
  * 
@@ -32487,6 +32767,308 @@ export interface TeamHealthDto {
      * @memberof TeamHealthDto
      */
     members: Array<MemberHealth>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsApplied
+ */
+export interface TeamImprovementsApplied {
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamImprovementsApplied
+     */
+    day: string;
+    /**
+     * the analyses they came from, newest first, deleted ones last
+     * @type {Array<TeamImprovementsAppliedChatsInner>}
+     * @memberof TeamImprovementsApplied
+     */
+    chats: Array<TeamImprovementsAppliedChatsInner>;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    applied: number;
+    /**
+     * suggestions on the same cards
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    offered: number;
+    /**
+     * filed as tasks beside those
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    tasks: number;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TeamImprovementsApplied
+     */
+    titles: Array<string>;
+    /**
+     * chats started since the day before it, 30 days at most
+     * @type {ImprovementWindow}
+     * @memberof TeamImprovementsApplied
+     */
+    before: ImprovementWindow;
+    /**
+     * chats started until the next day, 30 days at most
+     * @type {ImprovementWindow}
+     * @memberof TeamImprovementsApplied
+     */
+    after: ImprovementWindow;
+    /**
+     * false when either side has too few chats
+     * @type {boolean}
+     * @memberof TeamImprovementsApplied
+     */
+    enough: boolean;
+    /**
+     * chats started now still count after it
+     * @type {boolean}
+     * @memberof TeamImprovementsApplied
+     */
+    open: boolean;
+    /**
+     * recorded versions of the team the chats after it ran
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    versions: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsAppliedChatsInner
+ */
+export interface TeamImprovementsAppliedChatsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsAppliedChatsInner
+     */
+    runId: string;
+    /**
+     * deleted since
+     * @type {boolean}
+     * @memberof TeamImprovementsAppliedChatsInner
+     */
+    gone: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsAppliedChatsInner
+     */
+    archivedAt: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDto
+ */
+export interface TeamImprovementsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDto
+     */
+    slug: string;
+    /**
+     * 
+     * @type {TeamImprovementsDtoBase}
+     * @memberof TeamImprovementsDto
+     */
+    base: TeamImprovementsDtoBase | null;
+    /**
+     * the first day covered, never before the team’s first activity
+     * @type {string}
+     * @memberof TeamImprovementsDto
+     */
+    from: string;
+    /**
+     * the last day covered
+     * @type {string}
+     * @memberof TeamImprovementsDto
+     */
+    to: string;
+    /**
+     * false for a team with no chat at all
+     * @type {boolean}
+     * @memberof TeamImprovementsDto
+     */
+    everRan: boolean;
+    /**
+     * 
+     * @type {ImprovementMeasures}
+     * @memberof TeamImprovementsDto
+     */
+    now: ImprovementMeasures;
+    /**
+     * 
+     * @type {ImprovementMeasures}
+     * @memberof TeamImprovementsDto
+     */
+    previous: ImprovementMeasures | null;
+    /**
+     * 
+     * @type {Array<ImprovementWeek>}
+     * @memberof TeamImprovementsDto
+     */
+    weeks: Array<ImprovementWeek>;
+    /**
+     * 
+     * @type {TeamImprovementsDtoAnalysis}
+     * @memberof TeamImprovementsDto
+     */
+    analysis: TeamImprovementsDtoAnalysis;
+    /**
+     * 
+     * @type {Array<TeamImprovementsDtoSuggestionsInner>}
+     * @memberof TeamImprovementsDto
+     */
+    suggestions: Array<TeamImprovementsDtoSuggestionsInner>;
+    /**
+     * 
+     * @type {TeamImprovementsDtoSince}
+     * @memberof TeamImprovementsDto
+     */
+    since: TeamImprovementsDtoSince;
+    /**
+     * newest first
+     * @type {Array<TeamImprovementsApplied>}
+     * @memberof TeamImprovementsDto
+     */
+    applied: Array<TeamImprovementsApplied>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDtoAnalysis
+ */
+export interface TeamImprovementsDtoAnalysis {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    state: TeamImprovementsDtoAnalysisStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    archivedAt: string | null;
+    /**
+     * chats it was started on
+     * @type {number}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    chats: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    at: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const TeamImprovementsDtoAnalysisStateEnum = {
+    None: 'none',
+    Running: 'running',
+    Waiting: 'waiting',
+    Idle: 'idle'
+} as const;
+export type TeamImprovementsDtoAnalysisStateEnum = typeof TeamImprovementsDtoAnalysisStateEnum[keyof typeof TeamImprovementsDtoAnalysisStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDtoBase
+ */
+export interface TeamImprovementsDtoBase {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoBase
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoBase
+     */
+    name: string;
+}
+/**
+ * what the team did after the newest card, or ever
+ * @export
+ * @interface TeamImprovementsDtoSince
+ */
+export interface TeamImprovementsDtoSince {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSince
+     */
+    at: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamImprovementsDtoSince
+     */
+    chats: number;
+    /**
+     * their pull requests sent back
+     * @type {number}
+     * @memberof TeamImprovementsDtoSince
+     */
+    sentBack: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDtoSuggestionsInner
+ */
+export interface TeamImprovementsDtoSuggestionsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    itemId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    target: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    expected: string | null;
 }
 /**
  * 
@@ -33106,6 +33688,495 @@ export interface TeamRemovedDtoKnowledgeRenamedInner {
 /**
  * 
  * @export
+ * @interface TeamResultsDay
+ */
+export interface TeamResultsDay {
+    /**
+     * YYYY-MM-DD, the machine’s local day; a week’s first one
+     * @type {string}
+     * @memberof TeamResultsDay
+     */
+    day: string;
+    /**
+     * chats that started then
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    runs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    estimatedCostUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDay
+     */
+    workedMs: number | null;
+    /**
+     * turns recorded with no member are in the totals only
+     * @type {Array<TeamResultsDayByMemberInner>}
+     * @memberof TeamResultsDay
+     */
+    byMember: Array<TeamResultsDayByMemberInner>;
+    /**
+     * of the chats that started then
+     * @type {ChatEndings}
+     * @memberof TeamResultsDay
+     */
+    endings: ChatEndings;
+    /**
+     * 
+     * @type {TeamResultsDayOutcomes}
+     * @memberof TeamResultsDay
+     */
+    outcomes: TeamResultsDayOutcomes;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDayByMemberInner
+ */
+export interface TeamResultsDayByMemberInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDayByMemberInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayByMemberInner
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayByMemberInner
+     */
+    workedMs: number | null;
+}
+/**
+ * pull requests by the day of their newest outcome
+ * @export
+ * @interface TeamResultsDayOutcomes
+ */
+export interface TeamResultsDayOutcomes {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    accepted: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    changesRequested: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    notYet: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDayOutcomes
+     */
+    notNeeded: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDto
+ */
+export interface TeamResultsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    slug: string;
+    /**
+     * the first day covered, never before the team’s first activity
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    from: string;
+    /**
+     * the last day covered
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    to: string;
+    /**
+     * what one entry of days covers
+     * @type {string}
+     * @memberof TeamResultsDto
+     */
+    step: TeamResultsDtoStepEnum;
+    /**
+     * false for a team with no chat at all
+     * @type {boolean}
+     * @memberof TeamResultsDto
+     */
+    everRan: boolean;
+    /**
+     * false when nothing this reply counts happened in the period, an older chat’s work included
+     * @type {boolean}
+     * @memberof TeamResultsDto
+     */
+    active: boolean;
+    /**
+     * chats that started in the period
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    runs: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    estimatedCostUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    workedMs: number | null;
+    /**
+     * the part of workedMs geniro measured by the clock (`wall_turns`), which a deleted run takes with it
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    measuredWorkedMs: number;
+    /**
+     * 
+     * @type {TeamResultsDtoPerChat}
+     * @memberof TeamResultsDto
+     */
+    perChat: TeamResultsDtoPerChat;
+    /**
+     * 
+     * @type {TeamResultsDtoPrevious}
+     * @memberof TeamResultsDto
+     */
+    previous: TeamResultsDtoPrevious | null;
+    /**
+     * 
+     * @type {ChatEndings}
+     * @memberof TeamResultsDto
+     */
+    endings: ChatEndings;
+    /**
+     * 
+     * @type {GoalFigures}
+     * @memberof TeamResultsDto
+     */
+    goals: GoalFigures;
+    /**
+     * 
+     * @type {TeamStatsOutcomes}
+     * @memberof TeamResultsDto
+     */
+    outcomes: TeamStatsOutcomes;
+    /**
+     * 
+     * @type {Array<TeamResultsStage>}
+     * @memberof TeamResultsDto
+     */
+    stages: Array<TeamResultsStage>;
+    /**
+     * one row per caller and callee, most calls first
+     * @type {Array<MemberCall>}
+     * @memberof TeamResultsDto
+     */
+    calls: Array<MemberCall>;
+    /**
+     * finished calls of every tool still in the tool journal, which keeps them only as long as the user set
+     * @type {number}
+     * @memberof TeamResultsDto
+     */
+    toolCalls: number;
+    /**
+     * oldest first, quiet ones included
+     * @type {Array<TeamResultsDay>}
+     * @memberof TeamResultsDto
+     */
+    days: Array<TeamResultsDay>;
+    /**
+     * most expensive first
+     * @type {Array<TeamResultsMember>}
+     * @memberof TeamResultsDto
+     */
+    byMember: Array<TeamResultsMember>;
+    /**
+     * each member’s newest analysis, whatever the period
+     * @type {Array<TeamResultsDtoScoresInner>}
+     * @memberof TeamResultsDto
+     */
+    scores: Array<TeamResultsDtoScoresInner>;
+    /**
+     * every member by all it ever spent, most first: an order no period changes
+     * @type {Array<string>}
+     * @memberof TeamResultsDto
+     */
+    spenders: Array<string>;
+    /**
+     * 
+     * @type {TeamResultsDtoCountedSince}
+     * @memberof TeamResultsDto
+     */
+    countedSince: TeamResultsDtoCountedSince;
+}
+
+
+/**
+ * @export
+ */
+export const TeamResultsDtoStepEnum = {
+    Day: 'day',
+    Week: 'week'
+} as const;
+export type TeamResultsDtoStepEnum = typeof TeamResultsDtoStepEnum[keyof typeof TeamResultsDtoStepEnum];
+
+/**
+ * the first day this app holds each for, of any team; what happened before is not counted. Null with none
+ * @export
+ * @interface TeamResultsDtoCountedSince
+ */
+export interface TeamResultsDtoCountedSince {
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    pullRequests: string | null;
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    goals: string | null;
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    commits: string | null;
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamResultsDtoCountedSince
+     */
+    toolCalls: string | null;
+}
+/**
+ * all that the chats started in the period cost and worked, whenever they did, over the chats that reported it
+ * @export
+ * @interface TeamResultsDtoPerChat
+ */
+export interface TeamResultsDtoPerChat {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPerChat
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPerChat
+     */
+    workedMs: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDtoPrevious
+ */
+export interface TeamResultsDtoPrevious {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPrevious
+     */
+    runs: number;
+    /**
+     * 
+     * @type {TeamResultsDtoPerChat}
+     * @memberof TeamResultsDtoPrevious
+     */
+    perChat: TeamResultsDtoPerChat;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoPrevious
+     */
+    firstTimeShare: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsDtoScoresInner
+ */
+export interface TeamResultsDtoScoresInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    quality: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    filedAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsDtoScoresInner
+     */
+    summary: string;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsMember
+ */
+export interface TeamResultsMember {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsMember
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    workedMs: number | null;
+    /**
+     * the part of workedMs geniro measured by the clock
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    measuredWorkedMs: number;
+    /**
+     * commits marked as this member’s that the desktop app read in its runs’ folders, a deleted run’s included
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    commits: number;
+    /**
+     * chats of the period it worked in that the ledgers watched
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    measuredRuns: number;
+    /**
+     * of those, the ones where none of its work failed or was redone
+     * @type {number}
+     * @memberof TeamResultsMember
+     */
+    cleanRuns: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamResultsStage
+ */
+export interface TeamResultsStage {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamResultsStage
+     */
+    stageId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    completed: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    skipped: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    reopened: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    avgMs: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamResultsStage
+     */
+    reopenedShare: number | null;
+}
+/**
+ * 
+ * @export
  * @interface TeamStage
  */
 export interface TeamStage {
@@ -33208,7 +34279,19 @@ export interface TeamStatsDto {
      */
     slug: string;
     /**
-     * every thread row of the team
+     * the first day covered, never before the team’s first activity
+     * @type {string}
+     * @memberof TeamStatsDto
+     */
+    from: string;
+    /**
+     * the last day covered
+     * @type {string}
+     * @memberof TeamStatsDto
+     */
+    to: string;
+    /**
+     * thread rows of the team that started in it
      * @type {number}
      * @memberof TeamStatsDto
      */
@@ -33402,6 +34485,18 @@ export interface TeamStatsOutcomes {
      * @memberof TeamStatsOutcomes
      */
     notNeeded: number;
+    /**
+     * sent back at least once, those accepted since included
+     * @type {number}
+     * @memberof TeamStatsOutcomes
+     */
+    sentBackOnce: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamStatsOutcomes
+     */
+    firstTimeShare: number | null;
 }
 /**
  * 

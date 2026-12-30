@@ -18,10 +18,12 @@ describe('suggestedRepliesConfigOf', () => {
     ).toMatchObject({ enabled: false });
   });
 
-  it('hands over the chosen model without the name the screen keeps for it', () => {
+  it('hands over the chosen model and how it runs, without the name the screen keeps for it', () => {
     const chosen = {
       agent: 'claude',
       model: 'haiku',
+      effort: 'high',
+      modelParameters: { fastMode: 'on' },
       configDir: '/work',
     } as const;
     expect(

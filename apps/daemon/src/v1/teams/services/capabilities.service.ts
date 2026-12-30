@@ -107,6 +107,7 @@ export class CapabilitiesService {
         details: [...config.identity.details],
         lightModel: config.lightModel,
         answersOneOff: config.oneShotAskUnavailableReason === null,
+        oneOffParameters: [...config.oneOffParameters],
         callerEscalatesQuestions:
           config.questionToolName !== null &&
           config.hostQuestionToolReason === null,

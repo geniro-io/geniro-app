@@ -101,7 +101,7 @@ export function useWayAround({
         } else if (at.view === 'agents' && at.id !== shownAgentId) {
           setAgentRequest(at.id);
         } else if (at.view === 'teams' && at.id !== shownTeamSlug) {
-          setTeamRequest(at.id);
+          setTeamRequest({ slug: at.id });
         } else if (at.view === 'scheduled') {
           setScheduleRequest({ scheduleId: at.id });
         } else if (at.view === 'knowledge') {
@@ -119,6 +119,7 @@ export function useWayAround({
     cameFrom,
     note: noteJump,
     reset: forgetJumps,
+    returnTo,
   } = useCameFrom(() => {
     const shown: Partial<Record<AppView, string | null>> = {
       chats: openRunId,
@@ -137,6 +138,7 @@ export function useWayAround({
     return {
       view,
       id,
+      projectId: card?.projectId,
       label:
         card?.label ?? (id === null ? undefined : ITEM_WORDS[view]) ?? page,
       page: card?.name ?? page,
@@ -155,6 +157,7 @@ export function useWayAround({
   return {
     forgetJumps,
     noteJump,
+    returnTo,
     cameFrom,
     setShownTeamSlug,
     noteShownCard,

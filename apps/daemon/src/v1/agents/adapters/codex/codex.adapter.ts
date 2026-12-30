@@ -108,6 +108,7 @@ import {
   CODEX_REASONING_EFFORT_KEY,
   CODEX_SCRIPT_PERMISSION_RULES_REASON,
   CODEX_SCRIPT_SHELL_REFUSAL,
+  CODEX_SERVICE_TIER_KEY,
   CODEX_SESSION_SEARCH_PAGE,
   CODEX_SHELL_TOOL_FEATURE_KEY,
   CODEX_SYSTEM_PROMPT_FILE_KEY,
@@ -176,6 +177,8 @@ import {
 import {
   codexModelParameterListing,
   codexServiceTierArgs,
+  codexServiceTierOf,
+  priceAtServiceTier,
 } from './utils/codex-service-tier.utils';
 import { carryCodexSession } from './utils/codex-session-carry.utils';
 import {
@@ -315,6 +318,7 @@ export class CodexAdapter extends AgentAdapter {
       ],
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason: null,
+      oneOffParameters: [CODEX_SERVICE_TIER_KEY],
       agentStepUnavailableReason: agentStepUnmeasured('Codex'),
       options: [],
       resumeOnlyUnavailableReason: null,
@@ -897,7 +901,10 @@ export class CodexAdapter extends AgentAdapter {
         readCodexExecAnswer(
           stdout ?? said,
           model,
-          this.listPriceOf(model),
+          priceAtServiceTier(
+            this.listPriceOf(model),
+            codexServiceTierOf(input.modelParameters),
+          ),
           (message) => this.plainFailureFrom(message),
         ),
       );

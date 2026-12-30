@@ -624,6 +624,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason:
         'Geniro drives Cursor through ACP sessions only and keeps no one-off print-mode turn for it, as it asks Cursor for no chat titles either.',
+      oneOffParameters: [],
       agentStepUnavailableReason: agentStepUnmeasured('Cursor'),
       options: [
         {

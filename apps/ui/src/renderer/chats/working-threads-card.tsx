@@ -6,7 +6,6 @@ import { ThreadFace } from '../components/thread-face';
 import { ThreadHead, type ThreadIdentity } from '../components/thread-head';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plural } from '../plural';
 import { plainPreview } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
@@ -147,26 +146,21 @@ function ThreadBackground({
 function ThreadMeta({
   thread,
   now,
-  face,
 }: {
   thread: WorkingThread;
   now: number;
-  /** The thread's face leads the line, where the row has no face column. */
-  face: boolean;
 }): React.JSX.Element {
   return (
     <div
       data-slot="working-thread-meta"
       className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-      {face ? (
-        <ThreadFace
-          look={thread.identity.face}
-          slot="working-thread-face"
-          ringClassName="ring-popover"
-          size="sm"
-          crewShown={2}
-        />
-      ) : null}
+      <ThreadFace
+        look={thread.identity.face}
+        slot="working-thread-face"
+        ringClassName="ring-popover"
+        size="sm"
+        crewShown={2}
+      />
       <span
         data-slot="working-thread-time"
         title={formatDateTime(thread.lastAt)}
@@ -208,14 +202,11 @@ function ThreadRow({
   thread,
   rail,
   now,
-  phone,
   onOpenThread,
 }: {
   thread: WorkingThread;
   rail: string;
   now: number;
-  /** A phone-width row gives its text the whole width and draws the face on the meta line. */
-  phone: boolean;
   onOpenThread?: (runId: string) => void;
 }): React.JSX.Element {
   const open =
@@ -243,15 +234,11 @@ function ThreadRow({
         identity={thread.identity}
         slot="working-thread"
         onOpen={open}
-        ringClassName="ring-popover"
         wrap
-        faceSize="sm"
-        crewShown={2}
-        faceColumnClassName="w-12"
-        faceColumn={!phone}
+        faceColumn={false}
         below={
           <>
-            <ThreadMeta thread={thread} now={now} face={phone} />
+            <ThreadMeta thread={thread} now={now} />
             <ThreadMessage thread={thread} rail={rail} />
           </>
         }
@@ -281,7 +268,6 @@ export function WorkingThreadsCard({
   onOpenThread?: (runId: string) => void;
 }): React.JSX.Element | null {
   const sectionRef = useRef<HTMLElement | null>(null);
-  const phone = useNarrowViewport();
   const [opened, setOpened] = useState({ room: LIST_MAX_PX, now: 0 });
   const onOpenChange = useLatestCallback((open: boolean) => {
     if (open) {
@@ -360,7 +346,6 @@ export function WorkingThreadsCard({
                       key={thread.runId}
                       thread={thread}
                       rail={group.rail}
-                      phone={phone}
                       now={
                         opened.now === 0
                           ? Date.parse(thread.lastAt)

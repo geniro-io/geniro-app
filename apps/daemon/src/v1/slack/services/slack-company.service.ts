@@ -62,6 +62,8 @@ const KEEP_KEY_MS = 30 * 24 * 60 * 60_000;
 const TEND_AGAIN_MS = [60_000, 2 * 60_000, 5 * 60_000, 15 * 60_000];
 /** How often a bot that waits for an admin is looked at for its age alone. */
 const LOOK_AGAIN_MS = 6 * 60 * 60_000;
+/** How long a bot whose install Slack did not answer waits for the next press before it is deleted. */
+const UNFINISHED_MS = 15 * 60_000;
 /** Slack lets an app change hands about once a minute. */
 const PATIENCE_MS = 90_000;
 
@@ -382,6 +384,9 @@ export class SlackCompanyService
     await this.connection.disconnect();
     this.events.publish();
     await this.works.run(WORK, async () => {
+      if (attempt !== null) {
+        this.end(attempt);
+      }
       const own = connectedOf(await this.bots(), status);
       if (own === undefined) {
         return;
@@ -620,9 +625,10 @@ export class SlackCompanyService
       bot.botUserId !== null &&
       !(await this.regain(bot, key, signal))
     ) {
+      const standing = await this.connection.status();
       Object.assign(bot, {
         appId: null,
-        replaces: bot.botUserId,
+        replaces: connectedOf([bot], standing) ? standing.botUserId : null,
         botUserId: null,
         botName: null,
       });
@@ -914,10 +920,7 @@ export class SlackCompanyService
           if (bot.keySince === null || this.destroyed) {
             continue;
           }
-          if (
-            this.attempt?.phase === 'working' &&
-            this.attempt.bot?.id === bot.id
-          ) {
+          if (this.goesOn(bot)) {
             soon();
             continue;
           }
@@ -947,6 +950,22 @@ export class SlackCompanyService
     if (again !== null) {
       this.tendIn(again);
     }
+  }
+
+  /** Whether the user is still at this bot: it is being worked on, or its install waits for their next press. */
+  private goesOn(bot: SlackCompanyBot): boolean {
+    const { attempt } = this;
+    if (attempt?.bot?.id !== bot.id) {
+      return false;
+    }
+    return (
+      attempt.phase === 'working' ||
+      (attempt.phase === 'failed' &&
+        attempt.purpose === 'join' &&
+        bot.botUserId === null &&
+        bot.keySince !== null &&
+        Date.now() - bot.keySince.getTime() < UNFINISHED_MS)
+    );
   }
 
   /** End what the key of one bot is kept for, and then the key; an error where it has to be tried again. */

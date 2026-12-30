@@ -49,6 +49,7 @@ export class SlackController {
   @ApiOperation({ operationId: 'connectSlack' })
   @ZodResponse({ status: 200, type: SlackStatusDto })
   async connect(@Body() dto: SaveSlackTokensDto): Promise<SlackStatus> {
+    this.company.giveWay();
     await this.slack.connect(dto);
     this.setup.cancel();
     this.company.connectedOtherwise();

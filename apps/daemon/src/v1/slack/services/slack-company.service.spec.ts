@@ -22,6 +22,7 @@ import {
   STRANGER,
   TOKENS,
 } from '../__tests__/slack-world';
+import { SlackCompanyDao } from '../dao/slack-company.dao';
 import { SlackCompanyBot } from '../entity/slack-company-bot.entity';
 import type { SlackCompanyTask, SlackCompanyView } from '../slack.types';
 
@@ -251,6 +252,31 @@ describe('a bot through the company’s app', () => {
       expect.objectContaining({ name: 'Second', deleted: false }),
     ]);
     expect(keysLeft()).toEqual(NONE);
+  });
+
+  it('waits a quarter of an hour for the next press when Slack did not answer, and is deleted then', async () => {
+    slack.refusals.set('apps.managedInstall', 'internal_error');
+    const built = daemon();
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await press(built);
+    await until(built, 'failed');
+    const looked = vi.spyOn(SlackCompanyDao.prototype, 'botsOf');
+    built.company.onApplicationBootstrap();
+    await vi.waitFor(() => expect(looked).toHaveBeenCalled());
+    looked.mockRestore();
+    await quiet();
+    expect(slack.company.did).not.toContain('apps.manifest.delete');
+
+    await orm.em
+      .fork()
+      .nativeUpdate(
+        SlackCompanyBot,
+        {},
+        { keySince: new Date(Date.now() - 16 * 60_000) },
+      );
+    built.company.onApplicationBootstrap();
+    await vi.waitFor(() => expect(keysLeft()).toEqual(NONE));
+    expect(slack.company.made[0]!.deleted).toBe(true);
   });
 
   it('is not made from a page left open once another way to connect began', async () => {
@@ -525,6 +551,19 @@ describe('a bot whose access Slack ended', () => {
       controlled: false,
       deleted: false,
     });
+  });
+
+  it('is made anew once more when the one in its place was deleted too', async () => {
+    const built = await deletedInSlack();
+    slack.strangers = 1;
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await press(built);
+    await until(built, 'failed');
+    slack.strangers = 0;
+    slack.company.made[1]!.deleted = true;
+    await joined(built);
+    expect(slack.company.made).toHaveLength(3);
+    expect(await view(built)).toMatchObject({ bot: { name: NAME }, left: [] });
   });
 
   it('leaves no app behind that an admin has yet to approve in its place', async () => {

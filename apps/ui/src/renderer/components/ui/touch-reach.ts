@@ -14,6 +14,10 @@ export const DESKTOP_REACH_CLASS =
 export const PHONE_TOUCH_REACH_TIGHT_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-[calc(100%+12px)] max-sm:after:-translate-1/2';
 
+/** The tight box standing mostly above the icon, 8px past it below: for one at the foot of a box that scrolls, under words that are no press. */
+export const PHONE_TOUCH_REACH_ABOVE_CLASS =
+  'relative max-sm:after:absolute max-sm:after:bottom-[-8px] max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-[calc(100%+12px)] max-sm:after:-translate-x-1/2';
+
 /** The same 44px box standing mostly before the icon: 6px past it, where the next press begins, and the rest over the 24px its row leaves free before it. */
 export const PHONE_TOUCH_REACH_BEFORE_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:right-[-6px] max-sm:after:size-touch max-sm:after:-translate-y-1/2';

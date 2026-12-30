@@ -102,7 +102,7 @@ export function CheckoutNotes({
               request.
             </span>
             <span className="ml-[4px] inline-flex align-[-2px]">
-              <HelpHint subject="Working on a main branch">
+              <HelpHint subject="Working on a main branch" reach="above">
                 For a pull request, switch the folder to a working branch first,
                 or ask the agent to create one.
               </HelpHint>

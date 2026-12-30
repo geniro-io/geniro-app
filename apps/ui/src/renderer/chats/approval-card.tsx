@@ -24,6 +24,7 @@ import {
   type LiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import { holdsWords } from '../components/overlay-closers';
 import {
   CardCaptionProvider,
   GALLERY_ACTION_CLASS,
@@ -1022,7 +1023,7 @@ function QuestionCard({
   const frozen = responded || answerPress.held;
   const actionClass = cn(PHONE_BUTTON_CLASS, gallery && GALLERY_ACTION_CLASS);
   const skipClass = cn(
-    'max-sm:h-touch max-sm:rounded-[11px] max-sm:bg-accent max-sm:px-[20px] max-sm:text-[15px]',
+    'max-sm:h-touch max-sm:rounded-[11px] max-sm:px-[20px] max-sm:text-[15px]',
     gallery && GALLERY_ACTION_CLASS,
   );
   // One answer on every surface that draws this card, so its words come back to it.
@@ -1211,6 +1212,7 @@ function QuestionCard({
   const card = (
     <TranscriptCard
       data-slot="question-card"
+      {...holdsWords(pending && !responded && typedAnything)}
       data-collapsed={collapsed}
       needsYou={pending}
       // A page never stands loose under a plain line: the two share one block.
@@ -1550,7 +1552,7 @@ function QuestionCard({
                         confirmLabel="Skip"
                         busyLabel="Skipping…"
                         confirmVariant="destructive"
-                        variant="ghost"
+                        variant="secondary"
                         size="default"
                         className={skipClass}
                         onConfirm={() => respond(false)}>
@@ -1559,7 +1561,7 @@ function QuestionCard({
                     ) : (
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="secondary"
                         className={skipClass}
                         onClick={() => respond(false)}>
                         Skip

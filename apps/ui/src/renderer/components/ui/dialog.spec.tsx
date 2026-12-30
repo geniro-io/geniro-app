@@ -8,7 +8,11 @@ import { aCoveredStrip, aLowDiskAlert } from '../../__fixtures__/covered-strip';
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { shareCoveredStrip } from '../alert-strip';
-import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
+import {
+  closeOverlays,
+  holdsWords,
+  overlaysHoldInput,
+} from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { Dialog, DOUBLE_TAP_MS } from './dialog';
@@ -835,6 +839,35 @@ describe('Dialog — what a tab press would lose', () => {
     typeInto(field('Name'), 'Morning check');
 
     expect(overlaysHoldInput()).toBe(true);
+  });
+
+  it('holds words typed in a card that sends them only while that card has some', () => {
+    const draw = (card: React.ReactNode): void =>
+      act(() => {
+        root.render(
+          <Dialog open onClose={() => {}} title="Needs you">
+            {card}
+          </Dialog>,
+        );
+      });
+    const card = (held: boolean): React.JSX.Element => (
+      <div {...holdsWords(held)}>
+        <input aria-label="Answer" />
+      </div>
+    );
+    draw(card(true));
+    expect(overlaysHoldInput()).toBe(false);
+    typeInto(field('Answer'), 'my own words');
+    expect(overlaysHoldInput()).toBe(true);
+
+    draw(card(false));
+    expect(overlaysHoldInput()).toBe(false);
+
+    draw(card(true));
+    expect(overlaysHoldInput()).toBe(true);
+
+    draw(null);
+    expect(overlaysHoldInput()).toBe(false);
   });
 
   it('forgets what was typed once it closes', () => {

@@ -13,7 +13,11 @@ import {
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { MiddleCutText } from '../middle-cut-text';
-import { registerOverlayCloser } from '../overlay-closers';
+import {
+  registerOverlayCloser,
+  stillHoldsWords,
+  wordsHolderOf,
+} from '../overlay-closers';
 import { useNarrowViewport } from '../use-narrow-viewport';
 import { usePageBox } from '../use-page-box';
 import {
@@ -360,19 +364,21 @@ export function Dialog({
 
   const draftRef = React.useRef(draft);
   draftRef.current = draft;
-  const typedRef = React.useRef(false);
+  const typedRef = React.useRef(new Set<Element>());
   React.useEffect(() => {
     if (!open || !dismissible) {
       return;
     }
-    typedRef.current = false;
+    typedRef.current.clear();
     return registerOverlayCloser(
       () => {
         if (!phoneBackSettling()) {
           (draftRef.current?.drop ?? onCloseRef.current)();
         }
       },
-      () => draftRef.current?.unsaved() ?? typedRef.current,
+      () =>
+        draftRef.current?.unsaved() ??
+        [...typedRef.current].some(stillHoldsWords),
     );
   }, [open, dismissible]);
 
@@ -558,7 +564,9 @@ export function Dialog({
         onKeyDown={trapCardTab}
         onInput={(event) => {
           if (isTypedInput(event.target)) {
-            typedRef.current = true;
+            typedRef.current.add(
+              wordsHolderOf(event.target as Element, event.currentTarget),
+            );
           }
         }}
         className={cn(

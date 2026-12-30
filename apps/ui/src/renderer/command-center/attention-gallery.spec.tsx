@@ -15,6 +15,7 @@ import {
   type ThreadReplySender,
 } from '../chats/thread-reply';
 import { ASK_AFTER_MS } from '../chats/use-suggested-reply';
+import { overlaysHoldInput } from '../components/overlay-closers';
 import { TranscriptCardFooter } from '../components/transcript-card';
 import { Dialog } from '../components/ui/dialog';
 import { ZoomableImage } from '../components/ui/image-viewer';
@@ -270,6 +271,21 @@ describe('AttentionGallery', () => {
     act(() => gallery.focus());
     key(gallery, 'Tab', true);
     expect(document.activeElement).toBe(last);
+  });
+
+  it('holds a note typed on a card only until that card is dealt with', () => {
+    const page = paint([APPROVAL, FAILED]);
+    const note = page.querySelector<HTMLTextAreaElement>(
+      `[aria-label="answer ${APPROVAL.key}"]`,
+    )!;
+    act(() => {
+      note.value = 'not on a Friday';
+      note.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(overlaysHoldInput()).toBe(true);
+
+    paint([FAILED]);
+    expect(overlaysHoldInput()).toBe(false);
   });
 
   it('opens on the card it was asked for, not the first', () => {

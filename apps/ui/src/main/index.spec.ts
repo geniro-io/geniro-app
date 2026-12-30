@@ -132,11 +132,8 @@ vi.mock('./browser/browser-sessions', () => ({
     return [];
   },
 }));
-vi.mock('./browser/egress-proxy', () => ({
-  startEgressProxy: async () => ({
-    port: 1,
-    close: seen.say('browser proxy closed'),
-  }),
+vi.mock('./browser/browser-proxies', () => ({
+  BrowserProxies: seen.classOf('browser proxies', { close: undefined }),
 }));
 vi.mock('./code-stamp', () => ({ sweepCodeStampLeftovers: vi.fn() }));
 vi.mock('./context-menu', () => ({ installContextMenu: vi.fn() }));
@@ -541,7 +538,7 @@ describe('a quit', () => {
       'keepAwake.dispose',
       'terminals.disposeAll',
       'browser.shutdown',
-      'browser proxy closed',
+      'browser proxies.close',
       'window proxy closed',
       'line measurements flushed',
       'daemon.stop(quit)',

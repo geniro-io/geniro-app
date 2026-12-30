@@ -155,7 +155,7 @@ export function foldTeamResults(input: TeamResultsInput): TeamResultsWire {
   };
 }
 
-function earliestOf(
+export function earliestOf(
   threads: readonly ThreadLedgerRow[],
   usage: readonly TeamStatsUsageRow[],
 ): Date | null {

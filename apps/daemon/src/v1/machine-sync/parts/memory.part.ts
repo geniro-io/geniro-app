@@ -13,6 +13,7 @@ import {
 import {
   answerRows,
   GivenRows,
+  idSchema,
   isChanged,
   markOf,
   rowGivenSchema,
@@ -46,7 +47,7 @@ const USED_THROUGH = 'memory-used-through';
 const thereSchema = z.object({
   rows: z.array(rowThereSchema(TravellingMemorySchema)),
   marks: z.array(TravellingMarkSchema),
-  used: z.array(z.object({ id: z.uuid(), at: z.iso.datetime() })),
+  used: z.array(z.object({ id: idSchema, at: z.iso.datetime() })),
   handlesLeft: z.number().int(),
   handlesUpTo: z.number().int(),
   settings: z.string().nullable().describe('The mark of the settings there'),

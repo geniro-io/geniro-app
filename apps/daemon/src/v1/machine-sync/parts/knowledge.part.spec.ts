@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { KnowledgeDocument } from '../../knowledge/entity/knowledge-document.entity';
+import { KnowledgeRevision } from '../../knowledge/entity/knowledge-revision.entity';
 import type { KnowledgeActor } from '../../knowledge/knowledge.types';
 import {
   chatThere,
@@ -109,6 +110,25 @@ describe('the knowledge of a Mac on a server', () => {
       'rollback',
     ]);
     expect(await step()).toBe(0);
+  });
+
+  it('is there and comes back changed whatever the ids of its documents look like', async () => {
+    const { id } = await guide('release');
+    const own = 'seed-fixture-stand-guide';
+    const em = mac.em.fork();
+    await em.nativeUpdate(KnowledgeDocument, { id }, { id: own });
+    await em.nativeUpdate(
+      KnowledgeRevision,
+      { documentId: id },
+      { documentId: own },
+    );
+    await step();
+    await change(await chatThere(server, home), 'release', 'Then rest.');
+    await step();
+
+    expect(await mac.knowledge.get(own)).toMatchObject({
+      body: 'First step of release.\nThen rest.',
+    });
   });
 
   it('keeps this Mac’s text of a document changed on both sides, and the other as a proposal to take', async () => {

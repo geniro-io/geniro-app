@@ -107,6 +107,16 @@ describe('MCP servers on a machine', () => {
     ]);
   });
 
+  it('gives those of a project whatever its id looks like', async () => {
+    const project = 'seed-fixture-stand-board-project-atlas';
+    await linearWithKey('Bearer lin-key', project);
+    await sync({ ...MACHINE, projects: [{ id: project, name: 'Atlas' }] });
+
+    expect(await headersThere(project, 'linear')).toEqual({
+      Authorization: 'Bearer lin-key',
+    });
+  });
+
   it('leaves out what the project or the agent switched off on the Mac', async () => {
     await linearWithKey('Bearer lin-key');
     await sync();

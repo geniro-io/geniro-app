@@ -97,6 +97,20 @@ describe('the memory of a Mac on a server', () => {
     expect(memoryIndex).not.toContain('Server habits');
   });
 
+  it('is there and comes back changed whatever the ids of its notes look like', async () => {
+    const { id, handle, rev } = await note('Deploys on Friday');
+    const own = 'seed-fixture-stand-cc-memory-cache-purge';
+    await mac.em.fork().nativeUpdate(Memory, { id }, { id: own });
+    await step();
+    const runId = await chatThere(server, home);
+    await save(runId, { scope: 'global', handle, rev, title: 'Deploys daily' });
+    await step();
+
+    expect((await onMac()).map((row) => [row.id, row.title])).toEqual([
+      [own, 'Deploys daily'],
+    ]);
+  });
+
   it('gets what an agent saved, changed and forgot there, under the number the chat was told', async () => {
     const wrong = await note('Wrong for long', PROJECT);
     const stale = await note('Release day', PROJECT);

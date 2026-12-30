@@ -8,6 +8,7 @@ import {
   type SyncedMachine,
   SyncedPart,
 } from '../../machines/adapters/synced-part';
+import { idSchema } from '../../machines/utils/given-rows';
 import { McpTravel } from '../../mcp-registry/services/mcp-travel.service';
 import { TravellingServerSchema } from '../../mcp-registry/utils/mcp-travel';
 import { HomeStores } from '../services/home-stores.service';
@@ -16,7 +17,7 @@ import { HomeStores } from '../services/home-stores.service';
 const GIVEN = 'mcp-servers';
 
 const PlaceSchema = z.object({
-  project: z.uuid().nullable(),
+  project: idSchema.nullable(),
   name: z.string().max(100),
 });
 const StandingSchema = PlaceSchema.extend({ mark: z.string().max(100) });

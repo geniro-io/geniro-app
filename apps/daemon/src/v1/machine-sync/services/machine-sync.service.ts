@@ -6,6 +6,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
+import { ZodError } from 'zod';
 
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { librarySlugOf } from '../../agents/utils/run-kind';
@@ -363,10 +364,7 @@ export class MachineSync implements OnApplicationBootstrap, OnModuleDestroy {
       states.set(part.id, {
         ...before,
         state: 'failed',
-        problem:
-          error instanceof MachineRefusal && error.status === 404
-            ? 'Geniro on this server is older and does not take it yet.'
-            : wordsOf(error),
+        problem: problemOf(error),
       });
     }
     this.announce();
@@ -462,6 +460,25 @@ function worse(
   b: SyncLine['state'],
 ): SyncLine['state'] {
   return a === undefined || ORDER.indexOf(b) > ORDER.indexOf(a) ? b : a;
+}
+
+/** What the user can do about a part that failed. */
+function problemOf(error: unknown): string {
+  if (error instanceof ZodError) {
+    return 'This Mac does not understand what Geniro on this server answered. Update both to the same version, then try again.';
+  }
+  if (!(error instanceof MachineRefusal)) {
+    return wordsOf(error);
+  }
+  if (error.status === 404) {
+    return 'Geniro on this server is older and does not take it yet.';
+  }
+  if (error.code === 'SYNC_GIVEN_UNKNOWN') {
+    return `Geniro on this server does not know something this Mac sent. Update both to the same version, then try again. It said: ${error.message}`;
+  }
+  return error.status < 500
+    ? error.message
+    : 'Geniro on this server failed to take it. Try again. If it stays, the reason is in its log there: sudo journalctl -u geniro -n 50';
 }
 
 function wordsOf(error: unknown): string {

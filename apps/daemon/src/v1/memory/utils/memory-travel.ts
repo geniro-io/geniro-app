@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { type MarkedRow, markOf } from '../../machines/utils/given-rows';
+import {
+  idSchema,
+  type MarkedRow,
+  markOf,
+} from '../../machines/utils/given-rows';
 import { AgentKindSchema } from '../../runs/runs.types';
 import { Memory } from '../entity/memory.entity';
 import {
@@ -16,7 +20,7 @@ const nameSchema = z.string().max(500).nullable();
 
 /** An entry as it goes to a machine and comes back. */
 export const TravellingMemorySchema = z.object({
-  id: z.uuid(),
+  id: idSchema,
   handle: z.number().int().min(1).max(999_999_999),
   title: z.string().max(2_000),
   body: z.string().max(100_000),
@@ -41,7 +45,7 @@ export type TravellingMemory = z.infer<typeof TravellingMemorySchema>;
 /** What an agent there said of an entry. */
 export const TravellingMarkSchema = z.object({
   id: z.uuid(),
-  memoryId: z.uuid(),
+  memoryId: idSchema,
   threadId: z.string().max(200),
   runId: z.string().max(200),
   memberId: nameSchema,

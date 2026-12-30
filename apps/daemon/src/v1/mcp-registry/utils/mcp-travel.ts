@@ -4,6 +4,7 @@ import { basename } from 'node:path';
 
 import { z } from 'zod';
 
+import { idSchema } from '../../machines/utils/given-rows';
 import {
   type McpSecretBundle,
   type McpServerFile,
@@ -15,8 +16,7 @@ const ValuesSchema = z.record(z.string(), z.string());
 
 /** A registry server as it goes to another machine: its file, its keys, and of a sign-in only what is good for a while. */
 export const TravellingServerSchema = z.object({
-  project: z
-    .uuid()
+  project: idSchema
     .nullable()
     .describe('Whose chats have it; null for every project'),
   mark: z.string().max(100),

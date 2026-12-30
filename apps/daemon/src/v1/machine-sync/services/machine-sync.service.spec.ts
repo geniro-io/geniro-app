@@ -291,6 +291,31 @@ describe('MachineSync', () => {
     expect(states()).toEqual(['done']);
   });
 
+  it.each([
+    [
+      'broke there',
+      new MachineRefusal(500, 'INTERNAL', 'Internal server error'),
+      'journalctl -u geniro',
+    ],
+    [
+      'was not known there',
+      new MachineRefusal(400, 'SYNC_GIVEN_UNKNOWN', 'rows.0.row.id: bad'),
+      'Update both to the same version, then try again. It said: rows.0.row.id: bad',
+    ],
+  ])(
+    'tells the user what to do about a part that %s',
+    async (_how, refusal, told) => {
+      answer = async (id) => {
+        if (id === 'first') {
+          throw refusal;
+        }
+      };
+      connect();
+      await vi.waitFor(() => expect(states()).toEqual(['failed']));
+      expect(sync.linesOf('dev')[0]?.problem).toContain(told);
+    },
+  );
+
   it('looks again when a chat of its own wrote there, not when another Mac’s did', async () => {
     connect();
     await settled();

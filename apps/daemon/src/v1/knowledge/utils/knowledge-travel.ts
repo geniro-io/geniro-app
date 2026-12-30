@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { type MarkedRow, markOf } from '../../machines/utils/given-rows';
+import {
+  idSchema,
+  type MarkedRow,
+  markOf,
+} from '../../machines/utils/given-rows';
 import { AgentKindSchema } from '../../runs/runs.types';
 import { KnowledgeDocument } from '../entity/knowledge-document.entity';
 import {
@@ -24,7 +28,7 @@ const authorShape = {
 
 /** A document as it goes to a machine and comes back. */
 export const TravellingDocumentSchema = z.object({
-  id: z.uuid(),
+  id: idSchema,
   handle: z.string().min(1).max(200),
   placeKey: z.string().min(1).max(500),
   projectId: nameSchema,
@@ -49,8 +53,8 @@ export type TravellingDocument = z.infer<typeof TravellingDocumentSchema>;
 
 /** A change an agent there proposes, waiting for the user. */
 export const TravellingProposalSchema = z.object({
-  id: z.uuid(),
-  documentId: z.uuid(),
+  id: idSchema,
+  documentId: idSchema,
   ...textShape,
   ...authorShape,
   reason: z.string().max(2_000).nullable(),

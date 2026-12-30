@@ -28,6 +28,9 @@ export interface RowThere<Row> {
   row: Row | null;
 }
 
+/** The id of something of the user's, as the Mac made it: not every one is a UUID, and one names a folder. */
+export const idSchema = z.string().regex(/^[\w-]{1,200}$/);
+
 export const rowGivenSchema = <Row extends z.ZodType>(row: Row) =>
   z.object({
     id: z.string().max(200),

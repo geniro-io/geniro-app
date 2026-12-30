@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ConflictException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@packages/common';
 
 import { environment } from '../../../environments';
 import type { SyncedPart } from '../../machines/adapters/synced-part';
@@ -36,8 +40,15 @@ export class SyncIntake {
 
   take(home: string, id: string, given: unknown): Promise<void> {
     const part = this.find(id);
-    const checked = part.givenSchema.parse(given);
-    return this.inTurn(home, () => part.take(home, checked));
+    const checked = part.givenSchema.safeParse(given);
+    if (!checked.success) {
+      const [issue] = checked.error.issues;
+      throw new BadRequestException(
+        'SYNC_GIVEN_UNKNOWN',
+        `${issue?.path.join('.')}: ${issue?.message}`,
+      );
+    }
+    return this.inTurn(home, () => part.take(home, checked.data));
   }
 
   /**

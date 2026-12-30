@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { BadRequestException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as environments from '../../../environments';
@@ -239,6 +240,12 @@ describe('what Macs share with a machine', () => {
       left: [],
     });
     expect(server.stores.known()).toEqual([]);
+  });
+
+  it('says which part of what it was given it does not know', () => {
+    expect(() => intake.take(randomUUID(), 'memory', { rows: 1 })).toThrow(
+      BadRequestException,
+    );
   });
 
   it('is taken in by a machine alone, never by a Mac', async () => {

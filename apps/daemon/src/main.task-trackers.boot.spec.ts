@@ -31,6 +31,9 @@ import type { TaskWire } from './v1/tasks/tasks.types';
  * press reads an issue.
  */
 
+/** A whole turn of a real daemon and of its agent's process. */
+const TURN_LIMIT_MS = 60_000;
+
 const LINEAR = { projectId: null, name: 'linear' };
 /** What the gateway stamps on a paired device's request. */
 const PHONE = { 'x-geniro-via': 'remote' };
@@ -153,53 +156,66 @@ describe('a tracker behind the real routes', () => {
     expect(unlinked.body).toMatchObject({ title: 'Renamed', tracker: null });
   });
 
-  it('reads no issue at a boot, for an open board or card, a moved project, an armed autopilot’s look at its queue or a started run', async () => {
-    await call('POST', '/v1/task-trackers/take', {
-      projectId,
-      connection: LINEAR,
-      issueIds: issues.map(({ id }) => id),
-    });
-    const linked = (await cards()).find(({ tracker }) => tracker !== null)!;
-    const before = linear.toolCalls();
-    const userData = join(root, 'user-data');
-    await stopDaemon(daemon.child);
-    daemon = await bootDaemon(userData, env);
+  describe('once the daemon is started again', () => {
+    let linked: TaskWire;
+    let before: number;
 
-    await call('GET', '/v1/mcp-registry/overview');
-    await call('GET', `/v1/task-trackers/connections?projectId=${projectId}`);
-    await call('POST', '/v1/tasks/reconcile', { projectId });
-    await call('GET', `/v1/tasks/${linked.id}`);
-    const armed = await call('PATCH', `/v1/projects/${projectId}`, {
-      autopilotEnabled: true,
-      autopilotIntakeStatus: 'backlog',
+    beforeAllDaemon(async () => {
+      await call('POST', '/v1/task-trackers/take', {
+        projectId,
+        connection: LINEAR,
+        issueIds: issues.map(({ id }) => id),
+      });
+      linked = (await cards()).find(({ tracker }) => tracker !== null)!;
+      before = linear.toolCalls();
+      await stopDaemon(daemon.child);
+      daemon = await bootDaemon(join(root, 'user-data'), env);
     });
-    expect(armed.status).toBe(200);
-    expect((await call('GET', `/v1/projects/${projectId}/queue`)).status).toBe(
-      200,
-    );
-    await call('PATCH', `/v1/tasks/${linked.id}`, { agentKind: 'claude' });
-    const started = await call<TaskWire>(
-      'POST',
-      `/v1/tasks/${linked.id}/runs`,
-      { from: linked.status, checkout: true, checkoutConfirmed: true },
-    );
-    expect(started.body).toMatchObject({ runId: expect.any(String) });
-    await expect
-      .poll(
-        async () =>
-          (
-            await call<{ id: string; status: string }[]>('GET', '/v1/chats')
-          ).body.find(({ id }) => id === started.body.runId)?.status,
-      )
-      .toBe('completed');
-    expect(linear.toolCalls()).toBe(before);
 
-    const press = await call<{ unchanged: string[] }>(
-      'POST',
-      '/v1/task-trackers/refresh',
-      { taskIds: [linked.id] },
+    it('reads no issue at the boot, for an open board or card, a moved project or an armed autopilot’s look at its queue', async () => {
+      await call('GET', '/v1/mcp-registry/overview');
+      await call('GET', `/v1/task-trackers/connections?projectId=${projectId}`);
+      await call('POST', '/v1/tasks/reconcile', { projectId });
+      await call('GET', `/v1/tasks/${linked.id}`);
+      const armed = await call('PATCH', `/v1/projects/${projectId}`, {
+        autopilotEnabled: true,
+        autopilotIntakeStatus: 'backlog',
+      });
+      expect(armed.status).toBe(200);
+      const queue = await call('GET', `/v1/projects/${projectId}/queue`);
+      expect(queue.status).toBe(200);
+      expect(linear.toolCalls()).toBe(before);
+    });
+
+    it(
+      'reads no issue for a started run, and one at a press',
+      async () => {
+        await call('PATCH', `/v1/tasks/${linked.id}`, { agentKind: 'claude' });
+        const started = await call<TaskWire>(
+          'POST',
+          `/v1/tasks/${linked.id}/runs`,
+          { from: linked.status, checkout: true, checkoutConfirmed: true },
+        );
+        expect(started.body).toMatchObject({ runId: expect.any(String) });
+        await expect
+          .poll(
+            async () =>
+              (
+                await call<{ id: string; status: string }[]>('GET', '/v1/chats')
+              ).body.find(({ id }) => id === started.body.runId)?.status,
+          )
+          .toBe('completed');
+        expect(linear.toolCalls()).toBe(before);
+
+        const press = await call<{ unchanged: string[] }>(
+          'POST',
+          '/v1/task-trackers/refresh',
+          { taskIds: [linked.id] },
+        );
+        expect(press.body.unchanged).toEqual([linked.id]);
+        expect(linear.toolCalls()).toBe(before + 1);
+      },
+      TURN_LIMIT_MS,
     );
-    expect(press.body.unchanged).toEqual([linked.id]);
-    expect(linear.toolCalls()).toBe(before + 1);
   });
 });

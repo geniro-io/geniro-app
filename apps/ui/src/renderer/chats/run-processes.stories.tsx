@@ -117,6 +117,7 @@ function DetachedProcesses({
           processes.reduce((sum, process) => sum + process.rssBytes, 0) +
           monitors.reduce((sum, m) => sum + m.rssBytes, 0),
         onArchive: 'ended' as const,
+        places: [],
         unavailableReason: null,
       }}
       loading={false}

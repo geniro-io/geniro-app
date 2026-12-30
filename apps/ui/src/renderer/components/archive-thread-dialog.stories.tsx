@@ -137,14 +137,8 @@ export const FinishedChatWithProcessesLeftRunning: Story = {
     leftRunning: {
       check: 'read',
       ended: [
-        {
-          kind: 'process',
-          name: 'node …/vite.js --port 5180',
-          command:
-            '/usr/local/bin/node /Users/me/projects/shop/node_modules/vite/bin/vite.js --port 5180',
-          owner: null,
-        },
-        { kind: 'process', name: 'next-server (v16.3.8)', owner: null },
+        'pnpm › vite.js in /Users/me/projects/shop, port 5180, pid 4510',
+        'next-server in /Users/me/projects/admin, port 3000, pid 4532',
       ],
     },
   },

@@ -18,10 +18,8 @@ import {
 } from '../chats/lesson-labels';
 import {
   groupDetached,
+  groupIdentity,
   groupProcesses,
-  oneLine,
-  unbrokenFlags,
-  wholeCommand,
 } from '../chats/process-groups';
 import { delegateLabel } from '../chats/run-state-readouts';
 import { useModelDisplayName } from '../chats/use-model-display-name';
@@ -30,7 +28,6 @@ import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { taskStatusMeta } from '../tasks/task-status';
 import { memberLabels } from '../teams/member-pick';
 import { ConfirmDialog } from './confirm-dialog';
-import { ShowAllButton } from './show-all';
 import { Checkbox } from './ui/checkbox';
 import { Row, RowText } from './ui/row';
 import { Spinner } from './ui/spinner';
@@ -118,14 +115,12 @@ function counted(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-type ArchiveProcessKind = 'subagent' | 'command' | 'monitor' | 'process';
+type ArchiveProcessKind = 'subagent' | 'command' | 'monitor';
 
 /** One background process an archive stops, by the name the app shows it under. */
 export interface ArchiveProcess {
   kind: ArchiveProcessKind;
   name: string;
-  /** Its whole command, where `name` is a short of it. */
-  command?: string;
   /** Whose it is in a team run: the member's label; null in a chat. */
   owner: string | null;
 }
@@ -174,20 +169,21 @@ export function archiveProcessesOf(
 
 /**
  * What the thread's agents left running on their own, a `nohup` dev server for
- * one, which no count on its row holds. `ended` are the ones an archive stops.
+ * one, which no count on its row holds. `ended` are the ones an archive stops,
+ * as `groupIdentity` names them.
  * `check` says how far that list can be trusted: `kept` means an archive leaves
  * such processes running, `unread` that some may be missing.
  */
 export interface ArchiveLeftRunning {
   check: 'checking' | 'read' | 'kept' | 'unread';
-  ended: readonly ArchiveProcess[];
+  ended: readonly string[];
 }
 
 const CHECKING_LEFT: ArchiveLeftRunning = { check: 'checking', ended: [] };
 const UNREAD_LEFT: ArchiveLeftRunning = { check: 'unread', ended: [] };
 
 export function archiveLeftRunningOf(
-  reading: Pick<RunProcessesDto, 'trees' | 'detached' | 'onArchive'>,
+  reading: Pick<RunProcessesDto, 'trees' | 'detached' | 'onArchive' | 'places'>,
 ): ArchiveLeftRunning {
   const kept = reading.onArchive === 'kept' && reading.detached.length > 0;
   return {
@@ -197,12 +193,7 @@ export function archiveLeftRunningOf(
       ...reading.trees
         .flatMap(groupProcesses)
         .filter((group) => group.detached),
-    ].map((group) => ({
-      kind: 'process',
-      name: group.label,
-      command: wholeCommand(group),
-      owner: null,
-    })),
+    ].map((group) => groupIdentity(group, reading.places)),
   };
 }
 
@@ -248,7 +239,6 @@ const PROCESS_WORDS: Record<
     many: 'background commands',
   },
   monitor: { title: 'Monitor', one: 'monitor', many: 'monitors' },
-  process: { title: 'Process', one: 'process', many: 'processes' },
 };
 
 /**
@@ -261,13 +251,12 @@ function processLines(
   kind: ArchiveProcessKind,
   count: number,
   processes: readonly ArchiveProcess[] | null,
-  whole: boolean,
 ): string[] {
   const words = PROCESS_WORDS[kind];
   const named = (processes ?? []).filter((process) => process.kind === kind);
   const lines = named.map(
-    ({ name, command, owner }) =>
-      `${words.title}${owner === null ? '' : ` by ${owner}`}: ${whole ? (command ?? name) : oneLine(name)}`,
+    ({ name, owner }) =>
+      `${words.title}${owner === null ? '' : ` by ${owner}`}: ${name}`,
   );
   const rest = count - named.length;
   if (rest > 0) {
@@ -284,14 +273,12 @@ function processLines(
  * One line per part of the thread still running. `workers` names the team
  * members working in a running run, and `processes` the background processes
  * the run state holds; each is null while it is being read or when it could
- * not be read. A command is cut to one short line unless asked for `whole`.
+ * not be read.
  */
 export function stillRunningLines(
   target: ArchiveTarget,
   workers: readonly string[] | null,
   processes: readonly ArchiveProcess[] | null = null,
-  leftRunning: readonly ArchiveProcess[] = [],
-  whole = false,
 ): string[] {
   const { work } = target;
   const lines: string[] = [];
@@ -306,10 +293,9 @@ export function stillRunningLines(
   }
   return [
     ...lines,
-    ...processLines('subagent', work.subagents, processes, whole),
-    ...processLines('command', work.commands, processes, whole),
-    ...processLines('monitor', work.monitors, processes, whole),
-    ...processLines('process', leftRunning.length, leftRunning, whole),
+    ...processLines('subagent', work.subagents, processes),
+    ...processLines('command', work.commands, processes),
+    ...processLines('monitor', work.monitors, processes),
   ];
 }
 
@@ -426,47 +412,6 @@ function LinkedTaskState({
   );
 }
 
-/** What still runs, one line each, with a press for the whole commands when any is cut. */
-function StillRunningList({
-  lines,
-  wholeLines,
-}: {
-  lines: readonly string[];
-  wholeLines: readonly string[];
-}): React.JSX.Element {
-  const [whole, setWhole] = useState(false);
-  const cut = lines.some((line, index) => line !== wholeLines[index]);
-  return (
-    <>
-      <ul
-        data-slot="archive-still-running"
-        className="mt-1.5 mb-1.5 list-disc pl-5 text-foreground">
-        {(whole ? wholeLines : lines).map((line, index) => (
-          <li
-            key={index}
-            title={wholeLines[index]}
-            className="min-w-0 [overflow-wrap:anywhere]">
-            {unbrokenFlags(line)}
-          </li>
-        ))}
-      </ul>
-      {cut ? (
-        <div className="mb-1.5 flex">
-          <ShowAllButton
-            total={null}
-            limit={0}
-            expanded={whole}
-            onToggle={() => setWhole(!whole)}
-            noun="commands"
-            label={whole ? 'Show short commands' : 'Show full commands'}
-            className="ml-[-8px]"
-          />
-        </div>
-      ) : null}
-    </>
-  );
-}
-
 /**
  * The one confirm every archive asks. A settled thread is only filed away, so
  * it is told what that costs (the row) and what it does not (the
@@ -529,17 +474,14 @@ export function ArchiveThreadDialog({
   const label = target?.label ?? '';
   const stops = archiveStopsWork(target, left.length);
   // A chat's turn is said in the sentence under the list, so the list keeps to the background work.
-  const listedLines = (whole: boolean): string[] =>
+  const listed =
     target === null
       ? []
       : stillRunningLines(
           target,
           workers,
           processes === 'checking' ? null : processes,
-          left,
-          whole,
         ).filter((line) => target.isTeam || line !== 'Its turn');
-  const listed = listedLines(false);
   return (
     <ConfirmDialog
       open={target !== null}
@@ -547,7 +489,7 @@ export function ArchiveThreadDialog({
       error={error}
       title={copy.title}
       confirmLabel={copy.confirmLabel}
-      asks={[asks, ...left.map(({ name }) => name)].join('\n')}
+      asks={[asks, ...left].join('\n')}
       confirmVariant={
         stops && target?.isTeam === true ? 'destructive' : 'default'
       }
@@ -558,15 +500,30 @@ export function ArchiveThreadDialog({
       onConfirm={onConfirm}>
       {target !== null && stops ? (
         <>
-          {listed.length === 0 ? null : (
+          {listed.length + left.length === 0 ? null : (
             <>
               Still running in <strong>{label}</strong>:
-              <StillRunningList lines={listed} wholeLines={listedLines(true)} />
+              <ul
+                data-slot="archive-still-running"
+                className="mt-1.5 mb-1.5 list-disc pl-5 text-foreground">
+                {listed.map((line, index) => (
+                  <li key={index} title={line} className="min-w-0">
+                    <span className="line-clamp-2 [overflow-wrap:anywhere]">
+                      {line}
+                    </span>
+                  </li>
+                ))}
+                {left.map((identity) => (
+                  <li key={identity} className="[overflow-wrap:anywhere]">
+                    Process: {identity}
+                  </li>
+                ))}
+              </ul>
             </>
           )}
           {target.isTeam
             ? 'Archiving stops all of it first — whatever is part-way through is lost. The transcript itself is kept, and you can unarchive it at any time, but what was running does not start again.'
-            : `${target.work.running ? 'Its turn stops and its processes end.' : 'Its processes end.'} You can bring the chat back from the archive${listed.length === 0 ? '.' : ', but what was running does not start again.'}`}
+            : `${target.work.running ? 'Its turn stops and its processes end.' : 'Its processes end.'} You can bring the chat back from the archive${listed.length + left.length === 0 ? '.' : ', but what was running does not start again.'}`}
         </>
       ) : (
         <>

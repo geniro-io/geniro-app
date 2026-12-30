@@ -1147,7 +1147,7 @@ export class ReadRunProcessesQueryDto extends createZodDto(
       .stringbool()
       .optional()
       .describe(
-        'true reads the process table anew; without it a reading a few seconds old may be served',
+        'true reads the process table anew, with where each process runs; without it a reading a few seconds old may be served',
       ),
   }),
 ) {}

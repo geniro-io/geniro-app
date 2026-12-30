@@ -23,6 +23,7 @@ import {
 import { RunDao } from '../dao/run.dao';
 import { asAgentWrote } from '../utils/command-shell';
 import { maskedCommand } from '../utils/command-text';
+import { readProcessPlaces } from '../utils/process-places';
 import {
   listProcessUsage,
   type OwnedProcess,
@@ -53,6 +54,7 @@ function roundCpu(value: number): number {
 /** Test seams — the production factory passes none. */
 export interface RunProcessesOptions {
   listUsage?: () => Promise<ProcessUsageRow[] | null>;
+  readPlaces?: typeof readProcessPlaces;
   selfPid?: number;
 }
 
@@ -80,6 +82,7 @@ export interface RunProcessesOptions {
 @Injectable()
 export class RunProcessesService {
   private readonly listUsage: () => Promise<ProcessUsageRow[] | null>;
+  private readonly readPlaces: typeof readProcessPlaces;
   private readonly selfPid: number;
 
   constructor(
@@ -92,6 +95,7 @@ export class RunProcessesService {
     options: RunProcessesOptions = {},
   ) {
     this.listUsage = options.listUsage ?? listProcessUsage;
+    this.readPlaces = options.readPlaces ?? readProcessPlaces;
     this.selfPid = options.selfPid ?? process.pid;
   }
 
@@ -370,7 +374,10 @@ export class RunProcessesService {
     return this.selfPid;
   }
 
-  /** `fresh` reads the table anew, as an archive will, for a caller about to say what it ends. */
+  /**
+   * `fresh` reads the table anew, as an archive will, and where each process
+   * runs, for a caller about to say what it ends.
+   */
   async read(runId: string, fresh = false): Promise<RunProcessesWire> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
@@ -419,6 +426,11 @@ export class RunProcessesService {
           : capSelection(owned).overCap === null
             ? 'ended'
             : 'kept',
+      places: fresh
+        ? [...(await this.readPlaces(all.map((proc) => proc.pid)))].map(
+            ([pid, place]) => ({ pid, ...place }),
+          )
+        : [],
       processes: all.length,
       cpuPercent: roundCpu(all.reduce((sum, proc) => sum + proc.cpuPercent, 0)),
       rssBytes: all.reduce((sum, proc) => sum + proc.rssBytes, 0),
@@ -495,6 +507,7 @@ function emptyReading(
     detached: [],
     monitors: [],
     onArchive: 'unread',
+    places: [],
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,
@@ -558,9 +571,9 @@ function toWire(row: OwnedProcess): RunProcess {
     depth: row.depth,
     link: row.link,
     name: processName(row),
-    // Masked before it leaves the daemon: argv is where a launch line can
-    // carry a credential, and the archive dialog shows it whole.
-    args: maskedCommand(asAgentWrote(row.args)).slice(
+    // Redacted before it leaves the daemon: argv is where an MCP server's
+    // launch line can carry a credential this daemon registered.
+    args: redactSecrets(asAgentWrote(row.args)).slice(
       0,
       MAX_PROCESS_ARGS_CHARS,
     ),

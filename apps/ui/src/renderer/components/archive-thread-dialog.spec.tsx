@@ -798,7 +798,7 @@ describe('useArchiveThread — processes left running', () => {
     ppid: 1,
     depth: 0,
     link: 'root',
-    name: 'node',
+    name: `server-${pid}.js`,
     args: `node server-${pid}.js`,
     cpuPercent: 0,
     rssBytes: 1,
@@ -811,6 +811,7 @@ describe('useArchiveThread — processes left running', () => {
     detached: [],
     monitors: [],
     onArchive: 'ended',
+    places: [],
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,
@@ -854,18 +855,23 @@ describe('useArchiveThread — processes left running', () => {
       ...document.body.querySelectorAll(
         '[data-slot="archive-still-running"] li',
       ),
-    ].map((item) => (item.textContent ?? '').replaceAll('\u2060', ''));
+    ].map((item) => item.textContent ?? '');
   const note = (): string | null =>
     document.body.querySelector('[data-slot="archive-left-running"]')
       ?.textContent ?? null;
 
-  it('names a dev server a finished chat left running, and says it does not start again', async () => {
+  it('names a dev server a finished chat left running by its programs, folder and port, and says it does not start again', async () => {
     const readRunProcesses = vi.fn(() =>
       Promise.resolve(
         reading({
           detached: [
-            proc(500, { args: '/usr/local/bin/node vite.js --port 5180' }),
-            proc(501, { ppid: 500, depth: 1, link: 'child' }),
+            proc(500, { name: 'zsh' }),
+            proc(501, { name: 'pnpm', ppid: 500, depth: 1, link: 'child' }),
+            proc(502, { name: 'vite.js', ppid: 501, depth: 2, link: 'child' }),
+          ],
+          places: [
+            { pid: 501, folder: '/Users/me/projects/shop', ports: [] },
+            { pid: 502, folder: '/Users/me/projects/shop/web', ports: [5180] },
           ],
         }),
       ),
@@ -876,7 +882,9 @@ describe('useArchiveThread — processes left running', () => {
       runId: 'run-1',
       fresh: 'true',
     });
-    expect(items()).toEqual(['Process: node vite.js --port 5180']);
+    expect(items()).toEqual([
+      'Process: pnpm › vite.js in /Users/me/projects/shop, port 5180, pid 501',
+    ]);
     expect(document.body.textContent).toContain(
       'Its processes end. You can bring the chat back from the archive, but what was running does not start again.',
     );
@@ -898,7 +906,7 @@ describe('useArchiveThread — processes left running', () => {
               processes: [
                 proc(100, { name: 'claude', args: 'claude -p' }),
                 proc(101, { depth: 1, link: 'child', args: 'node mcp.js' }),
-                proc(102, { depth: 1, link: 'group', args: 'node vite.js' }),
+                proc(102, { depth: 1, link: 'group', name: 'vite.js' }),
               ],
               cpuPercent: 0,
               rssBytes: 3,
@@ -908,46 +916,62 @@ describe('useArchiveThread — processes left running', () => {
       ),
     );
 
-    expect(items()).toEqual(['Process: node vite.js']);
+    expect(items()).toEqual(['Process: vite.js, pid 102']);
   });
 
   it('names every process it ends, however many', async () => {
     await open(() => Promise.resolve(reading({ detached: servers(11) })));
 
     expect(items()).toEqual(
-      servers(11).map(({ pid }) => `Process: node server-${pid}.js`),
+      servers(11).map(({ pid }) => `Process: server-${pid}.js, pid ${pid}`),
     );
   });
 
-  it('shows the whole of every cut command on a press, but never the text a prompt flag was given', async () => {
-    const serve = (folder: string): string =>
-      `/usr/local/bin/node /Users/me/projects/${folder}/node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5180 --strictPort --config packages/storefront/vite.config.ts`;
+  it.each([
+    '--token=s3cr3t',
+    '--token s3cr3t',
+    '--password two s3cr3t words',
+    '--api-key s3cr3t',
+    '-H X-API-Key:s3cr3t',
+    '-ps3cr3t',
+    's3cr3t',
+    'https://a.test/?sig=s3cr3t',
+  ])('lets no argument reach the question: %s', async (secret) => {
     await open(() =>
       Promise.resolve(
         reading({
           detached: [
-            proc(500, { args: serve('shop') }),
-            proc(501, { args: serve('admin') }),
-            proc(502, { args: 'agent --system-prompt You are private --x' }),
+            proc(500, { name: 'sync.js', args: `node sync.js ${secret}` }),
+            proc(501, { name: '?sig=s3cr3t', args: `bun ${secret}` }),
           ],
         }),
       ),
     );
-    expect(items()[0]).toBe(items()[1]);
-
-    await press('Show full commands');
 
     expect(items()).toEqual([
-      `Process: ${serve('shop')}`,
-      `Process: ${serve('admin')}`,
-      'Process: agent --system-prompt …',
+      'Process: sync.js, pid 500',
+      'Process: unnamed program, pid 501',
     ]);
+    expect(document.body.innerHTML).not.toContain('s3cr3t');
   });
 
-  it('offers no press while every command is shown whole', async () => {
-    await open(() => Promise.resolve(reading({ detached: servers(1) })));
+  it('puts no press inside a list that may scroll, so keyboard focus stays on the buttons in sight', async () => {
+    await open(() =>
+      Promise.resolve(
+        reading({
+          detached: servers(11).map((server) => ({
+            ...server,
+            args: `/usr/local/bin/${server.args} --host 127.0.0.1`,
+          })),
+        }),
+      ),
+    );
 
-    expect(document.body.textContent).not.toContain('Show full commands');
+    expect(
+      [...document.body.querySelectorAll('[role="dialog"] button')].map(
+        (item) => item.getAttribute('aria-label') ?? item.textContent,
+      ),
+    ).toEqual(['Close', 'Cancel', 'Archive']);
   });
 
   it('holds Archive until it can name what it ends', async () => {
@@ -962,7 +986,7 @@ describe('useArchiveThread — processes left running', () => {
     expect(archive).not.toHaveBeenCalled();
 
     await act(async () => answer(reading({ detached: servers(1) })));
-    expect(items()).toEqual(['Process: node server-500.js']);
+    expect(items()).toEqual(['Process: server-500.js, pid 500']);
     await press('Archive');
 
     expect(archive).toHaveBeenCalledOnce();
@@ -987,7 +1011,7 @@ describe('useArchiveThread — processes left running', () => {
     );
 
     await act(async () => answer(reading({ detached: servers(1) })));
-    expect(items()).toEqual(['Process: node server-500.js']);
+    expect(items()).toEqual(['Process: server-500.js, pid 500']);
   });
 
   it('speaks only of other processes under work it already lists', async () => {

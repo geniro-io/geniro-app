@@ -5744,6 +5744,15 @@ export const RunMonitorSchema = z
   .meta({ id: 'RunMonitor' });
 export type RunMonitor = z.infer<typeof RunMonitorSchema>;
 
+/** Read from the operating system, never from a command line, so it can carry no secret. */
+export const RunProcessPlaceSchema = z
+  .object({
+    pid: z.number().int(),
+    folder: z.string().nullable().describe('its working directory'),
+    ports: z.array(z.number().int()).describe('the TCP ports it listens on'),
+  })
+  .meta({ id: 'RunProcessPlace' });
+
 export const DETACHED_ON_ARCHIVE = ['ended', 'kept', 'unread'] as const;
 
 /**
@@ -5773,6 +5782,11 @@ export const RunProcessesWireSchema = z.object({
     .enum(DETACHED_ON_ARCHIVE)
     .describe(
       'what archiving the run does to `detached`: `ended` stops them all; `kept` leaves them running, since more matched than one run can own; `unread` means they could not be read, so `detached` may miss some',
+    ),
+  places: z
+    .array(RunProcessPlaceSchema)
+    .describe(
+      'where each process listed runs, for a `fresh` reading alone; a process that could not be read is left out',
     ),
   processes: z
     .number()

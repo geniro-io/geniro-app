@@ -78,6 +78,7 @@ function reading(over: Partial<RunProcessesDto> = {}): RunProcessesDto {
     cpuPercent: 16.8,
     rssBytes: 380 * 1024 * 1024 + 512 * 1024,
     onArchive: 'ended' as const,
+    places: [],
     unavailableReason: null,
     ...over,
   };

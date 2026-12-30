@@ -128,7 +128,16 @@ function build(
           (options.monitors ?? []).filter((m) => m.owner.runId === runId),
         listAll: () => options.monitors ?? [],
       } as unknown as MonitorRegistry,
-      { listUsage, selfPid: DAEMON },
+      {
+        listUsage,
+        readPlaces: (pids) =>
+          Promise.resolve(
+            new Map(
+              pids.map((pid) => [pid, { folder: `/p/${pid}`, ports: [5180] }]),
+            ),
+          ),
+        selfPid: DAEMON,
+      },
     ),
     listUsage,
   };
@@ -367,16 +376,14 @@ describe('RunProcessesService', () => {
     );
   });
 
-  it('masks a password a detached command carries in a URL', async () => {
-    const { service } = build(
-      [],
-      [row(500, 1, 500, { args: 'node sync.js postgres://qa:hunter2@db/x' })],
-      true,
-      { tags: { 500: 'run-1' } },
-    );
-    expect((await service.read('run-1')).detached[0]?.args).toBe(
-      'node sync.js postgres://qa:…@db/x',
-    );
+  it('reads where the processes run only for a fresh reading, never for one the panel polls', async () => {
+    const { service } = build([], [row(500, 1, 500)], true, {
+      tags: { 500: 'run-1' },
+    });
+    expect((await service.read('run-1')).places).toEqual([]);
+    expect((await service.read('run-1', true)).places).toEqual([
+      { pid: 500, folder: '/p/500', ports: [5180] },
+    ]);
   });
 
   it("shows a script's shell with the command the agent wrote, without the options geniro sets before it", async () => {

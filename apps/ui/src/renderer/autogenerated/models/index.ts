@@ -25487,6 +25487,31 @@ export type RunProcessLinkEnum = typeof RunProcessLinkEnum[keyof typeof RunProce
 /**
  * 
  * @export
+ * @interface RunProcessPlace
+ */
+export interface RunProcessPlace {
+    /**
+     * 
+     * @type {number}
+     * @memberof RunProcessPlace
+     */
+    pid: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunProcessPlace
+     */
+    folder: string | null;
+    /**
+     * the TCP ports it listens on
+     * @type {Array<number>}
+     * @memberof RunProcessPlace
+     */
+    ports: Array<number>;
+}
+/**
+ * 
+ * @export
  * @interface RunProcessTree
  */
 export interface RunProcessTree {
@@ -25583,6 +25608,12 @@ export interface RunProcessesDto {
      * @memberof RunProcessesDto
      */
     onArchive: RunProcessesDtoOnArchiveEnum;
+    /**
+     * where each process listed runs, for a `fresh` reading alone; a process that could not be read is left out
+     * @type {Array<RunProcessPlace>}
+     * @memberof RunProcessesDto
+     */
+    places: Array<RunProcessPlace>;
     /**
      * every process listed, the trees, `detached` and `monitors` together
      * @type {number}

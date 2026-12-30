@@ -279,6 +279,20 @@ describe('fetchLatestRelease', () => {
   });
 });
 
+/** Every way a release's own file can fail to answer, short of a 404. */
+const UNREADABLE: [string, () => Promise<Response>][] = [
+  ['HTTP 503', async () => new Response('busy', { status: 503 })],
+  ['HTTP 403', async () => new Response('limit', { status: 403 })],
+  [
+    'a timeout',
+    () => Promise.reject(new DOMException('timed out', 'TimeoutError')),
+  ],
+  ['a dropped connection', () => Promise.reject(new TypeError('fetch failed'))],
+  ['a page instead of the file', async () => new Response('<html></html>')],
+  ['an answer cut short', async () => new Response('{"version":')],
+  ['no word on it', async () => new Response('{"version":"1.452.0"}')],
+];
+
 describe('fetchLatestRelease once the API refuses for its request limit', () => {
   const REPO = 'https://github.com/geniro-io/geniro-app/releases';
   const SUMS = `${REPO}/download/v1.4.0/SHA256SUMS.txt`;
@@ -289,7 +303,13 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
     status = 403,
     location = SUMS,
     sums = [`${DIGEST}  Geniro-1.4.0-arm64-mac.zip`],
-  }: { status?: number; location?: string; sums?: string[] } = {}) {
+    releaseJson = async () => new Response('{"containsBeta":null}'),
+  }: {
+    status?: number;
+    location?: string;
+    sums?: string[];
+    releaseJson?: () => Promise<Response>;
+  } = {}) {
     const asked: string[] = [];
     vi.stubGlobal(
       'fetch',
@@ -305,6 +325,9 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
               },
             }),
           );
+        }
+        if (url.endsWith('/release.json')) {
+          return releaseJson();
         }
         return Promise.resolve(
           url.endsWith('/latest/download/SHA256SUMS.txt')
@@ -341,6 +364,23 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
     });
   });
 
+  it.each(UNREADABLE)(
+    'keeps the refusal on Stable when a newer stable cannot say which beta it contains: %s',
+    async (_what, releaseJson) => {
+      limited({ releaseJson });
+
+      expect(
+        await fetchLatestRelease({
+          channel: 'stable',
+          current: '1.4.0-beta.2',
+        }),
+      ).toMatchObject({
+        ok: false,
+        cause: expect.objectContaining({ status: 403 }),
+      });
+    },
+  );
+
   describe('on Beta', () => {
     const BETA = '1.452.0-beta.7';
 
@@ -349,13 +389,14 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
       tags,
       files = {},
       feedStatus = 200,
-      brokenFiles = [],
+      answers = {},
     }: {
       tags: string[];
       /** What each version with uploaded files contains (`release.json`), null for a beta. */
       files?: Record<string, string | null>;
       feedStatus?: number;
-      brokenFiles?: string[];
+      /** An answer of its own for one file, as `<version>/<name>`. */
+      answers?: Record<string, () => Promise<Response>>;
     }): string[] {
       const asked: string[] = [];
       vi.stubGlobal(
@@ -379,8 +420,9 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
           }
           const [, version = '', name] =
             /\/download\/v([^/]+)\/([^/]+)$/.exec(url) ?? [];
-          if (brokenFiles.includes(version)) {
-            return Promise.resolve(new Response('busy', { status: 503 }));
+          const answer = answers[`${version}/${name}`];
+          if (answer) {
+            return answer();
           }
           const contains = files[version];
           if (contains === undefined) {
@@ -471,19 +513,37 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
 
       limitedOnBeta({ tags, files: { '1.452.0': '1.452.0-beta.6' } });
       expect(await check(BETA)).toMatchObject({ ok: true, release: null });
+
+      limitedOnBeta({ tags });
+      expect(await check(BETA)).toMatchObject({ ok: true, release: null });
     });
+
+    it.each(
+      UNREADABLE.flatMap(([what, answer]) =>
+        ['1.452.0/release.json', '1.452.0-beta.8/SHA256SUMS.txt'].map(
+          (name) => [name, what, answer] as const,
+        ),
+      ),
+    )(
+      'keeps the refusal when %s answers with %s',
+      async (name, _what, answer) => {
+        limitedOnBeta({
+          tags: [`v${name.split('/')[0]}`, `v${BETA}`],
+          files: { '1.452.0': BETA },
+          answers: { [name]: answer },
+        });
+
+        expect(await check(BETA)).toMatchObject({
+          ok: false,
+          cause: expect.objectContaining({ status: 403 }),
+        });
+      },
+    );
 
     it.each([
       ['the feed refuses too', { tags: [`v${BETA}`], feedStatus: 429 }],
       ['the feed names no version', { tags: ['search-model-1'] }],
       ['every tag is newer and none has files', { tags: ['v1.452.0-beta.8'] }],
-      [
-        'the files of a newer tag cannot be read',
-        {
-          tags: ['v1.452.0-beta.8', `v${BETA}`],
-          brokenFiles: ['1.452.0-beta.8'],
-        },
-      ],
     ])('keeps the refusal when %s', async (_what, given) => {
       limitedOnBeta(given);
 
@@ -545,18 +605,22 @@ describe('fetchLatestRelease — channels', () => {
   /** A feed and the `release.json` of each stable, answered by URL. */
   function mockFeed(
     feed: unknown[],
-    contains: Record<string, string | null> = {},
+    contains: Record<string, string | null | (() => Promise<Response>)> = {},
   ): ReturnType<typeof vi.fn> {
     const fn = vi.fn(async (url: string) => {
       const match = /download\/release-(\d+\.\d+\.\d+)\.json$/.exec(url);
       if (match) {
+        const named = contains[match[1]!];
+        if (typeof named === 'function') {
+          return named();
+        }
         return {
           ok: true,
           status: 200,
           text: async () =>
             JSON.stringify({
               version: match[1],
-              containsBeta: contains[match[1]!] ?? null,
+              containsBeta: named ?? null,
             }),
         } as unknown as Response;
       }
@@ -682,6 +746,31 @@ describe('fetchLatestRelease — channels', () => {
 
     expect(lookup.ok && lookup.release?.version).toBe('1.449.0-beta.2');
     expect(lookup.ok && lookup.heldBeta).toBeNull();
+  });
+
+  it.each(UNREADABLE)(
+    'fails the check when nothing else is newer and a newer stable cannot say which beta it contains: %s',
+    async (_what, answer) => {
+      for (const channel of ['stable', 'beta'] as const) {
+        mockFeed([stable('1.449.0'), beta('1.449.0-beta.2')], {
+          '1.449.0': answer,
+        });
+        expect(
+          await fetchLatestRelease({ channel, current: '1.449.0-beta.2' }),
+          channel,
+        ).toMatchObject({ ok: false });
+      }
+    },
+  );
+
+  it('still offers a newer beta beside a stable that cannot be checked', async () => {
+    mockFeed([stable('1.449.0'), beta('1.449.0-beta.3')], {
+      '1.449.0': async () => new Response('busy', { status: 503 }),
+    });
+
+    expect(
+      await fetchLatestRelease({ channel: 'beta', current: '1.449.0-beta.2' }),
+    ).toMatchObject({ ok: true, release: { version: '1.449.0-beta.3' } });
   });
 
   it('applies plain semver for an app on a stable version, without reading release.json', async () => {

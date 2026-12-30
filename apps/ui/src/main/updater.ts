@@ -227,27 +227,40 @@ function installable(release: FeedRelease): LatestRelease | null {
   };
 }
 
-/** The highest beta a stable release contains, read off its `release.json`; null when it names none or cannot be read. */
-async function containedBeta(url: string): Promise<string | null> {
+/** A file of a release; null when the release has none by that name, and a throw when that cannot be told. */
+async function readReleaseFile(url: string): Promise<string | null> {
   try {
-    const parsed: unknown = JSON.parse(
-      await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS)),
-    );
-    const contains =
-      typeof parsed === 'object' && parsed !== null
-        ? (parsed as { containsBeta?: unknown }).containsBeta
-        : null;
-    return typeof contains === 'string' ? normalizeVersion(contains) : null;
-  } catch {
+    return await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS));
+  } catch (err) {
+    if (err instanceof DownloadHttpError && err.status === 404) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+/** The highest beta a stable release contains, read off its `release.json`; null when it contains none, and a throw when that cannot be told. */
+async function containedBeta(url: string): Promise<string | null> {
+  const text = await readReleaseFile(url);
+  if (text === null) {
     return null;
   }
+  const contains = (JSON.parse(text) as { containsBeta?: unknown } | null)
+    ?.containsBeta;
+  const version =
+    typeof contains === 'string' ? normalizeVersion(contains) : null;
+  if (version === null && contains !== null) {
+    throw new Error(`${url} does not say which beta it contains`);
+  }
+  return version;
 }
 
 /**
  * Whether a stable release may replace the beta this app runs. A stable cut on
  * main can carry a beta's number or a higher one without holding the beta's
  * changes (a hotfix beside develop), so only a stable whose `release.json`
- * names a contained beta at or above the running one is taken.
+ * names a contained beta at or above the running one is taken. Throws when that
+ * file cannot be read: "not contained" would pass for "nothing newer".
  */
 async function containsRunningBeta(
   releaseJsonUrl: string | null,
@@ -260,31 +273,27 @@ async function containsRunningBeta(
   return contains !== null && compareVersions(contains, current) >= 0;
 }
 
-/** A release read off its own checksum file; null when it published none, or none naming a macOS archive. */
+/** A release read off its own checksum file; null when it published none. */
 async function releaseFromChecksums(
   version: string,
 ): Promise<LatestRelease | null> {
   const folder = `${RELEASE_FILES}/download/v${version}/`;
   const url = `${folder}${CHECKSUMS_NAME}`;
-  let text: string;
-  try {
-    text = await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS));
-  } catch (err) {
-    if (err instanceof DownloadHttpError && err.status === 404) {
-      return null;
-    }
-    throw err;
+  const text = await readReleaseFile(url);
+  if (text === null) {
+    return null;
   }
   const zip = [...parseChecksums(text).keys()].find(
     (name) => name.includes(`-${version}-`) && name.endsWith('-mac.zip'),
   );
-  return zip === undefined
-    ? null
-    : {
-        version,
-        zip: { name: zip, url: `${folder}${zip}`, size: null },
-        checksums: { name: CHECKSUMS_NAME, url, size: null },
-      };
+  if (zip === undefined) {
+    throw new Error(`${url} names no macOS archive`);
+  }
+  return {
+    version,
+    zip: { name: zip, url: `${folder}${zip}`, size: null },
+    checksums: { name: CHECKSUMS_NAME, url, size: null },
+  };
 }
 
 /** Whether the app may move to this newer release: any, but for a stable that does not contain the beta it runs. */
@@ -475,6 +484,7 @@ export async function fetchLatestRelease({
   // it contains the beta; one that does not is passed over on both questions
   // below, so it is neither offered nor reported as pending.
   const passedOver = new Set<string>();
+  let unread: unknown = null;
   let reads = 0;
   for (const release of feed) {
     if (
@@ -488,7 +498,10 @@ export async function fetchLatestRelease({
       release.assets.find((a) => a.name === RELEASE_JSON_NAME)?.url ?? null;
     const contained =
       reads < MAX_CONTAINMENT_READS &&
-      (await containsRunningBeta(url, current));
+      (await containsRunningBeta(url, current).catch((err: unknown) => {
+        unread ??= err;
+        return false;
+      }));
     if (url !== null) {
       reads += 1;
     }
@@ -521,6 +534,12 @@ export async function fetchLatestRelease({
     };
   }
   const release = installables.find((r) => !passedOver.has(r.version)) ?? null;
+  if (
+    unread !== null &&
+    (release === null || !isNewerVersion(release.version, current))
+  ) {
+    return { ok: false, error: feedFailure(unread), cause: unread };
+  }
   return {
     ok: true,
     release,

@@ -137,6 +137,25 @@ describe('createDaemonApis', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it.each([204, 205, 304])(
+    'reads a %i by its status, though Chromium gives it a body',
+    async (status) => {
+      const answer = new Response('');
+      Object.defineProperties(answer, {
+        status: { value: status },
+        ok: { value: status < 300 },
+      });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer));
+      expect(answer.body).not.toBeNull();
+
+      await expect(
+        createDaemonApis(handle)
+          .schedules.deleteSchedule({ scheduleId: 's1' })
+          .then(() => status, daemonErrorStatus),
+      ).resolves.toBe(status);
+    },
+  );
+
   it('builds a new client for a new launch token', () => {
     expect(createDaemonApis({ ...handle, token: 'next' })).not.toBe(
       createDaemonApis(handle),

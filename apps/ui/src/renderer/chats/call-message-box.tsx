@@ -20,7 +20,11 @@ import { isComposerSendKey } from './composer-keys';
 import { useComposerTextFact } from './composer-text';
 import { MessageComposer } from './message-composer';
 import { goesByItself } from './queued-message-store';
-import { QueuedStrip, QueueSummary } from './queued-strip';
+import {
+  DUE_ONCE_EDITED_NOTE,
+  QueuedStrip,
+  QueueSummary,
+} from './queued-strip';
 import { SendButton, STOP_BUTTON_CLASS, StopGlyph } from './send-button';
 import { StopCallButton } from './stop-call-button';
 import { useAttachments } from './use-attachments';
@@ -174,6 +178,15 @@ export function CallMessagePanel({
     () => new Set(inFlight === null ? [] : [inFlight.id]),
     [inFlight],
   );
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const holdForEditor = channel?.queues.holdForEditor;
+  useEffect(
+    () =>
+      target === null || editingId === null
+        ? undefined
+        : holdForEditor?.(target, editingId),
+    [holdForEditor, target, editingId],
+  );
   const failed = queue?.failed ?? null;
   const stopped = failed !== null;
   const returned = queue?.returned ?? null;
@@ -261,6 +274,8 @@ export function CallMessagePanel({
             : `Reaches ${callee} when its current step ends`
       }${caller === null ? '' : ` — its answer still goes to ${caller}`}`;
 
+  const dueOnceEdited =
+    running && !stopped && channel.queues.dueOnceEdited(target);
   const stops = running && stoppable;
   const advancing = running && !stopped;
   const attachError = attachments.error ?? fileAttach.error;
@@ -277,7 +292,11 @@ export function CallMessagePanel({
                 ? () => channel.queues.togglePause(target)
                 : null
             }
-            flowingNote={`the next goes out as soon as ${callee} can take it`}
+            flowingNote={
+              dueOnceEdited
+                ? DUE_ONCE_EDITED_NOTE
+                : `the next goes out as soon as ${callee} can take it`
+            }
             advancing={advancing}
             waitingNote={
               !stopped
@@ -318,6 +337,7 @@ export function CallMessagePanel({
               paused={queue.paused}
               turnInFlight={running}
               advancing={advancing}
+              dueOnceEdited={dueOnceEdited}
               failedId={failed?.id ?? null}
               steerUnavailableReason={
                 running
@@ -326,6 +346,7 @@ export function CallMessagePanel({
               }
               steerInterrupts={followUp?.interrupts ?? false}
               onEdit={(id, next) => channel.queues.edit(target, id, next)}
+              onEditing={setEditingId}
               onRemove={(id) => channel.queues.remove(target, id)}
               onReorder={(id, overId) =>
                 channel.queues.reorder(target, id, overId)

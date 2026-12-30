@@ -98,6 +98,7 @@ import {
 import {
   imagesOfQuestion,
   joinParts,
+  notePressedAnswer,
   useQuestionDraft,
 } from './question-draft';
 import { formatClockTime } from './relative-time';
@@ -772,6 +773,7 @@ function QuestionCard({
     requestId,
     questions,
     verdict,
+    answer,
     expired,
   });
   const activeTab = useLiveValueFact(draft, (kept) => kept.activeTab);
@@ -884,16 +886,28 @@ function QuestionCard({
     questions.length > 1
       ? combinedAnswer(questions, (index) => answerIn(texts, index, note))
       : answerIn(texts, 0, note);
+  const notePressed = (sent: string | null): void => {
+    if (runId !== null && requestId !== null) {
+      notePressedAnswer(runId, requestId, sent);
+    }
+  };
   const sendAnswer = (
     answerWith: (note: typeof imagesAttachedNote) => string,
-  ): void =>
+  ): void => {
+    const sent = answerWith(imagesAttachedNote);
+    notePressed(sent);
     respond(
       true,
-      answerWith(imagesAttachedNote),
+      sent,
       attachments.toWire(),
       undefined,
       answerWith(imagesInsideNote),
     );
+  };
+  const skip = (): void => {
+    notePressed(null);
+    respond(false);
+  };
   const answerAt = (index: number): string => answerIn(textsStore.get(), index);
   // The per-tab budget: the daemon drops an oversized verdict on the floor
   // (notifications.gateway `readVerdict`), so the tabs share the one wire
@@ -1555,7 +1569,7 @@ function QuestionCard({
                         variant="secondary"
                         size="default"
                         className={skipClass}
-                        onConfirm={() => respond(false)}>
+                        onConfirm={skip}>
                         Skip
                       </ConfirmActionButton>
                     ) : (
@@ -1563,7 +1577,7 @@ function QuestionCard({
                         type="button"
                         variant="secondary"
                         className={skipClass}
-                        onClick={() => respond(false)}>
+                        onClick={skip}>
                         Skip
                       </Button>
                     )}

@@ -33,7 +33,7 @@ describe('the pinned Electron', () => {
       {
         encoding: 'utf8',
         env,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['ignore', 'pipe', 'inherit'],
         timeout: 60_000,
       },
     );
@@ -75,14 +75,19 @@ const answered = async () => {
   }
   await answered();
   const atEnd = seen.splice(0).sort();
-  scroller.scrollTop -= 500;
+  scroller.scrollTop -= 600;
   await answered();
-  document.title = 'outcome: ' + JSON.stringify({ atEnd, afterScroll: seen });
+  document.title = 'outcome: ' + JSON.stringify({
+    view: [innerWidth, innerHeight],
+    atEnd,
+    afterScroll: seen,
+  });
 })();
 </script>`,
     );
 
     assert.deepEqual(JSON.parse(outcomeOf(`--page=${page}`)), {
+      view: [800, 600],
       atEnd: [
         'half a screen above',
         'in a sheet over the page',

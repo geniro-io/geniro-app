@@ -15,6 +15,7 @@ import {
   sectionOf,
   sectionPages,
 } from './nav-rail';
+import { Logo } from './logo';
 import { TITLE_BAR_CONTROL } from './title-bar';
 import { Expand } from './ui/expand';
 import { FoldChevron } from './ui/fold-chevron';
@@ -172,6 +173,9 @@ export function NavMenu({
       data-slot="nav-menu"
       className="flex shrink-0 flex-col overflow-y-auto bg-window px-[8px] pt-[8px] pb-[10px] [scrollbar-width:none]"
       style={{ width: MENU_WIDTH }}>
+      <div className="mb-1 flex h-9 shrink-0 items-center px-[8px]">
+        <Logo size="nav" />
+      </div>
       <ul className="flex shrink-0 flex-col gap-[2px]">
         {NAV_TOP.map(section)}
       </ul>

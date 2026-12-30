@@ -96,19 +96,19 @@ export async function placeChat(
       isSent: sent.includes('code'),
       shallow,
     });
+    const files = sent.includes('files')
+      ? localFilesSchema.parse(
+          JSON.parse(await readFile(join(codeDir(runId), 'files'), 'utf8')),
+        )
+      : [];
     const { path } = await prepareChatWorktree({
       runId,
       folder: project.folder,
       head: place.head,
       work: place.work,
+      settingsFiles: files.map((file) => file.path),
     });
-    if (sent.includes('files')) {
-      const files = await readFile(join(codeDir(runId), 'files'), 'utf8');
-      await layLocalFiles(
-        realpathSync(path),
-        localFilesSchema.parse(JSON.parse(files)),
-      );
-    }
+    await layLocalFiles(realpathSync(path), files);
     return { cwd: insideOf(path, place.folder), projectId: project.id };
   } finally {
     await forgetCode(runId);

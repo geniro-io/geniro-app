@@ -3,7 +3,7 @@ import { appendFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { neverSentOf } from '../key-files';
-import { chatWorktreePath } from '../worktree-service';
+import { chatSettingsFiles, chatWorktreePath } from '../worktree-service';
 import { askGit, runGit } from './code-git';
 import { snapshotOf } from './code-snapshot';
 import { codeFolderOf, CodeStore, takeBundle } from './code-store';
@@ -133,7 +133,11 @@ export async function packChat(input: unknown): Promise<Packed> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const store = await CodeStore.open(join(dir, 'store.git'), folder);
   try {
-    const { head, work, nested, local } = await snapshotOf(folder, store);
+    const { head, work, nested, local } = await snapshotOf(
+      folder,
+      store,
+      chatSettingsFiles(runId),
+    );
     const ref = `refs/geniro/chats/${runId}/`;
     const start =
       (await askGit(['rev-parse', '--verify', '-q', `${ref}work`], {

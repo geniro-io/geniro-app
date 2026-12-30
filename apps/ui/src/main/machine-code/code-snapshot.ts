@@ -69,7 +69,8 @@ export function inFolder(folder: CodeFolder, store: CodeStore) {
 export async function snapshotOf(
   folder: CodeFolder,
   store: CodeStore,
-  message = 'Work not committed yet',
+  /** Files that were laid here beside the code. */
+  apart: readonly string[] = [],
 ): Promise<Snapshot> {
   const config = await folderConfig(folder);
   const { cwd, env } = inFolder(folder, store);
@@ -101,11 +102,14 @@ export async function snapshotOf(
       .map((entry) => entry.slice(entry.indexOf('\t') + 1)),
   );
   const nested = untracked.filter((path) => path.endsWith('/'));
+  const beside = new Set(apart);
   const isNeverSent = neverSentOf(folder.root);
+  const isBeside = (path: string): boolean =>
+    beside.has(path) || isNeverSent(path);
   const local = [
     ...new Set([
-      ...untracked.filter((path) => isLocalFile(path) || isNeverSent(path)),
-      ...pathsOf(staged).filter(isNeverSent),
+      ...untracked.filter((path) => isLocalFile(path) || isBeside(path)),
+      ...pathsOf(staged).filter(isBeside),
     ]),
   ];
   const stays = new Set(local);
@@ -135,7 +139,7 @@ export async function snapshotOf(
     work:
       head !== null && (await store.treeOf(head)) === tree
         ? null
-        : await store.commit(tree, head, message),
+        : await store.commit(tree, head, 'Work not committed yet'),
     nested: nested.map((path) => path.slice(0, -1)),
     local,
   };

@@ -112,8 +112,8 @@ export async function readLocalFiles(
 }
 
 /**
- * Keeps them out of every commit there: what hid them from git here can be a
- * list of this computer's own, which no repository brings along.
+ * Has git there pass them over: what hid them here can be a list of this
+ * computer's own, and the project's list may change under the agent's hands.
  */
 async function hideFromGit(
   root: string,
@@ -126,22 +126,16 @@ async function hideFromGit(
   if (exclude === null || paths.length === 0) {
     return;
   }
-  const ignored = new Set(
-    splitZ(
-      await runGit(['check-ignore', '-z', '--stdin'], {
-        cwd: root,
-        config: READ_CONFIG,
-        input: `${paths.join('\0')}\0`,
-        answers: [0, 1],
-      }),
-    ),
+  const known = new Set(
+    (await readFile(exclude, 'utf8').catch(() => '')).split('\n'),
   );
   const lines = paths
-    .filter((path) => !ignored.has(path) && !path.includes('\n'))
-    .map((path) => `/${path.replace(/[\\*?[\] ]/gu, '\\$&')}\n`);
+    .filter((path) => !path.includes('\n'))
+    .map((path) => `/${path.replace(/[\\*?[\] ]/gu, '\\$&')}`)
+    .filter((line) => !known.has(line));
   if (lines.length > 0) {
     await mkdir(dirname(exclude), { recursive: true });
-    await appendFile(exclude, `\n${lines.join('')}`);
+    await appendFile(exclude, `\n${lines.join('\n')}\n`);
   }
 }
 

@@ -43,6 +43,9 @@ const execFileAsync = promisify(execFile);
  * `commitUnfinishedWork` for the hooks).
  */
 
+/** Paths are names, whatever they are spelled with. */
+const LITERAL = ['--literal-pathspecs'];
+
 /** Long enough for a worktree checkout of a large repository. */
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -77,6 +80,8 @@ export interface ChatWorktreeRecord {
   branch: string;
   folder: string;
   createdAt: string;
+  /** Files of settings and keys laid into it beside the code: no commit made here takes them, whatever git ignores by then. */
+  settingsFiles?: string[];
 }
 
 export type WorktreeRecord =
@@ -201,7 +206,11 @@ function readAllRows(): WorktreeRecord[] {
             typeof record.scheduleId === 'string'
           );
         case 'chat':
-          return typeof record.runId === 'string';
+          return (
+            typeof record.runId === 'string' &&
+            (record.settingsFiles === undefined ||
+              Array.isArray(record.settingsFiles))
+          );
         default:
           return (
             record.owner === undefined && typeof record.taskId === 'string'
@@ -919,7 +928,13 @@ function chatRecordOf(runId: string): ChatWorktreeRecord | undefined {
  * and after an archive took it, the same branch with what was left on it.
  */
 export async function prepareChatWorktree(
-  input: { runId: string; folder: string; head: string; work: string | null },
+  input: {
+    runId: string;
+    folder: string;
+    head: string;
+    work: string | null;
+    settingsFiles: readonly string[];
+  },
   options: PrepareWorktreeOptions = {},
 ): Promise<PreparedWorktree> {
   const path = chatWorktreePath(input.runId);
@@ -928,7 +943,14 @@ export async function prepareChatWorktree(
     const standing = existsSync(path)
       ? await branchCheckedOutAt(input.folder, path)
       : null;
-    if (standing !== null && chatRecordOf(input.runId) !== undefined) {
+    const known = chatRecordOf(input.runId);
+    if (standing !== null && known !== undefined) {
+      remember({
+        ...known,
+        settingsFiles: [
+          ...new Set([...(known.settingsFiles ?? []), ...input.settingsFiles]),
+        ],
+      });
       return { path, branch: standing, reused: true };
     }
     if (existsSync(path) && readdirSync(path).length > 0) {
@@ -968,6 +990,7 @@ export async function prepareChatWorktree(
       branch,
       folder: input.folder,
       createdAt: new Date().toISOString(),
+      settingsFiles: [...input.settingsFiles],
     });
     await copyWorktreeIncludeFiles({
       folder: input.folder,
@@ -976,6 +999,11 @@ export async function prepareChatWorktree(
     });
     return { path, branch, reused: false };
   });
+}
+
+/** What was laid into a chat's folder beside its code. */
+export function chatSettingsFiles(runId: string): readonly string[] {
+  return chatRecordOf(runId)?.settingsFiles ?? [];
 }
 
 /** When each standing chat folder was made: a chat its daemon has not heard of yet may be about to start in one. */
@@ -1237,9 +1265,30 @@ function rescueCommitMessage(record: WorktreeRecord): string {
  * somebody the user did not choose is worse than a directory left on disk.
  */
 async function commitUnfinishedWork(record: WorktreeRecord): Promise<boolean> {
+  const apart =
+    'owner' in record && record.owner === 'chat'
+      ? (record.settingsFiles ?? [])
+      : [];
   try {
     await git(record.path, ['add', '-A']);
-    await git(record.path, ['commit', '-m', rescueCommitMessage(record)]);
+    if (apart.length > 0) {
+      await git(record.path, [...LITERAL, 'reset', '--quiet', '--', ...apart]);
+    }
+    const hasMore = await git(record.path, [
+      'diff',
+      '--cached',
+      '--quiet',
+    ]).then(
+      () => false,
+      () => true,
+    );
+    if (hasMore || apart.length === 0) {
+      await git(record.path, ['commit', '-m', rescueCommitMessage(record)]);
+    }
+    if (apart.length > 0) {
+      // Copies of the files on the user's own computer, which git may show by now.
+      await git(record.path, [...LITERAL, 'clean', '-fxq', '--', ...apart]);
+    }
     return true;
   } catch {
     return false;

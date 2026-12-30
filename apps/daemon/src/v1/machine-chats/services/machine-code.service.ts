@@ -33,6 +33,7 @@ const sentSchema = z.object({
   place: z.looseObject({ head: z.string(), work: z.string().nullable() }),
   checkout: z.string().nullable(),
   left: z.array(z.string()),
+  settings: z.array(z.string()),
 });
 const broughtSchema = BroughtCodeSchema.omit({ undone: true, at: true });
 
@@ -44,6 +45,8 @@ export interface PlacedChat {
   source: CodeSource;
   /** Files of the folder here that did not go along. */
   left: string[];
+  /** Files of settings and keys that went beside its code. */
+  settings: string[];
 }
 
 /**
@@ -68,15 +71,16 @@ export class MachineCodeService {
     runId: string,
     { folder, freshCopy }: { folder: string; freshCopy: boolean },
   ): Promise<PlacedChat> {
-    const { cwd, projectId, place, checkout, left } = sentSchema.parse(
-      await this.ask(link, '/place', {
-        machineId: link.id,
-        runId,
-        folder,
-        freshCopy,
-        again: null,
-      }),
-    );
+    const { cwd, projectId, place, checkout, left, settings } =
+      sentSchema.parse(
+        await this.ask(link, '/place', {
+          machineId: link.id,
+          runId,
+          folder,
+          freshCopy,
+          again: null,
+        }),
+      );
     return {
       cwd,
       projectId,
@@ -84,6 +88,7 @@ export class MachineCodeService {
       startDirty: place.work !== null,
       source: { folder, checkout, place },
       left,
+      settings,
     };
   }
 

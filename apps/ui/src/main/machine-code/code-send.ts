@@ -66,6 +66,8 @@ export interface SentChat {
   checkout: string | null;
   /** Files of the folder the machine does not have. */
   left: string[];
+  /** Files of settings and keys that went along beside the code. */
+  settings: string[];
 }
 
 /** Has the chat's folder made on the machine with the code this Mac's folder holds. */
@@ -86,6 +88,7 @@ export async function sendChat(
     const sent: ChatPlaceInput['sent'] = [];
     let shallow: string[] = [];
     let left: string[] = [];
+    let settings: string[] = [];
     let place = again;
     if (place === null && from !== null) {
       const store = await CodeStore.open(join(dir, 'store.git'), from);
@@ -112,6 +115,7 @@ export async function sendChat(
       left = [...new Set([...left, ...local.left])].filter(
         (path) => !local.sent.has(path),
       );
+      settings = [...local.sent];
       if (local.sent.size > 0) {
         sent.push('files');
       }
@@ -125,6 +129,7 @@ export async function sendChat(
       place,
       checkout: from === null ? null : checkoutIdOf(from),
       left: left.toSorted(),
+      settings,
     };
   } finally {
     await rm(dir, { recursive: true, force: true });

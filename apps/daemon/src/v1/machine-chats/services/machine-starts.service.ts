@@ -504,13 +504,17 @@ function placedFields({ cwd, startSha, startDirty }: PlacedChat) {
 /** What the agent there is told of the project, with what of the folder stayed on this Mac. */
 function instructionsThere(
   { instructions }: Placement,
-  { left }: PlacedChat,
+  { left, settings }: PlacedChat,
 ): string | null {
   const stayed =
     left.length === 0
       ? null
       : `This chat works on a copy of a folder on the user’s Mac. These files of it were not copied: ${named(left)}. If the work needs one, say so. The user can let settings files travel in Geniro on the Mac, in Settings → Machines.`;
-  const said = [instructions, stayed].filter((part) => part !== null);
+  const beside =
+    settings.length === 0
+      ? null
+      : `These files hold settings and keys of the user, copied beside the code for this chat alone: ${named(settings)}. Never commit them or put what they hold into another file, even when git no longer ignores them.`;
+  const said = [instructions, stayed, beside].filter((part) => part !== null);
   return said.length === 0 ? null : said.join('\n\n');
 }
 

@@ -277,6 +277,43 @@ describe(
       expect(git(cwd, 'diff', '--cached', '--name-only')).toBe('made.txt');
     });
 
+    it('keeps those files out of the branch and of what comes back when git stops ignoring them', async () => {
+      two.clone();
+      two.write('.gitignore', '*.json\n.env\n');
+      two.write('.worktreeinclude', 'tool.json\n');
+      two.commit('ignore');
+      two.write('.env', 'KEY=1');
+      two.write('tool.json', '{"key":2}');
+      two.mayTake = true;
+      const { cwd, place, settings } = await two.send();
+      expect(settings.toSorted()).toEqual(['.env', 'tool.json']);
+      writeFileSync(join(cwd, '.gitignore'), '');
+      git(cwd, 'add', '-A');
+      expect(git(cwd, 'diff', '--cached', '--name-only')).toBe('.gitignore');
+      writeFileSync(join(cwd, '.gitignore'), '!.env\n!tool.json\n');
+      git(cwd, 'add', '-A');
+      two.write('made.txt', 'made', cwd);
+
+      rmSync(join(two.mac, 'tool.json'));
+      const brought = await two.bring(place);
+      expect(brought.left).toEqual(['tool.json']);
+      expect(existsSync(join(two.mac, 'tool.json'))).toBe(false);
+      two.archived = [RUN];
+      await two.release();
+
+      expect(existsSync(cwd)).toBe(false);
+      const [project] = two.projects;
+      const branch = `geniro/chat-${RUN}`;
+      expect(
+        git(project!.folder, 'ls-tree', '--name-only', branch).split('\n'),
+      ).toContain('made.txt');
+      for (const root of [project!.folder, two.mac]) {
+        expect(
+          git(root, 'log', '--all', '--format=%s', '--', '.env', 'tool.json'),
+        ).toBe('');
+      }
+    });
+
     it('never takes a sign-in or a key along, however git holds it, and names it', async () => {
       two.clone();
       two.write('.ssh/config', 'Host shelf');

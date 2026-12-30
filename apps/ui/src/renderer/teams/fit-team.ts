@@ -46,16 +46,19 @@ type FitProject = Pick<
   'id' | 'name' | 'folder' | 'teamSlug' | 'agentId'
 >;
 
-export function trimmedFolder(typed: string): string {
-  const folder = typed.trim();
-  return folder.replace(/\/+$/, '') || folder;
+/** The typed folder as a whole path; `home` is the home folder of the Mac the agents run on, whatever device it is typed on. */
+export function wholeFolder(typed: string, home: string | null): string {
+  const text = typed.trim();
+  const folder = text.replace(/\/+$/, '') || text;
+  return home !== null && /^~(?=\/|$)/.test(folder)
+    ? `${home}${folder.slice(1)}`
+    : folder;
 }
 
 export function projectIn<T extends Pick<ProjectDto, 'folder'>>(
   projects: readonly T[],
-  typed: string,
+  folder: string,
 ): T | null {
-  const folder = trimmedFolder(typed);
   return projects.find((project) => project.folder === folder) ?? null;
 }
 

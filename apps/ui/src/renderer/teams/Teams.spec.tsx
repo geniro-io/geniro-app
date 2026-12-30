@@ -4550,6 +4550,56 @@ describe('first team from onboarding', () => {
       expect(inDialog('Read the code').disabled).toBe(false);
     });
 
+    it('reads ~ as the home folder of the Mac on a paired phone too: the taken folder is known, a new one is made whole', async () => {
+      runtime.remote = true;
+      getCapabilities.mockImplementation(async () => ({
+        homeFolder: '/Users/mac',
+        agents: [],
+        approvals: [],
+        configDirs: [],
+        interactiveTerminals: [],
+        modelEfforts: [],
+        options: [],
+        followUps: [],
+      }));
+      const held = {
+        id: 'p1',
+        name: 'acme',
+        folder: '/Users/mac/acme',
+        groupId: null,
+        teamSlug: null,
+        agentId: 'grace',
+      };
+      const made = {
+        ...held,
+        id: 'p2',
+        name: 'fresh',
+        folder: '/Users/mac/fresh',
+        teamSlug: 'first-team',
+        agentId: null,
+      };
+      listProjects.mockImplementation(async () => [
+        held,
+        ...(createProject.mock.calls.length > 0 ? [made] : []),
+      ]);
+      createProject.mockResolvedValue(made);
+      await startExample();
+
+      await typeFolder('~/acme');
+      expect(inDialog('Read the code').disabled).toBe(true);
+
+      await typeFolder('~/fresh');
+      startProjectChat.mockRejectedValueOnce(new Error('daemon away'));
+      await pressInDialog('Read the code');
+      await pressInDialog('Read the code');
+
+      expect(createProject).toHaveBeenCalledTimes(1);
+      expect(createProject.mock.calls[0]![0]).toMatchObject({
+        createProjectDto: { name: 'fresh', folder: '/Users/mac/fresh' },
+      });
+      expect(onOpenThread).toHaveBeenCalledWith('project-chat');
+    });
+
     it('keeps the folder and says why when it cannot be opened', async () => {
       createProject.mockRejectedValueOnce(new Error('daemon away'));
       await startExample();

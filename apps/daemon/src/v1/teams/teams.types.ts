@@ -2781,6 +2781,11 @@ export type AgentWithheldCommandsCapability = z.infer<
 
 /** GET /v1/capabilities — machine-level feature availability the builder reads. */
 export const CapabilitiesWireSchema = z.object({
+  homeFolder: z
+    .string()
+    .describe(
+      'The home folder of the Mac the daemon runs on, symlinks resolved: what a typed `~` stands for on every device',
+    ),
   agents: z
     .array(AgentIdentityCapabilitySchema)
     .describe(

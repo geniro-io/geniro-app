@@ -10,7 +10,7 @@ import {
   projectIn,
   startFitting,
   takenFolderText,
-  trimmedFolder,
+  wholeFolder,
 } from '../fit-team';
 import { FitTeamDialog, type FolderNote } from '../fit-team-dialog';
 import { isUnreadable } from '../library-order';
@@ -39,6 +39,9 @@ export function useTeamFit({
   const [fitting, setFitting] = useState<FitTeam | null>(null);
   const attemptRef = useRef<FitAttempt | null>(null);
 
+  const folderOf = (typed: string): string =>
+    wholeFolder(typed, capabilities?.homeFolder ?? null);
+
   const offerFit = useLatestCallback((team: FitTeam): void => {
     attemptRef.current = null;
     setFitting(team);
@@ -52,7 +55,7 @@ export function useTeamFit({
       if (apis === null) {
         throw new Error('Geniro is not connected.');
       }
-      const folder = trimmedFolder(typed);
+      const folder = folderOf(typed);
       if (attemptRef.current?.folder !== folder) {
         attemptRef.current = newAttempt(folder);
       }
@@ -60,11 +63,11 @@ export function useTeamFit({
       onOpenThread?.(runId);
       setFitting(null);
     },
-    [apis, fitting, onOpenThread],
+    [apis, capabilities, fitting, onOpenThread],
   );
 
-  const noteOf = (folder: string): FolderNote => {
-    const project = projectIn(projects, folder);
+  const noteOf = (typed: string): FolderNote => {
+    const project = projectIn(projects, folderOf(typed));
     if (project === null || fitting === null) {
       return BECOMES_A_PROJECT;
     }

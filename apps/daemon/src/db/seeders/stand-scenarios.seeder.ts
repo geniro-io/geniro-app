@@ -179,6 +179,10 @@ export const GOALS_CONFIRM_RUN_ID = '5eed0000-0000-4000-8000-000000000009';
 /** The thread of many heavy pictures, whose attachments are stored only under a UUID run. */
 export const PICTURE_THREAD_RUN_ID = '5eed0000-0000-4000-8000-00000000000f';
 
+/** The tall questions, each with a page attached: UUIDs for the same reason. */
+const TALL_PICTURES_RUN_ID = '5eed0000-0000-4000-8000-000000000010';
+const TALL_WORDS_RUN_ID = '5eed0000-0000-4000-8000-000000000011';
+
 const GOALS_CONFIRM_PICTURE = '5eed0000-0000-4000-8000-00000000a009.png';
 
 /** The fixture runs whose ids are UUIDs, cleared and stamped by name beside the prefix. */
@@ -193,6 +197,8 @@ export const UUID_FIXTURE_RUN_IDS: readonly string[] = [
   ARTIFACT_LOOKS_RUN_ID,
   GOALS_CONFIRM_RUN_ID,
   PICTURE_THREAD_RUN_ID,
+  TALL_PICTURES_RUN_ID,
+  TALL_WORDS_RUN_ID,
 ];
 
 /** Rows keyed by a run the stand scenarios write: the prefix's, and every UUID fixture run's. */
@@ -4160,7 +4166,8 @@ const QUESTION_TAIL_STEPS = 150;
 /**
  * Three chats whose waiting card is taller than a phone's screen, each under a
  * conversation that scrolls too: a question with pictures and two more after
- * it, a long question and a long plan, all answerable after a boot.
+ * it, a long question and a long plan, all answerable after a boot. Each
+ * question has a page attached.
  */
 function writeTallCards(
   em: EntityManager,
@@ -4174,31 +4181,55 @@ function writeTallCards(
   const writeTall = (
     id: string,
     title: string,
-    card: SeedItem,
+    cards: SeedItem[],
     pendingQuestion: string | null | undefined,
+    runId?: string,
   ): void =>
     writeChat(em, {
       id,
+      runId,
       title,
       minutesAgo: 2,
       cwd,
-      items: [...history, card],
+      items: [...history, ...cards],
       extra: { pendingQuestion },
     });
-  const ask = (id: string, title: string, questions: HostQuestion[]): void => {
+  const ask = (
+    id: string,
+    runId: string,
+    title: string,
+    questions: HostQuestion[],
+  ): void => {
     const requestId = fixtureId(`${id}-question`);
+    const page = {
+      artifactId: `${id}-plan`,
+      title: 'Plan — the team page and the checkout, one step at a time',
+      version: 1,
+    };
     writeTall(
       id,
       title,
-      questionCardItem(requestId, questions),
+      [
+        pageRow(
+          page.artifactId,
+          page.title,
+          'What changes, in order.',
+          writeSeededPage(
+            userDataDir,
+            runId,
+            page.artifactId,
+            ARTIFACT_LOOK_PAGES.journal,
+            'plan',
+          ),
+          'plan',
+        ),
+        questionCardItem(requestId, questions, [{ kind: 'artifact', ...page }]),
+      ],
       waitingQuestionExtra(requestId, questions).pendingQuestion,
+      runId,
     );
   };
-  const pictures = join(
-    userDataDir,
-    'attachments',
-    fixtureId('stand-tall-pictures'),
-  );
+  const pictures = join(userDataDir, 'attachments', TALL_PICTURES_RUN_ID);
   const picture = (name: string): string =>
     `![${name}](${writeScreenshotFile(pictures, `${name}.png`)})`;
   const options = ['Compact', 'Roomy', 'As it is now'].map((label) => ({
@@ -4206,21 +4237,26 @@ function writeTallCards(
     description:
       'The list keeps one row a team, and a project shows only what differs in it.',
   }));
-  ask('stand-tall-pictures', 'Tall question with pictures', [
-    {
-      header: 'Layout',
-      question: `Which layout should the team page take?\n\n${picture('compact')}\n\n${picture('roomy')}`,
-      options,
-    },
-    { header: 'Name', question: 'How should it be called?', options },
-    { header: 'Order', question: 'What goes first?', options },
-  ]);
+  ask(
+    'stand-tall-pictures',
+    TALL_PICTURES_RUN_ID,
+    'Tall question with pictures',
+    [
+      {
+        header: 'Layout',
+        question: `Which layout should the team page take?\n\n${picture('compact')}\n\n${picture('roomy')}`,
+        options,
+      },
+      { header: 'Name', question: 'How should it be called?', options },
+      { header: 'Order', question: 'What goes first?', options },
+    ],
+  );
   const points = Array.from(
     { length: 6 },
     (_, index) =>
       `Point ${index + 1}. The checkout keeps the cart for a day, so what is chosen here decides what a returning customer sees first.`,
   );
-  ask('stand-tall-words', 'Tall question of words', [
+  ask('stand-tall-words', TALL_WORDS_RUN_ID, 'Tall question of words', [
     {
       header: 'Checkout',
       question: ['Which plan should the checkout follow?', ...points].join(
@@ -4240,7 +4276,7 @@ function writeTallCards(
   writeTall(
     'stand-tall-plan',
     'Tall plan',
-    approvalRequest(planId, HOST_PLAN_TOOL, plan),
+    [approvalRequest(planId, HOST_PLAN_TOOL, plan)],
     serializePendingQuestion({ kind: 'plan', requestId: planId, ...plan }),
   );
 }

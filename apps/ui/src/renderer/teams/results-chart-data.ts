@@ -30,7 +30,7 @@ export const RESULT_METRIC_TITLE: Record<ResultMetric, string> = {
   cost: 'Spent',
   time: 'Worked',
   chats: 'Chats',
-  pullRequests: 'Pull requests',
+  pullRequests: 'Pull requests with a result',
 };
 
 /** One kind of part a day's column is made of. */

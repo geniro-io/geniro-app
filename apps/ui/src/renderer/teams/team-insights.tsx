@@ -56,6 +56,16 @@ function unmeasured(results: TeamResultsDto): boolean {
   return results.runs > 0 && results.goals.measuredRuns === 0;
 }
 
+/** The tool journal is pruned by the user's retention, so its count is always of the calls it still holds. */
+function savedCalls(results: TeamResultsDto): string {
+  const since = countedLater(results, 'toolCalls');
+  const calls =
+    results.toolCalls === 0
+      ? 'No saved calls'
+      : plural(results.toolCalls, 'saved call');
+  return since === null ? calls : `${calls} ${since}`;
+}
+
 function callCount(results: TeamResultsDto): number {
   return results.calls.reduce((sum, row) => sum + row.calls, 0);
 }
@@ -241,14 +251,6 @@ export function TeamResults({
       : results !== null && unmeasured(results)
         ? NOT_MEASURED_YET
         : NONE;
-  const toolWords = (shown: TeamResultsDto): string => {
-    const since = countedLater(shown, 'toolCalls');
-    return since === null
-      ? rowWords(shown.toolCalls)
-      : shown.toolCalls === 0
-        ? `None ${since}`
-        : `${plural(shown.toolCalls, 'call')} ${since}`;
-  };
   return (
     <div ref={measure}>
       <Figures read={read} period={period}>
@@ -308,7 +310,7 @@ export function TeamResults({
                 results === null ? (
                   <Skeleton className="w-[64px]" />
                 ) : (
-                  toolWords(results)
+                  savedCalls(results)
                 )
               }
               onClick={() => onOpen('tools')}
@@ -394,17 +396,18 @@ export function TeamFigures({
           : shown.countedSince.toolCalls;
       return (
         <>
-          {since === null ? null : (
-            <p
-              data-slot="tools-covered"
-              className="m-0 type-meta text-muted-foreground max-sm:text-[13px]">
-              {`Calls before ${formatDayStamp(dayStart(since))} are not counted: the tool log starts there.`}
-            </p>
-          )}
+          <p
+            data-slot="tools-covered"
+            className="m-0 type-meta text-muted-foreground max-sm:text-[13px]">
+            {since === null
+              ? 'Counted from the saved tool log. Calls it no longer holds are not here.'
+              : `Calls before ${formatDayStamp(dayStart(since))} are not counted: the saved tool log starts there.`}
+          </p>
           <ToolUsageTables
             tools={stats.data?.figures.metrics.tools ?? []}
             mcpServers={stats.data?.figures.metrics.mcpServers ?? []}
-            emptyLabel="No tool was used in this period."
+            emptyLabel="No saved tool calls in this period."
+            emptyConnectionsLabel="No saved connection calls in this period."
             framed
           />
         </>

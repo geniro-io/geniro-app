@@ -26,6 +26,13 @@ interface Tile {
   help: React.ReactNode;
 }
 
+/** A title too long for a narrow tile, its limit then under the number. */
+const SHORT_CAPTION: Partial<
+  Record<ResultMetric, { caption: string; qualifier: string }>
+> = {
+  pullRequests: { caption: 'Pull requests', qualifier: 'with a result' },
+};
+
 /** When a figure began to be counted, for a period that reaches further back; else null. */
 export function countedLater(
   results: TeamResultsDto,
@@ -167,13 +174,15 @@ export function ResultsTiles({
         data-slot="results-tiles"
         className="grid grid-cols-2 gap-[10px] @[600px]:grid-cols-4">
         {RESULT_METRICS.map((id, index) => {
-          const caption = RESULT_METRIC_TITLE[id];
+          const short = compact ? SHORT_CAPTION[id] : undefined;
+          const caption = short?.caption ?? RESULT_METRIC_TITLE[id];
           const tile = tiles?.[id];
           return tile === undefined ? (
             <KpiTile
               key={id}
               layout="hero"
               caption={caption}
+              qualifier={short?.qualifier}
               value={null}
               loading
             />
@@ -182,6 +191,7 @@ export function ResultsTiles({
               key={id}
               layout="hero"
               caption={caption}
+              qualifier={short?.qualifier}
               value={tile.value}
               sub={tile.sub}
               reason={tile.reason ?? null}

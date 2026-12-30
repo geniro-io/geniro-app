@@ -51,7 +51,7 @@ export function McpSwitchScope({
           type="button"
           onClick={onOpenConnections}
           className={cn(
-            'cursor-pointer rounded-sm text-left font-medium text-foreground underline-offset-2 focus-outline is-hover:underline',
+            'cursor-pointer rounded-sm text-left text-[length:inherit] leading-[inherit] font-medium text-foreground underline-offset-2 focus-outline is-hover:underline',
             PHONE_TEXT_REACH_CLASS,
           )}>
           Turn one off for every agent

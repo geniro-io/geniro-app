@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
+import { AgentMcpServerWireSchema } from '../agents/chat.types';
 import {
   type CliProfileDirs,
   CliProfileDirsSchema,
 } from '../app-settings/app-settings.types';
-import { AgentMcpServerWireSchema } from '../agents/chat.types';
 import { AgentKindSchema } from '../runs/runs.types';
 
 export const MCP_SERVERS_DIR_NAME = 'mcp-servers';

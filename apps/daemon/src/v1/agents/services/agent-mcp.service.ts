@@ -382,8 +382,9 @@ export class AgentMcpService {
   }
 
   /**
-   * The account connections this CLI's readings name, and whether there is any
-   * reading at all; never dials. A connection belongs to the account, whatever
+   * The account connections this CLI's readings name, and whether they were
+   * read: a turn that named none may have run without them, so only the CLI's
+   * own listing says there are none. Never dials. A connection belongs to the account, whatever
    * folder it was read in, and a turn that ran with one switched off does not
    * name it, so every reading of the last {@link ACCOUNT_READING_MAX_AGE_MS}
    * counts, the newest first; the CLI's own listing is complete, so it leaves
@@ -431,7 +432,10 @@ export class AgentMcpService {
         known.set(server.name, server);
       }
     }
-    return { connections: [...known.values()], read: readings.length > 0 };
+    return {
+      connections: [...known.values()],
+      read: known.size > 0 || [...listedAt.values()].some((at) => at >= oldest),
+    };
   }
 
   /**

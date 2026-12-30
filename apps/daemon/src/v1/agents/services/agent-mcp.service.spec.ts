@@ -3679,6 +3679,18 @@ describe('AgentMcpService — connections off for every agent', () => {
     ]);
   });
 
+  it('does not take a turn that loaded none for an account with none', async () => {
+    const { service, harvest } = connectors();
+    harvest.record(AgentKind.Claude, '/a', null, [server('codegraph')]);
+
+    expect(service.knownAccountConnections(AgentKind.Claude)).toEqual({
+      connections: [],
+      read: false,
+    });
+    await service.list(AgentKind.Claude, null, { refresh: true });
+    expect(service.knownAccountConnections(AgentKind.Claude).read).toBe(true);
+  });
+
   it('asks nobody to sign in to one', async () => {
     const { service, accounts } = connectors();
     await service.list(AgentKind.Claude, null);

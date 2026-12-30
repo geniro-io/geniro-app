@@ -288,6 +288,12 @@ export const ProjectWireSchema = z.object({
   commitAttribution: CommitAttributionModeSchema.nullable().describe(
     "How team members mark commits in this project's runs; null inherits the team's and then the app's choice, and this wins over both",
   ),
+  githubAccount: z
+    .string()
+    .nullable()
+    .describe(
+      'The GitHub account this project’s agents push and open pull requests as; null means the one chosen in Settings, and `gh`’s own active account when none is',
+    ),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

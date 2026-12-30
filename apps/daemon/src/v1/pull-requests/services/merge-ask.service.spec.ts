@@ -24,6 +24,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatArtifactsService } from '../../agents/services/chat-artifacts.service';
+import type { CodeAccountService } from '../../agents/services/code-account.service';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
@@ -160,6 +161,7 @@ describe('A thread asking to merge', () => {
         notify,
         outcomes,
       ),
+      { loginOfWork: async () => null } as unknown as CodeAccountService,
     );
     service.onModuleInit();
     await service.setConfig({

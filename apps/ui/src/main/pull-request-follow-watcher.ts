@@ -150,7 +150,7 @@ export class PullRequestFollowWatcher {
       for (const { followId, ref } of rows) {
         const answer = await this.reader.read(ref);
         if (answer === null) {
-          break;
+          continue;
         }
         readings.push(
           answer.reading === null

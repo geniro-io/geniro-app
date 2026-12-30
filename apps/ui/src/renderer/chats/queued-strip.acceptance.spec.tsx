@@ -22,6 +22,7 @@ function render(
   act(() => {
     root!.render(
       <QueuedStrip
+        owner="run-1"
         messages={[
           {
             id: 'a',

@@ -163,6 +163,7 @@ import {
   withCompactionTurnMark,
 } from '../utils/carried-compaction-rows';
 import { withCarriedContext } from '../utils/carried-context';
+import { codeAccountEnv } from '../utils/code-account-env';
 import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
 import { mapInSlices } from '../utils/event-loop-slices';
@@ -392,6 +393,7 @@ import {
 import { ChartBroker } from './chart.broker';
 import { ChatGrants } from './chat-grants';
 import { CliSessionsService } from './cli-sessions.service';
+import { CodeAccountService } from './code-account.service';
 import {
   CodeModeBroker,
   type CodeModeCallerPolicy,
@@ -1250,6 +1252,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly goals?: GoalsService,
     /** News of the thread's pull requests, drained at a turn's start. Optional for the positional specs. */
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
+    /** The GitHub account its project acts as. Optional for the positional specs. */
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {
     // Here, not in `onModuleInit`: `main.ts` puts a last launch's cards up before the hooks run.
     this.goalCards?.useHost('chat', this);
@@ -9418,6 +9422,26 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           },
         );
       }
+      const codeAccount =
+        (await untilAborted(
+          Promise.resolve(
+            this.codeAccounts?.startTurn(runId, SINGLE_AGENT_NODE),
+          ),
+          startStop.signal,
+          STOPPED_BEFORE_LAUNCH,
+        )) ?? null;
+      const accountWarning =
+        this.codeAccounts?.warningFor(runId, codeAccount) ?? null;
+      if (accountWarning !== null) {
+        await this.persist(
+          this.em.fork(),
+          runId,
+          await this.seqs.reserve(runId),
+          'system',
+          null,
+          accountWarning,
+        );
+      }
       const gateway =
         mcpEndpoint === null || port === null || callToken === null
           ? null
@@ -9496,6 +9520,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           effort,
           contextWindow,
           modelParameters,
+          ...(codeAccount === null ? {} : { env: codeAccountEnv(codeAccount) }),
           // Absent rather than null when there is none, so a CLI's own default
           // stands — the same rule every optional field here follows.
           ...(autoCompact === null ? {} : { autoCompact }),

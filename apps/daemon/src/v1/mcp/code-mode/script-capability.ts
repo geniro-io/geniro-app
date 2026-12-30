@@ -114,6 +114,8 @@ export interface ScriptCallScope {
   runId: string;
   /** The team member whose script it is, whose commits a command marks; absent in a chat. */
   memberId?: string | null;
+  /** The conversation it speaks in, whose turn's GitHub account a command acts as. */
+  caller: string;
   /** The folders the script may read, real paths, the run's own first. */
   roots(): Promise<readonly string[]>;
   /**

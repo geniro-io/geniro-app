@@ -22,6 +22,7 @@ import { runtime } from '../__tests__/remote-runtime';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { ApprovalCard } from '../chats/approval-card';
 import { forgetQuestionDrafts } from '../chats/question-draft';
+import { forgetQueuedEdits } from '../chats/queued-edits';
 import { QueuedStrip } from '../chats/queued-strip';
 import { ScheduleEditor } from '../scheduled/schedule-editor';
 import { newDraft } from '../scheduled/schedule-model';
@@ -163,6 +164,7 @@ const FIELDS: Record<string, DictatedField> = {
   'a queued message being edited': {
     element: (
       <QueuedStrip
+        owner="r1"
         paused={false}
         turnInFlight
         messages={[{ id: 'm1', text: 'Then push', images: [] }]}
@@ -336,6 +338,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   descriptionDrafts.clear();
   forgetQuestionDrafts('r1');
+  forgetQueuedEdits('r1');
 });
 
 describe.each(Object.entries(FIELDS))('%s', (_name, dictated) => {

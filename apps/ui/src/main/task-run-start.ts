@@ -16,6 +16,7 @@ import {
   SERVICE_UNREACHABLE,
 } from '../shared/service-words';
 import { gitFailureLine } from './git-failure';
+import type { TaskWorktreeInput } from './worktree-service';
 
 /** How long any one daemon call may take before its caller gives up on it. */
 const DAEMON_CALL_TIMEOUT_MS = 10_000;
@@ -91,10 +92,7 @@ export interface RunStarter {
 
 export interface RunStartDeps {
   /** Make the worktree and branch this task will be worked in. */
-  prepareWorktree: (input: {
-    taskId: string;
-    folder: string;
-  }) => Promise<Worktree>;
+  prepareWorktree: (input: TaskWorktreeInput) => Promise<Worktree>;
   /** Give a worktree back when the run could not be started. */
   discardWorktree: (taskId: string) => Promise<unknown>;
   /**
@@ -131,12 +129,13 @@ export type PreparedWorktree =
  */
 export async function prepareRunWorktree(
   deps: RunStartDeps,
-  task: Pick<RunTask, 'taskId' | 'folder'>,
+  task: TaskWorktreeInput,
 ): Promise<PreparedWorktree> {
   try {
     const worktree = await deps.prepareWorktree({
       taskId: task.taskId,
       folder: task.folder,
+      ...(task.owner === undefined ? {} : { owner: task.owner }),
     });
     return { ok: true, worktree };
   } catch (error) {
@@ -374,7 +373,7 @@ async function startEpicRun(
   const { folder, place } = await readWorkplace(deps, handle, epicId);
   const worktree =
     kind === 'check' && place === 'worktree'
-      ? await cutCheckWorktree(deps, folder)
+      ? await cutCheckWorktree(deps, folder, epicId)
       : null;
   try {
     await daemonPost(
@@ -404,9 +403,14 @@ async function startEpicRun(
 async function cutCheckWorktree(
   deps: RunStartDeps,
   folder: string,
+  epicId: string,
 ): Promise<{ id: string; path: string }> {
   const id = `check-${randomUUID()}`;
-  const prepared = await prepareRunWorktree(deps, { taskId: id, folder });
+  const prepared = await prepareRunWorktree(deps, {
+    taskId: id,
+    folder,
+    owner: { taskId: epicId },
+  });
   if (!prepared.ok) {
     throw new Error(prepared.gitLine);
   }

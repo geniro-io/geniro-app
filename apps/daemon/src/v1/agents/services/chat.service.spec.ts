@@ -30,6 +30,7 @@ import { CallTokenRegistry } from '../../../auth/call-token.registry';
 import type { BrowserOp } from '../../browser/browser.types';
 import type { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { BrowserHostApprovals } from '../../browser/services/browser-host-approvals.service';
+import { unreadableAccount } from '../../code-accounts/__tests__/chosen-account';
 import { clearSecrets, redactSecrets } from '../../diagnostics/utils/redact';
 import {
   knowledgeWorld,
@@ -176,6 +177,7 @@ import { ChatArtifactsService } from './chat-artifacts.service';
 import { ChatGrants } from './chat-grants';
 import type { ChatUploadStoreService } from './chat-upload-store.service';
 import type { CliSessionsService } from './cli-sessions.service';
+import { CodeAccountService } from './code-account.service';
 import { CodeModeBroker } from './code-mode.broker';
 import { CommandCenterBroker } from './command-center.broker';
 import {
@@ -1525,6 +1527,8 @@ function setup(
     /** The monitor registry a Stop reaches, when a test drives one. */
     monitors?: MonitorRegistry;
     monitorSinks?: MonitorBroker;
+    /** The GitHub account a thread's project acts as, when a test chooses one. */
+    codeAccounts?: CodeAccountService;
     /** The switches the user has pushed, when a test flips one under a chat that already exists. */
     agentOptionsLive?: AgentOptionsService;
     runWrites?: RunWriteQueue;
@@ -1928,6 +1932,10 @@ function setup(
     opts.hostCallWaits,
     answerOutbox,
     opts.goalChecks,
+    undefined,
+    undefined,
+    undefined,
+    opts.codeAccounts,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -18693,6 +18701,46 @@ describe('ChatService — approval modes (parity M1)', () => {
       ...edited,
       instructions: 'Codex rules.',
     });
+  });
+
+  it("starts a chat's agent as its project's GitHub account, and says once that it is signed out", async () => {
+    const codeAccounts = new CodeAccountService(
+      { fork: () => ({}) } as never,
+      { projectColumnsOf: async () => ({}) } as never,
+      { projectOfRun: async () => ({ id: 'p1' }) } as never,
+      {} as never,
+    );
+    codeAccounts.use({
+      chosenFor: async (projectId) => (projectId === 'p1' ? 'work' : null),
+      anyChosen: async () => true,
+      prepare: async (login) => ({
+        login,
+        folder: `/data/${login}`,
+        problem: 'work is signed out',
+      }),
+    });
+    const { service, claude, itemDao } = setup({ codeAccounts });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+
+    const startArg = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+    expect(startArg.env).toMatchObject({
+      GH_CONFIG_DIR: '/data/work',
+      GH_TOKEN: '',
+    });
+    expect(
+      itemDao.items.filter((item) => item.payload.includes('is signed out')),
+    ).toHaveLength(1);
+  });
+
+  it('starts no agent when it cannot tell which GitHub account to use, and says so', async () => {
+    const { service, claude } = setup({ codeAccounts: unreadableAccount() });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+
+    await expect(service.sendMessage(run.id, 'hi')).rejects.toThrow(
+      'nothing was started',
+    );
+    expect(claude.start).not.toHaveBeenCalled();
   });
 
   it('hands the turn the CLI copies the registry confirms beside a server it is offered', async () => {

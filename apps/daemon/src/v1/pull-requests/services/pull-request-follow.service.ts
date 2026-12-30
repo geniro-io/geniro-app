@@ -30,6 +30,7 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -155,6 +156,7 @@ export class PullRequestFollowService implements OnModuleInit {
     private readonly calls: ItemCallIndexService,
     private readonly seqs: ItemSeqAllocator,
     private readonly mergeAsks: MergeAskService,
+    private readonly codeAccounts: CodeAccountService,
   ) {}
 
   onModuleInit(): void {
@@ -388,6 +390,14 @@ export class PullRequestFollowService implements OnModuleInit {
     ) {
       return;
     }
+    if (await this.belongsToAnother(found, reading)) {
+      await this.follows.patch(
+        followId,
+        { account: reading.author, nextReadAt: iso(now) },
+        em,
+      );
+      return;
+    }
     const follow = await this.withRowWritten(found, em);
     const before = stateOf(follow);
     const verdict = readingVerdict(before, reading, now);
@@ -453,6 +463,24 @@ export class PullRequestFollowService implements OnModuleInit {
       );
     }
     after.announce.add(follow.prKey);
+  }
+
+  /**
+   * Whether GitHub names another account signed in here as the author: the one
+   * the follow was made with was a guess, or `gh`'s own active one that has
+   * changed since. It is then read again as its author instead of let go.
+   */
+  private async belongsToAnother(
+    { account }: PullRequestFollow,
+    { host, state, author, viewer }: PullRequestReading,
+  ): Promise<boolean> {
+    return (
+      host === 'github' &&
+      state === 'open' &&
+      author !== viewer &&
+      author.toLowerCase() !== account?.toLowerCase() &&
+      (await this.codeAccounts.isUsable(author))
+    );
   }
 
   private keepAwake(followId: string, until: number | null): void {
@@ -820,6 +848,8 @@ export class PullRequestFollowService implements OnModuleInit {
             missing.map((pullRequest) => pullRequest.seq),
             em,
           );
+    const account =
+      missing.length === 0 ? null : await this.codeAccounts.loginOfWork(run);
     const now = Date.now();
     for (const pullRequest of missing) {
       const prKey = pullRequestOutcomeKey(pullRequest);
@@ -841,6 +871,7 @@ export class PullRequestFollowService implements OnModuleInit {
           runId: run.id,
           prKey,
           url: pullRequest.url,
+          account,
           openedAt: at,
           nextReadAt: iso(now),
           tries: inherited?.tries ?? 0,

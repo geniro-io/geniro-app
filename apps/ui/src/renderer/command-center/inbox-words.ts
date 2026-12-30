@@ -11,7 +11,11 @@ import { plainPreview } from '../chats/brief-text';
 import type { ThreadFaceLook } from '../components/thread-face';
 import type { ThreadIdentity } from '../components/thread-head';
 import { decisionOf, outcomeOutdatedOf } from './board-attention';
-import type { BoardThread } from './card-view';
+import {
+  type BoardThread,
+  type StillWorking,
+  stillWorkingOf,
+} from './card-view';
 import {
   type AttentionCard,
   type AttentionKind,
@@ -30,6 +34,7 @@ export interface ThreadNeed {
   /** What to do, in one word; null for a thread that only finished. */
   word: string | null;
   text: string | null;
+  still: StillWorking | null;
 }
 
 const NEED_WORD: Partial<Record<AttentionKind, string>> = {
@@ -106,6 +111,11 @@ export function cardLineOf(card: AttentionCard): string {
   }
 }
 
+/** Set on a decision whose thread has not stopped; a question holds the work up, so it has none. */
+function stillOf(card: AttentionCard): StillWorking | null {
+  return card.kind === 'decision' ? stillWorkingOf(card.card) : null;
+}
+
 function titleOf(title: string | null | undefined): string {
   return title ?? 'Untitled chat';
 }
@@ -149,6 +159,7 @@ export function threadNeedsOf(
       action: card.kind === 'decision' ? decisionActionOf(card.card) : null,
       word,
       text: word === null ? null : plainPreview(cardLineOf(card)),
+      still: stillOf(card),
     });
   }
   return needs;
@@ -188,6 +199,8 @@ export interface InboxStackView {
   options: readonly string[];
   /** Whether it asks something of the user now, which draws its bar. */
   urgent: boolean;
+  /** What the thread a decision is about still does. */
+  still: StillWorking | null;
   behind: readonly AttentionKind[];
 }
 
@@ -236,6 +249,7 @@ export interface InboxWait {
   line: string;
   at: string | null;
   startedFrom?: TriggerSource | null;
+  still: StillWorking | null;
 }
 
 export function inboxWaitsOf(
@@ -257,6 +271,7 @@ export function inboxWaitsOf(
       line: plainPreview(cardLineOf(card)),
       at: card.at,
       startedFrom: identity?.startedFrom ?? null,
+      still: stillOf(card),
     };
   });
 }
@@ -297,6 +312,7 @@ export function inboxStackOf(
     projectColor: identity?.projectColor ?? null,
     options: optionsOf(first),
     urgent: needsYouNow(first),
+    still: stillOf(first),
     behind: cards
       .slice(1, 1 + edgesUnder(cards.length))
       .map(({ kind }) => kind),

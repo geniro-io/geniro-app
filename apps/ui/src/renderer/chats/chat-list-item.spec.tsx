@@ -687,7 +687,14 @@ describe('ChatListItem', () => {
       const container = await mount(
         <ChatListItem
           {...props({
-            need: { count: 1, kind: 'question', action: null, word, text },
+            need: {
+              count: 1,
+              kind: 'question',
+              action: null,
+              word,
+              text,
+              still: null,
+            },
           })}
         />,
       );
@@ -1233,5 +1240,41 @@ describe('ChatListItem — a finger held on a phone’s row', () => {
       vi.advanceTimersByTime(100);
     });
     expect(onActivate).not.toHaveBeenCalled();
+  });
+});
+
+describe('a row whose thread is still working on a decision', () => {
+  const need = {
+    count: 1,
+    kind: 'decision' as const,
+    action: null,
+    word: 'Decide',
+    text: 'Try the build.',
+  };
+  const line = (el: HTMLElement): string | null | undefined =>
+    el.querySelector('[data-slot="chat-row-sub"]')?.textContent;
+
+  it('says so before what is to be decided, and only then', async () => {
+    const working = await mount(
+      <ChatListItem
+        {...props({
+          status: 'running',
+          need: {
+            ...need,
+            still: {
+              status: 'running',
+              words: 'Still working',
+              short: 'Still working',
+            },
+          },
+        })}
+      />,
+    );
+    const finished = await mount(
+      <ChatListItem {...props({ need: { ...need, still: null } })} />,
+    );
+
+    expect(line(working)).toBe('Decide · still working · Try the build.');
+    expect(line(finished)).toBe('Decide · Try the build.');
   });
 });

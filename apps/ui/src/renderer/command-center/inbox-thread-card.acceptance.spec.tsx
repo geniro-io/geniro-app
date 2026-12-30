@@ -94,15 +94,32 @@ function readerOf(
   );
 }
 
-async function draw(
-  card: AttentionCard,
-  runId: string,
-  setup: Setup = {},
-): Promise<HTMLElement> {
+function mount(): { root: Root; container: HTMLElement } {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   mounted.push({ root, container });
+  return { root, container };
+}
+
+const type = (field: HTMLTextAreaElement, value: string): Promise<void> =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+/** Draws the card, or draws it again into a container an earlier call returned. */
+async function draw(
+  card: AttentionCard,
+  runId: string,
+  setup: Setup = {},
+  into?: HTMLElement,
+): Promise<HTMLElement> {
+  const { root, container } =
+    mounted.find((entry) => entry.container === into) ?? mount();
   const dismissals: ThreadDoneDismissals = {
     through: new Map(),
     finishes: new Map(),
@@ -702,15 +719,6 @@ describe("a suggested reply in an Inbox card's Reply", () => {
       ([{ reportSuggestedReplyDto }]) => reportSuggestedReplyDto.outcome,
     );
 
-  const type = (field: HTMLTextAreaElement, value: string): Promise<void> =>
-    act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        'value',
-      )!.set!.call(field, value);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-
   const closeInbox = (): void => {
     const { root, container } = mounted.pop()!;
     act(() => root.unmount());
@@ -824,5 +832,57 @@ describe("a suggested reply in an Inbox card's Reply", () => {
     expect(sender.send).toHaveBeenCalledTimes(2);
     expect(sender.send.mock.calls[1]).toEqual(sender.send.mock.calls[0]);
     expect(outcomesOf(sender)).toEqual(['shown', 'used', 'sent_as_is']);
+  });
+});
+
+describe('a decision whose thread is still working', () => {
+  const ask = { message: 'Try the build.', seq: 4 };
+  const card = (
+    column: 'working' | 'done',
+    status: string,
+    runId = 'r-still',
+  ): AttentionCard => ({
+    key: `finished:${runId}`,
+    at: null,
+    kind: 'decision',
+    card: boardCard(runId, {
+      column,
+      status,
+      flag: ask,
+      finishKey: `fk-${runId}`,
+    }),
+  });
+  const note = (el: HTMLElement): string | null =>
+    el.querySelector('[data-slot="inbox-card-still"]')?.textContent ?? null;
+  const pressReply = (el: HTMLElement): Promise<void> =>
+    act(async () => slot(el, 'inbox-card-reply').click());
+
+  it('says the user can decide now or later, and keeps a short line once the reply box is open', async () => {
+    const el = await draw(card('working', 'running'), 'r-still');
+
+    expect(note(el)).toBe('Still working — decide now or later');
+
+    await pressReply(el);
+    expect(note(el)).toBe('Still working');
+  });
+
+  it('takes the short line away once the thread finishes, without touching the reply being typed', async () => {
+    const el = await draw(card('working', 'running', 'r-typing'), 'r-typing');
+    await pressReply(el);
+    const field = el.querySelector('textarea')!;
+    await act(async () => field.focus());
+    await type(field, 'Looks good');
+    expect(note(el)).toBe('Still working');
+
+    await draw(card('done', 'completed', 'r-typing'), 'r-typing', {}, el);
+
+    expect(note(el)).toBeNull();
+    expect(el.querySelector('textarea')).toBe(field);
+    expect(field.value).toBe('Looks good');
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('says nothing of it once the thread finished', async () => {
+    expect(note(await draw(card('done', 'completed'), 'r-still'))).toBeNull();
   });
 });

@@ -2,8 +2,15 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { BookOpen, ServerCog, Zap } from 'lucide-react';
 
 import { PhoneWidth, ThemePair } from '../../__stories__/sheet';
+import { MemberInputField } from '../../teams/member-fields';
+import { HelpHint } from '../help-hint';
 import { Switch } from './switch';
-import { ValueRow, ValueRowControl, ValueRows } from './value-row';
+import {
+  ValueRow,
+  ValueRowControl,
+  ValueRowField,
+  ValueRows,
+} from './value-row';
 
 function Rows(): React.JSX.Element {
   return (
@@ -22,6 +29,22 @@ function Rows(): React.JSX.Element {
       <ValueRowControl label="Own worktree" icon={<Zap />} htmlFor="worktree">
         <Switch id="worktree" checked onCheckedChange={() => {}} />
       </ValueRowControl>
+      <ValueRowField
+        label="Email on commits"
+        htmlFor="commit-email"
+        hint={
+          <HelpHint subject="Email on commits" reach="past">
+            Its commits carry this address.
+          </HelpHint>
+        }>
+        <MemberInputField
+          id="commit-email"
+          value="not an address"
+          pending={null}
+          problem={() => 'Not an address'}
+          onCommit={() => {}}
+        />
+      </ValueRowField>
     </ValueRows>
   );
 }
@@ -44,7 +67,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {};
 
-/** A page row, a long value cut, a menu row in ink, a row with text, and a switch; at a phone's width too. */
+/** A page row, a long value cut, a menu row in ink, a row with text, a switch and a field; at a phone's width too. */
 export const Sheet: Story = {
   decorators: [(story) => <>{story()}</>],
   render: () => (

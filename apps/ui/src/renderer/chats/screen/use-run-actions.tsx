@@ -225,7 +225,8 @@ export function useRunActions({
         return null;
       }
       const teamSlug = run.analysisTeamSlug ?? run.editsTeamSlug ?? null;
-      switch (systemChatKindOf(run)) {
+      const kind = systemChatKindOf(run);
+      switch (kind) {
         case 'thread_analysis': {
           const sourceId = run.analysisSourceRunId;
           if (sourceId === null || sourceId === undefined) {
@@ -249,7 +250,10 @@ export function useRunActions({
                 prefix: 'Team',
                 action: 'Open the team',
                 label: teamNames.get(teamSlug) ?? teamSlug,
-                onOpen: () => onOpenTeam?.(teamSlug),
+                onOpen: () =>
+                  kind === 'builder'
+                    ? onOpenTeam?.(teamSlug)
+                    : onOpenTeam?.(teamSlug, 'improvements'),
               };
         case 'project': {
           const projectId = run.editsProjectId ?? null;

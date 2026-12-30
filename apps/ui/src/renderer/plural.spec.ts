@@ -15,13 +15,9 @@ describe('plural', () => {
     expect(plural(3, 'line')).toBe('3 lines');
   });
 
-  it('writes the count with the formatter it is given', () => {
-    const grouped = (value: number) => value.toLocaleString('en-US');
-
-    expect(plural(1234, 'note', 'notes', grouped)).toBe('1,234 notes');
-    expect(plural(1000, 'field', undefined, grouped)).toBe('1,000 fields');
-    expect(plural(1, 'note', 'notes', grouped)).toBe('1 note');
-    expect(plural(0, 'note', 'notes', grouped)).toBe('0 notes');
+  it('groups the digits of a large count', () => {
+    expect(plural(53551, 'reply', 'replies')).toBe('53,551 replies');
+    expect(plural(1000, 'field')).toBe('1,000 fields');
   });
 
   it('keeps an irregular plural as given', () => {

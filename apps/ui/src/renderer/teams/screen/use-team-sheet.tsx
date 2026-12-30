@@ -88,6 +88,7 @@ export function useTeamSheet({
   const {
     memberSelection,
     teamStats,
+    resultsPeriod,
     setResultsShownFor,
     savedAgents,
     sheetView,
@@ -237,17 +238,19 @@ export function useTeamSheet({
       </LiveTeamPart>
     );
 
+  const wholeStats =
+    teamStats.data?.period === null ? teamStats.data.figures : null;
   const selectedStats =
     selected === null
       ? null
-      : (teamStats.data?.byMember.find((row) => row.memberId === selected.id) ??
+      : (wholeStats?.byMember.find((row) => row.memberId === selected.id) ??
         null);
   const sheetPerformance =
     selected === null ? null : (
       <MemberPerformance
         row={selectedStats}
-        teamCostUsd={teamStats.data?.costUsd ?? null}
-        answered={teamStats.data !== null}
+        teamCostUsd={wholeStats?.costUsd ?? null}
+        answered={wholeStats !== null}
         error={teamStats.error}
         onRetry={teamStats.reload}
       />
@@ -301,15 +304,8 @@ export function useTeamSheet({
             memberId={selection.id}
             memberOf={memberOfTeam(open)}
             active={active}
-            row={
-              teamStats.data?.byMember.find(
-                (row) => row.memberId === selection.id,
-              ) ?? null
-            }
-            teamCostUsd={teamStats.data?.costUsd ?? null}
-            answered={teamStats.data !== null}
-            error={teamStats.error}
-            onRetry={teamStats.reload}
+            read={teamStats}
+            period={resultsPeriod}
             onClose={narrow ? closeSheetForPhone : () => setSelection(null)}
           />
         )}

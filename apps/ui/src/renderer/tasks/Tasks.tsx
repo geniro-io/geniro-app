@@ -109,7 +109,7 @@ import { openEpicsOf } from './open-epics';
 import type { ProjectFact } from './project-fact';
 import { RunTaskDialog } from './run-task-dialog';
 import { blockerName, unfinishedBlockers } from './task-blockers';
-import { TASK_POPUP_KEY, TaskDetail } from './task-detail';
+import { TaskDetail } from './task-detail';
 import type { TaskFieldsContext } from './task-fields';
 import { TaskFilter } from './task-filter';
 import {
@@ -120,6 +120,7 @@ import {
   TaskListSkeleton,
 } from './task-groups';
 import { taskIdentifier } from './task-identifier';
+import { TaskMissing } from './task-missing';
 import type { CardFacts, CardProject } from './task-parts';
 import { movable } from './task-row';
 import { isClosed } from './task-status';
@@ -146,7 +147,13 @@ const MOVE_ORDER: readonly string[] = [
 /** The project the last task was created in, which a new one starts from while all are listed. */
 const NEW_TASK_PROJECT_KEY = 'geniro:tasks:new-project';
 
+/** A task opens over its initiative's page. */
+const EPIC_BACK_OWNERS = ['board-card'];
+
 const BUILT_IN_VIEWS: readonly string[] = [ALL_VIEW, ACTIVE_VIEW, BACKLOG_VIEW];
+
+/** Whether a task opens in a popup instead of as a page, as Display says. */
+const TASK_POPUP_KEY = 'geniro:task-detail:popup';
 
 /** Said once per device to whoever had tasks before every task had a type. */
 const TYPES_NOTICE_KEY = 'geniro:board:types-notice';
@@ -157,6 +164,27 @@ export interface BoardRequest {
   taskId?: string;
   /** The initiative whose page the card stood over. */
   within?: string | null;
+}
+
+/** The card the address names: the one shown, or the one being looked for. */
+export interface TaskAddress {
+  page: 'tasks' | 'initiatives';
+  projectId: string;
+  taskId: string;
+}
+
+/** A card another page asked for, until it is found or known to be gone. */
+interface SoughtCard {
+  projectId: string;
+  taskId: string;
+  within: string | null;
+}
+
+/** A card asked for that the board does not have, or could not be asked about. */
+interface AbsentCard {
+  card: SoughtCard;
+  /** Why the read that would tell failed; null once a read answered without the card. */
+  failure: string | null;
 }
 
 /** The card a page of its own shows. */
@@ -196,6 +224,7 @@ export function Tasks({
   onOpenProjectPage,
   onCardShown,
   onCardLink,
+  onAddressChange,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -219,6 +248,8 @@ export function Tasks({
   onCardShown?: (card: ShownCard | null) => void;
   /** A link on one card's page is about to open another card. */
   onCardLink?: (taskId: string) => void;
+  /** Which card the address names; null while the list is on show. */
+  onAddressChange?: (address: TaskAddress | null) => void;
 }): React.JSX.Element {
   const [apis, setApis] = useState<DaemonApis | null>(null);
   useEffect(() => {
@@ -233,7 +264,11 @@ export function Tasks({
   );
   const board = useBoard(apis, client);
   const phone = useNarrowViewport();
-  const [opensInPopup] = usePersistedFlag(TASK_POPUP_KEY, false);
+  const [prefersPopup, setPrefersPopup] = usePersistedFlag(
+    TASK_POPUP_KEY,
+    false,
+  );
+  const opensInPopup = prefersPopup && !phone;
   const { projects } = board;
   const picked = pickedAmong(projects, chosenProjectId);
   const pickedId = picked?.id ?? null;
@@ -309,6 +344,7 @@ export function Tasks({
     [cards],
   );
   const openEpic = useLatestCallback((epicId: string): void => {
+    forgetSought();
     setOpenTaskId(null);
     setOpenEpicId(epicId);
   }, []);
@@ -317,6 +353,7 @@ export function Tasks({
       if (epics.some((epic) => epic.id === taskId)) {
         openEpic(taskId);
       } else {
+        forgetSought();
         setOpenTaskId(taskId);
       }
     },
@@ -327,16 +364,23 @@ export function Tasks({
   useEffect(() => {
     if (openedOn.current !== page) {
       openedOn.current = page;
+      forgetSought();
       setOpenTaskId(null);
       setOpenEpicId(null);
     }
   }, [page]);
-  useBoardRequest({
+  const { sought, absent, forgetSought } = useBoardRequest({
     request: projectRequest,
     cards,
-    loading: board.loading || !board.projectsLoaded,
+    loading:
+      board.loading || !board.projectsLoaded || board.tasksError !== null,
+    readError: board.readError,
     onRefresh: board.refreshTasks,
     onHandled: onProjectRequestHandled,
+    onAbsent: () => {
+      setOpenTaskId(null);
+      setOpenEpicId(null);
+    },
     onOpenProject: (projectId) => {
       onChooseProject(projectId);
       setViewId(DEFAULT_VIEW);
@@ -345,10 +389,22 @@ export function Tasks({
       setOpenEpicId(null);
     },
     onOpenCard: (cardId, within) => {
-      setOpenEpicId(within);
+      const parent =
+        page === 'initiatives'
+          ? (cards.find((card) => card.id === cardId)?.parent?.id ?? null)
+          : null;
+      setOpenEpicId(within ?? parent);
       openTask(cardId);
     },
   });
+
+  const pickProject = useLatestCallback(
+    (projectId: string | null): void => {
+      forgetSought();
+      onChooseProject(projectId);
+    },
+    [onChooseProject, forgetSought],
+  );
 
   const { activeByTask, blockedById } = useMemo(() => {
     const queues = [...board.queues.values()];
@@ -730,22 +786,27 @@ export function Tasks({
   const closeTask = useLatestCallback((): void => {
     const id = openTaskId;
     setOpenTaskId(null);
+    forgetSought();
     if (id !== null) {
       focusRow(id);
     }
-  }, [openTaskId, focusRow]);
-  const taskCameFrom = useWayBack('tasks', openTaskId);
+  }, [openTaskId, focusRow, forgetSought]);
+  const taskCameFrom = useWayBack(
+    'tasks',
+    openTaskId ?? absent?.card.taskId ?? null,
+  );
   const epicCameFrom = useWayBack('tasks', openEpicId);
   const listWayBack = useWayBack('tasks', pickedId);
   const backFromTask = (): void => {
     closeTask();
     taskCameFrom?.go();
   };
-  const cardCoversBoard = phone && openTaskRow !== null;
+  const cardCoversBoard = phone && (openTaskRow !== null || absent !== null);
   const closeCardForPhone = usePhoneBackEntry(
     'board-card',
     active && cardCoversBoard,
     backFromTask,
+    { addressFollowsPicks: true },
   );
   const closeEpic = useLatestCallback((): void => {
     const id = openEpicId;
@@ -762,6 +823,7 @@ export function Tasks({
     'board-epic',
     active && phone && epicRow !== null,
     leaveEpic,
+    { stackedOwners: EPIC_BACK_OWNERS },
   );
   const closeCard = cardCoversBoard ? closeCardForPhone : backFromTask;
   /** A link on the open task's page: back from what it opens leads to that task. */
@@ -809,12 +871,36 @@ export function Tasks({
       setOpenEpicId(null);
       closeCardForPhone();
     } else if (phone && epicRow !== null) {
+      forgetSought();
       leaveEpicForPhone();
     } else {
       setOpenTaskId(null);
       setOpenEpicId(null);
+      forgetSought();
     }
   });
+
+  const shownAddress =
+    sought ??
+    absent?.card ??
+    (shownRow === null
+      ? null
+      : { projectId: shownRow.projectId, taskId: shownRow.id });
+  const reportAddress = useLatestCallback(
+    (address: TaskAddress | null) => onAddressChange?.(address),
+    [],
+  );
+  useEffect(() => {
+    reportAddress(
+      shownAddress === null
+        ? null
+        : {
+            page,
+            projectId: shownAddress.projectId,
+            taskId: shownAddress.taskId,
+          },
+    );
+  }, [page, shownAddress?.projectId, shownAddress?.taskId, reportAddress]);
 
   const startDetailsOf = (taskId: string): string | null => {
     const blocked = blockedById.get(taskId);
@@ -842,7 +928,7 @@ export function Tasks({
     [],
   );
 
-  const cardCovers = openTaskRow !== null && !opensInPopup;
+  const cardCovers = absent !== null || (openTaskRow !== null && !opensInPopup);
   const listHidden = !phone && (cardCovers || epicRow !== null);
   const { scroller, keepPlace } = useScrollPerPage(
     page,
@@ -892,6 +978,8 @@ export function Tasks({
       onDisplay={setDisplay}
       listOnly={phone}
       allProjects={picked === null}
+      popup={prefersPopup}
+      onPopup={setPrefersPopup}
       onOpenInstructions={openInstructions}
     />
   );
@@ -903,7 +991,7 @@ export function Tasks({
         colors={colors}
         onPick={(projectId) => {
           setAutopilotOf(projectId);
-          onChooseProject(projectId);
+          pickProject(projectId);
         }}
       />
     ) : (
@@ -911,9 +999,9 @@ export function Tasks({
         key={`autopilot:${picked.id}`}
         project={picked}
         defaultOpen={autopilotOf === picked.id}
-        blocked={queue?.blocked ?? []}
-        waiting={queue?.waiting ?? null}
-        running={queue?.working.length ?? null}
+        queue={queue}
+        queueError={board.queueFailures.get(picked.id) ?? null}
+        onRetryQueue={() => board.retryQueue(picked.id)}
         startsAfter={startsAfter}
         onOpenTask={openTask}
         onChooseAgent={(taskId) => {
@@ -948,7 +1036,7 @@ export function Tasks({
       projects={projects}
       picked={picked}
       colors={colors}
-      onChoose={onChooseProject}
+      onChoose={pickProject}
       hintOf={({ id }) => (boardsWaiting.has(id) ? 'Waits for you' : undefined)}
       subLabelOf={(project) =>
         autopilotPauseSentence(project) === null
@@ -1073,7 +1161,7 @@ export function Tasks({
         projectName={picked?.name ?? null}
         {...(picked === null || projects.length === 1
           ? {}
-          : { onShowAllProjects: () => onChooseProject(null) })}
+          : { onShowAllProjects: () => pickProject(null) })}
         facts={facts}
         workingOf={(epicId) =>
           tasksOfEpic(epicId).filter((task) => activeByTask.has(task.id))
@@ -1122,7 +1210,7 @@ export function Tasks({
     epicRow === null
       ? pageName
       : (taskIdentifier(taskKeyOf(epicRow), epicRow.number) ?? 'Initiative'),
-    setOpenTaskId,
+    openTask,
   );
   const openProject =
     openTaskRow === null ? null : projectById.get(openTaskRow.projectId);
@@ -1130,10 +1218,22 @@ export function Tasks({
   const runTask = work.find((row) => row.id === runTaskId) ?? null;
   const runProject = projectById.get(runTask?.projectId ?? '') ?? null;
   const card =
-    openTaskRow === null ? null : (
+    absent !== null ? (
+      <TaskMissing
+        what={showsEpics ? 'initiative or task' : 'task'}
+        failure={absent.failure}
+        onRetry={board.refreshTasks}
+        list={pageName}
+        cameFrom={taskCameFrom}
+        active={active}
+        phone={phone}
+        onClose={closeCard}
+      />
+    ) : openTaskRow === null ? null : (
       <NamesAroundContext value={namesAroundTask}>
         <TaskDetail
           key={openTaskRow.id}
+          popup={opensInPopup}
           active={active}
           task={openTaskRow}
           place={place}
@@ -1417,7 +1517,7 @@ export function Tasks({
         onCreate={async (input) => {
           const made = await board.createProject(input);
           setNewProjectOpen(false);
-          onChooseProject(made.id);
+          pickProject(made.id);
         }}
       />
       {draftProject === null ? null : (
@@ -1608,62 +1708,95 @@ function useScrollPerPage(
   };
 }
 
-/** Opens what another page asked for: a project's list, or one card once it was read, whatever the list shows. */
+/** The card a request names; null for a request for a project's list. */
+function soughtBy(request: BoardRequest | null): SoughtCard | null {
+  return request?.taskId === undefined
+    ? null
+    : {
+        projectId: request.projectId,
+        taskId: request.taskId,
+        within: request.within ?? null,
+      };
+}
+
+/** Opens what another page or an address asked for: a project's list, or one card once it was read, whatever the list shows. */
 function useBoardRequest({
   request,
   cards,
   loading,
+  readError,
   onRefresh,
   onHandled,
+  onAbsent,
   onOpenProject,
   onOpenCard,
 }: {
   request: BoardRequest | null;
   cards: readonly TaskDto[];
   loading: boolean;
+  readError: string | null;
   onRefresh: () => void;
   onHandled: (() => void) | undefined;
+  onAbsent: () => void;
   onOpenProject: (projectId: string) => void;
   onOpenCard: (cardId: string, within: string | null) => void;
-}): void {
-  const [wanted, setWanted] = useState<{
-    taskId: string;
-    within: string | null;
-  } | null>(null);
+}): {
+  sought: SoughtCard | null;
+  absent: AbsentCard | null;
+  forgetSought: () => void;
+} {
+  // Seeded so the address never reads as a list while a reload's card is sought.
+  const [sought, setSought] = useState<SoughtCard | null>(() =>
+    soughtBy(request),
+  );
+  const [absent, setAbsent] = useState<AbsentCard | null>(null);
   const reread = useRef(false);
   const openProject = useLatestCallback(onOpenProject, []);
   const openCard = useLatestCallback(onOpenCard, []);
   const refresh = useLatestCallback(onRefresh, []);
   const handled = useLatestCallback(() => onHandled?.(), []);
+  const reportAbsent = useLatestCallback(onAbsent, []);
   useEffect(() => {
     if (request === null) {
       return;
     }
-    if (request.taskId === undefined) {
-      setWanted(null);
+    const next = soughtBy(request);
+    reread.current = false;
+    setSought(next);
+    if (next === null) {
+      setAbsent(null);
       openProject(request.projectId);
-    } else {
-      reread.current = false;
-      setWanted({ taskId: request.taskId, within: request.within ?? null });
     }
     handled();
   }, [request, openProject, handled]);
   useEffect(() => {
-    if (wanted === null) {
+    if (sought === null) {
       return;
     }
-    if (cards.some((card) => card.id === wanted.taskId)) {
-      openCard(wanted.taskId, wanted.within);
-      setWanted(null);
+    const found = cards.some(
+      (card) =>
+        card.id === sought.taskId && card.projectId === sought.projectId,
+    );
+    if (found) {
+      openCard(sought.taskId, sought.within);
     } else if (!loading) {
       if (reread.current) {
-        setWanted(null);
+        setAbsent({ card: sought, failure: readError });
+        if (readError === null) {
+          setSought(null);
+        }
+        reportAbsent();
       } else {
         reread.current = true;
         refresh();
       }
     }
-  }, [wanted, loading, cards, openCard, refresh]);
+  }, [sought, loading, cards, readError, openCard, refresh, reportAbsent]);
+  const forgetSought = useLatestCallback((): void => {
+    setSought(null);
+    setAbsent(null);
+  }, []);
+  return { sought, absent, forgetSought };
 }
 
 /** Which types and labels carry instructions, and in which project; null for every one. */

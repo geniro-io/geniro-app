@@ -92,6 +92,7 @@ export function ShellPages({
     setTaskWaits,
     boardProjectRequest,
     setBoardProjectRequest,
+    setShownTask,
     scheduledScrollRef,
     scheduleRequest,
     setScheduleRequest,
@@ -223,9 +224,9 @@ export function ShellPages({
                 }}
                 onOpenKnowledge={openKnowledge}
                 onOpenMemory={openMemory}
-                onOpenTeam={(slug) => {
+                onOpenTeam={(slug, section) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug, section });
                   setView('teams');
                 }}
                 onOpenAgent={(agentId) => {
@@ -280,7 +281,7 @@ export function ShellPages({
                 }}
                 onOpenTeam={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
               />
@@ -355,6 +356,7 @@ export function ShellPages({
                   setView('projects');
                 }}
                 onCardShown={noteShownCard}
+                onAddressChange={setShownTask}
                 onCardLink={(taskId) => noteJump('tasks', taskId)}
               />
             ) : null}
@@ -400,7 +402,7 @@ export function ShellPages({
                 }}
                 onOpenTeam={(slug) => {
                   noteJump('teams', slug);
-                  setTeamRequest(slug);
+                  setTeamRequest({ slug });
                   setView('teams');
                 }}
                 onNewAgent={(projectId) => {

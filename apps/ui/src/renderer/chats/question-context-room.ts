@@ -112,8 +112,14 @@ function leastHeight(region: HTMLElement): number {
  * everything but two options. It gives way in turn: its pages and toggle share
  * a row, then the answer field leaves the view, then the pages stand alone,
  * then nothing — never a cut-off sliver, never a toggle with no room to open.
+ * Messages the reader opened from the card's head keep a readable height, and
+ * the card scrolls.
  */
 function fit(region: HTMLElement, room: number, spare: number): void {
+  if (region.dataset.asked !== undefined) {
+    region.style.maxHeight = `${Math.max(room, CONTEXT_KEPT_PX)}px`;
+    return;
+  }
   const unread =
     region.querySelector(MESSAGES) === null ? MESSAGES_LEAST_PX : 0;
   region.dataset.tight = '';

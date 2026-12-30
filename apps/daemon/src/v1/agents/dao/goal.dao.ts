@@ -39,6 +39,20 @@ export class GoalDao extends BaseDao<Goal> {
     return [...new Set(rows.map((row) => row.runId))];
   }
 
+  /** When the first goal was recorded, by any run; null while none is. */
+  async earliestAt(txEm?: EntityManager): Promise<Date | null> {
+    const row = await (txEm ?? this.em.fork())
+      .getKysely<{
+        run_goals: { created_at: number; deleted_at: number | null };
+      }>({ convertValues: false })
+      .selectFrom('run_goals')
+      .select((eb) => eb.fn.min<number | null>('created_at').as('earliest'))
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    const earliest = row?.earliest ?? null;
+    return earliest === null ? null : new Date(Number(earliest));
+  }
+
   /** The goals of these runs, or of every run of one team, as the stats count them. */
   async statusesOf(
     scope: { teamSlug: string } | { runIds: readonly string[] },
@@ -49,12 +63,21 @@ export class GoalDao extends BaseDao<Goal> {
       status: Goal['status'];
       memberId: string | null;
       unprovenAtTurnEnd: boolean | null;
+      closedBy: Goal['closedBy'];
+      checkSince: Date | null;
     }[]
   > {
     const repo = this.getRepo(txEm ?? this.em.fork());
     const read = (where: FilterQuery<Goal>) =>
       repo.find(where, {
-        fields: ['runId', 'status', 'memberId', 'unprovenAtTurnEnd'],
+        fields: [
+          'runId',
+          'status',
+          'memberId',
+          'unprovenAtTurnEnd',
+          'closedBy',
+          'checkSince',
+        ],
         disableIdentityMap: true,
       });
     const rows =
@@ -72,6 +95,8 @@ export class GoalDao extends BaseDao<Goal> {
       status: row.status,
       memberId: row.memberId,
       unprovenAtTurnEnd: row.unprovenAtTurnEnd,
+      closedBy: row.closedBy,
+      checkSince: row.checkSince,
     }));
   }
 }

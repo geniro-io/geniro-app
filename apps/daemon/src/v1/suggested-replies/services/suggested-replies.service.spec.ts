@@ -21,6 +21,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { profileOwning } from '../../agents/__tests__/fake-profile-identity';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type {
+  AgentCommandOptions,
   AgentPlainAnswer,
   AgentPlainAskInput,
 } from '../../agents/adapters/adapter.types';
@@ -35,6 +36,7 @@ import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatMetricsService } from '../../agents/services/chat-metrics.service';
 import type { ConfigDirPinService } from '../../agents/services/config-dir-pin.service';
+import type { EffortsService } from '../../agents/services/efforts.service';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ModelVocabularyStore } from '../../agents/services/model-vocabulary.store';
 import type { ModelsService } from '../../agents/services/models.service';
@@ -73,8 +75,20 @@ const OWN = 'this-profile';
 const HAIKU: SuggestedRepliesConfig = {
   enabled: true,
   writer: 'chosen',
-  chosen: { agent: AgentKind.Claude, model: 'haiku', configDir: '/p/work' },
+  chosen: {
+    agent: AgentKind.Claude,
+    model: 'haiku',
+    effort: null,
+    modelParameters: {},
+    configDir: '/p/work',
+  },
 };
+const tuned = (
+  run: Partial<NonNullable<SuggestedRepliesConfig['chosen']>>,
+): SuggestedRepliesConfig => ({
+  ...HAIKU,
+  chosen: { ...HAIKU.chosen!, ...run },
+});
 const usage = {
   costUsd: 0.0012,
   inputTokens: 1300,
@@ -99,7 +113,10 @@ describe('suggested replies (in-memory sqlite)', () => {
   let replies: SuggestedRepliesService;
   let bus: AgentEventBus;
   let spends: SideSpend[];
-  let asked: ({ agent: AgentKind } & AgentPlainAskInput)[];
+  let asked: ({
+    agent: AgentKind;
+    timeoutMs?: number;
+  } & AgentPlainAskInput)[];
   let reply: () => Promise<AgentPlainAnswer>;
   let models: { id: string; label: string; resolvedModel?: string }[] | null;
   let planUse: number | null;
@@ -170,8 +187,8 @@ describe('suggested replies (in-memory sqlite)', () => {
             ? null
             : 'cannot',
       }),
-      askPlain: (input: AgentPlainAskInput) => {
-        asked.push({ agent, ...input });
+      askPlain: (input: AgentPlainAskInput, options?: AgentCommandOptions) => {
+        asked.push({ agent, ...input, ...options });
         return reply();
       },
     });
@@ -228,6 +245,9 @@ describe('suggested replies (in-memory sqlite)', () => {
       days,
       new UsageEventDao(em),
       bus,
+      {
+        accepts: (_agent: AgentKind, effort: string) => effort !== 'nonsense',
+      } as unknown as EffortsService,
     );
     replies.onModuleInit();
   }
@@ -482,7 +502,13 @@ describe('suggested replies (in-memory sqlite)', () => {
     models = [{ id: 'gpt-6-luna', label: 'GPT-6 Luna' }];
     config.set({
       ...HAIKU,
-      chosen: { agent: AgentKind.Codex, model: 'gpt-6-luna', configDir: null },
+      chosen: {
+        agent: AgentKind.Codex,
+        model: 'gpt-6-luna',
+        effort: null,
+        modelParameters: {},
+        configDir: null,
+      },
     });
     reply = async () =>
       readCodexExecAnswer(
@@ -570,7 +596,13 @@ describe('suggested replies (in-memory sqlite)', () => {
     config.set({ enabled: true, writer: 'thread', chosen: null });
     for (let miss = 1; miss <= 3; miss += 1) {
       writers.noteAnswer(
-        { agent: AgentKind.Claude, model: 'claude-opus-5-6', configDir: null },
+        {
+          agent: AgentKind.Claude,
+          model: 'claude-opus-5-6',
+          effort: null,
+          modelParameters: {},
+          configDir: null,
+        },
         'refused',
       );
     }
@@ -641,6 +673,139 @@ describe('suggested replies (in-memory sqlite)', () => {
     await replies.report(shown.runId, shown.id!, 'used');
     await expect(show(200)).resolves.toMatchObject({ status: 'ready' });
     await expect(show(201)).resolves.toMatchObject({ status: 'ready' });
+  });
+
+  describe('how the chosen writer runs', () => {
+    it('asks with the effort, parameters and account chosen, and gives that answer longer', async () => {
+      config.set(
+        tuned({ effort: 'high', modelParameters: { fastMode: 'on' } }),
+      );
+      await replies.suggest('run-1');
+      expect(asked[0]).toMatchObject({
+        effort: 'high',
+        modelParameters: { fastMode: 'on' },
+        configDir: '/p/work',
+        timeoutMs: 60_000,
+      });
+    });
+
+    it('leaves an ask with no effort chosen its ordinary time', async () => {
+      config.set(tuned({ modelParameters: { fastMode: 'on' } }));
+      await replies.suggest('run-1');
+      expect(asked[0]).toMatchObject({ effort: null });
+      expect(asked[0]!.timeoutMs).toBeUndefined();
+    });
+
+    it('runs on the default an effort the CLI does not accept', async () => {
+      config.set(tuned({ effort: 'nonsense' }));
+      await replies.suggest('run-1');
+      expect(asked[0]).toMatchObject({ effort: null });
+      expect(asked[0]!.timeoutMs).toBeUndefined();
+    });
+
+    it('asks again once the effort or a parameter changes, however they are ordered', async () => {
+      config.set(tuned({ modelParameters: { one: 'a', two: 'b' } }));
+      await replies.suggest('run-1');
+      config.set(tuned({ modelParameters: { two: 'b', one: 'a' } }));
+      await replies.suggest('run-1');
+      expect(asked).toHaveLength(1);
+
+      config.set(tuned({ modelParameters: { one: 'c', two: 'b' } }));
+      await replies.suggest('run-1');
+      expect(asked).toHaveLength(2);
+
+      config.set(
+        tuned({ effort: 'high', modelParameters: { one: 'c', two: 'b' } }),
+      );
+      await replies.suggest('run-1');
+      expect(asked).toHaveLength(3);
+    });
+
+    it.each([
+      ['a guess under the chance', 'write the tests | 10', 'low_chance'],
+      ['a refusal', null, 'not_answering'],
+    ] as const)(
+      'asks about the same answer again after %s, once a setting changes',
+      async (_, text, why) => {
+        reply = async () =>
+          text === null
+            ? { text, usage: null, failure: 'refused' }
+            : answer(text);
+        await expect(reason()).resolves.toBe(why);
+        await expect(reason()).resolves.toBe(why);
+        expect(asked).toHaveLength(1);
+
+        reply = async () => answer('write the tests | 62');
+        config.set(tuned({ effort: 'high' }));
+        await expect(replies.suggest('run-1')).resolves.toMatchObject({
+          status: 'ready',
+          text: 'write the tests',
+        });
+        expect(asked).toHaveLength(2);
+      },
+    );
+
+    it('tells clients when what an ask runs with changes while the status stays the same', () => {
+      const changes = vi.fn();
+      writers.onStatusChanged(changes);
+      config.set(tuned({}));
+      expect(changes).not.toHaveBeenCalled();
+
+      config.set(tuned({ effort: 'high' }));
+      config.set(
+        tuned({ effort: 'high', modelParameters: { fastMode: 'false' } }),
+      );
+      expect(changes).toHaveBeenCalledTimes(2);
+      expect(writers.status().state).toBe('ready');
+    });
+
+    it('gives up a turn it cannot get in time to answer a client, and asks at a later visit', async () => {
+      config.set(tuned({ effort: 'high' }));
+      for (const runId of ['run-2', 'run-3']) {
+        await chat(runId);
+        await said('assistant', 'Done', { runId });
+      }
+      const release: (() => void)[] = [];
+      reply = () =>
+        new Promise((resolve) => {
+          release.push(() => resolve(answer('write the tests | 62')));
+        });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const first = replies.suggest('run-1');
+      const second = replies.suggest('run-2');
+      await vi.waitFor(() => expect(asked).toHaveLength(2));
+
+      let third: string | null | undefined;
+      void reason('run-3').then((why) => {
+        third = why;
+      });
+      await vi.waitFor(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(third).toBe('busy');
+      });
+      expect(asked).toHaveLength(2);
+
+      release.forEach((done) => done());
+      await Promise.all([first, second]);
+      reply = async () => answer('write the tests | 62');
+      await expect(replies.suggest('run-3')).resolves.toMatchObject({
+        status: 'ready',
+      });
+      expect(asked).toHaveLength(3);
+    });
+
+    it.each(['thread', 'light'] as const)(
+      'asks the %s writer with no effort or parameters, in the ordinary time',
+      async (writer) => {
+        config.set({
+          ...tuned({ effort: 'high', modelParameters: { fastMode: 'on' } }),
+          writer,
+        });
+        await replies.suggest('run-1');
+        expect(asked[0]).toMatchObject({ effort: null, modelParameters: {} });
+        expect(asked[0]!.timeoutMs).toBeUndefined();
+      },
+    );
   });
 
   describe('who writes', () => {

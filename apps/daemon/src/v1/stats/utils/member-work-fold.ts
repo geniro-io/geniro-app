@@ -17,6 +17,7 @@ import type {
   ToolCallTally,
 } from '../stats.types';
 import { isSpendWithoutTurn } from './polled-spend';
+import { type StatsPeriod, usageWithin, withinPeriod } from './stats-period';
 import type { TeamStatsUsageRow } from './team-stats-fold';
 
 export interface MemberRunsInput {
@@ -34,12 +35,19 @@ export interface MemberRunsInput {
    * moved it — in `lead` mode the lead moves every stage.
    */
   stageOwners: (runId: string, stageId: string) => readonly string[];
+  /**
+   * Leaves out the turns, calls and completions outside it; a completion of the
+   * period counts as reopened whenever that happened.
+   */
+  period?: Partial<StatsPeriod>;
 }
 
 /** What one member did in one run. */
 export interface MemberRunCell {
   /** The metric ledgers watched the run from its start. */
   measured: boolean;
+  /** False when its finished tool calls are all there is of it: its reply is still to come. */
+  tookPart: boolean;
   spend: ChatTotalsWire;
   callsAnswered: number;
   callsFailed: number;
@@ -87,7 +95,7 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
       .map((thread) => thread.runId),
   );
   const cells = new Map<string, Map<string, MemberRunCell>>();
-  const cellOf = (memberId: string, runId: string): MemberRunCell => {
+  const openCell = (memberId: string, runId: string): MemberRunCell => {
     const runs = cells.get(memberId) ?? new Map<string, MemberRunCell>();
     cells.set(memberId, runs);
     const existing = runs.get(runId);
@@ -96,6 +104,7 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
     }
     const fresh: MemberRunCell = {
       measured: measured.has(runId),
+      tookPart: false,
       spend: emptyTotals(),
       callsAnswered: 0,
       callsFailed: 0,
@@ -111,10 +120,19 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
     runs.set(runId, fresh);
     return fresh;
   };
+  const cellOf = (memberId: string, runId: string): MemberRunCell => {
+    const cell = openCell(memberId, runId);
+    cell.tookPart = true;
+    return cell;
+  };
   const ours = <T extends { runId: string }>(rows: readonly T[]): T[] =>
     rows.filter((row) => runIds.has(row.runId));
+  const within = withinPeriod(input.period);
+  const happened = <T extends { runId: string; occurredAt: Date }>(
+    rows: readonly T[],
+  ): T[] => ours(rows).filter((row) => within(row.occurredAt));
 
-  for (const row of ours(input.usage)) {
+  for (const row of ours(input.usage).filter(usageWithin(input.period))) {
     if (row.memberId === null) {
       continue;
     }
@@ -131,11 +149,11 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
     if (row.memberId === null) {
       continue;
     }
-    const cell = cellOf(row.memberId, row.runId);
+    const cell = openCell(row.memberId, row.runId);
     cell.toolCalls += row.calls;
     cell.toolErrors += row.errors;
   }
-  for (const row of ours(input.calls)) {
+  for (const row of happened(input.calls)) {
     if (row.callee !== '') {
       const callee = cellOf(row.callee, row.runId);
       callee.callsAnswered += 1;
@@ -176,7 +194,9 @@ export function memberRunCells(input: MemberRunsInput): MemberRunCells {
     const completedBy = new Map<string, readonly string[]>();
     for (const row of [...rows].sort((a, b) => a.seq - b.seq)) {
       if (row.action === 'complete') {
-        const owners = input.stageOwners(runId, row.stageId);
+        const owners = within(row.occurredAt)
+          ? input.stageOwners(runId, row.stageId)
+          : [];
         for (const owner of owners) {
           cellOf(owner, runId).stagesCompleted += 1;
         }
@@ -218,8 +238,9 @@ function spreadOf(
 export function foldMemberWork(cells: MemberRunCells): Map<string, MemberWork> {
   const folded = new Map<string, MemberWork>();
   for (const [memberId, runs] of cells) {
-    const all = [...runs.values()];
-    const measured = all.filter((cell) => cell.measured);
+    const all = [...runs.values()].filter((cell) => cell.tookPart);
+    const measured = [...runs.values()].filter((cell) => cell.measured);
+    const tookPart = measured.filter((cell) => cell.tookPart);
     const sum = (pick: (cell: MemberRunCell) => number): number =>
       measured.reduce((total, cell) => total + pick(cell), 0);
     const goals = {
@@ -232,7 +253,7 @@ export function foldMemberWork(cells: MemberRunCells): Map<string, MemberWork> {
     const counted = goals.recorded - goals.dropped;
     const timedAnswers = sum((cell) => cell.timedAnswers);
     folded.set(memberId, {
-      runs: runs.size,
+      runs: all.length,
       perRun: {
         costUsd: spreadOf(
           all.flatMap((cell) =>
@@ -249,7 +270,7 @@ export function foldMemberWork(cells: MemberRunCells): Map<string, MemberWork> {
         measured.length === 0
           ? null
           : {
-              measuredRuns: measured.length,
+              measuredRuns: tookPart.length,
               callsAnswered: sum((cell) => cell.callsAnswered),
               callsFailed: sum((cell) => cell.callsFailed),
               avgAnswerMs:
@@ -263,7 +284,7 @@ export function foldMemberWork(cells: MemberRunCells): Map<string, MemberWork> {
                 ...goals,
                 achievedShare: counted === 0 ? null : goals.achieved / counted,
               },
-              cleanRuns: measured.filter(isCleanRun).length,
+              cleanRuns: tookPart.filter(isCleanRun).length,
               stagesCompleted: sum((cell) => cell.stagesCompleted),
               completionsReopened: sum((cell) => cell.completionsReopened),
             },

@@ -1,8 +1,11 @@
+import { homedir } from 'node:os';
+
 import { Injectable, Optional } from '@nestjs/common';
 
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { geniroUiPreamble } from '../../agents/utils/agent-instructions';
+import { existingDirectory } from '../../agents/utils/resolve-directory';
 import type {
   AgentApprovalCapability,
   AgentBackgroundWorkNote,
@@ -35,6 +38,7 @@ export class CapabilitiesService {
 
   capabilitiesWire(): CapabilitiesWire {
     return {
+      homeFolder: existingDirectory(homedir()) ?? homedir(),
       agents: this.identityCapabilities(),
       configDirs: this.configDirCapabilities(),
       interactiveTerminals: this.terminalCapabilities(),
@@ -107,6 +111,7 @@ export class CapabilitiesService {
         details: [...config.identity.details],
         lightModel: config.lightModel,
         answersOneOff: config.oneShotAskUnavailableReason === null,
+        oneOffParameters: [...config.oneOffParameters],
         callerEscalatesQuestions:
           config.questionToolName !== null &&
           config.hostQuestionToolReason === null,

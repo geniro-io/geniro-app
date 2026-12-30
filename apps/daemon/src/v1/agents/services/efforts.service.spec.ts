@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
 import type { AgentEffortListing } from '../adapters/adapter.types';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
+import { CodexAdapter } from '../adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
 import { UnknownAgentVersion } from './__tests__/unknown-agent-version';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
@@ -33,6 +34,31 @@ function service(options: EffortsServiceOptions = {}): {
 }
 
 describe('EffortsService', () => {
+  it('reads each account’s own levels', async () => {
+    const codex = new CodexAdapter();
+    vi.spyOn(codex, 'listModelEfforts').mockImplementation(
+      async (_model, options) => ({
+        efforts: [
+          { id: options?.configDir === '/p/b' ? 'max' : 'low', label: 'level' },
+        ],
+        unavailableReason: null,
+        exact: true,
+      }),
+    );
+    const efforts = new EffortsService(
+      new AgentAdapterRegistry([codex]),
+      new ProcessRegistry(),
+      new UnknownAgentVersion(),
+    );
+    const levels = async (configDir: string) =>
+      (await efforts.list('codex', 'gpt-6-luna', configDir)).efforts.map(
+        ({ id }) => id,
+      );
+
+    await expect(levels('/p/a')).resolves.toEqual(['low']);
+    await expect(levels('/p/b')).resolves.toEqual(['max']);
+  });
+
   it('routes each kind to its own adapter and never invents a level', async () => {
     const { efforts } = service();
     // The six ids as LITERALS, not re-derived from the adapter: comparing the

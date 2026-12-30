@@ -1,3 +1,4 @@
+import { MiddleCutText } from '../../components/middle-cut-text';
 import { cn } from '../../components/ui/utils';
 import { NOT_MEASURED } from '../stats-format';
 
@@ -34,13 +35,26 @@ export const SINGLE_SERIES = {
   hovered: 'var(--foreground)',
 } as const;
 
-/** How a thread ended, as its part of the outcome bar and its glyph. */
+/** How something ended, as its part of a bar or a column and its glyph. */
 export const OUTCOME_TONES = {
-  done: { bar: 'bg-success', glyph: 'text-success' },
-  partial: { bar: 'bg-hint', glyph: 'text-muted-foreground' },
-  failed: { bar: 'bg-destructive', glyph: 'text-destructive' },
-  abandoned: { bar: 'bg-border', glyph: 'text-hint' },
+  done: { color: 'var(--success)', glyph: 'text-success' },
+  partial: { color: 'var(--hint)', glyph: 'text-muted-foreground' },
+  failed: { color: 'var(--destructive)', glyph: 'text-destructive' },
+  abandoned: { color: 'var(--border)', glyph: 'text-hint' },
+  waiting: { color: 'var(--chart-1)', glyph: 'text-muted-foreground' },
+  unneeded: { color: 'var(--border-strong)', glyph: 'text-hint' },
 } as const;
+
+/** The agents of a stack told apart by hue. Green is left out: beside them it means accepted. */
+export const MEMBER_SERIES = [
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--chart-1)',
+] as const;
+
+/** The rest of a stack, after the agents of {@link MEMBER_SERIES}. */
+export const OTHERS_SERIES = 'var(--border-strong)';
 
 /**
  * The palette for things told apart by POSITION (a lane, a chart series in the
@@ -149,6 +163,18 @@ export function SeriesLegend({
   );
 }
 
+/** Longer than this a name may not fit beside its figure, so it is measured. */
+const SHORT_NAME = 16;
+
+/** The name of a series on one line, cut in its middle where it does not fit. */
+export function SeriesName({ text }: { text: string }): React.JSX.Element {
+  return text.length <= SHORT_NAME ? (
+    <span className="block truncate">{text}</span>
+  ) : (
+    <MiddleCutText text={text} />
+  );
+}
+
 /** One row of a tooltip: a swatch, a name, and the figure. */
 export interface TooltipRow {
   label: string;
@@ -173,20 +199,24 @@ export interface TooltipRow {
 export function ChartTooltip({
   title,
   rows,
+  cutNames = false,
 }: {
   title: string;
   rows: readonly TooltipRow[];
+  /** A name past the panel's width loses its middle; names that differ only at the end stay apart. */
+  cutNames?: boolean;
 }): React.JSX.Element {
   return (
     <div className="pointer-events-none rounded-lg border border-border/60 bg-popover px-3 py-2 shadow-panel-lg">
-      <p className="mb-1.5 text-xs font-medium text-popover-foreground">
-        {title}
-      </p>
-      <ul className="flex flex-col gap-1">
-        {rows.map((row) => (
+      <p className="text-xs font-medium text-popover-foreground">{title}</p>
+      <ul className="mt-1.5 flex flex-col gap-1 empty:hidden">
+        {rows.map((row, index) => (
           <li
-            key={row.label}
-            className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            key={`${index}:${row.label}`}
+            className={cn(
+              'flex items-center gap-x-2 text-xs text-muted-foreground',
+              !cutNames && 'flex-wrap',
+            )}>
             {row.color ? (
               <span
                 aria-hidden="true"
@@ -194,10 +224,17 @@ export function ChartTooltip({
                 style={{ backgroundColor: row.color }}
               />
             ) : null}
-            <span className="flex-1 whitespace-nowrap">{row.label}</span>
             <span
               className={cn(
-                'shrink-0 pl-3 font-medium tabular-nums',
+                'flex-1',
+                cutNames ? 'min-w-0' : 'whitespace-nowrap',
+              )}>
+              {cutNames ? <SeriesName text={row.label} /> : row.label}
+            </span>
+            <span
+              className={cn(
+                'shrink-0 font-medium tabular-nums',
+                cutNames ? 'pl-1' : 'pl-3',
                 row.unmeasured ? 'text-muted-foreground' : 'text-foreground',
               )}>
               {row.unmeasured ? NOT_MEASURED : row.value}

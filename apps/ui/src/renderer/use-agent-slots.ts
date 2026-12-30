@@ -24,7 +24,7 @@ export function useAgentSlots(
   const { projects } = useProjects(apis, client, { skipTextEdits: true });
   const listed = projects ?? NO_PROJECTS;
   const ids = useMemo(() => listed.map((project) => project.id), [listed]);
-  const queues = useProjectQueues(apis, client, ids);
+  const { queues } = useProjectQueues(apis, client, ids);
   return useMemo(() => ({ projects: listed, queues }), [listed, queues]);
 }
 

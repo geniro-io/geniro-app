@@ -60,3 +60,8 @@ export function FigureBlock({
     </Card>
   );
 }
+
+/** Keeps a title row at the height a control gives it, while the block has none yet. */
+export function ControlRoom(): React.JSX.Element {
+  return <span aria-hidden="true" className="h-[28px]" />;
+}

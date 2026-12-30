@@ -82,7 +82,7 @@ export class EffortsService {
     // adapter says whether its own account is a directory at all.
     const profile = this.adapters.for(kind).vocabularyProfile(configDir);
     return this.cache.read(kind, model, profile, version, (previous) =>
-      this.fetch(kind, model, previous),
+      this.fetch(kind, model, configDir, previous),
     );
   }
 
@@ -174,11 +174,13 @@ export class EffortsService {
   private async fetch(
     kind: AgentKind,
     model: string | null,
+    configDir: string | null,
     previous: AgentEffortListing | undefined,
   ): Promise<AgentEffortListing | VolatileAnswer<AgentEffortListing>> {
     const adapter: AgentAdapter = this.adapters.for(kind);
     try {
       return await adapter.listModelEfforts(model, {
+        configDir,
         onSpawn: (child, spawnInfo) =>
           this.processes.register(
             `efforts:list:${randomUUID()}`,

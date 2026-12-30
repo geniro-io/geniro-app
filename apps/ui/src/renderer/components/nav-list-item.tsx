@@ -120,7 +120,7 @@ export function NavListItem({
           aria-current={active ? true : undefined}
           onClick={onActivate}
           className={cn(
-            'absolute inset-0 cursor-pointer rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+            'absolute inset-0 cursor-pointer rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-sm:focus-visible:ring-inset',
             activateClassName,
           )}
         />

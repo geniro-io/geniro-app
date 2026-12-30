@@ -587,7 +587,10 @@ describe("a suggested reply in an Inbox card's Reply", () => {
 
       expect(
         sender.suggestions.api.suggestReply,
-      ).toHaveBeenCalledExactlyOnceWith({ runId: 'r-done' });
+      ).toHaveBeenCalledExactlyOnceWith(
+        { runId: 'r-done' },
+        { signal: expect.any(AbortSignal) },
+      );
       expect(slot(el, 'suggested-reply').textContent).toContain('Merge it');
       await press(field, 'Tab');
       expect(field.value).toBe('Merge it');

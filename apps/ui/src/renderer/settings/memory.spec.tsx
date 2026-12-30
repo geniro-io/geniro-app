@@ -1160,7 +1160,7 @@ describe('Memory', () => {
 
     expect(api.importMemories).toHaveBeenCalledTimes(2);
     expect(writes).toContainEqual({ memory: { nativeMemoryOff: true } });
-    expect(document.body.textContent).toContain('Imported 1000 notes.');
+    expect(document.body.textContent).toContain('Imported 1,000 notes.');
     expect(document.body.textContent).toContain(
       'the notes sent before it were imported',
     );

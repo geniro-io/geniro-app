@@ -129,6 +129,7 @@ export function Popover({
   className,
   panelTabIndex,
   focusInside = false,
+  contentScrolls = false,
   children,
 }: {
   open: boolean;
@@ -179,6 +180,13 @@ export function Popover({
    * (`HoverPopover`), must not pull focus off that trigger.
    */
   focusInside?: boolean;
+  /**
+   * The content holds the scroller (`min-h-0 overflow-y-auto`) and the panel, a
+   * column, clips nothing on either axis (`popover` elements scroll by the
+   * browser's own style): Chromium starts a scroll clipped by rounded corners
+   * only once the main thread answers, and a working chat keeps that busy.
+   */
+  contentScrolls?: boolean;
   /** Accessible name for the panel. */
   label: string;
   className?: string;
@@ -440,7 +448,11 @@ export function Popover({
       role="dialog"
       tabIndex={panelTabIndex}
       aria-label={label}
-      style={box ?? undefined}
+      style={
+        box !== null && contentScrolls
+          ? { ...box, overflowX: 'visible', overflowY: 'visible' }
+          : (box ?? undefined)
+      }
       className={cn(
         popoverSurface,
         // The panel is rendered IN PLACE, inside its trigger's row, so it
@@ -458,6 +470,7 @@ export function Popover({
           (side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'),
         box === null && (align === 'start' ? 'left-0' : 'right-0'),
         box !== null && TOP_LAYER_PANEL,
+        contentScrolls && 'flex flex-col',
         className,
       )}>
       {/* A FLOATING panel is a clipping container, so it declares itself one.

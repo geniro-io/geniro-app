@@ -47,17 +47,15 @@ export function fastModeParameter(): AgentModelParameter {
 }
 
 /**
- * Whether the turn asked for fast mode.
- *
- * Only ever the ON case counts: turning it off is omitting the key, which is
- * already this CLI's default (`sdk_opt_in_required` with no `--settings` at
- * all — see `CLAUDE_SETTINGS_FLAG`), so there is no OFF value to send.
+ * The fast mode the turn chose, null where it chose none. OFF is sent too: the
+ * CLI keeps fast mode in the user's own settings, which an omitted key leaves on.
  */
-export function wantsFastMode(
+export function chosenFastMode(
   modelParameters: Record<string, string> | null | undefined,
-): boolean {
-  return (
-    modelParameters?.[CLAUDE_FAST_MODE_PARAMETER_ID] ===
-    CLAUDE_FAST_MODE_ON_VALUE
-  );
+): boolean | null {
+  const value = modelParameters?.[CLAUDE_FAST_MODE_PARAMETER_ID];
+  if (value === CLAUDE_FAST_MODE_ON_VALUE) {
+    return true;
+  }
+  return value === CLAUDE_FAST_MODE_OFF_VALUE ? false : null;
 }

@@ -5368,6 +5368,9 @@ export interface AdapterConfig {
    * overrides it.
    */
   readonly oneShotAskUnavailableReason: string | null;
+
+  /** The `modelParameters` ids `askPlain` passes to this CLI. */
+  readonly oneOffParameters: readonly string[];
   /**
    * Why `AgentAdapter.runStep` cannot hold this CLI to a few named MCP tools,
    * or null when it can. MUST agree with the method: null here means the

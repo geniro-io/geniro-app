@@ -6,6 +6,8 @@ import { SLUG_RE } from '../../teams/teams.types';
 import {
   ScriptTurnsQuerySchema,
   TeamFiguresWireSchema,
+  TeamImprovementsWireSchema,
+  TeamResultsWireSchema,
   TeamStatsWireSchema,
   TeamVersionReachSchema,
   TeamVersionRestoredSchema,
@@ -68,8 +70,26 @@ export const teamStatsParamsSchema = z.object({
 });
 export class TeamStatsParamsDto extends createZodDto(teamStatsParamsSchema) {}
 
+/**
+ * How many days back a team's figures reach, today included, by the daemon's own
+ * calendar: a paired phone in another timezone asks for the same days the columns
+ * are filed under. Left out, the whole history.
+ */
+export const teamPeriodQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(3_660).optional(),
+});
+export class TeamPeriodQueryDto extends createZodDto(teamPeriodQuerySchema) {}
+
 /** One team's runs, spend, outcomes and members — see {@link TeamStatsWireSchema}. */
 export class TeamStatsDto extends createZodDto(TeamStatsWireSchema) {}
+
+/** What one team did over a period — see {@link TeamResultsWireSchema}. */
+export class TeamResultsDto extends createZodDto(TeamResultsWireSchema) {}
+
+/** How one team's work goes and what its analyses changed — see {@link TeamImprovementsWireSchema}. */
+export class TeamImprovementsDto extends createZodDto(
+  TeamImprovementsWireSchema,
+) {}
 
 /** One team's runs, spend and worked time — see {@link TeamFiguresWireSchema}. */
 export class TeamFiguresDto extends createZodDto(TeamFiguresWireSchema) {}

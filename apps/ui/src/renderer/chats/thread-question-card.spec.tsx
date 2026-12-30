@@ -11,7 +11,10 @@ import {
   vi,
 } from 'vitest';
 
-import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import {
+  STUB_PICTURE_DATA_URL,
+  stubThreadContextReader,
+} from '../__fixtures__/thread-context-reader';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import {
@@ -23,6 +26,10 @@ import {
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
+import {
+  KnownImageContext,
+  LocalImageLoaderContext,
+} from './local-image-loader';
 import { PinnedRequests } from './pinned-requests';
 import {
   readThreadQuestionRelay,
@@ -63,6 +70,21 @@ const RELAYED_QUESTION = {
       multiSelect: false,
     },
   ],
+};
+
+const PLAN = {
+  artifactId: 'plan',
+  version: 1,
+  title: 'Plan',
+  summary: null,
+  key: 'k',
+};
+
+const PLAN_ATTACHED = {
+  kind: 'artifact',
+  artifactId: 'plan',
+  title: 'Plan',
+  version: 1,
 };
 
 let container: HTMLDivElement;
@@ -545,6 +567,94 @@ describe('a thread question relayed into the manager chat', () => {
     expect(answerButtonsOf(container)).toHaveLength(0);
   });
 
+  it.each([
+    ['closed with no answer', { expired: true }, true],
+    ['answered', { verdict: true, answer: 'Redis' }, true],
+    ['waiting', {}, false],
+  ])(
+    '%s, reads a picture its question names from the thread’s folder, never the manager’s',
+    async (_, over, folded) => {
+      localStorage.clear();
+      const fromManager = vi.fn().mockResolvedValue(STUB_PICTURE_DATA_URL);
+      const fromThread = vi.fn().mockResolvedValue(STUB_PICTURE_DATA_URL);
+      const loaderFor = vi.fn(() => fromThread);
+      const known = vi.fn(() => ({
+        url: STUB_PICTURE_DATA_URL,
+        refusal: null,
+        framed: false,
+      }));
+      act(() =>
+        root.render(
+          <LocalImageLoaderContext.Provider value={fromManager}>
+            <KnownImageContext.Provider value={known}>
+              <ThreadContextReaderContext.Provider
+                value={stubThreadContextReader(() => Promise.resolve([]), {
+                  loadImage: loaderFor,
+                })}>
+                <ApprovalCard
+                  toolName={THREAD_QUESTION_CARD}
+                  input={{
+                    ...RELAYED_QUESTION,
+                    questions: [
+                      {
+                        ...RELAYED_QUESTION.questions[0],
+                        question:
+                          'Is it better?\n\n![Before](shots/before.png)',
+                      },
+                    ],
+                  }}
+                  requestId="relay-1"
+                  verdict={null}
+                  onRespond={vi.fn()}
+                  {...over}
+                />
+              </ThreadContextReaderContext.Provider>
+            </KnownImageContext.Provider>
+          </LocalImageLoaderContext.Provider>,
+        ),
+      );
+      if (folded) {
+        pressFold(container);
+      }
+      await settle();
+
+      expect(loaderFor).toHaveBeenCalledWith('thread-1');
+      expect(fromThread).toHaveBeenCalledWith('shots/before.png');
+      expect(fromManager).not.toHaveBeenCalled();
+      expect(known).not.toHaveBeenCalled();
+    },
+  );
+
+  it('closed with no answer, shows the pages it was asked about once opened', async () => {
+    const reader = stubThreadContextReader(() => Promise.resolve([]), {
+      artifacts: () => Promise.resolve([PLAN]),
+    });
+    act(() =>
+      root.render(
+        <ThreadContextReaderContext.Provider value={reader}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_QUESTION,
+              toolName: 'ask_user_question',
+              attachments: [PLAN_ATTACHED],
+            }}
+            requestId="relay-1"
+            verdict={null}
+            expired
+            onRespond={vi.fn()}
+          />
+        </ThreadContextReaderContext.Provider>,
+      ),
+    );
+    const pages = (): number =>
+      container.querySelectorAll('[data-slot="question-attachment"]').length;
+    expect(pages()).toBe(0);
+    pressFold(container);
+    await settle();
+    expect(pages()).toBe(1);
+  });
+
   it('closed with no answer, names a permission by its command', () => {
     renderCard(RELAYED_PERMISSION, { expired: true });
     expect(settledLineOf(container)).toBe(
@@ -755,18 +865,9 @@ describe('a relayed question once settled', () => {
     expect(card().dataset.folded).toBe('true');
   });
 
-  it('draws the pages a folded answered card was asked about inside its question card, and none for a relay written before attachments', async () => {
+  it('holds the two lines and the pages of a folded answered card in one block, with no pages for a relay written before attachments', async () => {
     const reader = stubThreadContextReader(() => Promise.resolve([]), {
-      artifacts: () =>
-        Promise.resolve([
-          {
-            artifactId: 'plan',
-            version: 1,
-            title: 'Plan',
-            summary: null,
-            key: 'k',
-          },
-        ]),
+      artifacts: () => Promise.resolve([PLAN]),
     });
     const draw = (input: unknown) =>
       act(() => {
@@ -788,9 +889,7 @@ describe('a relayed question once settled', () => {
     draw({
       ...RELAYED_QUESTION,
       toolName: 'ask_user_question',
-      attachments: [
-        { kind: 'artifact', artifactId: 'plan', title: 'Plan', version: 1 },
-      ],
+      attachments: [PLAN_ATTACHED],
     });
     await act(async () => {
       await new Promise((resolve) => {
@@ -803,6 +902,17 @@ describe('a relayed question once settled', () => {
     );
     expect(pages).toHaveLength(1);
     expect(pages[0]?.getAttribute('aria-label')).toBe('Plan, version 1');
+    const block = pages[0]!.closest('[data-slot="question-card"]')!;
+    expect(block.querySelector('[data-slot="receipt"]')).not.toBeNull();
+    expect(block.className).toContain('bg-card');
+    expect(block.className).not.toContain('bg-transparent');
+    const answer = block.querySelector('[data-receipt="detail"]')!;
+    const name = block.querySelector('[data-slot="receipt-name"]')!;
+    expect(answer.textContent).toBe('Redis');
+    expect(answer.parentElement!.contains(name)).toBe(false);
+    expect(
+      name.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       card().querySelectorAll('[data-slot="question-attachments"]'),
     ).toHaveLength(1);

@@ -138,6 +138,8 @@ import {
   type ThreadQuestionRelay,
   threadQuestionRelayOfRow,
 } from './thread-question-card';
+import { ThreadContextReaderContext } from './thread-question-context';
+import { ThreadRunBindings } from './thread-run-bindings';
 import { useGoToThread, useThreadIdentity } from './thread-title';
 import { disclosesInput, mcpToolParts } from './tool-render';
 import { recordOf } from './tool-result-text';
@@ -2737,6 +2739,7 @@ function askOfRelay(
         key={`${index}-${question.question}`}
         content={question.question}
         className="text-[13px]"
+        barePictures
       />
     )),
   };
@@ -2818,7 +2821,8 @@ function RelayedRequestCard({
         <QuestionContextFold context={context} attachments={relay.attached} />
       ),
   };
-  return (
+  const reader = useContext(ThreadContextReaderContext);
+  const drawn = (
     <ThreadQuestionCard
       relay={relay}
       verdict={verdict}
@@ -2857,5 +2861,13 @@ function RelayedRequestCard({
         />
       </ThreadNamesAround>
     </ThreadQuestionCard>
+  );
+  // Its files and pictures are named from the thread's folder, not the manager's.
+  return reader === null ? (
+    drawn
+  ) : (
+    <ThreadRunBindings reader={reader} threadRunId={relay.threadRunId}>
+      {drawn}
+    </ThreadRunBindings>
   );
 }

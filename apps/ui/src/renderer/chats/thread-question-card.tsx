@@ -191,7 +191,7 @@ function DockStateGlyph({ state }: { state: MarkState }): React.JSX.Element {
 }
 
 /** The messages' icon stands beside the dock's controls on a phone, so the name keeps off both. */
-const HEAD_CONTROLS = '[--head-controls:calc(var(--dock-controls,12px)+32px)]';
+const HEAD_CONTROLS = '[--head-controls:calc(var(--dock-controls,12px)+44px)]';
 
 /** The step arrows leave a word or two beside them, so the name stands whole on the first line or takes the lines under it, across the card. */
 const NAME_UNDER_STEPS = {
@@ -272,7 +272,11 @@ function ThreadRequestPhoneHead({
           {name}
         </button>
       )}
-      <span className="absolute top-[4px] right-(--dock-controls,12px) flex empty:hidden">
+      <span
+        className={cn(
+          'absolute top-[4px] right-[calc(var(--dock-controls,12px)+4px)] flex empty:hidden',
+          PHONE_TOUCH_CLUSTER_CLASS,
+        )}>
         {actions}
       </span>
     </div>

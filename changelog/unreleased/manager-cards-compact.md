@@ -7,5 +7,6 @@
 ### Fixed
 
 - A page an answered question was about stands in one block with your answer instead of lying loose under it, in every chat
+- A picture or a file named in another chat's question is read from that chat's folder, not from the Manager's
 - Bold text that holds code no longer shows its asterisks in chat previews
 - Pointing at a chat's name on a card no longer shows the same name again in a tip

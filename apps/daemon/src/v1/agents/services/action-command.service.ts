@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { BadRequestException } from '@packages/common';
 
 import {
@@ -15,6 +15,7 @@ import { maskedTail, SECRET_MARGIN } from '../utils/masked-tail';
 import { resolveValidCwd } from '../utils/resolve-cwd';
 import { runTagEnv } from '../utils/run-process-scan';
 import type { ActionCommandAbortReason } from './action-command.registry';
+import { CodeAccountService } from './code-account.service';
 import { ProcessRegistry } from './process-registry';
 import { currentRunOwner } from './run-process-attribution.service';
 
@@ -39,6 +40,8 @@ export class ActionCommandService {
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly processes: ProcessRegistry,
+    /** The GitHub account the thread's project acts as. Optional for the positional specs. */
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {}
 
   /**
@@ -79,6 +82,8 @@ export class ActionCommandService {
     runId: string,
     spec: ActionCommandSpec,
     signal: AbortSignal,
+    /** The conversation whose turn asked for it; null for the user's press. */
+    caller: string | null = null,
   ): Promise<ActionCommandRun> {
     const [command, ...args] = spec.argv;
     // The dialog showed this folder; one swapped since for a link elsewhere
@@ -98,6 +103,14 @@ export class ActionCommandService {
         noExit: 'not_started',
       };
     }
+    const accountEnv = await this.accountEnvOf(runId, caller);
+    if ('reason' in accountEnv) {
+      return {
+        result: { state: 'failed', exitCode: null, error: accountEnv.reason },
+        aborted: false,
+        noExit: 'not_started',
+      };
+    }
     const result = await runManagedCommand({
       label: `action:${runId}`,
       command,
@@ -105,7 +118,7 @@ export class ActionCommandService {
       cwd: spec.cwd,
       timeoutMs: spec.timeoutMs,
       processes: this.processes,
-      env: runTagEnv(runId, currentRunOwner()),
+      env: { ...accountEnv.env, ...runTagEnv(runId, currentRunOwner()) },
       maxOutputChars: ACTION_OUTPUT_TAIL_MAX + SECRET_MARGIN,
       keepOutput: 'tail',
       endGroupOnExit: true,
@@ -166,5 +179,18 @@ export class ActionCommandService {
             },
       aborted: false,
     };
+  }
+
+  private async accountEnvOf(
+    runId: string,
+    caller: string | null,
+  ): Promise<{ env: Record<string, string> } | { reason: string }> {
+    try {
+      return {
+        env: (await this.codeAccounts?.envOfTurn(runId, caller)) ?? {},
+      };
+    } catch (err) {
+      return { reason: err instanceof Error ? err.message : String(err) };
+    }
   }
 }

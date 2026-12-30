@@ -15,6 +15,7 @@ import { useConfigProfiles } from '../chats/settings-attention';
 import { projectChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
+import { CodeAccountRow } from '../code-accounts/code-account-row';
 import { useProjectColors } from '../command-center/project-colors';
 import {
   autopilotIntakeClosed,
@@ -211,6 +212,7 @@ export function ProjectDetail({
   onOpenTeam,
   onNewAgent,
   onOpenKnowledge,
+  onOpenCodeAccounts,
   onOpenThread,
   onBack,
   onUp,
@@ -248,6 +250,8 @@ export function ProjectDetail({
   onNewAgent: (projectId: string) => void;
   /** Open Knowledge with this project picked. */
   onOpenKnowledge: (projectId: string) => void;
+  /** Open Settings on the GitHub and GitLab accounts. */
+  onOpenCodeAccounts: () => void;
   /** Open a chat on the Chats screen — the project's own chat. */
   onOpenThread?: (runId: string) => void;
   /** Back to the list. */
@@ -574,6 +578,12 @@ export function ProjectDetail({
               onClick={() => setSection('tools')}
             />
           ) : null}
+          <CodeAccountRow
+            project={project}
+            api={apis?.codeAccounts ?? null}
+            onPick={(githubAccount) => void patchProject({ githubAccount })}
+            onOpenAccounts={onOpenCodeAccounts}
+          />
           <ValueRow
             data-section-row="run-configurations"
             icon={<Bookmark />}

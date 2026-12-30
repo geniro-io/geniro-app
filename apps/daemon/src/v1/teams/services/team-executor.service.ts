@@ -121,6 +121,7 @@ import {
   type BrowserSink,
 } from '../../agents/services/browser.broker';
 import { ChatGrants } from '../../agents/services/chat-grants';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import { CodeModeBroker } from '../../agents/services/code-mode.broker';
 import {
   CommandEndWakeService,
@@ -232,6 +233,7 @@ import {
   readTeamDepartures,
   type RunJoinedAgent,
 } from '../../agents/utils/chat-team';
+import { codeAccountEnv } from '../../agents/utils/code-account-env';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
 import { foldConversationTotals } from '../../agents/utils/conversation-totals';
 import { effortListed } from '../../agents/utils/effort-listed';
@@ -1473,6 +1475,8 @@ export class TeamExecutorService
     @Optional() private readonly pullRequestNews?: PullRequestNewsService,
     /** The user's limit of agents working at once. Optional for the positional specs. */
     @Optional() private readonly appSettings?: AppSettingsSnapshotService,
+    /** The GitHub account the run's project acts as. Optional for the positional specs. */
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
     this.appSettings?.onValues(() => {
@@ -9753,6 +9757,15 @@ export class TeamExecutorService
             }),
         );
       }
+      const codeAccount =
+        (await preparing(
+          Promise.resolve(this.codeAccounts?.startTurn(runId, caller)),
+        )) ?? null;
+      const accountWarning =
+        this.codeAccounts?.warningFor(runId, codeAccount) ?? null;
+      if (accountWarning !== null) {
+        await this.noteOnRun(runId, node.id, accountWarning);
+      }
       const port = this.runtime.port;
       const gateway =
         mcpEndpoint === null || port === null || this.mcpGateway === undefined
@@ -9896,9 +9909,18 @@ export class TeamExecutorService
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
         env:
-          commitTeam === null
+          commitTeam === null && codeAccount === null
             ? undefined
-            : this.commitAttribution?.envFor(commitIdentity, commitTeam, node),
+            : {
+                ...(commitTeam === null
+                  ? {}
+                  : this.commitAttribution?.envFor(
+                      commitIdentity,
+                      commitTeam,
+                      node,
+                    )),
+                ...codeAccountEnv(codeAccount),
+              },
         geniroTools,
         codeModeBridges: this.geniroToolsMode?.bridges,
         // This member's own CLI's slice, the user's current switches first (the

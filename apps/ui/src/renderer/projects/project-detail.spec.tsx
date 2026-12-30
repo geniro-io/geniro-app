@@ -89,6 +89,7 @@ function page(
           onOpenTeam={vi.fn()}
           onNewAgent={vi.fn()}
           onOpenKnowledge={vi.fn()}
+          onOpenCodeAccounts={vi.fn()}
           onBack={vi.fn()}
           onUp={vi.fn()}
           onRequestDelete={vi.fn()}

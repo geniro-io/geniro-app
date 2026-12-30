@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
 import type { PullRequestRef as ParsedPullRequestRef } from '../shared/pull-request-ref';
+import {
+  ACCOUNT_UNKNOWN,
+  ACCOUNT_UNKNOWN_REASON,
+  type AccountEnv,
+  pullRequestAccounts,
+  type ResolvedAccount,
+} from './code-account-env';
 import { type FollowTarget, followTargetOf } from './pull-requests';
 
 export type FollowedCheckState =
@@ -106,8 +113,17 @@ function bounded(reading: PullRequestReading): PullRequestReading | null {
 }
 
 export interface FollowReaderDeps {
-  target?: (kind: ParsedPullRequestRef['kind']) => FollowTarget;
+  target?: (
+    kind: ParsedPullRequestRef['kind'],
+    account: AccountEnv,
+  ) => FollowTarget;
+  account?: (url: string) => Promise<ResolvedAccount>;
   now?: () => number;
+}
+
+/** What is put on hold: a host, or one chosen account of it, which leaves the others going. */
+function holdKey(host: string, account: AccountEnv): string {
+  return account === null ? host : `${host}\n${account.GH_CONFIG_DIR ?? ''}`;
 }
 
 /**
@@ -134,10 +150,20 @@ export class PullRequestFollowReader {
 
   /** What one pull request reads as now, or null while its host is on hold. */
   async read(ref: ParsedPullRequestRef): Promise<FollowedAnswer | null> {
-    if (this.isHeld(ref.host)) {
+    const resolved = await this.accountOf(ref);
+    if (resolved === ACCOUNT_UNKNOWN) {
+      return {
+        reading: null,
+        why: ACCOUNT_UNKNOWN_REASON,
+        failure: 'unavailable',
+      };
+    }
+    const account = resolved.env;
+    const held = holdKey(ref.host, account);
+    if (this.isHeld(held)) {
       return null;
     }
-    const answer = await this.ask(ref).catch(
+    const answer = await this.ask(ref, account).catch(
       (error: unknown): FollowedAnswer => ({
         reading: null,
         why: (error instanceof Error ? error.message : String(error)).slice(
@@ -147,7 +173,7 @@ export class PullRequestFollowReader {
         failure: 'host',
       }),
     );
-    this.settle(ref.host, answer);
+    this.settle(held, answer);
     if (answer.reading === null) {
       return answer;
     }
@@ -161,8 +187,22 @@ export class PullRequestFollowReader {
       : { reading };
   }
 
-  private async ask(ref: ParsedPullRequestRef): Promise<FollowedAnswer> {
-    const target = (this.deps.target ?? followTargetOf)(ref.kind);
+  /** Followed as the account it was opened under: read by another it would count as somebody else's. */
+  private async accountOf(ref: ParsedPullRequestRef): Promise<ResolvedAccount> {
+    if (ref.kind !== 'github') {
+      return { login: null, env: null };
+    }
+    const ask =
+      this.deps.account ??
+      (async (url) => (await pullRequestAccounts('author', [url]))[0]);
+    return (await ask(ref.url)) ?? ACCOUNT_UNKNOWN;
+  }
+
+  private async ask(
+    ref: ParsedPullRequestRef,
+    account: AccountEnv,
+  ): Promise<FollowedAnswer> {
+    const target = (this.deps.target ?? followTargetOf)(ref.kind, account);
     if ('missing' in target) {
       return {
         reading: null,

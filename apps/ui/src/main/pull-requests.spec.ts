@@ -4,9 +4,16 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { accounts, chosen, NO_ACCOUNT } from './__tests__/fake-code-accounts';
 import { ALL_AGENT_ENV_KEYS } from './probe-env';
 import { readPullRequestsByRef } from './pull-requests';
 import { parsePullRequests } from './pull-requests-github';
+
+vi.mock('./code-account-env', async (importOriginal) =>
+  (await import('./__tests__/fake-code-accounts')).fakeCodeAccounts(
+    importOriginal,
+  ),
+);
 
 /**
  * Driven against a REAL `gh` subprocess — a shim script put on `$PATH` —
@@ -764,6 +771,39 @@ exit 1`,
         },
       },
     ]);
+  });
+
+  it('asks about the pull requests of two projects as each one’s own account, and about none whose account is not known', async () => {
+    writeFileSync(headJson, answer([ghRow(1, 'OPEN', '2026-01-01T00:00:00Z')]));
+    installGhShim(
+      `printf '%s|%s\\n' "$GH_CONFIG_DIR" "$*" >> "${argsLog}"\ncat "${headJson}"`,
+    );
+    accounts.of = (url) =>
+      url.includes('/lost/')
+        ? 'unknown'
+        : chosen(url.includes('/work/') ? 'work' : 'own');
+    try {
+      const results = await readPullRequestsByRef([
+        ref('acme', 'work', 1),
+        ref('acme', 'blog', 1),
+        ref('acme', 'lost', 1),
+      ]);
+      expect(results[0]?.pullRequest).toMatchObject({
+        state: 'open',
+        account: 'work',
+      });
+      expect(results[1]?.pullRequest).toMatchObject({
+        state: 'open',
+        account: 'own',
+      });
+      expect(results[2]).toMatchObject({ pullRequest: null, unread: 'failed' });
+    } finally {
+      accounts.of = () => NO_ACCOUNT;
+    }
+    const calls = ghCalls();
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatch(/^\/data\/work\|.*name=work/u);
+    expect(calls[1]).toMatch(/^\/data\/own\|.*name=blog/u);
   });
 
   it('hands gh NONE of the agent CLIs’ credentials', async () => {

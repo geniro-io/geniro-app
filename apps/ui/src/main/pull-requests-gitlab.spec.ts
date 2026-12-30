@@ -7,6 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PullRequestRef } from '../shared/contracts';
 import type * as ResolveBinary from './resolve-binary';
 
+vi.mock('./code-account-env', async (importOriginal) =>
+  (await import('./__tests__/fake-code-accounts')).fakeCodeAccounts(
+    importOriginal,
+  ),
+);
+
 const binary = vi.hoisted(() => ({ missing: false }));
 
 vi.mock('./resolve-binary', async (importOriginal) => {

@@ -91,6 +91,7 @@ async function harness(
     signal: new AbortController().signal,
     charge,
     runId: 'run-1',
+    caller: 'agent',
     readDenied: () => Promise.resolve(() => false),
     chargeWrite: () => undefined,
     changed: () => undefined,

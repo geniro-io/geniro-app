@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { GhCommandRunner } from '../chat.types';
 import type { ManagedCommandResult } from '../utils/managed-command';
+import { type CodeAccountService, LOGIN_UNKNOWN } from './code-account.service';
 import {
   failureOf,
   GH_QUERY_TIMEOUT_MS,
@@ -160,6 +161,39 @@ describe('PullRequestLifecycleService', () => {
     vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
     await service.read({ ...ref, owner: 'ACME' });
     expect(graphqlCalls()).toBe(2);
+  });
+
+  it('reads anew as another account, and not at all when it cannot tell which', async () => {
+    const asked: (string | undefined)[] = [];
+    let login: string | typeof LOGIN_UNKNOWN = 'alex-rivera';
+    const service = new PullRequestLifecycleService(
+      ({ args, env }) => {
+        asked.push(env?.GH_CONFIG_DIR);
+        return Promise.resolve(
+          isGraphql(args) ? ok(pullRequest('MERGED')) : ok({}),
+        );
+      },
+      noGlab,
+      {
+        loginOfPullRequest: async () => login,
+        ofLogin: async (name: string) => ({
+          login: name,
+          folder: `/data/${name}`,
+          problem: null,
+        }),
+      } as unknown as CodeAccountService,
+    );
+    await service.read(ref);
+    login = 'arivera-acme';
+    await service.read(ref);
+    expect(new Set(asked)).toEqual(
+      new Set(['/data/alex-rivera', '/data/arivera-acme']),
+    );
+
+    const before = asked.length;
+    login = LOGIN_UNKNOWN;
+    expect(await service.read(ref)).toEqual({ unavailable: 'unreadable' });
+    expect(asked).toHaveLength(before);
   });
 
   it('does not keep a failure that may pass on the next ask', async () => {

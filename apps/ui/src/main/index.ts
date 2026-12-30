@@ -51,6 +51,7 @@ import {
 } from './browser/browser-sessions';
 import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
 import { readClis } from './cli-detect';
+import { dropInheritedAccount, useCodeAccountDaemon } from './code-account-env';
 import { sweepCodeStampLeftovers } from './code-stamp';
 import { CommandCenterInstructionsPush } from './command-center-instructions-push';
 import { installContextMenu } from './context-menu';
@@ -186,6 +187,7 @@ import {
  * `electron-vite dev` they say "Electron" until the M4 packaged build
  * (electron-builder `productName`) ships a real Geniro.app.
  */
+dropInheritedAccount(process.env);
 app.setName('Geniro');
 app.setAboutPanelOptions({
   applicationName: 'Geniro',
@@ -656,6 +658,8 @@ const mergeWatcher = new PullRequestMergeWatcher({
   },
 });
 
+useCodeAccountDaemon(() => supervisor.getHandle());
+
 const pullRequestMerger = new PullRequestMerger({
   handle: () => supervisor.getHandle(),
   onMerged: () => void mergeWatcher.sweepAgain(),
@@ -1077,6 +1081,7 @@ function createWindow(): void {
     if (process.platform === 'darwin' && !isQuitting) {
       event.preventDefault();
       win.hide();
+      win.webContents.send(IPC.onWindowClosed);
     }
   });
 

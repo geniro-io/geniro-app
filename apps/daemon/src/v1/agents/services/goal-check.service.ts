@@ -657,6 +657,7 @@ export class GoalCheckService
         notifyAgent: false,
       },
       signal,
+      ticket.asker?.caller,
     );
     const output = result.outputTail ?? '';
     if (noExit === 'stopped') {

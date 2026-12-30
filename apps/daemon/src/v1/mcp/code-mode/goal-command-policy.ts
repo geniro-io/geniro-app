@@ -5,6 +5,7 @@ import { SINGLE_AGENT_NODE } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { ChatGrants } from '../../agents/services/chat-grants';
+import { CodeAccountService } from '../../agents/services/code-account.service';
 import {
   CodeModeBroker,
   type CodeModeCallerPolicy,
@@ -49,6 +50,7 @@ export class GoalCommandPolicy implements CheckStartRules {
     private readonly em: EntityManager,
     private readonly adapters: AgentAdapterRegistry,
     @Optional() private readonly grants?: ChatGrants,
+    @Optional() private readonly codeAccounts?: CodeAccountService,
   ) {
     checks.useRules(this);
   }
@@ -75,6 +77,7 @@ export class GoalCommandPolicy implements CheckStartRules {
     return this.verdictOf(basis, command, folder, {
       runId,
       callId: String(context.requestId),
+      caller: context.caller,
       signal: context.gone ?? new AbortController().signal,
     });
   }
@@ -101,6 +104,7 @@ export class GoalCommandPolicy implements CheckStartRules {
     return this.verdictOf(basis, ticket.command, ticket.folder, {
       runId,
       callId: ticket.attempt,
+      caller: ticket.asker?.caller ?? null,
       signal,
     });
   }
@@ -191,7 +195,15 @@ export class GoalCommandPolicy implements CheckStartRules {
     basis: StartBasis,
     command: string,
     folder: string,
-    run: { runId: string; callId: string; signal: AbortSignal },
+    {
+      caller,
+      ...run
+    }: {
+      runId: string;
+      callId: string;
+      caller: string | null;
+      signal: AbortSignal;
+    },
   ): Promise<GoalCommandVerdict> {
     if (basis.mode === null) {
       return { kind: 'card' };
@@ -212,6 +224,8 @@ export class GoalCommandPolicy implements CheckStartRules {
       run: {
         ...run,
         callId: `goal-check:${run.callId}`,
+        env: async () =>
+          (await this.codeAccounts?.envOfTurn(run.runId, caller)) ?? {},
         processes: this.processes,
       },
     });

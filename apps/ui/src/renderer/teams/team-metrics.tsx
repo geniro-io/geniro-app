@@ -23,10 +23,10 @@ export type MemberOf = (
 
 const STAGE_TEMPLATE = 'minmax(0,1.6fr) repeat(4, minmax(0,1fr))';
 
-/** What the calls between two agents came to, after how many there were. */
-function callFacts(call: MemberCall): string {
+/** What the calls between two agents came to, after how many there were. A phone's line has no room for the replies. */
+function callFacts(call: MemberCall, narrow: boolean): string {
   return [
-    plural(call.turns, 'reply', 'replies'),
+    ...(narrow ? [] : [plural(call.turns, 'reply', 'replies')]),
     ...(call.costUsd === null ? [] : [formatUsd(call.costUsd)]),
     ...(call.avgMs === null ? [] : [`${formatDuration(call.avgMs)} a call`]),
   ].join(' · ');
@@ -45,6 +45,7 @@ export function CallList({
   calls: readonly MemberCall[];
   memberOf: MemberOf;
 }): React.JSX.Element {
+  const narrow = useNarrowViewport();
   const nameOf = (memberId: string): string =>
     splitName(memberOf(memberId)?.name ?? `${memberId} (removed)`).name;
   const face = (memberId: string): React.JSX.Element => {
@@ -58,15 +59,6 @@ export function CallList({
       />
     );
   };
-  if (calls.length === 0) {
-    return (
-      <p
-        data-slot="figure-table-empty"
-        className="m-0 type-description text-muted-foreground">
-        No agent has called another yet.
-      </p>
-    );
-  }
   return (
     <SettingsList aria-label="Calls between agents" className="shadow-panel-sm">
       {calls.map((call) => (
@@ -84,7 +76,7 @@ export function CallList({
               {`${nameOf(call.caller)} → ${nameOf(call.callee)}`}
             </span>
             <span className="truncate text-[12px] text-hint max-sm:text-[13px]">
-              {callFacts(call)}
+              {callFacts(call, narrow)}
             </span>
           </span>
           <span className="flex shrink-0 flex-col text-right whitespace-nowrap tabular-nums">
@@ -101,21 +93,32 @@ export function CallList({
   );
 }
 
-/** Each stage's completions, skips and reopens, and how long it took when completed. */
+/** Each stage's completions, skips and reopens, and how long it took when completed: the team's own in its order, then those it no longer has. */
 export function StageFiguresTable({
+  figures,
   stages,
-  titleOf,
 }: {
-  stages: readonly StageFigures[];
-  titleOf: (stageId: string) => string;
+  figures: readonly StageFigures[];
+  /** The team's stages now, in its order. */
+  stages: readonly { id: string; title: string }[];
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
-  if (stages.length === 0) {
+  const placeOf = (stageId: string): number =>
+    stages.findIndex((stage) => stage.id === stageId);
+  const titleOf = (stageId: string): string =>
+    stages[placeOf(stageId)]?.title ?? `${stageId} (removed)`;
+  const rows = [
+    ...figures
+      .filter((row) => placeOf(row.stageId) >= 0)
+      .sort((a, b) => placeOf(a.stageId) - placeOf(b.stageId)),
+    ...figures.filter((row) => placeOf(row.stageId) < 0),
+  ];
+  if (rows.length === 0) {
     return (
       <p
         data-slot="figure-table-empty"
         className="m-0 type-description text-muted-foreground">
-        No stage has moved yet.
+        No stage moved in this period.
       </p>
     );
   }
@@ -124,7 +127,7 @@ export function StageFiguresTable({
   if (narrow) {
     return (
       <SettingsList aria-label="Stages" className="shadow-panel-sm">
-        {stages.map((row) => (
+        {rows.map((row) => (
           <li key={row.stageId} className={VALUE_ROW_CLASS}>
             <ValueRowBody
               label={titleOf(row.stageId)}
@@ -169,7 +172,7 @@ export function StageFiguresTable({
       <FigureTable
         ariaLabel="Stages"
         columns={columns}
-        rows={stages}
+        rows={rows}
         rowKey={(row) => row.stageId}
         emptyLabel=""
         template={STAGE_TEMPLATE}

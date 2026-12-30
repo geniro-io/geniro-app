@@ -65,6 +65,7 @@ import {
   SHELF_COUNTER_TRIGGER_CLASS,
   SHELF_FIRST_TO_GO_CLASS,
   SHELF_LABEL_CLASS,
+  SHELF_LAST_TO_GO_CLASS,
   shelfChip,
 } from './shelf-chip';
 import { ShelfCompactProvider, useShelfFit } from './shelf-fit';
@@ -112,9 +113,10 @@ const SHELF_SCROLLER_CLASS =
 
 /**
  * The row of chips directly above the composer: what the chat produced that is
- * worth a press at any time — its steps, its changes, its pull requests — and,
- * at its end, the agents a team works through. What else a chat has stands in its Details, and what asks for something now on a
- * line of its own (`ComposerLine`).
+ * worth a press at any time — its steps, its changes, its pull requests — the
+ * monitors it has running, and, at its end, the agents a team works through.
+ * What else a chat has stands in its Details, and what asks for something now
+ * on a line of its own (`ComposerLine`).
  *
  * Its height is RESERVED even when it holds nothing. The transcript above is
  * pinned to its tail, so a row appearing or vanishing would move every line in
@@ -123,8 +125,9 @@ const SHELF_SCROLLER_CLASS =
  *
  * When the chips do not fit with their words, the pull requests' one drops its
  * words first; if that is not enough, every one folds to its glyph and figure
- * (`useShelfFit`). Glyphs that still do not fit scroll sideways, with an arrow
- * on each side that has more; a phone swipes instead.
+ * (`useShelfFit`), and then the changes' one drops its figure. Glyphs that still
+ * do not fit scroll sideways, with an arrow on each side that has more; a phone
+ * swipes instead.
  */
 export function ComposerShelf({
   children,
@@ -513,7 +516,13 @@ export function FolderChangesChip({
       })}>
       <FileDiff aria-hidden="true" className="size-3.5 shrink-0" />
       <span className={cn('shrink-0', SHELF_LABEL_CLASS)}>Changes</span>
-      <ChangesFigures reading={reading} />
+      <span
+        className={cn(
+          'flex shrink-0 items-center empty:hidden',
+          SHELF_LAST_TO_GO_CLASS,
+        )}>
+        <ChangesFigures reading={reading} />
+      </span>
       <span className={cn('empty:hidden', SHELF_LABEL_CLASS)}>
         <ReviewCommentsMark
           counts={comments}
@@ -1015,7 +1024,7 @@ export function RunningMonitorChips({
       panelLabel="Watching"
       sheetTitle={`Watching · ${count} running`}
       side="top"
-      align="end"
+      align="start"
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName={cn(
@@ -1029,7 +1038,7 @@ export function RunningMonitorChips({
           <span className="text-muted-foreground tabular-nums">{count}</span>
         </>
       }>
-      <div className={cn(phone && 'px-[12px]')}>
+      <div className={cn(phone && 'px-[12px] pt-[5px]')}>
         {phone ? null : (
           <ShelfPanelHeader title="Watching" summary={`${count} running`} />
         )}

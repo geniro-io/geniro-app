@@ -52,7 +52,7 @@ export function AttachFilesButton({
       data-slot="composer-attach"
       className={cn(
         buttonVariants({ variant: 'ghost', size: 'icon' }),
-        'relative shrink-0 overflow-hidden rounded-full text-muted-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-[:focus-visible]:outline-solid',
+        'relative shrink-0 overflow-hidden rounded-full text-muted-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring has-focus-visible:outline-solid',
         gallery && 'max-sm:size-[44px]',
       )}>
       <Paperclip className="size-4" aria-hidden />

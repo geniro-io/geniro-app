@@ -70,8 +70,11 @@ function underAddressesOf(state: EntryState): unknown[] {
 function stateAbove(current: EntryState, token: string): EntryState {
   const addresses = underAddressesOf(current);
   const stack = stackOf(current);
+  const own: Record<string, unknown> = { ...current };
+  // The copied entry may have been under a page since closed; this one is not.
+  Reflect.deleteProperty(own, UNDER);
   return {
-    ...current,
+    ...own,
     [PAGE]: token,
     [STACK]: [...stack, token],
     [UNDER_ADDRESSES]: [
@@ -358,6 +361,11 @@ export function keepsHeldAddress(address: string | null): boolean {
     history.replaceState(state, '', address);
   }
   return true;
+}
+
+/** Whether the current entry is the one under a phone page: landing on it closes that page. */
+export function underPhonePage(): boolean {
+  return typeof entryState()?.[UNDER] === 'string';
 }
 
 /** Runs `run` once the traversal under way has landed, or after {@link HOLD_STEP_MS} if it raised no pop. */
@@ -907,6 +915,15 @@ export function usePhoneBackEntry(
         return;
       }
       if (!pushedRef.current) {
+        const page = entryState()?.[PAGE];
+        if (
+          openRef.current &&
+          typeof page === 'string' &&
+          page.startsWith(`${owner}:`) &&
+          !held.has(page)
+        ) {
+          hold(page);
+        }
         return;
       }
       if (

@@ -2704,6 +2704,11 @@ export const AgentIdentityCapabilitySchema = z
       .describe(
         'Whether this CLI answers a one-off question outside a thread, which background work such as suggested replies asks',
       ),
+    oneOffParameters: z
+      .array(z.string())
+      .describe(
+        'The model parameter ids such a question passes to this CLI; a surface that sets one up offers no other parameter',
+      ),
   })
   .meta({ id: 'AgentIdentityCapability' });
 export type AgentIdentityCapability = z.infer<

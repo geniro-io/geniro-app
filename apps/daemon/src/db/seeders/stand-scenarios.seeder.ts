@@ -114,6 +114,15 @@ import {
   writeFlaggedThread,
 } from './stand-seed-helpers';
 import {
+  improvementTeams,
+  writeTeamImprovements,
+} from './stand-team-improvements';
+import {
+  RESULTS_TEAM,
+  RESULTS_TEAM_ID,
+  writeTeamResults,
+} from './stand-team-results';
+import {
   clearFixtureRuns,
   delegate,
   detached,
@@ -218,6 +227,7 @@ export const STAND_SCENARIO_NAMES = [
   'team-analysis-runs',
   'changes-by-pr',
   'saved-agents',
+  'team-results',
   'plugins',
   'readme',
 ] as const;
@@ -226,11 +236,13 @@ export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
 /**
  * What `all` leaves out: `readme` is a whole profile rather than a state beside the fixtures,
- * the analysis team's runs would crowd the chat list, and the plugins stand above every composer.
+ * the analysis team's runs would crowd the chat list, the results team's spend would fill the
+ * Usage page, and the plugins stand above every composer.
  */
 const NOT_IN_ALL: readonly StandScenarioName[] = [
   'readme',
   'team-analysis-runs',
+  'team-results',
   'plugins',
 ];
 
@@ -245,8 +257,7 @@ export type StandScenariosContext = {
 /**
  * The scenarios `GENIRO_SEED_SCENARIOS` names, in the order they are known.
  *
- * Unset or blank means none. `all` means every scenario but `readme` and
- * `team-analysis-runs`. Anything unknown throws before a row is written, so a
+ * Unset or blank means none. `all` means every scenario but {@link NOT_IN_ALL}. Anything unknown throws before a row is written, so a
  * typo never leaves a half-seeded profile.
  */
 export function standScenariosFrom(
@@ -362,6 +373,23 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       context.scenarios.includes('agent-authored')
     ) {
       await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
+    }
+    if (context.scenarios.includes('team-analysis-runs')) {
+      await writeTeamImprovements(em, {
+        slug: ANALYSIS_TEAM_ID,
+        team: ANALYSIS_TEAM,
+        cwd,
+        readRuns: Array.from({ length: 20 }, (_, n) =>
+          fixtureId(analysisRunId(n)),
+        ),
+      });
+      for (const { slug, team } of improvementTeams(ANALYSIS_TEAM)) {
+        await saveLibraryTeam(context.teamsDir, slug, team);
+      }
+    }
+    if (context.scenarios.includes('team-results')) {
+      await writeTeamResults(em);
+      await saveLibraryTeam(context.teamsDir, RESULTS_TEAM_ID, RESULTS_TEAM);
     }
     if (context.scenarios.includes('plugins')) {
       await savePlugins(userDataDir);
@@ -503,6 +531,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'unsent-answers': writeUnsentAnswers,
   'crowded-threads': writeCrowdedThreads,
   'saved-agents': writeSavedAgents,
+  'team-results': () => undefined,
   'pinned-cards': writePinnedCards,
   'question-above-page': writeQuestionAbovePage,
   'tall-cards': writeTallCards,
@@ -4646,7 +4675,7 @@ function writePoolFigures(em: EntityManager, cwd: string): void {
 
 const ANALYSIS_TEAM_ID = 'stand-analysis-team';
 
-const ANALYSIS_TEAM = TeamSchema.parse({
+export const ANALYSIS_TEAM = TeamSchema.parse({
   name: 'Analysis team',
   members: [
     {
@@ -4664,11 +4693,15 @@ const ANALYSIS_TEAM = TeamSchema.parse({
 /** A run every hour for 140 hours, so a week's period holds more runs than any limit reads. */
 const ANALYSIS_RUN_COUNT = 140;
 
+function analysisRunId(n: number): string {
+  return `stand-analysis-run-${String(n).padStart(3, '0')}`;
+}
+
 /** Team runs spread over the last week, for the run-limit count of an analysis. */
 function writeTeamAnalysisRuns(em: EntityManager, cwd: string): void {
   for (let n = 0; n < ANALYSIS_RUN_COUNT; n += 1) {
     writeChat(em, {
-      id: `${STAND_PREFIX}analysis-run-${String(n).padStart(3, '0')}`,
+      id: analysisRunId(n),
       title: `Analysis team run ${n + 1}`,
       minutesAgo: 60 + n * 60,
       cwd,

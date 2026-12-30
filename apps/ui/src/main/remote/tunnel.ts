@@ -14,6 +14,7 @@ import {
   TUNNEL_LIVENESS_POLL_MS,
   TUNNEL_OUTPUT_KEPT,
   TUNNEL_PUBLIC_PROBE_INTERVAL_MS,
+  TUNNEL_PUBLISH_WAIT_MS,
   TUNNEL_READY_PROBE_TIMEOUT_MS,
   TUNNEL_UNCHECKED_MIN_RESULTS,
   TUNNEL_UNCHECKED_SHOW_AFTER_MS,
@@ -37,6 +38,8 @@ interface TunnelProvider {
   id: TunnelProviderId;
   /** What the user is told is running. */
   label: string;
+  /** Who publishes the address, as the user is told it. */
+  company: string;
   /** The binary name, resolved through `resolveBinary` — never spawned bare. */
   bin: string;
   args(port: number): string[];
@@ -82,6 +85,7 @@ const PROVIDERS: readonly TunnelProvider[] = [
   {
     id: 'cloudflared',
     label: 'cloudflared',
+    company: 'Cloudflare',
     bin: 'cloudflared',
     // `--no-autoupdate`: the client otherwise replaces its own binary and
     // restarts mid-session, which drops the tunnel under a URL already on the
@@ -109,6 +113,7 @@ const PROVIDERS: readonly TunnelProvider[] = [
   {
     id: 'ngrok',
     label: 'ngrok',
+    company: 'ngrok',
     bin: 'ngrok',
     args: (port) => [
       'http',
@@ -122,7 +127,11 @@ const PROVIDERS: readonly TunnelProvider[] = [
   },
 ];
 
-const WAITING_FOR_ANSWER = 'waiting for the public address to answer';
+const CHECKING = 'Checking that the link opens…';
+
+function wholeMinutes(ms: number): string {
+  return String(Math.round(ms / 60_000));
+}
 
 /**
  * The `*.suffix` the host guard is widened by while a tunnel serves this URL.
@@ -390,7 +399,10 @@ export class RemoteTunnel {
       let urlAt: number | null = null;
       let connected = !chosen.connected;
       let answering = !chosen.connected;
+      let unpublished = false;
+      let onPublished = (): void => undefined;
       let uncheckedRun = 0;
+      let uncheckedSince: number | null = null;
       let shownUnchecked = false;
       let complaint: string | null = null;
       let probeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -451,11 +463,28 @@ export class RemoteTunnel {
         finish(this.current);
       };
 
+      const waitDetail = (): string | null => {
+        if (!connected) {
+          return complaint === null ? null : `${chosen.label}: ${complaint}`;
+        }
+        if (!unpublished || urlAt === null) {
+          return CHECKING;
+        }
+        const minutes = Math.floor((Date.now() - urlAt) / 60_000);
+        return minutes < 1
+          ? `Waiting for ${chosen.company} to publish the link…`
+          : `Waiting for ${chosen.company}: ${String(minutes)}\u00a0min so far, up to ${wholeMinutes(TUNNEL_PUBLISH_WAIT_MS)}. You can leave this page.`;
+      };
+
+      const showWait = (): void => {
+        if (this.child === child && this.current.status === 'starting') {
+          this.current = { ...this.current, detail: waitDetail() };
+        }
+      };
+
       const markConnected = (): void => {
         connected = true;
-        if (this.current.status === 'starting' && !answering) {
-          this.current = { ...this.current, detail: WAITING_FOR_ANSWER };
-        }
+        showWait();
         openIfServing();
       };
 
@@ -475,13 +504,25 @@ export class RemoteTunnel {
               return;
             }
             // Strict while the check runs and the address does not answer;
-            // only a run of checks that could not run at all, past the slowest
-            // measured name, shows the address unchecked.
-            uncheckedRun = outcome === 'cannot-check' ? uncheckedRun + 1 : 0;
+            // only a long run of checks that could not run at all shows the
+            // address unchecked.
+            if (outcome === 'cannot-check') {
+              uncheckedRun += 1;
+              uncheckedSince ??= Date.now();
+            } else {
+              uncheckedRun = 0;
+              uncheckedSince = null;
+              const published = unpublished && outcome !== 'unpublished';
+              unpublished = outcome === 'unpublished';
+              if (published) {
+                onPublished();
+              }
+            }
+            showWait();
             if (
               uncheckedRun >= TUNNEL_UNCHECKED_MIN_RESULTS &&
-              urlAt !== null &&
-              Date.now() - urlAt >= this.uncheckedAfterMs
+              uncheckedSince !== null &&
+              Date.now() - uncheckedSince >= this.uncheckedAfterMs
             ) {
               shownUnchecked = true;
               openIfServing();
@@ -495,19 +536,35 @@ export class RemoteTunnel {
       };
 
       const awaitConnection = (): void => {
-        clearTimeout(timer);
-        const minutes = String(Math.round(this.connectWaitMs / 60_000));
-        timer = setTimeout(() => {
+        const startedAt = Date.now();
+        const leftToPublish = (): number =>
+          startedAt + TUNNEL_PUBLISH_WAIT_MS - Date.now();
+        const giveUp = (): void => {
+          const minutes = wholeMinutes(Date.now() - startedAt);
           fail(
             answering
-              ? `The public address answers, but ${chosen.label} never reported its connection within ${minutes} minutes. Close it and get a new address.`
-              : connected
-                ? `The public address did not answer within ${minutes} minutes, though ${chosen.label} connected. Close it and get a new address.`
-                : `${chosen.label} could not connect within ${minutes} minutes: ${complaint ?? 'it reported no error'}. Close it and get a new address.`,
+              ? `The link opens, but ${chosen.label} never reported its connection within ${minutes} minutes. Try again.`
+              : !connected
+                ? `${chosen.label} could not connect within ${minutes} minutes: ${complaint ?? 'it reported no error'}. Try again.`
+                : unpublished
+                  ? `${chosen.company} did not publish the link within ${minutes} minutes. Try again later.`
+                  : `The link did not answer within ${minutes} minutes, though ${chosen.label} connected. Try again.`,
             true,
           );
-        }, this.connectWaitMs);
-        timer.unref?.();
+        };
+        const wait = (ms: number): void => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            if (connected && unpublished && leftToPublish() > 0) {
+              wait(leftToPublish());
+              return;
+            }
+            giveUp();
+          }, ms);
+          timer.unref?.();
+        };
+        onPublished = () => wait(Math.min(this.connectWaitMs, leftToPublish()));
+        wait(this.connectWaitMs);
         checkPublic();
       };
 
@@ -525,9 +582,7 @@ export class RemoteTunnel {
         const said = chosen.complaint?.exec(line)?.[1];
         if (said) {
           complaint = said;
-          if (this.current.status === 'starting') {
-            this.current = { ...this.current, detail: said };
-          }
+          showWait();
         }
         if (chosen.connected?.test(line)) {
           markConnected();
@@ -545,12 +600,8 @@ export class RemoteTunnel {
         }
         if (first && chosen.connected) {
           urlAt = Date.now();
-          if (this.current.status === 'starting') {
-            this.current = {
-              ...this.current,
-              detail: complaint ?? WAITING_FOR_ANSWER,
-            };
-          }
+          uncheckedSince = urlAt;
+          showWait();
           awaitConnection();
         }
         openIfServing();
@@ -722,7 +773,7 @@ export class RemoteTunnel {
             provider,
             `The public address expired: ${provider.label} had no connection for over ${String(
               Math.round(TUNNEL_EXPIRED_AFTER_MS / 60_000),
-            )} minutes (this Mac slept or went offline). Get a new address.`,
+            )} minutes (this Mac slept or went offline). Try again for a new one.`,
             true,
           );
         });

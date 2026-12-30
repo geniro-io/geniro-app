@@ -47,12 +47,13 @@ export function isGatewaySessionAnswer(body: string): boolean {
 }
 
 /**
- * What one check found: the address `answers` through the gateway; it does
- * `not-yet` (its name is not in DNS, or the edge answered with something that
- * is not the gateway); or this Mac `cannot-check` it (the nameservers cannot be
+ * What one check found: the address `answers` through the gateway; its name is
+ * still `unpublished` by the zone's own nameservers; it does `not-yet` (the
+ * edge answered with something that is not the gateway); or this Mac `cannot-check` it (the nameservers cannot be
  * reached or are not the zone's own, or the request failed below HTTP).
  */
-export type PublicProbeOutcome = 'answers' | 'not-yet' | 'cannot-check';
+export type PublicProbeOutcome =
+  'answers' | 'unpublished' | 'not-yet' | 'cannot-check';
 
 /** What the zone's nameservers said about a name: its addresses, that it does not exist, or nothing. */
 export type NameAnswer = { addresses: string[] } | 'missing' | 'unreachable';
@@ -301,7 +302,7 @@ export function createPublicProbe(
       .resolveAt(servers, host)
       .catch((): NameAnswer => 'unreachable');
     if (name === 'missing') {
-      return 'not-yet';
+      return 'unpublished';
     }
     if (name === 'unreachable') {
       return 'cannot-check';

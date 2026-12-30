@@ -130,7 +130,9 @@ function perRunFigure(
 }
 
 /** Why a time is not the CLI's own, or is missing. */
-export function workedTitle(row: TeamStatsMember): string | undefined {
+export function workedTitle(
+  row: Pick<TeamStatsMember, 'workedMs' | 'measuredWorkedMs'>,
+): string | undefined {
   if (row.workedMs === null) {
     return 'Not measured: none of its replies was timed.';
   }
@@ -199,13 +201,26 @@ export function resultReadings(
   ];
 }
 
+/** A part of a whole as a percentage, its counts under it. */
+function shareReading(
+  part: number,
+  whole: number,
+): Pick<MemberReading, 'value' | 'detail'> {
+  return whole === 0
+    ? { value: NOT_MEASURED }
+    : {
+        value: formatPercent((part / whole) * 100),
+        detail: `${formatCount(part)} of ${formatCount(whole)}`,
+      };
+}
+
 export function workReadings(work: MemberWork): MemberReading[] {
   const { goals } = work;
   return [
     {
       key: 'clean',
       label: 'No errors',
-      value: `${formatCount(work.cleanRuns)} of ${formatCount(work.measuredRuns)}`,
+      ...shareReading(work.cleanRuns, work.measuredRuns),
       title:
         'Measured chats where none of its work failed or was redone: no call to it failed, no stage it does was reopened, no goal it recorded was missed',
     },
@@ -227,10 +242,7 @@ export function workReadings(work: MemberWork): MemberReading[] {
     {
       key: 'tools',
       label: 'Tool errors',
-      value:
-        work.toolCalls === 0
-          ? NOT_MEASURED
-          : `${formatCount(work.toolErrors)} of ${formatCount(work.toolCalls)}`,
+      ...shareReading(work.toolErrors, work.toolCalls),
       title:
         'Tool calls that ended in an error, of all it made — a command that exits non-zero counts',
     },
@@ -249,10 +261,7 @@ export function workReadings(work: MemberWork): MemberReading[] {
     {
       key: 'reopened',
       label: 'Reopened',
-      value:
-        work.stagesCompleted === 0
-          ? NOT_MEASURED
-          : `${formatCount(work.completionsReopened)} of ${formatCount(work.stagesCompleted)}`,
+      ...shareReading(work.completionsReopened, work.stagesCompleted),
       title:
         'Completions of stages it does that a later move reopened in the same chat, whoever moved them',
     },
@@ -269,7 +278,7 @@ function ReadingTile({
       data-slot="member-reading"
       data-reading={reading.key}
       title={reading.title}
-      className="flex min-w-0 flex-col gap-[2px] bg-card px-[12px] py-[10px]">
+      className="flex min-w-0 flex-col gap-[2px] bg-card px-[12px] py-[10px] max-sm:px-[10px]">
       <dt className="truncate text-[12px] leading-[16px] text-muted-foreground">
         {reading.label}
       </dt>

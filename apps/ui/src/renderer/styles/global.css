@@ -250,10 +250,18 @@
   }
 }
 
+/*
+ * The browser's `:focus-visible` also answers a focus the app moved by itself
+ * after a click or a tap. A ring is for keyboard navigation alone, which
+ * `data-keyboard-nav` on the root says (`components/ui/last-input.ts`); a text
+ * field always shows where typing goes. `:where` keeps the specificity of a
+ * plain `:focus-visible`.
+ */
+@custom-variant focus-visible (&:is(:focus-visible:where([data-keyboard-nav] *, textarea, [contenteditable='true'], input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])), [data-preview='focus']));
+
 @utility focus-outline {
   outline: none;
-  &:focus-visible,
-  &[data-preview='focus'] {
+  @variant focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
@@ -262,8 +270,7 @@
 /* The ring drawn inside the box, for an element its scroll container would clip. */
 @utility focus-outline-inset {
   outline: none;
-  &:focus-visible,
-  &[data-preview='focus'] {
+  @variant focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
   }
@@ -276,11 +283,12 @@
  */
 @utility focus-outline-label {
   outline: none;
-  &:focus-visible > :first-child,
-  &[data-preview='focus'] > :first-child {
-    outline: 2px solid var(--ring);
-    outline-offset: 0;
-    border-radius: 3px;
+  @variant focus-visible {
+    & > :first-child {
+      outline: 2px solid var(--ring);
+      outline-offset: 0;
+      border-radius: 3px;
+    }
   }
 }
 
@@ -533,6 +541,12 @@
   * {
     @apply border-border outline-ring/50;
     scrollbar-width: thin;
+  }
+
+  :focus-visible {
+    @variant not-focus-visible {
+      outline: none;
+    }
   }
 
   /*
@@ -942,6 +956,8 @@
  */
 .image-viewer-picture.image-viewer-picture {
   pointer-events: auto;
+  /* The library turns iOS's long-press menu off, and this is where a phone saves a picture. */
+  -webkit-touch-callout: default;
 }
 
 /*
@@ -949,8 +965,8 @@
  * follows scrolls nothing.
  */
 @media (pointer: coarse) {
-  [data-slot='question-card'] [data-slot='zoomable-image'],
-  [data-slot='question-card'] [data-slot='zoomable-image'] img {
+  .picture-opener,
+  .picture-opener img {
     -webkit-touch-callout: none;
     -webkit-user-drag: none;
     -webkit-user-select: none;

@@ -1329,6 +1329,32 @@ describe('ComposerShelf — words while they fit, glyphs when they do not', () =
     expect(word.closest('[data-shelf-brief]')).not.toBeNull();
   });
 
+  it('gives up the changes’ figure, not the chip that says a monitor runs, on a phone with no room for both', () => {
+    widths = {
+      'open-tasks': [160, 90],
+      'folder-changes-chip': [180, 107],
+      'running-monitors': [95, 46],
+    };
+    shelfWidth = 200;
+    const el = mount(
+      <ComposerShelf>
+        <TaskListChip done={49} total={67} tasks={[]} live={false} />
+        <FolderChangesChip
+          reading={local({ files: 1075, added: null, removed: null })}
+          onOpen={() => undefined}
+        />
+        <RunningMonitorChips monitors={[monitor()]} />
+      </ComposerShelf>,
+    );
+    const givesWay = [
+      ...shelfOf(el).querySelectorAll(
+        '[data-shelf-tight] .in-data-shelf-tight\\:hidden',
+      ),
+    ].map((part) => part.textContent);
+
+    expect(givesWay).toEqual(['1075 files']);
+  });
+
   it('unfolds again once the row has room', async () => {
     const el = mount(
       <ComposerShelf>

@@ -19,6 +19,7 @@ import { RecommendationLedgerService } from './services/recommendation-ledger.se
 import { RunOutcomeLedgerService } from './services/run-outcome-ledger.service';
 import { ScriptTurnsService } from './services/script-turns.service';
 import { StatsService } from './services/stats.service';
+import { TeamAnalysisEventBus } from './services/team-analysis-events.bus';
 import { TeamHistoryService } from './services/team-history.service';
 import { TeamLedgerService } from './services/team-ledger.service';
 import { TeamStatsService } from './services/team-stats.service';
@@ -76,6 +77,7 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
     TeamRecommendationDao,
     MemberAssessmentDao,
     RecommendationLedgerService,
+    TeamAnalysisEventBus,
     TeamHistoryService,
     TeamStatsService,
     MetricLedgerDao,
@@ -100,6 +102,7 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
   // the system digest reads the usage counters.
   exports: [
     UsageEventBus,
+    TeamAnalysisEventBus,
     TeamHistoryService,
     MetricLedgerDao,
     TeamRecommendationDao,

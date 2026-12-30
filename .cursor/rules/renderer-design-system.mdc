@@ -42,7 +42,7 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 
 ## Focus, motion, layout
 
-- Focus is `focus-outline` on a control, `focus-field` on a field, `focus-outline-inset` inside a clipping scroller, `focus-outline-label` on a press padded past its words. Never a new `ring-*` focus.
+- Focus is `focus-outline` on a control, `focus-field` on a field, `focus-outline-inset` inside a clipping scroller, `focus-outline-label` on a press padded past its words. Never a new `ring-*` focus. A ring is drawn for keyboard navigation only (user decision): the `focus-visible:` variant and these utilities ask for `data-keyboard-nav` on the root (`ui/last-input.ts`), which Tab and the arrows set and a press clears, so a focus the app moves by itself after a click or a tap draws none. Never a raw `:focus-visible` for a ring; a text field always shows its focus.
 - Motion: fast 120ms, base 160–180, panel 200–220, one curve (`ease-standard`); leaving is a third faster (`ui/use-presence.ts`). A reward for the user's own act may be longer (`--motion-reward`, `--motion-celebrate`), played once. Under reduced motion what travels only fades.
 - Nothing loops but `Spinner` and the few marks that move in `steps()`: a loop on every display frame keeps the GPU painting (on iOS `Spinner` is a transform instead: `ui-chats-run-status.md`). A skeleton is static.
 - Hover and press change tone only, never position, size or shadow. Nothing shifts the layout: space for what appears later is reserved. One named exception (user decision): the Inbox stack on the chat list (`ui-chats-layout.md` → _The Inbox_).

@@ -323,6 +323,23 @@ describe('CapabilitiesService — the light model', () => {
       ['cursor-agent', false],
     ]);
   });
+
+  it('names the parameters a one-off question obeys, and none where it asks none', () => {
+    const adapters = [
+      new ClaudeAdapter(),
+      new CodexAdapter(),
+      new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }),
+    ];
+    const rows = new CapabilitiesService(new AgentAdapterRegistry(adapters))
+      .capabilitiesWire()
+      .agents.map((row) => [row.agent, row.oneOffParameters]);
+
+    expect(rows).toEqual([
+      ['claude', ['fastMode']],
+      ['codex', ['service_tier']],
+      ['cursor-agent', []],
+    ]);
+  });
 });
 
 describe('CapabilitiesService — the interactive terminal', () => {

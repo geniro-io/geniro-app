@@ -5,8 +5,8 @@ type Descriptors = Map<PropertyKey, PropertyDescriptor>;
 interface WorkerState {
   /** What a file starts on: Node's own globals and the ones Vitest adds, with no window. */
   base: Descriptors;
-  /** Closes the window the previous file ran in. */
-  closeWindow: (() => Promise<void>) | null;
+  /** Closes the window the previous file ran in, and with it the frames and timers it left. */
+  closeWindow: (() => unknown) | null;
 }
 
 const STATE = Symbol.for('geniro.ui-spec.worker-state');
@@ -15,7 +15,7 @@ const NODE_GLOBALS = Symbol.for('geniro.ui-spec.node-globals');
 
 type Host = typeof globalThis & {
   /** Vitest's handle on the page, in a file that asks for a window. */
-  jsdom?: { window: object };
+  jsdom?: { window: { close: () => void } };
   [STATE]?: WorkerState;
   [NODE_GLOBALS]: Descriptors;
 };
@@ -90,9 +90,19 @@ export async function startOnFreshGlobals(): Promise<void> {
   const host = globalThis as Host;
   const state = host[STATE];
   if (state === undefined) {
-    Object.defineProperty(host, STATE, {
-      value: { base: withoutWindow(host), closeWindow: null },
-    });
+    const opened: WorkerState = {
+      base: withoutWindow(host),
+      closeWindow: null,
+    };
+    const page = host.jsdom?.window;
+    if (page !== undefined) {
+      opened.closeWindow = page.close.bind(page);
+      // Vitest closes this window alone as the worker ends, whichever file's window is open then.
+      page.close = () => {
+        void opened.closeWindow?.();
+      };
+    }
+    Object.defineProperty(host, STATE, { value: opened });
     return;
   }
   const hasWindow = typeof document !== 'undefined';
@@ -101,8 +111,6 @@ export async function startOnFreshGlobals(): Promise<void> {
   putBack(host, state.base);
   if (hasWindow) {
     const { teardown } = await builtinEnvironments.jsdom.setup(host, {});
-    state.closeWindow = async () => {
-      await teardown(host);
-    };
+    state.closeWindow = () => teardown(host);
   }
 }

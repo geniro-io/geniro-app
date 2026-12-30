@@ -5,11 +5,16 @@ export class AskSlots {
 
   constructor(private readonly size: number) {}
 
-  async run<T>(task: () => Promise<T>): Promise<T> {
+  /** `late` answers instead of a task whose turn did not come within `waitMs`. */
+  async run<T>(
+    task: () => Promise<T>,
+    waitMs: number,
+    late: () => T,
+  ): Promise<T> {
     if (this.running >= this.size) {
-      await new Promise<void>((resolve) => {
-        this.waiting.push(resolve);
-      });
+      if (!(await this.turn(waitMs))) {
+        return late();
+      }
     } else {
       this.running += 1;
     }
@@ -23,5 +28,19 @@ export class AskSlots {
         next();
       }
     }
+  }
+
+  private turn(waitMs: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const take = (): void => {
+        clearTimeout(late);
+        resolve(true);
+      };
+      const late = setTimeout(() => {
+        this.waiting.splice(this.waiting.indexOf(take), 1);
+        resolve(false);
+      }, waitMs);
+      this.waiting.push(take);
+    });
   }
 }

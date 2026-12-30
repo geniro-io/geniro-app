@@ -118,8 +118,23 @@ describe('setting Slack up', () => {
   it('refuses an app that lacks a permission, by its name', async () => {
     slack.scopes = ['chat:write'];
     await expect(daemon().connection.connect(TOKENS)).rejects.toThrow(
-      /im:history/,
+      /may not .*Add .*im:history.* in Slack, then install it again/,
     );
+  });
+
+  it('refuses an app another computer listens on before anything is kept, and takes it once that one let go', async () => {
+    slack.strangers = 1;
+    const built = daemon();
+    await expect(built.connection.connect(TOKENS)).rejects.toMatchObject({
+      errorCode: 'SLACK_CONNECTED_ELSEWHERE',
+    });
+    expect(keychain.items.size).toBe(0);
+    expect((await built.connection.status()).state).toBe('none');
+
+    slack.strangers = 0;
+    await built.connection.connect(TOKENS);
+    await connected(built);
+    expect((await built.connection.status()).sharedWithAnother).toBe(false);
   });
 
   it('takes new tokens for the same workspace and refuses another one', async () => {

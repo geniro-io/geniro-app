@@ -1,3 +1,5 @@
+import { setTimeout } from 'node:timers/promises';
+
 import {
   Injectable,
   Logger,
@@ -12,17 +14,22 @@ import { TriggerChatsService } from '../../triggers/services/trigger-chats.servi
 import { TriggerEventBus } from '../../triggers/services/trigger-events.bus';
 import { TriggerPorts } from '../../triggers/services/trigger-ports.registry';
 import { TriggerSendersService } from '../../triggers/services/trigger-senders.service';
+import type { TriggerSender } from '../../triggers/triggers.types';
 import { SlackConnectionDao } from '../dao/slack-connection.dao';
 import { SlackConnection } from '../entity/slack-connection.entity';
 import type {
   SlackApp,
   SlackChannel,
+  SlackConnectionStatus,
   SlackCredentials,
   SlackState,
-  SlackStatus,
   SlackTokens,
 } from '../slack.types';
-import { CREATE_SLACK_APP_URL, SLACK_BOT_SCOPES } from '../utils/slack-app';
+import {
+  CREATE_SLACK_APP_URL,
+  SCOPE_WORDS,
+  SLACK_BOT_SCOPES,
+} from '../utils/slack-app';
 import {
   buttonPressOf,
   isForAnotherBot,
@@ -35,6 +42,8 @@ import { registerTokens, SlackSecretsService } from './slack-secrets.service';
 import { SlackSocket } from './slack-socket';
 
 const SOURCE = 'slack';
+/** A connection of ours that was just cut may still count for a moment. */
+const COUNT_AGAIN_MS = 1_500;
 /** How long after a start that failed the next is made, the last for every one after; a Keychain that did not answer refuses for the first minute. */
 const RESUME_AGAIN_MS = [65_000, 2 * 60_000, 5 * 60_000, 15 * 60_000];
 
@@ -89,10 +98,12 @@ export class SlackConnectionService
           return;
         }
         this.tell('offline', wordsOf(error));
-        this.resuming = setTimeout(
-          () => this.resumeUntilDone(failures + 1),
-          RESUME_AGAIN_MS[Math.min(failures, RESUME_AGAIN_MS.length - 1)],
-        ).unref();
+        this.resuming = globalThis
+          .setTimeout(
+            () => this.resumeUntilDone(failures + 1),
+            RESUME_AGAIN_MS[Math.min(failures, RESUME_AGAIN_MS.length - 1)],
+          )
+          .unref();
       });
   }
 
@@ -102,7 +113,7 @@ export class SlackConnectionService
     this.live?.socket.stop();
   }
 
-  async status(): Promise<SlackStatus> {
+  async status(): Promise<SlackConnectionStatus> {
     const row = await this.own();
     const owner = row === null ? null : await this.senders.ownerOf(SOURCE);
     const code = this.senders.codeOf(SOURCE);
@@ -112,6 +123,7 @@ export class SlackConnectionService
       sharedWithAnother: this.sharedWithAnother,
       workspace: row === null ? null : { id: row.teamId, name: row.teamName },
       botName: row?.botName ?? null,
+      botUserId: row?.botUserId ?? null,
       owner:
         owner === null
           ? null
@@ -124,8 +136,15 @@ export class SlackConnectionService
     };
   }
 
-  /** Check both tokens with Slack, keep them and connect; for the same workspace everything set up stays. */
-  async connect(pasted: SlackTokens): Promise<SlackStatus> {
+  /**
+   * Check both tokens with Slack, keep them and connect; for the same workspace
+   * everything set up stays. `signedIn` is the person Slack itself named at a
+   * sign-in on this Mac: nobody else set the app up, so they own it without a code.
+   */
+  async connect(
+    pasted: SlackTokens,
+    signedIn: TriggerSender | null = null,
+  ): Promise<SlackConnectionStatus> {
     const tokens = {
       appToken: pasted.appToken.trim(),
       botToken: pasted.botToken.trim(),
@@ -137,6 +156,7 @@ export class SlackConnectionService
       const credentials = { ...tokens, app };
       const standing = await this.own();
       if (standing === null) {
+        await this.refuseShared(tokens.appToken);
         await this.connectFirst(credentials);
       } else if (standing.teamId !== app.teamId) {
         throw new ConflictException(
@@ -152,6 +172,9 @@ export class SlackConnectionService
           this.tell('failed', 'Slack was not connected to the end, try again');
           throw error;
         }
+      }
+      if (signedIn?.workspaceId === app.teamId) {
+        await this.chats.appointOwner(SOURCE, signedIn);
       }
       if ((await this.senders.ownerOf(SOURCE)) === null) {
         this.senders.issueCode(SOURCE);
@@ -173,7 +196,46 @@ export class SlackConnectionService
       await this.dao.remove(row.id);
       throw error;
     }
-    this.open(row, credentials);
+    this.open(row, credentials, true);
+  }
+
+  /** Two computers on one app would share its messages out between them, so the second is refused before anything is kept. */
+  private async refuseShared(appToken: string): Promise<void> {
+    if ((await this.othersOn(appToken)) === 0) {
+      return;
+    }
+    await setTimeout(COUNT_AGAIN_MS);
+    if ((await this.othersOn(appToken)) > 0) {
+      throw new ConflictException(
+        'SLACK_CONNECTED_ELSEWHERE',
+        'This app is already connected on another computer, and each message would reach only one of them. Disconnect it there first',
+      );
+    }
+  }
+
+  private othersOn(appToken: string): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const socket = new SlackSocket({
+        address: () => this.api.socketUrl(appToken),
+        deliver: () => undefined,
+        news: (news) => {
+          socket.stop();
+          if (news.state === 'connected') {
+            resolve(news.others);
+          } else {
+            reject(
+              new BadRequestException(
+                news.state === 'failed'
+                  ? 'SLACK_NOT_LISTENING'
+                  : 'SLACK_UNREACHABLE',
+                news.problem,
+              ),
+            );
+          }
+        },
+      });
+      socket.start();
+    });
   }
 
   /**
@@ -214,7 +276,7 @@ export class SlackConnectionService
     });
   }
 
-  async issueCode(): Promise<SlackStatus> {
+  async issueCode(): Promise<SlackConnectionStatus> {
     await this.changes.run(SOURCE, async () => {
       if ((await this.own()) === null) {
         throw notConnected();
@@ -250,7 +312,13 @@ export class SlackConnectionService
     await this.adopt(row, credentials);
   }
 
-  private open(row: SlackConnection, tokens: SlackTokens): void {
+  private open(
+    row: SlackConnection,
+    tokens: SlackTokens,
+    /** Another connection was cut a moment ago and may still be counted. */
+    counted = false,
+  ): void {
+    let own = counted ? 1 : 0;
     this.close();
     if (this.destroyed) {
       return;
@@ -281,7 +349,8 @@ export class SlackConnectionService
           return;
         }
         if (news.state === 'connected') {
-          this.sharedWithAnother = news.others > 0;
+          this.sharedWithAnother = news.others > own;
+          own = 0;
           this.tell('connected', null);
           this.ports.cameBack(SOURCE);
           return;
@@ -361,7 +430,10 @@ export class SlackConnectionService
     if (missing.length > 0) {
       throw new BadRequestException(
         'SLACK_SCOPES_MISSING',
-        `The Slack app lacks ${missing.join(', ')}: create it from the link above, or add them and reinstall it`,
+        `The app may not ${listed(
+          missing.map((scope) => SCOPE_WORDS[scope]),
+          'or',
+        )}. Add ${listed(missing, 'and')} in Slack, then install it again`,
       );
     }
     await this.asked('The app token (xapp-)', () =>
@@ -411,6 +483,12 @@ function checkShape({ appToken, botToken }: SlackTokens): void {
       );
     }
   }
+}
+
+function listed(words: readonly string[], joint: 'and' | 'or'): string {
+  return words.length < 2
+    ? words.join('')
+    : `${words.slice(0, -1).join(', ')} ${joint} ${words.at(-1)}`;
 }
 
 function notConnected(): ConflictException {

@@ -85,6 +85,8 @@ export class FakeSlack {
   strangers = 0;
   /** How many replies of a thread one answer holds. */
   pageSize = 200;
+  /** Whether Slack ended every token by now. */
+  tokensEnded: () => boolean = () => false;
   scopes: readonly string[] = SLACK_BOT_SCOPES;
   teamId = TEAM;
   channels = [{ id: 'C1', name: 'dev', is_private: false }];
@@ -371,7 +373,11 @@ export class FakeSlack {
     );
     const refusal =
       this.refusals.get(method) ??
-      (app === undefined ? 'invalid_auth' : undefined);
+      (app === undefined
+        ? 'invalid_auth'
+        : this.tokensEnded()
+          ? 'token_revoked'
+          : undefined);
     if (refusal !== undefined || app === undefined) {
       return { status: 200, body: { ok: false, error: refusal } };
     }

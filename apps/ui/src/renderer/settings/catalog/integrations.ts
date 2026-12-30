@@ -3,7 +3,8 @@ import { defineSettings } from '../settings-catalog';
 export const INTEGRATIONS_SETTINGS = defineSettings('integrations', {
   slack: {
     label: 'Slack',
-    words: 'your slack app connect bot token workspace disconnect application',
+    words:
+      'your slack app connect bot token workspace disconnect application command install manifest',
     desktopOnly: true,
   },
   slackOwner: {

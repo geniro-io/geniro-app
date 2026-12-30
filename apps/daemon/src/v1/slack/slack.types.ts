@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const SLACK_KEYCHAIN_SERVICE = 'geniro.slack';
 export const SLACK_COMMAND_RUNNER = Symbol('SLACK_COMMAND_RUNNER');
 export const SLACK_API_URL = Symbol('SLACK_API_URL');
+export const SLACK_CLI_SOURCE = Symbol('SLACK_CLI_SOURCE');
+export const SLACK_CLI_FOLDER = Symbol('SLACK_CLI_FOLDER');
 
 const SlackTokensSchema = z.object({
   appToken: z.string(),
@@ -31,6 +33,37 @@ export const SlackStateSchema = z
   .meta({ id: 'SlackState' });
 export type SlackState = z.infer<typeof SlackStateSchema>;
 
+export const SlackSetupPhaseSchema = z
+  .enum([
+    'installing',
+    'command',
+    'finishing',
+    'approval',
+    'failed',
+    'unrevoked',
+  ])
+  .meta({ id: 'SlackSetupPhase' });
+export type SlackSetupPhase = z.infer<typeof SlackSetupPhaseSchema>;
+
+export const SlackSetupSchema = z
+  .object({
+    phase: SlackSetupPhaseSchema.describe(
+      '`command` waits for the code Slack shows, `approval` for an admin of the workspace; `unrevoked` is connected, but Slack did not say that its tool is signed out',
+    ),
+    command: z
+      .string()
+      .nullable()
+      .describe('What the user sends in Slack to sign its tool in'),
+    created: z.boolean().describe('The app is made in Slack'),
+    problem: z.string().nullable(),
+    appUrl: z
+      .string()
+      .nullable()
+      .describe('The page of an app that was made and is not connected'),
+  })
+  .meta({ id: 'SlackSetup' });
+export type SlackSetup = z.infer<typeof SlackSetupSchema>;
+
 export const SlackStatusSchema = z.object({
   state: SlackStateSchema.describe(
     '`offline` is tried again by itself, `failed` waits for the user',
@@ -40,14 +73,19 @@ export const SlackStatusSchema = z.object({
   sharedWithAnother: z.boolean(),
   workspace: z.object({ id: z.string(), name: z.string() }).nullable(),
   botName: z.string().nullable(),
+  botUserId: z.string().nullable(),
   owner: z.object({ userId: z.string(), boundAt: z.string() }).nullable(),
   code: z
     .object({ value: z.string(), expiresAt: z.string() })
     .nullable()
     .describe('Sent to the bot, it makes its sender the owner'),
   createAppUrl: z.string(),
+  setup: SlackSetupSchema.nullable().describe(
+    'The setup through Slack’s own command-line tool, while there is one',
+  ),
 });
 export type SlackStatus = z.infer<typeof SlackStatusSchema>;
+export type SlackConnectionStatus = Omit<SlackStatus, 'setup'>;
 
 export const SlackChannelSchema = z
   .object({ id: z.string(), name: z.string(), isPrivate: z.boolean() })

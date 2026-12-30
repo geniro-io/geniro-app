@@ -11,7 +11,8 @@ export const SLACK_BOT_SCOPES = [
   'groups:read',
 ] as const;
 
-const MANIFEST = {
+/** The app Geniro asks Slack to make, whichever way it is made. */
+export const SLACK_APP_MANIFEST = {
   display_information: {
     name: 'Geniro',
     description: 'Starts agents in Geniro on your Mac',
@@ -47,5 +48,18 @@ const MANIFEST = {
   },
 };
 
+/** What the app cannot do without each permission, in the words after "The app may not". */
+export const SCOPE_WORDS: Record<(typeof SLACK_BOT_SCOPES)[number], string> = {
+  'app_mentions:read': 'see its mentions',
+  'assistant:write': 'show that it works',
+  'chat:write': 'write messages',
+  'reactions:write': 'add reactions',
+  'im:history': 'read direct messages',
+  'channels:history': 'read public channels',
+  'groups:history': 'read private channels',
+  'channels:read': 'list public channels',
+  'groups:read': 'list private channels',
+};
+
 /** Slack's own page for creating an app, filled in; the user presses Create there. */
-export const CREATE_SLACK_APP_URL = `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify(MANIFEST))}`;
+export const CREATE_SLACK_APP_URL = `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify(SLACK_APP_MANIFEST))}`;

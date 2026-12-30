@@ -15,10 +15,16 @@ import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
   SaveSlackTokensDto,
   SlackChannelsDto,
+  SlackCodeDto,
   SlackStatusDto,
 } from '../dto/slack.dto';
 import { SlackConnectionService } from '../services/slack-connection.service';
-import type { SlackChannel, SlackStatus } from '../slack.types';
+import { SlackSetupService } from '../services/slack-setup.service';
+import type {
+  SlackChannel,
+  SlackConnectionStatus,
+  SlackStatus,
+} from '../slack.types';
 
 /** The user's own Slack app, set up on the Mac alone. No answer ever carries a token. */
 @Controller('v1/slack')
@@ -26,27 +32,62 @@ import type { SlackChannel, SlackStatus } from '../slack.types';
 @ApiBearerAuth()
 @UseGuards(DesktopOnlyGuard)
 export class SlackController {
-  constructor(private readonly slack: SlackConnectionService) {}
+  constructor(
+    private readonly slack: SlackConnectionService,
+    private readonly setup: SlackSetupService,
+  ) {}
 
   @Get()
   @ApiOperation({ operationId: 'slackStatus' })
   @ZodResponse({ status: 200, type: SlackStatusDto })
-  status(): Promise<SlackStatus> {
-    return this.slack.status();
+  async status(): Promise<SlackStatus> {
+    return this.whole(await this.slack.status());
   }
 
   @Put('tokens')
   @ApiOperation({ operationId: 'connectSlack' })
   @ZodResponse({ status: 200, type: SlackStatusDto })
-  connect(@Body() dto: SaveSlackTokensDto): Promise<SlackStatus> {
-    return this.slack.connect(dto);
+  async connect(@Body() dto: SaveSlackTokensDto): Promise<SlackStatus> {
+    const status = await this.slack.connect(dto);
+    this.setup.cancel();
+    return this.whole(status);
+  }
+
+  /** Fetch Slack's own command-line tool and give the command that signs it in. */
+  @Post('setup')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'startSlackSetup' })
+  @ZodResponse({ status: 200, type: SlackStatusDto })
+  async startSetup(): Promise<SlackStatus> {
+    await this.setup.start();
+    return this.status();
+  }
+
+  /** The code Slack showed for the command: with it the app is made, installed and connected. */
+  @Post('setup/code')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'finishSlackSetup' })
+  @ZodResponse({ status: 200, type: SlackStatusDto })
+  finishSetup(@Body() { code }: SlackCodeDto): Promise<SlackStatus> {
+    this.setup.submit(code);
+    return this.status();
+  }
+
+  @Delete('setup')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'cancelSlackSetup' })
+  @ZodResponse({ status: 200, type: SlackStatusDto })
+  cancelSetup(): Promise<SlackStatus> {
+    this.setup.cancel();
+    return this.status();
   }
 
   @Delete()
   @HttpCode(204)
   @ApiOperation({ operationId: 'disconnectSlack' })
-  disconnect(): Promise<void> {
-    return this.slack.disconnect();
+  async disconnect(): Promise<void> {
+    await this.slack.disconnect();
+    this.setup.cancel();
   }
 
   /** A fresh one-time code; the next person to send it to the bot becomes the owner. */
@@ -54,8 +95,8 @@ export class SlackController {
   @HttpCode(200)
   @ApiOperation({ operationId: 'issueSlackOwnerCode' })
   @ZodResponse({ status: 200, type: SlackStatusDto })
-  issueCode(): Promise<SlackStatus> {
-    return this.slack.issueCode();
+  async issueCode(): Promise<SlackStatus> {
+    return this.whole(await this.slack.issueCode());
   }
 
   @Get('channels')
@@ -63,5 +104,9 @@ export class SlackController {
   @ZodResponse({ status: 200, type: SlackChannelsDto })
   async channels(): Promise<{ channels: SlackChannel[] }> {
     return { channels: await this.slack.channels() };
+  }
+
+  private whole(status: SlackConnectionStatus): SlackStatus {
+    return { ...status, setup: this.setup.current() };
   }
 }

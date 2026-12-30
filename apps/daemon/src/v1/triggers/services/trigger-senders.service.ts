@@ -13,6 +13,9 @@ export const OWNER_CODE_TTL_MS = 10 * 60_000;
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const CODE_LENGTH = 10;
 
+/** In `claimedBy` of an owner no message made one. */
+const SIGNED_IN = 'signed-in';
+
 export interface OwnerCode {
   value: string;
   expiresAt: Date;
@@ -90,14 +93,7 @@ export class TriggerSendersService {
       if (before !== null && !(await this.admits(source, sender))) {
         await handOver();
       }
-      await this.owners.bind(
-        Object.assign(new TriggerOwner(), {
-          source,
-          ...sender,
-          boundAt: new Date(),
-          claimedBy: externalId,
-        }),
-      );
+      await this.bind(source, sender, externalId);
     } catch (error) {
       if (!this.codes.has(source)) {
         this.codes.set(source, code);
@@ -106,6 +102,31 @@ export class TriggerSendersService {
     }
     this.events.publish();
     return true;
+  }
+
+  /** Make somebody the owner whom the source itself named at a sign-in on this Mac; a standing owner stays. */
+  async appoint(source: TriggerSource, sender: TriggerSender): Promise<void> {
+    if ((await this.owners.of(source)) !== null) {
+      return;
+    }
+    this.codes.delete(source);
+    await this.bind(source, sender, SIGNED_IN);
+    this.events.publish();
+  }
+
+  private async bind(
+    source: TriggerSource,
+    sender: TriggerSender,
+    claimedBy: string,
+  ): Promise<void> {
+    await this.owners.bind(
+      Object.assign(new TriggerOwner(), {
+        source,
+        ...sender,
+        boundAt: new Date(),
+        claimedBy,
+      }),
+    );
   }
 
   async forget(source: TriggerSource): Promise<void> {

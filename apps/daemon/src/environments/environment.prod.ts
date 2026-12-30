@@ -94,6 +94,12 @@ export const environment = () => {
           process.env.GENIRO_SLACK_API_URL ?? '',
         )?.[0]) ||
       'https://slack.com/api',
+    // A program of the stand's in place of Slack's own command-line tool,
+    // which would be downloaded and would talk to the real Slack.
+    slackCliProgram:
+      (getEnv('GENIRO_STAND', false) &&
+        /^\/.+/.exec(process.env.GENIRO_SLACK_CLI ?? '')?.[0]) ||
+      null,
 
     // api docs
     //

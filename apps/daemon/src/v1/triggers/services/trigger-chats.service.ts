@@ -51,6 +51,7 @@ import {
   SOURCE_NAME,
   TRIGGER_STALE_MS,
   TriggerPostError,
+  type TriggerSender,
   type TriggerSource,
 } from '../triggers.types';
 import { type ThreadContext, triggerPrompt } from '../utils/trigger-prompt';
@@ -544,6 +545,13 @@ export class TriggerChatsService
       await this.triggers.removeOfSource(source);
       await this.forget(source);
     });
+  }
+
+  async appointOwner(
+    source: TriggerSource,
+    sender: TriggerSender,
+  ): Promise<void> {
+    await this.gate.run(source, () => this.senders.appoint(source, sender));
   }
 
   /** Nothing said at the source so far counts any more: another person or another app speaks there now. The chats stay. */

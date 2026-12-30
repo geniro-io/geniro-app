@@ -22,6 +22,7 @@ import {
 } from '../shared/contracts';
 import { SPEECH_MODEL_DIR_NAME } from '../shared/dictation';
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
+import { isSlackAppLink } from '../shared/slack-links';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { type ThemeId, themeWindowBackground } from '../shared/themes';
 import {
@@ -873,7 +874,7 @@ function guardRendererWindow(win: BrowserWindow): void {
   // web/mail schemes, so a compromised renderer can't hand file:// or a custom
   // app scheme to the OS opener.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (EXTERNAL_LINK_SCHEMES.has(schemeOf(url))) {
+    if (EXTERNAL_LINK_SCHEMES.has(schemeOf(url)) || isSlackAppLink(url)) {
       void shell.openExternal(url);
     }
     return { action: 'deny' };

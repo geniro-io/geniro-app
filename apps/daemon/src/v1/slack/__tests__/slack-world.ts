@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,6 +35,7 @@ import {
   type PendingApproval,
 } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
+import { ProcessRegistry } from '../../agents/services/process-registry';
 import { OutsideReplyBroker } from '../../agents/services/outside-reply.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import { clearSecrets } from '../../diagnostics/utils/redact';
@@ -60,8 +70,10 @@ import { DIRECT_PLACE } from '../../triggers/triggers.types';
 import { SlackConnectionDao } from '../dao/slack-connection.dao';
 import { SlackConnection } from '../entity/slack-connection.entity';
 import { SlackApiClient } from '../services/slack-api.client';
+import { SlackCliService } from '../services/slack-cli.service';
 import { SlackConnectionService } from '../services/slack-connection.service';
 import { SlackSecretsService } from '../services/slack-secrets.service';
+import { SlackSetupService } from '../services/slack-setup.service';
 import {
   APP_TOKEN,
   BOT_TOKEN,
@@ -88,6 +100,8 @@ export let orm: MikroORM;
 export let slack: FakeSlack;
 export let keychain: ReturnType<typeof fakeKeychain>;
 export let baseUrl: string;
+/** The stand-in for Slack's command-line tool. */
+export let tool: ReturnType<typeof slackTool>;
 export let project: Project;
 /** The teams there are. */
 export let library: LibraryEntry[];
@@ -107,6 +121,30 @@ export function aTeam(over: Partial<LibraryEntry> = {}): LibraryEntry {
     basedOn: null,
     insteadOf: null,
     ...over,
+  };
+}
+
+function slackTool() {
+  const beside = mkdtempSync(join(tmpdir(), 'geniro-slack-tool-'));
+  const program = join(beside, 'slack');
+  copyFileSync(join(__dirname, 'fake-slack-cli.sh'), program);
+  chmodSync(program, 0o700);
+  const lines = (name: string): string[] =>
+    existsSync(join(beside, name))
+      ? readFileSync(join(beside, name), 'utf8').trim().split('\n')
+      : [];
+  return {
+    program,
+    beside,
+    /** Where the tool lives while a setup runs. */
+    folder: join(beside, 'geniro', 'slack-cli'),
+    /** How the next calls go: `limit`, `approval`, `refused`, `unrevoked`, `offline`, `org`; ordinary without one. */
+    goes: (mode: string) => writeFileSync(join(beside, 'mode'), mode),
+    /** The commands it was given, without where its folder is. */
+    calls: () =>
+      lines('calls').map((call) => call.replace(/ --config-dir .*$/, '')),
+    env: () => lines('env'),
+    signedOut: () => existsSync(join(beside, 'signed-out')),
   };
 }
 
@@ -290,14 +328,25 @@ export function daemon(profileId = PROFILE) {
   );
   const connections = new SlackConnectionDao(em);
   const secrets = new SlackSecretsService(keychain.run);
+  const api = new SlackApiClient(baseUrl);
   const connection = new SlackConnectionService(
     connections,
     secrets,
-    new SlackApiClient(baseUrl),
+    api,
     profileOwning(profileId),
     senders,
     chats,
     ports,
+    events,
+  );
+  const setup = new SlackSetupService(
+    new SlackCliService(
+      { program: tool.program },
+      tool.folder,
+      new ProcessRegistry(),
+    ),
+    api,
+    connection,
     events,
   );
   chats.onModuleInit();
@@ -308,6 +357,7 @@ export function daemon(profileId = PROFILE) {
     triggers,
     chats,
     connection,
+    setup,
     senders,
     owners,
     startProjectRun,
@@ -321,6 +371,7 @@ export function daemon(profileId = PROFILE) {
     connections,
     secrets,
     close: () => {
+      setup.onModuleDestroy();
       connection.onModuleDestroy();
       chats.onModuleDestroy();
       presence.onModuleDestroy();
@@ -504,6 +555,8 @@ export function freshWorld(): void {
     library = [aTeam()];
     brokenTeam = null;
     keychain = fakeKeychain();
+    tool = slackTool();
+    mkdirSync(join(tool.beside, 'geniro'));
     slack = new FakeSlack();
     baseUrl = await slack.start();
     orm = await MikroORM.init(
@@ -542,6 +595,7 @@ export function freshWorld(): void {
     await slack.stop();
     await orm.close(true);
     rmSync(project.folder, { recursive: true, force: true });
+    rmSync(tool.beside, { recursive: true, force: true });
     clearSecrets();
   });
 }

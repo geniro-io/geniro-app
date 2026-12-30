@@ -19,7 +19,7 @@ export class TriggerOwner extends TimestampsEntity {
   @Property({ type: DateTimeType })
   boundAt!: Date;
 
-  /** The event that carried the code; sent again, it is still no instruction. */
+  /** The event that carried the code; sent again, it is still no instruction. No event for one named by a sign-in. */
   @Property({ type: 'string' })
   claimedBy!: string;
 }

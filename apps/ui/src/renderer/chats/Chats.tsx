@@ -745,6 +745,7 @@ export function Chats({
                           <BrowserGrid
                             runId={browserEnabled ? activeRunId : null}
                             offered={!isHosted && !isRemoteRuntime()}
+                            isElsewhere={machineIdOf(chatLocation) !== null}
                             className="relative grid h-full"
                             // The list's width is shared with the shell: the title bar's
                             // divider is placed from it, so the band above ends exactly on

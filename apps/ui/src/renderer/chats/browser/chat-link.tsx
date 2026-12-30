@@ -74,15 +74,24 @@ const LINK_MENU: MenuGroup[] = [
   { items: [{ value: 'copy', label: 'Copy link' }] },
 ];
 
+const LINK_MENU_ONLY_HERE: MenuGroup[] = [
+  { items: [{ value: 'pane', label: 'Open in Geniro browser' }] },
+  { items: [{ value: 'copy', label: 'Copy link' }] },
+];
+
 /**
- * Opens a web address in the chat's browser when its pane is open, and returns
- * whether it did; false leaves the link to the system browser.
+ * Opens a web address in the chat's browser when its pane is open or no other
+ * browser reaches it, and returns whether it did; false leaves the link to the
+ * system browser.
  */
 export function openInChatBrowserByDefault(
   pane: BrowserPaneControls | null,
   href: string,
 ): boolean {
-  if (pane === null || !WEB_ADDRESS.test(href) || !pane.isOpen()) {
+  if (pane === null || !WEB_ADDRESS.test(href)) {
+    return false;
+  }
+  if (!pane.isOpen() && pane.isOnlyHere?.(href) !== true) {
     return false;
   }
   pane.openUrl(href);
@@ -101,7 +110,7 @@ function isModifiedClick(event: React.MouseEvent): boolean {
 
 export interface ChatLinkHandlers {
   onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
-  /** A middle click on an app address, which must not open a window of its own. */
+  /** A middle click on an address no window of its own can show. */
   onAuxClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   onContextMenu?: (event: React.MouseEvent) => void;
   title?: string;
@@ -130,6 +139,7 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   const [copyFailed, setCopyFailed] = useState(false);
   const app = appAddressOf(href);
   const web = href !== undefined && WEB_ADDRESS.test(href) ? href : null;
+  const isOnlyHere = web !== null && pane?.isOnlyHere?.(web) === true;
   const fileLink = web === null && app === null ? fileLinkOf(href) : null;
   const file =
     readFile === null || fileLink === null ? null : fileActionOf(fileLink);
@@ -222,14 +232,24 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
         }
         return;
       }
-      if (web === null || isModifiedClick(event)) {
+      if (web === null || (isModifiedClick(event) && !isOnlyHere)) {
         return;
       }
       if (openInChatBrowserByDefault(pane, web)) {
         event.preventDefault();
       }
     },
-    [pane, web, file, localPath, app, finder.show, readFile, actOnFile],
+    [
+      pane,
+      web,
+      isOnlyHere,
+      file,
+      localPath,
+      app,
+      finder.show,
+      readFile,
+      actOnFile,
+    ],
   );
 
   const choose = useLatestCallback(
@@ -272,7 +292,9 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
               point={contextMenu.point}
               groups={
                 file === null
-                  ? LINK_MENU
+                  ? isOnlyHere
+                    ? LINK_MENU_ONLY_HERE
+                    : LINK_MENU
                   : isRemoteRuntime()
                     ? FILE_MENU_REMOTE
                     : FILE_MENU
@@ -336,6 +358,18 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   }
   if (pane === null || web === null) {
     return { beside: null };
+  }
+  if (isOnlyHere) {
+    return {
+      onClick,
+      onAuxClick: (event) => {
+        if (event.button === 1) {
+          onClick(event);
+        }
+      },
+      onContextMenu,
+      beside: menu,
+    };
   }
   return { onClick, onContextMenu, beside: menu };
 }

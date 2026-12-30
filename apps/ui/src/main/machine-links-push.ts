@@ -77,6 +77,33 @@ export async function askMachinePlaces(
   }
 }
 
+const chatPlaceSchema = z.object({ machineId: z.string().nullable() });
+
+/**
+ * The machine a chat works on, null for this Mac. Rejects while the daemon does
+ * not say, so nothing of a chat elsewhere is ever taken for this Mac's.
+ */
+export async function askChatMachine(
+  handle: DaemonHandle | null,
+  runId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  if (handle === null) {
+    throw new Error('Geniro is still starting.');
+  }
+  const answer = await fetchImpl(
+    `http://${handle.host}:${handle.port}/v1/machines/chats/${encodeURIComponent(runId)}`,
+    {
+      headers: { authorization: `Bearer ${handle.token}` },
+      signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+    },
+  );
+  if (!answer.ok) {
+    throw new Error(`Geniro answered with ${answer.status}.`);
+  }
+  return chatPlaceSchema.parse(await answer.json()).machineId;
+}
+
 /** Long enough for a full look at a slow server; what it did not bring stays kept there. */
 const LAST_LOOK_MS = 30_000;
 

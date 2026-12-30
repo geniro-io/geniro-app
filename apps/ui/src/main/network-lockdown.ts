@@ -156,11 +156,12 @@ export async function installSessionProxy(
 ): Promise<EgressProxy | null> {
   let proxy: EgressProxy | null = null;
   try {
-    proxy = await startEgressProxy(async (host, port, signal) =>
-      port === LIBRARY_PORT && LIBRARY_HOSTS.has(host)
-        ? true
-        : admitsSite(host, port, signal),
-    );
+    proxy = await startEgressProxy({
+      admit: async (host, port, signal) =>
+        port === LIBRARY_PORT && LIBRARY_HOSTS.has(host)
+          ? true
+          : admitsSite(host, port, signal),
+    });
     await session.setProxy({ proxyRules: `http://127.0.0.1:${proxy.port}` });
     return proxy;
   } catch (error) {

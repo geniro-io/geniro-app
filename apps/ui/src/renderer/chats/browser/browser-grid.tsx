@@ -1,6 +1,10 @@
+import { TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 
+import { isLoopbackAddress } from '../../../shared/loopback-address';
+import { useNotice } from '../../components/action-notice';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { describeDaemonError } from '../../daemon-api';
 import {
   readThreadFlag,
   useThreadFlag,
@@ -23,6 +27,7 @@ import {
 export function BrowserGrid({
   runId,
   offered = runId !== null,
+  isElsewhere = false,
   className,
   style,
   children,
@@ -30,11 +35,14 @@ export function BrowserGrid({
   /** The open chat, or null where no browser is offered (no run, a paired device, a hosted screen). */
   runId: string | null;
   offered?: boolean;
+  /** The chat works on another machine, so a `localhost` it names is there. */
+  isElsewhere?: boolean;
   className?: string;
   style?: React.CSSProperties;
   children: React.ReactNode;
 }): React.JSX.Element {
   const [open, setOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
+  const notice = useNotice();
   const openRef = useRef(open);
   openRef.current = open;
   const runIdRef = useRef<string | null>(runId);
@@ -84,6 +92,10 @@ export function BrowserGrid({
     },
     [runId, showPane],
   );
+  const isOnlyHere = useLatestCallback(
+    (url: string): boolean => isElsewhere && isLoopbackAddress(url),
+    [isElsewhere],
+  );
   const openUrl = useLatestCallback(
     (url: string): void => {
       if (runId === null) {
@@ -94,17 +106,26 @@ export function BrowserGrid({
           clearAgentTabUnseen(runId);
           showPane(true);
         },
-        () => {
+        (error: unknown) => {
+          if (isOnlyHere(url)) {
+            notice.show({
+              id: 'server-page-not-opened',
+              icon: <TriangleAlert />,
+              title: `${new URL(url).host} was not opened`,
+              detail: describeDaemonError(error),
+            });
+            return;
+          }
           window.open(url, '_blank', 'noopener');
         },
       );
     },
-    [runId, showPane],
+    [runId, showPane, isOnlyHere, notice],
   );
   const isOpen = useLatestCallback((): boolean => openRef.current, []);
   const controls = useMemo(
-    () => ({ openPane, openUrl, isOpen }),
-    [openPane, openUrl, isOpen],
+    () => ({ openPane, openUrl, isOpen, isOnlyHere }),
+    [openPane, openUrl, isOpen, isOnlyHere],
   );
 
   return (

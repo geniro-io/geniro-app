@@ -14,10 +14,16 @@ import { ZodResponse } from 'nestjs-zod';
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import { MainOnlyGuard } from '../../../auth/main-only.guard';
 import { MachineSync } from '../../machine-sync/services/machine-sync.service';
-import type { BroughtCode, MachinePlaces } from '../../machines/machines.types';
+import type {
+  BroughtCode,
+  ChatPlace,
+  MachinePlaces,
+} from '../../machines/machines.types';
 import { MachineLinks } from '../../machines/services/machine-links.service';
+import { MachineRuns } from '../../machines/services/machine-runs.registry';
 import {
   BroughtCodeDto,
+  ChatPlaceDto,
   MachineLinksConfigDto,
   MachinePlacesDto,
 } from '../dto/machine-chats.dto';
@@ -33,6 +39,7 @@ import {
 export class MachinesController {
   constructor(
     private readonly links: MachineLinks,
+    private readonly runs: MachineRuns,
     private readonly code: MachineCodeService,
     private readonly sync: MachineSync,
   ) {}
@@ -62,6 +69,14 @@ export class MachinesController {
   @ApiOperation({ operationId: 'lookAtMachine' })
   look(@Param('machineId') machineId: string): Promise<void> {
     return this.sync.again(machineId);
+  }
+
+  /** Where the chat works, for its browser: the `localhost` it means is there. */
+  @Get('chats/:runId')
+  @ApiOperation({ operationId: 'readChatPlace' })
+  @ZodResponse({ status: 200, type: ChatPlaceDto })
+  placeOf(@Param('runId') runId: string): ChatPlace {
+    return { machineId: this.runs.machineOf(runId) };
   }
 
   /** What the agent did there, onto a branch of this Mac and into the folder the chat was started in. */

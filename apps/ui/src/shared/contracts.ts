@@ -2660,6 +2660,8 @@ export interface BrowserTabState {
   /** What the tab is for, set by an agent or the user; null shows the page title. */
   name: string | null;
   color: ProfileColor | null;
+  /** The page is on the server the chat works on, by a `localhost` no other browser of this Mac reaches. */
+  leadsElsewhere: boolean;
 }
 
 /** A rename or recolour of one tab; a field left out is unchanged, null clears it. */

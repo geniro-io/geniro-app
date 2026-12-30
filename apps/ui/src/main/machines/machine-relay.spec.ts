@@ -48,6 +48,9 @@ async function geniro(geniroId: string) {
       sockets.add(socket);
       return socket;
     },
+    dial: () => {
+      throw new Error('no other port is asked for here');
+    },
     close: () => sockets.forEach((socket) => socket.destroy()),
   };
   return { got, tunnel };

@@ -36,13 +36,14 @@ import {
   renderPluginPicture,
 } from './artifact-preview';
 import { BackgroundWork } from './background-work';
+import { BrowserProxies } from './browser/browser-proxies';
 import { BrowserService } from './browser/browser-service';
 import {
   chatPartitionDir,
   runStillExists,
   sweepOrphanedBrowserPartitions,
 } from './browser/browser-sessions';
-import { type EgressProxy, startEgressProxy } from './browser/egress-proxy';
+import type { EgressProxy } from './browser/egress-proxy';
 import { sweepCodeStampLeftovers } from './code-stamp';
 import { installContextMenu } from './context-menu';
 import type { DaemonQuitCause } from './daemon-pidfile';
@@ -63,6 +64,7 @@ import { hideDataFolder } from './key-files';
 import { flushWindowsThen } from './line-measurement-flush';
 import { CodeDoor } from './machine-code/code-door';
 import {
+  askChatMachine,
   askLastLook,
   askMachinePlaces,
   type MachineLinksConfig,
@@ -531,7 +533,7 @@ let teardownDone = false;
  */
 let remoteAccess: RemoteAccess | null = null;
 
-let egressProxy: EgressProxy | null = null;
+let browserProxies: BrowserProxies | null = null;
 let sessionProxy: EgressProxy | null = null;
 let browser: BrowserService | null = null;
 let browserSweepStarted = false;
@@ -1247,45 +1249,39 @@ function main(): void {
       lockdownFailed('could not install the black-hole proxy', err);
       return null;
     });
-    try {
-      egressProxy = await startEgressProxy();
-      const downloadNotices = new NotificationService(readSettings);
-      browser = new BrowserService({
-        onDownload: (download) => {
-          downloadNotices.announceDownload(download, () =>
-            shell.showItemInFolder(download.path),
-          );
-          void download.done.then((state) => {
-            if (state === 'completed') {
-              app.dock?.downloadFinished(download.path);
-            }
-          });
-        },
-        proxyPort: egressProxy.port,
-        tunnelFailure: (url) => egressProxy?.tunnelFailure(url) ?? null,
-        ready: browserReady,
-        mainWindow: () => mainWindow,
-        createPopout: createBrowserPopout,
-        previewArtifact: (pages, signal) =>
-          renderArtifactPreview(hiddenPageDeps, pages, signal),
-        picturePlugin: (page, signal) =>
-          renderPluginPicture(hiddenPageDeps, page, signal),
-        hasJarOnDisk: (runId) =>
-          existsSync(chatPartitionDir(app.getPath('userData'), runId)),
-        log: (message) => {
-          void reportMainLog(supervisor.getHandle(), 'warn', message, {
-            source: 'browser',
-          });
-        },
-      });
-    } catch (err) {
-      void reportMainLog(
-        supervisor.getHandle(),
-        'error',
-        `could not start the browser's egress proxy: ${err instanceof Error ? err.message : String(err)}`,
-        { source: 'browser' },
-      );
-    }
+    const proxies = new BrowserProxies({
+      machineOf: (runId) => askChatMachine(supervisor.getHandle(), runId),
+      dial: (machineId, port) => machines.dial(machineId, port),
+    });
+    browserProxies = proxies;
+    const downloadNotices = new NotificationService(readSettings);
+    browser = new BrowserService({
+      onDownload: (download) => {
+        downloadNotices.announceDownload(download, () =>
+          shell.showItemInFolder(download.path),
+        );
+        void download.done.then((state) => {
+          if (state === 'completed') {
+            app.dock?.downloadFinished(download.path);
+          }
+        });
+      },
+      proxyOf: (runId) => proxies.of(runId),
+      ready: browserReady,
+      mainWindow: () => mainWindow,
+      createPopout: createBrowserPopout,
+      previewArtifact: (pages, signal) =>
+        renderArtifactPreview(hiddenPageDeps, pages, signal),
+      picturePlugin: (page, signal) =>
+        renderPluginPicture(hiddenPageDeps, page, signal),
+      hasJarOnDisk: (runId) =>
+        existsSync(chatPartitionDir(app.getPath('userData'), runId)),
+      log: (message) => {
+        void reportMainLog(supervisor.getHandle(), 'warn', message, {
+          source: 'browser',
+        });
+      },
+    });
     await loadDevToolsExtension();
 
     // Open the window FIRST and let the daemon boot in parallel: first paint
@@ -1374,7 +1370,7 @@ function main(): void {
         () => keepAwake.dispose(),
         () => terminals.disposeAll(),
         () => browser?.shutdown(),
-        () => egressProxy?.close(),
+        () => browserProxies?.close(),
         () => sessionProxy?.close(),
         // The daemon and the gateway together, not one after the other:
         // neither owns the other, and the app must not quit while either is

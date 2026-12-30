@@ -597,6 +597,103 @@ describe('egress proxy, over real sockets', () => {
   });
 });
 
+describe('egress proxy of the chats on another computer, over real sockets', () => {
+  let proxy: EgressProxy;
+  let there: HttpServer;
+  let asked: number[];
+
+  const get502 = (address: string): Promise<{ status: number; said: string }> =>
+    new Promise((resolve, reject) => {
+      get({ host: '127.0.0.1', port: proxy.port, path: address }, (answer) => {
+        let body = '';
+        answer.on('data', (chunk: Buffer) => (body += chunk.toString()));
+        answer.on('end', () =>
+          resolve({
+            status: answer.statusCode ?? 0,
+            said: body || (answer.statusMessage ?? ''),
+          }),
+        );
+      }).on('error', reject);
+    });
+
+  beforeEach(async () => {
+    asked = [];
+    there = createHttpServer((req, res) => res.end(`there: ${req.url}`));
+    const port = await listen(there);
+    proxy = await startEgressProxy({
+      elsewhere: (wanted) => {
+        asked.push(wanted);
+        return connect(port, '127.0.0.1');
+      },
+    });
+  });
+
+  afterEach(async () => {
+    network.resolve = null;
+    await proxy.close();
+    await closeServer(there);
+  });
+
+  it.each([
+    'localhost',
+    'app.localhost',
+    '127.0.0.1',
+    '127.8.8.8',
+    '0.0.0.0',
+    '[::1]',
+  ])('leads %s to that computer, and never to this Mac', async (host) => {
+    const here = createHttpServer((_req, res) => res.end('this Mac'));
+    const port = await listen(here);
+    const address = `http://${host}:${port}/page`;
+
+    expect(await get502(address)).toEqual({
+      status: 200,
+      said: 'there: /page',
+    });
+    const tunnel = await sendConnect(proxy.port, `${host}:${port}`);
+    tunnel.socket.destroy();
+    await closeServer(here);
+
+    expect(tunnel.head).toMatch(/^HTTP\/1\.1 200 /);
+    expect(asked).toEqual([port, port]);
+    expect(proxy.leadsElsewhere(address)).toBe(true);
+  });
+
+  it('refuses a name that resolves to this Mac, and opens any other site from here', async () => {
+    const here = createHttpServer((_req, res) => res.end('a site'));
+    const port = await listen(here);
+    network.resolve = (name) => [
+      { address: name === 'rebound.test' ? '127.0.0.1' : REMOTE, family: 4 },
+    ];
+
+    expect((await get502(`http://rebound.test:${port}/`)).status).toBe(502);
+    expect(await get502(`http://site.test:${port}/`)).toEqual({
+      status: 200,
+      said: 'a site',
+    });
+    await closeServer(here);
+
+    expect(asked).toEqual([]);
+    expect(proxy.leadsElsewhere('https://site.test/')).toBe(false);
+  });
+
+  it('says that nothing answered when the port there is not served', async () => {
+    await closeServer(there);
+    there = createHttpServer();
+    there.on('connection', (socket: Socket) => socket.destroy());
+    const port = await listen(there);
+    await proxy.close();
+    proxy = await startEgressProxy({
+      elsewhere: () => connect(port, '127.0.0.1'),
+    });
+
+    const { status, said } = await get502('http://localhost:3000/');
+    expect(proxyConnectFailure(status, said)).toBe(
+      'nothing answered on this port',
+    );
+  });
+});
+
 describe('reachesThisMac', () => {
   it.each([
     '127.0.0.1',
@@ -649,7 +746,7 @@ describe('egress proxy with an allow list, over real sockets', () => {
       return [{ address: REMOTE, family: 4 }];
     };
     admit = vi.fn<AdmitTarget>(async () => true);
-    proxy = await startEgressProxy(admit);
+    proxy = await startEgressProxy({ admit });
     reached = 0;
     echo = createTcpServer((socket) => {
       reached += 1;

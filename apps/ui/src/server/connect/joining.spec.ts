@@ -72,6 +72,9 @@ const way = ({ address }: SshDoor) => {
       return {
         isOpen: () => true,
         connect: () => connect(to, '127.0.0.1'),
+        dial: () => {
+          throw new Error('no other port is asked for here');
+        },
         close: () => undefined,
       };
     },

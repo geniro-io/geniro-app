@@ -210,6 +210,24 @@ async function scenario([{ line, there }]) {
       (await there("pgrep -af -- '--resume' | grep -v pgrep || true")) === '',
   );
 
+  step('a site its agent runs on localhost there opens in the chat’s browser');
+  await there(
+    `nohup setsid /opt/geniro/current/node/bin/node -e 'require("http").createServer((q, r) => r.end("<title>" + require("os").hostname() + " " + q.url + "</title>")).listen(4321, "::1")' >/dev/null 2>&1 &`,
+  );
+  mac.page(
+    `window.geniro.browserOpenTab('${id}', 'http://localhost:4321/shelf').then(() => true)`,
+  );
+  const tab = () => mac.page(`window.geniro.browserState('${id}')`).tabs[0];
+  await until('the page', () => tab()?.title === `${name} /shelf`);
+  assert.equal(tab().leadsElsewhere, true);
+  await there("pkill -f 'listen[(]4321'");
+  mac.page(
+    `window.geniro.browserNavigate('${id}', '${tab().id}', 'http://localhost:4321/gone').then(() => true)`,
+  );
+  await until('it to say that nothing is there any more', () =>
+    /nothing answered/.test(tab()?.error?.description ?? ''),
+  );
+
   step('the server goes away: the chat is read, and nothing is taken');
   await there('sudo systemctl stop geniro');
   await placeIn('no-answer');

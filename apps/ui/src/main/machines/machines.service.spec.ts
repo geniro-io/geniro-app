@@ -1,3 +1,6 @@
+import { once } from 'node:events';
+import { Socket } from 'node:net';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -66,6 +69,8 @@ function world(machines: Machine[] = [BOX]) {
     opened: [] as string[],
     closed: [] as string[],
     commands: [] as string[],
+    /** Ports of the machine's own that were asked for. */
+    dialled: [] as number[],
     tunnels: 0,
     openTunnels: 0,
     openRelays: 0,
@@ -162,6 +167,10 @@ function world(machines: Machine[] = [BOX]) {
         isOpen: () => open,
         connect: () => {
           throw new Error('nothing connects here');
+        },
+        dial: (port) => {
+          state.dialled.push(port);
+          return new Socket();
         },
         close: end,
       };
@@ -754,6 +763,24 @@ describe('MachinesService', () => {
       expect(state).toMatchObject({ openTunnels: 0, openRelays: 0 });
     },
   );
+
+  it('reaches a port of the machine while its own Geniro answers there, and ends with the reason otherwise', async () => {
+    const { state, service } = world();
+    service.start();
+    await service.open(BOX.id);
+    const refused = async (id: string): Promise<string> => {
+      const [error] = await once(service.dial(id, 3000), 'error');
+      return (error as Error).message;
+    };
+
+    service.dial(BOX.id, 3000).destroy();
+    expect(state.dialled).toEqual([3000]);
+    state.dropTunnel();
+    expect(await refused(BOX.id)).toBe(`${BOX.name} does not answer.`);
+    expect(await refused('gone')).toContain('not in the list');
+    expect(state.dialled).toEqual([3000]);
+    service.stop();
+  });
 
   it('gives the window no way to the machine from the loss of the tunnel until the same Geniro answers again', async () => {
     const { state, service } = world();

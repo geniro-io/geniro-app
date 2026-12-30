@@ -1,3 +1,5 @@
+import type { Socket } from 'node:net';
+
 import {
   type Machine,
   MACHINE_PROTOCOL,
@@ -180,6 +182,14 @@ export class MachineConnection {
     const relay = await this.relayOf();
     this.requireReady();
     await show(relay.port, this.live.work.signal);
+  }
+
+  /** A connection to a port of the machine's own `localhost`; null while the machine does not answer. */
+  dial(port: number): Socket | null {
+    const { status, tunnel } = this.live;
+    return status === 'ready' && tunnel?.isOpen() === true
+      ? tunnel.dial(port)
+      : null;
   }
 
   /** The daemon's word on whether chats can be shared, for a machine it is told answers. */

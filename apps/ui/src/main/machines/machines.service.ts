@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { Socket } from 'node:net';
 
 import { IPC } from '../../shared/contracts';
 import {
@@ -312,6 +313,21 @@ export class MachinesService {
         `${cwd === null ? '' : `cd ${shellQuote(cwd)} && `}exec ${program}`,
         AbortSignal.any([this.closing.signal, this.leavingOf(id).signal]),
       );
+  }
+
+  /** A connection to a port of the machine's own `localhost`; one that cannot be made ends with the reason. */
+  dial(id: string, port: number): Socket {
+    const machine = this.deps.machines().find((known) => known.id === id);
+    const socket =
+      machine === undefined ? null : this.connectionTo(machine).dial(port);
+    return (
+      socket ??
+      new Socket().destroy(
+        new MachineSilentError(
+          machine === undefined ? REMOVED : `${machine.name} does not answer.`,
+        ),
+      )
+    );
   }
 
   dismissUnended(id: string): void {

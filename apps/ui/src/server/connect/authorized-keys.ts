@@ -58,8 +58,9 @@ export class AuthorizedKeys {
   }
 
   /**
-   * A key of a Mac: a shell of this user, in a terminal or not, and of every
-   * port here Geniro's alone. It opens none here for others: sshd has no word for "no port" and
+   * A key of a Mac: a shell of this user, in a terminal or not, and the ports of
+   * this computer's own loopback, where Geniro and the sites its agents run
+   * answer. It leads to no other computer, and opens no port here for others: sshd has no word for "no port" and
    * drops a key whose options it cannot read, so the one named is a port no
    * service has.
    */
@@ -165,6 +166,7 @@ function macLine({
     'pty',
     'port-forwarding',
     `permitopen="127.0.0.1:${port}"`,
+    'permitopen="localhost:*"',
     'permitlisten="127.0.0.1:1"',
     `command="${shellOf(keyId).replaceAll('"', '\\"')}"`,
   ].join(',');

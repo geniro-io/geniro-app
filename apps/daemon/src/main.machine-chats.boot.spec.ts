@@ -291,6 +291,10 @@ describe('a chat of this Mac on the user’s server', () => {
     const runId = await start('Hello');
     const wire = await settled(runId);
 
+    expect(await ask(mac, 'GET', `/v1/machines/chats/${runId}`)).toMatchObject({
+      status: 200,
+      body: { machineId: LOCATION.slice('machine:'.length) },
+    });
     expect(wire).toMatchObject({
       location: LOCATION,
       status: 'completed',

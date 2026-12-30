@@ -127,6 +127,14 @@ export const MachinePlacesSchema = z.object({
 });
 export type MachinePlaces = z.infer<typeof MachinePlacesSchema>;
 
+export const ChatPlaceSchema = z.object({
+  machineId: z
+    .string()
+    .nullable()
+    .describe('The machine the chat works on; null for this Mac'),
+});
+export type ChatPlace = z.infer<typeof ChatPlaceSchema>;
+
 /**
  * What Bring to this Mac did last with the work of a chat on another machine.
  * TWIN: `BroughtCode` in `apps/ui/src/main/machine-code/code-bring.ts`, but for the last two.

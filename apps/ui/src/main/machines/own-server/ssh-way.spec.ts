@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -200,6 +201,46 @@ describe('a connection of Geniro’s own', () => {
         ),
       ),
     ).toEqual([]);
+  });
+
+  it('reaches other ports of the server over the one connection, by the name a server there may listen on alone', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-ssh-ports-'));
+    writeFileSync(
+      join(dir, 'ssh'),
+      `#!/bin/sh
+forwarding=
+for word in "$@"; do
+  [ "$last" = -L ] && forwarding=$word
+  last=$word
+done
+if [ -n "$forwarding" ]; then echo "$forwarding" >> '${dir}/forwarded'; exit 0; fi
+echo geniro-tunnel-ready
+exec cat >/dev/null
+`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv('PATH', `${dir}:${process.env.PATH}`);
+    const tunnel = await usersOwn('box').tunnel(
+      47_617,
+      () => undefined,
+      new AbortController().signal,
+    );
+    // Nothing listens on the sockets here: what is asked of ssh is the point.
+    await once(tunnel.dial(3000), 'error');
+    await once(tunnel.dial(3000), 'error');
+    await once(tunnel.dial(5173), 'error');
+    tunnel.close();
+
+    expect(
+      readFileSync(join(dir, 'forwarded'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => line.replace(/^.+\/(\w+):/, '$1:')),
+    ).toEqual([
+      's:127.0.0.1:47617',
+      'p3000:localhost:3000',
+      'p5173:localhost:5173',
+    ]);
   });
 
   it('ends at once when its work is given up', async () => {

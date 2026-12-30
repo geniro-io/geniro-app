@@ -139,6 +139,9 @@ async function serverGateway(
 const directTunnel = (port: number): Tunnel => ({
   isOpen: () => true,
   connect: () => connect(port, '127.0.0.1'),
+  dial: () => {
+    throw new Error('no other port is asked for here');
+  },
   close: () => undefined,
 });
 

@@ -45,7 +45,7 @@ Both end with a line:
 - When the Mac cannot reach the server by the address in the line, the window asks how you reach it. Write what you type after `ssh`. A server the Mac has met before is found by itself. You can also name the address on the server: `geniro connect --address host:port`.
 - The server tries the whole way in before it prints the line. Where its SSH settings do not let a key or a tunnel through, it says which setting and prints none.
 
-**What the Mac may do with it.** It makes a key for this server alone, kept in its Keychain, and signs in as the same user your agents work as. The key reaches no port there but Geniro's and opens none. It is a sign-in as that user all the same: whoever holds the key can run commands as them, which is how the Mac restarts and updates Geniro there.
+**What the Mac may do with it.** It makes a key for this server alone, kept in its Keychain, and signs in as the same user your agents work as. Of the server's ports the key reaches only those of its own `localhost`, where Geniro and the sites your agents run answer, and it opens none. It is a sign-in as that user all the same: whoever holds the key can run commands as them, which is how the Mac restarts and updates Geniro there.
 
 `geniro devices` lists the Macs let in. `geniro devices remove <name>` takes the key back and signs that Mac's Geniro out; with the last Mac go the sign-ins it gave the server. It says which of them it could not erase; the same command with the id tries again. A sign-in whose vendor did not confirm that it ended is listed under `geniro devices` with the way to end it, until `geniro devices done <sign-in>` or until it is signed in again. Two things it cannot do: an SSH connection that is already open goes on until it ends, and a Mac that ran commands of its own there may have left another way in. For a Mac you do not trust, restart the server's SSH sessions (`sudo pkill -u <user> sshd`) and look through that user's `~/.ssh/authorized_keys`.
 
@@ -117,6 +117,8 @@ In a new chat choose **Folder → Choose folder…** and type the path on the se
 **The work comes back** with **Changes → Bring to this Mac**: onto the branch `geniro/chat-…` of your repository and into the folder the chat was started in. What you changed there in the meantime is merged or, where the two do not fit, left as it is and named. Your current branch and what you have staged are not touched, and Undo takes out the files you have not touched since. When another folder stands where the chat was started, nothing is written. Putting it into the folder needs git 2.38 or newer on the Mac; with an older one you get the branch.
 
 **A terminal.** ⌘J in such a chat opens the server's shell in the chat's folder, and **Continue in terminal** in **Details** opens the agent's own app there with this conversation. It is your Mac's `ssh`, so a dropped connection ends it, as it does any other.
+
+**A site the agent runs there.** `http://localhost:3000` in the chat's browser is the server's port 3000, and links to it in the chat open there. Your phone does not reach it, as it does not reach one on your Mac.
 
 The chat runs with the server's agent logins, and with the memory, knowledge, rules and MCP servers of your Mac. Archiving it on the Mac archives it on the server and takes its copy of the repository away, with unfinished work committed to the branch first.
 
@@ -196,7 +198,7 @@ Take the lines that end with `geniro-mac:…` out of `~/.ssh/authorized_keys` to
 
 ## Who can reach what
 
-- A Mac that was let in holds a key of its own for this server. It signs in as your user, with a terminal when you open one in the app, reaches no port but Geniro's and opens none. Only its public half is on the server, in `~/.ssh/authorized_keys`; the other lines of that file are left as they are.
+- A Mac that was let in holds a key of its own for this server. It signs in as your user, with a terminal when you open one in the app, reaches the ports of the server's own `localhost` alone, and opens none. Only its public half is on the server, in `~/.ssh/authorized_keys`; the other lines of that file are left as they are.
 - Whoever can sign in to the server as your user, or as root, can read its chats and use its agent logins and its git access.
 - Keys and tokens of MCP servers, and the sign-ins your Mac gave, are kept in `~/.local/share/geniro/secrets.json`, a file only your user may read. A Linux server has no Keychain.
 - A program with a **Run chats** key can do on the server whatever its agents can. Only the fingerprint of a key is kept, in `~/.local/share/geniro/access-keys.json`.

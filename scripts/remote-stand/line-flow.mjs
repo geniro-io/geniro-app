@@ -157,7 +157,7 @@ async function scenario([server]) {
   );
   assert.match(
     allowed,
-    /^restrict,port-forwarding,permitopen="127\.0\.0\.1:47617",permitlisten="127\.0\.0\.1:1",command="[^\n]*" ssh-ed25519 /,
+    /^restrict,pty,port-forwarding,permitopen="127\.0\.0\.1:47617",permitopen="localhost:\*",permitlisten="127\.0\.0\.1:1",command="[^\n]*" ssh-ed25519 /,
   );
   assert.match(allowed, new RegExp(`GENIRO_MAC_KEY=${access.keyId} `));
   assert.match(await there('geniro devices'), new RegExp(access.keyId));

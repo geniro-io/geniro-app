@@ -17,10 +17,14 @@ import {
 } from 'node:net';
 import type { Duplex } from 'node:stream';
 
+import { isLoopbackAddress } from '../../shared/loopback-address';
+
 export interface EgressProxy {
   port: number;
   /** Why the last tunnel to an https address could not be opened, or null when it opened. */
   tunnelFailure(url: string): string | null;
+  /** Whether the address leads elsewhere by this proxy than by any other browser of this Mac. */
+  leadsElsewhere(url: string): boolean;
   close(): Promise<void>;
 }
 
@@ -33,6 +37,14 @@ export type AdmitTarget = (
   port: number,
   signal: AbortSignal,
 ) => Promise<boolean>;
+
+/** A connection to that port of another computer's own, for a chat whose `localhost` is there. */
+export type DialElsewhere = (port: number) => Socket;
+
+export interface EgressProxyOptions {
+  admit?: AdmitTarget;
+  elsewhere?: DialElsewhere;
+}
 
 /** How long an admission may take before it counts as a refusal. */
 export const ADMIT_TIMEOUT_MS = 2_000;
@@ -180,6 +192,20 @@ const resolveOutside: LookupFunction = (hostname, options, callback) => {
   });
 };
 
+type Dial = (target: ConnectTarget) => Socket;
+
+/** `localhost` leads to the other computer, and nothing else a page there names may lead to this Mac. */
+function dialAway(
+  { host, port }: ConnectTarget,
+  elsewhere: DialElsewhere,
+): Socket {
+  const isHere =
+    isIP(host) === 0 ? isLocalhostName(host) : reachesThisMac(host);
+  return isHere
+    ? elsewhere(port)
+    : connect({ host, port, lookup: resolveOutside });
+}
+
 const bareHost = (hostname: string): string =>
   hostname.startsWith('[') && hostname.endsWith(']')
     ? hostname.slice(1, -1)
@@ -326,11 +352,27 @@ class AdmissionGate {
  * stands, an address on this Mac is refused, and so is a CONNECT without a
  * `User-Agent`. That last one is WebRTC's (TURN over TCP), which no page policy
  * stops; a page's own requests and WebSockets carry the header.
+ *
+ * With `elsewhere` it is the proxy of the chats that work on another computer:
+ * `localhost` is that computer's ({@link dialAway}).
  */
-export function startEgressProxy(admit?: AdmitTarget): Promise<EgressProxy> {
+export function startEgressProxy({
+  admit,
+  elsewhere,
+}: EgressProxyOptions = {}): Promise<EgressProxy> {
   const open = new Set<Socket>();
   const gate = admit === undefined ? null : new AdmissionGate(admit);
   const lookup = gate === null ? resolveName : resolveOutside;
+  const dial: Dial =
+    elsewhere === undefined
+      ? ({ host, port }) => connect({ host, port, lookup })
+      : (target) => dialAway(target, elsewhere);
+  // ssh takes a connection before it knows whether the port there is served.
+  const reasonOf = (error: Error): string =>
+    elsewhere !== undefined &&
+    (error as NodeJS.ErrnoException).code === 'ECONNRESET'
+      ? 'nothing answered on this port'
+      : connectErrorText(error);
   const failures = new TunnelFailures();
   const track = (socket: Socket): Socket => {
     open.add(socket);
@@ -347,7 +389,7 @@ export function startEgressProxy(admit?: AdmitTarget): Promise<EgressProxy> {
         return;
       }
       if (gate === null) {
-        forward(target, req, res, track, lookup);
+        forward(target, req, res, track, dial, reasonOf);
         return;
       }
       void gate
@@ -362,7 +404,7 @@ export function startEgressProxy(admit?: AdmitTarget): Promise<EgressProxy> {
             release();
           } else {
             res.once('close', release);
-            forward(target, req, res, track, lookup);
+            forward(target, req, res, track, dial, reasonOf);
           }
         });
     },
@@ -376,7 +418,7 @@ export function startEgressProxy(admit?: AdmitTarget): Promise<EgressProxy> {
       return;
     }
     if (gate === null) {
-      tunnel(target, client, head, track, failures, lookup);
+      tunnel(target, client, head, track, failures, dial);
       return;
     }
     if (!req.headers['user-agent']) {
@@ -392,7 +434,7 @@ export function startEgressProxy(admit?: AdmitTarget): Promise<EgressProxy> {
           release();
         } else {
           client.once('close', release);
-          tunnel(target, client, head, track, failures, lookup);
+          tunnel(target, client, head, track, failures, dial);
         }
       });
   });
@@ -412,6 +454,8 @@ export function startEgressProxy(admit?: AdmitTarget): Promise<EgressProxy> {
       resolve({
         port: address.port,
         tunnelFailure: (url) => failures.of(url),
+        leadsElsewhere: (url) =>
+          elsewhere !== undefined && isLoopbackAddress(url),
         close: () =>
           new Promise<void>((done) => {
             gate?.stop();
@@ -431,11 +475,9 @@ function tunnel(
   head: Buffer,
   track: (socket: Socket) => Socket,
   failures: TunnelFailures,
-  lookup: LookupFunction,
+  dial: Dial,
 ): void {
-  const upstream = track(
-    connect({ host: target.host, port: target.port, lookup }),
-  );
+  const upstream = track(dial(target));
   let established = false;
   upstream.once('connect', () => {
     established = true;
@@ -475,16 +517,26 @@ function forward(
   req: IncomingMessage,
   res: ServerResponse,
   track: (socket: Socket) => Socket,
-  lookup: LookupFunction,
+  dial: Dial,
+  reasonOf: (error: Error) => string,
 ): void {
   const upstream = request({
-    host: bareHost(target.hostname),
-    port: forwardPort(target),
+    createConnection: (_options, opened) => {
+      const socket = dial({
+        host: bareHost(target.hostname),
+        port: forwardPort(target),
+      });
+      const failed = (error: Error): void => opened(error, socket);
+      socket.once('error', failed);
+      socket.once('connect', () => {
+        socket.off('error', failed);
+        opened(null, socket);
+      });
+      return undefined;
+    },
     path: `${target.pathname}${target.search}`,
     method: req.method,
     headers: forwardedHeaders(req.headers),
-    lookup,
-    agent: false,
   });
   upstream.on('socket', track);
   upstream.once('response', (answer) => {
@@ -505,7 +557,7 @@ function forward(
       refuse(
         res,
         502,
-        `${PROXY_CONNECT_FAILED}${connectErrorText(error).replace(/[^\x20-\x7e]/g, ' ')}`,
+        `${PROXY_CONNECT_FAILED}${reasonOf(error).replace(/[^\x20-\x7e]/g, ' ')}`,
       );
     }
   });

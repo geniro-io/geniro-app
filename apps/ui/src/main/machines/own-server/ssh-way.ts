@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { connect } from 'node:net';
+import { connect, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -151,6 +151,22 @@ export class SshWay implements MachineWay {
         throw error;
       }
       let open = true;
+      const ports = new Map<number, Promise<string>>();
+      /** Listens on a socket of its own for each port, opened with the first connection to it. */
+      const wayTo = (port: number): Promise<string> => {
+        const known = ports.get(port);
+        if (known !== undefined) {
+          return known;
+        }
+        const path = join(folder, `p${port}`);
+        // By name: a server there may listen on ::1 alone.
+        const made = forward(control, `${path}:localhost:${port}`, signal).then(
+          () => path,
+        );
+        ports.set(port, made);
+        made.catch(() => ports.delete(port));
+        return made;
+      };
       void ended.then(() => {
         open = false;
         cleared();
@@ -159,6 +175,18 @@ export class SshWay implements MachineWay {
       return {
         isOpen: () => open,
         connect: () => connect(socket),
+        dial: (port) => {
+          const dialled = new Socket();
+          wayTo(port).then(
+            (path) => {
+              if (!dialled.destroyed) {
+                dialled.connect(path);
+              }
+            },
+            (error: Error) => dialled.destroy(error),
+          );
+          return dialled;
+        },
         close: () => {
           open = false;
           child.kill('SIGTERM');
@@ -335,7 +363,7 @@ function forward(
       if (code === 0) {
         resolve();
       } else {
-        reject(new MachineError('ssh could not open the way to Geniro there.'));
+        reject(new MachineError('ssh could not open the way there.'));
       }
     });
   });

@@ -2,6 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 
 import {
   BroughtCodeSchema,
+  ChatPlaceSchema,
   MachineLinksConfigSchema,
   MachinePlacesSchema,
 } from '../../machines/machines.types';
@@ -21,6 +22,7 @@ export class MachineLinksConfigDto extends createZodDto(
   MachineLinksConfigSchema,
 ) {}
 export class BroughtCodeDto extends createZodDto(BroughtCodeSchema) {}
+export class ChatPlaceDto extends createZodDto(ChatPlaceSchema) {}
 export class MachinePlacesDto extends createZodDto(MachinePlacesSchema) {}
 export class MachineFactsDto extends createZodDto(MachineFactsSchema) {}
 export class CopyRequestDto extends createZodDto(CopyRequestSchema) {}

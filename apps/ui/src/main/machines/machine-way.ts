@@ -24,6 +24,8 @@ export interface Tunnel {
   isOpen: () => boolean;
   /** A new connection to the port the tunnel was opened to. */
   connect: () => Socket;
+  /** A new connection to another port of the machine's own `localhost`. */
+  dial: (port: number) => Socket;
   close: () => void;
 }
 

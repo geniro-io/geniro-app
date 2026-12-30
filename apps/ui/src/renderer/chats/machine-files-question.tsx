@@ -5,14 +5,17 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 
-/** Asks once for a project whether its settings files go to the user's machines; resolves when the start can go on. */
+/** Asks once for a project whether its settings files go to the user's machines. False when the user put the start off instead of answering. */
 type AskMachineFiles = (
   folder: string,
   machine: string | null,
-) => Promise<void>;
+) => Promise<boolean>;
+
+/** The user closed the question: nothing starts, and what they typed stays. */
+export class StartPutOff extends Error {}
 
 const MachineFilesQuestionContext = createContext<AskMachineFiles>(
-  async () => undefined,
+  async () => true,
 );
 
 export function useMachineFilesQuestion(): AskMachineFiles {
@@ -27,36 +30,45 @@ export function MachineFilesQuestionProvider({
   children: React.ReactNode;
 }): React.JSX.Element {
   const [asked, setAsked] = useState<
-    (MachineFiles & { machine: string | null; goOn: () => void }) | null
+    | (MachineFiles & {
+        machine: string | null;
+        settle: (goesOn: boolean) => void;
+      })
+    | null
   >(null);
-  const [answering, setAnswering] = useState(false);
+  const [answering, setAnswering] = useState<'take' | 'leave' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const ask = useLatestCallback<AskMachineFiles>(async (folder, machine) => {
     // What cannot be read is not asked about: the start says by itself what is wrong.
     const found = await window.geniro.getMachineFiles(folder).catch(() => null);
     if (found === null || found.allowed !== null || found.files.length === 0) {
-      return;
+      return true;
     }
-    await new Promise<void>((goOn) => {
-      setAsked({ ...found, machine, goOn });
+    return new Promise<boolean>((settle) => {
+      setError(null);
+      setAsked({ ...found, machine, settle });
     });
   }, []);
+
+  const close = (goesOn: boolean): void => {
+    setAsked(null);
+    asked?.settle(goesOn);
+  };
 
   const answer = async (allowed: boolean): Promise<void> => {
     if (asked === null) {
       return;
     }
-    setAnswering(true);
+    setAnswering(allowed ? 'take' : 'leave');
     setError(null);
     try {
       await window.geniro.allowMachineFiles(asked.project, allowed);
-      setAsked(null);
-      asked.goOn();
+      close(true);
     } catch (failure) {
       setError(describeDaemonError(failure));
     } finally {
-      setAnswering(false);
+      setAnswering(null);
     }
   };
 
@@ -66,15 +78,20 @@ export function MachineFilesQuestionProvider({
       {children}
       <ConfirmDialog
         open={asked !== null}
-        busy={answering}
+        busy={answering === 'take'}
         error={error}
         phoneSheet
         title="Let settings files go to your servers?"
         confirmLabel="Take them"
         confirmVariant="default"
         busyLabel="Saving…"
-        cancelLabel="Leave them here"
-        onCancel={() => void answer(false)}
+        alternative={{
+          label: 'Leave them here',
+          busyLabel: 'Saving…',
+          busy: answering === 'leave',
+          onPress: () => void answer(false),
+        }}
+        onCancel={() => close(false)}
         onConfirm={() => void answer(true)}>
         <p className="m-0">
           The agent works on a copy of this folder. These files are not in git

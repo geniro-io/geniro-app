@@ -251,7 +251,10 @@ export function ConfirmDialog({
         </div>
         <div
           data-slot="confirm-dialog-footer"
-          className={dialogFootClass({ pinned: pinActions, sheet })}>
+          className={cn(
+            dialogFootClass({ pinned: pinActions, sheet }),
+            sheet && alternative !== undefined && 'flex-wrap',
+          )}>
           {note ? (
             <span
               data-slot="confirm-dialog-note"
@@ -265,7 +268,10 @@ export function ConfirmDialog({
                 <Button
                   type="button"
                   variant="secondary"
-                  className="mr-auto max-sm:h-touch"
+                  size={sheet ? 'touch' : undefined}
+                  className={
+                    sheet ? 'order-last basis-full' : 'mr-auto max-sm:h-touch'
+                  }
                   busy={alternative.busy}
                   aria-label={
                     alternative.busy ? alternative.busyLabel : undefined

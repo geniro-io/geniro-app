@@ -284,8 +284,9 @@ describe('a chat of this Mac on the user’s server', () => {
         `/v1/pull-requests/follows?runId=${runId}`,
       );
       expect(status, JSON.stringify(body)).toBe(200);
-      expect(body.follows).toHaveLength(1);
-      return body.follows;
+      const { follows } = body as { follows: unknown[] };
+      expect(follows).toHaveLength(1);
+      return follows;
     });
     expect(listed).toMatchObject({ url, fix: { on: true } });
 

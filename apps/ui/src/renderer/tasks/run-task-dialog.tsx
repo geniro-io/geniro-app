@@ -150,12 +150,16 @@ export function RunTaskDialog({
     if (task === null) {
       return;
     }
+    if (
+      place?.place === 'machine' &&
+      !continues &&
+      !(await askFiles(place.folder, placeNameAt(places, savedAgent?.location)))
+    ) {
+      return;
+    }
     const typed = prompt.get();
     refusedPrompts.current.delete(task.id);
     setRefused(false);
-    if (place?.place === 'machine' && !continues) {
-      await askFiles(place.folder, placeNameAt(places, savedAgent?.location));
-    }
     if ((await onRun(typed.trim(), needsConfirm)) !== false) {
       return;
     }

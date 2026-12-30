@@ -55,6 +55,13 @@ const answer = (name: string): Promise<void> =>
       .click();
   });
 
+const pressEscape = (): Promise<void> =>
+  act(async () => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+  });
+
 it('asks before the first chat of a project, and starts it whatever the answer', async () => {
   getMachineFiles.mockResolvedValue({
     project: '/shelf',
@@ -77,7 +84,25 @@ it('asks before the first chat of a project, and starts it whatever the answer',
 
   await answer('Leave them here');
   expect(allowMachineFiles).toHaveBeenLastCalledWith('/shelf', false);
-  expect(started).toHaveBeenCalledOnce();
+  expect(started).toHaveBeenCalledExactlyOnceWith(true);
+});
+
+it.each([
+  ['Escape', () => pressEscape()],
+  ['Cancel', () => answer('Cancel')],
+])('starts nothing and saves no answer on %s', async (_how, close) => {
+  getMachineFiles.mockResolvedValue({
+    project: '/shelf',
+    files: ['.env'],
+    allowed: null,
+  });
+  await send();
+  expect(document.activeElement?.textContent).toBe('Cancel');
+  await close();
+
+  expect(allowMachineFiles).not.toHaveBeenCalled();
+  expect(started).toHaveBeenCalledExactlyOnceWith(false);
+  expect(document.body.textContent).not.toContain('Let settings files go');
 });
 
 it.each([

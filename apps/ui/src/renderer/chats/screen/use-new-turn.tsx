@@ -15,6 +15,7 @@ import { currentRunSettings } from '../../run-settings';
 import { stripFailureOf } from '../../strip-failure';
 import { withCleanup } from '../../with-cleanup';
 import { uploadAttached } from '../attached-files';
+import { StartPutOff } from '../machine-files-question';
 import { readRunById } from '../read-run';
 import { isSentAs, newestSeqOf, transcriptHolds } from '../send-attempts';
 import { sendFailureOf } from '../send-failure';
@@ -48,6 +49,16 @@ import type { UnsentMessagesPart } from './use-unsent-messages';
 const BRANCH_REFUSED: NewChatRefusal = {
   reason: {
     said: 'the branch change it waited for did not go through',
+    detail: null,
+    lost: false,
+  },
+  strip: null,
+  failure: null,
+};
+
+const PUT_OFF: NewChatRefusal = {
+  reason: {
+    said: 'the question about its settings files was closed',
     detail: null,
     lost: false,
   },
@@ -537,6 +548,10 @@ export function useNewTurn({
           confirmSend(target.runId, attempt.id);
         } catch (err) {
           const { box } = sent;
+          if (err instanceof StartPutOff) {
+            sent.refusal = PUT_OFF;
+            return;
+          }
           const lost = daemonAnswerLost(err) ? sendFailureOf(err) : null;
           const refused = stripFailureOf(err, { action: 'start the chat' });
           const { message, detail } = lost ?? refused;

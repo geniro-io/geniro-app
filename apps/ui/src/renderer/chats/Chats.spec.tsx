@@ -113,6 +113,7 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import { TIGHT_MODEL_CLASS } from './composer-model-slot';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
+import { MachineFilesQuestionProvider } from './machine-files-question';
 import { MachinePlacesContext } from './machine-places';
 import {
   AGENTS_PANEL_COLLAPSED_FLAG,
@@ -38769,6 +38770,41 @@ describe('Chats — a chat on a server of the user’s own', () => {
     });
     await clickEl(container.querySelector('button[aria-label="New chat"]')!);
     expect(modelTrigger(container).textContent).not.toContain('Dev server');
+  });
+
+  it('starts nothing and keeps the message when the question about settings files is closed', async () => {
+    window.geniro.getMachineFiles = vi.fn(async () => ({
+      project: '/proj',
+      files: ['.env'],
+      allowed: null,
+    }));
+    const container = await mount(
+      makeClient().client,
+      undefined,
+      {},
+      ({ children }) => (
+        <MachinePlacesContext.Provider value={[dev]}>
+          <MachineFilesQuestionProvider>
+            {children}
+          </MachineFilesQuestionProvider>
+        </MachinePlacesContext.Provider>
+      ),
+    );
+    await pickSetting(container, 'Runs on', 'Dev server');
+    await act(async () => {
+      typeIntoComposer(container, 'hello');
+    });
+    await clickEl(composerButton(container, 'Send')!);
+    const cancel = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Cancel',
+    )!;
+    await clickEl(cancel);
+
+    expect(api.createChat).not.toHaveBeenCalled();
+    expect(container.querySelector('textarea')!.value).toBe('hello');
+    expect(modelTrigger(container).textContent).toContain('Dev server');
+    expect(composerButton(container, 'Send')!.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('signs in on the server a failed turn ran on, never on this Mac', async () => {

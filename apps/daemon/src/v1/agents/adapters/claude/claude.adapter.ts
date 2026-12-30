@@ -1868,11 +1868,11 @@ export class ClaudeAdapter extends AgentAdapter {
         ...options,
         cwd: input.cwd,
         processGroup: true,
-      timeoutMs: options.timeoutMs ?? CLAUDE_MCP_LIST_TIMEOUT_MS,
-      ...(input.configDir
-        ? { env: { [CLAUDE_CONFIG_DIR_ENV]: input.configDir } }
-        : {}),
-    },
+        timeoutMs: options.timeoutMs ?? CLAUDE_MCP_LIST_TIMEOUT_MS,
+        ...(input.configDir
+          ? { env: { [CLAUDE_CONFIG_DIR_ENV]: input.configDir } }
+          : {}),
+      },
     );
     if (stdout === null) {
       return { ok: false, reason: CLAUDE_MCP_LIST_FAILED_MESSAGE };

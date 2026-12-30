@@ -64,7 +64,7 @@ export interface SuggestedRepliesRowProps {
   /** What the row says under its label. */
   line: string;
   htmlFor?: string;
-  layout?: 'choice';
+  layout?: 'choice' | 'fit';
   attention?: boolean;
   /** The value a paired device reads in place of the control; absent where it is not one. */
   valueOnPhone?: string;
@@ -241,7 +241,7 @@ export function SuggestedRepliesRows({
       </Row>
       <Row
         entry={GENERAL_SETTINGS.suggestedRepliesWriter}
-        layout={remote ? undefined : 'choice'}
+        layout={remote ? 'fit' : 'choice'}
         attention={problem?.needsUser === true}
         line={
           problem?.text ??

@@ -126,6 +126,33 @@ describe('StageList', () => {
     ]);
   });
 
+  it('keeps each stage line on a phone, a fork and a goal alike', () => {
+    draw(FORKED);
+
+    for (const row of rows()) {
+      const line = row.querySelector('[data-slot="stage-line"]')!;
+      expect(line.classList).not.toContain('max-sm:hidden');
+    }
+  });
+
+  it('tells a screen reader the stage line and every agent of the stage', () => {
+    draw(FORKED);
+
+    expect(
+      rows().map((row) =>
+        (row.getAttribute('aria-describedby') ?? '')
+          .split(' ')
+          .map((id) => document.getElementById(id)?.textContent ?? '')
+          .join(' | '),
+      ),
+    ).toEqual([
+      'Then 2 or 3 | Agents: Ada',
+      'The suite is green | Agents: Linus, Margaret, Grace',
+      'One commit',
+      'No findings',
+    ]);
+  });
+
   it('draws one stage as number 1', () => {
     draw([{ id: 'only', title: 'Write', goal: 'Published' }]);
 

@@ -240,6 +240,7 @@ export function StageList({
   onMove?: (stageId: string, to: number) => void;
 }): React.JSX.Element {
   const list = useRef<HTMLUListElement | null>(null);
+  const rowId = useId();
   const drag = useDragOrder({
     list,
     inRows: true,
@@ -296,6 +297,9 @@ export function StageList({
         const wrong =
           problem !== undefined && problem.code !== 'STAGE_GOAL_REQUIRED';
         const selected = stage.id === selectedId;
+        const lineId = `${rowId}-line-${index}`;
+        const agentsId =
+          owners.length > 0 ? `${rowId}-agents-${index}` : undefined;
         return (
           <li
             key={stage.id}
@@ -320,6 +324,7 @@ export function StageList({
               data-stage-id={stage.id}
               data-error={wrong || undefined}
               aria-current={selected ? 'true' : undefined}
+              aria-describedby={[lineId, agentsId].filter(Boolean).join(' ')}
               aria-label={`${place === undefined ? 'Stage' : stagePlaceLabel(place, columns)}: ${stageTitle(stage)}${problem === undefined ? '' : ', not saved'}`}
               className={cn(ROW, selected && 'bg-accent is-hover:bg-accent')}
               onClick={() => onOpenStage(stage.id)}>
@@ -345,23 +350,19 @@ export function StageList({
                   {stageTitle(stage)}
                 </span>
                 <span
+                  id={lineId}
                   data-slot="stage-line"
                   className={cn(
                     'line-clamp-1 leading-[18px] wrap-anywhere text-muted-foreground max-sm:line-clamp-2 max-sm:text-[13px]',
                     line.tone,
-                    line.tone === undefined &&
-                      owners.length > 0 &&
-                      'max-sm:hidden',
                   )}>
                   {line.text}
                 </span>
-                {line.tone === undefined && owners.length > 0 ? (
-                  <span
-                    aria-hidden="true"
-                    className="truncate text-[13px] leading-[18px] text-muted-foreground sm:hidden">
-                    {ownerWords(names)}
+                {agentsId === undefined ? null : (
+                  <span id={agentsId} className="sr-only">
+                    Agents: {names.join(', ')}
                   </span>
-                ) : null}
+                )}
               </span>
               <span className={OWNERS}>
                 {owners.length === 0 ? (

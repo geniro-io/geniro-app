@@ -41,11 +41,14 @@ A team run takes the settings in force when it starts; a change applies to team 
 
 Inside Geniro, a member's commits show its own face: the picture or emoji you gave it, else its initials. The changes screen lists each group's commits with a filter by member, a pull request card shows the faces of the members who committed to it, and a team's Results count each agent's commits (the By agent table and each agent's own Results).
 
-Outside Geniro, an avatar comes from the commit's address:
+Outside Geniro, a commit holds only a name and an address, and each site or git client looks the picture up by that address. Geniro cannot put a picture into a commit, and the default `@agents.geniro.invalid` address has no picture anywhere.
 
-- **GitHub** links an address only to an account that verified it, or to a GitHub App's bot address. To give a member a face on GitHub, create a GitHub App for it and set **Email on commits** on the agent's own page to the App's bot address, `<bot id>+<app name>[bot]@users.noreply.github.com`; its commits then show the App's logo.
-- **Gravatar** (GitLab, many git clients) shows the picture registered for an address, and registering one needs a mailbox. Set the agent's **Email on commits** to an address on your own domain that receives mail, and register it at Gravatar.
-- **GitKraken** shows the GitHub avatar when its GitHub integration is on, else the Gravatar, else a generated pattern; Preferences → UI → "Display author initials" shows initials instead.
+To give a member a face there, set **Email on commits** on the agent's own page. The kind of address decides where the face shows:
+
+- **A GitHub App's bot address**, `<bot id>+<app name>[bot]@users.noreply.github.com`, with one App for each agent: github.com shows the App's logo. GitKraken and GitLab do not.
+- **An address on your own domain that receives mail, registered at Gravatar:** GitKraken and GitLab show the picture, and Tower takes authors' pictures from Gravatar too. github.com does not: it shows a picture only for an address a GitHub account has verified, or for a GitHub App's bot address, so here it shows a grey silhouette.
+
+Neither of the two gives a member its own face both on github.com and in GitKraken, because a commit line carries one address. Where GitKraken finds no picture it draws a pattern; Preferences → UI → "Display author initials" shows initials instead.
 
 ## What is not marked
 

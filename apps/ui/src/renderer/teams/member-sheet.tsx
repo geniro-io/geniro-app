@@ -107,7 +107,7 @@ export interface MemberSheetInTeam {
 }
 
 const COMMIT_ADDRESS_HINT =
-  'Its commits carry this address instead of the generated one, such as one on your domain that has a Gravatar, or a GitHub App’s noreply address.';
+  'Its commits carry this address instead of the generated one. For a picture: a GitHub App’s noreply address shows on github.com, a Gravatar in GitKraken and GitLab.';
 
 function commitAddressProblem(typed: string): string | null {
   const address = typed.trim();

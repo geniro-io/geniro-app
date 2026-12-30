@@ -913,6 +913,12 @@ export interface AgentIdentityCapability {
      * @memberof AgentIdentityCapability
      */
     answersOneOff: boolean;
+    /**
+     * The model parameter ids such a question passes to this CLI; a surface that sets one up offers no other parameter
+     * @type {Array<string>}
+     * @memberof AgentIdentityCapability
+     */
+    oneOffParameters: Array<string>;
 }
 
 
@@ -30960,10 +30966,10 @@ export interface SuggestedRepliesConfigAckDto {
     writer: SuggestedRepliesConfigAckDtoWriterEnum | null;
     /**
      * 
-     * @type {SuggestedRepliesConfigDtoChosen}
+     * @type {SuggestedRepliesConfigAckDtoChosen}
      * @memberof SuggestedRepliesConfigAckDto
      */
-    chosen: SuggestedRepliesConfigDtoChosen | null;
+    chosen: SuggestedRepliesConfigAckDtoChosen | null;
 }
 
 
@@ -30976,6 +30982,45 @@ export const SuggestedRepliesConfigAckDtoWriterEnum = {
     Light: 'light'
 } as const;
 export type SuggestedRepliesConfigAckDtoWriterEnum = typeof SuggestedRepliesConfigAckDtoWriterEnum[keyof typeof SuggestedRepliesConfigAckDtoWriterEnum];
+
+/**
+ * 
+ * @export
+ * @interface SuggestedRepliesConfigAckDtoChosen
+ */
+export interface SuggestedRepliesConfigAckDtoChosen {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    modelParameters: { [key: string]: string; };
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigAckDtoChosen
+     */
+    configDir: string | null;
+}
+
 
 /**
  * 
@@ -31032,6 +31077,18 @@ export interface SuggestedRepliesConfigDtoChosen {
      * @memberof SuggestedRepliesConfigDtoChosen
      */
     model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    effort?: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof SuggestedRepliesConfigDtoChosen
+     */
+    modelParameters?: { [key: string]: string; };
     /**
      * 
      * @type {string}
@@ -31167,6 +31224,7 @@ export const SuggestedReplyDtoReasonEnum = {
     UnsupportedAgent: 'unsupported_agent',
     NearLimit: 'near_limit',
     Capped: 'capped',
+    Busy: 'busy',
     Resting: 'resting',
     LowChance: 'low_chance',
     Nothing: 'nothing'

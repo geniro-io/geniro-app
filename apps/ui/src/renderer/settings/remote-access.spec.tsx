@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { REMOTE_ACCESS_SETTINGS } from './catalog/remote-access';
 import {
   REMOTE_ACCESS_ANSWER_MS,
   REMOTE_ACCESS_POLL_MS,
@@ -611,7 +612,8 @@ describe('RemoteAccess — the public address', () => {
       provider: 'cloudflared',
       url: null,
       error: null,
-      detail: 'lookup argotunnel.com on 100.95.0.253:53: i/o timeout',
+      detail:
+        'cloudflared: lookup argotunnel.com on 100.95.0.253:53: i/o timeout',
       unchecked: false,
     },
   };
@@ -619,7 +621,7 @@ describe('RemoteAccess — the public address', () => {
   /** The panel's one button, whichever of its states it is in. */
   function tunnelButton(): HTMLButtonElement {
     const button = [...container.querySelectorAll('button')].find((el) =>
-      /Get a link|Close the link|Cancel/.test(el.textContent ?? ''),
+      /Get a link|Close the link|Cancel|Try again/.test(el.textContent ?? ''),
     );
     if (!button) {
       throw new Error('expected the tunnel button to be rendered');
@@ -696,7 +698,7 @@ describe('RemoteAccess — the public address', () => {
     );
   });
 
-  it('shows the tunnel client’s own words when it refuses', async () => {
+  it('shows the tunnel client’s own words when it refuses, and tries again on the press', async () => {
     geniro.getRemoteAccess.mockResolvedValue({
       ...LISTENING,
       tunnel: {
@@ -713,6 +715,76 @@ describe('RemoteAccess — the public address', () => {
     // The failure the user can act on is the CLIENT's, not a generic one —
     // an expired authtoken names its own fix.
     expect(container.textContent).toContain('authentication failed');
+
+    geniro.startRemoteTunnel.mockResolvedValue(OPEN);
+    expect(tunnelButton().textContent).toBe('Try again');
+    await act(async () => tunnelButton().click());
+    expect(geniro.startRemoteTunnel).toHaveBeenCalledOnce();
+  });
+
+  it.each([{ remote: false }, { remote: true }])(
+    'stands below every other control, with a refusal under its own row, so neither moves one (remote: $remote)',
+    async ({ remote }) => {
+      geniro.getRemoteAccess.mockResolvedValue({
+        ...LISTENING,
+        tunnel: {
+          ...CONNECTING.tunnel,
+          status: 'error',
+          error: 'cloudflared stopped (exit 1): a long reason.',
+          detail: null,
+        },
+      } satisfies RemoteAccessState);
+      await mount({ remote });
+
+      const row = container.querySelector(
+        `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
+      )!;
+      const after = [...container.querySelectorAll('button')].filter(
+        (button) =>
+          !row.contains(button) &&
+          (row.compareDocumentPosition(button) &
+            Node.DOCUMENT_POSITION_FOLLOWING) !==
+            0,
+      );
+      expect(after).toEqual([]);
+      expect(row.textContent).not.toContain('a long reason');
+      expect(container.textContent).toContain(
+        'cloudflared stopped (exit 1): a long reason.',
+      );
+    },
+  );
+
+  it('gives a paired device no press the Mac would refuse, and says where the link is made', async () => {
+    const said = async (state: RemoteAccessState): Promise<string> => {
+      geniro.getRemoteAccess.mockResolvedValue(state);
+      await mount({ remote: true });
+      expect(() => tunnelButton()).toThrow();
+      const row = container.querySelector(
+        `[data-setting-id="${REMOTE_ACCESS_SETTINGS.internetAddress.id}"]`,
+      );
+      const text = row?.textContent ?? '';
+      await act(async () => root?.unmount());
+      root = null;
+      container.remove();
+      return text;
+    };
+
+    expect(await said(LISTENING)).toContain(
+      'Get a link in Geniro on your Mac.',
+    );
+    expect(await said(CONNECTING)).toContain('lookup argotunnel.com');
+    expect(await said(OPEN)).toContain('Close it in Geniro on your Mac.');
+    expect(
+      await said({
+        ...LISTENING,
+        tunnel: {
+          ...CONNECTING.tunnel,
+          status: 'error',
+          error: 'Cloudflare did not publish the link.',
+          detail: null,
+        },
+      }),
+    ).toContain('Get a link in Geniro on your Mac.');
   });
 
   it('cancels a wait through the closing channel', async () => {
@@ -751,6 +823,17 @@ describe('RemoteAccess — the public address', () => {
         await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS * 3);
       });
       expect(geniro.getRemoteAccess.mock.calls.length).toBeGreaterThan(before);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_WINDOW_MS);
+      });
+      geniro.getRemoteAccess.mockResolvedValue(OPEN);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
+      });
+      expect(container.textContent).toContain(
+        'keyword-portsmouth.trycloudflare.com',
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -810,6 +893,55 @@ describe('RemoteAccess — staying current without a press', () => {
 
     expect(container.textContent).toContain('730 512');
     expect(container.textContent).toContain('Pixel — Chrome');
+  });
+
+  it('takes back a failed read once the Mac answers again, however long that took', async () => {
+    vi.useFakeTimers();
+    try {
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      await mount({ remote: true });
+      const error = (): string | undefined =>
+        container.querySelector('[data-slot="remote-access-error"]')
+          ?.textContent ?? undefined;
+
+      geniro.getRemoteAccess.mockRejectedValue(new Error('Failed to fetch'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_WINDOW_MS);
+      });
+      expect(error()).toBeDefined();
+
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
+      });
+      expect(error()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the reason a press was refused through the reads that follow', async () => {
+    vi.useFakeTimers();
+    try {
+      geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+      geniro.regenerateRemotePairingCode.mockRejectedValue(
+        new Error('refused'),
+      );
+      await mount();
+      const press = [...container.querySelectorAll('button')].find(
+        (el) => el.textContent === 'New number',
+      )!;
+      await act(async () => press.click());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_ACCESS_POLL_MS);
+      });
+      expect(
+        container.querySelector('[data-slot="remote-access-error"]')
+          ?.textContent,
+      ).toContain('refused');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('polls while visible, so a phone that pairs shows up with no focus change', async () => {

@@ -149,7 +149,7 @@ describe('ChatActionChips', () => {
     expect(shelf.chips()).toEqual([]);
     const overflow = (): Element | null =>
       shelf.container.querySelector('[data-slot="action-overflow"]');
-    expect(overflow()?.textContent).toBe('2');
+    expect(overflow()?.textContent).toBe('2 actions');
     expect(overflow()!.querySelector('button')!.title).toBe('All 2 actions');
 
     shelf.server.actions = [action(2, 'Deploy')];
@@ -157,6 +157,47 @@ describe('ChatActionChips', () => {
 
     expect(shelf.chips()).toEqual(['Deploy']);
     expect(overflow()).toBeNull();
+  });
+
+  it('shows the whole label of a lone button and of a listed one, however long', async () => {
+    const long = 'Confirm the release and tell the channel';
+    const cutBy = (node: Element, within: Element): Element[] => {
+      const cut: Element[] = [];
+      for (
+        let at: Element | null = node;
+        at !== null && at !== within.parentElement;
+        at = at.parentElement
+      ) {
+        if (/(^|\s)(truncate|max-w-\d+)(\s|$)/.test(at.className)) {
+          cut.push(at);
+        }
+      }
+      return cut;
+    };
+    const holding = (within: Element): Element =>
+      [...within.querySelectorAll('span')].findLast(
+        (span) => span.textContent === long,
+      )!;
+    const shelf = harness([action(1, long)]);
+    await shelf.render();
+    const chip = shelf.container.querySelector('[data-slot="action-chip"]')!;
+    expect(cutBy(holding(chip), chip)).toEqual([]);
+    expect(chip.className).toContain('whitespace-normal');
+    expect(chip.className).not.toContain('whitespace-nowrap');
+
+    shelf.server.actions = [action(2, 'Deploy'), action(1, long)];
+    await shelf.reread();
+    await act(async () =>
+      shelf.container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="action-overflow"] button',
+        )!
+        .click(),
+    );
+    const row = [...document.querySelectorAll('[data-slot="action-row"]')].find(
+      (each) => each.textContent?.includes(long),
+    )!;
+    expect(cutBy(holding(row), row)).toEqual([]);
   });
 
   it('a one-shot chip leaves the shelf after its press', async () => {
@@ -274,7 +315,7 @@ describe('ChatActionChips', () => {
     expect(
       shelf.container.querySelector('[data-slot="action-overflow"] button')
         ?.textContent,
-    ).toBe('2');
+    ).toBe('2 actions');
   });
 
   it('re-reads the live set when the press finds the button gone', async () => {
@@ -427,7 +468,7 @@ describe('ActionChip attribution', () => {
     );
 
     const chip = container.querySelector('[data-slot="action-chip"]');
-    expect(chip?.textContent).toBe('Merged· Engineer');
+    expect(chip?.textContent).toBe('Merged ·\u00a0Engineer');
     expect(chip?.getAttribute('aria-label')).toBe(
       'Merged, from Engineer, sends a message',
     );

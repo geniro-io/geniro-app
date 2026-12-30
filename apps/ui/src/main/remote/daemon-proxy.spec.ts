@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   PLUGIN_PRESS_TIMEOUT_MS,
   PLUGIN_RUN_TIMEOUT_MS,
+  SUGGESTED_REPLY_TIMEOUT_MS,
   SYSTEM_ANALYSIS_TIMEOUT_MS,
 } from '../../renderer/daemon-api';
 import type { DaemonHandle } from '../../shared/contracts';
@@ -387,6 +388,18 @@ describe('responseTimeoutFor', () => {
     expect(responseTimeoutFor('GET', '/v1/system-analyses')).toBe(
       DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
     );
+  });
+
+  it('waits for a suggested reply past the daemon’s longest ask, and answers before the renderer gives up', () => {
+    const ask = responseTimeoutFor('POST', '/v1/chats/run-1/suggested-reply');
+    expect(ask).toBeGreaterThan(60_000);
+    expect(ask).toBeLessThan(SUGGESTED_REPLY_TIMEOUT_MS);
+    expect(
+      responseTimeoutFor(
+        'POST',
+        '/v1/chats/run-1/suggested-reply/sr_1/outcome',
+      ),
+    ).toBe(DAEMON_RESPONSE_TIMEOUTS.ordinaryMs);
   });
 
   it('gives the MCP Check more room than the ordinary window, and no other route', () => {

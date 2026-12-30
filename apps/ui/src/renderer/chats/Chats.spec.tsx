@@ -55,6 +55,7 @@ import type {
   CommandCenterCard,
   ItemDto as ChatItem,
   ItemKind,
+  LocalImageSize,
   NeededSignInsDto,
   NodeStateDto,
   OpenMonitor,
@@ -117,6 +118,7 @@ import {
   setInspectorItem,
   setInspectorOpen,
 } from './panel-flags';
+import { withPictureSizes } from './picture-sizes';
 import { pluginOpenFlag } from './plugin-blocks';
 import { PluginPageUrlContext } from './plugin-page-url';
 import { READ_REPORT_EVERY_MS } from './read-reports';
@@ -168,6 +170,7 @@ const api = vi.hoisted(() => ({
   readChatAttachment: vi.fn(),
   listCallMessages: vi.fn(),
   readLocalImage: vi.fn(),
+  readLocalImageSizes: vi.fn(),
   sendChatMessage: vi.fn(),
   answerWithImages: vi.fn(),
   sendCardVerdict: vi.fn(),
@@ -214,7 +217,7 @@ const api = vi.hoisted(() => ({
   exportChat: vi.fn(),
 }));
 /** `api` answering `listRunItems` with pages, built once like the mock it wraps. */
-const pagedApi = withHistoryPages(api);
+const pagedApi = withPictureSizes(withHistoryPages(api));
 /** The sidebar's groups (`/v1/groups`); filing ONE run rides `api` above. */
 const groupApi = vi.hoisted(() => ({
   listRunGroups: vi.fn(),
@@ -1412,6 +1415,7 @@ const retractNotification = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
   forgetReadingPlaces();
+  api.readLocalImageSizes.mockResolvedValue({ images: [] });
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   // jsdom lays nothing out: every transcript stands in sight unless a test covers it.
   document.elementFromPoint = () =>
@@ -8934,7 +8938,26 @@ describe('Chats — what the transcript says the agent is doing', () => {
     answer(emptyRunState());
   });
 
-  it('reads the pictures of a thread’s newest messages before its first frame, and draws each at its own size', async () => {
+  const sizesOf = (
+    images: Partial<LocalImageSize>[],
+  ): { images: LocalImageSize[] } => ({
+    images: images.map((image) => ({
+      path: '/tmp/shot.png',
+      width: null,
+      height: null,
+      refusal: null,
+      ...image,
+    })),
+  });
+
+  it('knows the size of a thread’s pictures before its first frame, and draws the text without waiting for the pictures', async () => {
+    let sizes: (answer: { images: LocalImageSize[] }) => void = () => undefined;
+    api.readLocalImageSizes.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          sizes = resolve;
+        }),
+    );
     let answer: (image: { mediaType: string; data: string }) => void = () =>
       undefined;
     api.readLocalImage.mockImplementation(
@@ -8954,21 +8977,31 @@ describe('Chats — what the transcript says the agent is doing', () => {
     expect(
       container.querySelector('[data-slot="thread-loading"]'),
     ).not.toBeNull();
+    expect(api.readLocalImage).not.toHaveBeenCalled();
 
-    await act(async () => {
-      answer({
-        mediaType: 'image/png',
-        data: 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=',
-      });
-    });
+    await act(async () => sizes(sizesOf([{ width: 300, height: 200 }])));
 
     expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
-    const image = container.querySelector<HTMLImageElement>(
-      'img[data-slot="markdown-image"]',
-    );
-    expect(image?.getAttribute('width')).toBe('300');
-    expect(image?.getAttribute('height')).toBe('200');
-    expect(image?.closest('[data-slot="picture-frame"]')).toBeNull();
+    expect(container.textContent).toContain('Here it is:');
+    const image = (): HTMLImageElement =>
+      container.querySelector('img[data-slot="markdown-image"]')!;
+    const box = (): (string | null)[] => [
+      image().className,
+      image().getAttribute('width'),
+      image().getAttribute('height'),
+    ];
+    const waiting = box();
+    expect(waiting.slice(1)).toEqual(['300', '200']);
+    expect(
+      container.querySelector('[data-slot="picture-place"]'),
+    ).not.toBeNull();
+
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAASwAAADICAYAAAAAAAAAAAAAAAAAAAA=';
+    await act(async () => answer({ mediaType: 'image/png', data }));
+
+    expect(container.querySelector('[data-slot="picture-place"]')).toBeNull();
+    expect(image().src).toBe(`data:image/png;base64,${data}`);
+    expect(box()).toEqual(waiting);
     expect(api.readLocalImage).toHaveBeenCalledTimes(1);
   });
 
@@ -8980,7 +9013,7 @@ describe('Chats — what the transcript says the agent is doing', () => {
     const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
     api.listChats.mockResolvedValue([run1, run2]);
     const asked = msg(1, 'user', 'show me');
-    const shown = msg(2, 'assistant', 'Here: ![shot](/tmp/shot.png)');
+    const shown = msg(2, 'assistant', 'Here: ![shot](/tmp/landed.png)');
     api.listRunItems.mockResolvedValue([asked]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
@@ -9000,14 +9033,14 @@ describe('Chats — what the transcript says the agent is doing', () => {
   });
 
   it('says in one line which pictures of an opened thread are gone, and offers Retry for one the daemon did not answer', async () => {
-    api.readLocalImage.mockImplementation(({ path }: { path: string }) =>
-      Promise.reject(
-        new Error(
-          path === '/tmp/gone.png'
-            ? 'daemon GET /v1/chats/r1/image failed (404): {"code":"IMAGE_NOT_FOUND"}'
-            : 'daemon GET /v1/chats/r1/image failed: network',
-        ),
-      ),
+    api.readLocalImageSizes.mockResolvedValue(
+      sizesOf([
+        { path: '/tmp/gone.png', refusal: 'IMAGE_NOT_FOUND' },
+        { path: '/tmp/later.png', width: 300, height: 200 },
+      ]),
+    );
+    api.readLocalImage.mockRejectedValue(
+      new Error('daemon GET /v1/chats/r1/image failed: network'),
     );
     api.listRunItems.mockResolvedValue([
       msg(1, 'user', 'show me'),
@@ -9025,8 +9058,8 @@ describe('Chats — what the transcript says the agent is doing', () => {
     expect(later?.querySelector('button')).not.toBeNull();
   });
 
-  it('opens a busy thread once its pictures had their time, however many rows land meanwhile', async () => {
-    api.readLocalImage.mockImplementation(() => new Promise(() => {}));
+  it('opens a busy thread once its pictures’ sizes had their time, however many rows land meanwhile', async () => {
+    api.readLocalImageSizes.mockImplementation(() => new Promise(() => {}));
     api.listRunItems.mockResolvedValue([
       msg(1, 'user', 'show me'),
       msg(2, 'assistant', 'Here it is: ![shot](/tmp/shot.png)'),

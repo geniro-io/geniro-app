@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { UnreadPicture } from '../components/unread-picture';
-import { useRetriedRead } from '../components/use-retried-read';
+import { useNearRead } from '../components/use-near-read';
 import type { MessageAttachment } from './attachment-payload';
 
 /** Reads one attachment's base64 bytes back from the daemon. */
@@ -39,7 +39,8 @@ function Thumbnail({
     failed,
     busy,
     retry,
-  } = useRetriedRead({
+    ref,
+  } = useNearRead({
     id: `${runId}\n${attachment.id}`,
     source: load,
     read: async (read) =>
@@ -64,6 +65,7 @@ function Thumbnail({
   }
   return (
     <span
+      ref={ref}
       data-slot="message-attachment"
       className="block size-14 overflow-hidden rounded-lg border border-border bg-muted">
       {src ? (

@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { stubReconnects } from '../__tests__/reconnects';
+import { stubNearScreen } from '../__tests__/stub-near-screen';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { ReconnectContext } from '../components/use-retried-read';
 import { GalleryCard } from './gallery-block';
@@ -282,6 +291,28 @@ describe('a gallery an agent handed over', () => {
 
     // The first load settled, and the walk did NOT go on to the second.
     expect(asked).toEqual(['/tmp/a.png']);
+  });
+});
+
+describe('a gallery longer than the screen', () => {
+  it('reads only the tiles near the screen, and the next picture once the viewer stands beside it', async () => {
+    const screen = stubNearScreen();
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const asked: string[] = [];
+    await render(GALLERY, async (path) => {
+      asked.push(path);
+      return `data:image/png;base64,${path}`;
+    });
+    expect(asked).toEqual([]);
+
+    await screen.bring(container.querySelector('li')!);
+    expect(asked).toEqual(['/tmp/a.png']);
+
+    await act(async () => tiles()[0]!.click());
+    expect(asked).toEqual(['/tmp/a.png', '/tmp/b.png']);
+    await act(async () => control('Next image')!.click());
+    expect(viewer()?.getAttribute('src')).toContain('/tmp/b.png');
+    expect(asked).toEqual(['/tmp/a.png', '/tmp/b.png', '/tmp/c.png']);
   });
 });
 

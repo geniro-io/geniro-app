@@ -184,6 +184,45 @@ describe('LocalImageService', () => {
   });
 });
 
+describe('LocalImageService.readSizes', () => {
+  it('names each picture’s size, and the refusal the picture itself would meet', async () => {
+    writeFileSync(join(cwd, 'a.png'), PNG);
+    writeFileSync(
+      join(cwd, 'broken.png'),
+      'not a picture at all, only its name',
+    );
+    const paths = ['a.png', 'broken.png', 'gone.png', 'id_rsa', 'a.png'];
+
+    const { images } = await new LocalImageService(daoFor(cwd)).readSizes(
+      'r1',
+      paths,
+    );
+
+    expect(images).toEqual([
+      { path: 'a.png', width: 1, height: 1, refusal: null },
+      { path: 'broken.png', width: null, height: null, refusal: null },
+      {
+        path: 'gone.png',
+        width: null,
+        height: null,
+        refusal: 'IMAGE_NOT_FOUND',
+      },
+      {
+        path: 'id_rsa',
+        width: null,
+        height: null,
+        refusal: 'IMAGE_TYPE_UNSUPPORTED',
+      },
+    ]);
+  });
+
+  it('fails for a run that does not exist', async () => {
+    await expect(
+      new LocalImageService(daoFor(cwd, false)).readSizes('gone', ['a.png']),
+    ).rejects.toThrow(/no run gone/);
+  });
+});
+
 describe('LocalImageService.readWithin', () => {
   let allowed: string;
   let outside: string;

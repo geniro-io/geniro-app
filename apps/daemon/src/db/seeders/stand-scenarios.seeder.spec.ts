@@ -149,6 +149,7 @@ describe('standScenariosFrom', () => {
       'waiting-questions',
       'long-transcript',
       'long-rich-chat',
+      'picture-thread',
       'waterfall-figures',
       'large-team-transcript',
       'busy-team-thread',

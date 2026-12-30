@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { AppView } from '../components/nav-rail';
+import { useLatestCallback } from '../components/use-latest-callback';
 import {
   keepsHeldAddress,
   underPhonePage,
@@ -146,8 +147,7 @@ export function useAddressBar({
   const { settingsSectionOpen, showFirstPage, setSettingsSectionOpen } =
     windowState;
   const { noteJump, returnTo } = wayAround;
-  const shownTaskRef = useRef(shownTask);
-  shownTaskRef.current = shownTask;
+  const shownTaskId = useLatestCallback(() => shownTask?.taskId, []);
   const { inbox } = shellData;
 
   /**
@@ -276,7 +276,7 @@ export function useAddressBar({
             history.replaceState({ [LINKED_CARD]: true }, '');
           } else if (
             !underPhonePage() &&
-            shownTaskRef.current?.taskId !== taskId &&
+            shownTaskId() !== taskId &&
             !returnTo(route.view, taskId)
           ) {
             setBoardProjectRequest({ projectId, taskId });

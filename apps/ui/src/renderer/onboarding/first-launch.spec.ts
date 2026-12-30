@@ -10,29 +10,22 @@ describe('the example team', () => {
   const memberName = (id: string): string | undefined =>
     team.members.find((member) => member.id === id)?.name;
 
-  it('walks Plan, Build, Review and Ship in that order, each with the agent who does it', () => {
-    const later = new Set(stages.flatMap((stage) => stage.next ?? []));
-    const walk = [];
-    for (
-      let stage = stages.find(({ id }) => !later.has(id));
-      stage !== undefined && walk.length <= stages.length;
-      stage = stages.find(({ id }) => id === stage?.next?.[0])
-    ) {
-      walk.push(stage);
-    }
+  it('walks Plan, Build, Review and Ship with no way around a stage, each with the agent who does it', () => {
+    const titleOf = (id: string): string | undefined =>
+      stages.find((stage) => stage.id === id)?.title;
 
     expect(
-      walk.map((stage) => [
+      stages.map((stage) => [
         stage.title,
         (stage.responsible ?? []).map(memberName),
+        (stage.next ?? []).map(titleOf),
       ]),
     ).toEqual([
-      ['Plan', ['Planner']],
-      ['Build', ['Builder']],
-      ['Review', ['Reviewer']],
-      ['Ship', ['Builder']],
+      ['Plan', ['Planner'], ['Build']],
+      ['Build', ['Builder'], ['Review']],
+      ['Review', ['Reviewer'], ['Ship']],
+      ['Ship', ['Builder'], []],
     ]);
-    expect(walk).toHaveLength(stages.length);
   });
 
   it('says what to do and when each stage is done, with nothing the editor refuses or warns of', () => {

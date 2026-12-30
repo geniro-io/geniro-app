@@ -68,8 +68,8 @@ export function starterTeam(agent: CliKind): Team {
         id: 'ship',
         title: 'Ship',
         howToWork:
-          'Tell the user what changed, how it was checked and what is still open. Commit, push or open a pull request only when the user asked for it.',
-        goal: 'The user has the result, how it was checked and what is still open.',
+          'Prepare a report of what changed, how it was checked and what is still open. Mark this stage done first, then send the report as your answer. Commit, push or open a pull request only when the user asked for it.',
+        goal: 'A report of the changes, checks and open points is ready to send.',
         responsible: ['lead'],
       },
     ],

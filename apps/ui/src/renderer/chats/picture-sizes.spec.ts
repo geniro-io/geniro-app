@@ -63,7 +63,7 @@ describe('the pictures a row draws', () => {
 describe('a page of rows', () => {
   const apiOf = (readLocalImageSizes: () => Promise<LocalImageSizesDto>) =>
     withPictureSizes({
-      listRunItems: vi.fn(async () => ({
+      listRunItems: vi.fn(async (_request: { runId: string }) => ({
         items: [text('![a](/tmp/a.png) ![gone](/tmp/gone.png)')],
         anchors: [text('![a](/tmp/a.png)')],
       })),

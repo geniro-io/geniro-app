@@ -341,7 +341,7 @@ export function changesReadingOf({
       : lines.reduce<number>((sum, one) => sum + (one ?? 0), 0);
   };
   const notes = [
-    stale === null ? null : `These are the last figures read: ${stale}`,
+    stale === null ? null : `These are the last figures read. ${stale}`,
     incomplete,
     uncounted?.why ?? null,
   ].filter((note) => note !== null);

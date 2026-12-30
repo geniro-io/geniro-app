@@ -267,7 +267,7 @@ describe('a reading of folders and pull requests together', () => {
     expect(thread.now().reading).toMatchObject({
       summary: whole,
       merged: null,
-      note: 'These are the last figures read: git gave no answer about card-padding.',
+      note: 'These are the last figures read. Git gave no answer about card-padding.',
     });
     expect(thread.now().changes.error).toContain('card-padding');
 
@@ -314,7 +314,7 @@ describe('a reading of folders and pull requests together', () => {
     expect(thread.now().reading).toMatchObject({
       summary: { files: 1 },
       partial: true,
-      note: 'git gave no answer about card-padding.',
+      note: 'Git gave no answer about card-padding.',
     });
 
     disk = [

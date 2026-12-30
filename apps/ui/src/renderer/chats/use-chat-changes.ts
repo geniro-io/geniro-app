@@ -72,7 +72,7 @@ function unansweredOf(folders: readonly ThreadFolderChanges[]): string | null {
   );
   return names.length === 0
     ? null
-    : `git gave no answer about ${names.join(', ')}.`;
+    : `Git gave no answer about ${names.join(', ')}.`;
 }
 
 /**

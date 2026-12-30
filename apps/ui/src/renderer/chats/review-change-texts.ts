@@ -42,7 +42,7 @@ const NOTHING: Entry = { wanted: '' };
 const READS_AT_ONCE = 2;
 
 const CHANGED = 'It changed while it was being read.';
-const UNANSWERED = 'git gave no answer about it.';
+const UNANSWERED = 'Git gave no answer.';
 
 const isUnread = ({ change }: TextedFile): boolean =>
   change.diff === undefined && change.hash !== undefined;

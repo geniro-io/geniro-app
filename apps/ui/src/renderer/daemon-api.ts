@@ -288,7 +288,7 @@ export function describeDaemonError(err: unknown): string {
 export function describeMainError(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err);
   if (err instanceof FetchError || text.startsWith('remote bridge call')) {
-    return 'the Mac did not answer. Check the connection and try again.';
+    return 'The Mac did not answer.';
   }
   return describeDaemonError(
     text.replace(

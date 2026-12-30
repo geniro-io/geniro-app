@@ -570,10 +570,8 @@ export function ReviewFileCard({
 const STALE_NOTICE_MS = 1_000;
 
 function StaleNotice({
-  path,
   unread,
 }: {
-  path: string;
   unread: { error: string; retry: () => void } | null;
 }): React.JSX.Element | null {
   const [late, setLate] = useState(false);
@@ -587,7 +585,7 @@ function StaleNotice({
   return (
     <div
       data-slot="review-stale"
-      className="flex flex-col gap-1 border-b border-border px-3 py-2">
+      className="flex flex-col gap-1 border-b border-border px-3 py-2 max-sm:px-[16px]">
       <p className="text-xs text-warning max-sm:text-[13px]">
         The file has changed: this is an earlier version of it.
       </p>
@@ -598,7 +596,7 @@ function StaleNotice({
       ) : (
         <LoadFailed
           layout="inline"
-          what={`the new version of ${path}`}
+          what="the new version"
           message={unread.error}
           onRetry={unread.retry}
         />
@@ -1188,7 +1186,7 @@ function FileBody({
         title="Add a comment — Shift-click another line to cover a range"
         className={cn(
           PHONE_TOUCH_REACH_CLASS,
-          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-[20px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
+          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
           shown && 'opacity-100',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -1309,7 +1307,7 @@ function FileBody({
       data-slot="review-diff"
       aria-busy={stale && unread === null}
       className="flex flex-col">
-      {stale ? <StaleNotice path={change.path} unread={unread} /> : null}
+      {stale ? <StaleNotice unread={unread} /> : null}
       {parsed.notes.length > 0 ? (
         <ul className="m-0 list-none border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
           {parsed.notes.map((note) => (

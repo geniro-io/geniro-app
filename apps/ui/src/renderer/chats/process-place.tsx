@@ -66,7 +66,7 @@ function CommandStopLines({
         // The rest of the question takes up to 520px of the window; only the list scrolls.
         <span
           data-slot="command-stop-list"
-          className="flex max-h-[max(96px,calc(100dvh-520px))] flex-col gap-2 overflow-y-auto">
+          className="-mr-[16px] flex max-h-[max(96px,calc(100dvh-520px))] flex-col gap-2 overflow-y-auto pr-[16px]">
           {lines.map((line) => (
             <span
               key={line}

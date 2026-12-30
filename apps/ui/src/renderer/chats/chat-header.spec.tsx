@@ -379,22 +379,28 @@ describe('ChatHeader — on a phone', () => {
     expect(document.querySelector('[data-slot="bottom-sheet"]')).toBeNull();
   });
 
-  it('says the state, the goals proven and the waiting count on its second line', () => {
+  it('keeps the waiting count in the header row beside ⋯, off the state line', () => {
     stubPhoneViewport();
     const el = render(
       <ChatHeader
         {...baseProps}
         status="needs-input"
+        onToggleDetails={() => undefined}
         proof={{ proven: 0, counted: 5, state: 'waiting', line: '' }}
         waiting={<span data-slot="waiting-node">2</span>}
       />,
     );
     const line = el.querySelector('[data-slot="chat-header-status-line"]')!;
+    const header = el.querySelector('[data-slot="chat-header"]')!;
+    const waiting = el.querySelector('[data-slot="waiting-node"]')!;
 
     expect(
       line.querySelector('[data-slot="chat-header-proof"]')!.textContent,
     ).toContain('0/5');
-    expect(el.querySelector('[data-slot="waiting-node"]')).not.toBeNull();
+    expect(waiting.parentElement).toBe(header);
+    expect(waiting.nextElementSibling?.getAttribute('data-slot')).toBe(
+      'chat-header-menu',
+    );
   });
 
   it.each([

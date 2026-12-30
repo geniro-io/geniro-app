@@ -23,6 +23,7 @@ import {
   PHONE_TOUCH_ROW_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
 import {
   GOAL_CHANGE_CARD,
@@ -36,6 +37,7 @@ import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
 import { useDockTyping } from './use-dock-typing';
 import { useDraftRoom } from './use-draft-room';
 import { useKeepFieldInView } from './use-keep-field-in-view';
+import { usePullToFold } from './use-pull-to-fold';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
@@ -362,7 +364,8 @@ function DockSteps({
  * Folding and switching hide rather than unmount, so a half-typed answer, its
  * picks and its staged attachments survive both; the message box keeps its own
  * text the same way. The fold is remembered for the newest request, so one that
- * arrives later opens a folded dock, and then it is the one shown.
+ * arrives later opens a folded dock, and then it is the one shown. On a phone a
+ * pull down on a card that stands at its top folds it too.
  *
  * Under a phone's keyboard what is typed in keeps the room: an answer hides
  * the message box and the rows over the card; a message folds the cards to the
@@ -445,6 +448,8 @@ export function PinnedRequests<T extends DockCard>({
     requests.map((request) => request.id).join(' '),
   );
   const keepFieldInView = useKeepFieldInView(answering);
+  const phone = useNarrowViewport();
+  usePullToFold(dockRef, phone && !asLine && !answering, () => setFolded(true));
   const action = nothingWaits
     ? 'Show the answer'
     : questions

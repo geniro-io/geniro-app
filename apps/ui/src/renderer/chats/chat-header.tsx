@@ -268,7 +268,7 @@ interface ChatHeaderProps extends HeaderActionProps {
 /**
  * The open chat's header: its title, its state, the goals proven, the Details
  * button and one ⋯ menu with everything else. On a phone it is a back chevron,
- * the title on a line of its own, the state under it with what waits on the
+ * the title on a line of its own with the state under it, what waits on the
  * user, and ⋯, which opens the Details with the same actions at their foot.
  */
 export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
@@ -336,7 +336,7 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
             </h2>
             {sourceMark}
           </div>
-          <div className="flex h-[20px] min-w-0 items-center gap-[6px] text-[13px]/[20px] text-muted-foreground">
+          <div className="flex h-[20px] min-w-0 items-center text-[13px]/[20px] text-muted-foreground">
             <PhoneStatusLine
               pill={pill}
               standing={{ ...waits, status, awaiting, activity }}
@@ -344,11 +344,9 @@ export function ChatHeader(props: ChatHeaderProps): React.JSX.Element {
               proof={proof}
               lastActivityAt={lastActivityAt}
             />
-            {waiting === null ? null : (
-              <span className="ml-auto flex shrink-0">{waiting}</span>
-            )}
           </div>
         </div>
+        {waiting}
         {archived && onUnarchive !== undefined ? (
           <HeaderIconButton
             icon={ArchiveRestore}

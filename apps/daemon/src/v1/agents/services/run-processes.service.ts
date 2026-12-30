@@ -31,6 +31,7 @@ import {
   processTreeOf,
   type ProcessUsageRow,
 } from '../utils/process-usage';
+import { capSelection } from '../utils/run-process-scan';
 import {
   callConversationOf,
   parseSessionKey,
@@ -369,7 +370,8 @@ export class RunProcessesService {
     return this.selfPid;
   }
 
-  async read(runId: string): Promise<RunProcessesWire> {
+  /** `fresh` reads the table anew, as an archive will, for a caller about to say what it ends. */
+  async read(runId: string, fresh = false): Promise<RunProcessesWire> {
     const run = await this.runDao.getById(runId, this.em.fork());
     if (run === null) {
       throw new NotFoundException('RUN_NOT_FOUND', `no run: ${runId}`);
@@ -377,7 +379,10 @@ export class RunProcessesService {
     const sampledAt = new Date().toISOString();
     const roots = this.sessions.processRoots(runId);
     // Read even with no kept CLI: what its agents detached outlives them.
-    const [rows, tagged] = await Promise.all([this.listUsage(), this.tagged()]);
+    const [rows, attributed] = await Promise.all([
+      this.listUsage(),
+      this.attribution.attribute(fresh ? 'fresh' : 'readout'),
+    ]);
     if (rows === null) {
       return emptyReading(sampledAt, PS_UNREADABLE);
     }
@@ -393,8 +398,9 @@ export class RunProcessesService {
         monitor.processes.map((proc) => proc.pid),
       ),
     ]);
+    const owned = attributed?.get(runId) ?? [];
     const detachedPids = new Set(
-      [...(tagged.get(runId) ?? [])].filter((pid) => !inTrees.has(pid)),
+      owned.map((proc) => proc.pid).filter((pid) => !inTrees.has(pid)),
     );
     const detached = processSetTree(rows, detachedPids).map(toWire);
     const all = [
@@ -407,6 +413,12 @@ export class RunProcessesService {
       trees,
       detached,
       monitors,
+      onArchive:
+        attributed === null
+          ? 'unread'
+          : capSelection(owned).overCap === null
+            ? 'ended'
+            : 'kept',
       processes: all.length,
       cpuPercent: roundCpu(all.reduce((sum, proc) => sum + proc.cpuPercent, 0)),
       rssBytes: all.reduce((sum, proc) => sum + proc.rssBytes, 0),
@@ -482,6 +494,7 @@ function emptyReading(
     trees: [],
     detached: [],
     monitors: [],
+    onArchive: 'unread',
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,

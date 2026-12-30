@@ -321,6 +321,7 @@ export interface ChatsApiReadRunOutcomesRequest {
 
 export interface ChatsApiReadRunProcessesRequest {
     runId: string;
+    fresh?: string;
 }
 
 export interface ChatsApiReadRunStateRequest {
@@ -2814,6 +2815,10 @@ export class ChatsApi extends runtime.BaseAPI {
         }
 
         const queryParameters: any = {};
+
+        if (requestParameters['fresh'] != null) {
+            queryParameters['fresh'] = requestParameters['fresh'];
+        }
 
         const headerParameters: runtime.HTTPHeaders = {};
 

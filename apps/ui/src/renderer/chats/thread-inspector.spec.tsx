@@ -535,6 +535,7 @@ describe('the Running commands page', () => {
       processes: 2,
       cpuPercent: 2,
       rssBytes: 726 * MB,
+      onArchive: 'ended' as const,
       unavailableReason: null,
     },
     loading: false,

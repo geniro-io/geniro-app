@@ -8,6 +8,8 @@ import { expectAskedAnew } from '../__tests__/changed-question';
 import { emptyRunState } from '../__tests__/run-state';
 import {
   type ArchiveChatLessonsEnum,
+  type RunProcess,
+  type RunProcessesDto,
   type TaskDto,
   TaskStatus,
   type ThreadLessonEstimateDto,
@@ -759,6 +761,183 @@ describe('useArchiveThread — background processes', () => {
     });
 
     expect(items()).toEqual(['1 background command', '1 monitor']);
+  });
+});
+
+describe('useArchiveThread — processes left running', () => {
+  const proc = (pid: number, over: Partial<RunProcess> = {}): RunProcess => ({
+    pid,
+    ppid: 1,
+    depth: 0,
+    link: 'root',
+    name: 'node',
+    args: `node server-${pid}.js`,
+    cpuPercent: 0,
+    rssBytes: 1,
+    elapsedSeconds: 60,
+    ...over,
+  });
+  const reading = (over: Partial<RunProcessesDto> = {}): RunProcessesDto => ({
+    sampledAt: '2026-12-30T12:00:00.000Z',
+    trees: [],
+    detached: [],
+    monitors: [],
+    onArchive: 'ended',
+    processes: 0,
+    cpuPercent: 0,
+    rssBytes: 0,
+    unavailableReason: null,
+    ...over,
+  });
+  const servers = (count: number): RunProcess[] =>
+    Array.from({ length: count }, (_, index) => proc(500 + index));
+
+  async function open(
+    readRunProcesses: () => Promise<RunProcessesDto>,
+    target: ArchiveTarget = SETTLED,
+  ): Promise<void> {
+    act(() => {
+      root.render(
+        <Harness
+          lessonsApi={
+            {
+              estimateLessons: () =>
+                Promise.resolve({ ...LESSONS, signals: 0 }),
+            } as unknown as DaemonApis['lessons']
+          }
+          chatsApi={{ readRunProcesses } as unknown as DaemonApis['chats']}
+          archive={vi.fn<Archive>(() => Promise.resolve())}
+          target={target}
+        />,
+      );
+    });
+    await openDialog();
+  }
+
+  const items = (): string[] =>
+    [
+      ...document.body.querySelectorAll(
+        '[data-slot="archive-still-running"] li',
+      ),
+    ].map((item) => item.textContent ?? '');
+  const note = (): string | null =>
+    document.body.querySelector('[data-slot="archive-left-running"]')
+      ?.textContent ?? null;
+
+  it('names a dev server a finished chat left running, and says it does not start again', async () => {
+    const readRunProcesses = vi.fn(() =>
+      Promise.resolve(
+        reading({
+          detached: [
+            proc(500, { args: '/usr/local/bin/node vite.js --port 5180' }),
+            proc(501, { ppid: 500, depth: 1, link: 'child' }),
+          ],
+        }),
+      ),
+    );
+    await open(readRunProcesses);
+
+    expect(readRunProcesses).toHaveBeenCalledExactlyOnceWith({
+      runId: 'run-1',
+      fresh: 'true',
+    });
+    expect(items()).toEqual(['Process: node vite.js --port 5180']);
+    expect(document.body.textContent).toContain(
+      'Its processes end. You can bring the chat back from the archive, but what was running does not start again.',
+    );
+    expect(note()).toBeNull();
+  });
+
+  it('names what only the process group of the agent app still holds, never its own servers', async () => {
+    await open(() =>
+      Promise.resolve(
+        reading({
+          trees: [
+            {
+              sessionKey: 'run-1',
+              memberId: null,
+              conversationId: null,
+              agentKind: 'claude',
+              cwd: '/p',
+              rootPid: 100,
+              processes: [
+                proc(100, { name: 'claude', args: 'claude -p' }),
+                proc(101, { depth: 1, link: 'child', args: 'node mcp.js' }),
+                proc(102, { depth: 1, link: 'group', args: 'node vite.js' }),
+              ],
+              cpuPercent: 0,
+              rssBytes: 3,
+            },
+          ],
+        }),
+      ),
+    );
+
+    expect(items()).toEqual(['Process: node vite.js']);
+  });
+
+  it('names five and counts the rest', async () => {
+    await open(() => Promise.resolve(reading({ detached: servers(7) })));
+
+    expect(items()).toHaveLength(6);
+    expect(items().at(-1)).toBe('2 more processes');
+  });
+
+  it('says it is checking, then that it found none', async () => {
+    let answer: (value: RunProcessesDto) => void = () => undefined;
+    await open(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    expect(note()).toBe('Checking for processes left running…');
+
+    await act(async () => answer(reading()));
+
+    expect(note()).toBe('Found no processes left running');
+    expect(items()).toEqual([]);
+  });
+
+  it.each([
+    ['the daemon could not read them', () => reading({ onArchive: 'unread' })],
+    [
+      'the request failed',
+      () => {
+        throw new Error('gone');
+      },
+    ],
+  ])('says the list may be incomplete when %s', async (_why, read) => {
+    await open(async () => read());
+
+    expect(note()).toBe('Could not check for running processes; any will end');
+  });
+
+  it('never says an archive ends more processes than it would stop', async () => {
+    await open(() =>
+      Promise.resolve(reading({ detached: servers(3), onArchive: 'kept' })),
+    );
+
+    expect(items()).toEqual([]);
+    expect(note()).toContain('will not end them');
+    expect(document.body.textContent).not.toContain('Its processes end');
+  });
+
+  it('asks a finished team run anew once it finds one: the press meant for a harmless archive does not stop it', async () => {
+    let answer: (value: RunProcessesDto) => void = () => undefined;
+    await open(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      { ...SETTLED, isTeam: true },
+    );
+    button('Archive').focus();
+
+    await act(async () => answer(reading({ detached: servers(1) })));
+
+    expect(button('Stop & archive')).toBeTruthy();
+    expect(document.activeElement?.textContent?.trim()).toBe('Cancel');
   });
 });
 

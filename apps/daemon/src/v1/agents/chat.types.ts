@@ -5713,6 +5713,8 @@ export const RunMonitorSchema = z
   .meta({ id: 'RunMonitor' });
 export type RunMonitor = z.infer<typeof RunMonitorSchema>;
 
+export const DETACHED_ON_ARCHIVE = ['ended', 'kept', 'unread'] as const;
+
 /**
  * Every process a run has running RIGHT NOW, and what each costs.
  *
@@ -5735,6 +5737,11 @@ export const RunProcessesWireSchema = z.object({
     .array(RunMonitorSchema)
     .describe(
       "the run's agents' `monitor` commands, each with its process group — never listed again under `detached`",
+    ),
+  onArchive: z
+    .enum(DETACHED_ON_ARCHIVE)
+    .describe(
+      'what archiving the run does to `detached`: `ended` stops them all; `kept` leaves them running, since more matched than one run can own; `unread` means they could not be read, so `detached` may miss some',
     ),
   processes: z
     .number()

@@ -25308,6 +25308,12 @@ export interface RunProcessesDto {
      */
     monitors: Array<RunMonitor>;
     /**
+     * what archiving the run does to `detached`: `ended` stops them all; `kept` leaves them running, since more matched than one run can own; `unread` means they could not be read, so `detached` may miss some
+     * @type {string}
+     * @memberof RunProcessesDto
+     */
+    onArchive: RunProcessesDtoOnArchiveEnum;
+    /**
      * every process listed, the trees, `detached` and `monitors` together
      * @type {number}
      * @memberof RunProcessesDto
@@ -25332,6 +25338,18 @@ export interface RunProcessesDto {
      */
     unavailableReason: string | null;
 }
+
+
+/**
+ * @export
+ */
+export const RunProcessesDtoOnArchiveEnum = {
+    Ended: 'ended',
+    Kept: 'kept',
+    Unread: 'unread'
+} as const;
+export type RunProcessesDtoOnArchiveEnum = typeof RunProcessesDtoOnArchiveEnum[keyof typeof RunProcessesDtoOnArchiveEnum];
+
 /**
  * 
  * @export

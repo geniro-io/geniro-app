@@ -25,6 +25,7 @@ function dto(processes: number): RunProcessesDto {
     processes,
     cpuPercent: 0,
     rssBytes: 0,
+    onArchive: 'ended' as const,
     unavailableReason: null,
   };
 }

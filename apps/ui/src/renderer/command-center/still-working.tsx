@@ -23,13 +23,28 @@ export function StillSentence({
   );
 }
 
+/** The band above a card's presses; compact, the line that stays over its reply box. */
 export function StillWorkingNote({
   still,
   slot,
+  compact = false,
 }: {
   still: StillWorking;
   slot: string;
+  compact?: boolean;
 }): React.JSX.Element {
+  if (compact) {
+    return (
+      <p
+        data-slot={slot}
+        className="flex items-start gap-[6px] text-[13px] leading-[18px] text-muted-foreground">
+        <span className="flex h-[18px] shrink-0 items-center">
+          <RunStatusIcon status={still.status} className="size-[14px]" />
+        </span>
+        <span className="min-w-0 wrap-anywhere">{still.words}</span>
+      </p>
+    );
+  }
   return (
     <p
       data-slot={slot}

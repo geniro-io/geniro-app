@@ -110,8 +110,15 @@ export function InboxThreadCard({
     );
   };
   const more = actions.more.map(pressOf).filter((action) => action !== null);
-  const still =
-    kind === 'decision' && !replyParts.open ? stillWorkingOf(card) : null;
+  const still = kind === 'decision' ? stillWorkingOf(card) : null;
+  const stillNote =
+    still === null ? null : (
+      <StillWorkingNote
+        still={still}
+        slot="inbox-card-still"
+        compact={replyParts.open}
+      />
+    );
 
   return (
     <TranscriptCard
@@ -191,10 +198,14 @@ export function InboxThreadCard({
       <TranscriptCardFooter
         data-actions="inbox-card"
         className="flex-col flex-nowrap items-stretch gap-[12px]">
-        {still === null ? null : (
-          <StillWorkingNote still={still} slot="inbox-card-still" />
+        {replyParts.box === null ? (
+          stillNote
+        ) : (
+          <div className="flex min-w-0 flex-col gap-[6px]">
+            {stillNote}
+            {replyParts.box}
+          </div>
         )}
-        {replyParts.box}
         <div
           data-slot="inbox-card-row"
           className="flex min-w-0 items-center gap-[8px]">

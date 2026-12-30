@@ -4,6 +4,7 @@ import { ActionMenu } from '../../components/action-menu';
 import { Button } from '../../components/ui/button';
 import { cn } from '../../components/ui/utils';
 import type { OpenTeamFilePart } from './use-open-team-file';
+import type { TeamBackEntriesPart } from './use-team-back-entries';
 import type { TeamChatsPart } from './use-team-chats';
 import type { TeamLibraryActionsPart } from './use-team-library-actions';
 import type { TeamLoadingPart } from './use-team-loading';
@@ -16,6 +17,7 @@ export function useTeamHeader({
   loadingParts,
   chatParts,
   libraryParts,
+  backParts,
   team,
 }: {
   teamFile: OpenTeamFilePart;
@@ -23,6 +25,7 @@ export function useTeamHeader({
   loadingParts: TeamLoadingPart;
   chatParts: TeamChatsPart;
   libraryParts: TeamLibraryActionsPart;
+  backParts: TeamBackEntriesPart;
   team: NonNullable<OpenTeamFilePart['team']>;
 }) {
   const { activeSlug } = teamFile;
@@ -41,7 +44,8 @@ export function useTeamHeader({
   } = pageState;
   const { changeChat, narrow, setError } = loadingParts;
   const { builderActions } = chatParts;
-  const { openOwnOrBase, exportTeam } = libraryParts;
+  const { openOwnOrBase, exportTeam, goToTeam } = libraryParts;
+  const { openSection } = backParts;
 
   const improveLabel =
     baseName === null
@@ -59,7 +63,13 @@ export function useTeamHeader({
         'gap-1.5 px-2.5',
         touch ? 'w-auto flex-auto text-[13px]' : 'rounded-control',
       )}
-      onClick={() => openOwnOrBase('analyze')}>
+      onClick={() => {
+        if (basedOn === null) {
+          openSection('improvements');
+        } else {
+          void goToTeam(basedOn, 'improvements');
+        }
+      }}>
       <Sparkles className="shrink-0" />
       <span className={touch ? undefined : '@max-[720px]/page-header:sr-only'}>
         Improve from past chats

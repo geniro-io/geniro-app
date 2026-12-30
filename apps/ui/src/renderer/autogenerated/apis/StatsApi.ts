@@ -24,6 +24,7 @@ import type {
   RestoreTeamVersionDto,
   ScriptTurnsDto,
   TeamFiguresDto,
+  TeamImprovementsDto,
   TeamResultsDto,
   TeamStatsDto,
   TeamVersionReachDto,
@@ -42,6 +43,11 @@ export interface StatsApiReadScriptTurnsRequest {
 
 export interface StatsApiReadTeamFiguresRequest {
     slug: string;
+}
+
+export interface StatsApiReadTeamImprovementsRequest {
+    slug: string;
+    days?: number;
 }
 
 export interface StatsApiReadTeamResultsRequest {
@@ -189,6 +195,55 @@ export class StatsApi extends runtime.BaseAPI {
      */
     async readTeamFigures(requestParameters: StatsApiReadTeamFiguresRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamFiguresDto> {
         const response = await this.readTeamFiguresRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readTeamImprovementsRaw(requestParameters: StatsApiReadTeamImprovementsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamImprovementsDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling readTeamImprovements().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['days'] != null) {
+            queryParameters['days'] = requestParameters['days'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/stats/teams/{slug}/improvements`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readTeamImprovements(requestParameters: StatsApiReadTeamImprovementsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TeamImprovementsDto> {
+        const response = await this.readTeamImprovementsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

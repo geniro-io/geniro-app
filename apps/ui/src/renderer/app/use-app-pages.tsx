@@ -20,6 +20,7 @@ import { parseRoute } from '../routing';
 import type { ScheduledRequest } from '../scheduled/Scheduled';
 import type { SettingsSection } from '../settings/Settings';
 import type { BoardRequest, TaskAddress } from '../tasks/Tasks';
+import type { TeamOpenRequest } from '../teams/screen/teams-screen';
 import { viewOf } from './app-shared';
 
 /** What this device kept and no longer reads. */
@@ -49,8 +50,10 @@ export function useAppPages() {
   >(null);
   const [teamLaunch, setTeamLaunch] = useState<TeamLaunch | null>(null);
   // A library team the chat screen asked the builder to open.
-  const [teamRequest, setTeamRequest] = useState<string | null>(() =>
-    initialRoute?.view === 'teams' ? initialRoute.slug : null,
+  const [teamRequest, setTeamRequest] = useState<TeamOpenRequest | null>(() =>
+    initialRoute?.view === 'teams' && initialRoute.slug !== null
+      ? { slug: initialRoute.slug }
+      : null,
   );
   const [view, setView] = useState<AppView>(() =>
     viewOf(initialRoute?.view ?? 'chats'),

@@ -8,6 +8,7 @@ import { withAnchors } from '../history-anchors';
 import { useKeptUnchanged } from '../keep-unchanged';
 import { LessonsBlock } from '../lessons-block';
 import { DockedRowAnchor } from '../pinned-requests';
+import { quietRowIds } from '../quiet-rows';
 import { restoreReadingPlace } from '../reading-anchor';
 import { keptReadingPlace } from '../reading-places';
 import { RecommendationsBlock } from '../recommendations-block';
@@ -71,7 +72,7 @@ export function useTranscriptEntries({
   threadOpen: ThreadOpeningPart;
   threadActivity: ThreadActivityPart;
 }) {
-  const { active } = screen;
+  const { active, hosted } = screen;
   const {
     setAwayFromSeq,
     aboveTail,
@@ -85,7 +86,6 @@ export function useTranscriptEntries({
     landingHeldRef,
     landingSettledRef,
     openedAtKeptPlaceRef,
-    onReaderMoveRef,
     setAboveTail,
   } = place;
   const { onRowRef } = unsentParts;
@@ -114,9 +114,11 @@ export function useTranscriptEntries({
     transcriptRows,
     verdicts,
     requestWaitsInDock,
+    shownOnCards,
+    callAnswerPairs,
   } = requestCards;
   const { approvalCardFor, requesterOf } = requestCardView;
-  const { threadOpening, durableEntries, openUnfinished } = threadOpen;
+  const { threadOpening, durableEntries, openUnfinished, notSent } = threadOpen;
   const {
     workingAgents,
     daemonOpenCalls,
@@ -198,35 +200,6 @@ export function useTranscriptEntries({
         : items.filter((item) => item.seq > awayFromSeq).length,
     [items, awayFromSeq],
   );
-  const { newMessages, landOnNewMessages, syncShown } = useNewMessagesLine({
-    activeRunId,
-    activeRun,
-    items,
-    transcriptEntries,
-    hasOlder,
-    threadOpening: threadOpening || openUnfinished,
-    active,
-    awayFromTail,
-    catchUp,
-    newestSeq,
-    newestSeqRef,
-    transcriptEndRef,
-    followingRef,
-    shownRef,
-    settlingRef,
-    leavePlaceRef,
-    settleRef,
-    landingHeldRef,
-    landingSettledRef,
-    openedAtKeptPlaceRef,
-    pendingScrollRef,
-    onRowRef,
-    onReaderMoveRef,
-    setAboveTail,
-    letGoOfLanding,
-    onRead: markRunRead,
-    flushReads: flushRunReads,
-  });
   /**
    * The analysis and lessons cards still waiting on the user, docked beside the
    * open requests: an undecided card scrolled away as a request did.
@@ -342,6 +315,60 @@ export function useTranscriptEntries({
   const dockedIds = useKeptUnchanged(
     useMemo(() => new Set(dockCards.map((card) => card.id)), [dockCards]),
   );
+  const notices = hosted?.managerNotices?.notices ?? null;
+  const quietRows = useKeptUnchanged(
+    useMemo(
+      () =>
+        quietRowIds(items, {
+          docked: dockedIds,
+          waitsInDock: requestWaitsInDock,
+          verdicts,
+          shownOnCards,
+          shownOnQuestion: callAnswerPairs.shownOnQuestion,
+          unsent: notSent.unsent,
+          notices,
+        }),
+      [
+        items,
+        dockedIds,
+        requestWaitsInDock,
+        verdicts,
+        shownOnCards,
+        callAnswerPairs.shownOnQuestion,
+        notSent.unsent,
+        notices,
+      ],
+    ),
+  );
+  const { newMessages, landOnNewMessages, syncShown } = useNewMessagesLine({
+    activeRunId,
+    activeRun,
+    items,
+    transcriptEntries,
+    quietRows,
+    hasOlder,
+    threadOpening: threadOpening || openUnfinished,
+    active,
+    awayFromTail,
+    catchUp,
+    newestSeq,
+    newestSeqRef,
+    transcriptEndRef,
+    followingRef,
+    shownRef,
+    settlingRef,
+    leavePlaceRef,
+    settleRef,
+    landingHeldRef,
+    landingSettledRef,
+    openedAtKeptPlaceRef,
+    pendingScrollRef,
+    onRowRef,
+    setAboveTail,
+    letGoOfLanding,
+    onRead: markRunRead,
+    flushReads: flushRunReads,
+  });
   const renderRequestDockCard = useLatestCallback(
     (card: ChatDockCard): React.JSX.Element => {
       if (card.entry === null) {

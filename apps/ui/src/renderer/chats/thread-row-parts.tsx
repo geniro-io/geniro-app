@@ -105,7 +105,11 @@ export function RunStatusGlyph({
 }): React.JSX.Element {
   const meta = RUN_STATUS_META[status];
   return (
-    <span role="img" aria-label={meta.label} title={meta.label}>
+    <span
+      role="img"
+      aria-label={meta.label}
+      title={meta.label}
+      className="flex">
       <RunStatusIcon status={status} className="size-[12px]" />
     </span>
   );

@@ -11247,6 +11247,185 @@ export type ImportMemoriesDtoRowsInnerTypeEnum = typeof ImportMemoriesDtoRowsInn
 /**
  * 
  * @export
+ * @interface ImprovementCost
+ */
+export interface ImprovementCost {
+    /**
+     * all the chats with an accepted pull request ever cost
+     * @type {number}
+     * @memberof ImprovementCost
+     */
+    usd: number;
+    /**
+     * their accepted pull requests
+     * @type {number}
+     * @memberof ImprovementCost
+     */
+    accepted: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementCost
+     */
+    value: number | null;
+    /**
+     * part of the cost is an estimate
+     * @type {boolean}
+     * @memberof ImprovementCost
+     */
+    estimated: boolean;
+    /**
+     * too few to say anything: the figure is not shown
+     * @type {boolean}
+     * @memberof ImprovementCost
+     */
+    few: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementMeasures
+ */
+export interface ImprovementMeasures {
+    /**
+     * pull requests sent back at least once, of those accepted or sent back
+     * @type {ImprovementShare}
+     * @memberof ImprovementMeasures
+     */
+    sentBack: ImprovementShare;
+    /**
+     * completed and skipped stages opened again since, of all of them
+     * @type {ImprovementShare}
+     * @memberof ImprovementMeasures
+     */
+    reopened: ImprovementShare;
+    /**
+     * 
+     * @type {ImprovementCost}
+     * @memberof ImprovementMeasures
+     */
+    cost: ImprovementCost;
+    /**
+     * goals a passed check or the user closed, of the closed ones that had a check
+     * @type {ImprovementShare}
+     * @memberof ImprovementMeasures
+     */
+    proven: ImprovementShare;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementShare
+ */
+export interface ImprovementShare {
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementShare
+     */
+    part: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementShare
+     */
+    whole: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ImprovementShare
+     */
+    value: number | null;
+    /**
+     * too few to say anything: the figure is not shown
+     * @type {boolean}
+     * @memberof ImprovementShare
+     */
+    few: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementWeek
+ */
+export interface ImprovementWeek {
+    /**
+     * pull requests sent back at least once, of those accepted or sent back
+     * @type {ImprovementShare}
+     * @memberof ImprovementWeek
+     */
+    sentBack: ImprovementShare;
+    /**
+     * completed and skipped stages opened again since, of all of them
+     * @type {ImprovementShare}
+     * @memberof ImprovementWeek
+     */
+    reopened: ImprovementShare;
+    /**
+     * 
+     * @type {ImprovementCost}
+     * @memberof ImprovementWeek
+     */
+    cost: ImprovementCost;
+    /**
+     * goals a passed check or the user closed, of the closed ones that had a check
+     * @type {ImprovementShare}
+     * @memberof ImprovementWeek
+     */
+    proven: ImprovementShare;
+    /**
+     * its first day in the period
+     * @type {string}
+     * @memberof ImprovementWeek
+     */
+    week: string;
+    /**
+     * false while the week still runs
+     * @type {boolean}
+     * @memberof ImprovementWeek
+     */
+    over: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface ImprovementWindow
+ */
+export interface ImprovementWindow {
+    /**
+     * pull requests sent back at least once, of those accepted or sent back
+     * @type {ImprovementShare}
+     * @memberof ImprovementWindow
+     */
+    sentBack: ImprovementShare;
+    /**
+     * completed and skipped stages opened again since, of all of them
+     * @type {ImprovementShare}
+     * @memberof ImprovementWindow
+     */
+    reopened: ImprovementShare;
+    /**
+     * 
+     * @type {ImprovementCost}
+     * @memberof ImprovementWindow
+     */
+    cost: ImprovementCost;
+    /**
+     * goals a passed check or the user closed, of the closed ones that had a check
+     * @type {ImprovementShare}
+     * @memberof ImprovementWindow
+     */
+    proven: ImprovementShare;
+    /**
+     * chats started in it
+     * @type {number}
+     * @memberof ImprovementWindow
+     */
+    chats: number;
+}
+/**
+ * 
+ * @export
  * @interface InstructionBlock
  */
 export interface InstructionBlock {
@@ -33031,6 +33210,12 @@ export interface TeamFiguresDto {
      * @memberof TeamFiguresDto
      */
     workedMs: number | null;
+    /**
+     * on the card of its newest analysis, not answered yet
+     * @type {number}
+     * @memberof TeamFiguresDto
+     */
+    waitingSuggestions: number;
 }
 /**
  * 
@@ -33196,6 +33381,308 @@ export interface TeamHealthDto {
      * @memberof TeamHealthDto
      */
     members: Array<MemberHealth>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsApplied
+ */
+export interface TeamImprovementsApplied {
+    /**
+     * YYYY-MM-DD, the daemon’s local day
+     * @type {string}
+     * @memberof TeamImprovementsApplied
+     */
+    day: string;
+    /**
+     * the analyses they came from, newest first, deleted ones last
+     * @type {Array<TeamImprovementsAppliedChatsInner>}
+     * @memberof TeamImprovementsApplied
+     */
+    chats: Array<TeamImprovementsAppliedChatsInner>;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    applied: number;
+    /**
+     * suggestions on the same cards
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    offered: number;
+    /**
+     * filed as tasks beside those
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    tasks: number;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof TeamImprovementsApplied
+     */
+    titles: Array<string>;
+    /**
+     * chats started since the day before it, 30 days at most
+     * @type {ImprovementWindow}
+     * @memberof TeamImprovementsApplied
+     */
+    before: ImprovementWindow;
+    /**
+     * chats started until the next day, 30 days at most
+     * @type {ImprovementWindow}
+     * @memberof TeamImprovementsApplied
+     */
+    after: ImprovementWindow;
+    /**
+     * false when either side has too few chats
+     * @type {boolean}
+     * @memberof TeamImprovementsApplied
+     */
+    enough: boolean;
+    /**
+     * chats started now still count after it
+     * @type {boolean}
+     * @memberof TeamImprovementsApplied
+     */
+    open: boolean;
+    /**
+     * recorded versions of the team the chats after it ran
+     * @type {number}
+     * @memberof TeamImprovementsApplied
+     */
+    versions: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsAppliedChatsInner
+ */
+export interface TeamImprovementsAppliedChatsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsAppliedChatsInner
+     */
+    runId: string;
+    /**
+     * deleted since
+     * @type {boolean}
+     * @memberof TeamImprovementsAppliedChatsInner
+     */
+    gone: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsAppliedChatsInner
+     */
+    archivedAt: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDto
+ */
+export interface TeamImprovementsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDto
+     */
+    slug: string;
+    /**
+     * 
+     * @type {TeamImprovementsDtoBase}
+     * @memberof TeamImprovementsDto
+     */
+    base: TeamImprovementsDtoBase | null;
+    /**
+     * the first day covered, never before the team’s first activity
+     * @type {string}
+     * @memberof TeamImprovementsDto
+     */
+    from: string;
+    /**
+     * the last day covered
+     * @type {string}
+     * @memberof TeamImprovementsDto
+     */
+    to: string;
+    /**
+     * false for a team with no chat at all
+     * @type {boolean}
+     * @memberof TeamImprovementsDto
+     */
+    everRan: boolean;
+    /**
+     * 
+     * @type {ImprovementMeasures}
+     * @memberof TeamImprovementsDto
+     */
+    now: ImprovementMeasures;
+    /**
+     * 
+     * @type {ImprovementMeasures}
+     * @memberof TeamImprovementsDto
+     */
+    previous: ImprovementMeasures | null;
+    /**
+     * 
+     * @type {Array<ImprovementWeek>}
+     * @memberof TeamImprovementsDto
+     */
+    weeks: Array<ImprovementWeek>;
+    /**
+     * 
+     * @type {TeamImprovementsDtoAnalysis}
+     * @memberof TeamImprovementsDto
+     */
+    analysis: TeamImprovementsDtoAnalysis;
+    /**
+     * 
+     * @type {Array<TeamImprovementsDtoSuggestionsInner>}
+     * @memberof TeamImprovementsDto
+     */
+    suggestions: Array<TeamImprovementsDtoSuggestionsInner>;
+    /**
+     * 
+     * @type {TeamImprovementsDtoSince}
+     * @memberof TeamImprovementsDto
+     */
+    since: TeamImprovementsDtoSince;
+    /**
+     * newest first
+     * @type {Array<TeamImprovementsApplied>}
+     * @memberof TeamImprovementsDto
+     */
+    applied: Array<TeamImprovementsApplied>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDtoAnalysis
+ */
+export interface TeamImprovementsDtoAnalysis {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    state: TeamImprovementsDtoAnalysisStateEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    runId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    archivedAt: string | null;
+    /**
+     * chats it was started on
+     * @type {number}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    chats: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoAnalysis
+     */
+    at: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const TeamImprovementsDtoAnalysisStateEnum = {
+    None: 'none',
+    Running: 'running',
+    Waiting: 'waiting',
+    Idle: 'idle'
+} as const;
+export type TeamImprovementsDtoAnalysisStateEnum = typeof TeamImprovementsDtoAnalysisStateEnum[keyof typeof TeamImprovementsDtoAnalysisStateEnum];
+
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDtoBase
+ */
+export interface TeamImprovementsDtoBase {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoBase
+     */
+    slug: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoBase
+     */
+    name: string;
+}
+/**
+ * what the team did after the newest card, or ever
+ * @export
+ * @interface TeamImprovementsDtoSince
+ */
+export interface TeamImprovementsDtoSince {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSince
+     */
+    at: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamImprovementsDtoSince
+     */
+    chats: number;
+    /**
+     * their pull requests sent back
+     * @type {number}
+     * @memberof TeamImprovementsDtoSince
+     */
+    sentBack: number;
+}
+/**
+ * 
+ * @export
+ * @interface TeamImprovementsDtoSuggestionsInner
+ */
+export interface TeamImprovementsDtoSuggestionsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    itemId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    target: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamImprovementsDtoSuggestionsInner
+     */
+    expected: string | null;
 }
 /**
  * 

@@ -31,7 +31,7 @@ async function drawn(at?: string): Promise<HTMLElement> {
   const root = createRoot(host);
   roots.push(root);
   await act(async () => {
-    root.render(<NewMessagesDivider from={1} at={at} />);
+    root.render(<NewMessagesDivider at={at} />);
   });
   return host.querySelector<HTMLElement>('[data-slot="new-messages-divider"]')!;
 }

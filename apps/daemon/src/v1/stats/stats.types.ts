@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   ChatTotalsWireSchema,
+  type GoalClosedBy,
   type GoalStatus,
   MEMBER_VERDICTS,
   type MemberVerdict,
@@ -228,6 +229,9 @@ export interface GoalLedgerRow {
   memberId?: string | null;
   /** Its check did not hold at the end of the run's last turn. */
   unprovenAtTurnEnd?: boolean | null;
+  closedBy?: GoalClosedBy | null;
+  /** When it first had a check. */
+  checkSince?: Date | null;
 }
 
 /** A run's recorded thread outcome as the ledger keeps it. */
@@ -1845,9 +1849,141 @@ export const TeamFiguresWireSchema = TeamStatsWireSchema.pick({
   runs: true,
   costUsd: true,
   workedMs: true,
+}).extend({
+  waitingSuggestions: z
+    .number()
+    .describe('on the card of its newest analysis, not answered yet'),
 });
 // No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
 export type TeamFiguresWire = z.infer<typeof TeamFiguresWireSchema>;
+
+const FewSchema = z
+  .boolean()
+  .describe('too few to say anything: the figure is not shown');
+
+export const ImprovementShareSchema = z
+  .object({
+    part: z.number(),
+    whole: z.number(),
+    value: z.number().nullable().describe('part of whole; null with none'),
+    few: FewSchema,
+  })
+  .meta({ id: 'ImprovementShare' });
+export type ImprovementShareWire = z.infer<typeof ImprovementShareSchema>;
+
+export const ImprovementCostSchema = z
+  .object({
+    usd: z
+      .number()
+      .describe('all the chats with an accepted pull request ever cost'),
+    accepted: z.number().describe('their accepted pull requests'),
+    value: z.number().nullable().describe('a pull request; null with none'),
+    estimated: z.boolean().describe('part of the cost is an estimate'),
+    few: FewSchema,
+  })
+  .meta({ id: 'ImprovementCost' });
+export type ImprovementCostWire = z.infer<typeof ImprovementCostSchema>;
+
+/** How a team's work goes: every figure over what the ledgers recorded, none an agent's own claim. */
+export const ImprovementMeasuresSchema = z
+  .object({
+    sentBack: ImprovementShareSchema.describe(
+      'pull requests sent back at least once, of those accepted or sent back',
+    ),
+    reopened: ImprovementShareSchema.describe(
+      'completed and skipped stages opened again since, of all of them',
+    ),
+    cost: ImprovementCostSchema,
+    proven: ImprovementShareSchema.describe(
+      'goals a passed check or the user closed, of the closed ones that had a check',
+    ),
+  })
+  .meta({ id: 'ImprovementMeasures' });
+export type ImprovementMeasuresWire = z.infer<typeof ImprovementMeasuresSchema>;
+
+const ImprovementWindowSchema = ImprovementMeasuresSchema.extend({
+  chats: z.number().describe('chats started in it'),
+}).meta({ id: 'ImprovementWindow' });
+
+const ChatRefSchema = z.object({
+  runId: z.string(),
+  gone: z.boolean().describe('deleted since'),
+  archivedAt: z.string().nullable(),
+});
+
+export const TeamImprovementsAppliedSchema = z
+  .object({
+    day: PeriodDaySchema,
+    chats: z
+      .array(ChatRefSchema)
+      .describe('the analyses they came from, newest first, deleted ones last'),
+    applied: z.number(),
+    offered: z.number().describe('suggestions on the same cards'),
+    tasks: z.number().describe('filed as tasks beside those'),
+    titles: z.array(z.string()),
+    before: ImprovementWindowSchema.describe(
+      'chats started since the day before it, 30 days at most',
+    ),
+    after: ImprovementWindowSchema.describe(
+      'chats started until the next day, 30 days at most',
+    ),
+    enough: z.boolean().describe('false when either side has too few chats'),
+    open: z.boolean().describe('chats started now still count after it'),
+    versions: z
+      .number()
+      .describe('recorded versions of the team the chats after it ran'),
+  })
+  .meta({ id: 'TeamImprovementsApplied' });
+export type TeamImprovementsAppliedWire = z.infer<
+  typeof TeamImprovementsAppliedSchema
+>;
+
+/** One team's Improvements page: how the work goes, what is suggested and what was applied. */
+export const TeamImprovementsWireSchema = z.object({
+  slug: z.string(),
+  base: z
+    .object({ slug: z.string(), name: z.string() })
+    .nullable()
+    .describe('the team it is based on, whose analyses it follows'),
+  from: TeamResultsWireSchema.shape.from,
+  to: TeamResultsWireSchema.shape.to,
+  everRan: TeamResultsWireSchema.shape.everRan,
+  now: ImprovementMeasuresSchema,
+  previous: ImprovementMeasuresSchema.nullable().describe(
+    'the period of the same length before it; null over the whole history and where the team was not there for all of it',
+  ),
+  weeks: z.array(
+    ImprovementMeasuresSchema.extend({
+      week: PeriodDaySchema.describe('its first day in the period'),
+      over: z.boolean().describe('false while the week still runs'),
+    }).meta({ id: 'ImprovementWeek' }),
+  ),
+  analysis: z.object({
+    state: z.enum(['none', 'running', 'waiting', 'idle']),
+    runId: z.string().nullable().describe('the newest one that still exists'),
+    archivedAt: z.string().nullable(),
+    chats: z.number().describe('chats it was started on'),
+    at: z.string().nullable().describe('when it filed its card'),
+  }),
+  suggestions: z.array(
+    z.object({
+      itemId: z.string(),
+      title: z.string(),
+      target: z.string(),
+      expected: z.string().nullable(),
+    }),
+  ),
+  since: z
+    .object({
+      at: z.string().nullable(),
+      chats: z.number(),
+      sentBack: z.number().describe('their pull requests sent back'),
+    })
+    .describe('what the team did after the newest card, or ever'),
+  applied: z.array(TeamImprovementsAppliedSchema).describe('newest first'),
+});
+// No `.meta({ id })`: a response DTO root (see UsageStatsWireSchema).
+export type TeamImprovementsWire = z.infer<typeof TeamImprovementsWireSchema>;
 
 /** What restoring a version changes beside its own team. */
 export const TeamVersionReachSchema = z.object({

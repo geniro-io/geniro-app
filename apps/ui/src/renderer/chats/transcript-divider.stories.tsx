@@ -54,7 +54,7 @@ export const NewMessages: Story = {
     <div className="flex flex-col gap-2.5">
       <Block>Team activity · 1 call</Block>
       <div className="flex flex-col gap-2.5">
-        <NewMessagesDivider from={1} />
+        <NewMessagesDivider />
         <Block>Team activity · 2 calls</Block>
       </div>
     </div>
@@ -65,7 +65,7 @@ export const NewMessagesWithoutRoom: Story = {
   render: () => (
     <div className="flex flex-col gap-2.5">
       <Block>Read on the phone</Block>
-      <NewMessagesDivider />
+      <NewMessagesDivider flat />
       <Block>Not read yet</Block>
     </div>
   ),
@@ -79,7 +79,7 @@ export const NewMessagesOnPhone: Story = {
     <div className="flex flex-col gap-2.5">
       <Block>Team activity · 1 call</Block>
       <div className="flex flex-col gap-2.5">
-        <NewMessagesDivider from={1} at="2025-12-24T14:07:00.000Z" />
+        <NewMessagesDivider at="2025-12-24T14:07:00.000Z" />
         <Block>Team activity · 2 calls</Block>
       </div>
     </div>

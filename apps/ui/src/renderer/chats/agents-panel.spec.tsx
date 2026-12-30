@@ -4008,7 +4008,7 @@ describe('ThreadPullRequestsSection — a thread whose pull requests are all fin
   });
   const toggle = (el: HTMLElement): HTMLButtonElement =>
     [...el.querySelectorAll('button')].find((button) =>
-      button.textContent?.startsWith('Merged & closed'),
+      button.textContent?.startsWith('Merged ·'),
     )!;
 
   it('keeps the settled fold shut until it is pressed, even with nothing else to list', () => {

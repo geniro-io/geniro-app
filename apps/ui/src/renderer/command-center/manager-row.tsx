@@ -128,6 +128,15 @@ export function ManagerRow({
   );
 }
 
+/** What follows the word a sentence starts with; null for a sentence that does not say it. */
+export function afterWord(word: string, text: string | null): string | null {
+  return text !== null &&
+    text.toLowerCase().startsWith(word.toLowerCase()) &&
+    !/^[\p{L}\p{N}]/u.test(text.slice(word.length))
+    ? text.slice(word.length)
+    : null;
+}
+
 /** A row's second line: the word for its state, then one sentence, which never says the word again. */
 export function NeedWords({
   word,
@@ -136,18 +145,11 @@ export function NeedWords({
   word: string;
   text: string | null;
 }): React.JSX.Element {
-  const repeats =
-    text !== null &&
-    text.toLowerCase().startsWith(word.toLowerCase()) &&
-    !/^[\p{L}\p{N}]/u.test(text.slice(word.length));
   return (
     <span data-slot="need-words">
       <b className="font-semibold text-foreground">{word}</b>
-      {repeats ? (
-        text.slice(word.length)
-      ) : text === null || text === '' ? null : (
-        <> · {text}</>
-      )}
+      {afterWord(word, text) ??
+        (text === null || text === '' ? null : <> · {text}</>)}
     </span>
   );
 }

@@ -3,6 +3,7 @@ import { useContext, useState } from 'react';
 import { ErrorText } from '../components/error-text';
 import { Button } from '../components/ui/button';
 import { RowText } from '../components/ui/row';
+import { cn } from '../components/ui/utils';
 import { useSecondNow } from '../components/use-second-tick';
 import { waitedFor } from './agent-standing';
 import { CallMessageChannelContext } from './call-message-box';
@@ -23,11 +24,13 @@ export function StalledCallStrip({
   calleeMemberId,
   callee,
   stall,
+  className,
 }: {
   callId: string;
   calleeMemberId: string | null;
   callee: string;
   stall: CallStall;
+  className?: string;
 }): React.JSX.Element {
   const now = useSecondNow(true);
   const channel = useContext(CallMessageChannelContext);
@@ -55,12 +58,16 @@ export function StalledCallStrip({
   return (
     <div
       data-slot="stalled-call"
-      className="flex min-w-0 flex-col gap-[4px] px-[12px] pb-[8px] text-[12px]">
+      className={cn(
+        'flex min-w-0 flex-col gap-[4px] px-[12px] pb-[8px] text-[12px]',
+        className,
+      )}>
       <div className="flex min-w-0 items-center gap-[8px] max-sm:flex-wrap">
         <RowText
           data-slot="stalled-call-words"
           title={words}
-          className="min-w-0 flex-1 text-attention tabular-nums max-sm:basis-full">
+          wrapOnPhone
+          className="min-w-0 flex-1 text-attention tabular-nums max-sm:line-clamp-3 max-sm:basis-full">
           {words}
         </RowText>
         {channel === null || calleeMemberId === null ? null : (

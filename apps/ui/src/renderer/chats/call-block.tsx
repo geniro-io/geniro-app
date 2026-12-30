@@ -522,8 +522,8 @@ function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
 }
 
 /**
- * A call's message field with its figures under it, shared by the card's open
- * row and the whole-conversation popup. The figures stay when there is no field.
+ * A call's message field, shared by the card's open row, whose figures stand
+ * under it and stay when there is no field, and the whole-conversation popup.
  */
 function CallMessageFooter({
   block,
@@ -536,7 +536,7 @@ function CallMessageFooter({
   callee: string;
   caller: string | null;
   calleeAgent: string | null;
-  figures: React.ReactNode;
+  figures?: React.ReactNode;
 }): React.JSX.Element {
   if (block.calleeMemberId === null) {
     return <>{figures}</>;
@@ -550,70 +550,9 @@ function CallMessageFooter({
       calleeAgent={calleeAgent}
       caller={caller}
       running={block.status === 'running'}
+      turnOver={block.waiting !== undefined}
       stoppable={block.status === 'running' && block.stalled === null}
       figures={figures}
-    />
-  );
-}
-
-/**
- * The foot of a call's conversation: the message box for its callee, and the
- * tool count and figures. One component for the card and the agent's popup, so
- * the two never state a call differently.
- */
-function CallFooterRow({
-  block,
-  callee,
-  caller,
-  calleeAgent,
-  readings,
-  className,
-}: {
-  block: CallBlockEntry;
-  callee: string;
-  caller: string | null;
-  calleeAgent: string | null;
-  readings: CallReadings;
-  className?: string;
-}): React.JSX.Element {
-  const failed = block.status === 'failed';
-  const figures = readings.hasFigures ? readings.figures('call-footer') : null;
-  const line =
-    readings.toolCount === 0 && figures === null && !failed ? null : (
-      <div
-        data-slot="block-footer"
-        className={cn(
-          'flex min-w-0 items-center gap-[12px] whitespace-nowrap type-meta text-hint tabular-nums',
-          className,
-        )}>
-        {failed ? <span>finished with an error</span> : null}
-        {readings.toolCount === 0 ? null : (
-          <span
-            data-slot="block-footer-count"
-            title={
-              readings.toolCountIsConversation
-                ? `Every tool ${callee} has run in this conversation, its helpers' not included`
-                : undefined
-            }>
-            {readings.toolCount} tool{readings.toolCount === 1 ? '' : 's'}
-          </span>
-        )}
-        {figures === null ? null : (
-          <span
-            data-slot="call-footer-figures"
-            className="ml-auto flex items-center gap-[12px]">
-            {figures}
-          </span>
-        )}
-      </div>
-    );
-  return (
-    <CallMessageFooter
-      block={block}
-      callee={callee}
-      caller={caller}
-      calleeAgent={calleeAgent}
-      figures={line}
     />
   );
 }
@@ -631,27 +570,60 @@ function callPartiesOf(
   };
 }
 
-/** {@link CallFooterRow} for a call drawn outside its card: the agent's popup. */
+/**
+ * The foot of a call's conversation popup, laid out as a thread's: a shelf with
+ * what the conversation has running (`work`) and its figures, then the message
+ * box for the callee. A phone's one line leaves the time to the popup's head,
+ * which states it too.
+ */
 export function CallConversationFooter({
   block,
   nodes,
-  className,
+  work = null,
 }: {
   block: CallBlockEntry;
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
-  className?: string;
+  work?: React.ReactNode;
 }): React.JSX.Element {
   const { callee, caller } = callPartiesOf(block, nodes);
   const readings = useCallReadings(block, callee);
+  const failed = block.status === 'failed';
+  const counted = readings.toolCount > 0 || readings.hasFigures || failed;
   return (
-    <CallFooterRow
-      block={block}
-      callee={callee}
-      caller={caller}
-      calleeAgent={calleeAgentOf(block, nodes)}
-      readings={readings}
-      className={className}
-    />
+    <>
+      {!counted && work === null ? null : (
+        <div
+          data-slot="call-conversation-shelf"
+          className="flex min-h-[24px] min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[6px] max-sm:has-[>[data-slot=block-footer]:only-child>[data-slot=call-footer-worked]:only-child]:hidden">
+          {work}
+          {counted ? (
+            <div
+              data-slot="block-footer"
+              className="ml-auto flex min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[4px] whitespace-nowrap type-meta text-hint tabular-nums max-sm:[&>[data-slot=call-footer-worked]]:hidden">
+              {failed ? <span>finished with an error</span> : null}
+              {readings.toolCount === 0 ? null : (
+                <span
+                  data-slot="block-footer-count"
+                  title={
+                    readings.toolCountIsConversation
+                      ? `Every tool ${callee} has run in this conversation, its helpers' not included`
+                      : undefined
+                  }>
+                  {readings.toolCount} tool{readings.toolCount === 1 ? '' : 's'}
+                </span>
+              )}
+              {readings.hasFigures ? readings.figures('call-footer') : null}
+            </div>
+          ) : null}
+        </div>
+      )}
+      <CallMessageFooter
+        block={block}
+        callee={callee}
+        caller={caller}
+        calleeAgent={calleeAgentOf(block, nodes)}
+      />
+    </>
   );
 }
 

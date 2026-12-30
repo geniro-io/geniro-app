@@ -1,10 +1,11 @@
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, Square } from 'lucide-react';
 import { type ComponentProps, createContext, use } from 'react';
 
 import { SplitButton } from '../components/split-button';
 import { useCardLayout } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
 /**
@@ -91,4 +92,11 @@ export function QueueButton(
       />
     </span>
   );
+}
+
+/** The composer's Stop, at the end of its press row: a red square on its soft ground. */
+export const STOP_BUTTON_CLASS = `size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive ${PHONE_TOUCH_REACH_CLASS}`;
+
+export function StopGlyph(): React.JSX.Element {
+  return <Square className="size-[12px] shrink-0 fill-current" />;
 }

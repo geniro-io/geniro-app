@@ -944,16 +944,29 @@ describe('Stop call on a working call', () => {
     const stop = container.querySelector<HTMLButtonElement>(
       '[data-slot="call-stop"]',
     );
-    expect(stop?.textContent).toBe('Stop call');
+    expect(stop?.getAttribute('aria-label')).toBe('Stop call');
     act(() => stop!.click());
     const confirm = [
       ...document.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent === 'Stop call' && button !== stop);
+    ].find((button) => button.textContent === 'Stop call');
     await act(async () => {
       confirm!.click();
       await Promise.resolve();
     });
     expect(settleStall).toHaveBeenCalledWith(TARGET, 'stop');
+  });
+
+  it('says a message reaches a callee whose turn is over at once', () => {
+    render(
+      <Harness
+        block={{ ...blockOf(), waiting: { monitors: ['CI'], since: 'now' } }}
+        send={() => Promise.resolve()}
+      />,
+    );
+    openBox();
+    expect(
+      container.querySelector('[data-slot="call-message-hint"]')?.textContent,
+    ).toBe('Reaches Poet at once — its answer still goes to Orchestrator');
   });
 });
 

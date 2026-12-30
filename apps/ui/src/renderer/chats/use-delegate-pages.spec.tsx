@@ -87,7 +87,7 @@ function Harness({
   const pageSizeRef = useRef(pageSize);
   const { delegateConversations } = useDelegatePages({
     runIdRef,
-    api,
+    api: { ...api, readLocalImageSizes: () => Promise.resolve({ images: [] }) },
     pageSizeRef,
     commitRows: setAnchors,
   });

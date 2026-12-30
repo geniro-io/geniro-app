@@ -36,6 +36,7 @@ import {
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
 import { KEPT_AS_REPORT } from '../../v1/agents/utils/keep-as-report';
+import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
 import { pullRequestOutcomeKey } from '../../v1/agents/utils/pull-request-capture';
 import { STAGE_REMINDER_ROW } from '../../v1/agents/utils/thread-answer';
 import {
@@ -209,6 +210,7 @@ export const STAND_SCENARIO_NAMES = [
   'crowded-threads',
   'pinned-cards',
   'question-above-page',
+  'tall-cards',
   'artifact-looks',
   'file-links',
   'long-lists',
@@ -503,6 +505,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'saved-agents': writeSavedAgents,
   'pinned-cards': writePinnedCards,
   'question-above-page': writeQuestionAbovePage,
+  'tall-cards': writeTallCards,
   'artifact-looks': writeArtifactLooks,
   'file-links': writeFileLinks,
   'long-lists': writeLongLists,
@@ -3940,6 +3943,94 @@ function writeQuestionAbovePage(em: EntityManager, cwd: string): void {
 
 /** More rows than the largest transcript page a phone reads (250). */
 const QUESTION_TAIL_STEPS = 150;
+
+/**
+ * Three chats whose waiting card is taller than a phone's screen, each under a
+ * conversation that scrolls too: a question with pictures and two more after
+ * it, a long question and a long plan, all answerable after a boot.
+ */
+function writeTallCards(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  const history = Array.from({ length: 12 }, (_, index) => [
+    say(`Check screen ${index + 1}.`),
+    reply(`Screen ${index + 1} is clean.`),
+  ]).flat();
+  const writeTall = (
+    id: string,
+    title: string,
+    card: SeedItem,
+    pendingQuestion: string | null | undefined,
+  ): void =>
+    writeChat(em, {
+      id,
+      title,
+      minutesAgo: 2,
+      cwd,
+      items: [...history, card],
+      extra: { pendingQuestion },
+    });
+  const ask = (id: string, title: string, questions: HostQuestion[]): void => {
+    const requestId = fixtureId(`${id}-question`);
+    writeTall(
+      id,
+      title,
+      questionCardItem(requestId, questions),
+      waitingQuestionExtra(requestId, questions).pendingQuestion,
+    );
+  };
+  const pictures = join(
+    userDataDir,
+    'attachments',
+    fixtureId('stand-tall-pictures'),
+  );
+  const picture = (name: string): string =>
+    `![${name}](${writeScreenshotFile(pictures, `${name}.png`)})`;
+  const options = ['Compact', 'Roomy', 'As it is now'].map((label) => ({
+    label,
+    description:
+      'The list keeps one row a team, and a project shows only what differs in it.',
+  }));
+  ask('stand-tall-pictures', 'Tall question with pictures', [
+    {
+      header: 'Layout',
+      question: `Which layout should the team page take?\n\n${picture('compact')}\n\n${picture('roomy')}`,
+      options,
+    },
+    { header: 'Name', question: 'How should it be called?', options },
+    { header: 'Order', question: 'What goes first?', options },
+  ]);
+  const points = Array.from(
+    { length: 6 },
+    (_, index) =>
+      `Point ${index + 1}. The checkout keeps the cart for a day, so what is chosen here decides what a returning customer sees first.`,
+  );
+  ask('stand-tall-words', 'Tall question of words', [
+    {
+      header: 'Checkout',
+      question: ['Which plan should the checkout follow?', ...points].join(
+        '\n\n',
+      ),
+      options,
+    },
+  ]);
+  const plan = {
+    title: 'Move the checkout to one page',
+    steps: Array.from({ length: 14 }, (_, index) => ({
+      title: `Move part ${index + 1} of the checkout`,
+      detail: 'Keep the old address working and the totals the same.',
+    })),
+  };
+  const planId = fixtureId('stand-tall-plan-request');
+  writeTall(
+    'stand-tall-plan',
+    'Tall plan',
+    approvalRequest(planId, HOST_PLAN_TOOL, plan),
+    serializePendingQuestion({ kind: 'plan', requestId: planId, ...plan }),
+  );
+}
 
 /** The release card's knowledge document beside one repository instruction. */
 function pinnedRecommendations(): SeedItem {

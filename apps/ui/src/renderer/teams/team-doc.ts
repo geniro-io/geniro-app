@@ -22,9 +22,6 @@ export function normalizedTeam(team: Team): Team {
   return {
     name: team.name.trim() || 'team',
     ...(description ? { description } : {}),
-    ...(team.maxActiveTurns !== undefined
-      ? { maxActiveTurns: team.maxActiveTurns }
-      : {}),
     members: team.members,
     triggers: team.triggers,
     instructionBlocks: team.instructionBlocks,

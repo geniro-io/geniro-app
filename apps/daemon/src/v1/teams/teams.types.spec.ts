@@ -252,24 +252,6 @@ describe('Team.triggers', () => {
   });
 });
 
-describe('Team.maxActiveTurns', () => {
-  const parseWith = (
-    maxActiveTurns: unknown,
-  ): ReturnType<typeof TeamSchema.safeParse> => parse({ maxActiveTurns });
-
-  it('accepts a whole number of one or more, and its absence', () => {
-    expect(parseWith(1).success).toBe(true);
-    expect(parseWith(64).success).toBe(true);
-    expect(parseWith(undefined).success).toBe(true);
-  });
-
-  it('refuses zero, a negative and a fraction', () => {
-    expect(parseWith(0).success).toBe(false);
-    expect(parseWith(-2).success).toBe(false);
-    expect(parseWith(2.5).success).toBe(false);
-  });
-});
-
 describe('Team.stages', () => {
   const stage = (
     over: Record<string, unknown> = {},

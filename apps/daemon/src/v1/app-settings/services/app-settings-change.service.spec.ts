@@ -34,6 +34,7 @@ const settings: AppSettingsValues = {
     agentTrailer: false,
   },
   keptSessionLimit: null,
+  agentsAtOnce: null,
 };
 
 function setUp(): {

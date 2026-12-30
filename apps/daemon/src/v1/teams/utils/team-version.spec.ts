@@ -6,6 +6,7 @@ import {
   canonicalGraphJson,
   canonicalGraphOf,
   canonicalGraphYaml,
+  type CanonicalTeam,
   isLegacyCanonical,
   legacyCanonicalJson,
   legacyGraphVersionOf,
@@ -21,7 +22,6 @@ const base: Team = teamOf(
   {
     name: 'Dev Team',
     description: 'Builds things',
-    maxActiveTurns: 3,
     instructionBlocks: [
       { id: 'style', title: 'Style', text: 'Be brief', audience: 'everyone' },
       { id: 'review', title: 'Review', text: 'Check diffs', audience: ['dev'] },
@@ -33,6 +33,12 @@ const stages: NonNullable<Team['stages']> = [
   { id: 'build', title: 'Build', goal: 'It compiles', next: ['ship'] },
   { id: 'ship', title: 'Ship', goal: 'It is released' },
 ];
+
+/** A row recorded while a team held a limit of its own. */
+const CAPPED_ROW = canonicalGraphJson({
+  ...canonicalGraphOf(base),
+  maxActiveTurns: 3,
+} as unknown as CanonicalTeam);
 
 function edit(change: (team: Team) => Team): string {
   return teamVersionOf(change(structuredClone(base)));
@@ -73,7 +79,7 @@ describe('teamVersionOf', () => {
 
     expect(json).not.toContain('stages');
     expect(JSON.parse(json)).toEqual({
-      maxActiveTurns: 3,
+      maxActiveTurns: null,
       mode: 'lead',
       members: base.members,
       triggers: base.triggers,
@@ -183,8 +189,6 @@ describe('teamVersionOf', () => {
       'the block order',
       (t) => ({ ...t, instructionBlocks: [...t.instructionBlocks].reverse() }),
     ],
-    ['maxActiveTurns', (t) => ({ ...t, maxActiveTurns: 4 })],
-    ['maxActiveTurns removed', (t) => ({ ...t, maxActiveTurns: undefined })],
   ])('changes the id on %s', (_what, change) => {
     expect(edit(change)).not.toBe(teamVersionOf(base));
   });
@@ -198,10 +202,8 @@ describe('canonicalGraphOf', () => {
     expect(json).toContain('Plan the work');
   });
 
-  it('records an omitted cap as null', () => {
-    expect(
-      canonicalGraphOf({ ...base, maxActiveTurns: undefined }).maxActiveTurns,
-    ).toBeNull();
+  it('keeps the cap as a constant null, so a version recorded without a limit keeps its hash', () => {
+    expect(canonicalGraphOf(base).maxActiveTurns).toBeNull();
   });
 });
 
@@ -304,23 +306,18 @@ describe('teamOfCanonical', () => {
     expect(teamVersionOf(back!)).toBe(teamVersionOf(staged));
   });
 
-  it('keeps the cap, and omits it when the row recorded none', () => {
-    const capped = teamOfCanonical(canonicalGraphJson(canonicalGraphOf(base)));
-    const uncapped = teamOfCanonical(
-      canonicalGraphJson(
-        canonicalGraphOf({ ...base, maxActiveTurns: undefined }),
-      ),
-    );
+  it('reads a row recorded with a limit as a team without one', () => {
+    const back = teamOfCanonical(CAPPED_ROW)!;
 
-    expect(capped!.maxActiveTurns).toBe(3);
-    expect(uncapped!.maxActiveTurns).toBeUndefined();
+    expect(back).not.toHaveProperty('maxActiveTurns');
+    expect(teamVersionOf(back)).toBe(teamVersionOf(base));
   });
 
   it('reads a row recorded while teams were node graphs as a converted team', () => {
     const team = teamOfCanonical(LEGACY_CANONICAL_JSON)!;
 
     expect(team).not.toHaveProperty('mode');
-    expect(team.maxActiveTurns).toBe(2);
+    expect(team).not.toHaveProperty('maxActiveTurns');
     expect(team.members).toEqual([
       member('dev', { agent: 'codex', approval: 'ask' }),
       member('lead', {
@@ -344,10 +341,8 @@ describe('teamOfCanonical', () => {
 });
 
 describe('canonicalGraphYaml', () => {
-  it('prints the cap, members, triggers and blocks in the file’s field order, without the name or description', () => {
-    const yaml = canonicalGraphYaml(
-      canonicalGraphJson(canonicalGraphOf(base)),
-    )!;
+  it('prints the recorded limit, members, triggers and blocks in the file’s field order, without the name or description', () => {
+    const yaml = canonicalGraphYaml(CAPPED_ROW)!;
 
     expect(yaml.startsWith('maxActiveTurns: 3\nmembers:\n')).toBe(true);
     expect(yaml).toContain('  - id: lead\n    name: Lead\n');

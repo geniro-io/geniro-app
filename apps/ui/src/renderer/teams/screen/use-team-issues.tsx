@@ -89,12 +89,19 @@ export function useTeamIssues({
       issues.length > 0 || fixable === undefined
         ? undefined
         : memberFixes.fixOf(fixable);
-    const words = fix === undefined ? 'Needs setup' : fix.label;
+    const signsIn = fix?.signsIn === true;
+    const words =
+      fixable === undefined || fix === undefined
+        ? 'Needs setup'
+        : signsIn
+          ? fixable.message
+          : fix.label;
     return {
       words,
       label: `${words} for ${label}`,
       blocking,
-      onFix: fix?.run ?? (() => openMember(member.id)),
+      onFix:
+        fix === undefined || signsIn ? () => openMember(member.id) : fix.run,
     };
   };
   const warningStageIds = new Set(

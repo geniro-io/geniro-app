@@ -414,6 +414,21 @@ describe('readSettings', () => {
     }
   });
 
+  it('sets no limit of agents working at once by default, keeps a stored one, and a bad one costs only that key', () => {
+    expect(readSettings().agentsAtOnce).toBeNull();
+
+    writeRaw({ agentsAtOnce: 1 });
+    expect(readSettings().agentsAtOnce).toBe(1);
+
+    for (const agentsAtOnce of [0, 65, 2.5, '3']) {
+      writeRaw({ agentsAtOnce, onboardingComplete: true });
+
+      const settings = readSettings();
+      expect(settings.agentsAtOnce).toBeNull();
+      expect(settings.onboardingComplete).toBe(true);
+    }
+  });
+
   it('an idle window outside 5–180 whole minutes costs only that key', () => {
     for (const keptSessionIdleMinutes of [4, 181, 12.5, '30']) {
       writeRaw({ keptSessionIdleMinutes, onboardingComplete: true });

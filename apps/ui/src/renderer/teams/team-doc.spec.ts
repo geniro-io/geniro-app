@@ -87,7 +87,7 @@ describe('normalizedTeam / teamSnapshot', () => {
   });
 
   it('serializes equal teams alike, whatever order their fields came in', () => {
-    const { members, ...rest } = team({ description: 'd', maxActiveTurns: 2 });
+    const { members, ...rest } = team({ description: 'd', lessons: 'off' });
     expect(teamSnapshot({ members, ...rest })).toBe(
       teamSnapshot({ ...rest, members }),
     );

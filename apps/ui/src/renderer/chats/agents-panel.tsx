@@ -2283,7 +2283,8 @@ export function AgentConnections({
   const listing = mcpByScope.get(mcpScopeKey(scope));
   return (
     <McpDialogButton
-      title={`Connections — ${agent.name}`}
+      title="Connections"
+      whose={agent.name}
       variant="none"
       open={open}
       onOpenChange={(next) => {

@@ -137,9 +137,16 @@ if [ -L "$target/current" ]; then
   previous=$(readlink "$target/current")
 fi
 own_id=$([ -n "$previous" ] && answering || true)
-if ! data_before=$(as_user "$next/bin/geniro" data-version 2>/dev/null); then
-  data_before=unknown
-fi
+# How far the data is, by the new version or, where that one does not run at all, by the one before.
+data_version() {
+  for package in "$next" "$previous"; do
+    if [ -n "$package" ] && as_user "$package/bin/geniro" data-version 2>/dev/null; then
+      return 0
+    fi
+  done
+  echo unknown
+}
+data_before=$(data_version)
 
 if [ -n "$previous" ] && [ -e "$unit" ]; then
   as_root cp "$unit" "$target/service.before"
@@ -155,7 +162,8 @@ undo() {
     exit 1
   fi
   as_root systemctl stop geniro || true
-  if ! data_now=$(as_user "$next/bin/geniro" data-version 2>/dev/null) || [ "$data_before" = unknown ] || [ "$data_now" != "$data_before" ]; then
+  data_now=$(data_version)
+  if [ "$data_before" = unknown ] || [ "$data_now" != "$data_before" ]; then
     as_root systemctl start geniro || true
     echo "It had already brought your data up to date, so the version before was NOT started on it." >&2
     echo "The new one goes on trying to start. The version before is kept in $previous." >&2

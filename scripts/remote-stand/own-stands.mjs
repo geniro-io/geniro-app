@@ -17,8 +17,8 @@ const STAND = join(import.meta.dirname, 'remote-stand.mjs');
 const WAIT_MS = 180_000;
 const run = promisify(execFile);
 
-export async function until(what, read) {
-  for (const end = Date.now() + WAIT_MS; ;) {
+export async function until(what, read, withinMs = WAIT_MS) {
+  for (const end = Date.now() + withinMs; ;) {
     const answer = await read();
     if (answer) {
       return answer;

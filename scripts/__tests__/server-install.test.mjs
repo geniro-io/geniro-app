@@ -49,7 +49,8 @@ esac`,
 };
 
 /** The `geniro` of a package: it speaks for the service that runs, whichever package that came from. */
-const GENIRO = `case "$1" in
+const GENIRO = `[ "$(cat "$(dirname "$0")/../behaviour")" != dead ] || exit 1
+case "$1" in
   data-version) cat "$MACHINE/data" ;;
   connect)
     [ ! -e "$MACHINE/no-way-in" ] || { echo "sshd refuses keys" >&2; exit 1; }
@@ -207,7 +208,7 @@ describe('installing Geniro on a server', () => {
     assert.equal(box.kept(), 1);
   });
 
-  for (const behaviour of ['sick', 'nameless', 'stranger']) {
+  for (const behaviour of ['sick', 'dead', 'nameless', 'stranger']) {
     it(`puts the version before back when the new one is ${behaviour} and changed no data`, () => {
       const box = machine();
       box.install('1.0.0', 'healthy');

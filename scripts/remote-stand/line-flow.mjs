@@ -284,10 +284,14 @@ async function scenario([server]) {
   step('one that does not start gives way to the one before, and says so');
   await publishAs(there, '9.9.9', { isBroken: true });
   assert.equal((await update('9.9.9')).state, 'running');
-  const failed = await until('the update to fail', async () => {
-    const said = await update('9.9.9').catch(() => null);
-    return said?.state === 'failed' && said;
-  });
+  const failed = await until(
+    'the update to fail',
+    async () => {
+      const said = await update('9.9.9').catch(() => null);
+      return said?.state === 'failed' && said;
+    },
+    6 * 60_000,
+  );
   console.log(`    ${failed.problem}`);
   assert.match(failed.problem, /The version before runs again/);
   assert.equal((await running()).identity.version, '9.9.8');

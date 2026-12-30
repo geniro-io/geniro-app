@@ -4,7 +4,7 @@ import { ON_YOUR_MAC } from '../remote/on-your-mac';
 export function OnYourMacValue({
   value,
 }: {
-  value?: string;
+  value?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <span

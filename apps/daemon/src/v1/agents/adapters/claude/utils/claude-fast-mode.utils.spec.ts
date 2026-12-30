@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { CLAUDE_FAST_MODE_PARAMETER_ID } from '../claude.const';
 import {
+  chosenFastMode,
   fastModeParameter,
   isFastModeCapable,
-  wantsFastMode,
 } from './claude-fast-mode.utils';
 
 describe('isFastModeCapable', () => {
@@ -39,13 +39,13 @@ describe('fastModeParameter', () => {
   });
 });
 
-describe('wantsFastMode', () => {
-  it('reads only an explicit ON as consent to opt in', () => {
-    expect(wantsFastMode({ fastMode: 'true' })).toBe(true);
-    expect(wantsFastMode({ fastMode: 'false' })).toBe(false);
-    expect(wantsFastMode({})).toBe(false);
-    expect(wantsFastMode(null)).toBe(false);
-    expect(wantsFastMode(undefined)).toBe(false);
-    expect(wantsFastMode({ fastMode: 'yes' })).toBe(false);
+describe('chosenFastMode', () => {
+  it('reads only an explicit ON or OFF, and leaves anything else to the CLI', () => {
+    expect(chosenFastMode({ fastMode: 'true' })).toBe(true);
+    expect(chosenFastMode({ fastMode: 'false' })).toBe(false);
+    expect(chosenFastMode({})).toBeNull();
+    expect(chosenFastMode(null)).toBeNull();
+    expect(chosenFastMode(undefined)).toBeNull();
+    expect(chosenFastMode({ fastMode: 'yes' })).toBeNull();
   });
 });

@@ -29,6 +29,8 @@ export function suggestedRepliesConfigOf(
         : {
             agent: chosen.agent,
             model: chosen.model,
+            effort: chosen.effort,
+            modelParameters: chosen.modelParameters,
             configDir: chosen.configDir,
           },
   };

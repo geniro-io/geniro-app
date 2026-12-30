@@ -119,7 +119,8 @@ export function WorkingAgentsChip({
           dimmed && 'opacity-60 hover:opacity-100 focus-visible:opacity-100',
         ),
       })}
-      panelClassName="w-[320px] max-w-[calc(100vw-1rem)] max-h-[390px] overflow-y-auto p-0"
+      panelClassName="w-[320px] max-w-[calc(100vw-1rem)] max-h-[390px] p-0"
+      contentScrolls
       trigger={
         <>
           <AgentsTile
@@ -150,7 +151,7 @@ export function WorkingAgentsChip({
       }>
       {(close) => (
         <>
-          <div className="sticky top-0 z-[1] flex min-w-0 items-center gap-2 border-b border-border/60 bg-popover px-3 py-2">
+          <div className="flex min-w-0 shrink-0 items-center gap-2 rounded-t-card border-b border-border/60 bg-popover px-3 py-2">
             <CallGlyph
               live={busy}
               className={cn('size-3.5 shrink-0', busy && 'text-info')}
@@ -164,7 +165,9 @@ export function WorkingAgentsChip({
               {live.length > 0 ? summary : 'No current runs'}
             </span>
           </div>
-          <div className="p-1.5">
+          <div
+            data-slot="working-agents-scroller"
+            className="mb-1 min-h-0 overflow-y-auto p-1.5">
             <CalledAgents
               rows={rows}
               runId={runId}

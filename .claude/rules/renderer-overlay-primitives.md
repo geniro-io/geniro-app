@@ -16,6 +16,7 @@ paths:
 - A floating panel is placed in two commits and the first is unplaced: a new correction in the placement effect must skip it, or it freezes a measurement of a panel that was never there.
 - A submenu shifts up before it shrinks, and never covers the panel that holds its row. Where neither side fits (a phone) it is laid over that panel with a back row and opens on a press or Enter only, never on hover.
 - On a phone-width window a `viewport` popover spans the window; a caller never adds its own phone width.
+- A long list over a working chat scrolls in a box of its own: the popover takes `contentScrolls` and its content holds a `min-h-0 overflow-y-auto` box without rounded corners. Chromium starts a scroll clipped by rounded corners only once the main thread answers, and a chat with agents at work redraws all the time. A wheel listener that may cancel (`passive: false`) holds every scroll under it the same way: attach it only while it has something to turn.
 - A clipping scroller provides `MenuAnchorContext` as `viewport`, so menus inside go `fixed`.
 - Inside a CSS `zoom` a `fixed` panel undoes it (`counterZoomStyle`).
 

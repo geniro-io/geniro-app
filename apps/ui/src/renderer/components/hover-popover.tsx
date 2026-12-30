@@ -77,6 +77,7 @@ export function HoverPopover({
   onOpenChange,
   onPress,
   openOn = 'hover',
+  contentScrolls,
   sheetTitle,
   children,
 }: {
@@ -136,6 +137,8 @@ export function HoverPopover({
    * одного из агентов, ничего не происходит".
    */
   openOn?: 'hover' | 'click';
+  /** The panel's content holds the scroller; see `Popover`. */
+  contentScrolls?: boolean;
   /** Given, a phone draws the panel of a `click` trigger as a sheet from the bottom edge under this title. */
   sheetTitle?: string;
   /**
@@ -357,6 +360,7 @@ export function HoverPopover({
           anchor="viewport"
           panelTabIndex={-1}
           label={panelLabel}
+          contentScrolls={contentScrolls}
           className={cn('px-2.5 py-2', panelClassName)}>
           {content}
         </Popover>

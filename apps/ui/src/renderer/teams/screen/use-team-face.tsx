@@ -55,12 +55,7 @@ import { TeamFigures, TeamResults } from '../team-insights';
 import { knowledgeWords, TeamKnowledgeSection } from '../team-knowledge';
 import { TeamMemoryPanel } from '../team-memory-panel';
 import type { TeamSection } from '../team-page';
-import {
-  AgentsAtOnceRow,
-  CliRuleRow,
-  LivesInRow,
-  TeamAsideRow,
-} from '../team-page-rows';
+import { CliRuleRow, LivesInRow, TeamAsideRow } from '../team-page-rows';
 import type { InstructionSizesState } from '../use-instruction-sizes';
 import type { TeamsScreen } from './teams-screen';
 import { MEMBER_ORPHAN } from './teams-shared';
@@ -134,7 +129,7 @@ export function useTeamFace({
   opened: NonNullable<TeamPageStatePart['opened']>;
 }) {
   const { onOpenProject, client, onOpenKnowledge } = screen;
-  const { teamStore, capabilities, activeSlug, openFileRef, apis } = teamFile;
+  const { teamStore, activeSlug, openFileRef, apis } = teamFile;
   const {
     basedOn,
     setSelection,
@@ -317,26 +312,17 @@ export function useTeamFace({
         />
       )}
       {baseName !== null ? null : (
-        <>
-          <AgentsAtOnceRow
-            value={team.maxActiveTurns}
-            ceiling={capabilities?.maxActiveTurnsCeiling ?? null}
-            onChange={(maxActiveTurns) =>
-              editTeam((current) => ({ ...current, maxActiveTurns }))
-            }
-          />
-          <CommitMarkingRow
-            value={team.commitAttribution ?? 'inherit'}
-            inherited={appCommitMarking?.mode ?? null}
-            inheritsFrom="app"
-            onChange={(next) =>
-              editTeam((current) => ({
-                ...current,
-                commitAttribution: ownCommitMarking(next) ?? undefined,
-              }))
-            }
-          />
-        </>
+        <CommitMarkingRow
+          value={team.commitAttribution ?? 'inherit'}
+          inherited={appCommitMarking?.mode ?? null}
+          inheritsFrom="app"
+          onChange={(next) =>
+            editTeam((current) => ({
+              ...current,
+              commitAttribution: ownCommitMarking(next) ?? undefined,
+            }))
+          }
+        />
       )}
     </ValueRows>
   );

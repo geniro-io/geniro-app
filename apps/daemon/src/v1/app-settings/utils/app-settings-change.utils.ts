@@ -60,6 +60,7 @@ const LABELS: Record<AppSettingsField, string> = {
   semanticSearch: 'Search by meaning',
   keptSessionIdleMinutes: 'Kept sessions, idle minutes',
   keptSessionLimit: 'Kept sessions, limit',
+  agentsAtOnce: 'Agents at the same time',
   commitAttribution: 'Commit marking',
 };
 
@@ -97,6 +98,9 @@ export function planSettingsChange(
   }
   if (resolved.keptSessionLimit !== undefined) {
     draft.keptSessionLimit = resolved.keptSessionLimit;
+  }
+  if (resolved.agentsAtOnce !== undefined) {
+    draft.agentsAtOnce = resolved.agentsAtOnce;
   }
   if (resolved.memory !== undefined) {
     draft.memory = { ...current.memory, ...resolved.memory };
@@ -479,6 +483,14 @@ function changeRowsOf(
           values.keptSessionLimit === null
             ? 'automatic'
             : String(values.keptSessionLimit),
+        ),
+      ];
+    case 'agentsAtOnce':
+      return [
+        textRow(
+          LABELS.agentsAtOnce,
+          String(current.agentsAtOnce ?? 'no limit'),
+          String(values.agentsAtOnce ?? 'no limit'),
         ),
       ];
   }

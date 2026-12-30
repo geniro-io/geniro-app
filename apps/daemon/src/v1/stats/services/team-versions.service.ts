@@ -18,6 +18,7 @@ import {
   canonicalGraphJson,
   canonicalGraphOf,
   canonicalGraphYaml,
+  recordedTurnCap,
   teamOfCanonical,
   teamVersionOf,
   withVersionedPartOf,
@@ -229,7 +230,10 @@ export class TeamVersionsService {
         ? null
         : {
             ...versionDiff(slug, before, after),
-            teamDiff: diffTeams(beforeTeam, afterTeam),
+            teamDiff: diffTeams(
+              { ...beforeTeam, ...recordedTurnCap(previous.graph) },
+              { ...afterTeam, ...recordedTurnCap(next.graph) },
+            ),
           };
     if (this.diffs.size >= DIFF_CACHE_LIMIT) {
       this.diffs.clear();

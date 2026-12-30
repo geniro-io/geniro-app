@@ -635,19 +635,6 @@ export const TeamSchema = z
   .object({
     name: z.string().min(1).describe('Human-readable team name'),
     description: z.string().optional(),
-    /**
-     * How many callee turns of one run may be working at once, at every call
-     * depth. Omitted = the machine's ceiling (`CapabilitiesWire`'s
-     * `maxActiveTurnsCeiling`); a value above it runs at the ceiling.
-     */
-    maxActiveTurns: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe(
-        'Cap on callee turns working at once across the run; omitted = the machine ceiling',
-      ),
     members: z.array(TeamMemberSchema),
     triggers: z
       .array(TeamTriggerSchema)
@@ -2853,8 +2840,8 @@ export const CapabilitiesWireSchema = z.object({
       'Per-CLI note on background work, composed right after the host preamble, one entry per known agent',
     ),
   /**
-   * The most callee turns one run works at once on this machine — what an
-   * unset `Team.maxActiveTurns` means, and what a higher one is lowered to.
+   * The most callee turns one run works at once on this machine — what no
+   * `Settings.agentsAtOnce` means, and what a higher one is lowered to.
    */
   maxActiveTurnsCeiling: z
     .number()
@@ -3359,7 +3346,7 @@ export interface RunCallCapability {
   readonly messageTargets: ReadonlySet<string>;
   /**
    * Spawn one callee turn; resolves once the turn fully settles. A fresh turn
-   * waits for room under the run's active-turn cap (`Team.maxActiveTurns`)
+   * waits for room under the run's active-turn cap (`Settings.agentsAtOnce`)
    * at any call depth; `options.wake` — geniro continuing a conversation to
    * deliver what its running calls owe it — starts at once.
    * `resumeSessionId` continues a prior callee CLI session (a thread

@@ -229,10 +229,8 @@ describe('AnswerForUserService', () => {
     });
 
     const pending = answer();
-    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0), {
-      interval: 1,
-    });
-    await vi.runAllTimersAsync();
+    await vi.waitFor(() => expect(sent).toHaveLength(1), { interval: 1 });
+    await vi.advanceTimersByTimeAsync(30_000);
 
     await expect(pending).resolves.toMatchObject({ delivered: false });
   });

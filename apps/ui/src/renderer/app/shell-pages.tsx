@@ -92,6 +92,7 @@ export function ShellPages({
     setTaskWaits,
     boardProjectRequest,
     setBoardProjectRequest,
+    setShownTask,
     scheduledScrollRef,
     scheduleRequest,
     setScheduleRequest,
@@ -362,6 +363,7 @@ export function ShellPages({
                   setView('projects');
                 }}
                 onCardShown={noteShownCard}
+                onAddressChange={setShownTask}
                 onCardLink={(taskId) => noteJump('tasks', taskId)}
               />
             ) : null}

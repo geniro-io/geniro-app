@@ -119,6 +119,7 @@ export function FigureTable<Row>({
         ariaLabel={ariaLabel}
         template={template}
         className={className}
+        wrapHeaders={wrapHeaders}
         onRowPress={onRowPress}
         selectedKey={selectedKey}
       />
@@ -219,6 +220,7 @@ function GridFigureTable<Row>({
   ariaLabel,
   template,
   className,
+  wrapHeaders,
   onRowPress,
   selectedKey,
 }: {
@@ -228,6 +230,7 @@ function GridFigureTable<Row>({
   ariaLabel: string;
   template: string;
   className?: string;
+  wrapHeaders: boolean;
   onRowPress?: ((row: Row) => void) | undefined;
   selectedKey?: string | null | undefined;
 }): React.JSX.Element {
@@ -256,6 +259,7 @@ function GridFigureTable<Row>({
               scope="col"
               className={cn(
                 gridCell(column.align),
+                wrapHeaders && 'pb-[4px] whitespace-normal wrap-anywhere',
                 'text-left font-normal',
                 column.align === 'end' && 'text-right',
               )}>

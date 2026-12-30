@@ -204,6 +204,40 @@ export function ValueRowControl({
   );
 }
 
+/** A value row typed in place: its label and "?" over a field as wide as the row, whose empty error line is the row's own foot. */
+export function ValueRowField({
+  label,
+  htmlFor,
+  hint,
+  children,
+}: Pick<ValueRowContent, 'label'> & {
+  htmlFor: string;
+  /** A `HelpHint` after the label. */
+  hint?: React.ReactNode;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="value-row"
+      className={cn(
+        VALUE_ROW_CLASS,
+        'flex-col items-stretch gap-[8px] pb-[5px] max-sm:gap-[12px] max-sm:pb-[6px] max-sm:[&_[data-slot=input]]:h-touch',
+      )}>
+      <div className="flex min-w-0 items-center gap-[12px]">
+        <ValueRowBody
+          label={
+            <label htmlFor={htmlFor} className="cursor-pointer [font:inherit]">
+              {label}
+            </label>
+          }
+        />
+        {hint}
+      </div>
+      <div className="flex min-w-0 flex-col gap-[3px]">{children}</div>
+    </div>
+  );
+}
+
 /** The block value rows stand in: one card, a hairline between rows, menus inside it free of its rounded corners; `title` names it from above. */
 export function ValueRows({
   title,

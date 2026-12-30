@@ -128,6 +128,7 @@ export function useWayAround({
     cameFrom,
     note: noteJump,
     reset: forgetJumps,
+    returnTo,
   } = useCameFrom(() => {
     const shown: Partial<Record<AppView, string | null>> = {
       chats: openRunId,
@@ -147,6 +148,7 @@ export function useWayAround({
     return {
       view,
       id,
+      projectId: card?.projectId,
       label:
         card?.label ?? (id === null ? undefined : ITEM_WORDS[view]) ?? page,
       page: card?.name ?? page,
@@ -165,6 +167,7 @@ export function useWayAround({
   return {
     forgetJumps,
     noteJump,
+    returnTo,
     cameFrom,
     setShownTeamSlug,
     noteShownCard,

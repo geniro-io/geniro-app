@@ -165,6 +165,10 @@ export function useTeamFace({
     memoryQuery,
     memorySearch,
     appLessonsMode,
+    teamResults,
+    teamStats,
+    resultsPeriod,
+    setResultsPeriod,
   } = teamFacts;
   const { narrow } = loadingParts;
   const { problems, pendingTexts } = savingParts;
@@ -209,9 +213,7 @@ export function useTeamFace({
     instructionWords,
     notesWords,
     home,
-    statsReading,
     memberOfTeam,
-    stageTitleOf,
   } = outlineParts;
 
   const stagesBlock = (
@@ -671,9 +673,12 @@ export function useTeamFace({
           <LiveTeamPart store={teamStore} read={memberNamesOf}>
             {(open) => (
               <TeamResults
-                {...statsReading}
+                read={teamResults}
+                period={resultsPeriod}
+                onPeriod={setResultsPeriod}
                 memberOf={memberOfTeam(open)}
-                stageTitleOf={stageTitleOf}
+                memberIds={open.members.map(({ id }) => id)}
+                stages={stages}
                 readFirst={<LiveReadFirst sizes={instructionSizes} />}
                 openMemberId={
                   selection?.kind === 'results' ? selection.id : null
@@ -697,10 +702,12 @@ export function useTeamFace({
           <LiveTeamPart store={teamStore} read={memberNamesOf}>
             {(open) => (
               <TeamFigures
-                {...statsReading}
                 section={shown}
+                results={teamResults}
+                stats={teamStats}
+                period={resultsPeriod}
                 memberOf={memberOfTeam(open)}
-                stageTitleOf={stageTitleOf}
+                stages={stages}
               />
             )}
           </LiveTeamPart>

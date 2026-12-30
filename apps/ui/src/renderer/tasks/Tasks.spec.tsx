@@ -1636,6 +1636,26 @@ describe('a card another screen asks the board to open', () => {
     },
   );
 
+  it.each(['Other', 'All projects'])(
+    'drops the search for a card once the user picks %s in the project picker',
+    async (name) => {
+      mocks.listProjects.mockResolvedValue([project, other]);
+      boards({ p1: [card()], p2: [card({ id: 'o1', projectId: 'p2' })] });
+      const onAddressChange = vi.fn();
+      const el = await board({ onAddressChange });
+      await chooseProject(el, 'One');
+      const release = await askAndHold();
+
+      await chooseProject(el, name);
+      await release();
+
+      expect(absent(el)).toBeNull();
+      expect(cardPage(el)).toBeNull();
+      expect(projectShown(el)).toBe(`Project: ${name}`);
+      expect(onAddressChange).toHaveBeenLastCalledWith(null);
+    },
+  );
+
   it.each([
     ['turning to Initiatives', async () => turnTo('initiatives')],
     [

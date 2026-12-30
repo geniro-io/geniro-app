@@ -3362,6 +3362,91 @@ describe('App — a task’s own address', () => {
     expect(title()).toBe('Alpha');
   });
 
+  it('answers a Back onto an address naming another project with Not found again', async () => {
+    await boot('#/tasks');
+    await waitUntil(() => row() !== null);
+    const link = async (address: string): Promise<void> => {
+      await act(async () => {
+        location.hash = address;
+      });
+      await flush();
+    };
+    const missing = (): boolean =>
+      container.textContent.includes('This task no longer exists');
+    const goBack = async (): Promise<void> => {
+      await afterPopstate(() => history.back(), 'the browser back');
+      await flush();
+    };
+    const walk = async (): Promise<void> => {
+      await link('#/tasks/p9/t1');
+      expect(missing()).toBe(true);
+      await link('#/tasks/p1/t1');
+      expect(page()).not.toBeNull();
+
+      await goBack();
+      expect(missing()).toBe(true);
+      expect(page()).toBeNull();
+      expect(location.hash).toBe('#/tasks/p9/t1');
+    };
+
+    await walk();
+    await walk();
+  });
+
+  it('does not take a linked card for the one another project’s address names', async () => {
+    const bodies = {
+      '/v1/projects': answers['/v1/projects'],
+      '/v1/tasks/reconcile': [
+        aTask({ title: 'Alpha' }),
+        aTask({ id: 't2', title: 'Beta' }),
+        aTask({ id: 't3', title: 'Gamma' }),
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = bodies[new URL(url).pathname as keyof typeof bodies];
+        return body === undefined
+          ? new Promise<Response>(() => {})
+          : Response.json(body);
+      }),
+    );
+    stubMatchMedia(false);
+    history.replaceState(null, '', '#/tasks');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const title = (): string | undefined =>
+      page()?.querySelector('[aria-label="Edit title"]')?.textContent ??
+      undefined;
+    const link = async (address: string): Promise<void> => {
+      await act(async () => {
+        location.hash = address;
+      });
+      await flush();
+    };
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    await waitUntil(() => row() !== null);
+    await act(async () => row()!.click());
+    await flush();
+    await link('#/tasks/p1/t2');
+    await link('#/tasks/p9/t1');
+    await link('#/tasks/p1/t3');
+    expect(title()).toBe('Gamma');
+
+    await afterPopstate(() => history.back(), 'the browser back');
+    await flush();
+
+    expect(location.hash).toBe('#/tasks/p9/t1');
+    expect(container.textContent).toContain('This task no longer exists');
+  });
+
   describe('on a phone, through links and Back', () => {
     const initiative = aTask({
       id: 'e1',
@@ -3541,6 +3626,76 @@ describe('App — a task’s own address', () => {
       expect(onScreen()).toBe('Task: Delta #/tasks/p1/t4');
 
       expect(await back()).toBe(INITIATIVE);
+    });
+
+    it('leaves the initiative it opened on Initiatives after a chain of links', async () => {
+      const onPage = (): string => {
+        const task = shown('[aria-label^="Task: "]');
+        const page =
+          task?.getAttribute('aria-label') ??
+          (shown('[data-board-row][aria-label^="Guest payments"]')
+            ? 'list'
+            : shown('[data-task-id="t1"]')
+              ? 'initiative'
+              : 'other');
+        return `${page} ${location.hash}`;
+      };
+      const goBack = async (): Promise<string> => {
+        await back();
+        return onPage();
+      };
+      const chain = async (): Promise<void> => {
+        await pressShown('[data-board-row][aria-label^="Guest payments"]');
+        await press('t1');
+        await link('#/initiatives/p1/t4');
+        expect(onPage()).toBe('Task: Delta #/initiatives/p1/t4');
+
+        expect(await goBack()).toBe('Task: Alpha #/initiatives/p1/t1');
+        expect(await goBack()).toBe('initiative #/initiatives/p1/e1');
+        expect(await goBack()).toBe('list #/initiatives');
+      };
+      await start('#/tasks');
+      await pressShown('[data-section-tab="initiatives"]');
+
+      await chain();
+      await chain();
+    });
+
+    it('does so when the link leads out of the initiative', async () => {
+      await start('#/initiatives');
+      await pressShown('[data-board-row][aria-label^="Guest payments"]');
+      await press('t1');
+      await link('#/initiatives/p1/t2');
+
+      await back();
+      expect(shown('[aria-label="Task: Alpha"]')).not.toBeNull();
+      await back();
+      expect(shown('[aria-label^="Task: "]')).toBeNull();
+      expect(location.hash).toBe('#/initiatives/p1/e1');
+      await back();
+      expect(
+        shown('[data-board-row][aria-label^="Guest payments"]'),
+      ).not.toBeNull();
+      expect(location.hash).toBe('#/initiatives');
+    });
+
+    it('restores Not found on a Back to another project’s address, then the list', async () => {
+      await start('#/tasks');
+      const walk = async (): Promise<void> => {
+        await link('#/tasks/p9/t1');
+        expect(shown('[data-slot="task-missing"]')).not.toBeNull();
+        await link('#/tasks/p1/t1');
+        expect(onScreen()).toBe(ALPHA);
+
+        await back();
+        expect(shown('[data-slot="task-missing"]')).not.toBeNull();
+        expect(shown('[aria-label^="Task: "]')).toBeNull();
+        expect(location.hash).toBe('#/tasks/p9/t1');
+        expect(await back()).toBe(LIST);
+      };
+
+      await walk();
+      await walk();
     });
 
     it('goes back to the task, then its initiative, then the list after a trip to another tab', async () => {

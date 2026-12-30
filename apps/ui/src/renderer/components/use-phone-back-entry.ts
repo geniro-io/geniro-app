@@ -918,7 +918,6 @@ export function usePhoneBackEntry(
         const page = entryState()?.[PAGE];
         if (
           openRef.current &&
-          marked === undefined &&
           typeof page === 'string' &&
           page.startsWith(`${owner}:`) &&
           !held.has(page)

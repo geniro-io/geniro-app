@@ -138,6 +138,7 @@ export function useWayAround({
     return {
       view,
       id,
+      projectId: card?.projectId,
       label:
         card?.label ?? (id === null ? undefined : ITEM_WORDS[view]) ?? page,
       page: card?.name ?? page,

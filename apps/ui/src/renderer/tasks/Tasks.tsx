@@ -398,6 +398,14 @@ export function Tasks({
     },
   });
 
+  const pickProject = useLatestCallback(
+    (projectId: string | null): void => {
+      forgetSought();
+      onChooseProject(projectId);
+    },
+    [onChooseProject, forgetSought],
+  );
+
   const { activeByTask, blockedById } = useMemo(() => {
     const queues = [...board.queues.values()];
     return {
@@ -983,7 +991,7 @@ export function Tasks({
         colors={colors}
         onPick={(projectId) => {
           setAutopilotOf(projectId);
-          onChooseProject(projectId);
+          pickProject(projectId);
         }}
       />
     ) : (
@@ -1028,7 +1036,7 @@ export function Tasks({
       projects={projects}
       picked={picked}
       colors={colors}
-      onChoose={onChooseProject}
+      onChoose={pickProject}
       hintOf={({ id }) => (boardsWaiting.has(id) ? 'Waits for you' : undefined)}
       subLabelOf={(project) =>
         autopilotPauseSentence(project) === null
@@ -1153,7 +1161,7 @@ export function Tasks({
         projectName={picked?.name ?? null}
         {...(picked === null || projects.length === 1
           ? {}
-          : { onShowAllProjects: () => onChooseProject(null) })}
+          : { onShowAllProjects: () => pickProject(null) })}
         facts={facts}
         workingOf={(epicId) =>
           tasksOfEpic(epicId).filter((task) => activeByTask.has(task.id))
@@ -1509,7 +1517,7 @@ export function Tasks({
         onCreate={async (input) => {
           const made = await board.createProject(input);
           setNewProjectOpen(false);
-          onChooseProject(made.id);
+          pickProject(made.id);
         }}
       />
       {draftProject === null ? null : (
@@ -1754,9 +1762,9 @@ function useBoardRequest({
     }
     const next = soughtBy(request);
     reread.current = false;
-    setAbsent(null);
     setSought(next);
     if (next === null) {
+      setAbsent(null);
       openProject(request.projectId);
     }
     handled();

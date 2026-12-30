@@ -147,7 +147,11 @@ export function useAddressBar({
   const { settingsSectionOpen, showFirstPage, setSettingsSectionOpen } =
     windowState;
   const { noteJump, returnTo } = wayAround;
-  const shownTaskId = useLatestCallback(() => shownTask?.taskId, []);
+  const isShown = useLatestCallback(
+    (projectId: string, taskId: string): boolean =>
+      shownTask?.projectId === projectId && shownTask.taskId === taskId,
+    [],
+  );
   const { inbox } = shellData;
 
   /**
@@ -276,8 +280,8 @@ export function useAddressBar({
             history.replaceState({ [LINKED_CARD]: true }, '');
           } else if (
             !underPhonePage() &&
-            shownTaskId() !== taskId &&
-            !returnTo(route.view, taskId)
+            !isShown(projectId, taskId) &&
+            !returnTo(route.view, projectId, taskId)
           ) {
             setBoardProjectRequest({ projectId, taskId });
           }

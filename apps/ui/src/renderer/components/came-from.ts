@@ -11,6 +11,8 @@ export interface WayBack {
   fromView: AppView;
   /** The item that view showed. */
   fromId?: string | null;
+  /** The project of the card it showed. */
+  fromProjectId?: string;
   go: () => void;
 }
 

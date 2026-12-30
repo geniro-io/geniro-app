@@ -28,7 +28,6 @@ import {
   READY,
   session,
 } from '../code-accounts/__tests__/fake-code-api';
-import { narrowViewportQuery } from '../components/use-narrow-viewport';
 import type * as RemoteSession from '../remote/remote-session';
 import { aTask } from './__tests__/fixtures';
 import { RunTaskDialog } from './run-task-dialog';
@@ -608,7 +607,7 @@ describe('RunTaskDialog where the code host has no login', () => {
       choose.mockReset();
     });
 
-    it('offers the one account that can push, and says why a choice was refused', async () => {
+    it('changes nothing before its menu has shown the whole login, even of the one account that can push, and says why a choice was refused', async () => {
       choose.mockResolvedValueOnce('The project is gone.');
       await openOver(GITHUB, TWO, undefined, {
         access: access('no', 'yes'),
@@ -617,26 +616,11 @@ describe('RunTaskDialog where the code host has no login', () => {
       expect(document.body.textContent).toContain(
         'alex-rivera can’t push to acme/storefront.',
       );
-      await act(async () => button('Use arivera-acme')!.click());
-      expect(choose).toHaveBeenCalledWith('arivera-acme');
-      expect(document.body.textContent).toContain('The project is gone.');
-    });
-
-    it('changes nothing on a phone before its menu has shown the whole login', async () => {
-      vi.stubGlobal('matchMedia', (query: string) => ({
-        matches: query === narrowViewportQuery(),
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      }));
-      choose.mockResolvedValueOnce(null);
-      await openOver(GITHUB, TWO, undefined, {
-        access: access('no', 'yes'),
-        onChooseAccount: choose,
-      });
-      await act(async () => button('Change')!.click());
+      await act(async () => button('Change account')!.click());
       expect(choose).not.toHaveBeenCalled();
       await act(async () => button('arivera-acme')!.click());
       expect(choose).toHaveBeenCalledWith('arivera-acme');
+      expect(document.body.textContent).toContain('The project is gone.');
     });
 
     it('offers to add an account where none can push', async () => {

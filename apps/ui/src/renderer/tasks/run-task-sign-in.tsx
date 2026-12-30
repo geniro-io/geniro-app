@@ -213,9 +213,8 @@ export function useRunTaskSignIn(
 }
 
 /**
- * Switches the project to an account that can push: the only one at once, one
- * of several from a menu. A phone's row cannot hold a whole login, so there
- * the menu shows even a single one before it is taken.
+ * Switches the project to an account that can push, from a menu even for a
+ * single one: the row cannot hold every login whole, and the menu can.
  */
 function UseAnother({
   able,
@@ -229,9 +228,6 @@ function UseAnother({
   const press = useRef<HTMLButtonElement>(null);
   const phone = useNarrowViewport();
   const [open, setOpen] = useState(false);
-  const only = able.length === 1 && !phone ? able[0] : undefined;
-  const words =
-    only !== undefined ? `Use ${only}` : phone ? 'Change' : 'Change account';
   return (
     <>
       <Button
@@ -239,20 +235,13 @@ function UseAnother({
         type="button"
         variant="secondary"
         size="sm"
-        className="max-w-[45%] focus-outline-inset max-sm:max-w-none"
-        title={words}
+        className="focus-outline-inset"
+        aria-label="Change account"
+        aria-haspopup="menu"
+        aria-expanded={open}
         busy={busy}
-        {...(only === undefined
-          ? {
-              'aria-label': 'Change account',
-              'aria-haspopup': 'menu' as const,
-              'aria-expanded': open,
-            }
-          : {})}
-        onClick={() =>
-          only === undefined ? setOpen((was) => !was) : onUse(only)
-        }>
-        <span className="truncate leading-[18px]">{words}</span>
+        onClick={() => setOpen((was) => !was)}>
+        {phone ? 'Change' : 'Change account'}
       </Button>
       <ActionMenu
         open={open}

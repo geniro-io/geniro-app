@@ -1413,16 +1413,24 @@ export class TeamStoreService {
     );
   }
 
-  /** What a based team changes, by the ids its members run under; as written while it cannot be put together. */
-  private changesHere(files: TeamFiles, slug: string): TeamChanges {
+  /** What a based team changes and the saved agents behind it, by the ids its members run under; as written, with no agents, while it cannot be put together. */
+  private changesHere(
+    files: TeamFiles,
+    slug: string,
+  ): {
+    changes: TeamChanges;
+    uses: Record<string, string>;
+    baseUses: Record<string, string>;
+  } {
     const document = files.teams.get(slug)?.document;
     if (document?.kind !== 'based') {
-      return {};
+      return { changes: {}, uses: {}, baseUses: {} };
     }
     try {
-      return this.wireOf(files, slug).changes ?? {};
+      const { changes, uses, under } = this.wireOf(files, slug);
+      return { changes: changes ?? {}, uses, baseUses: under.uses };
     } catch {
-      return document.definition.changes;
+      return { changes: document.definition.changes, uses: {}, baseUses: {} };
     }
   }
 
@@ -1436,8 +1444,17 @@ export class TeamStoreService {
     if (changes.members === undefined) {
       return changes;
     }
-    const stored = this.changesOf(files, slug)?.definition.changes.members;
-    const here = this.changesHere(files, slug).members;
+    const here = this.changesHere(files, slug);
+    const added = new Map(
+      (changes.add ?? []).map(({ id, uses }) => [id, uses]),
+    );
+    // A member is known by its saved agent: it may run under another id than the file's, and two agents may have had one id.
+    const runIdOf = (id: string): string => {
+      const agent = added.get(id) ?? here.baseUses[id];
+      return (
+        Object.keys(here.uses).find((other) => here.uses[other] === agent) ?? id
+      );
+    };
     const cliOf = new Map(
       base.members.map((member) => [member.id, member.agent]),
     );
@@ -1455,8 +1472,7 @@ export class TeamStoreService {
             id,
             cli === undefined
               ? change
-              : // The base may run an added agent under another id than the file's.
-                withForAgent(change, stored?.[id] ?? here?.[id], cli),
+              : withForAgent(change, here.changes.members?.[runIdOf(id)], cli),
           ];
         }),
       ),
@@ -1482,7 +1498,7 @@ export class TeamStoreService {
     source: string | null,
     baseToCome?: Team,
   ): Promise<TeamWire> {
-    const before = this.changesHere(files, slug);
+    const before = this.changesHere(files, slug).changes;
     checkRepeatedBlocks(
       definition.changes.instructionBlocks ?? [],
       () => before.instructionBlocks ?? [],

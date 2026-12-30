@@ -16,7 +16,7 @@ import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
 import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { member, teamOf } from '../__tests__/team-builders';
-import type { Team, TeamChanges } from '../teams.types';
+import type { Team, TeamChanges, TeamMember } from '../teams.types';
 import { configDirToken } from '../utils/config-dir-redaction';
 import {
   type OverlayProfileResolver,
@@ -523,51 +523,97 @@ describe('TeamOverlayService', () => {
     ).toMatchObject({ ok: false, code: 'TEAM_OVERLAY_INVALID' });
   });
 
-  it('keeps the settings of an agent the shared team has taken over asleep when a card only adds a block', async () => {
+  describe('with an agent of its own the shared team later has too, or whose id it takes', () => {
     const { id: _, ...agent } = member('helper');
-    const helper = await store.agents.create({ agent });
-    await based('dev-web', 'p1', {
-      add: [{ id: 'helper', uses: helper.id }],
-      members: { helper: { settings: { model: 'opus' } } },
-    });
-    projects.get('p1')!.teamSlug = 'dev-web';
-    await store.agents.save(helper.id, {
-      agent: { ...agent, agent: 'codex' },
-    });
-    const { document } = (await store.files()).teams.get('dev')!;
-    if (document.kind !== 'own') {
-      throw new Error('not a team of its own');
-    }
-    await store.saveDefinition('dev', {
-      ...document.definition,
-      members: [
-        ...document.definition.members,
-        { id: 'writer', uses: helper.id },
-      ],
-    });
-    const modelOf = (team: Team): string | undefined =>
-      team.members.find(({ id }) => id === 'writer')!.model;
-    expect(
-      modelOf((await service.effectiveBySlug('dev', 'p1')).team),
-    ).toBeUndefined();
 
-    const { team } = await store.get('dev');
-    const stored = (await service.storedOverlay('dev', 'p1'))!;
-    const prepared = await service.prepareChange('dev', team, 'p1', {
-      ...stored.overlay,
-      instructionBlocks: [
-        { id: 'repo', title: 'Repo', text: 'Test.', audience: 'everyone' },
-      ],
-    });
-    if (!prepared.ok) {
-      throw new Error(prepared.message);
-    }
-    expect(modelOf(prepared.effective)).toBeUndefined();
-    await service.writeOverlay('dev', 'p1', prepared.overlay, stored.hash);
+    const sharedTeamGets = async (ref: {
+      id: string;
+      uses: string;
+    }): Promise<void> => {
+      const { document } = (await store.files()).teams.get('dev')!;
+      if (document.kind !== 'own') {
+        throw new Error('not a team of its own');
+      }
+      await store.saveDefinition('dev', {
+        ...document.definition,
+        members: [...document.definition.members, ref],
+      });
+    };
+    const running = async (id: string): Promise<TeamMember> =>
+      (await service.effectiveBySlug('dev', 'p1')).team.members.find(
+        (one) => one.id === id,
+      )!;
 
-    const after = (await service.effectiveBySlug('dev', 'p1')).team;
-    expect(modelOf(after)).toBeUndefined();
-    expect(after).toEqual(prepared.effective);
+    for (const [what, runsAs] of [
+      ['has taken the agent over under another id', 'writer'],
+      ['gave its id to another agent', 'helper-2'],
+    ] as const) {
+      it(`keeps its settings for another app asleep when a card only adds a block and the shared team ${what}`, async () => {
+        const helper = await store.agents.create({ agent });
+        const other = await store.agents.create({ agent });
+        await based('dev-web', 'p1', {
+          add: [{ id: 'helper', uses: helper.id }],
+          members: { helper: { settings: { model: 'opus' } } },
+        });
+        projects.get('p1')!.teamSlug = 'dev-web';
+        await store.agents.save(helper.id, {
+          agent: { ...agent, agent: 'codex' },
+        });
+        await sharedTeamGets(
+          runsAs === 'writer'
+            ? { id: 'writer', uses: helper.id }
+            : { id: 'helper', uses: other.id },
+        );
+        expect(await running(runsAs)).toMatchObject({ agent: 'codex' });
+        expect((await running(runsAs)).model).toBeUndefined();
+
+        const { team } = await store.get('dev');
+        const stored = (await service.storedOverlay('dev', 'p1'))!;
+        const prepared = await service.prepareChange('dev', team, 'p1', {
+          ...stored.overlay,
+          instructionBlocks: [
+            { id: 'repo', title: 'Repo', text: 'Test.', audience: 'everyone' },
+          ],
+        });
+        if (!prepared.ok) {
+          throw new Error(prepared.message);
+        }
+        await service.writeOverlay('dev', 'p1', prepared.overlay, stored.hash);
+
+        expect((await running(runsAs)).model).toBeUndefined();
+        expect((await service.effectiveBySlug('dev', 'p1')).team).toEqual(
+          prepared.effective,
+        );
+      });
+    }
+
+    it('applies what the editor sets on the shared team’s agent, though another agent had the id and the same settings', async () => {
+      const helper = await store.agents.create({ agent });
+      const other = await store.agents.create({
+        agent: { ...agent, agent: 'codex' },
+      });
+      const settings = { autoCompactPercent: 75 };
+      await based('dev-web', 'p1', {
+        add: [{ id: 'helper', uses: helper.id }],
+        members: { helper: { settings } },
+      });
+      await sharedTeamGets({ id: 'helper', uses: other.id });
+
+      const { changes } = await store.get('dev-web');
+      await store.saveChanges('dev-web', {
+        ...changes,
+        members: { ...changes!.members, helper: { settings } },
+      });
+
+      expect(await running('helper')).toMatchObject({
+        agent: 'codex',
+        ...settings,
+      });
+      expect(await running('helper-2')).toMatchObject({
+        agent: 'claude',
+        ...settings,
+      });
+    });
   });
 
   it('shows on the card the very file the approval writes, a new one and a changed one alike', async () => {

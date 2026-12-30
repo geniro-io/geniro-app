@@ -56,6 +56,7 @@ import {
 } from './review-comments-mark';
 import { pullRequestOutcomeKey } from './run-outcome';
 import {
+  isSilent,
   RunStatusIcon,
   threadStatusPhrase,
   type ThreadStatusReading,
@@ -736,7 +737,10 @@ export function ThreadPullRequestChips({
                           data-status={group.status.status}
                           className="inline-flex shrink-0 items-center gap-1 self-center normal-case"
                           title={`Chat: ${threadStatusPhrase(group.status)}`}>
-                          <RunStatusIcon status={group.status.status} />
+                          <RunStatusIcon
+                            status={group.status.status}
+                            silent={isSilent(group.status)}
+                          />
                           {threadStatusPhrase(group.status)}
                         </span>
                       )}

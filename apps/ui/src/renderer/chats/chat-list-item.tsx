@@ -57,6 +57,7 @@ import { RelativeAge } from './relative-age';
 import { runDatesTitle } from './relative-time';
 import { GROUP_ROW_TINT_CLASS } from './run-group';
 import {
+  isSilent,
   isWorkingFilterStatus,
   type RowAwaiting,
   rowStateOf,
@@ -658,7 +659,10 @@ export const ChatListItem = memo(function ChatListItem({
               <Circle className="size-[12px] text-hint" />
             </span>
           ) : (
-            <RunStatusGlyph status={status} />
+            <RunStatusGlyph
+              status={status}
+              silent={isSilent({ status, silentSince })}
+            />
           )}
         </span>
         {editing ? (

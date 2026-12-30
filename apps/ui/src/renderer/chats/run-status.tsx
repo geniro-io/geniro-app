@@ -1,4 +1,5 @@
 import {
+  Circle,
   Clock,
   EyeOff,
   type LucideIcon,
@@ -597,7 +598,7 @@ export function threadWaitsOf(
         | 'scriptWaits'
       >
     >,
-  silentSince: string | null = null,
+  silentSince?: string | null,
 ): ThreadWaits {
   return {
     commands: run.shellsOpen,
@@ -675,12 +676,12 @@ export function threadStatusPhrase(reading: ThreadStatusReading): string {
     : known;
 }
 
-const NO_ANSWER = 'No answer';
+export const NO_ANSWER = 'No answer';
 
 /** Whether the thread's state is only the last one its machine said; how a thread ended stands. */
-function isSilent(
-  reading: ThreadStatusReading,
-): reading is ThreadStatusReading & { silentSince: string } {
+export function isSilent<
+  Reading extends Pick<ThreadStatusReading, 'status' | 'silentSince'>,
+>(reading: Reading): reading is Reading & { silentSince: string } {
   return Boolean(reading.silentSince) && !isSettledRunStatus(reading.status);
 }
 
@@ -981,11 +982,23 @@ export const STATUS_GROUND: Partial<Record<RunStatusKind, string>> = {
 /** The status glyph alone — spinning only while running. */
 export function RunStatusIcon({
   status,
+  silent = false,
   className,
 }: {
   status: RunStatusKind;
+  /** Its machine does not answer ({@link isSilent}), so nobody knows that it still runs. */
+  silent?: boolean;
   className?: string;
 }): React.JSX.Element {
+  if (silent) {
+    return (
+      <Circle
+        aria-hidden="true"
+        data-status="silent"
+        className={cn('size-3 shrink-0 text-hint', className)}
+      />
+    );
+  }
   const meta = RUN_STATUS_META[status];
   if (meta.spin) {
     return (

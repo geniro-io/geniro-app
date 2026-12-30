@@ -39,7 +39,11 @@ export function StillWorkingNote({
         data-slot={slot}
         className="flex items-start gap-[6px] text-[13px] leading-[18px] text-muted-foreground">
         <span className="flex h-[18px] shrink-0 items-center">
-          <RunStatusIcon status={still.status} className="size-[14px]" />
+          <RunStatusIcon
+            status={still.status}
+            silent={still.silent}
+            className="size-[14px]"
+          />
         </span>
         <span className="min-w-0 wrap-anywhere">{still.words}</span>
       </p>
@@ -50,10 +54,14 @@ export function StillWorkingNote({
       data-slot={slot}
       className={cn(
         'flex items-start gap-[8px] rounded-lg px-[12px] py-[10px] text-[15px] leading-[20px] font-semibold text-foreground',
-        STATUS_GROUND[still.status],
+        still.silent === true ? 'bg-muted' : STATUS_GROUND[still.status],
       )}>
       <span className="flex h-[20px] shrink-0 items-center">
-        <RunStatusIcon status={still.status} className="size-[16px]" />
+        <RunStatusIcon
+          status={still.status}
+          silent={still.silent}
+          className="size-[16px]"
+        />
       </span>
       <span className="min-w-0">
         <StillSentence still={still} />

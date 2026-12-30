@@ -12,6 +12,7 @@ function apisWith(manager: RunDto | null) {
       Promise.resolve([
         run('chat', 'running'),
         run('idle-chat', 'completed'),
+        { ...run('server-chat', 'running'), location: 'machine:dev' },
         ...(includeSystem === 'true' ? [run('team-builder', 'running')] : []),
       ]),
   );
@@ -27,7 +28,7 @@ function apisWith(manager: RunDto | null) {
 }
 
 describe('countWorkingThreads', () => {
-  it('counts a team builder’s chat and the command center’s manager beside the chats and team runs', async () => {
+  it('counts a team builder’s chat and the command center’s manager beside the chats and team runs, and no chat of a server', async () => {
     expect(await countWorkingThreads(apisWith(run('manager', 'running')))).toBe(
       4,
     );

@@ -104,6 +104,28 @@ describe('WorkingThreadsCard', () => {
     );
   });
 
+  it('lists a thread whose machine is silent under No answer, never as working, its work no longer moving', async () => {
+    const el = render([
+      thread({ runId: 'a' }),
+      thread({
+        runId: 'b',
+        status: 'silent',
+        background: { held: false, subagents: 1, commands: 0, monitors: 0 },
+      }),
+    ]);
+
+    expect(trigger(el).getAttribute('aria-label')).toBe(
+      'Chats at work · 1 working · 1 not answering',
+    );
+    await openPanel(el);
+    const silent = el.querySelector(
+      '[data-slot="working-threads-group"][data-status="silent"]',
+    )!;
+    expect(silent.querySelector('h3')!.textContent).toBe('No answer1');
+    expect(rowsOf(silent).map((row) => row.dataset.run)).toEqual(['b']);
+    expect(silent.querySelector('.animate-spin')).toBeNull();
+  });
+
   it('lists a thread on a monitor under Working and counts it there, as a command is', async () => {
     const el = render([
       thread({

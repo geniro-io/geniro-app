@@ -15,6 +15,7 @@ import {
   KnowledgeOpenContext,
   type KnowledgeOpenTarget,
 } from '../chats/knowledge-tool-row';
+import { useMachinePlaces } from '../chats/machine-places';
 import { MemoryOpenContext } from '../chats/memory-tool-row';
 import { markOption } from '../chats/question-draft';
 import { readThread } from '../chats/read-run';
@@ -86,6 +87,7 @@ import {
   agentFacesOf,
   managerIdentityOf,
   markHeldRuns,
+  markSilentThreads,
   sameStringMap,
   sameThreadIdentities,
   type TeamFace,
@@ -199,14 +201,17 @@ export function InboxHost({
   const identities = useContext(AgentIdentityContext);
   const phone = useNarrowViewport();
   const heldRunIds = useContext(HeldRunIdsContext);
+  const places = useMachinePlaces();
   const inAppNotice = useNotice();
   const now = useClock();
   const rawBoard = useCommandCenterBoard(apis, client, true);
   const managerNotices = useManagerNotices(apis, client);
   const boardCards = useMemo(
     () =>
-      rawBoard.cards === null ? null : markHeldRuns(rawBoard.cards, heldRunIds),
-    [rawBoard.cards, heldRunIds],
+      rawBoard.cards === null
+        ? null
+        : markSilentThreads(markHeldRuns(rawBoard.cards, heldRunIds), places),
+    [rawBoard.cards, heldRunIds, places],
   );
   const { manager, managerAwaiting, managerFailed } = rawBoard;
   const askingCards = useMemo(

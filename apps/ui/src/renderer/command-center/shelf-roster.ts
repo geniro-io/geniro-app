@@ -44,7 +44,7 @@ export function rosterPullRequestGroupsOf(
             machine: card.run.machine,
             name: nameOf(card, identities),
             status: {
-              ...threadWaitsOf(card.run),
+              ...threadWaitsOf(card.run, card.silentSince),
               status: threadStatusOf(card),
               awaiting: card.held === true ? 'continue' : card.run.awaiting,
               activity: card.run.activity,

@@ -335,6 +335,7 @@ function CardStack({
                   <span className="ml-auto flex shrink-0 items-center gap-[4px] font-medium text-foreground">
                     <RunStatusIcon
                       status={stack.still.status}
+                      silent={stack.still.silent}
                       className="size-[12px]"
                     />
                     <span data-slot="inbox-stack-still">

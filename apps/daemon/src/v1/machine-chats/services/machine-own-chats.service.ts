@@ -9,7 +9,7 @@ import { MachineCopiesService } from './machine-copies.service';
 const LOOK_AFTER_MS = 1_000;
 
 interface Looking {
-  running: Promise<void> | null;
+  running: Promise<void>;
   timer: NodeJS.Timeout | null;
   /** Chats it told of that are not its own: another Mac's, or the app's. */
   notOwn: Set<string>;
@@ -44,12 +44,13 @@ export class MachineOwnChats {
   /** Never throws: what failed is looked for again with the next word or connection. */
   async look(link: OpenLink): Promise<void> {
     const looking = this.lookingAt(link.id);
-    await looking.running;
-    looking.running = this.bring(link, looking).catch((error: unknown) => {
-      this.logger.warn(
-        `the own chats of a machine did not come: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    });
+    looking.running = looking.running
+      .then(() => this.bring(link, looking))
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `the own chats of a machine did not come: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
     await looking.running;
   }
 
@@ -104,7 +105,7 @@ export class MachineOwnChats {
 
   private lookingAt(machineId: string): Looking {
     const known = this.machines.get(machineId) ?? {
-      running: null,
+      running: Promise.resolve(),
       timer: null,
       notOwn: new Set(),
       asked: new Set(),

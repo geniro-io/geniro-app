@@ -19,6 +19,7 @@ import { cn } from '../components/ui/utils';
 import { EpicThreadAsk } from '../tasks/epic-thread-ask';
 import { OpenChatButton } from './attention-frame';
 import { decisionTextOf, outcomeOutdatedOf } from './board-attention';
+import { stillWorkingOf } from './card-view';
 import type { InboxAction, InboxCardKind } from './inbox-actions';
 import {
   InboxCardOutcome,
@@ -26,6 +27,7 @@ import {
   InboxCardTop,
   SECTION_LABEL_CLASS,
 } from './inbox-card-parts';
+import { StillWorkingNote } from './still-working';
 import { useChatCardActions } from './use-chat-card-actions';
 
 function leadIsFree(run: CommandCenterCard['run']): boolean {
@@ -108,6 +110,15 @@ export function InboxThreadCard({
     );
   };
   const more = actions.more.map(pressOf).filter((action) => action !== null);
+  const still = kind === 'decision' ? stillWorkingOf(card) : null;
+  const stillNote =
+    still === null ? null : (
+      <StillWorkingNote
+        still={still}
+        slot="inbox-card-still"
+        compact={replyParts.open}
+      />
+    );
 
   return (
     <TranscriptCard
@@ -187,7 +198,14 @@ export function InboxThreadCard({
       <TranscriptCardFooter
         data-actions="inbox-card"
         className="flex-col flex-nowrap items-stretch gap-[12px]">
-        {replyParts.box}
+        {replyParts.box === null ? (
+          stillNote
+        ) : (
+          <div className="flex min-w-0 flex-col gap-[6px]">
+            {stillNote}
+            {replyParts.box}
+          </div>
+        )}
         <div
           data-slot="inbox-card-row"
           className="flex min-w-0 items-center gap-[8px]">

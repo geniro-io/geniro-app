@@ -7,12 +7,14 @@ import type {
   DaemonStartPhase,
   Settings,
 } from '../../shared/contracts';
-import type {
-  RemoteAccessState,
-  RemoteGatewayState,
+import {
+  isOldRemoteDevice,
+  type RemoteAccessState,
+  type RemoteGatewayState,
 } from '../../shared/remote';
 import type { IpcRegistry } from '../ipc-registry';
 import { readSettings } from '../settings';
+import { currentTwelveHourClock } from '../system-clock';
 import { reportMainLog } from '../window-diagnostics';
 import { DeviceRegistry } from './device-registry';
 import { type GatewayOptions, RemoteGateway } from './gateway';
@@ -47,7 +49,10 @@ export interface RemoteAccessOptions {
    * straight through to `RemoteGateway` when no `gateway` double is given.
    */
   gatewayOverrides?: Partial<
-    Pick<GatewayOptions, 'preferredPort' | 'allowedHostNames'>
+    Pick<
+      GatewayOptions,
+      'preferredPort' | 'allowedHostNames' | 'twelveHourClock'
+    >
   >;
   /**
    * Injected so `regenerateCode`/`revokeDevice` and a caller-supplied
@@ -120,7 +125,19 @@ export class RemoteAccess {
         // fresh per request: closing the tunnel narrows the guard back in the
         // same instant rather than at the next launch.
         extraAllowedHosts: () => this.tunnel.allowedHosts(),
+        publicHost: () => {
+          const { status, url } = this.tunnel.state();
+          return status === 'open' && url !== null
+            ? new URL(url).hostname
+            : null;
+        },
         events: this.events,
+        twelveHourClock: currentTwelveHourClock,
+        onError: (message, error) => {
+          void reportMainLog(options.daemonHandle(), 'warn', message, {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        },
         ...options.gatewayOverrides,
       });
   }
@@ -250,8 +267,27 @@ export class RemoteAccess {
    * answering approvals over the socket it already had.
    */
   revokeDevice(deviceId: string): RemoteAccessState {
-    this.deviceRegistry.revoke(deviceId);
-    this.gateway.disconnectDevice(deviceId);
+    return this.revokeDevices([deviceId]);
+  }
+
+  /** Revokes those of the named devices that are still unused: one that came back since, or is connected now, is kept. */
+  removeOldDevices(deviceIds: readonly string[]): RemoteAccessState {
+    return this.revokeDevices(
+      this.gateway
+        .state()
+        .devices.filter(
+          (device) =>
+            deviceIds.includes(device.id) && isOldRemoteDevice(device),
+        )
+        .map(({ id }) => id),
+    );
+  }
+
+  private revokeDevices(deviceIds: readonly string[]): RemoteAccessState {
+    this.deviceRegistry.revoke(deviceIds);
+    for (const deviceId of deviceIds) {
+      this.gateway.disconnectDevice(deviceId);
+    }
     this.pairing.rotate();
     return this.state();
   }

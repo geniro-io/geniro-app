@@ -1,8 +1,13 @@
 import { TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import type { RemoteAccessState } from '../../shared/remote';
-import { formatAgo } from '../chats/relative-time';
+import { deviceName } from '../../shared/device-name';
+import {
+  isOldRemoteDevice,
+  pairKeyUrl,
+  type RemoteAccessState,
+} from '../../shared/remote';
+import { formatAgo, formatDayAndClock } from '../chats/relative-time';
 import { clockOf } from '../clock';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ConfirmDialog } from '../components/confirm-dialog';
@@ -28,7 +33,6 @@ import {
   REMOTE_ACCESS_SETTINGS,
   REMOTE_ACCESS_STATE_LINE,
 } from './catalog/remote-access';
-import { deviceName } from './device-name';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 
@@ -73,6 +77,8 @@ const OFF_UNCONFIRMED =
 const ON_AFTER_ALL = 'Your Mac answers again: phone access is on.';
 const LINK_ON_MAC = 'Get a link in Geniro on your Mac.';
 const DEVICES_SHOWN = 5;
+/** Large enough that the key the code carries makes no module smaller than a bare address did. */
+const PAIR_QR_SIZE = 168;
 const NO_DEVICES: RemoteAccessState['devices'] = [];
 
 type TunnelPress = 'open' | 'close';
@@ -95,43 +101,33 @@ function formatPairingCode(code: string): string {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
 }
 
-function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
 /** An address without its scheme, as one types it. */
 function bareAddress(url: string): string {
   return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 }
 
-function Step({
-  number,
-  children,
-  action,
+/** The code to scan at `url`. On the Mac it signs the phone in; a paired device is never sent the key. */
+function PairQr({
+  url,
+  pairingKey,
+  label,
 }: {
-  number: number;
-  children: React.ReactNode;
-  action: React.ReactNode;
+  url: string;
+  pairingKey: string | null;
+  label: string;
 }): React.JSX.Element {
   return (
-    <li className="flex min-w-0 items-start gap-[10px]">
-      <span
-        aria-hidden="true"
-        className="flex size-[20px] shrink-0 items-center justify-center rounded-full bg-accent text-[12px] font-medium text-muted-foreground tabular-nums">
-        {number}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-[2px] text-[13px] leading-[20px]">
-        {children}
-      </div>
-      <div className="flex shrink-0 items-center">{action}</div>
-    </li>
+    <span className="flex shrink-0 justify-center">
+      <QrCode
+        value={pairingKey === null ? url : pairKeyUrl(url, pairingKey)}
+        size={PAIR_QR_SIZE}
+        label={label}
+      />
+    </span>
   );
 }
 
-/** The Mac's card for pairing one more device: the code to scan with its address, and the number to type. */
+/** The Mac's card for pairing one more device: the code to scan, or the address to open and the number to type. */
 function PairCard({
   state,
   regenerating,
@@ -151,73 +147,81 @@ function PairCard({
       title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
       settingId={REMOTE_ACCESS_SETTINGS.pairingCode.id}>
       <SettingsPanel>
-        <div className="flex items-center gap-[20px] px-[16px] py-[16px] max-sm:flex-col max-sm:items-stretch">
+        <div className="flex items-center gap-[20px] px-[16px] py-[16px] @max-[480px]:flex-col @max-[480px]:items-stretch">
           {url === null ? null : (
-            <span className="flex shrink-0 justify-center">
-              <QrCode
-                value={url}
-                size={112}
-                label="Scan to open Geniro on your phone"
-              />
-            </span>
+            <PairQr
+              url={url}
+              pairingKey={state.pairingKey}
+              label="Scan to open Geniro on your phone"
+            />
           )}
-          <ol className="m-0 flex min-w-0 flex-1 list-none flex-col gap-[14px] p-0">
-            <Step
-              number={1}
-              action={
-                url === null ? null : (
-                  <CopyButton text={url} label="Copy the address" />
-                )
-              }>
+          <ul className="m-0 flex min-w-0 flex-1 list-none flex-col gap-[14px] p-0">
+            <li className="flex min-w-0 flex-col gap-[2px] text-[13px] leading-[20px]">
+              <span className="font-medium">
+                Point the phone’s camera at the code
+              </span>
+              <span className="text-[12.5px] text-muted-foreground">
+                It signs in the one phone that scans it. No number needed.
+              </span>
+            </li>
+            <li className="flex min-w-0 flex-col gap-[2px] text-[13px] leading-[20px]">
               {url === null ? (
-                <span>Looking for this Mac’s address…</span>
+                <span className="text-muted-foreground">
+                  Looking for this Mac’s address…
+                </span>
               ) : (
                 <>
-                  <span>Point the phone’s camera at the code, or open</span>
-                  <span className="type-mono font-medium break-all">
-                    {bareAddress(url)}
-                  </span>
+                  <span className="text-muted-foreground">Or open</span>
+                  <Row>
+                    <span className="type-mono min-w-0 font-medium break-all">
+                      {bareAddress(url)}
+                    </span>
+                    <CopyButton text={url} label="Copy the address" />
+                  </Row>
                 </>
               )}
-            </Step>
-            <Step
-              number={2}
-              action={
+            </li>
+            <li className="flex min-w-0 flex-col gap-[2px] text-[13px] leading-[20px]">
+              <span className="text-muted-foreground">
+                and type this number there
+              </span>
+              <Row>
+                {state.pairingCode === null ? (
+                  <span className="text-muted-foreground">No number yet</span>
+                ) : (
+                  <span className="font-mono text-[24px] leading-[30px] font-semibold tracking-[0.1em] whitespace-nowrap">
+                    {formatPairingCode(state.pairingCode)}
+                  </span>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="-mr-[8px] max-sm:h-touch"
-                  title="Replace the number with a new one now."
+                  className="max-sm:h-touch"
+                  title="Replace the code and the number with new ones now."
                   busy={regenerating}
                   onClick={onRegenerate}>
                   New number
                 </Button>
-              }>
-              <span>Type this number on the phone</span>
-              {state.pairingCode === null ? (
-                <span className="text-muted-foreground">No number yet</span>
-              ) : (
-                <span className="font-mono text-[24px] leading-[30px] font-semibold tracking-[0.1em] whitespace-nowrap">
-                  {formatPairingCode(state.pairingCode)}
-                </span>
-              )}
+              </Row>
               {state.pairingCodeExpiresAt === null ? null : (
                 <span className="text-[12.5px] text-muted-foreground">
                   Changes at {clockOf(new Date(state.pairingCodeExpiresAt))}
                 </span>
               )}
-            </Step>
-          </ol>
+            </li>
+          </ul>
         </div>
       </SettingsPanel>
       {other === null ? null : (
         <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-[4px] px-[14px] text-[12.5px] text-muted-foreground max-sm:text-[13px]">
           The address does not open? Try
-          <span className="type-mono break-all max-sm:text-[13px]">
-            {bareAddress(other)}
+          <span className="flex min-w-0 items-center gap-[4px]">
+            <span className="type-mono break-all max-sm:text-[13px]">
+              {bareAddress(other)}
+            </span>
+            <CopyButton text={other} label="Copy the other address" />
           </span>
-          <CopyButton text={other} label="Copy the other address" />
         </p>
       )}
     </SettingsGroup>
@@ -326,12 +330,14 @@ function TunnelWarning({
  */
 function TunnelPanel({
   tunnel,
+  pairingKey,
   remote,
   onOpen,
   onClose,
   pending,
 }: {
   tunnel: RemoteAccessState['tunnel'];
+  pairingKey: string | null;
   /** A paired device: the Mac refuses it both presses, so it gets neither. */
   remote: boolean;
   onOpen: () => void;
@@ -411,14 +417,12 @@ function TunnelPanel({
           </SettingsPanelRow>
         ) : null}
         {open && tunnel.url ? (
-          <div className="flex items-center gap-[20px] px-[16px] py-[14px] max-sm:flex-col max-sm:items-stretch">
-            <span className="flex shrink-0 justify-center">
-              <QrCode
-                value={tunnel.url}
-                size={112}
-                label="Scan to open the link on your phone"
-              />
-            </span>
+          <div className="flex items-center gap-[20px] px-[16px] py-[14px] @max-[480px]:flex-col @max-[480px]:items-stretch">
+            <PairQr
+              url={tunnel.url}
+              pairingKey={pairingKey}
+              label="Scan to open the link on your phone"
+            />
             <div className="flex min-w-0 flex-1 flex-col gap-[8px]">
               <div className="flex min-w-0 items-center gap-[8px]">
                 <span className="type-mono min-w-0 flex-1 font-medium break-all">
@@ -473,7 +477,7 @@ function DeviceRow({
         </RowText>
         <RowText className="block text-[12.5px] text-muted-foreground max-sm:text-[13px]">
           {here ? 'This device' : `Used ${formatAgo(device.lastSeenAt)}`}
-          {` · paired ${shortDate(device.pairedAt)}`}
+          {` · paired ${formatDayAndClock(device.pairedAt)}`}
         </RowText>
       </div>
       <ConfirmActionButton
@@ -484,13 +488,58 @@ function DeviceRow({
         disabled={revoking}
         subject={device.id}
         question={`Remove ${here ? 'this device' : name}?`}
-        description="It loses Geniro at once. To come back it has to pair again with a new number."
+        description="It loses Geniro at once. To come back it has to pair again."
         confirmLabel="Remove"
         busyLabel="Removing…"
         onConfirm={() => onRevoke(device.id)}>
         Remove
       </ConfirmActionButton>
     </li>
+  );
+}
+
+/** Removes every device nobody has used for a week, after showing which. */
+function RemoveOldDevices({
+  devices,
+  onRemove,
+}: {
+  devices: RemoteAccessState['devices'];
+  onRemove: (deviceIds: string[]) => Promise<void>;
+}): React.JSX.Element {
+  const count = devices.length;
+  return (
+    <ConfirmActionButton
+      variant="ghost"
+      title="Remove the devices nobody has used for a week."
+      subject={devices.map(({ id }) => id).join()}
+      question={`Remove ${count} old ${count === 1 ? 'device' : 'devices'}?`}
+      description={
+        <>
+          <p className="m-0">
+            Not used for 7 days or more. To come back, a device has to pair
+            again.
+          </p>
+          <ul
+            data-slot="old-devices"
+            className="scroll-y-visible m-0 mt-[10px] flex max-h-[220px] list-none flex-col gap-[6px] overflow-y-auto p-0 pr-[12px]">
+            {devices.map((device) => (
+              <li key={device.id} className="flex items-baseline gap-[12px]">
+                <RowText className="flex-1 text-foreground">
+                  {deviceName(device.label)}
+                </RowText>
+                <span className="shrink-0 tabular-nums">
+                  {`used ${formatAgo(device.lastSeenAt)}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      }
+      confirmLabel="Remove"
+      busyLabel="Removing…"
+      onConfirm={() => onRemove(devices.map(({ id }) => id))}>
+      Remove old…
+    </ConfirmActionButton>
   );
 }
 
@@ -845,6 +894,19 @@ export function RemoteAccess({
       });
   }, []);
 
+  const onRemoveOld = async (deviceIds: string[]): Promise<void> => {
+    beginPress();
+    const next = await window.geniro.removeOldRemoteDevices(deviceIds);
+    if (mountedRef.current) {
+      setState(next);
+    }
+  };
+  const oldDevices = remote
+    ? NO_DEVICES
+    : (state?.devices ?? NO_DEVICES).filter((device) =>
+        isOldRemoteDevice(device),
+      );
+
   const {
     shown: shownDevices,
     expanded: devicesExpanded,
@@ -874,6 +936,11 @@ export function RemoteAccess({
         settingId={REMOTE_ACCESS_SETTINGS.devices.id}
         count={
           state.devices.length > DEVICES_SHOWN ? state.devices.length : null
+        }
+        actions={
+          oldDevices.length === 0 ? null : (
+            <RemoveOldDevices devices={oldDevices} onRemove={onRemoveOld} />
+          )
         }>
         {state.devices.length === 0 ? (
           <SettingsPanel>
@@ -1001,6 +1068,7 @@ export function RemoteAccess({
               <TunnelPanel
                 remote={remote}
                 tunnel={state.tunnel}
+                pairingKey={state.pairingKey}
                 pending={tunnelPending}
                 onOpen={() =>
                   runTunnel('open', () => window.geniro.startRemoteTunnel())

@@ -3744,6 +3744,7 @@ describe('Settings — every catalog row is drawn on its screen', () => {
     hostUrl: 'http://geniro-mac.local:47616',
     addressUrl: 'http://192.168.1.42:47616',
     pairingCode: '482917',
+    pairingKey: null,
     pairingCodeExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
     devices: [],
     unavailableReason: null,

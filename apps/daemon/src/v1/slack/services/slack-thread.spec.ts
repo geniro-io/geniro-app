@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { STAGE_REMINDER_ROW } from '../../agents/utils/thread-answer';
 import {
   answer,
   type Daemon,
@@ -12,6 +13,7 @@ import {
   question,
   quiet,
   ready,
+  row,
   said,
   shownIn,
   slack,
@@ -19,6 +21,7 @@ import {
   states,
   STRANGER,
   TEAM,
+  turn,
 } from '../__tests__/slack-world';
 
 freshWorld();
@@ -162,6 +165,53 @@ describe('an answer the agent posts before its turn ends', () => {
       expect(shownIn(ts)).toHaveLength(2);
     });
     expect(shownIn(ts)[1]).toContain('  build: x');
+  });
+
+  it('is the only one while Geniro just reminds the lead of an open stage', async () => {
+    const { ts } = mention('plan the login');
+    const { runId } = await startIn(ts);
+    const reminded = () =>
+      row(runId, 'system', { message: STAGE_REMINDER_ROW, woke: true });
+    await answer(built, runId, 'The plan is ready');
+    await vi.waitFor(() => {
+      expect(shownIn(ts)).toHaveLength(1);
+    });
+
+    await reminded();
+    await answer(built, runId, 'As I said, the plan is ready');
+    await quiet();
+    expect(shownIn(ts)).toHaveLength(1);
+
+    await reminded();
+    await row(runId, 'tool_call', { name: 'Bash', input: {} });
+    await answer(built, runId, 'It is built');
+    await vi.waitFor(() => {
+      expect(shownIn(ts)).toHaveLength(2);
+    });
+    expect(shownIn(ts)[1]).toContain('It is built');
+
+    await reminded();
+    await row(runId, 'answer_mark', { message: 'final' });
+    await answer(built, runId, 'One thing more: restart it');
+    await vi.waitFor(() => {
+      expect(shownIn(ts)).toHaveLength(3);
+    });
+    expect(shownIn(ts)[2]).toContain('One thing more');
+  });
+
+  it('leaves out a stage closed after a reminder also when several turns are told at once', async () => {
+    const { ts } = mention('plan the login');
+    const { runId } = await startIn(ts);
+    await turn(runId, 'The plan is ready');
+    await row(runId, 'system', { message: STAGE_REMINDER_ROW, woke: true });
+    await row(runId, 'tool_call', { name: 'geniro: move_stage', input: {} });
+    await turn(runId, 'Stage closed, see above');
+    await row(runId, 'system', { message: 'A task came back', woke: true });
+    await answer(built, runId, 'The review is in');
+    await vi.waitFor(() => {
+      expect(shownIn(ts)).toHaveLength(2);
+    });
+    expect(shownIn(ts).join()).not.toContain('Stage closed');
   });
 
   it('is not posted from a turn the user wrote to in Geniro, nor from a chat of no thread', async () => {

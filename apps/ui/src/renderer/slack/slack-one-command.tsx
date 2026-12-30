@@ -335,7 +335,7 @@ export function SlackOneCommand({
           : making
             ? 'Geniro is finishing this with Slack. You can leave this page.'
             : unrevoked
-              ? 'Slack did not confirm that its tool is signed out, so nothing is connected yet. Geniro asks again every minute for 15 minutes, then deletes the sign-in from this Mac.'
+              ? 'Slack did not confirm that its tool is signed out, so nothing is connected yet. Only the tool can end its sign-in: press Try again, or leave it to Geniro, which asks every minute for 15 minutes and then deletes the only copy of the sign-in.'
               : waiting
                 ? 'The command works for 15 minutes.'
                 : 'Takes about a minute. If an admin approves apps in your Slack, the request goes to them.'}

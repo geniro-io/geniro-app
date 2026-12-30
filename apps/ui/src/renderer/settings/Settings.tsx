@@ -451,7 +451,6 @@ export function Settings({
   suggestedReplies = null,
   onOpenThread,
   onOpenKnowledge,
-  onOpenTeamTriggers,
   onRunOnboarding,
   countWorking,
   practice,
@@ -468,8 +467,6 @@ export function Settings({
   onContinuePractice?: () => void;
   /** Settings → Knowledge and search's Your documents row: the Knowledge page. */
   onOpenKnowledge?: () => void;
-  /** Settings → Integrations' links to what a message there starts. */
-  onOpenTeamTriggers?: (slug: string) => void;
   handle: DaemonHandle | null;
   /** The live socket, for the panes that follow the daemon's announcements. */
   client?: DaemonClient | null;
@@ -2426,11 +2423,7 @@ export function Settings({
                   ) : section === 'sharing' ? (
                     <Sharing api={apis?.shares ?? null} />
                   ) : section === 'integrations' ? (
-                    <IntegrationsSettings
-                      apis={apis}
-                      client={client}
-                      onOpenTeamTriggers={onOpenTeamTriggers}
-                    />
+                    <IntegrationsSettings apis={apis} client={client} />
                   ) : section === 'storage' ? (
                     <Storage
                       api={apis?.storage ?? null}

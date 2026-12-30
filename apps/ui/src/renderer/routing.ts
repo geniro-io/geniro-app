@@ -16,7 +16,7 @@ export type Route =
   /** `list` asks for the list of chats itself, whatever thread is open. */
   | { view: 'chats'; runId: string | null; list?: true }
   | { view: 'agents'; agentId: string | null }
-  | { view: 'teams'; slug: string | null }
+  | { view: 'teams'; slug: string | null; section?: 'triggers' }
   | { view: 'tasks'; projectId: string | null; taskId?: string }
   | { view: 'initiatives'; projectId?: string; taskId?: string }
   | { view: 'scheduled'; scheduleId: string | null }
@@ -78,7 +78,9 @@ export function parseRoute(hash: string): Route | null {
         return { view: 'agents', agentId: id };
       case 'teams':
       case LEGACY_TEAMS_VIEW:
-        return { view: 'teams', slug: id };
+        return rawSection === 'triggers'
+          ? { view: 'teams', slug: id, section: rawSection }
+          : { view: 'teams', slug: id };
       case 'tasks':
         return rawSection === undefined || rawSection === ''
           ? { view: 'tasks', projectId: id }
@@ -224,7 +226,7 @@ export function formatRoute(route: Route): string {
     return `#/${route.view}`;
   }
   const tail =
-    route.view === 'projects'
+    route.view === 'projects' || route.view === 'teams'
       ? route.section
       : route.view === 'tasks' || route.view === 'initiatives'
         ? route.taskId

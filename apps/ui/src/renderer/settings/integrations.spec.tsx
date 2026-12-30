@@ -41,7 +41,6 @@ const slack = {
   issueSlackOwnerCode: vi.fn(),
 };
 const triggers = { listTriggers: vi.fn() };
-const onOpenTeamTriggers = vi.fn();
 const openRoot = mountRoots();
 const listeners = new Set<() => void>();
 const announce = (): void => {
@@ -72,13 +71,7 @@ async function mount(): Promise<void> {
   const { root } = openRoot();
   const apis = { slack, triggers } as unknown as DaemonApis;
   act(() => {
-    root.render(
-      <IntegrationsSettings
-        apis={apis}
-        client={client}
-        onOpenTeamTriggers={onOpenTeamTriggers}
-      />,
-    );
+    root.render(<IntegrationsSettings apis={apis} client={client} />);
   });
   await settle();
 }
@@ -229,7 +222,7 @@ describe('Settings → Integrations', () => {
           .filter((words) => words !== ''),
     );
 
-  it('lists each team with a Slack trigger once, and opens it on its Triggers', async () => {
+  it('lists each team with a Slack trigger once, and links to its Triggers', async () => {
     const crew = { slug: 'crew', name: 'Crew' };
     const own = { slug: 'crew-shop', name: 'Crew · Shop' };
     const off = { slug: 'off', name: 'Off Team' };
@@ -248,14 +241,17 @@ describe('Settings → Integrations', () => {
       ['Crew · Shop', 'dev, qa'],
       ['Off Team', 'ops', 'Off'],
     ]);
-    await act(async () =>
-      document.body
-        .querySelectorAll<HTMLButtonElement>(
-          '[data-slot="team-from-slack"]',
-        )[1]!
-        .click(),
-    );
-    expect(onOpenTeamTriggers).toHaveBeenCalledExactlyOnceWith('crew-shop');
+    expect(
+      [
+        ...document.body.querySelectorAll<HTMLAnchorElement>(
+          'a[data-slot="team-from-slack"]',
+        ),
+      ].map((link) => link.getAttribute('href')),
+    ).toEqual([
+      '#/teams/broken/triggers',
+      '#/teams/crew-shop/triggers',
+      '#/teams/off/triggers',
+    ]);
   });
 
   it('says in one line that no team starts from Slack yet, with nothing to press', async () => {

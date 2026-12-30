@@ -17,6 +17,7 @@ import {
   type AgentMessage,
   finalMessageOf,
   foldThreadTail,
+  onlyReminded,
   type ThreadTailReading,
   WAKE_ROW_KINDS,
   wakeKindOf,
@@ -279,6 +280,36 @@ export class ThreadAnswerService {
       );
       return NOTHING_SAID;
     }
+  }
+
+  /** Whether the turn between two seqs only answered geniro's reminder of an open stage ({@link onlyReminded}). */
+  async wasOnlyReminded(
+    runId: string,
+    after: number,
+    before: number,
+  ): Promise<boolean> {
+    const rows = await this.itemDao.ownFlowRows(
+      ([...WAKE_ROW_KINDS, 'tool_call', 'answer_mark'] as const).map(
+        (kind) => ({ runId, kind, after, before }),
+      ),
+    );
+    return onlyReminded(
+      wakesIn(
+        rows.filter(isWakeRow).map(({ seq, kind, payload }) => ({
+          seq,
+          kind,
+          payload: parseJsonColumn(payload),
+        })),
+      ),
+      rows.flatMap(({ kind, toolName }) =>
+        kind === 'tool_call' ? [toolName] : [],
+      ),
+      rows.some(
+        (row) =>
+          row.kind === 'answer_mark' &&
+          markOf(row).some(({ message }) => message === 'final'),
+      ),
+    );
   }
 
   private async read(

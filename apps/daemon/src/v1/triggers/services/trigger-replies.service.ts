@@ -685,7 +685,7 @@ export class TriggerRepliesService {
     return everyRow(this.items, this.em.fork(), windows, after);
   }
 
-  /** Null when there is nothing to tell: a turn nobody wrote to that said nothing. */
+  /** Null when there is nothing to tell: a turn nobody wrote to that said nothing, or only answered geniro's reminder of an open stage. */
   private async endingView(
     { id: runId, status }: Run,
     { end, from, newest, asked }: EndedTurn,
@@ -709,6 +709,9 @@ export class TriggerRepliesService {
             ? `The agent stopped with an error: ${redactSecrets(why).slice(0, FAILURE_MAX_CHARS)}\n${TRY_AGAIN}`
             : `The agent stopped with an error. ${TRY_AGAIN}`,
       };
+    }
+    if (!asked && (await this.answers.wasOnlyReminded(runId, from, end.seq))) {
+      return null;
     }
     const last = await this.lastWordsBetween(runId, from, end.seq);
     if (last === undefined) {

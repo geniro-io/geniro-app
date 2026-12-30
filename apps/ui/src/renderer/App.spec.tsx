@@ -5309,11 +5309,11 @@ describe('App — Settings → Integrations and the teams it starts', () => {
       );
     await press('show a team');
     await press('integrations from a team');
-    const listed = (): HTMLButtonElement | null =>
+    const listed = (): HTMLAnchorElement | null =>
       container.querySelector('[data-slot="team-from-slack"]');
     await waitUntil(() => listed() !== null);
     await act(async () => listed()!.click());
-    await flush();
+    await waitUntil(() => asked()[0] === 'crew-a');
     expect(asked()).toEqual(['crew-a', 'triggers']);
     await press('show the linked team');
     await press('back from the team');

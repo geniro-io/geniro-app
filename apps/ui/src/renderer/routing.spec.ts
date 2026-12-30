@@ -31,6 +31,11 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
     route: { view: 'teams', slug: 'dev-team' },
   },
   {
+    label: 'the triggers of a team',
+    hash: '#/teams/dev-team/triggers',
+    route: { view: 'teams', slug: 'dev-team', section: 'triggers' },
+  },
+  {
     label: 'the team library with nothing open',
     hash: '#/teams',
     route: { view: 'teams', slug: null },

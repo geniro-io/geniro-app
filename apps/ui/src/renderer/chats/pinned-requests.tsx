@@ -23,6 +23,7 @@ import {
   PHONE_TOUCH_ROW_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
+import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
 import {
@@ -377,6 +378,7 @@ export function PinnedRequests<T extends DockCard>({
   askerOf,
   reveal = null,
   onRevealed,
+  onLeave,
 }: {
   requests: readonly T[];
   renderCard: (request: T) => React.JSX.Element;
@@ -385,6 +387,8 @@ export function PinnedRequests<T extends DockCard>({
   /** A card to bring on screen and focus, asked for from elsewhere in the chat. */
   reveal?: string | null;
   onRevealed?: () => void;
+  /** Called with the dock's panel as the whole dock goes, while it still stands in its place. */
+  onLeave?: (panel: HTMLElement) => void;
 }): React.JSX.Element {
   const waiting = requests.filter(waits);
   const nothingWaits = waiting.length === 0;
@@ -416,6 +420,17 @@ export function PinnedRequests<T extends DockCard>({
     wasFolded.current = folded;
   }, [newestId, folded, show, newestIsRequest, shownIsRequest]);
   const dockRef = useRef<HTMLDivElement>(null);
+  const leave = useLatestCallback((panel: HTMLElement) => onLeave?.(panel), []);
+  useLayoutEffect(() => {
+    const panel = dockRef.current?.querySelector<HTMLElement>(
+      '[data-slot="pinned-request-panel"]',
+    );
+    return () => {
+      if (panel !== null && panel !== undefined) {
+        leave(panel);
+      }
+    };
+  }, [leave]);
   const revealed =
     reveal !== null && requests.some((card) => card.id === reveal)
       ? reveal

@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
+import { playFrames } from '../components/play-frames';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { prefersReducedMotion } from '../components/use-prefers-reduced-motion';
+import { MOVE_MS } from './stack-card-motion';
 
 /** How long after its last scroll event a list counts as standing still. */
 const SETTLED_MS = 150;
 /** How often a height change that waits for the list looks again. */
 const WAIT_MS = 120;
-const SHIFT_MS = 200;
-const EASE = 'cubic-bezier(0.2, 0, 0, 1)';
 
 /** Chromium keeps the rows in view where they are by itself; Safari does not. */
 function browserKeepsPlace(): boolean {
@@ -18,18 +18,6 @@ function browserKeepsPlace(): boolean {
     typeof CSS.supports === 'function' &&
     CSS.supports('overflow-anchor', 'auto')
   );
-}
-
-function animate(
-  element: Element,
-  frames: Keyframe[],
-  duration: number,
-): Promise<unknown> {
-  return typeof element.animate === 'function'
-    ? element
-        .animate(frames, { duration, easing: EASE })
-        .finished.catch(() => undefined)
-    : Promise.resolve();
 }
 
 /** Whether the list is under a finger or still rolling, read off its own events. */
@@ -96,7 +84,8 @@ async function haltScroll(list: HTMLElement): Promise<void> {
  * What the stack draws, held back from `wanted` while a change of its height
  * would move the rows under a finger. A new height is drawn once the list
  * stands: at its start the rows slide once, and with the stack scrolled away
- * they stay where they are. Hiding and showing take the visible part alone.
+ * they stay where they are. The manager's row at its head never moves but with
+ * the list. Hiding and showing take the visible part of the card alone.
  */
 export function useStackMotion<T>({
   wanted,
@@ -136,29 +125,35 @@ export function useStackMotion<T>({
   /** Lays the list out once by `change`, then plays the way its sections moved. */
   const slide = (change: () => void): void => {
     const list = scroller();
-    const rows = [...(list?.children ?? [])].filter(
-      (row) =>
-        row !== root.current &&
-        !(row instanceof HTMLElement && row.dataset.pinned === ''),
-    );
-    const first = rows[0];
-    if (first === undefined || prefersReducedMotion()) {
+    if (list === null || prefersReducedMotion()) {
       change();
       return;
     }
-    const before = first.getBoundingClientRect().top;
+    const topOf = (row: Element | undefined): number =>
+      row?.getBoundingClientRect().top ?? 0;
+    const play = (rows: readonly Element[], moved: number): void => {
+      if (Math.abs(moved) < 0.5) {
+        return;
+      }
+      for (const row of rows) {
+        void playFrames(
+          row,
+          [{ transform: `translateY(${moved}px)` }, { transform: 'none' }],
+          { duration: MOVE_MS },
+        );
+      }
+    };
+    const [own, ...rest] = list.children;
+    const rows = rest.filter(
+      (row) => !(row instanceof HTMLElement && row.dataset.pinned === ''),
+    );
+    const before = [own, rows[0]].map(topOf);
     change();
-    const moved = before - first.getBoundingClientRect().top;
-    if (Math.abs(moved) < 0.5) {
-      return;
-    }
-    for (const row of rows) {
-      void animate(
-        row,
-        [{ transform: `translateY(${moved}px)` }, { transform: 'none' }],
-        SHIFT_MS,
-      );
-    }
+    const [head, below] = [own, rows[0]].map(
+      (row, at) => before[at]! - topOf(row),
+    );
+    play(own === undefined ? [] : [own], head!);
+    play(rows, below!);
   };
 
   const held = drawn !== wanted;
@@ -219,41 +214,20 @@ export function useStackMotion<T>({
       return;
     }
     const top = list.scrollTop;
-    const body = own.firstElementChild;
+    const height = own.offsetHeight;
     if (!show) {
-      const height = own.offsetHeight;
-      const ghost =
-        top < height && body !== null && !prefersReducedMotion()
-          ? (body.cloneNode(true) as HTMLElement)
-          : null;
       slide(() => {
         flushSync(() => setShown(false));
-        list.scrollTop = Math.max(0, top - height);
+        list.scrollTop = Math.max(0, top - (height - own.offsetHeight));
       });
-      if (ghost !== null) {
-        ghost.setAttribute('aria-hidden', 'true');
-        ghost.inert = true;
-        ghost.style.cssText = `position:absolute;inset:0 0 auto;margin-top:${-Math.min(top, height)}px;pointer-events:none`;
-        own.append(ghost);
-        void animate(ghost, [{ opacity: 1 }, { opacity: 0 }], 110).then(() =>
-          ghost.remove(),
-        );
-      }
       return;
     }
     if (top <= 0) {
       slide(() => flushSync(() => setShown(true)));
-      if (own.firstElementChild !== null && !prefersReducedMotion()) {
-        void animate(
-          own.firstElementChild,
-          [{ opacity: 0 }, { opacity: 0, offset: 0.3 }, { opacity: 1 }],
-          220,
-        );
-      }
       return;
     }
     flushSync(() => setShown(true));
-    list.scrollTop = top + own.offsetHeight;
+    list.scrollTop = top + own.offsetHeight - height;
     list.scrollTo?.({
       top: 0,
       behavior: prefersReducedMotion() ? 'auto' : 'smooth',

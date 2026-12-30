@@ -86,6 +86,7 @@ function SlackIntegration({
               status.state === SlackState.None,
               status.state === SlackState.Failed,
               ...status.company.left.map(({ id }) => id),
+              ...status.company.owed.map(({ id }) => `owed-${id}`),
             ].join()}>
             {status.state === SlackState.None ? (
               <SlackConnect

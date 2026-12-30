@@ -4041,6 +4041,19 @@ export type CallWaitKindEnum = typeof CallWaitKindEnum[keyof typeof CallWaitKind
 /**
  * 
  * @export
+ * @interface CancelSlackCompanyTaskDto
+ */
+export interface CancelSlackCompanyTaskDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof CancelSlackCompanyTaskDto
+     */
+    botId: string | null;
+}
+/**
+ * 
+ * @export
  * @interface CancelledDto
  */
 export interface CancelledDto {
@@ -29553,11 +29566,23 @@ export interface SlackCompany {
      */
     left: Array<SlackLeftBot>;
     /**
+     * Permissions given for a bot that Slack did not take back, beside those `bot.control` tells of
+     * @type {Array<SlackOwedPermissions>}
+     * @memberof SlackCompany
+     */
+    owed: Array<SlackOwedPermissions>;
+    /**
      * 
      * @type {SlackCompanyTask}
      * @memberof SlackCompany
      */
     task: SlackCompanyTask | null;
+    /**
+     * 
+     * @type {SlackCompanyTask}
+     * @memberof SlackCompany
+     */
+    waiting: SlackCompanyTask | null;
 }
 /**
  * 
@@ -29703,6 +29728,12 @@ export interface SlackCompanyTask {
      * @memberof SlackCompanyTask
      */
     problem: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackCompanyTask
+     */
+    installUrl: string | null;
 }
 
 
@@ -29730,6 +29761,37 @@ export interface SlackLeftBot {
      * @memberof SlackLeftBot
      */
     name: string;
+    /**
+     * Slack ended its tokens, so it may be gone already
+     * @type {boolean}
+     * @memberof SlackLeftBot
+     */
+    accessEnded: boolean;
+}
+/**
+ * 
+ * @export
+ * @interface SlackOwedPermissions
+ */
+export interface SlackOwedPermissions {
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackOwedPermissions
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof SlackOwedPermissions
+     */
+    name: string;
+    /**
+     * Geniro tries no more, and Slack never said that they ended
+     * @type {boolean}
+     * @memberof SlackOwedPermissions
+     */
+    unconfirmed: boolean;
 }
 /**
  * 

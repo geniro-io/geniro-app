@@ -34,6 +34,15 @@ export class JoinSlackCompanyDto extends createZodDto(
   static readonly hidesInput = true;
 }
 
+export class CancelSlackCompanyTaskDto extends createZodDto(
+  z.object({
+    botId: z
+      .string()
+      .nullable()
+      .describe('The bot of the task; null while none is made'),
+  }),
+) {}
+
 export class SlackSignInReturnQueryDto extends createZodDto(
   z.object({
     state: z.string().optional(),

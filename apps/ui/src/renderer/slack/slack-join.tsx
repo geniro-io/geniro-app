@@ -49,10 +49,10 @@ const WORKS = [
   'Tokens in your Keychain',
 ] as const;
 
-/** The join in progress; null for whatever else goes on with the company's app. */
+/** The join in progress, or the bot that waits for an admin beside whatever else goes on with the company's app. */
 export function joinOf(status: SlackStatusDto): SlackCompanyTask | null {
-  const { task } = status.company;
-  return task?.purpose === SlackCompanyPurpose.Join ? task : null;
+  const { task, waiting } = status.company;
+  return task?.purpose === SlackCompanyPurpose.Join ? task : waiting;
 }
 
 /** A bot of the user's own through the app somebody set up for their company. */
@@ -126,7 +126,14 @@ export function SlackJoin({
       );
     }
   };
-  const cancel = (): void => void press(() => api.cancelSlackCompanyTask());
+  const cancel = (): void =>
+    void press(() =>
+      api.cancelSlackCompanyTask({
+        cancelSlackCompanyTaskDto: { botId: task?.botId ?? null },
+      }),
+    );
+  /** An admin approved the bot, and Slack leaves the install to the user. */
+  const install = approval ? (task?.installUrl ?? null) : null;
 
   return (
     <div className="flex min-w-0 flex-col gap-[14px]">
@@ -256,7 +263,9 @@ export function SlackJoin({
               {WORKS.map((words, index) => (
                 <Work key={words} state={workOf(index, task)}>
                   {approval && index === 1
-                    ? 'Waits for your Slack admin'
+                    ? install === null
+                      ? 'Waits for your Slack admin'
+                      : 'Waits for you to install it in Slack'
                     : words}
                 </Work>
               ))}
@@ -291,6 +300,14 @@ export function SlackJoin({
                 onClick={() => void press(() => api.checkSlackCompanyBot())}>
                 Check again
               </Button>
+              {install === null ? null : (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => openSlackPage(install)}>
+                  Install in Slack
+                </Button>
+              )}
             </>
           ) : failed && step !== null ? (
             <Button
@@ -307,7 +324,9 @@ export function SlackJoin({
         }>
         {approval
           ? (problem ??
-            'The request is sent. Come back here once it is approved, within 30 days.')
+            (install === null
+              ? 'The request is sent. Come back here once it is approved, within 30 days.'
+              : 'Your admin approved the bot. Install it in Slack, then press Check again.'))
           : working
             ? 'Slack is making your bot. You can leave this page.'
             : foot?.words}

@@ -107,6 +107,12 @@ export const SlackCompanyTaskSchema = z
       .array(z.number().int())
       .describe('Steps that were passed and that Geniro still tries again'),
     problem: z.string().nullable(),
+    installUrl: z
+      .string()
+      .nullable()
+      .describe(
+        'Slack’s page to install the bot by hand, once an admin approved it',
+      ),
   })
   .meta({ id: 'SlackCompanyTask' });
 export type SlackCompanyTask = z.infer<typeof SlackCompanyTaskSchema>;
@@ -133,11 +139,38 @@ export const SlackCompanySchema = z
     left: z
       .array(
         z
-          .object({ id: z.string(), clientId: z.string(), name: z.string() })
+          .object({
+            id: z.string(),
+            clientId: z.string(),
+            name: z.string(),
+            accessEnded: z
+              .boolean()
+              .describe('Slack ended its tokens, so it may be gone already'),
+          })
           .meta({ id: 'SlackLeftBot' }),
       )
       .describe('Bots that stand in Slack and that Geniro uses no more'),
+    owed: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            name: z.string(),
+            unconfirmed: z
+              .boolean()
+              .describe(
+                'Geniro tries no more, and Slack never said that they ended',
+              ),
+          })
+          .meta({ id: 'SlackOwedPermissions' }),
+      )
+      .describe(
+        'Permissions given for a bot that Slack did not take back, beside those `bot.control` tells of',
+      ),
     task: SlackCompanyTaskSchema.nullable(),
+    waiting: SlackCompanyTaskSchema.nullable().describe(
+      'The bot that waits for an admin while `task` is about another one',
+    ),
   })
   .meta({ id: 'SlackCompany' });
 export type SlackCompanyView = z.infer<typeof SlackCompanySchema>;

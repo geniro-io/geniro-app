@@ -257,11 +257,11 @@ export function SlackColleagues({
                 It names the app and holds no password. Nobody outside your
                 workspace can use it.
               </span>
-              <div className="mt-[4px] flex min-w-0 items-center gap-[8px] @max-[600px]:flex-wrap">
+              <div className="mt-[4px] flex min-w-0 items-center gap-[8px]">
                 <span
                   title={clientId === null ? undefined : companyLine(clientId)}
                   className={cn(
-                    'inline-flex h-control min-w-0 flex-1 items-center rounded-control bg-accent px-[9px] font-mono text-[12px] @max-[600px]:basis-full',
+                    'inline-flex h-control min-w-0 flex-1 items-center rounded-control bg-accent px-[9px] font-mono text-[12px]',
                     clientId === null && 'text-hint',
                   )}>
                   <span className="min-w-0 truncate">

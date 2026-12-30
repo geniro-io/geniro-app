@@ -138,14 +138,22 @@ export class SlackConnectionService
     };
   }
 
+  /** How it stands once whatever changes it now is through. */
+  settled(): Promise<SlackConnectionStatus> {
+    return this.changes.run(SOURCE, () => this.status());
+  }
+
   /**
    * Check both tokens with Slack, keep them and connect; for the same workspace
    * everything set up stays. `signedIn` is the person Slack itself named at a
    * sign-in on this Mac: nobody else set the app up, so they own it without a code.
+   * `admit` is asked right before the first thing is kept, with the bot connected
+   * then, and throws where these tokens may not take its place.
    */
   async connect(
     pasted: SlackTokens,
     signedIn: TriggerSender | null = null,
+    admit?: (standingBot: string | null) => void,
   ): Promise<SlackConnectionStatus> {
     const tokens = {
       appToken: pasted.appToken.trim(),
@@ -159,6 +167,7 @@ export class SlackConnectionService
       const standing = await this.own();
       if (standing === null) {
         await this.refuseShared(tokens.appToken);
+        admit?.(null);
         await this.connectFirst(credentials);
       } else if (standing.teamId !== app.teamId) {
         throw new ConflictException(
@@ -170,6 +179,7 @@ export class SlackConnectionService
         if (another) {
           await this.refuseShared(tokens.appToken);
         }
+        admit?.(standing.botUserId);
         await this.secrets.write(standing.id, credentials);
         try {
           await this.adopt(standing, credentials, another);

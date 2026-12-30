@@ -25,6 +25,7 @@ const API = {
   setSlackCompanyApp: never,
   deleteSlackCompanyBot: never,
   releaseSlackCompanyBot: never,
+  dismissSlackOwedPermissions: never,
 } as unknown as SlackConnectApi;
 
 function statusWith(setup: Partial<SlackSetup> | null): SlackStatusDto {
@@ -57,6 +58,7 @@ function joining(task: Partial<SlackCompanyTask>): SlackStatusDto {
         step: null,
         undone: [],
         problem: null,
+        installUrl: null,
         ...task,
       },
     },
@@ -126,6 +128,11 @@ const COMPANY_STATES: Record<string, SlackStatusDto> = {
   }),
   working: joining({ step: 2 }),
   approval: joining({ phase: SlackCompanyPhase.Approval, step: 1 }),
+  installByHand: joining({
+    phase: SlackCompanyPhase.Approval,
+    step: 1,
+    installUrl: 'https://slack.com/oauth/v2/authorize',
+  }),
   refused: joining({
     phase: SlackCompanyPhase.Failed,
     step: 1,

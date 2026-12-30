@@ -34,7 +34,11 @@ export class SlackCompanyBot extends TimestampsEntity {
   @Property({ type: 'string' })
   userId!: string;
 
-  /** Null until it is installed. */
+  /** Slack installed it: only one it never installed is deleted without the user's word. */
+  @Property({ type: 'boolean' })
+  installed = false;
+
+  /** Null until Slack told it, which it may do only some time after the install. */
   @Property({ type: 'string', nullable: true })
   botUserId: string | null = null;
 
@@ -45,9 +49,21 @@ export class SlackCompanyBot extends TimestampsEntity {
   @Property({ type: 'string', nullable: true })
   replaces: string | null = null;
 
-  /** An admin was asked to approve it and has not answered. */
+  /** Since when it is made and not connected to the end; the next press goes on with it. */
+  @Property({ type: DateTimeType, nullable: true })
+  unfinishedSince: Date | null = null;
+
+  /** An admin was asked to approve it, and Slack has not installed it since. */
   @Property({ type: 'boolean' })
   asked = false;
+
+  /** Slack's page where the user installs it by hand, once an admin approved it. */
+  @Property({ type: 'string', nullable: true })
+  installUrl: string | null = null;
+
+  /** Slack ended its tokens while it was connected: it may be deleted there, or not. */
+  @Property({ type: 'boolean' })
+  accessEnded = false;
 
   /** The company app can still change, delete and install it. */
   @Property({ type: 'boolean' })
@@ -56,4 +72,12 @@ export class SlackCompanyBot extends TimestampsEntity {
   /** Since when the Keychain holds a key of the company app for it; null while it holds none. */
   @Property({ type: DateTimeType, nullable: true })
   keySince: Date | null = null;
+
+  /** Nothing more is to be asked of Slack about that key: only the Keychain item is left to remove. */
+  @Property({ type: 'boolean' })
+  keyDone = false;
+
+  /** Geniro let a key go without Slack's word that it ended; stands until the user has seen to it. */
+  @Property({ type: 'boolean' })
+  keyUnconfirmed = false;
 }

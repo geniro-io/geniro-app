@@ -5,6 +5,7 @@ import {
   COMPANY_SECRETS,
 } from '../__tests__/fake-slack-company';
 import {
+  baseUrl,
   connected,
   type Daemon,
   daemon,
@@ -103,6 +104,18 @@ async function deletedInSlack(): Promise<Daemon> {
   slack.company.made[0]!.deleted = true;
   await accessEnds(built);
   return built;
+}
+
+/** Everything about the bots began that long ago. */
+async function aged(ms: number): Promise<void> {
+  const then = new Date(Date.now() - ms);
+  await orm.em
+    .fork()
+    .nativeUpdate(
+      SlackCompanyBot,
+      { keySince: { $ne: null } },
+      { keySince: then, unfinishedSince: then },
+    );
 }
 
 /** What the next launch does by itself is done. */
@@ -267,16 +280,47 @@ describe('a bot through the company’s app', () => {
     await quiet();
     expect(slack.company.did).not.toContain('apps.manifest.delete');
 
-    await orm.em
-      .fork()
-      .nativeUpdate(
-        SlackCompanyBot,
-        {},
-        { keySince: new Date(Date.now() - 16 * 60_000) },
-      );
+    await aged(16 * 60_000);
     built.company.onApplicationBootstrap();
     await vi.waitFor(() => expect(keysLeft()).toEqual(NONE));
     expect(slack.company.made[0]!.deleted).toBe(true);
+  });
+
+  it('is gone on with after a restart, whatever Slack made of the install', async () => {
+    slack.refusals.set('apps.managedInstall', 'internal_error');
+    const built = daemon();
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await press(built);
+    await until(built, 'failed');
+    built.close();
+    slack.refusals.clear();
+    const again = daemon();
+    again.company.onApplicationBootstrap();
+    await quiet();
+    await again.company.join(COMPANY_CLIENT_ID, NAME);
+    await connected(again);
+    await until(again, null);
+    expect(slack.company.made).toEqual([
+      expect.objectContaining({ deleted: false, controlled: false }),
+    ]);
+  });
+
+  it('is never deleted once it was installed, though Slack did not say yet who it is', async () => {
+    slack.refusals.set('auth.test', 'internal_error');
+    const built = daemon();
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await press(built);
+    await until(built, 'failed');
+    slack.refusals.clear();
+    slack.refusals.set('apps.managedInstall', 'restricted_action');
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await press(built);
+    await until(built, 'failed');
+    expect(slack.company.did).not.toContain('apps.manifest.delete');
+    slack.refusals.clear();
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await connected(built);
+    expect(slack.company.made).toHaveLength(1);
   });
 
   it('is not made from a page left open once another way to connect began', async () => {
@@ -291,23 +335,61 @@ describe('a bot through the company’s app', () => {
     expect(slack.company.made).toEqual([]);
   });
 
-  it.each(['finishing', 'unrevoked'] as const)(
-    'is not made while Slack’s own tool is %s',
-    async (phase) => {
-      const built = daemon();
-      vi.spyOn(built.setup, 'current').mockReturnValue({
-        phase,
-        command: null,
-        created: true,
-        problem: null,
-        appUrl: null,
-      });
-      await expect(built.company.join(COMPANY_CLIENT_ID, NAME)).rejects.toThrow(
-        'not finished yet',
-      );
-      expect(await view(built)).toMatchObject({ task: null, bot: null });
+  it('is not made while Slack’s own tool may be signed in', async () => {
+    const built = daemon();
+    vi.spyOn(built.setup, 'holdsSignIn').mockReturnValue(true);
+    await expect(built.company.join(COMPANY_CLIENT_ID, NAME)).rejects.toThrow(
+      'not finished yet',
+    );
+    expect(await view(built)).toMatchObject({ task: null, bot: null });
+  });
+
+  it.each([
+    ['approved', waiting, (built: Daemon) => built.company.check()],
+    [
+      'connected again',
+      async () => {
+        const built = await joined();
+        await accessEnds(built);
+        return built;
+      },
+      (built: Daemon) => built.company.join(COMPANY_CLIENT_ID, NAME),
+    ],
+  ])(
+    'is not connected when it is %s while Slack’s own tool may be signed in, only after',
+    async (_how, before, again) => {
+      const built = await before();
+      slack.refusals.clear();
+      const signedIn = vi
+        .spyOn(built.setup, 'holdsSignIn')
+        .mockReturnValue(true);
+      await expect(again(built)).rejects.toThrow('not finished yet');
+      expect(slack.openConnections()).toBe(0);
+      signedIn.mockReturnValue(false);
+      await again(built);
+      if ((await task(built))?.phase === 'allow') {
+        await press(built);
+      }
+      await connected(built);
     },
   );
+
+  it('is not connected when Slack’s own tool was signed in while it was made', async () => {
+    const built = daemon();
+    const identity = held(built.api, 'identity', true);
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await press(built);
+    await identity.reached();
+    const signedIn = vi.spyOn(built.setup, 'holdsSignIn').mockReturnValue(true);
+    identity.release();
+    await until(built, 'failed');
+    expect((await built.connection.status()).state).toBe('none');
+    expect(slack.openConnections()).toBe(0);
+
+    signedIn.mockReturnValue(false);
+    await joined(built);
+    expect(slack.company.made).toHaveLength(1);
+  });
 
   it('does not take the place of an app that was connected while it was made', async () => {
     const built = daemon();
@@ -338,6 +420,38 @@ describe('a bot through the company’s app', () => {
       expect((await view(built)).clientId).toBeNull();
     },
   );
+
+  it('is not made when tokens that were being checked connect first', async () => {
+    const built = daemon();
+    const checking = held(built.api, 'identity', true);
+    const pasted = built.connection.connect(OTHER_TOKENS);
+    await checking.reached();
+    const refused = expect(
+      built.company.join(COMPANY_CLIENT_ID, NAME),
+    ).rejects.toThrow('connected already');
+    checking.release();
+    await pasted;
+    await refused;
+    expect(slack.company.made).toEqual([]);
+  });
+
+  it('gives way to an app connected at the last moment', async () => {
+    const built = daemon();
+    const { connect } = built.connection;
+    let pasted: Promise<unknown> | undefined;
+    vi.spyOn(built.connection, 'connect').mockImplementationOnce((...asked) => {
+      pasted = connect.call(built.connection, OTHER_TOKENS);
+      return connect.apply(built.connection, asked);
+    });
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await press(built);
+    await until(built, 'failed');
+    await pasted;
+    const status = await built.status.read();
+    expect(status.botUserId).toBe('UBOT2');
+    expect(status.company.task?.problem).toContain('another way meanwhile');
+    expect(status.company.left).toHaveLength(1);
+  });
 
   it('starts nothing while Slack is connected another way', async () => {
     const built = daemon();
@@ -415,7 +529,7 @@ describe('a bot an admin has to approve', () => {
 
   it('is deleted when it is given up, or when the admin says no', async () => {
     const built = await waiting();
-    await built.company.cancel();
+    await built.company.cancel((await task(built))!.botId);
     expect(await view(built)).toMatchObject({ task: null, left: [] });
     expect(slack.company.made[0]!.deleted).toBe(true);
     expect(keysLeft()).toEqual(NONE);
@@ -427,6 +541,56 @@ describe('a bot an admin has to approve', () => {
     expect((await task(built))?.problem).toContain('turned the app down');
     expect(slack.company.made[1]!.deleted).toBe(true);
     expect(keysLeft()).toEqual(NONE);
+  });
+
+  it('is installed by hand once the admin approved it and Slack does not install it by itself', async () => {
+    const built = await waiting();
+    slack.refusals.set('apps.managedInstall', 'admin_approval_required');
+    for (const [page, shown] of [
+      ['https://evil.test/oauth', null],
+      [`${new URL(baseUrl).origin}/oauth/v2/authorize?client_id=1`, true],
+    ] as const) {
+      slack.company.installUrl = page;
+      await built.company.check();
+      await vi.waitFor(async () => {
+        expect(await task(built)).toMatchObject({
+          phase: 'approval',
+          installUrl: shown === null ? null : page,
+          problem:
+            shown === null ? expect.stringContaining('gives no page') : null,
+        });
+      });
+    }
+    built.close();
+    const again = daemon();
+    expect((await task(again))?.installUrl).toContain('/oauth/v2/authorize');
+    slack.refusals.clear();
+    await again.company.check();
+    await connected(again);
+    expect(slack.company.made).toHaveLength(1);
+  });
+
+  it('can be asked about and given up while a try to delete another bot failed', async () => {
+    const built = await joined();
+    await built.company.disconnect();
+    await quiet();
+    const old = (await view(built)).left[0]!;
+    slack.refusals.set('apps.managedInstall', 'app_approval_request_pending');
+    await built.company.join(COMPANY_CLIENT_ID, 'Second');
+    await press(built);
+    await until(built, 'approval');
+    await built.company.deleteLeft(old.id);
+    await press(built, 'cancel');
+    const { task: failed, waiting: waits } = await view(built);
+    expect(failed).toMatchObject({ purpose: 'delete', phase: 'failed' });
+    expect(waits).toMatchObject({ phase: 'approval', name: 'Second' });
+
+    await built.company.cancel(waits!.botId);
+    expect(await view(built)).toMatchObject({ waiting: null });
+    expect(slack.company.made.map(({ deleted }) => deleted)).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it('goes on waiting when Slack only did not answer', async () => {
@@ -540,12 +704,29 @@ describe('a bot whose access Slack ended', () => {
     });
   });
 
-  it('is not called left behind after Disconnect', async () => {
-    const built = await deletedInSlack();
-    await built.company.disconnect();
-    expect(await view(built)).toMatchObject({ bot: null, left: [] });
-    expect(await bots()).toEqual([]);
-  });
+  it.each([
+    ['still stands in Slack', false],
+    ['is gone from Slack', true],
+  ])(
+    'stays on the list after Disconnect as one that may be gone, and leaves it once deleted: it %s',
+    async (_how, gone) => {
+      const built = await (gone ? deletedInSlack() : joined());
+      if (!gone) {
+        await accessEnds(built);
+      }
+      await built.company.disconnect();
+      await quiet();
+      const { left } = await view(built);
+      expect(left).toEqual([
+        expect.objectContaining({ name: '@geniro_anna', accessEnded: true }),
+      ]);
+      await built.company.deleteLeft(left[0]!.id);
+      await press(built);
+      await until(built, null);
+      expect(slack.company.made[0]!.deleted).toBe(true);
+      expect(await bots()).toEqual([]);
+    },
+  );
 
   it('stays the connected one while the one made in its place is refused or not connected yet', async () => {
     const built = await deletedInSlack();
@@ -625,7 +806,89 @@ describe('a key Slack did not take back', () => {
     await quiet();
     expect(keysLeft()).toEqual({ inSlack: 2, inKeychain: 1 });
     await relaunched(built);
-    expect(await bots()).toEqual([]);
+    expect(await bots()).toEqual([
+      expect.objectContaining({ keyUnconfirmed: false, accessEnded: true }),
+    ]);
+  });
+
+  it.each([
+    ['says that it ended nothing', () => (slack.company.revokes = false)],
+    [
+      'does not accept it from this address',
+      () => slack.refusals.set('auth.revoke', 'invalid_auth'),
+    ],
+  ])('is not called given back when Slack %s', async (_how, refuse) => {
+    refuse();
+    const built = await joined();
+    expect((await view(built)).bot?.control).toBe('returning');
+    expect(keysLeft()).toEqual({ inSlack: 2, inKeychain: 1 });
+    slack.company.revokes = true;
+    await relaunched(built);
+    const [bot] = await bots();
+    expect(bot).toMatchObject({ keySince: null, keyUnconfirmed: false });
+  });
+
+  it('is told of until the user saw to it, once Geniro lets it go unconfirmed after 30 days', async () => {
+    slack.refusals.set('auth.revoke', 'invalid_auth');
+    const built = await joined();
+    built.close();
+    await aged(31 * DAY_MS);
+    const again = daemon();
+    vi.spyOn(again.secrets, 'readKey').mockRejectedValue(
+      new Error('the Keychain is busy'),
+    );
+    again.company.onApplicationBootstrap();
+    await vi.waitFor(async () => {
+      expect((await view(again)).owed).toEqual([
+        { id: expect.any(String), name: '@geniro_anna', unconfirmed: true },
+      ]);
+    });
+    expect(keysLeft().inKeychain).toBe(0);
+    await again.company.seenTo((await view(again)).owed[0]!.id);
+    expect((await view(again)).owed).toEqual([]);
+  });
+
+  it('makes nothing with a key past its 30 days, though the admin approved by then', async () => {
+    const built = await waiting();
+    slack.refusals.clear();
+    await aged(31 * DAY_MS);
+    await built.company.check();
+    expect(slack.company.made[0]!.deleted).toBe(true);
+    expect(await task(built)).toMatchObject({ phase: 'allow' });
+    expect(keysLeft()).toEqual(NONE);
+  });
+
+  it.each([
+    ['taken back at once', false],
+    ['told of when Slack did not take it back either', true],
+  ])('is %s when the Keychain takes no renewed one', async (_how, refused) => {
+    slack.company.lifetime = 1;
+    const built = await waiting();
+    slack.company.keys.clear();
+    if (refused) {
+      slack.refusals.set('auth.revoke', 'invalid_auth');
+    }
+    vi.spyOn(built.secrets, 'writeKey').mockRejectedValueOnce(
+      new Error('the Keychain is busy'),
+    );
+    await expect(built.company.check()).rejects.toThrow('busy');
+    expect(keysLeft()).toEqual({ inSlack: refused ? 2 : 0, inKeychain: 0 });
+    expect((await view(built)).owed).toHaveLength(refused ? 1 : 0);
+  });
+
+  it('is told of when the first one could be neither kept nor given back', async () => {
+    slack.refusals.set('auth.revoke', 'invalid_auth');
+    const built = daemon();
+    vi.spyOn(built.secrets, 'writeKey').mockRejectedValueOnce(
+      new Error('the Keychain is busy'),
+    );
+    await built.company.join(COMPANY_CLIENT_ID, NAME);
+    await press(built);
+    await until(built, 'failed');
+    expect((await view(built)).owed).toEqual([
+      expect.objectContaining({ name: NAME, unconfirmed: true }),
+    ]);
+    expect(slack.company.made).toEqual([]);
   });
 
   it('is not forgotten with the bot it was used to delete', async () => {
@@ -638,6 +901,9 @@ describe('a key Slack did not take back', () => {
     await until(built, null);
     expect((await view(built)).left).toEqual([]);
     expect(keysLeft().inKeychain).toBe(1);
+    expect((await view(built)).owed).toEqual([
+      expect.objectContaining({ unconfirmed: false }),
+    ]);
     slack.refusals.clear();
     built.close();
     daemon().company.onApplicationBootstrap();
@@ -662,15 +928,18 @@ it.each([
     await built.company.join(COMPANY_CLIENT_ID, NAME);
     await press(built);
     await install.reached();
-    const disconnected = built.company.disconnect();
+    await built.company.disconnect();
+    expect((await built.connection.status()).state).toBe('none');
     install.release();
-    await disconnected;
+    await vi.waitFor(async () => {
+      expect((await bots())[0]).toMatchObject({ unfinishedSince: null });
+      expect(keysLeft()).toEqual(NONE);
+    });
     await quiet();
     expect((await built.connection.status()).state).toBe('none');
     expect(keychain.items.size).toBe(0);
-    expect(keysLeft()).toEqual(NONE);
     expect((await view(built)).left).toEqual([
-      expect.objectContaining({ name: '@geniro_anna' }),
+      expect.objectContaining({ name: '@geniro_anna', accessEnded: false }),
     ]);
     expect(await bots()).toEqual([
       expect.objectContaining({ appId: deleted ? 'A2' : 'A1' }),
@@ -678,13 +947,31 @@ it.each([
   },
 );
 
-it('deletes at the next launch a bot Geniro was stopped in the middle of making', async () => {
+it('changes nothing in Slack with an Allow that arrives after Disconnect', async () => {
+  const built = await deletedInSlack();
+  const exchange = held(built.api, 'signIn', true);
+  await built.company.join(COMPANY_CLIENT_ID, NAME);
+  const pressed = press(built);
+  await exchange.reached();
+  const { length } = slack.company.did;
+  await built.company.disconnect();
+  exchange.release();
+  expect((await pressed).ok).toBe(false);
+  expect(slack.company.did.slice(length)).toEqual([
+    'auth.revoke',
+    'auth.revoke',
+  ]);
+  expect(keysLeft()).toEqual(NONE);
+});
+
+it('deletes a bot Geniro was stopped in the middle of making, once nobody went on with it', async () => {
   const built = daemon();
   const install = diesAfter(built.api, 'installApp');
   await built.company.join(COMPANY_CLIENT_ID, NAME);
   await press(built);
   await install.reached();
   built.close();
+  await aged(16 * 60_000);
   const again = daemon();
   again.company.onApplicationBootstrap();
   await vi.waitFor(async () => {

@@ -88,7 +88,7 @@ export function SlackConnect({
       title={INTEGRATIONS_SETTINGS.slack.label}
       settingId={INTEGRATIONS_SETTINGS.slack.id}
       note={<StatusDot {...SLACK_STATE[status.state]} />}>
-      {company.left.length === 0 ? null : (
+      {company.left.length + company.owed.length === 0 ? null : (
         <SettingsPanel>
           <LeftBotRows api={api} status={status} onStatus={onStatus} />
         </SettingsPanel>

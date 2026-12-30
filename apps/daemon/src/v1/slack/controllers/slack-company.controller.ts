@@ -13,6 +13,7 @@ import { ZodResponse } from 'nestjs-zod';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
+  CancelSlackCompanyTaskDto,
   JoinSlackCompanyDto,
   SlackCompanyAppDto,
   SlackStatusDto,
@@ -84,12 +85,24 @@ export class SlackCompanyController {
   }
 
   /** Give up what waits for the browser or for an admin. */
-  @Delete('task')
+  @Post('cancel')
   @HttpCode(200)
   @ApiOperation({ operationId: 'cancelSlackCompanyTask' })
   @ZodResponse({ status: 200, type: SlackStatusDto })
-  async cancel(): Promise<SlackStatus> {
-    await this.company.cancel();
+  async cancel(
+    @Body() { botId }: CancelSlackCompanyTaskDto,
+  ): Promise<SlackStatus> {
+    await this.company.cancel(botId);
+    return this.status.read();
+  }
+
+  /** The user saw to the permissions Slack never said it had taken back. */
+  @Delete('owed/:id')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'dismissSlackOwedPermissions' })
+  @ZodResponse({ status: 200, type: SlackStatusDto })
+  async seenTo(@Param('id') id: string): Promise<SlackStatus> {
+    await this.company.seenTo(id);
     return this.status.read();
   }
 }

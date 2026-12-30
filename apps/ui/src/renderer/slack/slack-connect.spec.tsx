@@ -53,6 +53,7 @@ function joining(task: Partial<SlackCompanyTask>): SlackStatusDto {
         step: null,
         undone: [],
         problem: null,
+        installUrl: null,
         ...task,
       },
     },
@@ -68,6 +69,7 @@ const api = {
   joinSlackCompany: vi.fn(),
   checkSlackCompanyBot: vi.fn(),
   cancelSlackCompanyTask: vi.fn(),
+  dismissSlackOwedPermissions: vi.fn(),
   setSlackCompanyApp: vi.fn(),
   deleteSlackCompanyBot: vi.fn(),
   releaseSlackCompanyBot: vi.fn(),
@@ -343,6 +345,65 @@ describe('a bot through the company’s app', () => {
     expect(api.checkSlackCompanyBot).toHaveBeenCalledOnce();
   });
 
+  it('leads to Slack’s install page once the admin approved the bot and Slack leaves that to the user', async () => {
+    await mount()(
+      joining({
+        phase: SlackCompanyPhase.Approval,
+        step: 1,
+        installUrl: ALLOW,
+      }),
+    );
+    expect(shown()).toContain('Your admin approved the bot');
+    expect(shown()).not.toContain('Waits for your Slack admin');
+    await press('Install in Slack');
+    expect(window.open).toHaveBeenCalledExactlyOnceWith(ALLOW, '_blank');
+    expect(api.checkSlackCompanyBot).not.toHaveBeenCalled();
+  });
+
+  it('keeps the bot that waits for an admin at hand while another one could not be deleted', async () => {
+    const { task } = joining({
+      botId: 'new',
+      phase: SlackCompanyPhase.Approval,
+      step: 1,
+    }).company;
+    const failed = joining({
+      purpose: SlackCompanyPurpose.Delete,
+      phase: SlackCompanyPhase.Failed,
+      botId: 'old',
+      problem: 'You pressed Cancel in Slack',
+    });
+    await mount()({
+      ...failed,
+      company: { ...failed.company, waiting: task },
+    });
+    expect(shown()).toContain('Waits for your Slack admin');
+    await press('Check again');
+    expect(api.checkSlackCompanyBot).toHaveBeenCalledOnce();
+    await press('Cancel');
+    expect(api.cancelSlackCompanyTask).toHaveBeenCalledExactlyOnceWith({
+      cancelSlackCompanyTaskDto: { botId: 'new' },
+    });
+  });
+
+  it('tells of permissions Slack never took back until the user saw to it', async () => {
+    await mount()(
+      slackStatus({
+        company: {
+          owed: [
+            { id: 'b1', name: '@geniro_anna', unconfirmed: true },
+            { id: 'b2', name: '@geniro_two', unconfirmed: false },
+          ],
+        },
+      }),
+    );
+    expect(shown()).toContain('Slack never said that your permissions ended');
+    expect(shown()).toContain('has not taken your permissions back yet');
+    await press('Done');
+    expect(api.dismissSlackOwedPermissions).toHaveBeenCalledExactlyOnceWith({
+      id: 'b1',
+    });
+  });
+
   it('says why the bot was refused, and never ticks a step that is not done', async () => {
     await mount()(
       joining({
@@ -381,7 +442,14 @@ describe('a bot through the company’s app', () => {
     await mount()(
       slackStatus({
         company: {
-          left: [{ id: 'b1', clientId: CLIENT_ID, name: '@geniro_anna' }],
+          left: [
+            {
+              id: 'b1',
+              clientId: CLIENT_ID,
+              name: '@geniro_anna',
+              accessEnded: false,
+            },
+          ],
         },
       }),
     );

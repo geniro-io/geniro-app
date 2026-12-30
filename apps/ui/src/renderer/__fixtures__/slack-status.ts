@@ -10,7 +10,9 @@ const COMPANY: SlackCompany = {
   suggestedName: 'Geniro Anna',
   bot: null,
   left: [],
+  owed: [],
   task: null,
+  waiting: null,
 };
 
 /** The Slack connection as the daemon tells of it, before anything is set up unless `over` says more. */

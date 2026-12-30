@@ -27,6 +27,10 @@ export class FakeSlackCompany {
   person = 'UOWNER';
   /** How long a key works, in seconds. */
   lifetime = 43_200;
+  /** What `auth.revoke` says came of it. */
+  revokes = true;
+  /** Slack's page to install by hand, given with a refused install. */
+  installUrl: string | null = null;
   readonly made: MadeApp[] = [];
   /** The keys that work now. */
   readonly keys = new Map<string, string>();
@@ -83,9 +87,14 @@ export class FakeSlackCompany {
     this.did.push(method);
     const refusal = this.refusalOf(method);
     if (refusal !== undefined) {
-      return no(refusal);
+      return method === 'apps.managedInstall' && this.installUrl !== null
+        ? { ...no(refusal), oauth_authorize_url: this.installUrl }
+        : no(refusal);
     }
     if (method === 'auth.revoke') {
+      if (!this.revokes) {
+        return { ok: true, revoked: false };
+      }
       return this.keys.delete(key!) || this.refreshes.delete(key!)
         ? { ok: true, revoked: true }
         : no('token_revoked');

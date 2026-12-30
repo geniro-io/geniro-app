@@ -57,6 +57,8 @@ export class SlackApiError extends Error {
     /** Whether the same call may be answered later. */
     readonly passing: boolean,
     readonly retryAfterMs: number | null = null,
+    /** Slack's page where the user can do by hand what was refused. */
+    readonly page: string | null = null,
   ) {
     super(
       WORDS[code] ??
@@ -68,6 +70,7 @@ export class SlackApiError extends Error {
 const AnswerSchema = z.object({
   ok: z.boolean(),
   error: z.string().optional(),
+  oauth_authorize_url: z.string().optional().catch(undefined),
 });
 
 const IdentitySchema = z.object({
@@ -212,8 +215,12 @@ export class SlackApiClient {
     return keyOf(read(RenewedSchema, body));
   }
 
+  /** An answer without `revoked` is no word that the token ended. */
   async revoke(key: string): Promise<void> {
-    await this.call('auth.revoke', key, {});
+    const { body } = await this.call('auth.revoke', key, {});
+    if (!z.object({ revoked: z.literal(true) }).safeParse(body).success) {
+      throw new SlackApiError('not_revoked', true);
+    }
   }
 
   /** The id of the app made. Its client and signing secrets are in the answer too, and are left there unread. */
@@ -421,9 +428,18 @@ export class SlackApiClient {
       throw new SlackApiError('service_unavailable', true);
     }
     const body = parsed(text);
-    const { ok, error = 'unknown_error' } = read(AnswerSchema, body);
+    const {
+      ok,
+      error = 'unknown_error',
+      oauth_authorize_url: page = null,
+    } = read(AnswerSchema, body);
     if (!ok) {
-      throw new SlackApiError(error, PASSING.has(error));
+      throw new SlackApiError(
+        error,
+        PASSING.has(error),
+        null,
+        page !== null && this.isSlackPage(page) ? page : null,
+      );
     }
     return {
       body,
@@ -433,6 +449,15 @@ export class SlackApiClient {
           ?.split(',')
           .map((scope) => scope.trim()) ?? null,
     };
+  }
+
+  private isSlackPage(address: string): boolean {
+    const own = new URL(this.baseUrl);
+    const url = URL.canParse(address) ? new URL(address) : null;
+    return own.protocol === 'https:'
+      ? url?.protocol === 'https:' &&
+          (url.hostname === 'slack.com' || url.hostname.endsWith('.slack.com'))
+      : url?.origin === own.origin;
   }
 
   private isSlackSocket(address: string): boolean {

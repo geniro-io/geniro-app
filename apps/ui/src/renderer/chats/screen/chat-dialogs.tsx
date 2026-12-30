@@ -143,7 +143,7 @@ export function ChatDialogs({
   } = choices;
   const { collapseToolSteps } = place;
   const { subagentCancelAsk, answerCancelAsk } = unsentParts;
-  const { activeRunId, handleActivateRun } = openRun;
+  const { activeRunId, handleActivateRun, liveText } = openRun;
   const { teamNames } = recipient;
   const {
     identities,
@@ -230,7 +230,7 @@ export function ChatDialogs({
   const { runWaterfall, runProcesses } = threadPages;
   const { sidebarRunStatus } = threadNotices;
   const { renamedRun } = chatSections;
-  const { callPopupRow } = shelf;
+  const { callPopupRow, startedAgentsWork } = shelf;
   const { openThreadLabel } = threadComposer;
   return (
     <>
@@ -314,6 +314,8 @@ export function ChatDialogs({
         delegateState={runState}
         collapseToolSteps={collapseToolSteps}
         onShowInChat={showCallPopupInChat}
+        work={startedAgentsWork}
+        liveText={liveText}
       />
 
       <ShellOutputDialog

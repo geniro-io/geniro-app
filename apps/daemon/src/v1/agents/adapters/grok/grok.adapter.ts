@@ -143,6 +143,13 @@ export class GrokAdapter extends AgentAdapter {
     };
   }
 
+  override ownFiles(): { unavailableReason: string } {
+    return {
+      unavailableReason:
+        'Grok reads no files of the user’s own that Geniro knows of.',
+    };
+  }
+
   static forDaemon(deps: AdapterDaemonDeps): GrokAdapter {
     return new GrokAdapter({
       versions: deps.versions,

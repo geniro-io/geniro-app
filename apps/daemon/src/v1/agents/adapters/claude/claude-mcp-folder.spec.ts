@@ -227,6 +227,10 @@ describe('AgentAdapter.readMcpFolderFacts default', () => {
       machineLogin(): { unavailableReason: string } {
         return { unavailableReason: 'a double has no account' };
       }
+
+      ownFiles(): { unavailableReason: string } {
+        return { unavailableReason: 'a double has no account' };
+      }
       getConfig(): never {
         throw new Error('not needed for this default');
       }

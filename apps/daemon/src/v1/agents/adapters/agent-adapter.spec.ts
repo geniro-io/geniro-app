@@ -961,6 +961,10 @@ class BareAdapter extends AgentAdapter {
     return { unavailableReason: 'a double has no account' };
   }
 
+  ownFiles(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
+  }
+
   getConfig(): AdapterConfig {
     const base = new CursorAcpAdapter({
       vocabularyStore: freshVocabularyStore(),
@@ -1003,6 +1007,10 @@ class SessionWithoutModeChangeAdapter extends AgentAdapter {
   }
 
   machineLogin(): { unavailableReason: string } {
+    return { unavailableReason: 'a double has no account' };
+  }
+
+  ownFiles(): { unavailableReason: string } {
     return { unavailableReason: 'a double has no account' };
   }
 

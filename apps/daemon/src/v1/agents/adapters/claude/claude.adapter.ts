@@ -230,6 +230,7 @@ import {
   ClaudeMachineLogin,
   type SetupTokenRunner,
 } from './claude-machine-login';
+import { CLAUDE_PLUGIN_COMMAND, ClaudeOwnFiles } from './claude-own-files';
 import {
   CLAUDE_UNPROBED_VERDICT,
   ClaudeProbeService,
@@ -1323,6 +1324,16 @@ export class ClaudeAdapter extends AgentAdapter {
   override machineLogin():
     MachineLogin<unknown> | { unavailableReason: string } {
     return this.login ?? { unavailableReason: MACHINE_LOGIN_OFF };
+  }
+
+  private own: ClaudeOwnFiles | null = null;
+
+  override ownFiles(): ClaudeOwnFiles {
+    return (this.own ??= new ClaudeOwnFiles(
+      this.profileDir(null),
+      this.claudeOptions.homeDir ?? homedir(),
+      (args) => this.runCommand(args, CLAUDE_PLUGIN_COMMAND),
+    ));
   }
 
   /** In a terminal wide enough for the token, for as long as a person needs in the browser. */

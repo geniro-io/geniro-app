@@ -130,6 +130,7 @@ import {
 import { CODEX_MARK } from './codex.mark';
 import type { CodexThreadFacts } from './codex.types';
 import { CodexMachineLogin } from './codex-machine-login';
+import { CodexOwnFiles } from './codex-own-files';
 import { CodexSession } from './codex-session';
 import type { CodexTurnOptions } from './codex-turn.driver';
 import {
@@ -548,6 +549,19 @@ export class CodexAdapter extends AgentAdapter {
         { userDataDir: deps.userDataDir, ...deps.machineLogins.openAi },
       ),
     });
+  }
+
+  private own: CodexOwnFiles | null = null;
+
+  override ownFiles(): CodexOwnFiles {
+    const home = this.codexOptions.homeDir ?? homedir();
+    const codexHome = join(home, CODEX_DEFAULT_HOME_DIR_NAME);
+    return (this.own ??= new CodexOwnFiles(
+      codexHome,
+      join(home, '.agents'),
+      (method, params) =>
+        this.oneshotReply(method, params, { configDir: codexHome }),
+    ));
   }
 
   override machineLogin():

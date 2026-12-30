@@ -143,6 +143,7 @@ import type {
   TurnInstructionInput,
 } from './adapter.types';
 import { NO_LIVE_STREAM, TITLE_TIMEOUT_MS } from './adapter.types';
+import type { OwnFiles } from './own-files';
 import { denyReadsProfile } from './utils/deny-reads.utils';
 import {
   discoverPluginDirs,
@@ -1164,6 +1165,12 @@ export abstract class AgentAdapter {
    */
   abstract machineLogin():
     MachineLogin<unknown> | { unavailableReason: string };
+
+  /**
+   * The user's own files of this CLI that a machine of theirs gets, or why none
+   * do. One instance for the adapter's life.
+   */
+  abstract ownFiles(): OwnFiles | { unavailableReason: string };
 
   /** What this machine's sign-in adds to a process of the default account; a named profile has a login of its own. */
   private signInExtras(configDir: string | null | undefined): LaunchExtras {

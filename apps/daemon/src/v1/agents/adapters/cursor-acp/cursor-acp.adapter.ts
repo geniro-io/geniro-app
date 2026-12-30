@@ -185,6 +185,7 @@ import {
   CURSOR_USAGE_REQUEST_TIMEOUT_MS,
 } from './cursor-acp.const';
 import { CURSOR_MARK } from './cursor-acp.mark';
+import { CursorOwnFiles } from './cursor-own-files';
 import {
   cursorProfileAccountEnv,
   cursorProfileRunEnv,
@@ -2451,6 +2452,15 @@ export class CursorAcpAdapter extends AgentAdapter {
       unavailableReason:
         'Cursor has no sign-in that several machines can share, so each server is signed in to once.',
     };
+  }
+
+  private own: CursorOwnFiles | null = null;
+
+  override ownFiles(): CursorOwnFiles {
+    return (this.own ??= new CursorOwnFiles(
+      this.cursorHome(),
+      join(this.cursorOptions.homeDir ?? homedir(), '.agents'),
+    ));
   }
 
   /**

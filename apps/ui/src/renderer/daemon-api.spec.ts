@@ -698,7 +698,7 @@ describe('daemonErrorDetail', () => {
 });
 
 describe('describeSaveFailure', () => {
-  const tail = 'Your edits are kept; press Retry to try again.';
+  const tail = 'Your edits are kept; try again.';
 
   it.each([
     ['EACCES', 'Geniro has no permission to write its file'],

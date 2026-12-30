@@ -87,6 +87,10 @@ export function useTeamOutline({
               ? []
               : [formatDuration(figures.workedMs)]),
           ].join(' · ');
+  // A daemon from before this count leaves it out.
+  const suggestionsWords = !figures?.waitingSuggestions
+    ? undefined
+    : plural(figures.waitingSuggestions, 'suggestion');
   const cliRules = cliDefaultsOf(layerOf(opened));
   const outOfTeam = leftOut(opened);
   const added = addedHere(opened);
@@ -152,6 +156,7 @@ export function useTeamOutline({
     kids,
     placeName,
     resultsWords,
+    suggestionsWords,
     offeredAgents,
     addAgentAt,
     added,

@@ -20,7 +20,7 @@ import { VALUE_ROW_CLASS, ValueRowBody } from '../components/ui/value-row';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
 import type { ProjectTargetRef } from '../projects/use-projects';
-import { approvalWords } from './member-words';
+import { approvalWords, parameterWords } from './member-words';
 import { ProjectDot } from './project-mark';
 import { EVERY_PROJECT } from './team-based';
 
@@ -268,6 +268,11 @@ export function ruleWords(
         : configDirName(values.configDir, []),
     values.approval === undefined ? undefined : approvalWords(values.approval),
     values.contextWindow === null ? 'Default window' : values.contextWindow,
+    ...(values.modelParameters === null
+      ? ['Default model settings']
+      : Object.entries(values.modelParameters ?? {}).map(([id, value]) =>
+          parameterWords(id, value),
+        )),
     values.autoCompactPercent === null
       ? 'Auto-compact off'
       : values.autoCompactPercent === undefined
@@ -276,6 +281,30 @@ export function ruleWords(
   ]
     .filter((word) => word !== undefined && word !== null)
     .join(' · ');
+}
+
+/** What is kept for an agent from another app, its model under the name the model menu gives it. */
+export function AsleepSettingsWords({
+  agentsApi,
+  forAgent,
+  settings,
+}: {
+  agentsApi: DaemonApis['agents'] | null;
+  forAgent: AgentKind;
+  settings: TeamOverlayAgentDefaults;
+}): React.JSX.Element {
+  const modelName = useModelDisplayName(
+    agentsApi,
+    forAgent,
+    settings.model ?? null,
+    settings.configDir ?? null,
+  );
+  const words = ruleWords(settings, modelName);
+  return (
+    <span title={words} className="min-w-0 truncate max-sm:whitespace-normal">
+      {words}
+    </span>
+  );
 }
 
 /** The row of one CLI's rule, its model under the name the model menu gives it. */

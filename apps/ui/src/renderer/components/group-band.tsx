@@ -15,7 +15,8 @@ export function GroupBand({
   action,
 }: {
   open: boolean;
-  onToggle: () => void;
+  /** Absent while the rows under it stay in sight whatever was folded. */
+  onToggle?: () => void;
   icon?: React.ReactNode;
   label: string;
   /** Muted words after the label: how many there are. */
@@ -30,12 +31,19 @@ export function GroupBand({
       <button
         type="button"
         aria-expanded={open}
+        disabled={onToggle === undefined}
         onClick={onToggle}
         className={cn(
-          'flex h-[28px] min-w-0 cursor-pointer items-center gap-[8px] rounded-md pr-[4px] text-[13px] font-medium focus-outline max-sm:text-[15px]',
+          'flex h-[28px] min-w-0 cursor-pointer disabled:cursor-default items-center gap-[8px] rounded-md pr-[4px] text-[13px] font-medium focus-outline max-sm:text-[15px]',
           PHONE_TOUCH_REACH_CLASS,
         )}>
-        <FoldChevron open={open} className="size-[14px] text-hint" />
+        <FoldChevron
+          open={open}
+          className={cn(
+            'size-[14px] text-hint',
+            onToggle === undefined && 'invisible',
+          )}
+        />
         {icon}
         <span title={label} className="min-w-0 truncate">
           {label}

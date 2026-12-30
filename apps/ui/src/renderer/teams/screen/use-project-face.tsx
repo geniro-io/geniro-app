@@ -3,6 +3,7 @@ import {
   FileText,
   Link2,
   MessageSquare,
+  TrendingUp,
   TriangleAlert,
   Users,
 } from 'lucide-react';
@@ -41,12 +42,18 @@ import {
   withBlockOff,
   withLead,
   withMemberBack,
+  whyStays,
+  withoutAsleepOf,
   withoutBlock,
   withoutChangesOf,
   withoutOrphanOf,
   withoutRule,
 } from '../team-file';
-import { CliRuleRow, TeamAsideRow } from '../team-page-rows';
+import {
+  AsleepSettingsWords,
+  CliRuleRow,
+  TeamAsideRow,
+} from '../team-page-rows';
 import {
   groupMemberFindings,
   setupWords,
@@ -126,7 +133,8 @@ export function useProjectFace({
   const { problems, members } = savingParts;
   const { goToTeam } = libraryParts;
   const { editFile, addAgent, addBlock, pickLead } = editParts;
-  const { openMember, configProfiles, memberFixes } = memberParts;
+  const { openMember, configProfiles, memberFixes, memberRegistryState } =
+    memberParts;
   const { openSection } = backParts;
   const { stages, handlerKnown, agentLabelOf, setupProblemsOf } = issueParts;
   const { improveButton, chatButton } = headerParts;
@@ -150,7 +158,13 @@ export function useProjectFace({
 
   const base = baseName ?? '';
   const agentsApi = apis?.agents ?? null;
-  const differences = projectDifferencesOf(opened, configProfiles);
+  const differences = projectDifferencesOf(opened, {
+    profiles: configProfiles,
+    agentLabelOf,
+    serverNameOf: (serverId) =>
+      memberRegistryState.servers.find(({ id }) => id === serverId)?.name ??
+      serverId,
+  });
   const labels = memberLabels(members);
   const personOfMember = (member: TeamMember) =>
     personOf(
@@ -173,7 +187,7 @@ export function useProjectFace({
   const backTo = `Back to ${base}’s`;
 
   const undoMembers = (difference: MemberDifference): DifferenceUndo => ({
-    label: backTo,
+    label: difference.ruled ? 'Remove their own settings here' : backTo,
     run: () => {
       const ids = difference.members.map(({ member }) => member.id);
       const who =
@@ -181,10 +195,20 @@ export function useProjectFace({
           ? personOfMember(difference.members[0]!.member).name
           : groupWords(difference, opened.team.members).name;
       const runs = ids.length === 1 ? 'runs' : 'run';
+      const deleted =
+        'What is set for them alone here is deleted, their extra text too.';
       setUndoing({
-        title: `Go back to ${base}’s?`,
-        body: `${who} then ${runs} in ${placeName} as in ${base}. What is set for them here is deleted, their extra text too.`,
-        confirm: 'Go back',
+        ...(difference.ruled
+          ? {
+              title: 'Remove their own settings?',
+              body: `${who} then ${runs} in ${placeName} by what is set here for every agent of an app, and otherwise as in ${base}. ${deleted}`,
+              confirm: 'Remove',
+            }
+          : {
+              title: `Go back to ${base}’s?`,
+              body: `${who} then ${runs} in ${placeName} as in ${base}. ${deleted}`,
+              confirm: 'Go back',
+            }),
         run: () => editFile((current) => withoutChangesOf(current, ids)),
       });
     },
@@ -279,8 +303,50 @@ export function useProjectFace({
                 editFile((current) => withoutBlock(current, row.block.id)),
             }),
         };
+  const staysFor = (memberId: string): string | null => {
+    const stays = whyStays(opened, memberId);
+    return stays === null
+      ? null
+      : stays === 'lead'
+        ? 'Takes the first message. Give it to another first.'
+        : 'A team keeps one agent.';
+  };
   const rows = [
+    ...cliRules.map(({ cli, values }) => (
+      <CliRuleRow
+        key={`rule:${cli}`}
+        agentsApi={agentsApi}
+        cli={cli}
+        values={values}
+        label={`Every ${agentLabelOf(cli)} agent here`}
+        actionLabel={`Remove the rule for ${agentLabelOf(cli)}`}
+        onRemove={() => editFile((current) => withoutRule(current, cli))}
+      />
+    )),
     ...differences.members.map(memberRow),
+    ...differences.asleep.map(({ member, forAgent, settings }) => {
+      const person = personOfMember(member);
+      return (
+        <DifferenceRow
+          key={`asleep:${member.id}`}
+          face={faceOf(member)}
+          name={person.name}
+          sub={`Set for ${agentLabelOf(forAgent)}, not used now`}
+          label={`Open ${person.name}`}
+          onPress={() => openMember(member.id)}
+          undo={{
+            label: `Remove its settings for ${agentLabelOf(forAgent)}`,
+            run: () =>
+              editFile((current) => withoutAsleepOf(current, member.id)),
+          }}>
+          <AsleepSettingsWords
+            agentsApi={agentsApi}
+            forAgent={forAgent}
+            settings={settings}
+          />
+        </DifferenceRow>
+      );
+    }),
     ...(lead === null
       ? []
       : [
@@ -314,6 +380,7 @@ export function useProjectFace({
         ]),
     ...differences.added.map((member) => {
       const person = personOfMember(member);
+      const blocked = staysFor(member.id);
       return (
         <DifferenceRow
           key={`added:${member.id}`}
@@ -324,6 +391,7 @@ export function useProjectFace({
           onPress={() => openMember(member.id)}
           undo={{
             label: 'Take out',
+            ...(blocked === null ? {} : { blocked }),
             run: () => setRemoving(member.id),
           }}>
           <DifferenceValue own="Only here" />
@@ -375,17 +443,6 @@ export function useProjectFace({
           own={row.state === 'off' ? 'Off here' : 'Another text here'}
         />
       </DifferenceRow>
-    )),
-    ...cliRules.map(({ cli, values }) => (
-      <CliRuleRow
-        key={`rule:${cli}`}
-        agentsApi={agentsApi}
-        cli={cli}
-        values={values}
-        label={`Every ${agentLabelOf(cli)} agent here`}
-        actionLabel={`Remove the rule for ${agentLabelOf(cli)}`}
-        onRemove={() => editFile((current) => withoutRule(current, cli))}
-      />
     )),
     ...orphans.map((orphan) => (
       <TeamAsideRow
@@ -510,7 +567,7 @@ export function useProjectFace({
         <div className="flex min-w-0 flex-col gap-[24px]">
           {narrow ? setupBlock : null}
           <SettingsGroup
-            title={`Different in ${placeName}`}
+            title="Different here"
             actions={
               <AddChange
                 open={adding}
@@ -518,6 +575,7 @@ export function useProjectFace({
                 baseName={base}
                 members={opened.team.members}
                 leadId={handlerKnown}
+                staysFor={staysFor}
                 added={added}
                 baseBlocks={opened.under.instructionBlocks}
                 offered={offeredAgents}
@@ -550,7 +608,7 @@ export function useProjectFace({
             )}
           </SettingsGroup>
           {ownBlocks.length === 0 ? null : (
-            <SettingsGroup title={`Instructions only in ${placeName}`}>
+            <SettingsGroup title="Instructions only here">
               <div className="flex flex-col gap-[6px] max-sm:gap-[10px]">
                 <ValueRows>
                   {blocksShown.map((row) => (
@@ -600,6 +658,13 @@ export function useProjectFace({
               label="Results"
               value={outlineParts.resultsWords}
               onClick={() => openSection('stats')}
+            />
+            <ValueRow
+              data-section-row="improvements"
+              icon={<TrendingUp />}
+              label="Improvements"
+              value={outlineParts.suggestionsWords}
+              onClick={() => openSection('improvements')}
             />
           </ValueRows>
           <ValueRows>

@@ -6299,7 +6299,9 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     const secondRow = [
       ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
     ].find((el) => el.textContent?.includes('Second chat'))!;
-    expect(rowStatus(secondRow)).toBe('needs-input');
+    expect(
+      secondRow.querySelector('[data-slot="chat-row-flag"]'),
+    ).not.toBeNull();
     expect(secondRow.textContent).toContain('needs your decision');
     expect(secondRow.textContent).not.toContain('The export is built.');
   });
@@ -34174,6 +34176,21 @@ describe('Chats — system chats', () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it('leads a chat that edits a team back to the team’s own page', async () => {
+    api.listChats.mockResolvedValue([BUILDER]);
+    const onOpenTeam = vi.fn();
+    const { client } = makeClient();
+    const container = await mount(client, undefined, { onOpenTeam });
+    await clickRun(container, 'Dev Team change');
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="system-source-chip"]')!
+        .click(),
+    );
+
+    expect(onOpenTeam).toHaveBeenCalledExactlyOnceWith(BUILDER.editsTeamSlug);
+  });
+
   // Reached only by a direct link or the processes panel: its chip is the
   // way back, and it is not analysed in turn.
   it('leads a team analysis opened as a chat back to its team, and offers it no Analyze', async () => {
@@ -34199,7 +34216,7 @@ describe('Chats — system chats', () => {
     await act(async () => {
       chip.click();
     });
-    expect(onOpenTeam).toHaveBeenCalledWith('review-pair');
+    expect(onOpenTeam).toHaveBeenCalledWith('review-pair', 'improvements');
     expect(analyzeOf(await headerMenuRows(container))).toBeUndefined();
     expect(api.getThreadAnalysis).not.toHaveBeenCalledWith({
       runId: 'wf-analysis',
@@ -35292,8 +35309,8 @@ describe('Chats — searching every chat', () => {
     });
   }
 
-  /** Open the dialog with the shortcut, search, and press the first hit. */
-  async function pickHit(): Promise<void> {
+  /** Open the dialog with the shortcut and search. */
+  async function searchHits(): Promise<void> {
     await openSearch();
     const field = document.querySelector<HTMLInputElement>(
       'input[aria-label="Search all chats"]',
@@ -35304,6 +35321,11 @@ describe('Chats — searching every chat', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(400);
     });
+  }
+
+  /** Search and press the first hit. */
+  async function pickHit(): Promise<void> {
+    await searchHits();
     const hit = [
       ...document.querySelectorAll<HTMLButtonElement>('button'),
     ].find((button) =>
@@ -35320,6 +35342,30 @@ describe('Chats — searching every chat', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('names a team by its full name, as a hit does not say the project', async () => {
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'dev-shop',
+        name: 'Dev Team · Shop',
+        shownName: 'Dev Team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    api.searchAllChats.mockResolvedValue({
+      hits: [hitIn('r9', 12)],
+      partialReason: null,
+      runs: [{ ...run1, id: 'r9', title: null, teamId: 'dev-shop' }],
+    });
+    await mountShown();
+    await searchHits();
+
+    expect(
+      document.querySelector('[data-slot="search-hit-title"]')?.textContent,
+    ).toBe('Dev Team · Shop');
   });
 
   it('opens the hit’s chat and fetches the window around it once it loads', async () => {

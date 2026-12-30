@@ -2,6 +2,20 @@ import type { ProfileColor } from '../../shared/contracts';
 import { ProjectDot } from './project-mark';
 import type { FollowingTeam } from './team-page';
 
+/**
+ * The name a team that follows another in a project goes by beside that
+ * project's name; null for one named by the two alone.
+ *
+ * TWIN: `shownTeamNames` in `apps/daemon/src/v1/teams/utils/team-names.ts`.
+ */
+export function ownNameIn(
+  name: string,
+  baseName: string,
+  projectName: string,
+): string | null {
+  return name === `${baseName} · ${projectName}` ? null : name;
+}
+
 /** What a team's page is headed by: its own name, or the project one that follows another is set up for. */
 export function teamTitleOf({
   name,
@@ -29,7 +43,7 @@ export function teamTitleOf({
         following: {
           ...following,
           lead: <ProjectDot color={color} />,
-          ownName: name === `${baseName} · ${project.name}` ? null : name,
+          ownName: ownNameIn(name, baseName, project.name),
         },
       };
 }

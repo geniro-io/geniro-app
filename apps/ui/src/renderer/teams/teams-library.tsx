@@ -38,6 +38,7 @@ import type { LibraryHealth } from './use-team-health';
 import { useTeamsView } from './use-teams-view';
 
 const NO_PROJECTS: readonly LibraryProject[] = [];
+const NONE: readonly string[] = [];
 
 /**
  * The Teams tab of the Agents section, one row a `*.team.yaml`: a team is a
@@ -61,6 +62,8 @@ export function TeamsLibrary({
   onImport,
   healthOf,
   healthPending = false,
+  healthUnread = NONE,
+  onRetryHealth,
 }: {
   entries: readonly LibraryEntry[] | null;
   error: string | null;
@@ -83,6 +86,9 @@ export function TeamsLibrary({
   healthOf?: (slug: string) => LibraryHealth | undefined;
   /** Some team's setup is still being read for the first time. */
   healthPending?: boolean;
+  /** The slugs of the teams whose setup could not be read. */
+  healthUnread?: readonly string[];
+  onRetryHealth?: () => void;
 }): React.JSX.Element {
   const narrow = useNarrowViewport();
   const known = projects ?? NO_PROJECTS;
@@ -96,20 +102,31 @@ export function TeamsLibrary({
   );
   const { picked } = choice;
   const colors = useProjectColors(projects ?? null);
-  const bands = useMemo(() => {
+  const { bands, unknown } = useMemo(() => {
     const list = entries ?? [];
     const inProject =
       picked === null ? () => true : teamsOfProject(picked, list);
     const found = searchOf(list, known, search);
-    return libraryBands(list, {
-      projects: projects ?? null,
-      grouping,
-      ordering,
-      shown: (entry) =>
-        inProject(entry) &&
-        found(entry) &&
-        (!needsSetup || (healthOf?.(entry.slug)?.count ?? 0) > 0),
-    });
+    const asked = (entry: LibraryEntry): boolean =>
+      inProject(entry) && found(entry);
+    return {
+      bands: libraryBands(list, {
+        projects: projects ?? null,
+        grouping,
+        ordering,
+        shown: (entry) =>
+          asked(entry) &&
+          (!needsSetup ||
+            isUnreadable(entry) ||
+            (healthOf?.(entry.slug)?.count ?? 0) > 0),
+      }),
+      /** The teams the filter cannot tell about. */
+      unknown: needsSetup
+        ? list.filter(
+            (entry) => healthUnread.includes(entry.slug) && asked(entry),
+          )
+        : [],
+    };
   }, [
     entries,
     picked,
@@ -120,6 +137,7 @@ export function TeamsLibrary({
     ordering,
     needsSetup,
     healthOf,
+    healthUnread,
   ]);
   const hasTeams = entries === null || entries.length > 0;
   const newButton = <LibraryNewButton label="New team" onPress={onNew} />;
@@ -189,6 +207,18 @@ export function TeamsLibrary({
               onRetry={onRetryProjects}
             />
           ) : null}
+          {unknown.length > 0 && !loading ? (
+            <LoadFailed
+              layout="inline"
+              className="px-[12px] pb-[8px] max-sm:px-[16px] max-sm:pt-[8px]"
+              what={`whether ${
+                unknown.length === 1
+                  ? unknown[0]!.name
+                  : plural(unknown.length, 'other team')
+              } need${unknown.length === 1 ? 's' : ''} setup`}
+              onRetry={onRetryHealth}
+            />
+          ) : null}
 
           <DataState
             what="teams"
@@ -220,7 +250,8 @@ export function TeamsLibrary({
               </EmptyState>
             }>
             {() =>
-              bands.length === 0 ? (
+              bands.length === 0 && unknown.length > 0 ? null : bands.length ===
+                0 ? (
                 <EmptyState
                   icon={<Search aria-hidden="true" />}
                   actions={
@@ -238,7 +269,7 @@ export function TeamsLibrary({
                 </EmptyState>
               ) : (
                 bands.map((band) => {
-                  const open = !folded.includes(band.key);
+                  const open = search !== '' || !folded.includes(band.key);
                   const rows = open ? (
                     <ul className="m-0 flex list-none flex-col p-0">
                       {band.rows.map((plan) => (
@@ -276,12 +307,15 @@ export function TeamsLibrary({
                       data-slot="team-library">
                       <GroupBand
                         open={open}
-                        onToggle={() =>
-                          onView({
-                            folded: open
-                              ? [...folded, band.key]
-                              : folded.filter((key) => key !== band.key),
-                          })
+                        onToggle={
+                          search === ''
+                            ? () =>
+                                onView({
+                                  folded: open
+                                    ? [...folded, band.key]
+                                    : folded.filter((key) => key !== band.key),
+                                })
+                            : undefined
                         }
                         icon={bandIcon(band, colors)}
                         label={band.name}

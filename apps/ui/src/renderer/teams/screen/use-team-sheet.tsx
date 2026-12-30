@@ -24,7 +24,7 @@ import {
 } from '../node-mcp-switches';
 import { withoutStage } from '../stage-doc';
 import { StageSheet } from '../stage-sheet';
-import { addedHere, belowOf, layerOf, withLayer } from '../team-file';
+import { addedHere, belowOf, layerOf, whyStays, withLayer } from '../team-file';
 import {
   setsAnything,
   settingsAsleep,
@@ -332,7 +332,7 @@ export function useTeamSheet({
             const file = openFileRef.current ?? opened;
             const ownLayer = layerOf(file).members?.[selected.id];
             const below = belowOf(file, selected.id);
-            const canRemove = members.length > 1;
+            const stays = whyStays(file, selected.id);
             const backups = committed.pool ?? [];
             const setBackups = (
               pool: TeamAgentPoolMember[] | undefined,
@@ -520,12 +520,15 @@ export function useTeamSheet({
                   {
                     value: 'remove',
                     label: 'Take out of the team',
-                    disabled: selected.id === handlerKnown || !canRemove,
-                    ...(selected.id === handlerKnown
-                      ? { subLabel: 'Make another agent the lead first.' }
-                      : canRemove
-                        ? {}
-                        : { subLabel: 'A team keeps at least one agent.' }),
+                    disabled: stays !== null,
+                    ...(stays === null
+                      ? {}
+                      : {
+                          subLabel:
+                            stays === 'lead'
+                              ? 'Make another agent the lead first.'
+                              : 'A team keeps at least one agent.',
+                        }),
                   },
                 ]}
                 onMenu={(value) => {

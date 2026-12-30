@@ -34,11 +34,17 @@ export function DifferenceValue({
   what = null,
   below = null,
   own,
+  whole = false,
 }: {
   what?: string | null;
   below?: React.ReactNode;
   own: React.ReactNode;
+  /** Takes the lines it needs instead of cutting either value. */
+  whole?: boolean;
 }): React.JSX.Element {
+  const cut = whole
+    ? 'wrap-anywhere whitespace-normal'
+    : 'truncate max-sm:whitespace-normal';
   const title = (value: React.ReactNode): string | undefined =>
     typeof value === 'string' ? value : undefined;
   return (
@@ -47,15 +53,13 @@ export function DifferenceValue({
       className="flex max-w-full min-w-0 flex-wrap items-baseline justify-end gap-x-[5px] max-sm:justify-start">
       {what === null ? null : <span className="shrink-0">{what}</span>}
       {below === null ? null : (
-        <s
-          title={title(below)}
-          className="min-w-0 truncate text-hint max-sm:whitespace-normal">
+        <s title={title(below)} className={cn('min-w-0 text-hint', cut)}>
           {below}
         </s>
       )}
       <b
         title={title(own)}
-        className="min-w-0 truncate font-semibold text-foreground max-sm:whitespace-normal">
+        className={cn('min-w-0 font-semibold text-foreground', cut)}>
         {own}
       </b>
     </span>
@@ -96,16 +100,22 @@ function PartValue({
       what={named ? part.what : null}
       below={part.below}
       own={part.own}
+      whole={named && onlyWhole(part)}
     />
   );
 }
 
+const onlyWhole = (part: DifferencePart): boolean =>
+  part.kind === 'words' && part.short === null;
+
 const shortWords = (parts: readonly DifferencePart[]): string =>
   parts
-    .flatMap((part) => (part.kind === 'model' ? [] : [part.short]))
+    .flatMap((part) =>
+      part.kind === 'model' || part.short === null ? [] : [part.short],
+    )
     .join(' · ');
 
-/** What a row says its agents run differently: the first in full, the rest in one short line. */
+/** What a row says its agents run differently: the first in full, with any that only its whole words tell, and the rest in one short line. */
 export function DifferenceValues({
   difference: { members, parts },
   agentsApi,
@@ -117,9 +127,10 @@ export function DifferenceValues({
   full?: number;
 }): React.JSX.Element {
   const rest = shortWords(parts.slice(full));
+  const inFull = parts.filter((part, at) => at < full || onlyWhole(part));
   return (
     <>
-      {parts.slice(0, full).map((part, index) => (
+      {inFull.map((part, index) => (
         <PartValue
           key={index}
           part={part}
@@ -141,6 +152,8 @@ export function DifferenceValues({
 /** The way a row's change is taken back. */
 export interface DifferenceUndo {
   label: string;
+  /** Why it cannot be taken back now. */
+  blocked?: string;
   run: () => void;
 }
 
@@ -180,6 +193,9 @@ export function DifferenceRow({
             label: undo.label,
             icon: <RotateCcw />,
             action: true,
+            ...(undo.blocked === undefined
+              ? {}
+              : { disabled: true, subLabel: undo.blocked }),
           },
         ];
   return (

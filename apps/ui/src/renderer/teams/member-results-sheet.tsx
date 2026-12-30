@@ -10,12 +10,9 @@ import type { StatsPeriodId } from '../stats/use-stats';
 import { MemberPerformance } from './member-performance';
 import { splitName } from './member-person';
 import { AGENT_PANEL_WIDTH } from './member-sheet';
-import {
-  periodLabel,
-  ResultsReadTrouble,
-  type TeamStatsRead,
-} from './team-insights';
+import type { TeamStatsRead } from './team-insights';
 import type { MemberOf } from './team-metrics';
+import { periodLabel, PeriodReadTrouble } from './team-period-read';
 
 /**
  * Every figure of one agent beside the team's results, for one no longer in the
@@ -71,7 +68,11 @@ export function MemberResultsSheet({
       ].join(' · ')}
       wrapHead
       status={
-        <ResultsReadTrouble read={{ ...read, data: shown }} period={period} />
+        <PeriodReadTrouble
+          read={{ ...read, data: shown }}
+          period={period}
+          what="results"
+        />
       }
       width={width}
       placement={tablet ? 'over' : 'beside'}

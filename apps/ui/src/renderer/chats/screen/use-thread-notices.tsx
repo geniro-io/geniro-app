@@ -98,7 +98,7 @@ export function useThreadNotices({
   } = screen;
   const { isHosted, apis } = shell;
   const { draftsRef } = composerDrafts;
-  const { openWaits } = choices;
+  const { openWaits, fullTeamNames } = choices;
   const {
     shellsOut,
     delegatesOut,
@@ -117,7 +117,6 @@ export function useThreadNotices({
     runsLoaded,
     handleActivateRun,
   } = openRun;
-  const { teamNames } = recipient;
   const { heldRunIds, identities } = runGroups;
   const { activeRun } = threadSearch;
   const { openRequests, awaitingAnswer } = requestCards;
@@ -273,8 +272,8 @@ export function useThreadNotices({
   );
 
   const notificationLabel = useLatestCallback(
-    (run: ChatRun): string => runLabel(run, teamNames, identities),
-    [teamNames],
+    (run: ChatRun): string => runLabel(run, fullTeamNames, identities),
+    [fullTeamNames],
   );
 
   // The open thread's card is on screen before its row says what it waits on.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type {
   TeamsApi,
@@ -23,7 +23,8 @@ function asPicked(teams: readonly TeamSummaryDto[]): TeamSummaryDto[] {
  * the list already read; `loaded` stays false until one has succeeded, and
  * `failed` says the last one did not. A team that follows another into a
  * project is named by that other one ("Dev Team"), as the project stands beside
- * it wherever it is picked.
+ * it wherever it is picked; `fullNames` has each team's own name by slug, for a
+ * place that does not say the project.
  */
 export function useTeamLibrary(
   api: Pick<TeamsApi, 'listTeams'> | null,
@@ -31,7 +32,12 @@ export function useTeamLibrary(
     enabled = true,
     onFocus = false,
   }: { enabled?: boolean; onFocus?: boolean } = {},
-): { teams: TeamSummaryDto[]; loaded: boolean; failed: boolean } {
+): {
+  teams: TeamSummaryDto[];
+  fullNames: ReadonlyMap<string, string>;
+  loaded: boolean;
+  failed: boolean;
+} {
   const [read, setRead] = useState(() => lastLibrary.get(api));
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -42,8 +48,7 @@ export function useTeamLibrary(
     const load = (): void => {
       void api
         .listTeams()
-        .then((read) => {
-          const listed = asPicked(read);
+        .then((listed) => {
           lastLibrary.keep(api, listed);
           if (live) {
             setRead((held) =>
@@ -69,7 +74,12 @@ export function useTeamLibrary(
       window.removeEventListener('focus', load);
     };
   }, [api, enabled, onFocus]);
-  return { teams: read ?? NOT_READ, loaded: read !== null, failed };
+  const teams = useMemo(() => asPicked(read ?? NOT_READ), [read]);
+  const fullNames = useMemo(
+    () => new Map((read ?? NOT_READ).map(({ slug, name }) => [slug, name])),
+    [read],
+  );
+  return { teams, fullNames, loaded: read !== null, failed };
 }
 
 /** The team files that do not load, which the library leaves out; null until a read has succeeded. */

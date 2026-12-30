@@ -240,7 +240,29 @@ export function teamsOfProject(
   return (entry) => entry.slug === chosen || entry.projectId === project.id;
 }
 
-/** Whether a search finds an entry: by its own words, its project's name or the team it follows. */
+/** Whether a project goes back to the team `slug` follows once `slug` is deleted: it chose that team, and `slug` alone stands in for it there. */
+export function baseReturnsWithout(
+  slug: string,
+  projects: readonly LibraryProject[],
+  entries: readonly LibraryEntry[],
+): boolean {
+  const teams = entries.filter(
+    (entry): entry is TeamSummaryDto => !isUnreadable(entry),
+  );
+  const gone = teams.find((team) => team.slug === slug);
+  const project = projects.find(({ id }) => id === gone?.projectId);
+  if (gone === undefined || project === undefined) {
+    return false;
+  }
+  const { id, teamSlug } = project;
+  return (
+    teamSlug !== null &&
+    teamSlug === gone.basedOn &&
+    projectTeamSlug({ id, teamSlug }, teams) === slug
+  );
+}
+
+/** Whether a search finds an entry: by its own words, the name of its project or of one that chose it, or the team it follows. */
 export function searchOf(
   entries: readonly LibraryEntry[],
   projects: readonly LibraryProject[],
@@ -248,14 +270,19 @@ export function searchOf(
 ): (entry: LibraryEntry) => boolean {
   const roots = rootsOf(entries);
   const needle = search.toLowerCase();
+  const inFound = projects
+    .filter(({ name }) => name.toLowerCase().includes(needle))
+    .map((project) => teamsOfProject(project, entries));
   return (entry) => {
     const about = isUnreadable(entry) ? '' : (entry.description ?? '');
-    return [
-      entry.name,
-      about,
-      plainPreview(about),
-      roots.get(entry.slug)?.name,
-      projects.find(({ id }) => id === entry.projectId)?.name,
-    ].some((text) => text?.toLowerCase().includes(needle) ?? false);
+    return (
+      [
+        entry.name,
+        about,
+        plainPreview(about),
+        roots.get(entry.slug)?.name,
+      ].some((text) => text?.toLowerCase().includes(needle) ?? false) ||
+      inFound.some((worksIn) => worksIn(entry))
+    );
   };
 }

@@ -171,7 +171,8 @@ export interface LibraryHealth {
  * opening the library starts none of the user's MCP servers. Each member's
  * sign-in comes from Electron main's last detection, as on the team page. A
  * team whose read fails has no entry, and `pending` stays only until every team
- * was answered for once. Read again on return to the page, on a
+ * was answered for once. `unread` names those whose read failed with no earlier
+ * answer to show. Read again on return to the page, on a
  * library write and on a sign-in change, so a problem fixed elsewhere goes;
  * until the answer lands the last one stays.
  */
@@ -185,7 +186,12 @@ export function useLibraryHealth(
     active?: boolean;
     signInEvents?: Pick<DaemonClient, 'onSignInsChanged'> | null;
   } = {},
-): { byTeam: ReadonlyMap<string, LibraryHealth>; pending: boolean } {
+): {
+  byTeam: ReadonlyMap<string, LibraryHealth>;
+  pending: boolean;
+  unread: readonly string[];
+  retry: () => void;
+} {
   const teamsApi = apis?.teams ?? null;
   const [readings, setReadings] = useState<Map<string, TeamHealthDto | null>>(
     new Map(),
@@ -319,5 +325,18 @@ export function useLibraryHealth(
     }
     return summaries;
   }, [readings, detections]);
-  return { byTeam, pending: slugs.some((slug) => !readings.has(slug)) };
+  const unread = useMemo(
+    () =>
+      [...readings].flatMap(([slug, health]) =>
+        health === null ? [slug] : [],
+      ),
+    [readings],
+  );
+  const retry = useLatestCallback(() => setAsked((count) => count + 1), []);
+  return {
+    byTeam,
+    pending: slugs.some((slug) => !readings.has(slug)),
+    unread,
+    retry,
+  };
 }

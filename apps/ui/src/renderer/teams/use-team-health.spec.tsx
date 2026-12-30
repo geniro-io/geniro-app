@@ -242,6 +242,12 @@ describe('useLibraryHealth', () => {
     await flush();
     expect(latest.pending).toBe(false);
     expect([...latest.byTeam.keys()]).toEqual(['dev']);
+    expect(latest.unread).toEqual(['docs']);
+
+    read.mockImplementation(async () => dto([member('ok')]));
+    act(() => latest.retry());
+    await flush();
+    expect(latest.unread).toEqual([]);
   });
 
   it('reads at most four teams at once, and every team in the end', async () => {

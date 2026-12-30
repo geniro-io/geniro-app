@@ -49,6 +49,8 @@ export interface TeamDeleteQuestion {
   basedOn: string | null;
   /** The one project it runs in, by name. */
   project: string | null;
+  /** The base takes its place in that project once it is gone. */
+  baseReturns: boolean;
   memoryFate: TeamMemoryFate;
   knowledgeFate: KnowledgeFate;
 }
@@ -75,11 +77,14 @@ export function useTeamDelete({
       nameUsable = true,
       basedOn = null,
       project = null,
+      baseReturns = false,
     }: {
       slug: string;
       name: string;
       basedOn?: string | null;
       project?: string | null;
+      /** Only where it is known that the project chose the base and this team stands in for it: see `baseReturnsWithout`. */
+      baseReturns?: boolean;
       /** False: nothing can be filed under its file name, so nothing is read. */
       nameUsable?: boolean;
     }): Promise<void> => {
@@ -113,6 +118,7 @@ export function useTeamDelete({
           places,
           basedOn,
           project,
+          baseReturns,
           memoryFate:
             filed.count === null || filed.count === '0' ? 'keep' : 'forget',
           knowledgeFate: 'global',
@@ -241,11 +247,13 @@ export function TeamDeleteDialog({
                 <span className="font-medium text-foreground">
                   {question.name}
                 </span>
-                ? {question.basedOn} then runs
-                {question.project === null ? '' : ` in ${question.project}`} as
-                it does everywhere. A copy of the file that holds the
-                differences is kept in the library’s .backups folder. Past runs
-                are kept.
+                ? What it runs differently from {question.basedOn} is removed
+                {question.project === null ? '' : ` in ${question.project}`},
+                and a copy of its file is kept in the library’s .backups folder.
+                Past runs are kept.
+                {question.baseReturns && question.project !== null
+                  ? ` ${question.project} then works with ${question.basedOn} as it is everywhere.`
+                  : ''}
               </>
             )}
           </ConfirmLead>

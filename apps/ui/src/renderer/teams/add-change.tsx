@@ -34,6 +34,8 @@ export interface AddChangeProps {
   baseName: string;
   members: readonly TeamMember[];
   leadId: string | null;
+  /** Why an agent cannot be left out now, or null. */
+  staysFor: (memberId: string) => string | null;
   /** The agents only this team has: taken out, they are gone rather than left out. */
   added: ReadonlySet<string>;
   baseBlocks: readonly InstructionBlock[];
@@ -95,6 +97,7 @@ function AddChangePanel({
   baseName,
   members,
   leadId,
+  staysFor,
   added,
   baseBlocks,
   offered,
@@ -208,15 +211,10 @@ function AddChangePanel({
             {
               options: people(
                 members.filter(({ id }) => !added.has(id)),
-                ({ id }) =>
-                  id === leadId
-                    ? {
-                        disabled: true,
-                        note: 'Takes the first message. Give it to another first.',
-                      }
-                    : members.length === 1
-                      ? { disabled: true, note: 'A team keeps one agent.' }
-                      : {},
+                ({ id }) => {
+                  const note = staysFor(id);
+                  return note === null ? {} : { disabled: true, note };
+                },
               ),
             },
           ]}

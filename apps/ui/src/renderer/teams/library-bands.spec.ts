@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { NO_DIFFERENCES, teamSummary } from '../__fixtures__/team-files';
 import {
+  baseReturnsWithout,
   libraryBands,
   type LibraryProject,
   searchOf,
@@ -140,5 +141,37 @@ describe('the bands of the team library', () => {
     ]);
     const inShop = teamsOfProject(projects[0]!, [DEV, RESEARCH]);
     expect([DEV, RESEARCH].filter(inShop)).toEqual([DEV]);
+  });
+
+  it('finds the team a project chose by the project’s name, while it has no version of its own there', () => {
+    const chosen: LibraryProject[] = [
+      ...projects,
+      { id: 'store', name: 'Store', teamSlug: 'research' },
+    ];
+    expect(
+      ENTRIES.filter(searchOf(ENTRIES, chosen, 'store')).map(
+        ({ slug }) => slug,
+      ),
+    ).toEqual(['research']);
+  });
+
+  it('gives a project back to the team it chose only without the one version standing in for it', () => {
+    const one = ENTRIES.filter(({ slug }) => slug !== 'dev-broken');
+    expect(baseReturnsWithout('dev-shop', projects, one)).toBe(true);
+    expect(baseReturnsWithout('dev-docs', projects, one)).toBe(false);
+    expect(baseReturnsWithout('dev-all', projects, one)).toBe(false);
+    expect(
+      baseReturnsWithout(
+        'dev-shop',
+        [{ id: 'shop', name: 'Shop', teamSlug: 'dev-shop' }],
+        one,
+      ),
+    ).toBe(false);
+    expect(
+      baseReturnsWithout('dev-shop', projects, [
+        ...one,
+        follows('dev-shop-2', 'Night shop', 'shop'),
+      ]),
+    ).toBe(false);
   });
 });

@@ -80,6 +80,26 @@ export function belowOf(open: OpenTeam, memberId: string): TeamMember | null {
   return open.under.members.find((member) => member.id === memberId) ?? null;
 }
 
+/** The member under only what this team gives every agent of an app: what it goes back to once its own settings are gone. */
+export function ruledOf(open: OpenTeam, below: TeamMember): TeamMember {
+  const { allMembers } = layerOf(open);
+  return allMembers === undefined
+    ? below
+    : effectiveMemberOf(below, { allMembers });
+}
+
+/** Why a member cannot be taken out: it takes the first message, or it is the only one. */
+export function whyStays(
+  open: OpenTeam,
+  memberId: string,
+): 'lead' | 'only' | null {
+  return triggerMemberOf(open.team) === memberId
+    ? 'lead'
+    : open.team.members.length <= 1
+      ? 'only'
+      : null;
+}
+
 /** The members a based team added to those of its base. */
 export function addedHere(open: OpenTeam): ReadonlySet<string> {
   if (open.changes === null) {
@@ -316,6 +336,21 @@ export function withoutChangesOf(
       ),
     ),
   }));
+}
+
+/** The team without what is kept for a member from another app than it runs. */
+export function withoutAsleepOf(open: OpenTeam, memberId: string): OpenTeam {
+  const below = belowOf(open, memberId);
+  return below === null
+    ? open
+    : edited(open, (changes) => ({
+        ...changes,
+        members: Object.fromEntries(
+          Object.entries(withAwakeMember(changes, below).members ?? {}).filter(
+            ([, own]) => Object.keys(own).length > 0,
+          ),
+        ),
+      }));
 }
 
 /** One block as the Instructions page lists it. */

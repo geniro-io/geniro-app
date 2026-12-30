@@ -22,6 +22,7 @@ import {
 } from '../tasks/board-panel';
 import { differenceWords } from './difference-words';
 import { ProjectDot } from './project-mark';
+import { ownNameIn } from './team-title';
 import type { TeamPlacesReading } from './use-team-places';
 
 /** The select's value for a place outside every project. */
@@ -67,7 +68,8 @@ export function SetUpForProjectDialog({
   open,
   baseName,
   projects,
-  reading,
+  read,
+  onRetry,
   busy,
   error,
   onClose,
@@ -77,8 +79,9 @@ export function SetUpForProjectDialog({
   baseName: string;
   /** Those it is not set up for yet. */
   projects: readonly ProjectTargetRef[];
-  /** Which ones are set up already is still being read. */
-  reading: boolean;
+  /** How far it is known which ones are set up already; nothing is offered before that. */
+  read: 'ready' | 'reading' | 'failed';
+  onRetry: () => void;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -90,10 +93,12 @@ export function SetUpForProjectDialog({
       setPicked(null);
     }
   }, [open]);
-  const project =
-    projects.find(({ id }) => id === picked) ??
-    (projects.length === 1 ? projects[0] : undefined);
-  const none = !reading && projects.length === 0;
+  const known = read === 'ready';
+  const project = known
+    ? (projects.find(({ id }) => id === picked) ??
+      (projects.length === 1 ? projects[0] : undefined))
+    : undefined;
+  const none = known && projects.length === 0;
   return (
     <Dialog open={open} onClose={onClose} title={`Set up ${baseName}`}>
       <form
@@ -117,10 +122,10 @@ export function SetUpForProjectDialog({
                 aria-label="Project"
                 placeholder="Choose a project"
                 value={project?.id ?? null}
-                disabled={reading}
+                disabled={!known}
                 groups={[
                   {
-                    items: projects.map(({ id, name }) => ({
+                    items: (known ? projects : []).map(({ id, name }) => ({
                       value: id,
                       label: name,
                     })),
@@ -129,6 +134,13 @@ export function SetUpForProjectDialog({
                 onValueChange={setPicked}
               />
             </Field>
+            {read === 'failed' ? (
+              <LoadFailed
+                layout="inline"
+                what="which projects it is set up for already"
+                onRetry={onRetry}
+              />
+            ) : null}
             <p className="m-0 type-description text-muted-foreground">
               {project === undefined
                 ? `There you can give ${baseName} other accounts, models or instructions.`
@@ -466,9 +478,9 @@ function TeamsBasedOnIt({
     const project = projects.find(({ id }) => id === team.projectId);
     return project === undefined
       ? team.name
-      : team.name === `${baseName} · ${project.name}`
-        ? project.name
-        : `${project.name} · ${team.name}`;
+      : [project.name, ownNameIn(team.name, baseName, project.name)]
+          .filter((part) => part !== null)
+          .join(' · ');
   };
   return (
     <div data-slot="teams-based-on-it" className="flex min-w-0 flex-col">

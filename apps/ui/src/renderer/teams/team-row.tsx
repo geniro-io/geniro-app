@@ -173,14 +173,7 @@ export const TeamRow = memo(function TeamRow({
         }>
         <span
           title={name}
-          className={cn(
-            'min-w-0',
-            phone ? 'wrap-anywhere' : 'truncate',
-            !phone &&
-              kind === 'project' &&
-              aside !== null &&
-              'max-w-[55%] shrink-0',
-          )}
+          className={cn('min-w-0', phone ? 'wrap-anywhere' : 'truncate')}
           data-slot="team-row-name">
           {name}
         </span>
@@ -189,9 +182,7 @@ export const TeamRow = memo(function TeamRow({
             title={aside}
             className={cn(
               'flex items-center gap-[6px] text-muted-foreground',
-              !phone && kind === 'team'
-                ? 'min-w-[40px] shrink-[9999]'
-                : 'min-w-0',
+              phone ? 'min-w-0' : 'min-w-[40px] shrink-[9999]',
             )}>
             {kind === 'team' ? <ProjectDot color={color} /> : null}
             <span
@@ -250,11 +241,13 @@ export const TeamRow = memo(function TeamRow({
       {...row}
       className="group/row min-h-[40px] min-w-0 justify-center rounded-control p-0 is-hover:bg-accent/55"
       contentClassName={cn(
-        'grid grid-cols-[minmax(240px,5fr)_minmax(0,16fr)_28px] items-center gap-x-[16px] pr-[6px] text-[13px]',
+        'flex items-center gap-x-[16px] pr-[6px] text-[13px]',
         indented ? 'pl-[34px]' : 'pl-[12px]',
       )}>
-      <span className="flex min-w-0 items-center gap-[10px]">{title}</span>
-      <span className="flex min-w-0 items-center gap-[16px]">
+      <span className="flex max-w-[70%] min-w-[max(240px,23%)] shrink-0 items-center gap-[10px]">
+        {title}
+      </span>
+      <span className="flex min-w-0 flex-1 items-center gap-[16px]">
         <span
           data-slot="team-row-words"
           title={words.text}
@@ -263,7 +256,7 @@ export const TeamRow = memo(function TeamRow({
         </span>
         {setup}
       </span>
-      <span className="flex opacity-0 transition-opacity duration-fast ease-standard group-focus-within/row:opacity-100 group-hover/row:opacity-100">
+      <span className="flex w-[28px] shrink-0 opacity-0 transition-opacity duration-fast ease-standard group-focus-within/row:opacity-100 group-hover/row:opacity-100">
         <TeamDeleteMenu
           label={`Actions for ${entry.name}`}
           follows={entry.basedOn !== null}

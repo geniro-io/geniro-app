@@ -8,6 +8,7 @@ import { FloatingStatusCard } from '../../components/floating-status';
 import { SideSheetHost } from '../../components/side-sheet';
 import { Button } from '../../components/ui/button';
 import { DialogTakesBackContext } from '../../components/ui/dialog';
+import { useLiveValueFact } from '../../components/live-value';
 import { useReadNow } from '../../components/use-read-now';
 import { currentRunSettings } from '../../run-settings';
 import { PeriodControl } from '../../stats/period-control';
@@ -16,6 +17,9 @@ import {
   dayStart,
   formatPeriodDates,
 } from '../../stats/stats-format';
+import type { StatsPeriodId } from '../../stats/use-stats';
+import { baseReturnsWithout } from '../library-bands';
+import { isUnreadable } from '../library-order';
 import { LiveTeamPart, memberNamesOf } from '../live-team-part';
 import { StagePreviewDialog } from '../stage-preview-dialog';
 import { TeamAnalysisChooser } from '../team-analysis-chooser';
@@ -26,10 +30,10 @@ import {
 } from '../team-based';
 import { defaultMemberAgent } from '../team-doc';
 import { withLead } from '../team-file';
-import { ResultsReadTrouble } from '../team-insights';
 import { AddTeamDocument } from '../team-knowledge';
 import { TeamMetaDialog } from '../team-meta-dialog';
 import { TeamPage } from '../team-page';
+import { PeriodReadTrouble } from '../team-period-read';
 import { teamTitleOf } from '../team-title';
 import { TeamVersionsDialog } from '../team-versions-dialog';
 import type { TeamsScreen } from './teams-screen';
@@ -54,6 +58,9 @@ import type { TeamPageStatePart } from './use-team-page-state';
 import type { TeamReadBackPart } from './use-team-read-back';
 import type { TeamSavingPart } from './use-team-saving';
 import { useTeamSheet } from './use-team-sheet';
+
+/** Weeks are drawn, so a period shorter than a month says nothing. */
+const IMPROVEMENTS_PERIODS: readonly StatsPeriodId[] = ['30d', '90d', 'all'];
 
 function periodDatesOf(
   { from, to }: { from: string; to: string },
@@ -121,6 +128,13 @@ export function OpenTeamPage({
     projectName:
       teamFacts.projects.find(({ id }) => id === opened.projectId)?.name ??
       null,
+    baseReturns: () =>
+      baseReturnsWithout(
+        opened.slug,
+        teamFacts.projects,
+        teamFile.library.get() ?? [],
+      ),
+    backParts,
     team,
   });
   const bannerParts = useTeamBanner({
@@ -173,6 +187,7 @@ export function OpenTeamPage({
     headerParts,
     outlineParts,
     shownBlockId,
+    chatParts,
     team,
     opened,
   });
@@ -192,7 +207,7 @@ export function OpenTeamPage({
     opened,
   });
   const { client, onOpenKnowledge, onOpenAgent, onOpenThread } = screen;
-  const { apis, teamStore, activeSlug, api, capabilities } = teamFile;
+  const { apis, teamStore, activeSlug, api, capabilities, library } = teamFile;
   const setupAgent = useReadNow(() =>
     defaultMemberAgent(capabilities?.agents ?? []),
   );
@@ -234,7 +249,11 @@ export function OpenTeamPage({
     setResultsPeriod,
     teamResults,
     teamStats,
+    teamImprovements,
+    improvementsPeriod,
+    setImprovementsPeriod,
     projects,
+    projectsRead,
     projectColors,
     teamPlaces,
     leadAsked,
@@ -252,6 +271,7 @@ export function OpenTeamPage({
     returningRef,
     setLeavePrompt,
     backToLibrary,
+    refreshList,
   } = loadingParts;
   const { stagesHeld, flushTeam, invalid } = savingParts;
   const { restoreVersion, readRestoreReach } = readBackParts;
@@ -290,17 +310,43 @@ export function OpenTeamPage({
     savedMeta,
   } = bannerParts;
   const { stageMembers, home, added, kids, placeName } = outlineParts;
+  /** The projects whose own version of this team does not load; null until the library is read. */
+  const brokenIn = useLiveValueFact(library, (entries) =>
+    entries === null
+      ? null
+      : entries
+          .filter(isUnreadable)
+          .flatMap(({ basedOn: followed, projectId }) =>
+            followed === activeSlug && projectId !== null ? [projectId] : [],
+          )
+          .join('\n'),
+  );
+  const setUpRead =
+    teamPlaces.failed ||
+    (projectsRead.projects === null && projectsRead.error !== null) ||
+    (brokenIn === null && error !== null)
+      ? 'failed'
+      : teamPlaces.places === null ||
+          projectsRead.projects === null ||
+          brokenIn === null
+        ? 'reading'
+        : 'ready';
   const { teamFace, sectionContent } = faceParts;
   const leavesOut =
     baseName !== null && removing !== null && !added.has(removing);
   const { sheet } = sheetParts;
-  /** The pages of Results that cover a period; what agents read first is as it is now. */
-  const periodic = inResults && section !== 'first-read';
+  const inImprovements = section === 'improvements';
+  /** The pages that cover a period; what agents read first is as it is now. */
+  const periodic = inImprovements || (inResults && section !== 'first-read');
   /** The one read the page on screen draws, so its dates and its trouble are those of its figures. */
-  const shownRead = section === 'tools' ? teamStats : teamResults;
+  const shownRead = inImprovements
+    ? teamImprovements
+    : section === 'tools'
+      ? teamStats
+      : teamResults;
   const covered =
     periodic && shownRead.data?.period !== null ? shownRead.data : null;
-  const resultsDates =
+  const shownDates =
     covered === null
       ? null
       : periodDatesOf(covered.figures, covered.period === 'all');
@@ -321,14 +367,14 @@ export function OpenTeamPage({
           },
         })}
         saveState={
-          inResults ? (
+          inResults || inImprovements ? (
             <>
-              {resultsDates === null ? null : (
+              {shownDates === null ? null : (
                 <span
                   data-slot="stats-dates"
-                  title={resultsDates.title}
+                  title={shownDates.title}
                   className="type-description whitespace-nowrap text-hint max-sm:hidden">
-                  {resultsDates.words}
+                  {shownDates.words}
                 </span>
               )}
               <TeamSaveState {...teamSaveStateProps} onlyTrouble />
@@ -351,7 +397,11 @@ export function OpenTeamPage({
             {statuses}
             {periodic ? (
               <FloatingStatusCard>
-                <ResultsReadTrouble read={shownRead} period={resultsPeriod} />
+                <PeriodReadTrouble
+                  read={shownRead}
+                  period={inImprovements ? improvementsPeriod : resultsPeriod}
+                  what={inImprovements ? 'improvements' : 'results'}
+                />
               </FloatingStatusCard>
             ) : null}
           </>
@@ -363,11 +413,19 @@ export function OpenTeamPage({
           section === null ? (
             headerActions
           ) : periodic ? (
-            <PeriodControl
-              period={resultsPeriod}
-              onSelect={setResultsPeriod}
-              compact={sheet !== null}
-            />
+            inImprovements ? (
+              <PeriodControl
+                period={improvementsPeriod}
+                onSelect={setImprovementsPeriod}
+                periods={IMPROVEMENTS_PERIODS}
+              />
+            ) : (
+              <PeriodControl
+                period={resultsPeriod}
+                onSelect={setResultsPeriod}
+                compact={sheet !== null}
+              />
+            )
           ) : section === 'instructions' ? (
             <Button type="button" variant="ghost" onClick={addBlock}>
               <Plus aria-hidden="true" />
@@ -465,9 +523,15 @@ export function OpenTeamPage({
         projects={projects.filter(
           ({ id }) =>
             (opened.projectId === null || opened.projectId === id) &&
-            !kids.some(({ projectId }) => projectId === id),
+            !kids.some(({ projectId }) => projectId === id) &&
+            brokenIn?.split('\n').includes(id) !== true,
         )}
-        reading={teamPlaces.places === null && !teamPlaces.failed}
+        read={setUpRead}
+        onRetry={() => {
+          projectsRead.reload();
+          teamPlaces.retry();
+          void refreshList();
+        }}
         busy={basing}
         error={basedDialog ? error : null}
         onClose={() => setBasedDialog(false)}
@@ -637,10 +701,10 @@ export function OpenTeamPage({
           }}
           onConfirm={() => {
             backToLibrary();
-            const slug = openAfterLeaveRef.current;
+            const asked = openAfterLeaveRef.current;
             openAfterLeaveRef.current = null;
-            if (slug !== null) {
-              void openRequested(slug);
+            if (asked !== null) {
+              void openRequested(asked);
             }
           }}>
           <p>

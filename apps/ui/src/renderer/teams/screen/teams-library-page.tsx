@@ -6,6 +6,7 @@ import type { createDaemonApis } from '../../daemon-api';
 import type { DaemonClient } from '../../daemon-client';
 import { useProjectRefsRead } from '../../projects/use-projects';
 import { FirstTeamDialog } from '../first-team-dialog';
+import { baseReturnsWithout } from '../library-bands';
 import { isUnreadable, type LibraryEntry } from '../library-order';
 import { TeamsLibrary } from '../teams-library';
 import { useLibraryHealth } from '../use-team-health';
@@ -40,6 +41,8 @@ function LiveTeamsLibrary({
   | 'onRetryProjects'
   | 'healthOf'
   | 'healthPending'
+  | 'healthUnread'
+  | 'onRetryHealth'
 >): React.JSX.Element {
   const entries = useLiveValue(library);
   const slugs = useMemo(
@@ -49,7 +52,7 @@ function LiveTeamsLibrary({
         .map((entry) => entry.slug),
     [entries],
   );
-  const { byTeam, pending } = useLibraryHealth(apis, slugs, {
+  const { byTeam, pending, unread, retry } = useLibraryHealth(apis, slugs, {
     active,
     signInEvents: client,
   });
@@ -63,6 +66,8 @@ function LiveTeamsLibrary({
       onRetryProjects={projectRead.reload}
       healthOf={healthOf}
       healthPending={pending}
+      healthUnread={unread}
+      onRetryHealth={retry}
       {...page}
     />
   );
@@ -131,6 +136,11 @@ export function TeamsLibraryPage({
                     ?.name ?? entry.basedOn),
             project:
               projects.find(({ id }) => id === entry.projectId)?.name ?? null,
+            baseReturns: baseReturnsWithout(
+              entry.slug,
+              projects,
+              library.get() ?? [],
+            ),
           });
         }}
         deleteAsking={teamDelete.asking}

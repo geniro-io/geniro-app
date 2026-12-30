@@ -7,9 +7,10 @@ interface NamedTeam {
 
 /**
  * What each team is called where its project is said already, by slug. A team
- * that only takes another into a project ("Dev Team · Shop") goes by the name
- * of that other one; one with a name of its own keeps it, and so do two that
- * follow the same team in one project.
+ * named exactly by the one it follows and its project ("Dev Team · Shop") goes
+ * by the name of that other one; any other name is its own and is kept.
+ *
+ * TWIN: `ownNameIn` in `apps/ui/src/renderer/teams/team-title.tsx`.
  */
 export function shownTeamNames(
   teams: readonly NamedTeam[],
@@ -19,17 +20,11 @@ export function shownTeamNames(
     teams.map((team) => {
       const base = teams.find(({ slug }) => slug === team.basedOn);
       const project = projects.find(({ id }) => id === team.projectId);
-      const alone =
-        teams.filter(
-          ({ basedOn, projectId }) =>
-            basedOn === team.basedOn && projectId === team.projectId,
-        ).length === 1;
       return [
         team.slug,
         base !== undefined &&
         project !== undefined &&
-        alone &&
-        team.name.endsWith(` · ${project.name}`)
+        team.name === `${base.name} · ${project.name}`
           ? base.name
           : team.name,
       ] as const;

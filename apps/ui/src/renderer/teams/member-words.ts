@@ -56,7 +56,8 @@ export function approvalWords(mode: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-function parameterWords(id: string, value: string | undefined): string {
+/** One of a model’s own settings, in words. */
+export function parameterWords(id: string, value: string | undefined): string {
   const name = id
     .replaceAll(/([a-z])([A-Z])/g, '$1 $2')
     .replaceAll(/[-_]/g, ' ')

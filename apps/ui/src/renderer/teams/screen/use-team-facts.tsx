@@ -11,7 +11,7 @@ import { useAppCommitAttribution } from '../../components/use-app-commit-attribu
 import { useAppLessonsMode } from '../../components/use-app-lessons-mode';
 import {
   type ProjectTargetRef,
-  useProjectRefs,
+  useProjectRefsRead,
 } from '../../projects/use-projects';
 import type { StatsPeriodId } from '../../stats/use-stats';
 import type { MemberView } from '../member-sheet';
@@ -22,6 +22,7 @@ import { useTeamMemories } from '../use-team-memories';
 import { useTeamPlaces } from '../use-team-places';
 import {
   useTeamFigures,
+  useTeamImprovements,
   useTeamResults,
   useTeamStats,
 } from '../use-team-stats';
@@ -33,6 +34,23 @@ const NO_PROJECTS: readonly ProjectTargetRef[] = [];
 
 /** What Results opens on. */
 const RESULTS_PERIOD: StatsPeriodId = '30d';
+/** What Improvements opens on: suggestions are weeks apart. */
+const IMPROVEMENTS_PERIOD: StatsPeriodId = '90d';
+
+/** The period picked on a page, for the team it was picked on. */
+function useTeamPeriod(
+  slug: string | null,
+  opensOn: StatsPeriodId,
+): [StatsPeriodId, (period: StatsPeriodId) => void] {
+  const [picked, setPicked] = useState<{
+    slug: string | null;
+    period: StatsPeriodId;
+  } | null>(null);
+  return [
+    picked !== null && picked.slug === slug ? picked.period : opensOn,
+    (period) => setPicked({ slug, period }),
+  ];
+}
 
 /** Figures, documents, places and settings read for the open team. */
 export function useTeamFacts({
@@ -56,16 +74,21 @@ export function useTeamFacts({
   const inResults =
     section === 'stats' ||
     (section !== null && parentSectionOf(section) === 'stats');
-  const [pickedPeriod, setPickedPeriod] = useState<{
-    slug: string | null;
-    period: StatsPeriodId;
-  } | null>(null);
-  const resultsPeriod =
-    pickedPeriod !== null && pickedPeriod.slug === activeSlug
-      ? pickedPeriod.period
-      : RESULTS_PERIOD;
-  const setResultsPeriod = (period: StatsPeriodId): void =>
-    setPickedPeriod({ slug: activeSlug, period });
+  const [resultsPeriod, setResultsPeriod] = useTeamPeriod(
+    activeSlug,
+    RESULTS_PERIOD,
+  );
+  const [improvementsPeriod, setImprovementsPeriod] = useTeamPeriod(
+    activeSlug,
+    IMPROVEMENTS_PERIOD,
+  );
+  const teamImprovements = useTeamImprovements(
+    apis,
+    section === 'improvements' ? activeSlug : null,
+    improvementsPeriod,
+    client,
+    active,
+  );
   const teamResults = useTeamResults(
     apis,
     inResults && section !== 'first-read' ? activeSlug : null,
@@ -106,7 +129,8 @@ export function useTeamFacts({
   const teamPlaces = useTeamPlaces(api, activeSlug, active);
   const basedTeams = useBasedTeams(started ? api : null, teamPlaces);
   const savedAgents = useSavedAgents(apis?.agentLibrary ?? null);
-  const projects = useProjectRefs(apis, client) ?? NO_PROJECTS;
+  const projectsRead = useProjectRefsRead(apis, client);
+  const projects = projectsRead.projects ?? NO_PROJECTS;
   const projectColors = useProjectColors(projects);
   useEffect(() => {
     if (section !== 'memory') {
@@ -136,6 +160,7 @@ export function useTeamFacts({
     setLeadAsked,
     savedAgents,
     projects,
+    projectsRead,
     leadAsked,
     removing,
     teamPlaces,
@@ -145,6 +170,9 @@ export function useTeamFacts({
     teamResults,
     resultsPeriod,
     setResultsPeriod,
+    teamImprovements,
+    improvementsPeriod,
+    setImprovementsPeriod,
     teamFigures,
     projectColors,
     appCommitMarking,

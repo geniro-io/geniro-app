@@ -30,19 +30,33 @@ describe('what a team is called where its project is said already', () => {
     });
   });
 
-  it('is its own name while another follows the same team in that project, or its project or that team is gone', () => {
+  it('is its own name when it only ends like one made from both, beside another team in that project too', () => {
     expect(
       shown([
         team('dev', 'Dev Team'),
         team('a', 'Dev Team · Shop', 'shop', 'dev'),
-        team('b', 'Dev Team 2 · Shop', 'shop', 'dev'),
+        team('b', 'Night editors · Shop', 'shop', 'dev'),
+      ]),
+    ).toEqual({
+      dev: 'Dev Team',
+      a: 'Dev Team',
+      b: 'Night editors · Shop',
+    });
+  });
+
+  it('is its own name once that team or its project is renamed or gone', () => {
+    expect(
+      shown([
+        team('dev', 'Dev Team'),
+        team('renamed-base', 'Old Team · Shop', 'shop', 'dev'),
+        team('renamed-project', 'Dev Team · Store', 'shop', 'dev'),
         team('c', 'Dev Team · Old', 'gone', 'dev'),
         team('d', 'Crew · Docs', 'docs', 'deleted'),
       ]),
     ).toEqual({
       dev: 'Dev Team',
-      a: 'Dev Team · Shop',
-      b: 'Dev Team 2 · Shop',
+      'renamed-base': 'Old Team · Shop',
+      'renamed-project': 'Dev Team · Store',
       c: 'Dev Team · Old',
       d: 'Crew · Docs',
     });

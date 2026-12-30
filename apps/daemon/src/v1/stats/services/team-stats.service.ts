@@ -9,6 +9,7 @@ import { GoalDao } from '../../agents/dao/goal.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { readAnalysedRuns } from '../../agents/utils/analysed-runs';
 import { budgetedReads } from '../../agents/utils/before-deadline';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
@@ -28,6 +29,7 @@ import type {
   MemberAssessmentEntryWire,
   MemberAssessmentRow,
   TeamFiguresWire,
+  TeamImprovementsWire,
   TeamResultsWire,
   TeamStatsWire,
   TeamVersionsWire,
@@ -41,6 +43,11 @@ import {
 } from '../utils/member-work-fold';
 import { lastDays, withinPeriod } from '../utils/stats-period';
 import { recommendationStatusOf } from '../utils/team-history-fold';
+import {
+  foldTeamImprovements,
+  suggestedBy,
+  type TeamImprovementsInput,
+} from '../utils/team-improvements-fold';
 import {
   coveredPeriod,
   earliestOf,
@@ -73,6 +80,8 @@ interface TeamLedger extends Pick<
   threads: ThreadLedgerRow[];
   usage: UsageRunRow[];
   wallTurns: ReadonlyMap<string, number>;
+  /** Of the pull requests ever accepted, the newest row that says so. */
+  accepted: TeamImprovementsInput['accepted'];
   /** Of a team's rows, those of a based team's own share when that is asked for. */
   ofThese: <T extends { runId: string }>(rows: T[]) => T[];
 }
@@ -169,6 +178,9 @@ export class TeamStatsService {
       stages,
       calls,
       outcomes: newestOutcomes(outcomes),
+      accepted: newestOutcomes(
+        outcomes.filter(({ acceptance }) => acceptance === 'accepted'),
+      ),
       usage: await this.usageDao.rowsByRuns(runIds, em),
       wallTurns: await this.wallTurns.turnsOfRuns(runIds, em),
       polledKinds: [...adapters.keys()].filter((kind) =>
@@ -233,6 +245,64 @@ export class TeamStatsService {
         toolCalls: heldToolCalls ?? null,
       },
     });
+  }
+
+  /** How the team's work goes over a period, and what its analyses suggested and changed: the ledgers alone, without the tool journal. */
+  async improvements(
+    asked: string,
+    days?: number,
+  ): Promise<TeamImprovementsWire> {
+    const now = new Date();
+    const em = this.em.fork();
+    const { place, ...ledger } = await this.ledgerOf(asked, em);
+    return foldTeamImprovements({
+      ...ledger,
+      ...(await this.analysesOf(place.team, em)),
+      slug: asked,
+      base:
+        place.child === null
+          ? null
+          : {
+              slug: place.team,
+              name:
+                (await this.store.nameOf(place.team).catch(() => null)) ??
+                place.team,
+            },
+      asked: lastDays(days, now),
+      now,
+    });
+  }
+
+  /** What was ever suggested about a team, and its analyses that still exist, newest first. */
+  private async analysesOf(
+    slug: string,
+    em: EntityManager,
+  ): Promise<
+    Pick<
+      TeamImprovementsInput,
+      'recommendations' | 'analyses' | 'analysisStarts'
+    >
+  > {
+    const recommendations = await this.recommendations.rowsOf(slug, em);
+    const filedBy = new Set(
+      recommendations
+        .filter((row) => row.chatKind === 'analysis')
+        .map((row) => row.chatRunId),
+    );
+    const threads = await this.activityDao.threadRowsByRuns([...filedBy], em);
+    return {
+      recommendations,
+      analysisStarts: new Map(
+        [...threads].map(([runId, { occurredAt }]) => [runId, occurredAt]),
+      ),
+      analyses: (await this.runDao.teamAnalysisFacts(slug, em)).map((run) => ({
+        runId: run.id,
+        startedAt: run.createdAt,
+        status: run.status,
+        archivedAt: run.archivedAt,
+        chats: readAnalysedRuns(run.analysisRuns).length,
+      })),
+    };
   }
 
   /** Every figure of the team, of a period or of its whole history. An agent's changes between versions and its analyses are never cut to the period. */
@@ -322,10 +392,11 @@ export class TeamStatsService {
     };
   }
 
-  /** The same runs, spend and worked time as {@link read}, for a page that shows only those. */
+  /** The same runs, spend and worked time as {@link read}, and how many suggestions wait, for a page that shows only those. */
   async figures(slug: string): Promise<TeamFiguresWire> {
     const em = this.em.fork();
-    const threads = await this.threadsOf(await this.placeOf(slug), em);
+    const place = await this.placeOf(slug);
+    const threads = await this.threadsOf(place, em);
     const { costUsd, workedMs } = sumRunTotals(
       (
         await this.totalsOf(
@@ -334,7 +405,14 @@ export class TeamStatsService {
         )
       ).values(),
     );
-    return { slug, runs: threads.length, costUsd, workedMs };
+    const { suggestions } = suggestedBy(await this.analysesOf(place.team, em));
+    return {
+      slug,
+      runs: threads.length,
+      costUsd,
+      workedMs,
+      waitingSuggestions: suggestions.length,
+    };
   }
 
   /** Every run the team has, measured over every ledger row, whichever few an analysis read. */

@@ -13,6 +13,10 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import {
+  type HomeAppSettings,
+  HomeAppSettingsSchema,
+} from '../../app-settings/app-settings.types';
 import { KnowledgeDocumentDao } from '../../knowledge/dao/knowledge-document.dao';
 import { KnowledgeRevisionDao } from '../../knowledge/dao/knowledge-revision.dao';
 import { KnowledgeAddress } from '../../knowledge/entity/knowledge-address.entity';
@@ -47,6 +51,7 @@ import { HomeScope } from './home-scope';
 /** Facts of a store: that Mac's settings, as JSON. */
 export const MEMORY_SETTINGS = 'memory-settings';
 export const KNOWLEDGE_SETTINGS = 'knowledge-settings';
+export const APP_SETTINGS = 'app-settings';
 
 /** Gives entries the handles their Mac put aside for this machine, and no others. */
 class HomeMemoryDao extends MemoryDao {
@@ -84,6 +89,9 @@ class HomeMemoryDao extends MemoryDao {
  * places are that Mac's and never meet another's or this machine's own.
  */
 export class HomeStore {
+  /** Null until that Mac gave them. */
+  app: HomeAppSettings | null = null;
+
   private constructor(
     private readonly em: EntityManager,
     /** Ends the connection to the file. */
@@ -181,10 +189,14 @@ export class HomeStore {
 
   /** That Mac's own switches, as it last gave them: until then nothing here is on. */
   private async takeSettings(): Promise<void> {
-    const [memory, knowledge] = await Promise.all([
+    const [memory, knowledge, app] = await Promise.all([
       this.fact(MEMORY_SETTINGS),
       this.fact(KNOWLEDGE_SETTINGS),
+      this.fact(APP_SETTINGS),
     ]);
+    if (app !== null) {
+      this.app = HomeAppSettingsSchema.parse(JSON.parse(app));
+    }
     if (memory !== null) {
       this.memory.setConfig(MemoryConfigSchema.parse(JSON.parse(memory)));
     }

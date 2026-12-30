@@ -32,6 +32,10 @@ A chat on a server works with what a chat on the Mac works with (user decision):
 - A change is decided on the Mac once (`machine_returns`), so a lost answer brings back nothing the user has rejected or deleted since. An entry changed on both sides keeps the Mac's text; the other stands beside it, a conflict in memory and a proposal in knowledge. A server never deletes on the Mac: a document gone there is archived here.
 - Handles stay as they are on both sides: the Mac puts aside a block of numbers for each server (`MemoryHandleBlock`).
 
+## Settings of the app
+
+- A setting of the app a run follows while it works (`HomeAppSettings`: `agentsAtOnce`) is that of the Mac the run is of, never the server's own; the executor asks for it by the run. What a run takes once, at its start, goes with the start.
+
 ## The CLIs' own files
 
 - One way, Mac to server. What a CLI takes along is its own `OwnFiles` (`agents/adapters/<cli>/<cli>-own-files.ts`): folders, settings by an allowlist, plugins. A setting not on the list never goes; hooks, `env` and credential helpers never get on it.

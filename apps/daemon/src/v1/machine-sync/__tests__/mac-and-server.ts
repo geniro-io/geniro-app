@@ -12,6 +12,7 @@ import { tempDir } from '../../agents/__tests__/temp-dir';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeDocumentDao } from '../../knowledge/dao/knowledge-document.dao';
 import { KnowledgeRevisionDao } from '../../knowledge/dao/knowledge-revision.dao';
 import { KnowledgeAddress } from '../../knowledge/entity/knowledge-address.entity';
@@ -57,6 +58,7 @@ import { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
 import { MachineReturn } from '../entity/machine-return.entity';
+import { AppSettingsPart } from '../parts/app-settings.part';
 import { KnowledgePart } from '../parts/knowledge.part';
 import { McpServersPart } from '../parts/mcp-servers.part';
 import { MemoryPart } from '../parts/memory.part';
@@ -144,11 +146,13 @@ export async function geniro() {
   );
   knowledge.setConfig({ enabled: true, agentWrites: 'direct' });
   const homes = new RunHomes(em);
+  const appSettings = new AppSettingsSnapshotService();
   const stores = new HomeStores(
     em,
     homes,
     memory,
     knowledge,
+    appSettings,
     tempDir('homes-'),
   );
   await stores.load();
@@ -159,6 +163,8 @@ export async function geniro() {
     knowledge,
     homes,
     stores,
+    appSettings,
+    appSettingsPart: new AppSettingsPart(stores, appSettings),
     findings: new MemoryFindingsService(
       em,
       new MemoryDao(em),

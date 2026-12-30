@@ -84,6 +84,10 @@ export const THEME_IDS = ['system', 'light', 'dark'] as const;
 export const MAX_AGENTS_AT_ONCE = 64;
 const agentsAtOnce = z.number().int().min(1).max(MAX_AGENTS_AT_ONCE).nullable();
 
+/** The settings of a Mac that its chats on a machine go by. */
+export const HomeAppSettingsSchema = z.object({ agentsAtOnce });
+export type HomeAppSettings = z.infer<typeof HomeAppSettingsSchema>;
+
 export const MAX_RUN_CONFIGS = 50;
 export const MAX_RUN_CONFIG_NAME = 80;
 export const MAX_RUN_CONFIG_PROMPT = 4000;

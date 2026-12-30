@@ -1525,9 +1525,9 @@ export class TeamExecutorService
   }
 
   /** How many callee turns of one run work at once: `Settings.agentsAtOnce`, never above this machine's ceiling. */
-  private turnCap(): number {
+  private turnCap(runId: string): number {
     return Math.min(
-      this.appSettings?.read()?.settings.agentsAtOnce ?? this.parallelism,
+      this.appSettings?.agentsAtOnceOf(runId) ?? this.parallelism,
       this.parallelism,
     );
   }
@@ -7755,7 +7755,7 @@ export class TeamExecutorService
      * `utils/turn-semaphore.ts` for why a blocked turn stops counting and a
      * resumed one or a wake never queues.
      */
-    const activeTurns = createTurnSemaphore(this.turnCap());
+    const activeTurns = createTurnSemaphore(this.turnCap(runId));
     /** Each counted callee turn's slot, by the conversation it speaks in. */
     const turnSlots = new Map<string, TurnSlot>();
     /**
@@ -13452,7 +13452,7 @@ export class TeamExecutorService
           const queued = new AbortController();
           queuedStarts.set(callId, queued);
           const working = activeTurns.active();
-          const cap = this.turnCap();
+          const cap = this.turnCap(runId);
           enqueue(async () => {
             // TWIN PARSER: `apps/ui/src/renderer/chats/transcript-groups.ts`
             // reads `queuedCall` onto the call block, which then draws a call
@@ -15058,7 +15058,7 @@ export class TeamExecutorService
       });
     }
     liveControl = {
-      resizeTurnCap: () => activeTurns.resize(this.turnCap()),
+      resizeTurnCap: () => activeTurns.resize(this.turnCap(runId)),
       deliver: deliverFollowUp,
       deliverToCall,
       joinThreadMessage,

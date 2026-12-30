@@ -13952,6 +13952,40 @@ describe('TeamExecutorService — agent calls', () => {
     await drain();
   });
 
+  it('works a run of a Mac at the limit of that Mac, not of this machine', async () => {
+    const appSettings = settingsWith(4);
+    let ofTheMac = 1;
+    appSettings.useHomes(() => ({ agentsAtOnce: ofTheMac }));
+    const { service, claude, callBroker } = setup(4870, { appSettings });
+    const ids = [1, 2, 3];
+    const run = await service.startRun({
+      slug: 'fanout',
+      team: teamOf([member('orch'), ...ids.map((i) => member(`h${i}`))], {
+        name: 'fanout',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    for (const i of ids) {
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'why',
+        agent: `h${i}`,
+        message: `call ${i}`,
+        mode: 'async',
+      });
+    }
+    await drain();
+    expect(claude.starts.slice(1)).toHaveLength(1);
+
+    ofTheMac = 3;
+    appSettings.homesChanged();
+    await drain();
+    expect(claude.starts.slice(1)).toHaveLength(3);
+    await service.cancel(run.id);
+    await drain();
+  });
+
   it('takes a queued call out of the queue on the run’s Stop, even while no slot frees', async () => {
     const { service, claude, callBroker } = setup(4870, {
       appSettings: settingsWith(1),

@@ -11,6 +11,7 @@ import {
 import { ConflictException } from '@packages/common';
 
 import { environment } from '../../../environments';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { RunHomes } from '../../machines/services/run-homes.registry';
 import { MemoryService } from '../../memory/services/memory.service';
@@ -37,6 +38,7 @@ export class HomeStores implements OnModuleDestroy {
     private readonly homes: RunHomes,
     private readonly memory: MemoryService,
     private readonly knowledge: KnowledgeService,
+    private readonly appSettings: AppSettingsSnapshotService,
     /** Test seam only — nothing in the app passes it. */
     @Optional() folder?: string,
   ) {
@@ -63,6 +65,12 @@ export class HomeStores implements OnModuleDestroy {
       at: ({ geniroId }) => this.require(geniroId).knowledge,
       ofRun: (runId) => this.ofRun(runId)?.knowledge ?? null,
       isGone: (runId) => this.isGone(runId),
+    });
+    this.appSettings.useHomes((runId) => {
+      const home = this.homes.of(runId);
+      return home === null
+        ? null
+        : (this.stores.get(home.geniroId)?.app ?? null);
     });
   }
 

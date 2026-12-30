@@ -8,6 +8,9 @@ overrides:
   fastify: 5.12.10
   socket.io: 4.8.4
 
+patchedDependencies:
+  vitest@5.1.2: 09b959cc6d01a1b941a9aa783e90032d521274dbe4a5cee7ea9db980efd470b9
+
 importers:
 
   .:
@@ -99,7 +102,7 @@ importers:
         version: 2.0.0(@swc/core@1.16.32)(esbuild@0.28.1)(rolldown@1.6.0)(rollup@4.52.4)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
+        version: 5.1.2(patch_hash=09b959cc6d01a1b941a9aa783e90032d521274dbe4a5cee7ea9db980efd470b9)(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
 
   apps/daemon:
     dependencies:
@@ -244,7 +247,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
+        version: 5.1.2(patch_hash=09b959cc6d01a1b941a9aa783e90032d521274dbe4a5cee7ea9db980efd470b9)(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
 
   apps/ui:
     dependencies:
@@ -377,7 +380,7 @@ importers:
         version: 8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
+        version: 5.1.2(patch_hash=09b959cc6d01a1b941a9aa783e90032d521274dbe4a5cee7ea9db980efd470b9)(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
 
   packages/common:
     dependencies:
@@ -420,7 +423,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
+        version: 5.1.2(patch_hash=09b959cc6d01a1b941a9aa783e90032d521274dbe4a5cee7ea9db980efd470b9)(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
 
   packages/http-server:
     dependencies:
@@ -514,7 +517,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
+        version: 5.1.2(patch_hash=09b959cc6d01a1b941a9aa783e90032d521274dbe4a5cee7ea9db980efd470b9)(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
 
   packages/metrics:
     dependencies:
@@ -557,7 +560,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
+        version: 5.1.2(patch_hash=09b959cc6d01a1b941a9aa783e90032d521274dbe4a5cee7ea9db980efd470b9)(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
 
   packages/mikroorm:
     dependencies:
@@ -597,7 +600,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
+        version: 5.1.2(patch_hash=09b959cc6d01a1b941a9aa783e90032d521274dbe4a5cee7ea9db980efd470b9)(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))
 
 packages:
 
@@ -16266,7 +16269,7 @@ snapshots:
       tsx: 4.22.4
       yaml: 2.9.1
 
-  vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1)):
+  vitest@5.1.2(patch_hash=09b959cc6d01a1b941a9aa783e90032d521274dbe4a5cee7ea9db980efd470b9)(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.44.1)(tsx@4.22.4)(yaml@2.9.1))

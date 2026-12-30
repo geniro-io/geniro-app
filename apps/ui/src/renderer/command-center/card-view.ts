@@ -17,6 +17,7 @@ import {
   threadStatusPhrase,
   threadStatusShortPhrase,
   threadWaitsOf,
+  waitsOnScript,
 } from '../chats/run-status';
 import { isTeamThread, threadAgentLabel } from '../chats/thread-row-parts';
 import {
@@ -76,12 +77,33 @@ export interface StillWorking {
   short: string;
 }
 
+/** A finished turn whose only work out is a command it did not start after asking. */
+function leftCommandOnly(run: BoardThread['run']): boolean {
+  if (
+    run.status !== 'completed' ||
+    (run.shellsOpen ?? 0) === 0 ||
+    (run.holdingFor ?? 0) > 0 ||
+    (run.subagentsOut ?? 0) > 0 ||
+    (run.monitorsOpen ?? 0) > 0 ||
+    waitsOnScript(run)
+  ) {
+    return false;
+  }
+  const askedAt = run.flag?.at ?? run.outcome?.at;
+  const startedAt = run.newestShellOpenedAt;
+  return !(askedAt && startedAt && Date.parse(startedAt) > Date.parse(askedAt));
+}
+
 /** Null for a thread that stopped, asks the user, or only left a command behind its finish. */
 export function stillWorkingOf(
   card: Pick<BoardThread, 'run' | 'held' | 'column'>,
 ): StillWorking | null {
   const status = threadStatusOf(card);
-  if (card.column !== 'working' || !isWorkingFilterStatus(status)) {
+  if (
+    card.column !== 'working' ||
+    !isWorkingFilterStatus(status) ||
+    leftCommandOnly(card.run)
+  ) {
     return null;
   }
   const reading = {

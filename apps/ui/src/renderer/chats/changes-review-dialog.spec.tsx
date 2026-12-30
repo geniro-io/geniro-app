@@ -840,12 +840,10 @@ describe('ChangesReviewDialog — thousands of files', () => {
 
   describe('a draft on a file of the last whole list, already read, while the newest read failed', () => {
     const inForm = (label: string): HTMLElement =>
-      [
-        ...document.querySelectorAll<HTMLElement>('#finish-review button'),
-      ].find((button) => button.textContent === label)!;
-    const given = async ({
-      files,
-    }: ChangeTextRequest): Promise<ChangeText[]> =>
+      [...document.querySelectorAll<HTMLElement>('#finish-review button')].find(
+        (button) => button.textContent === label,
+      )!;
+    const given = async ({ files }: ChangeTextRequest): Promise<ChangeText[]> =>
       files.map(({ path, status }) => ({ path, status, diff: TS_BODY }));
     const read = async (): Promise<{
       send: ReturnType<typeof vi.fn>;

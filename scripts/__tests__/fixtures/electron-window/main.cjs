@@ -22,10 +22,6 @@ app.whenReady().then(async () => {
   });
   // On headless Linux a window never shown gives its page no width at all.
   await window.loadURL('about:blank');
-  const own = await window.webContents.executeJavaScript(
-    '[innerWidth, innerHeight, document.documentElement.clientWidth]',
-  );
-  process.stderr.write(`window's own size: ${own.join('x')}\n`);
   window.webContents.debugger.attach();
   await window.webContents.debugger.sendCommand(
     'Emulation.setDeviceMetricsOverride',

@@ -33,7 +33,7 @@ describe('the pinned Electron', () => {
       {
         encoding: 'utf8',
         env,
-        stdio: ['ignore', 'pipe', 'inherit'],
+        stdio: ['ignore', 'pipe', 'pipe'],
         timeout: 60_000,
       },
     );

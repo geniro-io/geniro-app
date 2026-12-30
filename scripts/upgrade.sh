@@ -28,5 +28,10 @@
 # typescript is held at ^6: typescript-eslint and @swc-node/register declare
 # peers below 7, and `peer: true` cannot see that from a workspace that depends on
 # neither, so ncu would move those workspaces alone onto a second compiler.
-ncu -u --reject "/^(@(packages|geniro)\/|zod$|nestjs-zod$|typescript$|onnxruntime-node$|@huggingface\/tokenizers$)/"
+#
+# electron is held at 45.8.0: from 45.8.1 on a page crashes when it reads a style
+# inside a skipped (content-visibility) row that holds a size container
+# (electron/electron#56405), as the chat transcript and many sites do. Lift it to
+# a version scripts/__tests__/electron-window.test.mjs passes on.
+ncu -u --reject "/^(@(packages|geniro)\/|zod$|nestjs-zod$|typescript$|electron$|onnxruntime-node$|@huggingface\/tokenizers$)/"
 pnpm install
